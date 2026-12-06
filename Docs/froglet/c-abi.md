@@ -407,6 +407,13 @@ host cuts names to 120 bytes and details to 1000, and ends the measures still op
 [tracy.md](tracy.md)); when the black box takes them, they will be the next free operations, added by the session
 that owns the page ABI.
 
+std.system reads the machine through it too: every verb is `op` 190 (`text` the verb, `text2` its argument), its
+answer the result's text, JSON that the module decodes ([system.md](system.md)). A non-zero `status` is a refusal:
+the call fails with FLET3006 and the result's text as its message (cut to 480 bytes at a character's start), or a
+message of the runtime's when the host gave none; without a host the call fails the same way. `system.available()`
+asks the verb `available` and is false on any refusal. LilyFrame's host answers only a page its user granted
+`system`.
+
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.
 

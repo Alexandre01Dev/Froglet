@@ -381,7 +381,8 @@ public static partial class FletManifestMigration
         string? comment = line.Comment;
         switch (keyword)
         {
-            case "version" or "froglet" or "description" or "license" or "repository" or "registry":
+            case "version" or "froglet" or "description" or "license" or "repository" or "registry" or "sources" or "site"
+                or "public":
                 yield return new OutLine(1, keyword, Quote(line.Rest), comment);
                 yield break;
             case "edition":
@@ -728,6 +729,7 @@ public static partial class FletManifestMigration
         Line("registry", package.Registry);
         if (package.Registries.Count > 0) // only when there are: the fingerprints of manifests without any stay as they were
             Line("registries", Join(package.Registries.OrderBy(pair => pair.Key, StringComparer.Ordinal), pair => $"{pair.Key}={pair.Value}"));
+        Line("folders", $"{manifest.SourcesFolder} {manifest.SiteFolder} {manifest.PublicFolder}");
         Line("capabilities", $"{package.DeclaresCapabilities} " + Join(package.Capabilities, capability => capability));
         Line("dependencies", Join(package.Dependencies, dependency =>
             $"{dependency.Name} {dependency.Range.Text} {dependency.Git?.Url} {dependency.Git?.Ref}" +

@@ -161,6 +161,22 @@ public sealed class FletProjectManifest
 
     public FletProjectStartup? Startup { get; }
 
+    /// <summary>The folder dotted module paths resolve from (<c>sources</c>, FROGLET_SPEC.md §15.1.3), or null.</summary>
+    public string? SourcesFolder { get; init; }
+
+    /// <summary>The folder a build writes the runnable site into (<c>site</c>), or null.</summary>
+    public string? SiteFolder { get; init; }
+
+    /// <summary>The folder whose files are copied as they are into the site (<c>public</c>), or null.</summary>
+    public string? PublicFolder { get; init; }
+
+    /// <summary>The project's folder: the one that holds this manifest.</summary>
+    public string ProjectDirectory => Path.GetDirectoryName(Path.GetFullPath(FilePath)) ?? Directory.GetCurrentDirectory();
+
+    /// <summary>The full path of <paramref name="folder"/> inside the project, or null when it is not set.</summary>
+    public string? FullPathOf(string? folder) =>
+        folder is null ? null : Path.GetFullPath(Path.Combine(ProjectDirectory, folder));
+
     internal IReadOnlyList<FletAutoInclude> Includes { get; }
 
     public static FletProjectManifestResult Discover(string sourceFilePath)

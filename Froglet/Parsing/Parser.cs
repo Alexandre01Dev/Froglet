@@ -23,6 +23,7 @@ internal sealed partial class Parser
             .Where(token => token.Kind != SyntaxKind.BadToken)
             .ToArray();
         Diagnostics.AddRange(lexer.Diagnostics);
+        InitializeStates();
     }
 
     private Parser(SourceText source, IReadOnlyList<SyntaxToken> tokens, FletActiveSyntaxSet extensions)
@@ -71,6 +72,7 @@ internal sealed partial class Parser
             }
         }
 
+        ReportUnwrappedStateAssignments();
         return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective);
     }
 
@@ -187,7 +189,7 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.EmitKeyword)
             return ParseEmitStatement();
 
-        return new ExpressionStatementSyntax(ParseExpression());
+        return WrapStateAssignment(new ExpressionStatementSyntax(ParseExpression()));
     }
 
     private ImportDeclarationSyntax ParseImportDeclaration()
@@ -585,6 +587,7 @@ internal sealed partial class Parser
         SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
         List<StatementSyntax> statements = [];
         SkipSeparators();
+        EnterStateScope();
 
         while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
         {
@@ -605,6 +608,7 @@ internal sealed partial class Parser
             }
         }
 
+        LeaveStateScope();
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
         return new BlockStatementSyntax(openBrace, statements, closeBrace);
     }
@@ -1248,6 +1252,7 @@ internal sealed partial class Parser
             equalsToken = NextToken();
             initializer = ParseExpression();
         }
+        DeclareInStateScope(keyword, identifier);
         return new VariableDeclarationSyntax(
             keyword,
             identifier,
@@ -1350,6 +1355,7 @@ internal sealed partial class Parser
     {
         SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        ReportIfHidesState(identifier);
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
         if (Current.Kind == SyntaxKind.ColonToken)
@@ -1439,7 +1445,11 @@ internal sealed partial class Parser
         SkipIfExpressionContinuation();
         ExpressionSyntax right = ParseExpression();
         if (target is NameExpressionSyntax name)
-            return new AssignmentExpressionSyntax(name.IdentifierToken, equalsToken, right);
+        {
+            AssignmentExpressionSyntax assignment = new(name.IdentifierToken, equalsToken, right);
+            NoteStateAssignment(assignment);
+            return assignment;
+        }
         if (target is MemberAccessExpressionSyntax memberAccess)
             return new MemberAssignmentExpressionSyntax(memberAccess, equalsToken, right);
         if (target is IndexExpressionSyntax index)
@@ -1779,7 +1789,7 @@ internal sealed partial class Parser
             return new LiteralExpressionSyntax(NextToken());
 
         if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword)
-            return new NameExpressionSyntax(NextToken());
+            return ReadName(NextToken());
 
         SyntaxToken unexpected = NextToken();
         Diagnostics.Report("FLET1102", $"Expected an expression, found '{unexpected.Text}'.",
@@ -1801,7 +1811,8 @@ internal sealed partial class Parser
                     break;
                 case InterpolatedStringExpressionTokenPart interpolation:
                 {
-                    Parser expressionParser = new(_source, interpolation.Tokens, _extensions);
+                    // (A state read in "${…}" is a read like any other: the same blocks are open.)
+                    Parser expressionParser = new(_source, interpolation.Tokens, _extensions) { _stateScopes = _stateScopes };
                     ExpressionSyntax expression;
                     if (expressionParser.Current.Kind == SyntaxKind.EndOfFileToken)
                     {

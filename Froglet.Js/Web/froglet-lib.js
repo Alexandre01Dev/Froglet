@@ -110,8 +110,21 @@ const $lx=(c,x)=>c.findIndex(y=>$q(y,x));
 const $lk=c=>{c.length=0;$V(c);return null};
 //# lp V E
 const $lp=c=>c.length?($V(c),c.pop()):$E("FLET2507","pop() requires a non-empty List.");
+// List.sort (FletListSort): numbers or Strings in their natural order (FletKeyOrder: numbers exactly, Strings by UTF-16
+// code unit, which is what < does on JS strings; a NaN or a mix is FLET2508), or by a comparator fun(a, b): Int. The
+// virtual machine's bottom-up merge sort, call for call, on a copy written back once; FLET2504 if the comparator
+// changes the List, FLET3002 if it answers anything but an Int.
+//# lo V E tn F cv
+const $lo=(c,f)=>{const n=c.length,F=v=>v instanceof $F?v.f:v,fam=v=>typeof v=="string"?2:typeof v=="number"||typeof v=="bigint"?1:v instanceof $F&&v.f===v.f?1:0;let cmp;
+if(f===undefined){for(const v of c)if(!fam(v)||fam(v)!==fam(c[0]))$E("FLET2508",`sort() orders numbers or Strings, one kind per List, and cannot order '${$tn(v)}' here; give sort a comparator.`);cmp=(a,b)=>{a=F(a);b=F(b);return a<b?-1:a>b?1:0}}
+else{if(typeof f!="function")$E("FLET2028",`sort expects a function fun(a, b): Int as its comparator, but received '${$tn(f)}'.`);$cv(f,2);const v0=c.v;cmp=(a,b)=>{const r=f(a,b);if(c.v!==v0)$E("FLET2504","The List changed while sort was ordering it.");if(typeof r!="number"&&typeof r!="bigint")$E("FLET3002",`A sort comparator returns an Int, but this one returned '${$tn(r)}'.`);return r<0?-1:r>0?1:0}}
+let s=c.slice(),t=new Array(n);for(let w=1;w<n;w*=2){for(let lo=0;lo<n;lo+=2*w){const m=Math.min(lo+w,n),hi=Math.min(lo+2*w,n);let i=lo,j=m,k=lo;while(i<m&&j<hi)t[k++]=cmp(s[i],s[j])<=0?s[i++]:s[j++];while(i<m)t[k++]=s[i++];while(j<hi)t[k++]=s[j++]}[s,t]=[t,s]}
+for(let i=0;i<n;i++)c[i]=s[i];$V(c);return null};
 //# ll E
 const $ll=c=>c.length?c[c.length-1]:$E("FLET2507","last requires a non-empty List.");
+// now(): the seconds of a monotonic clock (performance.now) since its first reading, as FletClock.System counts them.
+//# nw
+const $nw=(()=>{let o;return()=>{const t=globalThis.performance?performance.now():Date.now();if(o===undefined)o=t;return(t-o)/1000}})();
 //# mh K
 const $mh=(c,k)=>c.has($K(k));
 //# mg K

@@ -837,7 +837,7 @@ takes in UTF-8, a lone surrogate counting as U+FFFD (three bytes): the length a 
 measures (§14.6.2). `toUtf8` and `fromUtf8` (§13.7) convert to and from the bytes.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`,
-`clear`, `pop`, `last`, `resize`, and `truncate`. `resize(length, fill)` makes the List `length` values long,
+`clear`, `pop`, `last`, `sort`, `resize`, and `truncate`. `resize(length, fill)` makes the List `length` values long,
 removing the values past it or appending `fill` until it is; `truncate(length)` removes the values from position
 `length` on and leaves a shorter List as it is. A length below 0 or above the largest List (2147483591) is `FLET3002`,
 and `fill` is checked as `add`'s argument is. Both are mutations: a List being iterated refuses them, and a
@@ -845,6 +845,21 @@ read-only view does not have them. Negative indexes count backward from the end 
 `-1` selects the last value. Non-integer and out-of-range indexes produce `FLET2501`. A List is also Froglet's stack:
 `pop()` removes and returns the last value and `last` reads it without removing it; both are real-time safe, and both
 produce `FLET2507` on an empty List. There is no separate Stack type.
+
+`list.sort()` sorts a List in place, ascending, and `list.sort(compare)` sorts it by a function `fun(a, b): Int` that
+answers negative when `a` goes first, positive when `b` does and zero for a tie. Both are stable: equal values, and
+values the comparator ties, keep their order. Without a comparator the elements are all numbers or all Strings and
+compare as SortedSet keys do: numbers exactly (an Int against a Float by value, `2` and `2.0` tie), Strings ordinally
+by UTF-16 code unit (`"Apple"` before `"Zebra"` before `"apple"` before `"é"`), with no locale. The checker refuses a
+natural sort of an element type that cannot be ordered (`FLET1249`) and a comparator whose type is known not to be a
+two-parameter function of the element answering an integer (`FLET1216`); at run time, a value that cannot be ordered,
+a NaN, or a mix of numbers and Strings is `FLET2508`, a comparator that is not a function is `FLET2028` (`FLET2029`
+for a wrong number of parameters), one that answers anything but an Int is `FLET3002`, and one that changes the List
+is `FLET2504`. A comparator that fails propagates its failure unchanged (a `try` around the sort catches what it
+threw) and leaves the List as it was. Every backend runs the same bottom-up merge sort, so the comparator is called
+the same number of times with the same pairs on the VM, typed IL, native C and the web; O(n log n) comparisons and
+O(n) extra memory. A sort moves the List's version, so sorting a List while iterating it is `FLET2504`. `sort` is not
+real-time safe.
 
 `List<T>` and `Map<K, V>` are the implemented generic collection contracts. Homogeneous List literals infer their exact element type. An
 Numeric combinations use the central promotion rules from section 5; combinations without a concrete safe result
@@ -868,7 +883,7 @@ tombstone that the map compacts in place, never changing the insertion order a p
 `ReadList<T>` and `ReadMap<K, V>` are read-only views. A `List<T>` is assignable to `ReadList<T>` and a `Map<K, V>` to
 `ReadMap<K, V>`; a view offers the reading members (`length`, `contains`, `indexOf`, `last`, `containsKey`, `get`),
 indexed reads, slicing and iteration exactly as the collection does, and the checker refuses `add`, `removeAt`, `pop`,
-`clear`, `set`, `remove`, indexed and compound index assignment, and `ref` to an element (`FLET1289`). `Set`, `Deque`
+`sort`, `clear`, `set`, `remove`, indexed and compound index assignment, and `ref` to an element (`FLET1289`). `Set`, `Deque`
 and `PriorityQueue` have no read-only view yet. Because nothing is written
 through a view, `ReadList` is covariant in its element and `ReadMap` in its value (`List<Int>` is assignable to
 `ReadList<Number>`, `ReadMap<String, Int>` to `ReadMap<String, Number?>`); the key stays invariant, since `get` and
@@ -1565,7 +1580,11 @@ timeout.cancel();                           // true: it never completes, and not
 
 - The host chooses the clock with `FletHostBuilder.UseClock`: `FletClock.System`, the default, is real time from a
   monotonic stopwatch; a `FletTestClock` starts at `0s` and moves only forward. `now()` returns the clock's `Now` as a
-  `Duration`, on the VM and on typed IL.
+  `Duration`, on the VM and on typed IL. Natively (C, `frog build --lib` included) `now()` reads the platform's
+  monotonic clock (`clock_gettime(CLOCK_MONOTONIC)` on POSIX, `QueryPerformanceCounter` on Windows) and on the web
+  `performance.now()`; both count seconds from the first reading in the process or page, as `FletClock.System`
+  counts from its first use. Only the meaning is shared: the origin is each process's own, so a reading is compared
+  with another reading of the same program, never with wall-clock time. `sleep` stays on the VM.
 - **Timers belong to the virtual machine that made them** and fire on its scheduler, ordered by deadline and then by
   creation: two sleeps due at the same instant complete in the order they were started, and a continuation after a
   timer is posted like any other. `sleep` with zero or a negative duration completes on the next timer turn, after
@@ -3126,8 +3145,8 @@ manifest lines (for example `web`, `server`, `db`). All claimed lines of a manif
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
 `startup`, `edition`, `blackbox`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
-`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, and
-those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
+`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`, the
+folders of §15.1.3: `sources`, `site`, `public`, and those of §15.4: `platforms`, `capability`, `app`, `windows`, `macos`, `linux`, `android`, `ios`) cannot be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.
 
 ### 15.1.2 Library Packages
@@ -3198,6 +3217,36 @@ declares but the lock does not grant is `FLET1737`; a path include leaving the p
 project's own code is unrestricted unless its manifest has a `capabilities` line; `FletCompilation.CompileAsPackage`
 holds a library to its declaration as its users will. Granting, the new-version cooldown and the registry's
 rules belong to `frog` (`Docs/PACKAGES.md`, "Supply-chain defences").
+
+### 15.1.3 Project Folders and the Site
+
+Three settings name the project's folders, each a relative folder inside the project (no `.` or `..` segment, no
+drive or root; `/` or `\` separate segments), named once; anything else is `FLET1526`:
+
+| Line format | Block format | Meaning |
+|---|---|---|
+| `sources src` | `sources = "src"` | dotted module paths (`include app.shared`, `import model.tiles.{…}`) resolve from this folder, for every file of the project: an entry in `src/`, a test in `tests/` and a tool beside them import the same modules by the same names. Without it they resolve from the entry's folder |
+| `site dist` | `site = "dist"` | `frog build --lib` writes the runnable site there: the library at `<site>/.lily/froglet/` (where LilyFrame's host loads it), the application's page `<site>/<app>.html`, its style sheets beside it |
+| `public public` | `public = "public"` | its files are copied into the site as they are, sub-folders kept (a web app manifest, icons), before the page is written, so the page links `manifest.json` when it is there |
+
+String includes (`include "../styles/app.moss"`) stay relative to the including file. The page a build writes
+(`frog build --lib`, and `frog build --target web` for an application without a page of its own, from the nearest
+manifest above it) carries the project's data: its title is `app title` (else the application's file name), and `app theme-color` and
+`app theme-color-dark` (§15.4.2) become `<meta name="theme-color">` lines, one per colour scheme
+(`media="(prefers-color-scheme: light)"`, `…dark`) when both are given:
+
+```
+project scalpel {
+    sources = "src"
+    site    = "dist"
+    public  = "public"
+    app { theme-color = "#ffffff", theme-color-dark = "#1c1f26" }
+}
+```
+
+Here `frog build --lib src/scalpel.fletx --shared` writes `dist/scalpel.html`, `dist/scalpel.css`,
+`dist/.lily/froglet/libscalpel.so` (named after the application's file, as the host looks it up), and `dist/manifest.json` with
+`dist/icons/` from `public/`. The site is an output: keep it out of version control.
 
 ### 15.2 C# Binding Exports
 
@@ -3864,6 +3913,8 @@ give the same bytes. `frog build --target <platform> --print-native-files` print
 | `app orientation <portrait \| landscape>…` | the orientations a phone may take | both |
 | `app scheme <scheme>` | a URL scheme that opens the app (`notes://`); repeatable | none |
 | `app link <https-url>` | a web address the app opens (universal links, Android app links); repeatable | none |
+| `app theme-color <#hex>` | the colour the system paints around the app (a title bar, a phone's status bar); the light scheme's when `theme-color-dark` is given (§15.1.3) | none |
+| `app theme-color-dark <#hex>` | that colour in the dark scheme | none |
 
 **(c) One platform.** A line `<platform> <key> <value>…` sets one key for one platform. `web` lines remain those of
 the web build's host (`web route …`, `Examples/FrogWeb`), which already follow this form.

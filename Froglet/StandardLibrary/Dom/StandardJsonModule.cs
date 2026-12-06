@@ -99,6 +99,7 @@ public sealed class StandardJsonModule : IFletModule
     {
         module.NativeObjectType<JsonElementBox>("Json", "A JSON value read by std.json.parse.");
         RegisterDecode(module);
+        RegisterEncode(module);
         foreach (JsonMember member in Members)
         {
             FletNativeParameterInfo[] parameters = member.Parameters
@@ -139,6 +140,22 @@ public sealed class StandardJsonModule : IFletModule
                 "Reads JSON text, or a Json, into a value of type T: records of the same file, List, Map<String, …>, " +
                 "optional types, Int, Float, Bool, String, Json. A value of another kind fails, naming where ($.items[2].price).",
                 "T", [new FletNativeParameterInfo("text", "Any")], typeParameters: ["T"]));
+
+    /// <summary>
+    /// <c>encode&lt;T&gt;(value)</c>: declared here for the compiler and the language tools; every call is compiled to the
+    /// encoder the compiler writes for <c>T</c> (FletJsonEncodeSynthesis), so this body only answers a call made
+    /// without one (FLET3306).
+    /// </summary>
+    public static void RegisterEncode(FletModuleBuilder module) =>
+        module.NativeFunction("encode", 2, 2,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> _) => FletCallResult.Failure("FLET3306",
+                "json.encode<T> is compiled to an encoder for T; write the type: json.encode<Order>(order)."),
+            false, true,
+            new FletNativeFunctionInterface(
+                "Writes a value of type T as JSON text, which json.decode<T> reads back: records of the same file, List, " +
+                "Map<String, …>, optional types, Int, Float (NaN and the infinities as null), Bool, String, Json. " +
+                "Deeper than 256 levels fails (FLET2010).",
+                "String", [new FletNativeParameterInfo("value", "T")], typeParameters: ["T"]));
 
     private static long s_identity = long.MaxValue / 2;
 

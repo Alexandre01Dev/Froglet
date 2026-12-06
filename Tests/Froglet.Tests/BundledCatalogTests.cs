@@ -45,7 +45,7 @@ public sealed class BundledCatalogTests
             [
                 "froglet.lowering", "froglet.workbench",
                 "std.actors", "std.cli", "std.codec", "std.core", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.json",
-                "std.memory", "std.permissions", "std.platform", "std.process", "std.streams", "std.sync", "std.trace", "std.workers",
+                "std.memory", "std.permissions", "std.platform", "std.process", "std.streams", "std.sync", "std.system", "std.trace", "std.workers",
             ],
             Catalog.Packages.Select(package => package.Name));
     }

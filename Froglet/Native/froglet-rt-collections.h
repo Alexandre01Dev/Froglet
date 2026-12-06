@@ -3133,4 +3133,224 @@ FROGLET_MAYBE_UNUSED static void froglet_display_collection(FrogletDisplay *disp
     }
 }
 
+/* ------------------------------------------------------------------------------------------------------
+ * List.sort: FletListSort.
+ *
+ * In place, ascending and stable. Without a comparator the values are ordered as FletKeyOrder orders sorted keys:
+ * numbers among themselves, exactly (an Int and a Float by value), or Strings among themselves, by UTF-16 code unit;
+ * anything else, a NaN, or numbers mixed with Strings fails FLET2508 before anything moves. With one, `compare(a, b)`
+ * answers negative when a goes first, positive when b does, zero for a tie; an answer that is not an Int is FLET3002,
+ * and a comparator that changes the List it is sorting fails FLET2504 as soon as it returns.
+ *
+ * The loop is the virtual machine's, pair for pair, so a comparator with side effects observes the same calls: a
+ * bottom-up merge sort over a copy, runs of width 1, 2, 4… merged left to right, each merge calling
+ * compare(left, right) and taking the left value unless the answer is positive. The copy is written back once, on
+ * success, so a failure leaves the List as it was; the version moves on every success, an empty List's included.
+ * A List of Ints in their natural order is sorted in place by qsort: equal Ints cannot be told apart, so stability
+ * is not observable there.
+ * ------------------------------------------------------------------------------------------------------ */
+
+#define FROGLET_SORT_UNORDERED "FLET2508"
+
+/* An Int against a Float, exactly: FletKeyOrder.CompareIntegerToFloat. */
+static inline int froglet_sort_compare_i64_f64(int64_t integer, double value) {
+    if (value >= 9.2233720368547758e18)
+        return -1;
+    if (value < -9.2233720368547758e18)
+        return 1;
+    int64_t truncated = (int64_t)value;
+    if (integer != truncated)
+        return integer < truncated ? -1 : 1;
+    double fraction = value - (double)truncated;
+    return fraction > 0 ? -1 : fraction < 0 ? 1 : 0;
+}
+
+/* The natural order's family of a value: 1 a number, 2 a String, 0 nothing sort() can order (a NaN included). */
+static inline int froglet_sort_family(FrogletValue value) {
+    if (value.kind == FROGLET_INTEGER)
+        return 1;
+    if (value.kind == FROGLET_FLOAT)
+        return isnan(froglet_as_f64(value)) ? 0 : 1;
+    return value.kind == FROGLET_STRING ? 2 : 0;
+}
+
+/* Two values of one family in the natural order: FletKeyOrder.Compare. -0.0 and 0.0 tie. */
+static inline int froglet_sort_natural_compare(FrogletValue a, FrogletValue b) {
+    if (a.kind == FROGLET_STRING)
+        return froglet_text_compare(froglet_as_text(a), froglet_as_text(b));
+    if (a.kind == FROGLET_INTEGER && b.kind == FROGLET_INTEGER) {
+        int64_t x = froglet_as_i64(a);
+        int64_t y = froglet_as_i64(b);
+        return (x > y) - (x < y);
+    }
+    if (a.kind == FROGLET_FLOAT && b.kind == FROGLET_FLOAT) {
+        double x = froglet_as_f64(a);
+        double y = froglet_as_f64(b);
+        return (x > y) - (x < y);
+    }
+    return a.kind == FROGLET_INTEGER
+        ? froglet_sort_compare_i64_f64(froglet_as_i64(a), froglet_as_f64(b))
+        : -froglet_sort_compare_i64_f64(froglet_as_i64(b), froglet_as_f64(a));
+}
+
+/* An element where it lies, as a value: borrowed for a counted one, a fresh cell for a record (owned is set). */
+static inline FrogletValue froglet_sort_element(const FrogletListDef *definition, const char *at, bool *owned) {
+    *owned = false;
+    if (definition->element_kind == FROGLET_RECORD) {
+        *owned = true;
+        return froglet_inline_record_read(definition->record, at);
+    }
+    if (definition->holds_references) {
+        FrogletValue value;
+        memcpy(&value, at, sizeof value);
+        return value;
+    }
+    FrogletFieldSlot slot = { 0, definition->element_kind, NULL };
+    return froglet_slot_read_at(at, &slot);
+}
+
+FROGLET_MAYBE_UNUSED static int froglet_sort_i64_order(const void *left, const void *right) {
+    int64_t a;
+    int64_t b;
+    memcpy(&a, left, sizeof a);
+    memcpy(&b, right, sizeof b);
+    return (a > b) - (a < b);
+}
+
+typedef struct FrogletSortRun {
+    FrogletList *list;
+    const FrogletListDef *definition;
+    FrogletClosure *compare;
+    int32_t version;
+    FrogletStatus *status;
+} FrogletSortRun;
+
+/* compare(left, right) <= 0, which takes the left value; false with *failed set when the comparator failed. */
+FROGLET_MAYBE_UNUSED static bool froglet_sort_takes_left(FrogletSortRun *run, const char *left, const char *right, bool *failed) {
+    bool left_owned;
+    bool right_owned;
+    FrogletValue a = froglet_sort_element(run->definition, left, &left_owned);
+    FrogletValue b = froglet_sort_element(run->definition, right, &right_owned);
+    if (run->compare == NULL) {
+        int order = froglet_sort_natural_compare(a, b);
+        if (left_owned)
+            froglet_release(&a);
+        if (right_owned)
+            froglet_release(&b);
+        return order <= 0;
+    }
+    /* The comparator may drop the List's own hold on an element (list.clear()): each argument is held for the call. */
+    if (!left_owned)
+        a = froglet_retain(a);
+    if (!right_owned)
+        b = froglet_retain(b);
+    FrogletValue arguments[2] = { a, b };
+    FrogletValue answer = run->compare->definition->invoke(run->compare, arguments, run->status);
+    froglet_release(&a);
+    froglet_release(&b);
+    int64_t order = 0;
+    if (froglet_failed(run->status)) {
+        *failed = true;
+    } else if (run->list->version != run->version) {
+        froglet_fail(run->status, FROGLET_LIST_MODIFIED, "The List changed while sort was ordering it.");
+        *failed = true;
+    } else if (answer.kind != FROGLET_INTEGER) {
+        froglet_fail(run->status, FROGLET_COLLECTION_ARGUMENT, "A sort comparator returns an Int.");
+        *failed = true;
+    } else {
+        order = froglet_as_i64(answer);
+    }
+    froglet_release(&answer);
+    return order <= 0;
+}
+
+/* list.sort() with has_compare false, list.sort(compare) with it true. */
+FROGLET_MAYBE_UNUSED static void froglet_list_sort(FrogletValue list_value, FrogletValue compare, bool has_compare,
+        FrogletStatus *status) {
+    FrogletList *list = froglet_as_list(list_value);
+    const FrogletListDef *definition = list->definition;
+    int64_t count = list->count;
+    size_t size = definition->element_size;
+    FrogletClosure *closure = NULL;
+    if (has_compare) {
+        closure = froglet_function_target(compare, 2, status);
+        if (closure == NULL)
+            return;
+    } else if (definition->element_kind == FROGLET_INTEGER && !definition->holds_references) {
+        if (count > 1)
+            qsort(list->items, (size_t)count, sizeof(int64_t), froglet_sort_i64_order);
+        froglet_list_touch(list);
+        return;
+    } else {
+        int family = 0;
+        for (int64_t index = 0; index < count; index++) {
+            bool owned;
+            FrogletValue value = froglet_sort_element(definition, (const char *)list->items + (size_t)index * size, &owned);
+            int this_family = froglet_sort_family(value);
+            if (owned)
+                froglet_release(&value);
+            if (this_family == 0 || (index > 0 && this_family != family)) {
+                froglet_fail(status, FROGLET_SORT_UNORDERED,
+                    "sort() orders numbers or Strings, one kind per List; give sort a comparator.");
+                return;
+            }
+            family = this_family;
+        }
+    }
+    if (count < 2) {
+        froglet_list_touch(list);
+        return;
+    }
+
+    size_t bytes = (size_t)count * size;
+    char *scratch = (char *)froglet_mem_alloc(bytes * 2);
+    if (scratch == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A sort could not allocate its scratch space.");
+        return;
+    }
+    /* The comparator may drop the last other hold on the List or on itself: both are held until the sort is over. */
+    list_value = froglet_retain(list_value);
+    if (has_compare)
+        compare = froglet_retain(compare);
+    memcpy(scratch, list->items, bytes);
+    char *source = scratch;
+    char *target = scratch + bytes;
+    FrogletSortRun run = { list, definition, closure, list->version, status };
+    bool failed = false;
+    for (int64_t width = 1; width < count && !failed; width *= 2) {
+        for (int64_t start = 0; start < count && !failed; start += 2 * width) {
+            int64_t middle = start + width < count ? start + width : count;
+            int64_t high = start + 2 * width < count ? start + 2 * width : count;
+            int64_t left = start;
+            int64_t right = middle;
+            int64_t next = start;
+            while (left < middle && right < high) {
+                bool take_left = froglet_sort_takes_left(&run, source + (size_t)left * size,
+                    source + (size_t)right * size, &failed);
+                if (failed)
+                    break;
+                memcpy(target + (size_t)next++ * size, source + (size_t)(take_left ? left++ : right++) * size, size);
+            }
+            if (failed)
+                break;
+            if (left < middle)
+                memcpy(target + (size_t)next * size, source + (size_t)left * size, (size_t)(middle - left) * size);
+            next += middle - left;
+            if (right < high)
+                memcpy(target + (size_t)next * size, source + (size_t)right * size, (size_t)(high - right) * size);
+        }
+        char *swap = source;
+        source = target;
+        target = swap;
+    }
+    if (!failed) {
+        memcpy(list->items, source, bytes);
+        froglet_list_touch(list);
+    }
+    froglet_mem_free(scratch);
+    if (has_compare)
+        froglet_release(&compare);
+    froglet_release(&list_value);
+}
+
 #endif /* FROGLET_RT_COLLECTIONS_H */

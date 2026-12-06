@@ -21,6 +21,7 @@ internal sealed partial class BytecodeCompiler
     private readonly List<string> _globalNames = [];
     private readonly List<Dictionary<string, VariableSymbol>> _scopes = [];
     private readonly List<List<ExpressionSyntax>> _deferredScopes = [];
+    private bool _compilingImportedModuleVariables;
     private readonly Dictionary<SourceModule, ModuleState> _modules = [];
     private readonly List<FunctionBuilder> _functionBuilders = [];
     private readonly List<ClassBuilder> _classBuilders = [];
@@ -139,16 +140,36 @@ internal sealed partial class BytecodeCompiler
                 DeclareEvent(eventDeclaration);
         }
 
-        foreach (SourceModule sourceModule in _sourceGraph.Modules.Where(module => !module.IsEntry))
+        // A module's own variables (never exported) are set before the entry runs, each module after those it
+        // imports: their slots are hidden globals, as a block's are. Those whose value is a constant (0, "", [], {})
+        // are set first, all modules' together, before any call: a backend keeps a global's declared type only when
+        // it is stored before anything could read it (FletWebCompiler, FletCCompiler: GlobalTypesForFunctions).
+        foreach (bool constants in new[] { true, false })
         {
-            SetCurrentModule(_modules[sourceModule]);
-            _scopes.Add(_currentModule.GlobalScope);
-            foreach (StatementSyntax statement in sourceModule.SyntaxTree.Root.Statements)
+            foreach (SourceModule sourceModule in _sourceGraph.Modules.Where(module => !module.IsEntry))
             {
-                if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
-                    CompileClassDeclaration(classDeclaration);
+                SetCurrentModule(_modules[sourceModule]);
+                _scopes.Add(_currentModule.GlobalScope);
+                _deferredScopes.Add([]);
+                _compilingImportedModuleVariables = true;
+                foreach (StatementSyntax statement in sourceModule.SyntaxTree.Root.Statements)
+                {
+                    if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
+                    {
+                        if (!constants)
+                            CompileClassDeclaration(classDeclaration);
+                    }
+                    else if (statement is VariableDeclarationSyntax moduleVariable &&
+                             IsConstantInitializer(moduleVariable.Initializer) == constants)
+                    {
+                        CompileStatement(moduleVariable);
+                    }
+                }
+                _compilingImportedModuleVariables = false;
+                EmitDeferredScope(_deferredScopes[^1]);
+                _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
+                PopScope();
             }
-            PopScope();
         }
 
         SetCurrentModule(_modules[_sourceGraph.Entry]);
@@ -590,7 +611,11 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsFutureTypeName(inferredExpressionType) ||
             FletTypeFacts.IsSharedWorkerTypeName(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.WorkerStep;
-        string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
+        // A .fletx state or derived value keeps the type of its first value, whatever it is: markup shows it by its
+        // type ({count}), where an ordinary variable declared without a type keeps no Int, Float or Bool.
+        bool isState = variable.Keyword?.Value is FletStateMarker.State or FletStateMarker.Derived &&
+            inferredExpressionType != FletTypeFacts.Any;
+        string? inferredTypeName = isKnownReferenceType || isState || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
                 ? inferredExpressionType
                 : null;
@@ -607,7 +632,8 @@ internal sealed partial class BytecodeCompiler
                 VariableStorage.Local,
                 typeName,
                 inferredTypeName,
-                KnownLengthUnit: knownLengthUnit));
+                KnownLengthUnit: knownLengthUnit,
+                MarkupType: MarkupConstantTypeOf(isReadOnly, typeName ?? inferredTypeName, inferredExpressionType)));
             ReserveFreshLoopCell(currentScope[name], variable.Span);
             Emit(OpCode.StoreLocal, localSlot, variable.Span);
             return;
@@ -621,13 +647,24 @@ internal sealed partial class BytecodeCompiler
             VariableStorage.Global,
             typeName,
             inferredTypeName,
-            KnownLengthUnit: knownLengthUnit);
+            KnownLengthUnit: knownLengthUnit,
+            MarkupType: MarkupConstantTypeOf(isReadOnly, typeName ?? inferredTypeName, inferredExpressionType));
         currentScope.Add(name, symbol);
-        _globalNames.Add(isTopLevel ? name : $"$local:{slot}:{name}");
+        _globalNames.Add(isTopLevel && !_compilingImportedModuleVariables ? name : $"$local:{slot}:{name}");
         if (_loopContexts.Count > 0)
             ReserveFreshLoopCell(symbol, variable.Span, includeGlobal: true);
         Emit(OpCode.StoreGlobal, slot, variable.Span);
     }
+
+    /// <summary>A value that reads nothing and calls nothing: a literal, its negation, a list or map of those.</summary>
+    private static bool IsConstantInitializer(ExpressionSyntax? value) => value switch
+    {
+        LiteralExpressionSyntax => true,
+        UnaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.MinusToken, Operand: LiteralExpressionSyntax } => true,
+        ListExpressionSyntax list => list.Elements.All(IsConstantInitializer),
+        MapExpressionSyntax map => map.Entries.All(entry => IsConstantInitializer(entry.Key) && IsConstantInitializer(entry.Value)),
+        _ => false
+    };
 
     private string CompileVariableInitializer(VariableDeclarationSyntax variable)
     {
@@ -3913,6 +3950,25 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpression(CallExpressionSyntax call, string? expectedType = null)
     {
+        if (call.Target is MemberAccessExpressionSyntax callee && _calledMembers.Add(callee))
+        {
+            try
+            {
+                CompileCallExpressionCore(call, expectedType);
+            }
+            finally
+            {
+                _calledMembers.Remove(callee);
+            }
+            return;
+        }
+        CompileCallExpressionCore(call, expectedType);
+    }
+
+    private void CompileCallExpressionCore(CallExpressionSyntax call, string? expectedType)
+    {
+        if (TryCompileUiCall(call, expectedType))
+            return;
         if (TryCompileInferredCollectionConstruction(call))
             return;
         if (TryCompileFutureCall(call, expectedType))
@@ -4044,6 +4100,8 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         if (TryCompileDomHelperCall(call, function, expectedType))
+            return;
+        if (TryCompileUntypedJsonEncode(call, function, expectedType))
             return;
         if (HasReifiedTypeParameters(function))
         {
@@ -4222,6 +4280,11 @@ internal sealed partial class BytecodeCompiler
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
         {
+            if (IsStyleRead(memberAccess, function))
+            {
+                CompileCallExpression(StyleReadCall(memberAccess));
+                return;
+            }
             if (!TrySelectFunctionValue(memberAccess, qualifiedName, function, out FunctionBuilder? chosen))
                 return;
             RejectGenericFunctionValue(chosen!, memberAccess.Span);
@@ -5729,12 +5792,69 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call,
         MemberAccessExpressionSyntax memberAccess)
     {
+        if (memberAccess.NameToken.Text == "sort")
+        {
+            ValidateListSortArguments(call, memberAccess);
+            return;
+        }
         // add's value and resize's fill become elements: what the element type takes.
         int element = memberAccess.NameToken.Text switch { "add" => 0, "resize" => 1, _ => -1 };
         if (element < 0 || call.Arguments.Count <= element)
             return;
 
         ValidateListElementAssignment(memberAccess.Receiver, call.Arguments[element]);
+    }
+
+    /// <summary>
+    /// <c>list.sort()</c> orders numbers or Strings, so on a List whose element type is known to be neither it is
+    /// FLET1249, as a SortedSet of such keys is; a type parameter, a newtype or <c>Any</c> is left to the run-time check
+    /// (FLET2508). <c>list.sort(compare)</c> takes a function of two parameters that each accept the element type and an
+    /// Int result (or <c>Any</c>, checked when it returns, FLET3002), so an unannotated <c>fun(a, b) =&gt; a - b</c> is a
+    /// comparator; a value statically known to be anything else is FLET1216, as any member argument of the wrong type.
+    /// </summary>
+    private void ValidateListSortArguments(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
+    {
+        string receiverType = FletTypeFacts.GetNonNullableTypeName(InferExpressionType(memberAccess.Receiver));
+        if (!FletTypeFacts.TryGetListElementType(receiverType, out string element))
+        {
+            if (receiverType is not (FletTypeFacts.Any or FletTypeFacts.List))
+                return;
+            element = FletTypeFacts.Any;
+        }
+        if (call.Arguments.Count == 0)
+        {
+            if (element == FletTypeFacts.Any || IsTypeParameterInScope(element) ||
+                _currentModule.Newtypes.ContainsKey(element) ||
+                FletTypeFacts.IsOrderableKeyType(element) || element is FletTypeFacts.Duration or FletTypeFacts.Angle)
+            {
+                return;
+            }
+            Report(
+                "FLET1249",
+                $"sort() orders numbers or Strings, so it cannot order the '{element}' values of this List; " +
+                $"give it a comparator: sort(fun(a: {element}, b: {element}): Int {{ ... }}).",
+                memberAccess.NameToken.Span);
+            return;
+        }
+
+        ExpressionSyntax argument = call.Arguments[0] is ReferenceExpressionSyntax reference
+            ? reference.Target
+            : call.Arguments[0];
+        string compareType = InferExpressionType(argument);
+        if (compareType == FletTypeFacts.Any)
+            return;
+        if (FletTypeFacts.TryGetFunctionType(compareType, out string[] parameters, out string result) &&
+            parameters.Length == 2 &&
+            parameters.All(parameter => IsTypeAssignableTo(element, parameter)) &&
+            (result == FletTypeFacts.Any || FletTypeFacts.IsIntegerType(result)))
+        {
+            return;
+        }
+        Report(
+            "FLET1216",
+            $"Argument for member parameter 'compare' expects 'fun({element}, {element}): Int', " +
+            $"but received '{compareType}'.",
+            call.Arguments[0].Span);
     }
 
     private void ValidateTypedMapMemberArguments(
@@ -5787,7 +5907,24 @@ internal sealed partial class BytecodeCompiler
             span);
     }
 
-    private string InferExpressionType(ExpressionSyntax expression) => expression switch
+    private string InferExpressionType(ExpressionSyntax expression)
+    {
+        // A call's callee is never read as a style's value (s.card is s.card(), but not the s.card of s.card()).
+        if (expression is CallExpressionSyntax { Target: MemberAccessExpressionSyntax callee } && _calledMembers.Add(callee))
+        {
+            try
+            {
+                return InferExpressionTypeCore(expression);
+            }
+            finally
+            {
+                _calledMembers.Remove(callee);
+            }
+        }
+        return InferExpressionTypeCore(expression);
+    }
+
+    private string InferExpressionTypeCore(ExpressionSyntax expression) => expression switch
     {
         NameExpressionSyntax name when TryInferExternConstantType(name, out string externConstantType) =>
             externConstantType,
@@ -5832,6 +5969,7 @@ internal sealed partial class BytecodeCompiler
             when TryGetQualifiedModuleMemberName(newtypeMember, out string? qualifiedNewtypeName) &&
                  TryResolveNewtype(qualifiedNewtypeName, out NewtypeBuilder? qualifiedNewtype) &&
                  qualifiedNewtype is not null => GetVisibleNewtypeName(qualifiedNewtype),
+        CallExpressionSyntax call when TryInferUiCallType(call, out string uiCallType) => uiCallType,
         CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
             inferredCollection,
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
@@ -5884,7 +6022,11 @@ internal sealed partial class BytecodeCompiler
             return memberAccess.NameToken.Text == "done" ? FletTypeFacts.Bool : FletTypeFacts.Any;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
-            return InferFunctionValueType(memberAccess, function);
+        {
+            return IsStyleRead(memberAccess, function)
+                ? InferExpressionType(StyleReadCall(memberAccess))
+                : InferFunctionValueType(memberAccess, function);
+        }
         string explicitOptionalType = InferExpressionType(memberAccess.Receiver);
         if (FletTypeFacts.TryGetOptionalValueType(explicitOptionalType, out string optionalValueType))
         {
@@ -6797,7 +6939,8 @@ internal sealed partial class BytecodeCompiler
         string? InferredTypeName,
         bool IsReference = false,
         LengthUnit? KnownLengthUnit = null,
-        FunctionBuilder? Owner = null);
+        FunctionBuilder? Owner = null,
+        string? MarkupType = null);
 
     private sealed record ConditionBinding(string Name, VariableSymbol Symbol);
 

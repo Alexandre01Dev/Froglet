@@ -13,6 +13,7 @@ internal sealed class CliArguments
     {
         "registry", "token", "read-token", "scope", "packages", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "key", "label",
+        "page",
         "from", "only", "owner", "tiers",
         "kind", "targets", "platforms", "forbid", "license", "description"
     };

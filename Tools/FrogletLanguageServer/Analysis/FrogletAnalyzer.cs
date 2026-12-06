@@ -181,6 +181,7 @@ public sealed class FrogletAnalyzer
         Froglet.StandardLibrary.Trace.TraceApi.ModuleName,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.WebHostModule,
         Froglet.StandardLibrary.Platform.StandardPlatformModule.NativeHostModule,
+        Froglet.StandardLibrary.SystemInfo.SystemApi.NativeHostModule,
     ];
 
     /// <summary>

@@ -98,6 +98,90 @@ static uint64_t froglet_now_ns(void) {
 #endif
 }
 
+/*
+ * std.now() (FROGLET_SPEC.md §10.3): real, monotonic time in seconds, counted from the first reading in this runtime —
+ * the meaning of the virtual machine's FletClock.System, a Stopwatch counted from its first use in the process. The
+ * clock is monotonic, unaffected by changes to the wall clock, so `now() - started` is a duration: CLOCK_MONOTONIC on
+ * POSIX, QueryPerformanceCounter on Windows (GetSystemTimePreciseAsFileTime is the wall clock, which can step back).
+ *
+ * glibc and musl hide clock_gettime and CLOCK_MONOTONIC under a strict -std=c11, which is how libraries are built;
+ * on Linux the call is the kernel's, with an int clock id and CLOCK_MONOTONIC 1 in every C library, so it is
+ * declared here. Elsewhere without CLOCK_MONOTONIC the C11 wall clock stands in.
+ */
+#if !defined(_WIN32)
+#if defined(CLOCK_MONOTONIC)
+#define FROGLET_CLOCK_MONOTONIC CLOCK_MONOTONIC
+#elif defined(__linux__)
+extern int clock_gettime(int clock, struct timespec *time);
+#define FROGLET_CLOCK_MONOTONIC 1
+#endif
+#endif
+
+/* The clock's reading in its own ticks: nanoseconds, or performance-counter ticks on Windows. */
+static int64_t froglet_clock_ticks(void) {
+#if defined(_WIN32)
+    LARGE_INTEGER counter;
+    QueryPerformanceCounter(&counter);
+    return (int64_t)counter.QuadPart;
+#else
+    struct timespec now;
+#if defined(FROGLET_CLOCK_MONOTONIC)
+    clock_gettime(FROGLET_CLOCK_MONOTONIC, &now);
+#else
+    timespec_get(&now, TIME_UTC);
+#endif
+    return (int64_t)now.tv_sec * 1000000000 + (int64_t)now.tv_nsec;
+#endif
+}
+
+static int64_t froglet_clock_origin;
+
+/* The origin is taken once; workers share the runtime's origin, so it is taken under a once guard there. */
+#if defined(FROGLET_RT_WORKERS) && defined(_WIN32)
+static INIT_ONCE froglet_clock_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK froglet_clock_start(PINIT_ONCE once, PVOID parameter, PVOID *context) {
+    (void)once;
+    (void)parameter;
+    (void)context;
+    froglet_clock_origin = froglet_clock_ticks();
+    return TRUE;
+}
+#define FROGLET_CLOCK_START() InitOnceExecuteOnce(&froglet_clock_once, froglet_clock_start, NULL, NULL)
+#elif defined(FROGLET_RT_WORKERS)
+#include <pthread.h>
+static pthread_once_t froglet_clock_once = PTHREAD_ONCE_INIT;
+
+static void froglet_clock_start(void) {
+    froglet_clock_origin = froglet_clock_ticks();
+}
+#define FROGLET_CLOCK_START() pthread_once(&froglet_clock_once, froglet_clock_start)
+#else
+/* One thread runs a runtime built without workers, as the scheduler's contract says. */
+static bool froglet_clock_started;
+#define FROGLET_CLOCK_START()                                  \
+    do {                                                       \
+        if (!froglet_clock_started) {                          \
+            froglet_clock_origin = froglet_clock_ticks();      \
+            froglet_clock_started = true;                      \
+        }                                                      \
+    } while (0)
+#endif
+
+FROGLET_RT_API double froglet_clock_now(void) {
+    FROGLET_CLOCK_START();
+    int64_t elapsed = froglet_clock_ticks() - froglet_clock_origin;
+    if (elapsed < 0)
+        elapsed = 0;
+#if defined(_WIN32)
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    return (double)(elapsed / frequency.QuadPart) + (double)(elapsed % frequency.QuadPart) / (double)frequency.QuadPart;
+#else
+    return (double)(elapsed / 1000000000) + (double)(elapsed % 1000000000) / 1e9;
+#endif
+}
+
 /* The collector's lists of cells: the root buffer, its spare, the marking stack, the garbage and the dying. */
 typedef struct FrogletNode {
     void *cell;

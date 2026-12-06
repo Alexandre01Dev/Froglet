@@ -291,6 +291,29 @@ internal sealed class FletList : IReadOnlyList<FletValue>
     }
 
     /// <summary>
+    /// Sorts a list in the Int form in place, ascending, and moves the version (List.sort, FletListSort). Equal Ints
+    /// are indistinguishable, so an unstable sort orders them exactly as the stable one would.
+    /// </summary>
+    internal void SortIntegers()
+    {
+        Array.Sort(Integers, 0, _count);
+        Version++;
+    }
+
+    /// <summary>
+    /// Writes <paramref name="ordered"/> — this list's own elements, sorted — over them, and moves the version once
+    /// (List.sort, FletListSort). It holds exactly <see cref="Count"/> values, so the list keeps its form.
+    /// </summary>
+    internal void StoreSorted(ReadOnlySpan<FletValue> ordered)
+    {
+        if (ordered.Length != _count)
+            throw new ArgumentException("A sorted list must hold the list's own elements.", nameof(ordered));
+        for (int index = 0; index < ordered.Length; index++)
+            Store(index, ordered[index]);
+        Version++;
+    }
+
+    /// <summary>
     /// Moves the elements to a wider form, for good, keeping the capacity: something the present form cannot hold
     /// exactly is arriving.
     /// </summary>

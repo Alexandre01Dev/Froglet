@@ -32,6 +32,14 @@ internal interface IFletObjectRuntime
 
     FletValue CopyValue(FletValue value);
 
+    /// <summary>
+    /// Calls a function value of this runtime from inside a native member — <c>List.sort</c>'s comparator — and
+    /// returns its result. A value of another runtime is FLET2028 and a wrong arity FLET2029, as a call in the program
+    /// is. When the function fails, this throws an exception that the runtime's own native-call boundary turns back
+    /// into that failure — the thrown value itself, catchable by the program — so a native lets it pass untouched.
+    /// </summary>
+    FletValue CallFunction(FletValue function, ReadOnlySpan<FletValue> arguments);
+
     bool AreObjectsEqual(FletObject left, FletObject right);
 
     int GetObjectHashCode(FletObject value);

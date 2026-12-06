@@ -1,0 +1,12 @@
+project std.system {
+    bundled
+    description = "Read the machine's processes and their memory, never change them"
+    license     = "Froglet"
+    capabilities  system
+    modules       std.system
+    internal      nativesystem
+    implementation {
+        generated = "Froglet.StandardLibrary.SystemInfo.StandardSystemModule"
+        module    = "Froglet.StandardLibrary.SystemInfo.NativeSystemModule"
+    }
+}

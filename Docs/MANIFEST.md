@@ -86,6 +86,7 @@ B block, S statement.
 | `keywords a b` | `keywords = ["a", "b"]` | P | |
 | `registry <url>` | `registry = "<url>"` | P | |
 | `registry work <url>` (repeated) | `registries { work = "<url or folder>" }` | B | named registries (PACKAGES.md, Private libraries); a name is lowercase, not `default` or `path`; one name and one address each; no login, password, query or fragment in an address |
+| `sources src`, `site dist`, `public public` | `sources = "src"` … | P | the project's folders (FROGLET_SPEC.md §15.1.3) |
 | `edition strict` | `edition = strict` | P | |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
@@ -140,6 +141,7 @@ form (quoted in `project.pad`, bare in `froglet.fletproj`).
 | `FLET1523` | warning | an old manifest, read until its end of support: the line format, or the name `froglet.fletproj`, or both; the quick fix and `frog migrate` convert and rename it |
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
 | `FLET1525` | error | a limit of §2 exceeded |
+| `FLET1526` | error | a project folder (`sources`, `site`, `public`) that is not a relative folder inside the project, or one named twice |
 
 Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
 the value's span.

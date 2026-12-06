@@ -62,13 +62,22 @@ internal sealed partial class Cli
         // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.mobile.flet or
         // logic.native.flet, when there is one, is the build's.
         entry = FletPlatforms.ResolveSourceFile(entry, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));
+        // A site's library is named after its application's file, the name the host looks it up by (scalpel.fletx's
+        // library is .lily/froglet/libscalpel.so, scalpel.native.fletx's too).
+        FletProjectManifest? manifest = project?.Manifest;
+        string? site = manifest?.FullPathOf(manifest.SiteFolder);
+        string? siteName = site is null ? null : Path.GetFileNameWithoutExtension(FletPage.ApplicationFile(entry) ?? entry);
         string name = _args.Value("name") is { } requested
             ? FletCLibrary.IsValidName(requested)
                 ? requested
                 : throw new CliUsageException($"--name '{requested}' is not a C identifier: use letters, digits and '_'.")
-            : FletCLibrary.TryNormalizeName(project?.Package.Name ?? Path.GetFileNameWithoutExtension(entry))
+            : FletCLibrary.TryNormalizeName(siteName ?? project?.Package.Name ?? Path.GetFileNameWithoutExtension(entry))
                 ?? throw new CliUsageException("The library needs a name: --name mylib.");
-        string output = Path.GetFullPath(_args.Value("output") ?? Path.Combine(project?.Directory ?? Path.GetDirectoryName(entry)!, "build"));
+        // A project with a site folder (FROGLET_SPEC.md §15.1.3) builds the whole site there: the library where the
+        // host loads it (<site>/.lily/froglet), the page, its style sheets and the public files beside it.
+        string output = Path.GetFullPath(_args.Value("output") ?? (site is not null
+            ? Path.Combine(site, ".lily", "froglet")
+            : Path.Combine(project?.Directory ?? Path.GetDirectoryName(entry)!, "build")));
 
         if (project is not null && NeedsInstall(project))
             await InstallBeforeRun(project);
@@ -144,8 +153,81 @@ internal sealed partial class Cli
             details.Add("A program linking the static library also links: " + string.Join(", ", library.NativeLibraries));
         details.Add($"built with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
             DisplayPath(Path.Combine(output, "src")));
+        if (site is not null && manifest!.FullPathOf(manifest.PublicFolder) is { } publicFolder)
+            details.Add(CopyPublic(publicFolder, site));
+        if (WritePage(entry, compiled, manifest, site) is { } pageNote)
+            details.Add(pageNote);
         Succeed($"Built the C library {name}", details);
         return 0;
+    }
+
+    /// <summary>
+    /// The page of a module with markup (Froglet.Compilation.FletPage): an application (a .fletx file exporting App)
+    /// gets its whole page, &lt;name&gt;.html beside it or --page; a page that exists gets the templates the
+    /// components clone. Answers what was done, for the report.
+    /// </summary>
+    /// <summary>
+    /// Copies the project's public folder into the site as it is (a web app manifest, icons): a file is written only
+    /// when it differs, so a build that changes nothing leaves the site's dates alone. Answers what was done.
+    /// </summary>
+    private string CopyPublic(string publicFolder, string site)
+    {
+        if (!Directory.Exists(publicFolder))
+            return $"{DisplayPath(publicFolder)} does not exist: no public file copied";
+        int copied = 0;
+        int total = 0;
+        foreach (string file in Directory.EnumerateFiles(publicFolder, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(site, Path.GetRelativePath(publicFolder, file));
+            total++;
+            if (File.Exists(target) && new FileInfo(target).Length == new FileInfo(file).Length &&
+                File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(file)))
+                continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+            copied++;
+        }
+        return $"{DisplayPath(site)}  the site, with {FrogFormat.Count(total, "public file", "public files")} " +
+            $"({copied} copied)";
+    }
+
+    private string? WritePage(string entry, FletCompilationResult compiled, FletProjectManifest? manifest, string? site)
+    {
+        IReadOnlyDictionary<string, string> templates = FletPage.TemplatesOf(compiled.Module!);
+        IReadOnlyDictionary<string, string> sheets = FletPage.StyleSheetsOf(compiled);
+        // (A native entry, app.native.fletx, may leave App out: its page is still app.fletx's, app.html.)
+        string? application = FletPage.ApplicationFile(entry);
+        string? page = _args.Value("page") is { } given ? Path.GetFullPath(given)
+            : application is null ? null
+            : site is not null ? Path.Combine(site, Path.GetFileNameWithoutExtension(application) + ".html")
+            : Path.ChangeExtension(application, ".html");
+        if (page is not null)
+            Directory.CreateDirectory(Path.GetDirectoryName(page)!);
+        // The style modules' CSS (a .moss file's), beside the page, or beside the entry when there is no page.
+        string sheetFolder = Path.GetDirectoryName(page ?? entry)!;
+        foreach ((string sheet, string css) in sheets)
+        {
+            string sheetPath = Path.Combine(sheetFolder, sheet);
+            if (!File.Exists(sheetPath) || File.ReadAllText(sheetPath, Encoding.UTF8) != css)
+                File.WriteAllText(sheetPath, css, new UTF8Encoding(false));
+        }
+        if (page is null)
+        {
+            return templates.Count == 0
+                ? sheets.Count == 0 ? null : $"{FrogFormat.Count(sheets.Count, "style sheet", "style sheets")} written beside the entry"
+                : $"{FrogFormat.Count(templates.Count, "template", "templates")} not written: name the page that holds them with --page page.html";
+        }
+        string? existing = File.Exists(page) ? File.ReadAllText(page, Encoding.UTF8) : null;
+        string html = existing is not null && !FletPage.IsGenerated(existing)
+            ? FletPage.WithTemplates(existing, templates)
+            : FletPage.Generate(
+                FletPage.TitleOf(manifest, Path.GetFileNameWithoutExtension(application ?? entry)),
+                Path.GetFileName(application ?? entry),
+                Froglet.Js.Web.FletWebSite.StyleSheetsBeside(page), templates, FletPage.ManifestBeside(page),
+                FletPageTheme.Of(manifest));
+        if (html != existing)
+            File.WriteAllText(page, html, new UTF8Encoding(false));
+        return $"{DisplayPath(page)}  the page, with {FrogFormat.Count(templates.Count, "template", "templates")}";
     }
 
     /// <summary>
@@ -205,8 +287,8 @@ internal sealed partial class Cli
             string entry = Path.GetFullPath(file);
             if (!File.Exists(entry))
                 throw new FrogPackageException($"The file '{DisplayPath(entry)}' does not exist.");
-            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
-                throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
+            if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(entry))
+                throw new CliUsageException($"'{file}' is not a Froglet file (.flet, .fletx).");
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
             return (entry, root is null ? null : LoadProjectExact(root));
         }

@@ -59,6 +59,12 @@ internal sealed class SourceModule
     /// <summary>The installed library package this module belongs to; null for the project's own modules.</summary>
     public FletInstalledPackage? Package { get; }
 
+    /// <summary>
+    /// The name a generated module is included by (<c>std.system</c>, <c>std.platform</c>…), its text written by the
+    /// compiler or a provider; null for a module someone wrote.
+    /// </summary>
+    public string? GeneratedName { get; set; }
+
     public SyntaxTree SyntaxTree { get; }
 
     public int SourceIndex { get; }
@@ -77,6 +83,9 @@ internal sealed class SourceModule
 
     /// <summary>Constant modules included by string path, by alias.</summary>
     public Dictionary<string, ConstantModuleBinding> ConstantModules { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The aliases of style modules (a .moss file): <c>alias.name</c> reads a style that needs no argument.</summary>
+    public HashSet<string> StyleAliases { get; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>A constant module bound to an alias by <c>include "file.ext" as alias</c>.</summary>
@@ -143,7 +152,6 @@ internal sealed class SourceModuleGraphResult(
 internal sealed class SourceModuleGraphBuilder
 {
     private readonly Dictionary<string, FletSourceMap> _sourceMaps = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (SourceModule Module, bool IsStyle)> _providerSourceModules = new(StringComparer.Ordinal);
     private readonly FletHost _host;
     private readonly FletProjectSettings _projectSettings;
     private readonly string? _sourceRoot;
@@ -154,6 +162,7 @@ internal sealed class SourceModuleGraphBuilder
     private readonly List<SourceText> _sources = [];
     private readonly Dictionary<string, FletFeatureManifest> _activeFeatures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FletConstantModule?> _constantModulesByPath = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SourceModule Module, bool IsStyle)> _providerSourceModules = new(StringComparer.Ordinal);
     private readonly List<FletProviderModuleInfo> _providerModules = [];
     private readonly HashSet<string> _validatedPackages = new(StringComparer.Ordinal);
     private readonly HashSet<SourceModule> _generatedModules = new(ReferenceEqualityComparer.Instance);
@@ -175,7 +184,11 @@ internal sealed class SourceModuleGraphBuilder
         _extensions = extensions;
         _platforms = platforms;
         string entryPath = entryTree.Text.FilePath;
-        if (!IsMemoryPath(entryPath))
+        // Dotted paths resolve from the manifest's sources folder when it names one (FROGLET_SPEC.md §15.1.3), so a
+        // test beside the sources imports them as the entry does; else from the entry's folder.
+        if (projectSettings.Manifest?.FullPathOf(projectSettings.Manifest.SourcesFolder) is { } sources)
+            _sourceRoot = sources;
+        else if (!IsMemoryPath(entryPath))
             _sourceRoot = Path.GetDirectoryName(Path.GetFullPath(entryPath));
 
         _sources.Add(entryTree.Text);
@@ -307,11 +320,12 @@ internal sealed class SourceModuleGraphBuilder
                 not NewtypeDeclarationSyntax and
                 not EnumDeclarationSyntax and
                 not ExternHandleDeclarationSyntax and
-                not ExternConstantDeclarationSyntax)
+                not ExternConstantDeclarationSyntax and
+                not VariableDeclarationSyntax { IsReference: false })
             {
                 string message = statement is EventDeclarationSyntax
                     ? "Event declarations are only allowed in the entry module."
-                    : "Imported modules cannot execute top-level statements yet.";
+                    : "Imported modules cannot execute top-level statements yet (their own variables excepted).";
                 Report("FLET1307", message, module, statement.Span);
             }
         }
@@ -367,7 +381,11 @@ internal sealed class SourceModuleGraphBuilder
             : import.PathSegments.Take(import.PathSegments.Count - 1).Select(segment => segment.Text).ToArray();
         string moduleName = string.Join('.', moduleSegments);
         SourceModule? target;
-        if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
+        if (IsBuiltInSourceModule(moduleName))
+        {
+            target = LoadBuiltInModule(moduleName, module, import.Span);
+        }
+        else if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
         {
             target = LoadGeneratedModule(generator, module, import.Span);
         }
@@ -392,7 +410,7 @@ internal sealed class SourceModuleGraphBuilder
             return;
 
         IEnumerable<string> symbols = import.IsWildcard
-            ? target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal)
+            ? target.Exports.Keys.Where(name => !FletFormVariants.IsPicker(name)).OrderBy(name => name, StringComparer.Ordinal)
             : GetRequestedSymbols(import);
         foreach (string symbolName in symbols)
         {
@@ -406,12 +424,13 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             }
 
+            // (A function with variants by the device's form: the importer is given the one that picks.)
             AddResolvedImport(
                 module,
                 import.Span,
                 symbolName,
                 target,
-                symbolName,
+                FletFormVariants.ImportedName(target, symbolName),
                 null,
                 null,
                 importedNames,
@@ -472,7 +491,11 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         SourceModule? target;
-        if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
+        if (IsBuiltInSourceModule(moduleName))
+        {
+            target = LoadBuiltInModule(moduleName, module, include.Span);
+        }
+        else if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
         {
             target = LoadGeneratedModule(generator, module, include.Span);
         }
@@ -509,13 +532,15 @@ internal sealed class SourceModuleGraphBuilder
     {
         foreach (string symbolName in target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal))
         {
+            if (FletFormVariants.IsPicker(symbolName))
+                continue;
             AddIncludedImport(
                 module,
                 include.Span,
                 alias,
                 symbolName,
                 target,
-                symbolName,
+                FletFormVariants.ImportedName(target, symbolName),
                 null,
                 null,
                 importedNames);
@@ -560,7 +585,8 @@ internal sealed class SourceModuleGraphBuilder
             return;
         }
         string extension = Path.GetExtension(fullPath);
-        if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".fletx", StringComparison.OrdinalIgnoreCase))
         {
             SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package);
             if (target is not null)
@@ -596,14 +622,17 @@ internal sealed class SourceModuleGraphBuilder
         FletConstantModule? constantModule = LoadConstantModule(provider, fullPath, module, include);
         if (_providerSourceModules.TryGetValue(CanonicalKey(fullPath), out (SourceModule Module, bool IsStyle) sourced))
         {
-            // The file is a module of functions and types (a language workbench's lowering): the alias's members are
-            // its exports, and its enums are also known under their own names.
+            // The file is a module of functions and types (a style sheet, a language workbench's lowering): the
+            // alias's members are its exports, and its enums are also known under their own names (ItemSize.small
+            // beside s.item(size: …)).
             AddSourceModuleExports(module, include, alias, sourced.Module, importedNames);
             foreach ((string name, StatementSyntax declaration) in sourced.Module.Exports.OrderBy(export => export.Key, StringComparer.Ordinal))
             {
                 if (declaration is EnumDeclarationSyntax)
                     AddIncludedImport(module, include.Span, null, name, sourced.Module, name, null, null, importedNames);
             }
+            if (sourced.IsStyle)
+                module.StyleAliases.Add(alias);
             return;
         }
         if (constantModule is null)
@@ -662,7 +691,10 @@ internal sealed class SourceModuleGraphBuilder
         if (_diagnostics.Count > before)
             module = null;
 
-        _providerModules.Add(new FletProviderModuleInfo(include.ModuleQualifiedName, fullPath, false, null));
+        _providerModules.Add(new FletProviderModuleInfo(include.ModuleQualifiedName, fullPath, false, null)
+        {
+            StyleSheet = result.StyleSheet
+        });
         _constantModulesByPath[key] = module;
         if (result.Source is { } generated && _diagnostics.Count == before)
         {
@@ -685,6 +717,7 @@ internal sealed class SourceModuleGraphBuilder
             if (result.SourceMap is null && owner is null)
                 _generatedModules.Add(sourceModule);
             _generatedModuleNames[sourceModule] = include.ModuleQualifiedName;
+            sourceModule.GeneratedName = include.ModuleQualifiedName;
             string moduleKey = CanonicalKey(virtualPath + "#" + key);
             _modulesByPath[moduleKey] = sourceModule;
             VisitModule(sourceModule, moduleKey);
@@ -722,6 +755,34 @@ internal sealed class SourceModuleGraphBuilder
             ValidateConstantExports(export.Members, source, visiting);
             visiting.Remove(export);
         }
+    }
+
+    /// <summary>std.ui is Froglet the compiler carries: a module wherever the host has std.dom.</summary>
+    private bool IsBuiltInSourceModule(string moduleName) =>
+        moduleName == StandardLibrary.Ui.StandardUiSource.ModuleName &&
+        _host.TryGetModuleInfo(StandardLibrary.Dom.DomApi.ModuleName, out _);
+
+    private SourceModule? LoadBuiltInModule(string moduleName, SourceModule requestingModule, TextSpan requestSpan)
+    {
+        string virtualPath = StandardLibrary.Ui.StandardUiSource.VirtualPath;
+        string key = CanonicalKey(virtualPath);
+        if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
+            return existing;
+
+        SyntaxTree tree = ParseModuleTree(StandardLibrary.Ui.StandardUiSource.Source, virtualPath);
+        if (tree.Diagnostics.Count > 0)
+        {
+            _diagnostics.AddRange(tree.Diagnostics);
+            return null;
+        }
+
+        SourceModule module = CreateModule(tree, isEntry: false);
+        _generatedModules.Add(module);
+        _generatedModuleNames[module] = moduleName;
+        module.GeneratedName = moduleName;
+        _modulesByPath.Add(key, module);
+        VisitModule(module, key);
+        return module;
     }
 
     private SourceModule? LoadGeneratedModule(
@@ -788,6 +849,7 @@ internal sealed class SourceModuleGraphBuilder
         SourceModule module = CreateModule(tree, isEntry: false);
         _generatedModules.Add(module);
         _generatedModuleNames[module] = provider.ModuleName;
+        module.GeneratedName = provider.ModuleName;
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
@@ -1540,10 +1602,13 @@ internal sealed class SourceModuleGraphBuilder
         SyntaxTree tree = _extensions is null
             ? SyntaxTree.Parse(text)
             : _extensions.ParseAndLower(text, _diagnostics);
-        // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
-        if (FletSourceSynthesis.Generate(tree, _host.BuildTarget) is not { } decoders)
+        // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis); and a
+        // component file's variants by the device's form (FletFormVariants).
+        string? synthesized = FletSourceSynthesis.Generate(tree, _host.BuildTarget);
+        string? forms = tree.Diagnostics.Count == 0 ? FletFormVariants.Generate(tree, _diagnostics) : null;
+        if (synthesized is null && forms is null)
             return tree;
-        SourceText augmented = text.Append("\n" + decoders);
+        SourceText augmented = text.Append("\n" + synthesized + forms);
         return _extensions is null
             ? SyntaxTree.Parse(augmented)
             : _extensions.ParseAndLower(augmented, _diagnostics);
@@ -1604,8 +1669,9 @@ internal sealed class SourceModuleGraphBuilder
         owner = module.Package;
         string root = owner?.RootDirectory ?? _sourceRoot!;
         // A per-platform file (name.ios.flet, name.phone.flet, name.native.flet, name.web.flet) stands for the module
-        // in the program of the platforms it covers (FROGLET_SPEC.md §15.4.4).
-        if (!TryResolvePlatformFile(Path.GetFullPath(Path.Combine(root, Path.Combine(segments)) + ".flet"), module,
+        // in the program of the platforms it covers (FROGLET_SPEC.md §15.4.4); a component file (name.fletx) when the
+        // module has no .flet file.
+        if (!TryResolvePlatformFile(ModuleBasePath(Path.GetFullPath(Path.Combine(root, Path.Combine(segments)))), module,
                 segments, pathSpan.Length > 0 ? pathSpan : span, out path))
             return false;
         if (File.Exists(path))
@@ -1617,7 +1683,7 @@ internal sealed class SourceModuleGraphBuilder
             ownName == segments[0] + "." + segments[1])
         {
             return TryResolvePlatformFile(
-                FletInstalledPackageSet.ModuleBasePath(root, ownName!, segments.Skip(2)) + ".flet", module, segments,
+                ModuleBasePath(FletInstalledPackageSet.ModuleBasePath(root, ownName!, segments.Skip(2))), module, segments,
                 pathSpan.Length > 0 ? pathSpan : span, out path);
         }
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
@@ -1664,7 +1730,7 @@ internal sealed class SourceModuleGraphBuilder
         // The package's files sit under its short name: frogengine.paged_map.codecs and the old paged_map.codecs both
         // read <root>/paged_map/codecs.flet.
         return TryResolvePlatformFile(
-            FletInstalledPackageSet.ModuleBasePath(target.RootDirectory, target.Name, segments.Skip(consumed)) + ".flet", module,
+            ModuleBasePath(FletInstalledPackageSet.ModuleBasePath(target.RootDirectory, target.Name, segments.Skip(consumed))), module,
             segments, pathSpan.Length > 0 ? pathSpan : span, out path);
     }
 
@@ -1685,6 +1751,31 @@ internal sealed class SourceModuleGraphBuilder
     }
 
     /// <summary>
+    /// The base file of the module at <paramref name="stem"/>: <c>stem.flet</c> when it or one of its per-platform
+    /// files exists, else the component file <c>stem.fletx</c> (or its per-target file) when that one exists, else
+    /// <c>stem.flet</c> (reported missing as before).
+    /// </summary>
+    private string ModuleBasePath(string stem)
+    {
+        string plain = stem + ".flet";
+        if (File.Exists(plain) || HasPerPlatformFiles(stem, ".flet"))
+            return plain;
+        string markup = stem + ".fletx";
+        return File.Exists(markup) || HasPerPlatformFiles(stem, ".fletx") ? markup : plain;
+    }
+
+    private static bool HasPerPlatformFiles(string stem, string extension)
+    {
+        string? directory = Path.GetDirectoryName(stem);
+        if (directory is null || !Directory.Exists(directory))
+            return false;
+        string name = Path.GetFileName(stem);
+        return Directory.EnumerateFiles(directory, name + ".*" + extension)
+            .Any(file => file.EndsWith(extension, StringComparison.OrdinalIgnoreCase) &&
+                Path.GetFileName(file)[(name.Length + 1)..^extension.Length].IndexOf('.') < 0);
+    }
+
+    /// <summary>
     /// The file of the module <paramref name="basePath"/> for the platform being checked; false, after FLET4121, when
     /// the module has files for other platforms only.
     /// </summary>
@@ -1695,7 +1786,8 @@ internal sealed class SourceModuleGraphBuilder
         TextSpan pathSpan,
         out string path)
     {
-        if (_platforms is null)
+        // A component file (name.fletx) has per-target files only (name.native.fletx, FROGLET_SPEC.md §15.3).
+        if (_platforms is null || basePath.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase))
         {
             path = FletBuildTargets.ResolveSourceFile(basePath, _host.BuildTarget);
             return true;

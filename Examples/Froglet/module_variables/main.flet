@@ -1,0 +1,9 @@
+// Module variables: scores/board.flet keeps its points between calls; main.flet's own `points` is another variable.
+import scores.board.{score, win};
+
+var points = 1;
+print(score());   // 10
+win(0);
+win(1);
+print(score());   // 35
+print(points);    // 1

@@ -2098,6 +2098,27 @@ internal sealed partial class CFunctionEmitter(
                     : TryStore(index, receiverDepth, search!, IntegerType, owned: false, out reason);
             }
 
+            // FletListSort's merge sort, comparator calls and failures included (froglet_list_sort).
+            case ("sort", 0 or 1):
+            {
+                string compare = "froglet_null()";
+                if (arguments == 1)
+                {
+                    if (!TryPeek(state, depth - 1, out string? function, out reason) ||
+                        !TryConvert(function!, Effective(state, depth - 1), IlValueType.Dynamic, out string? boxed,
+                            out reason))
+                    {
+                        return false;
+                    }
+                    compare = boxed!;
+                }
+                _body.Append("    froglet_list_sort(").Append(list!).Append(", ").Append(compare).Append(", ")
+                    .Append(arguments == 1 ? "true" : "false").AppendLine(", status);");
+                EmitStatusCheck();
+                ForgetSlot(receiverDepth);
+                return true;
+            }
+
             default:
                 reason = UnsupportedList($"the method '{name}' with {arguments} argument(s)");
                 return false;

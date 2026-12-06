@@ -43,11 +43,15 @@ internal static class CNativeFunctions
 
     private static readonly ConcurrentDictionary<(string QualifiedName, int Arguments), Native> s_natives = new();
 
-    /// <summary>std.dom and std.json are entries of this table, declared by FletCDom; std's UTF-8 by FletCUtf8.</summary>
+    /// <summary>std.dom and std.json are entries of this table, declared by FletCDom; std's UTF-8 by FletCUtf8; std.now
+    /// is the runtime's clock.</summary>
     static CNativeFunctions()
     {
         FletCDom.Register();
         FletCUtf8.Register();
+        // now(): the seconds of a monotonic clock since its first reading, as a Duration (a Float), in froglet-rt.c.
+        Runtime.FletTypeFacts.TryGetNumericType(Runtime.FletTypeFacts.Float, out Runtime.FletNumericType? seconds);
+        Register("std.now", 0, new Native([], IlValueType.FromNumeric(seconds!), "froglet_clock_now", TakesStatus: false));
     }
 
     /// <summary>
