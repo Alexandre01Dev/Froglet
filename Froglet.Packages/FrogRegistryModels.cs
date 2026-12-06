@@ -60,7 +60,9 @@ public sealed record FrogPublishedVersion(
     IReadOnlyList<FrogUpstream>? Upstream = null,
     FrogSignature? Signature = null,
     IReadOnlyDictionary<string, string>? Registries = null,
-    IReadOnlyList<string>? OptionalCapabilities = null)
+    IReadOnlyList<string>? OptionalCapabilities = null,
+    IReadOnlyList<FrogPublishedCommand>? Commands = null,
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? Sandbox = null)
 {
     /// <summary>The declared capabilities, never null, in documented order.</summary>
     [JsonIgnore]
@@ -86,6 +88,9 @@ public sealed record FrogPublishedVersion(
 /// <summary>Where a repackaged package's code comes from: the upstream source and its version.</summary>
 public sealed record FrogUpstream(string Url, string Version);
 
+/// <summary>A command a version provides (<c>frog tool install</c>, <c>frog x</c>): its name and what it does.</summary>
+public sealed record FrogPublishedCommand(string Name, string? Description = null);
+
 /// <summary>One search result: a package and its latest version.</summary>
 public sealed record FrogSearchHit(
     string Name,
@@ -93,7 +98,8 @@ public sealed record FrogSearchHit(
     string? Description,
     IReadOnlyList<string>? Keywords,
     int VersionCount,
-    IReadOnlyList<string>? Capabilities = null);
+    IReadOnlyList<string>? Capabilities = null,
+    IReadOnlyList<string>? Commands = null);
 
 /// <summary>The registry wire format: the same JSON is served over HTTP and stored on disk.</summary>
 [JsonSourceGenerationOptions(

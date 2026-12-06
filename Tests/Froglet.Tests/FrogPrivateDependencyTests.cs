@@ -765,7 +765,7 @@ public sealed class FrogPrivateDependencyTests : IDisposable
     public void AFormatTwoLockWithAnotherFeaturesFieldsStillReads()
     {
         string two = PlainLockText()
-            .Replace("\"formatVersion\": 1", "\"formatVersion\": 2, \"tools\": { \"fmt\": \"fmt@1.0.0\" }", StringComparison.Ordinal)
+            .Replace("\"formatVersion\": 1", "\"formatVersion\": 2, \"tools\": { }", StringComparison.Ordinal)
             .Replace("\"version\": \"1.2.0\"", "\"version\": \"1.2.0\", \"aiSkills\": { \"review\": \"sha256:" + new string('e', 64) + "\" }",
                 StringComparison.Ordinal);
         Assert.NotNull(FletDependencyLock.Read(Encoding.UTF8.GetBytes(two), out string? error));

@@ -298,6 +298,15 @@ public static class FrogInstaller
         // verified — all before anything is unpacked.
         FrogNativeInstaller natives = FrogNativeInstaller.Plan(request, current, target, archives);
         target = await CheckSignaturesAsync(request, router, current, natives.Lock, resolution, cancellationToken).ConfigureAwait(false);
+        // The project's tools are locked apart (FrogProjectTools): kept as they are for the tools the manifest still
+        // declares at the same range.
+        if (current is { Tools.Count: > 0 })
+        {
+            target = target.WithTools(current.Tools
+                .Where(pair => project.Package.Tools.Any(tool => tool.Name == pair.Key &&
+                    pair.Value.Requires.TryGetValue(tool.Name, out string? range) && range == tool.Requirement))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+        }
         byte[] targetBytes = target.ToBytes();
         bool lockChanges = current is null || !targetBytes.AsSpan().SequenceEqual(current.ToBytes());
         if (request.Frozen && lockChanges)
@@ -795,6 +804,7 @@ public static class FrogPublisher
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);
         // The registry applies the same rules to what it receives; checking here first means nothing is sent.
         FrogPublishRules.Validate(package, files);
+        FrogPublishRules.ValidateCommands(package, archive);
         if (!FrogPublishRules.HasLicenseFile(files))
             warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),

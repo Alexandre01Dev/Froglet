@@ -485,6 +485,7 @@ internal sealed partial class Cli
                     throw new FrogPackageException($"The downloaded frog does not start on this machine ({FrogToolchain.RuntimeIdentifier}).");
                 FrogToolchain.Replace(candidate, real);
                 done.Add($"frog {release.Version}: {DisplayPath(real)}");
+                RelinkAfterSelfUpdate();
             }
         }
         else

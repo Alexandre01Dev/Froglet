@@ -28,7 +28,7 @@ public sealed record ApiToken(long Id, long UserId, string Label, TokenScopes Sc
 public sealed record SigningKey(long Id, long UserId, string KeyId, string PublicKey, string? Label, long CreatedAt, long? RevokedAt);
 
 public sealed record PackageSummary(string Name, string Kind, string? Latest, string? Description, string? Keywords,
-    long Downloads, long CreatedAt, long UpdatedAt);
+    long Downloads, long CreatedAt, long UpdatedAt, string? Commands = null);
 
 public sealed record VersionRecord(string Package, string Version, FrogPublishedVersion Entry, long PublishedAt,
     string? Publisher, bool Yanked, long? YankedAt, string? Readme, string DocStatus, long Downloads);
@@ -178,10 +178,10 @@ public sealed partial class Repository(RegistryDb db)
 
     // ───────────────────────────── packages and versions ─────────────────────────────
 
-    private const string PackageColumns = "name, kind, latest, description, keywords, downloads, created_at, updated_at";
+    private const string PackageColumns = "name, kind, latest, description, keywords, downloads, created_at, updated_at, commands";
 
     private static PackageSummary ReadPackage(DbDataReader r) => new(r.GetString(0), r.GetString(1), r.TextOrNull(2), r.TextOrNull(3),
-        r.TextOrNull(4), r.Long(5), r.Long(6), r.Long(7));
+        r.TextOrNull(4), r.Long(5), r.Long(6), r.Long(7), r.TextOrNull(8));
 
     private const string VersionColumns =
         "v.package, v.version, v.entry_json, v.published_at, u.name, v.yanked, v.yanked_at, v.readme, v.doc_status, v.downloads";
@@ -219,7 +219,7 @@ public sealed partial class Repository(RegistryDb db)
 
     public Task<List<PackageSummary>> PackagesOfAsync(long userId, CancellationToken c = default) =>
         db.ForReads.ReadAsync(s => s.QueryAsync(
-            $"SELECT p.name, p.kind, p.latest, p.description, p.keywords, p.downloads, p.created_at, p.updated_at " +
+            $"SELECT p.name, p.kind, p.latest, p.description, p.keywords, p.downloads, p.created_at, p.updated_at, p.commands " +
             "FROM packages p JOIN package_owners o ON o.package = p.name WHERE o.user_id = @u ORDER BY p.name", ReadPackage, "@u", userId), c);
 
     public Task<List<PackageSummary>> RecentAsync(int limit, CancellationToken c = default) =>
@@ -261,9 +261,10 @@ public sealed partial class Repository(RegistryDb db)
             "WHEN name = @exact THEN 100 " +
             $"WHEN name LIKE @prefix{Escape} THEN 80 " +
             $"WHEN name LIKE @any{Escape} THEN 60 " +
+            $"WHEN LOWER(COALESCE(commands, '')) LIKE @any{Escape} THEN 50 " +
             $"WHEN LOWER(COALESCE(keywords, '')) LIKE @any{Escape} THEN 40 " +
             "ELSE 20 END AS score FROM packages WHERE " +
-            $"name LIKE @any{Escape} OR LOWER(COALESCE(keywords, '')) LIKE @any{Escape} OR LOWER(COALESCE(description, '')) LIKE @any{Escape} " +
+            $"name LIKE @any{Escape} OR LOWER(COALESCE(commands, '')) LIKE @any{Escape} OR LOWER(COALESCE(keywords, '')) LIKE @any{Escape} OR LOWER(COALESCE(description, '')) LIKE @any{Escape} " +
             "ORDER BY score DESC, downloads DESC, name LIMIT @l";
         return db.ForReads.ReadAsync(s => s.QueryAsync(sql, ReadPackage, "@exact", needle, "@prefix", like + "%", "@any", "%" + like + "%",
             "@l", limit), c);
@@ -330,8 +331,9 @@ public sealed partial class Repository(RegistryDb db)
             "SELECT version, entry_json, yanked FROM versions WHERE package = @n", r => (r.GetString(0), r.GetString(1), r.Flag(2)), "@n", name);
         FrogPackageIndex index = new(name, versions.Select(v => FrogJsonAccess.ReadVersion(v.Json) with { Yanked = v.Yanked }).ToArray());
         FrogPublishedVersion? latest = index.Latest;
-        await s.ExecuteAsync("UPDATE packages SET latest = @l, description = @d, keywords = @k, updated_at = @t WHERE name = @n",
+        await s.ExecuteAsync("UPDATE packages SET latest = @l, description = @d, keywords = @k, commands = @c, updated_at = @t WHERE name = @n",
             "@l", latest?.Version, "@d", latest?.Description, "@k", latest?.Keywords is { Count: > 0 } k ? string.Join(' ', k) : null,
+            "@c", latest?.Commands is { Count: > 0 } commands ? string.Join(' ', commands.Select(command => command.Name)) : null,
             "@t", now, "@n", name);
     }
 

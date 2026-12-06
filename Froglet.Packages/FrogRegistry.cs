@@ -182,7 +182,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             if (score > 0)
             {
                 matches.Add((score, new FrogSearchHit(index.Name, latest.Version, latest.Description, latest.Keywords,
-                    index.Versions.Count, latest.RequiredCapabilities)));
+                    index.Versions.Count, latest.RequiredCapabilities,
+                    latest.Commands is { Count: > 0 } commands ? commands.Select(command => command.Name).ToArray() : null)));
             }
         }
 
@@ -372,6 +373,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             throw new FrogPackageException($"A published package must declare 'name' and 'version' in {FletProjectManifest.DefaultFileName}.");
         name = package.Name;
         FrogPublishRules.Validate(package, entries);
+        FrogPublishRules.ValidateCommands(package, archive);
         return new FrogPublishedVersion(
             package.Version.ToString(),
             FrogArchive.Integrity(archive),
@@ -393,7 +395,14 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             Upstream: package.Upstreams.Count == 0
                 ? null
                 : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray(),
-            Registries: FrogPublishRules.DependencyRegistries(package));
+            Registries: FrogPublishRules.DependencyRegistries(package),
+            Commands: package.Commands.Count == 0
+                ? null
+                : package.Commands.Select(command => new FrogPublishedCommand(command.Name, command.Description)).ToArray(),
+            Sandbox: package.Sandbox.IsEmpty
+                ? null
+                : FletCommandSandbox.Keys.Where(key => package.Sandbox.Get(key).Count > 0)
+                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal));
     }
 
     private static void WriteAtomically(string path, byte[] bytes)

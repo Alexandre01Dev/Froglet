@@ -128,6 +128,24 @@ public sealed class FletPackageMetadata
     /// </summary>
     public IReadOnlyList<FletNativeSource> NativeSources { get; internal init; } = [];
 
+    /// <summary>
+    /// The commands the package offers to the terminal (<c>commands { fmt = main }</c>): <c>frog tool install</c>
+    /// puts a launcher for each in <c>~/.frog/bin</c>, <c>frog x</c> runs them in a project.
+    /// </summary>
+    public IReadOnlyList<FletPackageCommand> Commands { get; internal init; } = [];
+
+    /// <summary>What the commands receive when they run (<c>sandbox { fs = [cwd] }</c>), and nothing else.</summary>
+    public FletCommandSandbox Sandbox { get; internal init; } = FletCommandSandbox.Empty;
+
+    /// <summary>The envelope of frog's own refusals as JSON (<c>json-errors { pond = 1 }</c>), empty when not declared.</summary>
+    public IReadOnlyList<FletJsonErrorField> JsonErrors { get; internal init; } = [];
+
+    /// <summary>
+    /// The tools of the project (<c>tools { alice.fmt = "^1.4" }</c>): packages whose commands <c>frog x</c> runs, each
+    /// resolved in its own graph and locked in <c>frog.lock</c>; ignored when the package is someone's dependency.
+    /// </summary>
+    public IReadOnlyList<FletProjectDependency> Tools { get; internal init; } = [];
+
     /// <summary>Whether the package brings native code: a shipped file, a downloaded file or sources to build.</summary>
     public bool HasNativeCode => NativeLibraries.Count > 0 || NativeDownloads.Count > 0 || NativeSources.Count > 0;
 

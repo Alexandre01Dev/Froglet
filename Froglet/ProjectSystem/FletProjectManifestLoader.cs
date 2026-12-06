@@ -80,6 +80,7 @@ internal static class FletProjectManifestLoader
             state.Claimed,
             state.Diagnostics);
 
+        state.Package.FinishCommands(source, state.Diagnostics);
         FletPackageMetadata packageMetadata = state.Package.Build();
         FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics,
             platformSettings.Capabilities);
@@ -187,6 +188,8 @@ internal static class FletProjectManifestLoader
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
+        // Docs/PACKAGES.md, "Command-line tools": the block's words and the lines they lower to.
+        "commands", "sandbox", "tools", "command", "tool", "json-errors",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
@@ -390,7 +393,7 @@ internal static class FletProjectManifestLoader
         if (FletPackageMetadataBuilder.Keywords.Contains(keyword))
         {
             state.Package.ParseLine(parts, entry.Rest, entry.Line, source, span, diagnostics,
-                entry.Words.Count > 1 ? entry.Words[1].Span : null);
+                entry.Words.Count > 1 ? entry.Words[1].Span : null, entry.Words);
             return;
         }
 

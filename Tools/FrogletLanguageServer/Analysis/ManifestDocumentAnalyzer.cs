@@ -367,6 +367,9 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("startup", CompletionEntryKind.Property, "startup main.flet root", "what `frog run` starts: `startup = \"main.flet\"`, or `startup { file = \"s.flet\", function = main }`."),
         new("dependencies", CompletionEntryKind.Module, "dependency json ^1.2.0", "the packages this one uses: `dependencies { json = \"^1.2.0\" }`; `frog add` writes them."),
         new("upstream", CompletionEntryKind.Module, "upstream <url> <version>", "the source a wrapped library comes from: `upstream { url = \"…\", version = \"3.46.0\" }`."),
+        new("commands", CompletionEntryKind.Module, "command fmt main", "the command-line programs the package provides (`frog tool install`, `frog x`): `commands { fmt = main }`, or `fmt { function = cli.main, description = \"…\" }`; each an exported function taking nothing or `args: List<String>`, returning `Int` (the exit code) or nothing."),
+        new("sandbox", CompletionEntryKind.Module, "sandbox net \"api.example.org:443\"", "how far the commands reach when they run, within the package's capabilities: `sandbox { net = [\"api.example.org:443\"], fs = [cwd, data], fs-read = [project], env = [\"HOME\"] }`; folders are cwd, project, data (its own) and temp. Nothing listed is nothing reached."),
+        new("tools", CompletionEntryKind.Module, "tool alice.fmt ^1.4", "the tools this project runs with `frog x`, each in an environment of its own and locked in frog.lock: `tools { alice.fmt = \"^1.4\" }`."),
         new("native", CompletionEntryKind.Keyword, "native m", "the C libraries the package may call (`native m, kernel32`), or where one comes from (`native lib { osx-arm64 = \"…\" }`)."),
         new("blackbox", CompletionEntryKind.Module, "blackbox on hitch 50", "the black box recorder: `blackbox { enabled = true, hitch = 50 }`."),
         new("platforms", CompletionEntryKind.Keyword, "platforms desktop mobile", "the platforms the application targets: `platforms desktop, mobile`."),
@@ -388,6 +391,13 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         ["startup"] = [("file", "the file `frog run` starts."), ("function", "the function it calls."), ("event", "the event it waits for, e.g. `app.ready`.")],
         ["upstream"] = [("url", "the source's address."), ("version", "the version wrapped, quoted.")],
         ["blackbox"] = [("enabled", "`true` or `false`."), ("hitch", "a frame slower than this many milliseconds is recorded.")],
+        ["sandbox"] =
+        [
+            ("net", "the endpoints the commands may reach: `[\"api.example.org:443\"]`."),
+            ("fs", "the folders they may read and write: cwd, project, data, temp."),
+            ("fs-read", "the folders they may only read: cwd, project, data, temp."),
+            ("env", "the variables they may read: `[\"HOME\", \"MYTOOL_*\"]`."),
+        ],
         ["native"] =
         [
             ("source", "the folder of the C or C++ sources frog builds."), ("files", "the files built, from `source`."),

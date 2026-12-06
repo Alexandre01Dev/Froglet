@@ -23,6 +23,37 @@ public static class FrogPublishRules
 
     private static readonly string[] LicenseFilePrefixes = ["LICENSE", "LICENCE", "COPYING", "UNLICENSE"];
 
+    /// <summary>
+    /// Every command the package declares names an exported function of one of its modules, taking nothing or the
+    /// arguments and returning <c>Int</c> or nothing: read with the parser, so a broken command is refused at
+    /// publish rather than at someone's install.
+    /// </summary>
+    public static void ValidateCommands(FletPackageMetadata package, byte[] archive)
+    {
+        string name = package.Name ?? "the package";
+        if (package.Commands.Count == 0)
+            return;
+        string shortName = FletPackageNaming.ShortName(name);
+        foreach (FletPackageCommand command in package.Commands)
+        {
+            string path = command.ModulePath.Length == 0
+                ? shortName + ".flet"
+                : shortName + "/" + command.ModulePath.Replace('.', '/') + ".flet";
+            string? source = FrogArchive.TryReadEntryText(archive, path, 4 << 20);
+            if (source is null)
+            {
+                throw new FrogPackageException(
+                    $"The command '{command.Name}' of '{name}' names {command.Function}, but the package has no file {path}.",
+                    $"Fix its line in the commands block of {FletProjectManifest.DefaultFileName}: <command> = <module>.<function>.");
+            }
+            if (FrogToolEntry.Parameters(source, path, command.FunctionName, out _, out string? refusal) < 0)
+            {
+                throw new FrogPackageException($"The command '{command.Name}' of '{name}' cannot run: {refusal}.",
+                    "A command's function is exported, takes nothing or the arguments (args: List<String>), and returns Int (the exit code) or nothing.");
+            }
+        }
+    }
+
     /// <summary>Throws the first rule <paramref name="package"/> breaks; <paramref name="files"/> are its archive paths.</summary>
     public static void Validate(FletPackageMetadata package, IReadOnlyList<string> files)
     {

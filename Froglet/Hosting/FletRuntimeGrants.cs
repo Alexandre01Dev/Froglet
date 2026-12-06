@@ -94,6 +94,14 @@ public sealed class FletRuntimeGrants
     public string ManifestName { get; private init; } = FletProjectManifest.DefaultFileName;
 
     /// <summary>
+    /// Who the grants belong to when no manifest of the person's says them: <c>the tool alice.fmt</c>. A refusal then says
+    /// the grant is not in that tool's sandbox instead of telling to edit a manifest the person does not own.
+    /// </summary>
+    public string? Holder { get; private init; }
+
+    private string Fix(string addition) => Holder is null ? addition : $"{Holder} does not ask for it in its sandbox.";
+
+    /// <summary>
     /// The grants of a manifest's <c>capability net|fs|fs-read|env</c> statements (<c>capability net "localhost:8080"</c>
     /// in the project block, <c>capability net localhost:8080</c> in a line); a capability without one is refused.
     /// Errors (a malformed endpoint, a folder that is a device or a share) are given with their line.
@@ -158,7 +166,8 @@ public sealed class FletRuntimeGrants
 
     /// <summary>Grants built in code, for an embedder or a test: the same rules as <see cref="FromManifest"/>.</summary>
     public static FletRuntimeGrants Create(string baseDirectory, IEnumerable<string>? net = null,
-        IEnumerable<string>? writeFolders = null, IEnumerable<string>? readFolders = null, IEnumerable<string>? env = null)
+        IEnumerable<string>? writeFolders = null, IEnumerable<string>? readFolders = null, IEnumerable<string>? env = null,
+        string? holder = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
         baseDirectory = Path.GetFullPath(baseDirectory);
@@ -170,7 +179,7 @@ public sealed class FletRuntimeGrants
         List<string>? variables = env?.Select(word => IsVariablePattern(word)
             ? word : throw new ArgumentException($"'{word}' is not an environment variable name.", nameof(env))).ToList();
         return new FletRuntimeGrants(false, endpoints, Folders(writeFolders, nameof(writeFolders)),
-            Folders(readFolders, nameof(readFolders)), variables, baseDirectory);
+            Folders(readFolders, nameof(readFolders)), variables, baseDirectory) { Holder = holder };
     }
 
     /// <summary>
@@ -182,13 +191,13 @@ public sealed class FletRuntimeGrants
         if (_unrestricted)
             return null;
         if (_net is null)
-            return $"the network ({host}{(port is null ? "" : ":" + port)}) is not granted: add " +
-                $"'capability net {Quote(host + (port is null ? "" : ":" + port))}' to {ManifestName}.";
+            return $"the network ({host}{(port is null ? "" : ":" + port)}) is not granted: " +
+                Fix($"add 'capability net {Quote(host + (port is null ? "" : ":" + port))}' to {ManifestName}.");
         if (_net.Count == 0 || _net.Any(grant => grant.Matches(host, port)))
             return null;
         string endpoint = port is null ? host : $"{host}:{port}";
-        return $"{endpoint} is not among the endpoints granted ({string.Join(", ", _net)}): add it to the " +
-            $"'capability net' line of {ManifestName}.";
+        return $"{endpoint} is not among the endpoints granted ({string.Join(", ", _net)}): " +
+            Fix($"add it to the 'capability net' line of {ManifestName}.");
     }
 
     /// <summary>Null when the program may read <paramref name="path"/>, else why not.</summary>
@@ -203,13 +212,13 @@ public sealed class FletRuntimeGrants
         if (_unrestricted)
             return null;
         if (_env is null)
-            return $"the environment ({name}) is not granted: add 'capability env {name}' to {ManifestName}.";
+            return $"the environment ({name}) is not granted: " + Fix($"add 'capability env {name}' to {ManifestName}.");
         if (_env.Count == 0 || _env.Any(pattern => pattern.EndsWith('*')
                 ? name.StartsWith(pattern[..^1], StringComparison.Ordinal)
                 : string.Equals(name, pattern, StringComparison.Ordinal)))
             return null;
-        return $"the variable '{name}' is not among those granted ({string.Join(", ", _env)}): add it to the " +
-            $"'capability env' line of {ManifestName}.";
+        return $"the variable '{name}' is not among those granted ({string.Join(", ", _env)}): " +
+            Fix($"add it to the 'capability env' line of {ManifestName}.");
     }
 
     /// <summary>
@@ -250,10 +259,10 @@ public sealed class FletRuntimeGrants
         string folder = Quote("<folder>");
         string line = write ? $"capability fs {folder}" : $"capability fs-read {folder} (or capability fs {folder})";
         if (write && _readFolders.Any(folder => IsUnder(resolved, folder)))
-            return $"'{path}' may only be read: it is in a 'capability fs-read' folder; add '{line}' to {ManifestName} to change it.";
+            return $"'{path}' may only be read: it is in a 'capability fs-read' folder; " + Fix($"add '{line}' to {ManifestName} to change it.");
         if (folders.Count == 0)
-            return $"files are not granted: '{path}' cannot be {(write ? "written" : "read")}; add '{line}' to {ManifestName}.";
-        return $"'{path}' is outside the folders granted to {verb} ({string.Join(", ", folders)}); add '{line}' to {ManifestName}.";
+            return $"files are not granted: '{path}' cannot be {(write ? "written" : "read")}; " + Fix($"add '{line}' to {ManifestName}.");
+        return $"'{path}' is outside the folders granted to {verb} ({string.Join(", ", folders)}); " + Fix($"add '{line}' to {ManifestName}.");
     }
 
     private static bool TryResolveFolder(string word, string baseDirectory, out string? folder, out string? error)
@@ -364,7 +373,7 @@ public sealed class FletRuntimeGrants
         }
     }
 
-    private static bool IsVariablePattern(string word)
+    internal static bool IsVariablePattern(string word)
     {
         string name = word.EndsWith('*') ? word[..^1] : word;
         return name.Length > 0 && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '_');
