@@ -1,0 +1,247 @@
+using System.Text;
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Compilation.Platforms;
+using Froglet.Extensions;
+using Froglet.Diagnostics;
+using Froglet.Hosting;
+using Froglet.ProjectSystem;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Froglet.Syntax;
+using Froglet.Text;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Froglet.Tests.SelfHost;
+
+/// <summary>
+/// The self-hosted bytecode compiler (Tools/FletSelfHost/Compilation) against the C# one. Both compile the same file
+/// the same way, against the same host: what <c>FletCompilation</c> does for a file with no project manifest, on the
+/// compilation platform's pass (<c>CompilePlatform</c>) — the entry parsed; the extension pipeline over the host's
+/// (empty) package set; the platform selection of a project with no 'platforms' line; the module graph
+/// (<see cref="SourceModuleGraphBuilder"/>) with the default standard library; then <see cref="BytecodeCompiler"/> in the
+/// gradual edition. Their canonical dumps (<see cref="FletSelfHostModuleDump"/>) must be equal, diagnostics included;
+/// a program the port compiled then runs on the C# virtual machine, read back from its dump, and must print what the
+/// C# compiler's module prints.
+/// </summary>
+/// <remarks>
+/// A file is skipped, and counted as such, when it needs what the port leaves out: the Froglet side reports one of the
+/// FLETSH diagnostics (extension lowering, platform constructs, synthesized source, module providers). Left out on
+/// both sides: the manifest, the other targeted platforms' passes and their merge, and host analyzers (the host has
+/// none).
+/// </remarks>
+public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
+{
+    /// <summary>The compilation the port reproduces, in C#: its module (null when it fails) and diagnostics.</summary>
+    public static (BytecodeModule? Module, IReadOnlyList<Diagnostic> Diagnostics) Compile(string path, FletHost host)
+        => FletSelfHostReference.Compile(SourceText.From(File.ReadAllText(path, Encoding.UTF8), path), host);
+
+    /// <summary>The dump of <see cref="Compile"/>.</summary>
+    public static string Reference(string path, FletHost host)
+    {
+        (BytecodeModule? module, IReadOnlyList<Diagnostic> diagnostics) = Compile(path, host);
+        return FletSelfHostModuleDump.Write(module, diagnostics);
+    }
+
+    /// <summary>The port's FletHost.load reads every entry of the surface the C# host's tables hold.</summary>
+    [Fact]
+    public void TheHostSurfaceReadsBack()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-host").FullName;
+        try
+        {
+            FletHost host = FletSelfHostHostSurface.CreateHost(TextWriter.Null);
+            string surfacePath = Path.Combine(directory, "host-surface.txt");
+            string summaryPath = Path.Combine(directory, "summary.txt");
+            File.WriteAllText(surfacePath, FletSelfHostHostSurface.Write(host), new UTF8Encoding(false));
+            long exitCode = FletSelfHostPaths.RunDriver(
+                "hostSurfaceSummary", [FletValue.FromString(surfacePath), FletValue.FromString(summaryPath)], out string output, "CompileDriver");
+            Assert.True(exitCode == 0, $"hostSurfaceSummary returned {exitCode}: {output}");
+            Assert.Equal(FletSelfHostHostSurface.Summary(host), File.ReadAllText(summaryPath, Encoding.UTF8));
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
+    /// <summary>
+    /// The dump holds the whole module: read back, it is written again identically, and the module read back prints
+    /// what the compiled one prints. Checks the format alone, with the C# compiler on both sides.
+    /// </summary>
+    [Fact]
+    public void TheModuleDumpRoundTrips()
+    {
+        string root = FletSelfHostPaths.RepositoryRoot();
+        List<string> failures = [];
+        int count = 0;
+        foreach (string path in Directory.EnumerateFiles(Path.Combine(root, "Tests", "Froglet.Corpus", "programs"), "*.flet")
+                     .OrderBy(file => file, StringComparer.Ordinal))
+        {
+            FletHost host = FletSelfHostHostSurface.CreateHost(TextWriter.Null);
+            string written = Reference(path, host);
+            BytecodeModule? module = FletSelfHostModuleDump.Read(written);
+            if (module is null)
+                continue;
+            count++;
+            string diagnostics = written[written.IndexOf("diagnostics ", StringComparison.Ordinal)..];
+            string again = FletSelfHostModuleDump.Write(module, []);
+            again = again[..again.IndexOf("diagnostics ", StringComparison.Ordinal)] + diagnostics;
+            if (again != written)
+            {
+                failures.Add(FletSelfHostParityTests.FirstDifference(path, written, again));
+                continue;
+            }
+            string? mismatch = CompareRuns(path, module);
+            if (mismatch is not null)
+                failures.Add(mismatch);
+        }
+        log.WriteLine($"{count} module(s) round-tripped.");
+        Assert.True(count > 0);
+        Assert.True(failures.Count == 0, string.Join("\n", failures.Take(10)));
+    }
+
+    /// <summary>Every program of the differential corpus (Tests/Froglet.Corpus/programs), compiled and run.</summary>
+    [Fact]
+    public void TheCorpusProgramsCompileAndRunAsInCSharp()
+    {
+        string root = FletSelfHostPaths.RepositoryRoot();
+        List<string> files = Directory.EnumerateFiles(Path.Combine(root, "Tests", "Froglet.Corpus", "programs"), "*.flet")
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .ToList();
+        AssertParity(files, run: true);
+    }
+
+    /// <summary>Every .flet file of the repository outside build outputs, compiled (not run).</summary>
+    [Fact]
+    public void EveryFletFileOfTheRepositoryCompilesAsInCSharp()
+    {
+        string root = FletSelfHostPaths.RepositoryRoot();
+        string separator = Path.DirectorySeparatorChar.ToString();
+        List<string> files = Directory.EnumerateFiles(root, "*.flet", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{separator}bin{separator}") && !file.Contains($"{separator}obj{separator}"))
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .ToList();
+        AssertParity(files, run: false);
+    }
+
+    public static TheoryData<int> LiteralShardIndexes => FletSelfHostParityTests.LiteralShardIndexes;
+
+    /// <summary>
+    /// The test literals of <see cref="FletSelfHostParityTests.EveryTestLiteralLexesAndParsesAsInCSharp"/>, compiled
+    /// (not run: a literal is any text, a program that loops or reads files included). Under the same trait and in the
+    /// same shards: <c>dotnet test --filter "Category=SelfHostLiterals"</c>.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "SelfHostLiterals")]
+    [MemberData(nameof(LiteralShardIndexes))]
+    public void EveryTestLiteralCompilesAsInCSharp(int shard)
+    {
+        List<string> literals = FletSelfHostTestLiterals.Extract(
+            Path.Combine(FletSelfHostPaths.RepositoryRoot(), "Tests", "Froglet.Tests"));
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-bc-literals").FullName;
+        try
+        {
+            List<string> files = [];
+            for (int index = shard; index < literals.Count; index += FletSelfHostParityTests.LiteralShards)
+            {
+                string path = Path.Combine(directory, $"{index:D5}.flet");
+                File.WriteAllText(path, literals[index], new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: false);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
+    private void AssertParity(IReadOnlyList<string> files, bool run)
+    {
+        Assert.NotEmpty(files);
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-bc").FullName;
+        try
+        {
+            FletHost host = FletSelfHostHostSurface.CreateHost(TextWriter.Null);
+            string surfacePath = Path.Combine(directory, "host-surface.txt");
+            File.WriteAllText(surfacePath, FletSelfHostHostSurface.Write(host), new UTF8Encoding(false));
+
+            StringBuilder list = new();
+            for (int index = 0; index < files.Count; index++)
+                list.Append(files[index]).Append('\t').Append(Path.Combine(directory, $"compile-{index}.txt")).Append('\n');
+            string listPath = Path.Combine(directory, "compile-list.txt");
+            File.WriteAllText(listPath, list.ToString());
+
+            long exitCode = FletSelfHostPaths.RunDriver(
+                "runCompileList", [FletValue.FromString(listPath), FletValue.FromString(surfacePath)], out string output, "CompileDriver");
+            Assert.True(exitCode == 0, $"runCompileList returned {exitCode}: {output}");
+
+            List<string> differences = [];
+            List<string> skipped = [];
+            List<string> runs = [];
+            int same = 0;
+            for (int index = 0; index < files.Count; index++)
+            {
+                // As it reads back from UTF-8, as the port's dump does (FletSelfHostParityTests.ThroughUtf8).
+                string expected = FletSelfHostParityTests.ThroughUtf8(Reference(files[index], host));
+                string actual = File.ReadAllText(Path.Combine(directory, $"compile-{index}.txt"), Encoding.UTF8);
+                string? portSkip = actual.Split('\n').FirstOrDefault(line => line.StartsWith("diag FLETSH", StringComparison.Ordinal));
+                if (portSkip is not null)
+                {
+                    skipped.Add($"{files[index]}: {portSkip}");
+                    continue;
+                }
+                if (expected != actual)
+                {
+                    differences.Add(FletSelfHostParityTests.FirstDifference(files[index], expected, actual));
+                    continue;
+                }
+                same++;
+                if (run && FletSelfHostModuleDump.Read(actual) is { } module)
+                {
+                    string? mismatch = CompareRuns(files[index], module);
+                    if (mismatch is not null)
+                        runs.Add(mismatch);
+                }
+            }
+
+            log.WriteLine($"{files.Count} file(s): {same} identical, {differences.Count} different, {skipped.Count} skipped, " +
+                          $"{runs.Count} run(s) differ.");
+            foreach (string skip in skipped)
+                log.WriteLine("skipped " + skip);
+            Assert.True(differences.Count == 0 && runs.Count == 0,
+                $"{differences.Count} of {files.Count} dumps differ, {runs.Count} run(s) differ:\n" +
+                string.Join("\n", differences.Take(10).Concat(runs.Take(10))));
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
+    /// <summary>Runs the port's module and the C# compiler's module of the same file; null when they print the same.</summary>
+    private static string? CompareRuns(string path, BytecodeModule portModule)
+    {
+        (string Output, string? Error) Run(BytecodeModule module, StringWriter output, FletHost host)
+        {
+            using FletVirtualMachine machine = new(module, host);
+            FletExecutionResult execution = machine.Execute();
+            return (output.ToString().ReplaceLineEndings("\n"), execution.Error?.Code);
+        }
+
+        StringWriter referenceOutput = new();
+        FletHost referenceHost = FletSelfHostHostSurface.CreateHost(referenceOutput);
+        (BytecodeModule? reference, _) = Compile(path, referenceHost);
+        (string Output, string? Error) expected = Run(reference!, referenceOutput, referenceHost);
+
+        StringWriter portOutput = new();
+        (string Output, string? Error) actual = Run(portModule, portOutput, FletSelfHostHostSurface.CreateHost(portOutput));
+        if (expected == actual)
+            return null;
+        return $"run {path}: C# printed {expected.Output.Length} chars (error {expected.Error ?? "none"}), the port's module " +
+               $"{actual.Output.Length} chars (error {actual.Error ?? "none"})" +
+               FletSelfHostParityTests.FirstDifference("", expected.Output, actual.Output);
+    }
+}
