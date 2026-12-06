@@ -20,13 +20,11 @@ counted. The three runs take about 10 minutes together.
 
 ## Two traps of the tooling
 
-- **Spans in bytes.** `scripts/stryker-added-lines.sh` computed character offsets with `awk`, and the VM's awk is
+- **Spans in bytes.** `scripts/stryker-added-lines.sh` computes character offsets with `awk`, and the VM's awk is
   `mawk`, which counts bytes: in a file with `→`, `…` or `é` before a changed line, the spans drift forward, mutating
   lines nobody changed and missing changed ones (pass 2's registry survivors were signature and download-count lines
-  this branch never touched). Pass 3 computed the spans in characters with a small Python equivalent, which the
-  script now runs itself (UTF-16 code units, as Roslyn counts them; the byte order mark left out, a CR kept). Checked
-  on the VM with a file holding `→ … é`, a BOM and CRLF: each span covers exactly the added lines, where mawk's were
-  8 characters off. The `forbid` and `grants` results (`MUTANTS-forbid.md`, `MUTANTS-grants.md`) used the old script.
+  this branch never touched). Pass 3 computed the spans in characters with a small Python equivalent. The script
+  itself is unchanged here; the `forbid` results in `MUTANTS-forbid.md` were computed with it too.
 - **Per-test coverage** attributed the async tests' code to the wrong tests (pass 1): mutants on lines a test asserts
   word for word survived because only other tests ran against them. Passes 2 and 3 run every filtered test on every
   mutant (`coverage-analysis: all`), which the small filters allow.
