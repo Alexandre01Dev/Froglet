@@ -56,8 +56,10 @@ internal sealed partial class Cli
             {
                 if (rest.Length < 2)
                     throw new CliUsageException($"frog config {verb} <setting> <value…>");
-                List<FrogProjectChange> changes = rest[1..]
-                    .SelectMany(word => word.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                IEnumerable<string> items = FrogProjectSettings.Require(rest[0]).Id == "grant"
+                    ? GrantItems(rest[1..])
+                    : rest[1..].SelectMany(word => word.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                List<FrogProjectChange> changes = items
                     .Select(item => verb == "add" ? FrogProjectChange.Add(rest[0], item) : FrogProjectChange.Remove(rest[0], item))
                     .ToList();
                 return await ApplyChanges(root, manifestPath, changes);
@@ -109,12 +111,31 @@ internal sealed partial class Cli
             default:
                 if (words is ["none"])
                     return FrogProjectValue.Empty;
-                // A grant is one item with a space inside (net "api.example.org:443"): the words are that item.
                 if (setting.Id == "grant")
-                    return FrogProjectValue.OfItems([string.Join(' ', words)]);
+                    return FrogProjectValue.OfItems(GrantItems(words));
                 return FrogProjectValue.OfItems(words
                     .SelectMany(word => word.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
         }
+    }
+
+    /// <summary>
+    /// The grants the command line's words give. A grant has spaces and commas inside (env HOME, "FROG_*"), so it is
+    /// not split on them: a new one starts at each word that is a capability's name or begins with one and a space.
+    /// <c>net api.example.org:443 env HOME</c> and <c>"net api.example.org:443" "env HOME, FROG_*"</c> both give two.
+    /// </summary>
+    internal static IReadOnlyList<string> GrantItems(IEnumerable<string> words)
+    {
+        List<string> items = [];
+        foreach (string word in words.Select(word => word.Trim()).Where(word => word.Length > 0))
+        {
+            int space = word.IndexOf(' ');
+            string first = space < 0 ? word : word[..space];
+            if (items.Count == 0 || FrogProjectSchema.GrantCapabilities.Contains(first, StringComparer.Ordinal))
+                items.Add(word);
+            else
+                items[^1] += " " + word;
+        }
+        return items;
     }
 
     // ───────────────────────────── list ─────────────────────────────

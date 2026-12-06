@@ -9,8 +9,14 @@ namespace Froglet.Packages.Projects;
 /// </summary>
 public sealed record FrogProjectSpec
 {
-    /// <summary>The package name (<see cref="FletPackageMetadata.IsValidName"/>).</summary>
+    /// <summary>The package name, <c>owner.name</c> or a legacy single part (<see cref="FletPackageNaming"/>).</summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The name's last part (<c>weather</c> for <c>ada.weather</c>): the folder <c>frog new</c> makes, the library's
+    /// file and the language's id. A package's files sit under its short name whatever its owner (Docs/PACKAGES.md).
+    /// </summary>
+    public string ShortName => FletPackageNaming.ShortName(Name);
 
     /// <summary>app, lib, game, site or language (<see cref="FrogProjectSchema.Kinds"/>).</summary>
     public string Kind { get; init; } = "app";
@@ -33,7 +39,7 @@ public sealed record FrogProjectSpec
     /// <summary>The platforms it ships on; none means the machine it is built on.</summary>
     public IReadOnlyList<string> Platforms { get; init; } = [];
 
-    /// <summary>Packages to add once the project exists (<c>json</c>, <c>json@^1.2.0</c>): added by <c>frog add</c>.</summary>
+    /// <summary>Packages to add once the project exists (<c>frogengine.gpu</c>, <c>frogengine.gpu@^1.2.0</c>): added by <c>frog add</c>.</summary>
     public IReadOnlyList<string> Dependencies { get; init; } = [];
 
     /// <summary>For a language package: the file extension it serves (<c>.toy</c>); <c>.&lt;name&gt;</c> by default.</summary>
@@ -75,8 +81,8 @@ public static class FrogProjectCreator
     /// <summary>Why <paramref name="spec"/> cannot be made, or null. Each answer is checked as its setting is.</summary>
     public static string? Check(FrogProjectSpec spec)
     {
-        if (!FletPackageMetadata.IsValidName(spec.Name))
-            return $"'{spec.Name}' is not a package name: lower-case letters, digits and _, starting with a letter.";
+        if (FletPackageNaming.Refusal(spec.Name) is { } refusal)
+            return refusal;
         if (!FrogProjectSchema.Kinds.Any(kind => kind.Value == spec.Kind))
             return $"'{spec.Kind}' is not a kind of project: " + string.Join(", ", FrogProjectSchema.Kinds.Select(kind => kind.Value)) + ".";
         if (spec.Targets.Count == 0)
@@ -94,7 +100,7 @@ public static class FrogProjectCreator
             int at = dependency.IndexOf('@');
             string name = at < 0 ? dependency : dependency[..at];
             if (!FletGitSource.LooksLikeGit(dependency) && !FletPackageMetadata.IsValidName(name))
-                return $"'{dependency}' is not a package: a name (json) or a name and a range (json@^1.2.0).";
+                return $"'{dependency}' is not a package: owner.name (frogengine.gpu), or that and a range (frogengine.gpu@^1.2.0).";
         }
         return null;
     }
@@ -232,7 +238,7 @@ public static class FrogProjectCreator
         $"""
         # {spec.Name}
 
-        A language package: `.froglet/languages/{spec.Name}/` describes a language (its words, comments, strings and
+        A language package: `.froglet/languages/{spec.ShortName}/` describes a language (its words, comments, strings and
         rules) for editors. froglet-lsp serves it in every editor as soon as this folder is opened, with no extension
         to install.
 
