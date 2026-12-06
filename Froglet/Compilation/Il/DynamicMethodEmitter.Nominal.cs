@@ -134,7 +134,8 @@ internal sealed partial class DynamicMethodEmitter
         IlValueType target,
         Action<ILGenerator> emitContractCheck)
     {
-        if (source.IsNominal && ReferenceEquals(source.Nominal, target.Nominal))
+        if (source.IsNominal && (ReferenceEquals(source.Nominal, target.Nominal) ||
+                                 TypedBytecodeLowerer.IsClassUpcast(source, target)))
             return;
         if (source.IsNominalReference && ReferenceEquals(source.Nominal, target.Nominal))
         {
@@ -497,7 +498,8 @@ internal sealed partial class DynamicMethodEmitter
         {
             IlValueType target = callee.ParameterTypes[index];
             IlValueType source = state.Stack[argumentStart + index];
-            if (target.IsNominal && !(source.IsNominal && ReferenceEquals(source.Nominal, target.Nominal)))
+            if (target.IsNominal && !(source.IsNominal && (ReferenceEquals(source.Nominal, target.Nominal) ||
+                                                           TypedBytecodeLowerer.IsClassUpcast(source, target))))
                 return true;
         }
         return false;

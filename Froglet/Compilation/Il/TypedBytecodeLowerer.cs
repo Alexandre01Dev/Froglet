@@ -2439,7 +2439,10 @@ internal sealed partial class TypedBytecodeLowerer(
         if (source.IsNominal || target.IsNominal)
         {
             if (source.IsNominal && target.IsNominal)
-                return ReferenceEquals(source.Nominal, target.Nominal) || IsClassUpcast(source, target);
+                return ReferenceEquals(source.Nominal, target.Nominal) || IsClassUpcast(source, target) ||
+                    // Down to a derived class only where the virtual machine checks the contract (an argument, a
+                    // return), as a smart cast or an `is` binding leaves it: the emitter checks it there too.
+                    (isChecked && IsClassUpcast(target, source));
             if (source.IsNominal)
                 return target.IsDynamic;
             return isChecked && source.IsDynamic;
