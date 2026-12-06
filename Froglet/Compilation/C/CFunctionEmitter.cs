@@ -439,6 +439,12 @@ internal sealed partial class CFunctionEmitter(
             return false;
 
         StringBuilder builder = new();
+        string zoneId = Name ?? CTypeNames.FunctionName(_function.Name, functionId);
+        if (Zone is { } zone)
+        {
+            builder.Append("FROGLET_ZONE_DECLARE(").Append(zoneId).Append(", ").Append(CStringLiteral(zone.Function))
+                .Append(", ").Append(CStringLiteral(zone.File)).Append(", ").Append(zone.Line).AppendLine(")");
+        }
         builder.Append(signature).AppendLine().AppendLine("{");
 
         // A parameter arrives borrowed from the caller, and this function's epilogue releases every slot it
@@ -510,6 +516,9 @@ internal sealed partial class CFunctionEmitter(
         if (dynamicParameters.Count > 0)
             builder.AppendLine();
         builder.Append(EmitCellPrologue()); // native-objects
+        if (Zone is not null)
+            builder.Append("    FROGLET_ZONE_ENTER(").Append(zoneId).AppendLine(");");
+        // Before the fuel check: its failure leaves through the epilogue, which leaves the zone.
         // Fuel (froglet-rt-mem.h): a function's entry takes 1, as FletIlBudgetMode.Safe charges it. Without
         // -DFROGLET_FUEL the condition is a constant 0 and the line compiles to nothing.
         // The program's entry point is a tick of its own: it starts with the world's whole budget.
@@ -536,10 +545,47 @@ internal sealed partial class CFunctionEmitter(
         foreach (string parameter in dynamicParameters)
             builder.Append("    froglet_release(&").Append(parameter).AppendLine(");");
         builder.Append(EmitObjectEpilogue()); // native-objects
+        if (Zone is not null)
+            builder.AppendLine("    FROGLET_ZONE_LEAVE();");
         builder.AppendLine(typed.ReturnType.IsVoid ? "    return;" : $"    return {ResultName};");
 
-        definition = builder.AppendLine("}").ToString();
+        builder.AppendLine("}");
+        // What follows the function is generated C again: the unit puts its own line number here.
+        if (Zone is not null)
+            builder.AppendLine(LineResetMarker);
+        definition = builder.ToString();
         return true;
+    }
+
+    /// <summary>A function's place in the Froglet source, for the profiler zone of an instrumented build.</summary>
+    /// <param name="Function">The name the profiler shows.</param>
+    /// <param name="File">The Froglet file.</param>
+    /// <param name="Line">The line, from 1; 0 when unknown.</param>
+    internal sealed record ZoneSite(string Function, string File, int Line);
+
+    /// <summary>
+    /// With a site, the function is emitted inside a profiler zone (froglet-tracy.h): declared before it, entered
+    /// after its declarations, left at its epilogue — its one way out, a failure included. Null emits nothing.
+    /// </summary>
+    internal ZoneSite? Zone { get; init; }
+
+    /// <summary>The line an instrumented function ends with; the unit replaces it with a <c>#line</c> of the generated C.</summary>
+    internal const string LineResetMarker = "#line 0 \"froglet generated C\"";
+
+    /// <summary>A C string literal of <paramref name="text"/> as UTF-8: every byte outside printable ASCII as an octal escape.</summary>
+    internal static string CStringLiteral(string text)
+    {
+        StringBuilder literal = new("\"");
+        foreach (byte value in Encoding.UTF8.GetBytes(text))
+        {
+            if (value is (byte)'"' or (byte)'\\')
+                literal.Append('\\').Append((char)value);
+            else if (value is >= 0x20 and < 0x7F and not (byte)'?')
+                literal.Append((char)value);
+            else
+                literal.Append('\\').Append(Convert.ToString(value, 8).PadLeft(3, '0'));
+        }
+        return literal.Append('"').ToString();
     }
 
     private bool IsParameterSlot(string name)
@@ -612,6 +658,14 @@ internal sealed partial class CFunctionEmitter(
 
             if (_fused.Contains(index))
                 continue;
+            // An instrumented build: the C that follows is this Froglet statement's, so a debugger and a profiler's
+            // call stacks show the Froglet file and line instead of the generated C.
+            if (Zone is not null && module.DebugInfo.TryGetSequencePointAt(index, out FletSequencePoint point) &&
+                (uint)point.SourceIndex < (uint)module.Sources.Count)
+            {
+                _body.Append("#line ").Append(point.Line).Append(' ')
+                    .AppendLine(CStringLiteral(module.Sources[point.SourceIndex].FilePath));
+            }
             if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
             {
                 if (reason is { Where: null })

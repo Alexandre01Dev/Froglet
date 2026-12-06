@@ -32,6 +32,11 @@ public sealed class TraceModuleTests
             return reportAnswer;
         }
 
+        public void Plot(string name, double value) =>
+            Add($"plot {name}|{value.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+
+        public void Frame(string name) => Add($"frame {name}");
+
         private void Add(string text)
         {
             Events.Add(text);
@@ -97,6 +102,57 @@ public sealed class TraceModuleTests
         Assert.Equal(vmOutput, ilOutput);
         Assert.Equal(vmError, ilError);
         Assert.Equal(events, ilEvents);
+    }
+
+    /// <summary>A sink written before plot and frame existed: it has neither, and nothing fails.</summary>
+    private sealed class OldSink : IFletTraceSink
+    {
+        public int Calls { get; private set; }
+
+        public void Mark(string name, string detail) => Calls++;
+
+        public void BeginMeasure(string name) => Calls++;
+
+        public void EndMeasure() => Calls++;
+
+        public bool Report(string reason) => false;
+    }
+
+    [Fact]
+    public void PlotsAndFramesReachTheSink_AnIntPlottedAsItsValue()
+    {
+        AssertOnVmAndIl("""
+            include std.trace as trace;
+            trace.plot("speed", 2.5);
+            trace.plot("count", 3);
+            trace.frame();
+            trace.frame("physics");
+            print("done");
+            """,
+            "done\n", null,
+            "plot speed|2.5", "plot count|3", "frame ", "frame physics");
+    }
+
+    [Fact]
+    public void PlotsAndFrames_DoNothingOnASinkThatHasNeitherAndWithoutASink()
+    {
+        const string source = """
+            include std.trace as trace;
+            trace.plot("speed", 2.5);
+            trace.frame();
+            trace.mark("after");
+            print("done");
+            """;
+        OldSink old = new();
+        foreach (IFletTraceSink? sink in (IFletTraceSink?[])[old, null])
+        {
+            StringWriter output = new();
+            FletHost host = CreateHost(output, sink);
+            using FletVirtualMachine vm = new(Compile(source, host).Module!, host);
+            Assert.Null(vm.Execute().Error);
+            Assert.Equal("done\n", output.ToString().ReplaceLineEndings("\n"));
+        }
+        Assert.Equal(1, old.Calls);
     }
 
     [Fact]

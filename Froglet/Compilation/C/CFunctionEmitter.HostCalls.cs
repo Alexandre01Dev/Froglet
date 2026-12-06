@@ -95,17 +95,4 @@ internal sealed partial class CFunctionEmitter
         "FLETC1502",
         $"The host function '{name}' cannot be called from native code: {why}, and a call into the host carries " +
         "only null, Bool, Int, Float and String.");
-
-    private static string CStringLiteral(string text)
-    {
-        StringBuilder literal = new("\"");
-        foreach (byte value in Encoding.UTF8.GetBytes(text))
-        {
-            if (value is >= 0x20 and < 0x7F && value != (byte)'"' && value != (byte)'\\' && value != (byte)'?')
-                literal.Append((char)value);
-            else
-                literal.Append('\\').Append(Convert.ToString(value, 8).PadLeft(3, '0'));
-        }
-        return literal.Append('"').ToString();
-    }
 }
