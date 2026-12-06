@@ -138,9 +138,30 @@ public sealed class ProjectModuleTests : IDisposable
         Assert.Contains("throw Error(\"FLET3006\"", web);
         string native = StandardProjectModule.TextFor(FletBuildTarget.Native);
         Assert.StartsWith("include nativeproject as host;", native);
-        string[] asked = System.Text.RegularExpressions.Regex.Matches(native, "ask\\(\"([a-z.]+)\"")
+        string[] asked = System.Text.RegularExpressions.Regex.Matches(native, "ask\\(\"([a-z.-]+)\"")
             .Select(match => match.Groups[1].Value).Distinct().Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(["apply", "close", "context", "create", "schema", "settings"], asked);
+        Assert.Equal([
+            "apply",
+            "catalog",
+            "close",
+            "context",
+            "create",
+            "extensions-disable",
+            "extensions-enable",
+            "extensions-inspect",
+            "extensions-install",
+            "extensions-list",
+            "extensions-remove",
+            "extensions-search",
+            "extensions-update",
+            "ides",
+            "open-ide",
+            "open-url",
+            "pick-extension",
+            "pick-folder",
+            "schema",
+            "settings"
+        ], asked);
     }
 
     /// <summary>std.project starts a program: an application without <c>capability process</c> is refused at its include.</summary>

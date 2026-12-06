@@ -155,7 +155,7 @@ public sealed record FrogExtensionManifest(
     public static bool IsId(string? id) => id is not null && IdPattern.IsMatch(id);
 
     /// <summary>The fields kept in the project (shown by frog config).</summary>
-    public IEnumerable<FrogExtensionField> StoredFields => Fields.Where(field => field.Stored);
+    public IEnumerable<FrogExtensionField> StoredFields => Fields.Where(entry => entry.Stored);
 
     /// <summary>A path of the manifest, inside the extension's folder.</summary>
     public string PathOf(string relative) => Path.GetFullPath(Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar)));
@@ -220,7 +220,7 @@ public sealed record FrogExtensionManifest(
         public FrogExtensionManifest Read(JsonElement element)
         {
             Object(element, FileName);
-            Fields(element, FileName, "format", "id", "name", "publisher", "version", "description", "logo", "homepage",
+            KnownFields(element, FileName, "format", "id", "name", "publisher", "version", "description", "logo", "homepage",
                 "categories", "templates", "examples", "fields", "settingsLabel", "ideDetectors", "generator");
             if (!element.TryGetProperty("format", out JsonElement format) || format.ValueKind != JsonValueKind.Number ||
                 !format.TryGetInt32(out int number) || number != Format)
@@ -236,7 +236,7 @@ public sealed record FrogExtensionManifest(
             foreach (JsonElement item in List(element, "categories"))
             {
                 Object(item, "category");
-                Fields(item, "category", "id", "label");
+                KnownFields(item, "category", "id", "label");
                 string category = Required(item, "id", 64);
                 if (!IsId(category) || BuiltInCategories.Contains(category) || categories.Any(other => other.Id == category))
                 {
@@ -269,7 +269,7 @@ public sealed record FrogExtensionManifest(
                 try
                 {
                     Object(item, "template");
-                    Fields(item, "template", "id", "name", "description", "category", "kind", "ui", "files", "logo", "banner", "readMore");
+                    KnownFields(item, "template", "id", "name", "description", "category", "kind", "ui", "files", "logo", "banner", "readMore");
                     string template = Required(item, "id", 64);
                     if (!IsId(template) || templates.Any(other => other.Id == template))
                         throw new FrogPackageException($"template id '{template}' is invalid or given twice.");
@@ -294,7 +294,7 @@ public sealed record FrogExtensionManifest(
                 try
                 {
                     Object(item, "example");
-                    Fields(item, "example", "id", "name", "description", "category", "folder", "logo", "banner", "readMore");
+                    KnownFields(item, "example", "id", "name", "description", "category", "folder", "logo", "banner", "readMore");
                     string example = Required(item, "id", 64);
                     if (!IsId(example) || examples.Any(other => other.Id == example))
                         throw new FrogPackageException($"example id '{example}' is invalid or given twice.");
@@ -339,7 +339,7 @@ public sealed record FrogExtensionManifest(
         private FrogExtensionField Field(JsonElement item)
         {
             Object(item, "field");
-            Fields(item, "field", "id", "label", "help", "type", "choices", "default", "pattern", "required", "stored", "ask", "min", "max");
+            KnownFields(item, "field", "id", "label", "help", "type", "choices", "default", "pattern", "required", "stored", "ask", "min", "max");
             string id = Required(item, "id", 64);
             if (!IsId(id))
                 throw new FrogPackageException($"field id '{id}' is lowercase letters, digits and '-'.");
@@ -358,7 +358,7 @@ public sealed record FrogExtensionManifest(
                         continue;
                     }
                     Object(choice, "choice");
-                    Fields(choice, "choice", "value", "label", "help");
+                    KnownFields(choice, "choice", "value", "label", "help");
                     string value = Required(choice, "value", 64);
                     if (!IsWord(value))
                         throw new FrogPackageException($"field '{id}': choice '{value}' is a word (letters, digits, '-', '_', '.').");
@@ -413,7 +413,7 @@ public sealed record FrogExtensionManifest(
         private FrogIdeDetector Detector(JsonElement item)
         {
             Object(item, "IDE detector");
-            Fields(item, "IDE detector", "id", "name", "commands", "paths", "registryKeys", "platforms");
+            KnownFields(item, "IDE detector", "id", "name", "commands", "paths", "registryKeys", "platforms");
             string id = Required(item, "id", 64);
             if (!IsId(id))
                 throw new FrogPackageException($"IDE id '{id}' is lowercase letters, digits and '-'.");
@@ -508,7 +508,7 @@ public sealed record FrogExtensionManifest(
             throw new FrogPackageException($"{FileName}: a {what} is an object.");
     }
 
-    private static void Fields(JsonElement element, string what, params string[] known)
+    private static void KnownFields(JsonElement element, string what, params string[] known)
     {
         foreach (JsonProperty property in element.EnumerateObject())
         {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using Froglet.Packages;
 using Froglet.Packages.Native;
+using Froglet.Packages.Projects;
 
 namespace Froglet.Cli;
 
@@ -23,6 +24,11 @@ internal sealed partial class Cli
     /// <summary><c>frog doctor</c>: each part of the toolchain, whether it is there, and the command that fixes it.</summary>
     private async Task<int> Doctor()
     {
+        if (_args.Flag("ides"))
+        {
+            _out.Line(FrogProjectCatalog.IdesJson(FrogIdeDetectorService.DetectAll()));
+            return 0;
+        }
         List<HealthCheck> checks = await CheckToolchain();
         _out.Line(_out.Bold("frog doctor") + _out.Dim($" · frog {FrogVersion.Text} · {FrogToolchain.RuntimeIdentifier}"));
         _out.Line();
@@ -69,7 +75,25 @@ internal sealed partial class Cli
             CheckFrogLight(),
             CheckProjectWindow(),
             CheckCompiler(),
+            .. CheckIdes(),
         ];
+    }
+
+    private static IEnumerable<HealthCheck> CheckIdes()
+    {
+        IReadOnlyList<FrogDetectedIde> ides = FrogIdeDetectorService.DetectAll();
+        FrogDetectedIde? tadpole = ides.FirstOrDefault(ide => ide.Id == "tadpole");
+        if (tadpole is not null)
+        {
+            yield return tadpole.Available
+                ? new HealthCheck("ide-tadpole", "Tadpole IDE", Health.Ok, DisplayPath(tadpole.Executable!))
+                : new HealthCheck("ide-tadpole", "Tadpole IDE", Health.Optional, "pond not found (optional visual IDE)",
+                    "install pond on PATH or in ~/.frog/bin");
+        }
+        List<FrogDetectedIde> others = ides.Where(ide => ide.Id != "tadpole" && ide.Available).ToList();
+        yield return others.Count > 0
+            ? new HealthCheck("ides", "IDEs", Health.Ok, string.Join(", ", others.Select(ide => $"{ide.Name} ({ide.Id})")))
+            : new HealthCheck("ides", "IDEs", Health.Optional, "no editor detected (VS Code, Cursor, Zed, Windsurf)");
     }
 
     /// <summary>The project window (<c>frog new --gui</c>, <c>frog config --gui</c>): its folder, and FrogLight to run it.</summary>

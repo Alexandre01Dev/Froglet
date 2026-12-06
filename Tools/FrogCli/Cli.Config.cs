@@ -26,6 +26,15 @@ internal sealed partial class Cli
             _out.Line(FrogProjectJson.Schema());
             return 0;
         }
+        if (verb == "open-ide")
+        {
+            string ideId = Single(_args.Positionals.Skip(1).ToArray(), "frog config open-ide <ide> [--root <dir>]");
+            string targetDir = _args.Value("root") is { } explicitRoot ? Path.GetFullPath(explicitRoot) : Environment.CurrentDirectory;
+            FrogDetectedIde ide = FrogIdeDetectorService.Find(ideId)
+                ?? throw new FrogPackageException($"IDE '{ideId}' was not found.");
+            FrogIdeDetectorService.Launch(ide, targetDir);
+            return 0;
+        }
         string root = ProjectRoot();
         // project.pad, or a froglet.fletproj not renamed yet: edited where it is.
         string manifestPath = FletProjectManifest.PathIn(root);

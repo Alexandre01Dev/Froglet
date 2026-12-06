@@ -5,6 +5,7 @@ using Froglet.Extensions;
 using Froglet.Fory;
 using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.Packages.Projects;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
@@ -33,6 +34,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             Path.GetDirectoryName(self) is { } selfFolder)
             FrogToolchain.CleanReplaced(selfFolder);
 
+        // Load enabled extensions' contributed project settings at startup (warnings shown unless --json).
+        IReadOnlyList<string> extensionWarnings = FrogExtensions.RefreshSchema();
+        if (!_args.Flag("json"))
+        {
+            foreach (string warning in extensionWarnings)
+                Warn($"extension: {warning}");
+        }
+
         if (_args.Flag("version") && _args.Command is null)
         {
             _out.Line($"frog {FrogVersion.Text} · Froglet {FletLanguageVersion.Current.ToString(2)}");
@@ -49,6 +58,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "new" => await New(),
             "init" => Init(),
             "config" or "project" => await Config(),
+            "extension" or "ext" => await Extension(),
             "migrate" => await Migrate(),
             "check" => await Check(),
             "facts" => Facts(),
@@ -100,12 +110,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "config", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
+        "new", "init", "config", "extension", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
         "search", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "bundled", "key", "yank", "setup", "doctor",
         "help", "lower", "tool", "x"
     ];
 
-    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project";
+    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project" or "ext";
 
     /// <summary>
     /// <c>frog fmt</c> has a name but no formatter yet: Froglet has none, not even in the language server,

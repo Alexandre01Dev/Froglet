@@ -1,0 +1,439 @@
+using System.Text;
+using System.Text.Json;
+using Froglet.Packages;
+using Froglet.Packages.Projects;
+using Froglet.ProjectSystem;
+
+namespace Froglet.Cli;
+
+internal sealed partial class Cli
+{
+    // ───────────────────────────── frog extension ─────────────────────────────
+
+    private async Task<int> Extension()
+    {
+        string? verb = _args.Positionals.FirstOrDefault();
+        string[] rest = _args.Positionals.Skip(1).ToArray();
+        return verb switch
+        {
+            null or "list" or "ls" => ExtensionList(),
+            "search" => await ExtensionSearch(rest),
+            "inspect" => await ExtensionInspect(rest),
+            "install" or "add" or "i" => await ExtensionInstall(rest),
+            "update" or "up" => await ExtensionUpdate(rest),
+            "enable" => ExtensionToggle(rest, enable: true),
+            "disable" => ExtensionToggle(rest, enable: false),
+            "remove" or "rm" or "uninstall" => ExtensionRemove(rest),
+            _ => throw new CliUsageException(
+                $"unknown verb '{verb}': frog extension list | search | install | update | enable | disable | remove [--json].")
+        };
+    }
+
+    private int ExtensionList()
+    {
+        IReadOnlyList<FrogExtensionEntry> entries = FrogExtensions.LoadAll(out IReadOnlyList<string> storeWarnings);
+        if (_args.Flag("json"))
+        {
+            _out.Line(FormatJson(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("version", FrogProjectJson.Version);
+                writer.WriteStartArray("warnings");
+                foreach (string warning in storeWarnings)
+                    writer.WriteStringValue(warning);
+                writer.WriteEndArray();
+                writer.WriteStartArray("extensions");
+                foreach (FrogExtensionEntry entry in entries)
+                    WriteExtensionEntry(writer, entry);
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }));
+            return 0;
+        }
+
+        foreach (string warning in storeWarnings)
+            Warn(warning);
+
+        if (entries.Count == 0)
+        {
+            _out.Line("No extensions installed.");
+            _out.Line(_out.Dim("  Search or install one: ") + Code("frog extension search") + _out.Dim(" · ") + Code("frog extension install <file.frogpkg|package>"));
+            return 0;
+        }
+
+        foreach (FrogExtensionEntry entry in entries)
+        {
+            FrogExtensionRecord record = entry.Record;
+            string status = !entry.Usable
+                ? _out.Red("broken")
+                : record.Enabled ? _out.Green("enabled") : _out.Dim("disabled");
+            _out.Line($"  {_out.Bold(record.Id)}  {record.Version}  [{status}]  {record.Name}  {_out.Dim("by " + record.Publisher)}");
+            if (record.Description.Length > 0)
+                _out.Line("    " + _out.Dim(record.Description));
+            if (entry.Manifest is { } manifest)
+            {
+                _out.Line("    " + _out.Dim(
+                    $"{manifest.Templates.Count} template(s), {manifest.Examples.Count} example(s), " +
+                    $"{manifest.StoredFields.Count()} setting(s), {manifest.IdeDetectors.Count} IDE detector(s)" +
+                    (manifest.Generator is not null ? ", generator" : "")));
+            }
+            foreach (string warning in entry.Warnings)
+                Warn($"{record.Id}: {warning}");
+        }
+        return 0;
+    }
+
+    private async Task<int> ExtensionSearch(string[] rest)
+    {
+        string query = string.Join(' ', rest).Trim();
+        using RegistryScope scope = new(OpenRegistry(null));
+        IReadOnlyList<FrogSearchHit> hits;
+        try
+        {
+            hits = await scope.Registry.SearchAsync(query);
+        }
+        catch (FrogPackageException) when (_args.Flag("json"))
+        {
+            hits = [];
+        }
+
+        // Prefer packages explicitly marked as extensions when querying broadly, or all matching hits.
+        List<FrogSearchHit> extensionHits = hits
+            .Where(hit => hit.Keywords?.Any(k => k.Contains("extension", StringComparison.OrdinalIgnoreCase) ||
+                                                 string.Equals(k, "frogpkg", StringComparison.OrdinalIgnoreCase)) == true ||
+                          hit.Name.Contains("extension", StringComparison.OrdinalIgnoreCase) ||
+                          (hit.Description?.Contains("frog-extension", StringComparison.OrdinalIgnoreCase) ?? false))
+            .ToList();
+        IReadOnlyList<FrogSearchHit> shown = extensionHits.Count > 0 ? extensionHits : hits;
+        HashSet<string> installed = FrogExtensions.LoadAll(out _).Select(entry => entry.Record.Id).ToHashSet(StringComparer.Ordinal);
+
+        if (_args.Flag("json"))
+        {
+            _out.Line(FormatJson(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("version", FrogProjectJson.Version);
+                writer.WriteString("registry", scope.Registry.Location);
+                writer.WriteStartArray("results");
+                foreach (FrogSearchHit hit in shown)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("name", hit.Name);
+                    writer.WriteString("version", hit.Version);
+                    writer.WriteString("description", hit.Description ?? "");
+                    string shortId = FletPackageNaming.ShortName(hit.Name);
+                    writer.WriteBoolean("installed", installed.Contains(shortId) || installed.Contains(hit.Name));
+                    writer.WriteStartArray("keywords");
+                    foreach (string keyword in hit.Keywords ?? [])
+                        writer.WriteStringValue(keyword);
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }));
+            return 0;
+        }
+
+        if (shown.Count == 0)
+        {
+            _out.Line(query.Length == 0
+                ? $"No extensions found in {DisplayRegistry(scope.Registry)}."
+                : $"No extensions match '{query}' in {DisplayRegistry(scope.Registry)}.");
+            return 0;
+        }
+
+        foreach (FrogSearchHit hit in shown)
+        {
+            _out.Line($"  {_out.Bold(_out.Green(hit.Name))}  {hit.Version}  {hit.Description ?? ""}");
+        }
+        return 0;
+    }
+
+    private async Task<int> ExtensionInspect(string[] rest)
+    {
+        string source = Single(rest, "frog extension inspect <file.frogpkg | owner.name>");
+        using RegistryScope? scope = FrogExtensions.IsLocalArchive(source) ? null : new RegistryScope(OpenRegistry(null));
+        FrogExtensionInspection inspection = await FrogExtensions.InspectSourceAsync(source, scope?.Registry);
+        try
+        {
+            if (_args.Flag("json"))
+            {
+                _out.Line(FormatJson(writer => WriteInspection(writer, inspection)));
+                return 0;
+            }
+            PrintTrustSummary(inspection);
+            return 0;
+        }
+        finally
+        {
+            FrogExtensions.CleanupInspection(inspection);
+        }
+    }
+
+    private async Task<int> ExtensionInstall(string[] rest)
+    {
+        string source = Single(rest, "frog extension install <file.frogpkg | owner.name[@range]> [--yes]");
+        using RegistryScope? scope = FrogExtensions.IsLocalArchive(source) ? null : new RegistryScope(OpenRegistry(null));
+        FrogExtensionInspection inspection = await FrogExtensions.InspectSourceAsync(source, scope?.Registry);
+        try
+        {
+            if (!_args.Flag("yes"))
+            {
+                if (!CanAsk)
+                {
+                    throw new FrogPackageException(
+                        $"Installing extension '{inspection.Manifest.Id}' requires trust confirmation.",
+                        $"Review its contents with `frog extension inspect {source}` and pass `--yes` to confirm.");
+                }
+                PrintTrustSummary(inspection);
+                Prompter ask = new(_out, Console.In);
+                if (!ask.YesNo($"Trust and install '{inspection.Manifest.Name}' ({inspection.Manifest.Id} {inspection.Manifest.Version})?",
+                        "Extensions can add templates, project settings, IDE detectors, and generator scripts.", @default: false))
+                {
+                    _out.Line("Cancelled.");
+                    return FailureExitCode;
+                }
+            }
+
+            FrogExtensionEntry installed = FrogExtensions.CommitInstall(inspection, trustGenerator: _args.Flag("trust-generator"));
+            if (_args.Flag("json"))
+            {
+                _out.Line(FormatJson(writer =>
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("version", FrogProjectJson.Version);
+                    writer.WritePropertyName("extension");
+                    WriteExtensionEntry(writer, installed);
+                    writer.WriteEndObject();
+                }));
+                return 0;
+            }
+            Succeed($"Installed extension '{installed.Record.Id}' {installed.Record.Version}",
+            [
+                $"{installed.Record.Name} by {installed.Record.Publisher}",
+                .. installed.Warnings.Select(warning => "warning: " + warning)
+            ]);
+            return 0;
+        }
+        catch
+        {
+            FrogExtensions.CleanupInspection(inspection);
+            throw;
+        }
+    }
+
+    private async Task<int> ExtensionUpdate(string[] rest)
+    {
+        IReadOnlyList<FrogExtensionEntry> all = FrogExtensions.LoadAll(out _);
+        List<FrogExtensionEntry> targets;
+        if (rest.Length == 0)
+        {
+            targets = all.Where(entry => !string.IsNullOrEmpty(entry.Record.Registry)).ToList();
+        }
+        else
+        {
+            string id = Single(rest, "frog extension update [id] [--yes]");
+            FrogExtensionEntry found = all.FirstOrDefault(entry => entry.Record.Id == id)
+                ?? throw new FrogPackageException($"Extension '{id}' is not installed.");
+            if (string.IsNullOrEmpty(found.Record.Registry))
+                throw new FrogPackageException($"Extension '{id}' was installed from a local archive ({found.Record.Source}), not a registry.",
+                    $"Reinstall from a newer .frogpkg file: frog extension install <file.frogpkg>");
+            targets = [found];
+        }
+
+        List<FrogExtensionEntry> updated = [];
+        foreach (FrogExtensionEntry entry in targets)
+        {
+            string packageSpec = entry.Record.Source.Contains('@', StringComparison.Ordinal)
+                ? entry.Record.Source[..entry.Record.Source.IndexOf('@')]
+                : entry.Record.Source;
+            string location = _args.Value("registry") ?? entry.Record.Registry!;
+            using RegistryScope scope = new(FrogRegistries.Open(location, null, Tokens, Warn));
+            FrogExtensionInspection inspection = await FrogExtensions.InspectSourceAsync(packageSpec, scope.Registry);
+            try
+            {
+                if (inspection.Manifest.Version == entry.Record.Version && inspection.Integrity == entry.Record.Integrity)
+                {
+                    FrogExtensions.CleanupInspection(inspection);
+                    continue;
+                }
+                if (!_args.Flag("yes"))
+                {
+                    if (!CanAsk)
+                    {
+                        throw new FrogPackageException(
+                            $"Updating extension '{inspection.Manifest.Id}' to {inspection.Manifest.Version} requires confirmation.",
+                            "Pass `--yes` to confirm.");
+                    }
+                    PrintTrustSummary(inspection);
+                    Prompter ask = new(_out, Console.In);
+                    if (!ask.YesNo($"Trust and update '{inspection.Manifest.Id}' from {entry.Record.Version} to {inspection.Manifest.Version}?", "", @default: true))
+                    {
+                        FrogExtensions.CleanupInspection(inspection);
+                        continue;
+                    }
+                }
+                updated.Add(FrogExtensions.CommitInstall(inspection));
+            }
+            catch
+            {
+                FrogExtensions.CleanupInspection(inspection);
+                throw;
+            }
+        }
+
+        if (_args.Flag("json"))
+        {
+            _out.Line(FormatJson(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("version", FrogProjectJson.Version);
+                writer.WriteStartArray("updated");
+                foreach (FrogExtensionEntry entry in updated)
+                    WriteExtensionEntry(writer, entry);
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }));
+            return 0;
+        }
+        if (updated.Count == 0)
+            _out.Line("All registry extensions are up to date.");
+        else
+            Succeed($"Updated {FrogFormat.Count(updated.Count, "extension", "extensions")}",
+                updated.Select(entry => $"{entry.Record.Id} -> {entry.Record.Version}").ToList());
+        return 0;
+    }
+
+    private int ExtensionToggle(string[] rest, bool enable)
+    {
+        string id = Single(rest, $"frog extension {(enable ? "enable" : "disable")} <id>");
+        FrogExtensionEntry updated = FrogExtensions.SetEnabled(id, enable);
+        if (_args.Flag("json"))
+        {
+            _out.Line(FormatJson(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("version", FrogProjectJson.Version);
+                writer.WritePropertyName("extension");
+                WriteExtensionEntry(writer, updated);
+                writer.WriteEndObject();
+            }));
+            return 0;
+        }
+        Succeed($"{(enable ? "Enabled" : "Disabled")} extension '{id}'",
+            [$"{updated.Record.Name} {updated.Record.Version}"]);
+        return 0;
+    }
+
+    private int ExtensionRemove(string[] rest)
+    {
+        string id = Single(rest, "frog extension remove <id>");
+        FrogExtensionRecord removed = FrogExtensions.Remove(id);
+        if (_args.Flag("json"))
+        {
+            _out.Line(FormatJson(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("version", FrogProjectJson.Version);
+                writer.WriteString("removed", removed.Id);
+                writer.WriteBoolean("settingsPreserved", true);
+                writer.WriteEndObject();
+            }));
+            return 0;
+        }
+        Succeed($"Removed extension '{removed.Id}'",
+            [$"Any existing ext.{removed.Id} settings in your projects were kept."]);
+        return 0;
+    }
+
+    private void PrintTrustSummary(FrogExtensionInspection inspection)
+    {
+        FrogExtensionManifest manifest = inspection.Manifest;
+        _out.Line();
+        _out.Line(_out.Bold($"Extension: {manifest.Name}") + _out.Dim($" ({manifest.Id} {manifest.Version})"));
+        _out.Line($"  Publisher : {manifest.Publisher}");
+        _out.Line($"  Source    : {DisplayPath(inspection.Source)}");
+        _out.Line($"  Integrity : {inspection.Integrity}");
+        if (manifest.Homepage is { } url)
+            _out.Line($"  Homepage  : {url}");
+        if (manifest.Description.Length > 0)
+            _out.Line($"  About     : {manifest.Description}");
+        _out.Line($"  Provides  : {manifest.Templates.Count} template(s), {manifest.Examples.Count} example(s), " +
+                  $"{manifest.StoredFields.Count()} setting(s), {manifest.IdeDetectors.Count} IDE detector(s)");
+        if (manifest.Generator is { } generator)
+            _out.Line("  " + _out.Yellow($"Includes generator script '{generator}' (additional trust prompt before first run)."));
+        foreach (string warning in manifest.Warnings)
+            Warn(warning);
+    }
+
+    private static void WriteInspection(Utf8JsonWriter writer, FrogExtensionInspection inspection)
+    {
+        FrogExtensionManifest manifest = inspection.Manifest;
+        writer.WriteStartObject();
+        writer.WriteNumber("version", FrogProjectJson.Version);
+        writer.WriteString("id", manifest.Id);
+        writer.WriteString("name", manifest.Name);
+        writer.WriteString("publisher", manifest.Publisher);
+        writer.WriteString("extensionVersion", manifest.Version);
+        writer.WriteString("description", manifest.Description);
+        writer.WriteString("source", inspection.Source);
+        writer.WriteString("integrity", inspection.Integrity);
+        if (manifest.Homepage is { } homepage)
+            writer.WriteString("homepage", homepage);
+        writer.WriteBoolean("hasGenerator", manifest.Generator is not null);
+        if (manifest.Generator is { } generator)
+            writer.WriteString("generator", generator);
+        writer.WriteNumber("templateCount", manifest.Templates.Count);
+        writer.WriteNumber("exampleCount", manifest.Examples.Count);
+        writer.WriteNumber("fieldCount", manifest.Fields.Count);
+        writer.WriteNumber("ideDetectorCount", manifest.IdeDetectors.Count);
+        writer.WriteStartArray("warnings");
+        foreach (string warning in manifest.Warnings)
+            writer.WriteStringValue(warning);
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteExtensionEntry(Utf8JsonWriter writer, FrogExtensionEntry entry)
+    {
+        FrogExtensionRecord record = entry.Record;
+        FrogExtensionManifest? manifest = entry.Manifest;
+        writer.WriteStartObject();
+        writer.WriteString("id", record.Id);
+        writer.WriteString("name", record.Name);
+        writer.WriteString("publisher", record.Publisher);
+        writer.WriteString("version", record.Version);
+        writer.WriteString("description", record.Description);
+        writer.WriteString("source", record.Source);
+        if (record.Registry is { } registry)
+            writer.WriteString("registry", registry);
+        writer.WriteString("integrity", record.Integrity);
+        writer.WriteBoolean("enabled", record.Enabled);
+        writer.WriteBoolean("trusted", record.Trusted);
+        writer.WriteBoolean("generatorTrusted", record.GeneratorTrusted);
+        writer.WriteBoolean("usable", entry.Usable);
+        if (record.Homepage is { } homepage)
+            writer.WriteString("homepage", homepage);
+        if (manifest is not null && FrogExtensions.PngDataUri(manifest, manifest.Logo) is { } logo)
+            writer.WriteString("logo", logo);
+        writer.WriteNumber("templates", manifest?.Templates.Count ?? 0);
+        writer.WriteNumber("examples", manifest?.Examples.Count ?? 0);
+        writer.WriteNumber("settings", manifest?.StoredFields.Count() ?? 0);
+        writer.WriteNumber("ideDetectors", manifest?.IdeDetectors.Count ?? 0);
+        writer.WriteBoolean("hasGenerator", manifest?.Generator is not null);
+        writer.WriteStartArray("warnings");
+        foreach (string warning in entry.Warnings)
+            writer.WriteStringValue(warning);
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static string FormatJson(Action<Utf8JsonWriter> write)
+    {
+        using MemoryStream buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { Indented = true }))
+            write(writer);
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+}

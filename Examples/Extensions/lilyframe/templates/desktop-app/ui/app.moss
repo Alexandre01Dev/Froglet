@@ -1,0 +1,44 @@
+tokens {
+    page: #f4f6f1
+    ink: #1c241d
+    muted: #5a655b
+    accent: #1d6b43
+    accentInk: #ffffff
+}
+
+tokens @dark {
+    page: #141915
+    ink: #e9efe8
+    muted: #aab6aa
+    accent: #8fd3a8
+    accentInk: #0e1710
+}
+
+style page {
+    display: flex
+    direction: column
+    gap: 12px
+    padding: 24px
+    background: page
+    color: ink
+}
+
+style title {
+    margin: 0
+    font-size: 20px
+    font-weight: 600
+}
+
+style lead {
+    margin: 0
+    color: muted
+}
+
+style button {
+    align-self: flex-start
+    padding: 8px 16px
+    radius: 6px
+    background: accent
+    color: accentInk
+    cursor: pointer
+}

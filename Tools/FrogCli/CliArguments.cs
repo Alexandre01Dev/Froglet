@@ -15,7 +15,7 @@ internal sealed class CliArguments
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "key", "label",
         "page",
         "from", "only", "owner", "tiers",
-        "kind", "targets", "platforms", "forbid", "license", "description", "to"
+        "kind", "targets", "platforms", "forbid", "license", "description", "to", "open"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
@@ -30,7 +30,8 @@ internal sealed class CliArguments
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
         "no-sign", "undo", "allow-signer-change", "print-native-files", "all", "mod", "strip",
         "yes", "self", "recursive", "check", "map", "no-install", "offline", "shim", "prune", "no-packages", "syntax-only",
-        "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev", "accept-findings"
+        "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev", "accept-findings",
+        "no-open", "catalog", "ides", "trust-generator"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

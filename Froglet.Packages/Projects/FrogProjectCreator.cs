@@ -45,6 +45,18 @@ public sealed record FrogProjectSpec
     /// <summary>For a language package: the file extension it serves (<c>.toy</c>); <c>.&lt;name&gt;</c> by default.</summary>
     public string? LanguageExtension { get; init; }
 
+    /// <summary>Catalog template id (<c>core:application</c>, <c>example:&lt;id&gt;</c>, <c>ext:&lt;id&gt;/&lt;template&gt;</c>).</summary>
+    public string? TemplateId { get; init; }
+
+    /// <summary>Parent folder chosen in the project window (null uses current directory).</summary>
+    public string? Location { get; init; }
+
+    /// <summary>Answers to extension-contributed questions (<c>fieldId -> text</c>).</summary>
+    public IReadOnlyDictionary<string, string>? Answers { get; init; }
+
+    /// <summary>Whether the user confirmed trust for running an extension's generator script.</summary>
+    public bool TrustGenerator { get; init; }
+
     /// <summary>The template the kind starts from (a language package and a site have their own).</summary>
     public FrogTemplateKind Template => Kind switch
     {
@@ -93,6 +105,10 @@ public static class FrogProjectCreator
             return $"'{extension}' is not a file extension: a dot, then letters and digits (.toy).";
         if (spec.Kind == "pack" && PackRefusal(spec) is { } packRefusal)
             return packRefusal;
+        if (spec.TemplateId is { } templateId && !FrogProjectCatalog.IsKnownTemplateId(templateId))
+            return $"unknown template '{templateId}'.";
+        if (CheckAnswers(spec) is { } answerError)
+            return answerError;
         foreach (FrogProjectChange change in Changes(spec))
         {
             FrogProjectSetting setting = FrogProjectSchema.Find(change.Id)!;
@@ -157,6 +173,7 @@ public static class FrogProjectCreator
         changes.Add(FrogProjectChange.SetItems("include", ["std"]));
         if (spec.Forbid.Count > 0)
             changes.Add(FrogProjectChange.SetItems("forbid", FletCapabilities.Normalize(spec.Forbid)));
+        changes.AddRange(ExtensionChanges(spec));
         return changes;
     }
 
@@ -192,11 +209,140 @@ public static class FrogProjectCreator
             files.Add(new FrogTemplateFile(".gitignore", FrogTemplates.GitIgnoreText, "ignores .frog/ (installed packages)"));
             return files;
         }
+        if (spec.TemplateId is { } templateId)
+        {
+            if (FrogProjectCatalog.FindBuiltInExample(templateId) is { } builtIn)
+            {
+                foreach (FrogTemplateFile file in builtIn.Files(spec.Name))
+                    files.Add(file.Path == FletProjectManifest.DefaultFileName ? manifest : file);
+                return files;
+            }
+            if (FrogProjectCatalog.FindExtensionItem(templateId) is { } ext)
+            {
+                if (ext.Example is { } example)
+                    return ExtensionExampleFiles(spec, manifest, ext.Entry.Manifest!, example);
+                foreach (FrogTemplateFile file in FrogTemplates.Files(spec.Template, spec.Name))
+                    files.Add(file.Path == FletProjectManifest.DefaultFileName ? manifest : file);
+                if (spec.Ui)
+                    files.AddRange(UiFiles(spec));
+                if (ext.Template?.Files is { } folder)
+                    OverlayFolder(files, ext.Entry.Manifest!.PathOf(folder), spec, ext.Entry.Manifest!);
+                return files;
+            }
+        }
         foreach (FrogTemplateFile file in FrogTemplates.Files(spec.Template, spec.Name))
             files.Add(file.Path == FletProjectManifest.DefaultFileName ? manifest : file);
         if (spec.Ui)
             files.AddRange(UiFiles(spec));
         return files;
+    }
+
+    private static string? CheckAnswers(FrogProjectSpec spec)
+    {
+        if (spec.Answers is null || spec.Answers.Count == 0)
+            return null;
+        string effectiveTemplate = spec.TemplateId ?? FrogProjectCatalog.CoreIdOfKind(spec.Kind);
+        foreach (FrogExtensionManifest extension in FrogExtensions.EnabledManifests())
+        {
+            foreach (FrogExtensionField field in extension.Fields)
+            {
+                if (!field.AskedFor(effectiveTemplate))
+                    continue;
+                if (spec.Answers.TryGetValue(field.Id, out string? answer) ||
+                    spec.Answers.TryGetValue(FrogExtensionManifest.SettingsBlock(extension.Id) + "." + field.Id, out answer))
+                {
+                    if (field.Check(answer) is { } refusal)
+                        return refusal;
+                }
+                else if (field.Required && field.Default is null)
+                {
+                    return $"{field.Label} is required.";
+                }
+            }
+        }
+        return null;
+    }
+
+    private static IEnumerable<FrogProjectChange> ExtensionChanges(FrogProjectSpec spec)
+    {
+        if (spec.Answers is null || spec.Answers.Count == 0)
+            yield break;
+        string effectiveTemplate = spec.TemplateId ?? FrogProjectCatalog.CoreIdOfKind(spec.Kind);
+        foreach (FrogExtensionManifest extension in FrogExtensions.EnabledManifests())
+        {
+            foreach (FrogExtensionField field in extension.StoredFields)
+            {
+                string fullId = FrogExtensionManifest.SettingsBlock(extension.Id) + "." + field.Id;
+                if (!spec.Answers.TryGetValue(fullId, out string? value) &&
+                    !(field.AskedFor(effectiveTemplate) && spec.Answers.TryGetValue(field.Id, out value)))
+                    continue;
+                string trimmed = value.Trim();
+                if (trimmed.Length == 0)
+                    continue;
+                if (field.Type == "choices")
+                {
+                    IReadOnlyList<string> items = trimmed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    if (items.Count > 0)
+                        yield return FrogProjectChange.SetItems(fullId, items);
+                }
+                else
+                {
+                    yield return FrogProjectChange.SetText(fullId, trimmed);
+                }
+            }
+        }
+    }
+
+    private static IReadOnlyList<FrogTemplateFile> ExtensionExampleFiles(
+        FrogProjectSpec spec,
+        FrogTemplateFile fallbackManifest,
+        FrogExtensionManifest extension,
+        FrogExtensionExample example)
+    {
+        List<FrogTemplateFile> files = [];
+        string root = extension.PathOf(example.Folder);
+        OverlayFolder(files, root, spec, extension);
+        if (files.All(file => file.Path != FletProjectManifest.DefaultFileName))
+            files.Insert(0, fallbackManifest);
+        return files;
+    }
+
+    private static void OverlayFolder(List<FrogTemplateFile> files, string folder, FrogProjectSpec spec, FrogExtensionManifest extension)
+    {
+        if (!Directory.Exists(folder))
+            return;
+        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        foreach (string path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string relative = Path.GetRelativePath(fullRoot, path).Replace('\\', '/');
+            string content = SubstitutePlaceholders(File.ReadAllText(path), spec, extension);
+            int existing = files.FindIndex(file => file.Path == relative);
+            FrogTemplateFile replacement = new(relative, content, $"from extension '{extension.Id}'");
+            if (existing >= 0)
+                files[existing] = replacement;
+            else
+                files.Add(replacement);
+        }
+    }
+
+    private static string SubstitutePlaceholders(string text, FrogProjectSpec spec, FrogExtensionManifest extension)
+    {
+        string result = text
+            .Replace("{{name}}", spec.Name, StringComparison.Ordinal)
+            .Replace("{{shortName}}", spec.ShortName, StringComparison.Ordinal);
+        if (spec.Answers is not null)
+        {
+            foreach (FrogExtensionField field in extension.Fields)
+            {
+                string fullId = FrogExtensionManifest.SettingsBlock(extension.Id) + "." + field.Id;
+                string value = spec.Answers.GetValueOrDefault(fullId)
+                    ?? spec.Answers.GetValueOrDefault(field.Id)
+                    ?? field.Default
+                    ?? "";
+                result = result.Replace("{{answer." + field.Id + "}}", value, StringComparison.Ordinal);
+            }
+        }
+        return result;
     }
 
     /// <summary>The kind's description, as frog new writes it.</summary>

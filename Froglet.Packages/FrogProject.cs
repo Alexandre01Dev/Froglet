@@ -156,6 +156,9 @@ public static class FrogPaths
 
     /// <summary>The registry used when nothing else is configured: a local folder, usable offline.</summary>
     public static string DefaultRegistry => Path.Combine(Home, "registry");
+
+    /// <summary>Installed project-window / CLI extensions (<c>~/.frog/extensions</c>).</summary>
+    public static string Extensions => Path.Combine(Home, "extensions");
 }
 
 /// <summary>

@@ -1,0 +1,13 @@
+// {{name}} — LilyFrame Desktop App (.fletx + MOSS)
+include std.dom;
+include std.ui;
+include "app.moss" as s;
+
+export fun App(): Node {
+    state count = 0;
+    return <main class={s.page}>
+        <h1 class={s.title}>{{answer.title}}</h1>
+        <p class={s.lead}>Built with Froglet + LilyFrame ({{name}}).</p>
+        <button class={s.button} onClick={fun(e: Event) { count += 1; }}>Clicked {count} times</button>
+    </main>;
+}

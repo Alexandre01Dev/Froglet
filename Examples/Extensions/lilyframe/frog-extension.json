@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "id": "lilyframe",
+  "name": "LilyFrame",
+  "publisher": "frogengine",
+  "version": "0.1.0",
+  "description": "Native desktop interfaces in Froglet (.fletx + MOSS) shown by FrogLight.",
+  "homepage": "https://forge.home.taillet.net/alexandre/lilyframe",
+  "logo": "assets/lilyframe.svg",
+  "settingsLabel": "LilyFrame",
+  "categories": [
+    { "id": "lilyframe", "label": "LilyFrame" }
+  ],
+  "templates": [
+    {
+      "id": "desktop-app",
+      "name": "LilyFrame Desktop App",
+      "description": "A native FrogLight window built from .fletx components and typed MOSS styles.",
+      "category": "apps",
+      "kind": "app",
+      "ui": true,
+      "files": "templates/desktop-app",
+      "readMore": "https://forge.home.taillet.net/alexandre/lilyframe"
+    }
+  ],
+  "examples": [
+    {
+      "id": "hello-window",
+      "name": "LilyFrame Hello Window",
+      "description": "A minimal window example with light and dark MOSS tokens.",
+      "category": "examples",
+      "folder": "examples/hello-window",
+      "readMore": "https://forge.home.taillet.net/alexandre/lilyframe"
+    }
+  ],
+  "fields": [
+    {
+      "id": "theme",
+      "label": "Window theme",
+      "help": "Initial colour scheme for MOSS tokens.",
+      "type": "choice",
+      "choices": [
+        { "value": "system", "label": "System", "help": "Follow the OS theme" },
+        { "value": "light", "label": "Light", "help": "Always light" },
+        { "value": "dark", "label": "Dark", "help": "Always dark" }
+      ],
+      "default": "system",
+      "stored": true,
+      "ask": ["ext:lilyframe/*"]
+    },
+    {
+      "id": "title",
+      "label": "Window title",
+      "help": "Title shown in the custom title bar.",
+      "type": "text",
+      "default": "Froglet App",
+      "stored": true,
+      "ask": ["ext:lilyframe/desktop-app"]
+    }
+  ]
+}

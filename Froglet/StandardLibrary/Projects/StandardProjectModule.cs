@@ -101,6 +101,15 @@ public sealed class StandardProjectModule(FletBuildTarget target) : IFletGenerat
             /// `frog config schema`: the kinds of project and every setting, as JSON.
             export fun schema(): Outcome { return json.decode<Outcome>(ask("schema", "")); }
 
+            /// `frog new --catalog --json`: categories, templates, examples, and detected IDEs (mode "new").
+            export fun catalog(): Outcome { return json.decode<Outcome>(ask("catalog", "")); }
+
+            /// `frog doctor --ides --json`: detected IDEs (and Tadpole IDE availability).
+            export fun ides(): Outcome { return json.decode<Outcome>(ask("ides", "")); }
+
+            /// Launches `ide` on the project just created in this window (mode "new").
+            export fun openIde(ide: String): Outcome { return json.decode<Outcome>(ask("open-ide", ide)); }
+
             /// `frog config list --json` in the project's folder: its settings and their values (mode "config").
             export fun settings(): Outcome { return json.decode<Outcome>(ask("settings", "")); }
 
@@ -109,6 +118,39 @@ public sealed class StandardProjectModule(FletBuildTarget target) : IFletGenerat
 
             /// `frog new --from-json --json` with `spec` (the project's answers, JSON) on its input (mode "new").
             export fun create(spec: String): Outcome { return json.decode<Outcome>(ask("create", spec)); }
+
+            /// `frog extension list --json`: installed extensions and any load warnings.
+            export fun extensionsList(): Outcome { return json.decode<Outcome>(ask("extensions-list", "")); }
+
+            /// `frog extension search --json [query]`: searches the configured registry for extensions.
+            export fun extensionsSearch(query: String): Outcome { return json.decode<Outcome>(ask("extensions-search", query)); }
+
+            /// `frog extension inspect --json <source>`: reads an extension's manifest before installing.
+            export fun extensionsInspect(source: String): Outcome { return json.decode<Outcome>(ask("extensions-inspect", source)); }
+
+            /// `frog extension install --yes --json <source>`: installs an extension after confirmation.
+            export fun extensionsInstall(source: String): Outcome { return json.decode<Outcome>(ask("extensions-install", source)); }
+
+            /// `frog extension update --yes --json [id]`: updates one or all registry-installed extensions.
+            export fun extensionsUpdate(id: String): Outcome { return json.decode<Outcome>(ask("extensions-update", id)); }
+
+            /// `frog extension enable --json <id>`: enables an installed extension.
+            export fun extensionsEnable(id: String): Outcome { return json.decode<Outcome>(ask("extensions-enable", id)); }
+
+            /// `frog extension disable --json <id>`: disables an installed extension.
+            export fun extensionsDisable(id: String): Outcome { return json.decode<Outcome>(ask("extensions-disable", id)); }
+
+            /// `frog extension remove --json <id>`: uninstalls an extension (project settings remain).
+            export fun extensionsRemove(id: String): Outcome { return json.decode<Outcome>(ask("extensions-remove", id)); }
+
+            /// Opens a native folder picker dialog (mode "new"); returns "" when cancelled.
+            export fun pickFolder(defaultPath: String): String { return ask("pick-folder", defaultPath); }
+
+            /// Opens a native file picker for `.frogpkg` extension archives; returns "" when cancelled.
+            export fun pickExtension(): String { return ask("pick-extension", ""); }
+
+            /// Opens an `https://` URL in the system browser.
+            export fun openUrl(url: String): Bool { return ask("open-url", url) == "true"; }
 
             /// Closes the window: the frog that opened it then says what was done.
             export fun close() { ask("close", ""); }

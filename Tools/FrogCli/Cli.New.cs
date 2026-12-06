@@ -15,6 +15,16 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> New()
     {
+        // frog new --catalog --json: the project browser's catalog (core types, examples, extensions, detected IDEs).
+        if (_args.Flag("catalog"))
+        {
+            _out.Line(FrogProjectCatalog.ToJson(FrogIdeDetectorService.DetectAll()));
+            return 0;
+        }
+        if (_args.Value("open") is not null && _args.Flag("no-open"))
+            throw new CliUsageException("--open and --no-open disagree: pick one.");
+        if (_args.Value("open") is { } requestedIde)
+            _ = RequireIde(requestedIde);
         // frog new language <id>: a language package, not a project (Cli.NewLanguage.cs). A project named
         // "language" is still frog new ./language.
         if (_args.Positionals is ["language", _, ..])
@@ -33,8 +43,9 @@ internal sealed partial class Cli
         if (_args.Flag("from-json"))
         {
             FrogProjectSpec form = FrogProjectJson.ReadSpec(await ReadBoundedStdin(FrogProjectJson.MaxChangesBytes));
+            string baseDir = form.Location is { Length: > 0 } location ? Path.GetFullPath(location) : Environment.CurrentDirectory;
             string folder = given ?? form.ShortName;
-            string target = Path.GetFullPath(folder);
+            string target = Path.GetFullPath(Path.Combine(baseDir, folder));
             CheckNewFolder(target, folder);
             return await CreateProject(form, target, folder);
         }

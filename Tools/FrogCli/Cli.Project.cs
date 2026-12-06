@@ -44,6 +44,7 @@ internal sealed partial class Cli
         [
             ("new <name>", "create a project in a new folder (--template app|lib|game|web)"),
             ("init [folder]", "make a project of an existing folder"),
+            ("extension <verb>", "manage project/IDE extensions (list, search, install, enable, disable, remove)"),
             ("migrate [folder]", $"rewrite {FletProjectManifest.DefaultFileName} as a project block, old package names as owner.name"),
         ]);
         Section("Develop",
@@ -157,10 +158,24 @@ internal sealed partial class Cli
             "  --json                       print what was made as JSON",
             "  --from-json                  read the answers as JSON on stdin (the project window's form)",
             "  --gui                        ask them in the project window instead (frog config --gui edits later)",
+            "  --open <ide>                 open the created project in a detected IDE",
+            "  --no-open                    do not open any IDE after creation",
             "",
             "frog new language <id> [--extension .ext] adds a language package to the current",
             "project: .froglet/languages/<id>/, served by froglet-lsp in every editor.",
             "Change any setting later with frog config.",
+        ]),
+        ["extension"] = ("extension <list | search | install | update | enable | disable | remove> [arg] [--json]",
+        [
+            "Manages extensions (.frogpkg) that add project templates, examples, project settings,",
+            "and IDE detectors.",
+            "",
+            "  frog extension list [--json]",
+            "  frog extension search [query] [--json]",
+            "  frog extension install <file.frogpkg | owner.name> [--yes] [--json]",
+            "  frog extension update [id] [--yes] [--json]",
+            "  frog extension enable <id> | disable <id> [--json]",
+            "  frog extension remove <id> [--json]   (keeps ext.<id> settings in projects)",
         ]),
         ["config"] = ("config [list | get <setting> | set <setting> <value…> | unset <setting> | add | remove | apply | schema] [--gui]",
         [
