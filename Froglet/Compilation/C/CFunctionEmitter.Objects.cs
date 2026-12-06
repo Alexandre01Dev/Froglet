@@ -1024,16 +1024,12 @@ internal sealed partial class CFunctionEmitter
             owned: false, out reason);
     }
 
-    // The List methods that neither run code of the program (no callable argument) nor reassign anything but
-    // the list's own items: a field's value lent to them, or lent while they run on values above it, stays
-    // alive throughout.
-    private static readonly HashSet<string> LendingListMethods = ["add", "join", "contains", "indexOf"];
-
     /// <summary>
     /// Whether the value a field read leaves in <paramref name="slot"/> is consumed by straight-line code that
-    /// cannot release it first: no label, no call of the program's code, no store, between the read and the one
-    /// operation that pops it, and that operation only reads it (a field, a property, an index, a List method
-    /// above, or the return, which counts what it hands over). Anything else and the read keeps its count.
+    /// cannot release it first: no label and no store between the read and the one operation that pops it; no
+    /// call but of a List method that drops nothing or of a function that leaves the heap as it is
+    /// (<see cref="CHeapEffects"/>); and that operation only reads it (a field, a property, an index, such a
+    /// call, or the return, which counts what it hands over). Anything else and the read keeps its count.
     /// </summary>
     private bool FieldValueIsUsedAtOnce(int index, int slot)
     {
@@ -1065,12 +1061,13 @@ internal sealed partial class CFunctionEmitter
                     popped = 2;
                     break;
                 case OpCode.CallNativeMethod
-                    when next.Operand >= 0 && next.Operand < module.Constants.Count &&
-                         module.Constants[next.Operand].Kind == FletValueKind.String &&
-                         LendingListMethods.Contains(module.Constants[next.Operand].AsString()) &&
+                    when CHeapEffects.IsNonDroppingListMethod(module, next.Operand) &&
                          count - next.Operand2 - 1 >= 0 &&
                          FletTypeFacts.IsListType(before.Stack[count - next.Operand2 - 1].DisplayName):
                     popped = next.Operand2 + 1;
+                    break;
+                case OpCode.CallFlet when CHeapEffects.PreservesHeap(module, next.Operand):
+                    popped = module.Functions[next.Operand].ParameterCount;
                     break;
                 default:
                     return false;
