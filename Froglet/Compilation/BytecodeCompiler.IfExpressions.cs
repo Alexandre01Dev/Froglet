@@ -41,6 +41,11 @@ internal sealed partial class BytecodeCompiler
         PatchJump(jumpToElse, _instructions.Count);
         CompileExpression(conditional.ElseExpression);
         EmitIfNumericWidening(elseType, resultType, conditional.ElseExpression.Span);
+        // Branches of different types (a class and null, an Int and an Int?) leave values the typed tiers hold in
+        // different representations, which they unify by converting on each edge into the join. A fall-through
+        // has no edge of its own to convert on, so the else branch jumps to the join too.
+        if (thenType != elseType && thenType != FletTypeFacts.Never && elseType != FletTypeFacts.Never)
+            PatchJump(EmitJump(OpCode.Jump, conditional.Span), _instructions.Count);
         PatchJump(jumpToEnd, _instructions.Count);
     }
 
