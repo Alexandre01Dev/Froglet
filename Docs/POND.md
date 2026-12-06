@@ -4,7 +4,8 @@ pond answers questions about a Froglet project — which module includes which, 
 change can break, which packages and native libraries it uses — from the compiler's own facts
 ([`frog facts`](PACKAGES.md#facts-for-tools)). It is a frog tool package, `frogengine.pond`, with one command,
 `pond`. Every answer is text for people or, with `--json`, one JSON value for scripts and AI agents; `pond mcp` is
-an MCP server. Its visual side, the graph in a window, is tadpole (`pond view`, coming).
+an MCP server. Its visual side is tadpole's page, the project as a graph, which `pond view` serves to a browser or
+an editor.
 
 ## Running it
 
@@ -110,6 +111,7 @@ is listed under "Tests to run" with the `frog test` command for it.
 | `pond check` | files that do not compile, includes that resolve to nothing, externs declared with different prototypes; exits 1 when there is one |
 | `pond stats` | the size of the index |
 | `pond mcp [--allow-edits]` | the MCP server, below |
+| `pond view [--serve] [--port n] [--allow-edits]` | tadpole's page in the browser, or served to an editor; below |
 
 **Symbols.** A symbol is an id (`shop/price.flet#price`, `shop/price.flet#Cart.add`), a place
 (`shop/price.flet:12`: the innermost declaration around that line), a qualified name (`shop.price.price`), a plain
@@ -175,6 +177,37 @@ Accept the native tool once in a terminal first (above): an MCP server has no te
 smallest text edit, checked by the compiler, a dry run unless asked otherwise), when the Tadpole engine is installed
 (`TADPOLE_ENGINE`).
 
+## For editors: `pond view --serve`
+
+`pond view` starts a local server for tadpole's page and opens it in the browser. An editor extension that shows the
+page beside the code starts it with `--serve` instead: no window opens, and one JSON line on stdout says where it is:
+
+```text
+$ pond view --serve --json
+{"pond":1,"command":"view","project":"/work/shop","url":"http://127.0.0.1:52114/9f2c…/","embed":"http://127.0.0.1:52114/9f2c…/embed","port":52114,"token":"9f2c…","edits":false,"engine":false,"page":true}
+```
+
+- The server listens on 127.0.0.1 only, on a free port (`--port n` picks one). Everything it serves is under a
+  random token, `/<token>/`, and every request must name its port in `Host`: another page in a browser of the same
+  machine cannot read the project through it.
+- It stops when its standard input closes, so it ends with the editor that started it: keep the pipe open while
+  the page is shown.
+- `/<token>/` is the page; `/<token>/embed?host=<origin>` is the same page for a webview, which only that origin
+  (`vscode-webview://…`, `http://127.0.0.1:<port>`) may frame.
+- The page talks to it by posting to `/<token>/api/message` (JSON, at most 1 MiB):
+  `{"channel": "api", "payload": "<request>"}`, the request `{"id": 1, "op": "file", "file": "shop/price.flet"}`.
+  The answer is `{"channel": "api", "payload": "<answer>"}`, the answer `{"id": 1, "ok": …}` or
+  `{"id": 1, "error": "…", "code": "…"}`.
+- The ops are `info` (what this server can do), pond's commands (`map`, `show`, `uses`, `calls`, `impact`, `file`,
+  `ffi`, `find`, `search`, `check`, `stats`, with the arguments of the MCP tools, answering as `pond <op> --json`),
+  and, when the Tadpole engine is installed, its graph (`files`, `graph`, `node`, `palette`; `apply` and `layout`
+  change the code and need `--allow-edits`).
+
+The editor's question at each change of file is `file`: what that file includes and uses, and what includes and
+uses it. It reads nothing again when no file changed (pond keeps each file's size and time and hashes only the
+files whose size or time moved): about 30 ms on a project of 500 files, about 350 ms after an edit, which starts
+frog once.
+
 ## How it works
 
 pond asks frog for the facts (`frog facts --json`, run by the frog that runs pond, or `POND_FROG`): each file's
@@ -183,7 +216,8 @@ from the compiled code, so an alias or a function passed as a value is followed 
 into an index, one per project, in your cache folder: `POND_CACHE`, else `%LOCALAPPDATA%\pond` on Windows,
 `~/Library/Caches/pond` on macOS, `$XDG_CACHE_HOME/pond` or `~/.cache/pond` elsewhere. Never in the project.
 
-Before each answer, pond compares every `.flet` file with what it read last (a BLAKE3 hash):
+Before each answer, pond compares every `.flet` file with what it read last (a BLAKE3 hash; a server, `pond mcp` or
+`pond view`, hashes again only the files whose size or modification time moved since it last hashed them):
 
 - nothing changed: no frog run, the answer comes from the index (a few milliseconds);
 - some files changed: frog reads those files, and also the files that use a declaration whose signature changed
