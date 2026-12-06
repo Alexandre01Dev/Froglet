@@ -54,7 +54,7 @@ internal sealed partial class Parser
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
             int start = Current.Position;
-            statements.Add(ParseStatement());
+            AddModuleStatement(statements, ParseStatement());
 
             if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
             {
@@ -90,6 +90,9 @@ internal sealed partial class Parser
 
         if (Current.Kind == SyntaxKind.ExportKeyword)
             return ParseExportDeclaration();
+
+        if (IsExternBlockStart())
+            return ParseExternBlock();
 
         if (IsExternDeclarationStart())
             return ParseExternFunctionDeclaration();
@@ -815,24 +818,9 @@ internal sealed partial class Parser
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? returnTypeColon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (Current.Kind == SyntaxKind.ColonToken)
-        {
-            returnTypeColon = NextToken();
-            returnType = ParseTypeReference();
-        }
+        TypeReferenceSyntax? returnType = ParseOptionalReturnType(out SyntaxToken? returnTypeColon);
         BlockStatementSyntax? body;
         if (Current.Kind == SyntaxKind.OpenBraceToken)
         {
@@ -881,6 +869,136 @@ internal sealed partial class Parser
         Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "extern" &&
         Peek(1).Kind == SyntaxKind.StringToken;
 
+    /// <summary><c>extern "library" {</c>: a block of the library's declarations.</summary>
+    private bool IsExternBlockStart() =>
+        IsExternDeclarationStart() && Peek(2).Kind == SyntaxKind.OpenBraceToken;
+
+    /// <summary>
+    /// A module-scope statement, with an extern block replaced by its members (an exported block exports each of
+    /// them), so that everything which reads a module's declarations sees the block's functions as the extern
+    /// functions they are.
+    /// </summary>
+    private static void AddModuleStatement(List<StatementSyntax> statements, StatementSyntax statement)
+    {
+        switch (statement)
+        {
+            case ExternBlockSyntax block:
+                statements.AddRange(block.Members);
+                break;
+            case ExportDeclarationSyntax { Declaration: ExternBlockSyntax exported } export:
+                foreach (StatementSyntax member in exported.Members)
+                {
+                    statements.Add(member is ExportDeclarationSyntax
+                        ? member
+                        : new ExportDeclarationSyntax(export.ExportKeyword, member));
+                }
+                break;
+            default:
+                statements.Add(statement);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Parses <c>extern "library" { member; ... }</c>, where a member is <c>fun ...</c> (an extern function of the
+    /// library, written without <c>extern "library"</c>), <c>handle Name close release</c> or
+    /// <c>const NAME: Type = literal</c>, each possibly preceded by <c>export</c>. <c>handle</c> and <c>close</c> are
+    /// contextual, like <c>extern</c>.
+    /// </summary>
+    private ExternBlockSyntax ParseExternBlock()
+    {
+        SyntaxToken sourceKeyword = NextToken();
+        SyntaxToken externKeyword = new(
+            SyntaxKind.ExternKeyword, sourceKeyword.Position, sourceKeyword.Text, sourceKeyword.Value);
+        SyntaxToken library = MatchToken(SyntaxKind.StringToken);
+        SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
+        List<StatementSyntax> members = [];
+        SkipSeparators();
+        while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
+        {
+            int start = Current.Position;
+            if (ParseExternBlockMember(library) is { } member)
+                members.Add(member);
+
+            if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
+            {
+                SkipSeparators();
+            }
+            else if (Current.Kind != SyntaxKind.CloseBraceToken)
+            {
+                Diagnostics.Report("FLET1101", "Expected ';' or a line break between declarations.",
+                    _source, Current.Span);
+                if (Current.Position == start)
+                    NextToken();
+            }
+        }
+
+        SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
+        return new ExternBlockSyntax(externKeyword, library, openBrace, members, closeBrace);
+    }
+
+    private StatementSyntax? ParseExternBlockMember(SyntaxToken library)
+    {
+        if (Current.Kind == SyntaxKind.ExportKeyword)
+        {
+            SyntaxToken exportKeyword = NextToken();
+            return ParseExternBlockMember(library) is { } exported
+                ? new ExportDeclarationSyntax(exportKeyword, exported)
+                : null;
+        }
+
+        if (Current.Kind == SyntaxKind.FunKeyword)
+        {
+            // The member's own extern keyword is an empty token where its `fun` starts, so that the function's span
+            // is its own line; the library literal is the block's.
+            SyntaxToken externKeyword = new(SyntaxKind.ExternKeyword, Current.Position, string.Empty, null);
+            return ParseExternFunctionSignature(externKeyword, library);
+        }
+
+        if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "handle" &&
+            Peek(1).Kind == SyntaxKind.IdentifierToken)
+        {
+            SyntaxToken handleKeyword = NextToken();
+            SyntaxToken identifier = NextToken();
+            SyntaxToken closeKeyword;
+            if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "close")
+            {
+                closeKeyword = NextToken();
+            }
+            else
+            {
+                Diagnostics.Report("FLET1103",
+                    $"Expected 'close' and the release function after 'handle {identifier.Text}': " +
+                    $"handle {identifier.Text} close library_release_function.",
+                    _source, Current.Span);
+                closeKeyword = new SyntaxToken(SyntaxKind.IdentifierToken, Current.Position, string.Empty);
+            }
+            SyntaxToken closeSymbol = MatchToken(SyntaxKind.IdentifierToken);
+            return new ExternHandleDeclarationSyntax(handleKeyword, identifier, closeKeyword, closeSymbol, library);
+        }
+
+        if (Current.Kind == SyntaxKind.ConstKeyword)
+        {
+            SyntaxToken constKeyword = NextToken();
+            SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+            SyntaxToken colon = MatchToken(SyntaxKind.ColonToken);
+            TypeReferenceSyntax type = ParseTypeReference();
+            SyntaxToken equals = MatchToken(SyntaxKind.EqualsToken);
+            ExpressionSyntax value = ParseExpression();
+            return new ExternConstantDeclarationSyntax(constKeyword, identifier, colon, type, equals, value, library);
+        }
+
+        Diagnostics.Report("FLET1103",
+            $"Expected 'fun', 'handle' or 'const' in an extern block, found '{Current.Text}'. A member is " +
+            "written without 'extern \"library\"': the block gives every member its library.",
+            _source, Current.Span);
+        // Skip to the end of the line, so one stray member is one error.
+        while (Current.Kind is not SyntaxKind.NewLineToken and not SyntaxKind.SemicolonToken and
+               not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
+            NextToken();
+        return null;
+    }
+
     /// <summary>
     /// Parses <c>extern "library" fun name(parameters): Return as "symbol" free "release"</c>. The signature is
     /// parsed exactly as a function's; an extern has no body, and one written anyway is kept so the compiler can
@@ -892,26 +1010,20 @@ internal sealed partial class Parser
         SyntaxToken externKeyword = new(
             SyntaxKind.ExternKeyword, sourceKeyword.Position, sourceKeyword.Text, sourceKeyword.Value);
         SyntaxToken library = MatchToken(SyntaxKind.StringToken);
+        return ParseExternFunctionSignature(externKeyword, library);
+    }
+
+    /// <summary>
+    /// The part of an extern function after its library: <c>fun name(parameters): Return as "symbol" free "release"</c>.
+    /// </summary>
+    private FunctionDeclarationSyntax ParseExternFunctionSignature(SyntaxToken externKeyword, SyntaxToken library)
+    {
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
-        SyntaxToken? returnTypeColon = null;
-        TypeReferenceSyntax? returnType = null;
-        if (Current.Kind == SyntaxKind.ColonToken)
-        {
-            returnTypeColon = NextToken();
-            returnType = ParseTypeReference();
-        }
+        TypeReferenceSyntax? returnType = ParseOptionalReturnType(out SyntaxToken? returnTypeColon);
 
         SyntaxToken? asKeyword = null;
         SyntaxToken? symbol = null;
@@ -962,18 +1074,7 @@ internal sealed partial class Parser
         SyntaxToken initKeyword = MatchToken(SyntaxKind.InitKeyword);
         SyntaxToken? name = Current.Kind == SyntaxKind.IdentifierToken ? NextToken() : null;
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-            {
-                break;
-            }
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         SkipSeparators();
         BlockStatementSyntax body = ParseRequiredBlock("constructor declaration");
@@ -1008,15 +1109,7 @@ internal sealed partial class Parser
         }
 
         MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = [];
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            parameters.Add(ParseParameter());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ParameterSyntax> parameters = ParseParameterList();
         MatchToken(SyntaxKind.CloseParenthesisToken);
         SyntaxToken? asyncKeyword = IsAsyncModifier(0) ? NextToken() : null;
         SkipSeparators();
@@ -1073,6 +1166,16 @@ internal sealed partial class Parser
         return parameters;
     }
 
+    /// <summary>The <c>: Type</c> after a parameter list, when there is one.</summary>
+    private TypeReferenceSyntax? ParseOptionalReturnType(out SyntaxToken? colon)
+    {
+        colon = null;
+        if (Current.Kind != SyntaxKind.ColonToken)
+            return null;
+        colon = NextToken();
+        return ParseTypeReference();
+    }
+
     private BlockStatementSyntax ParseRequiredBlock(string construct)
     {
         if (Current.Kind == SyntaxKind.OpenBraceToken)
@@ -1085,9 +1188,20 @@ internal sealed partial class Parser
         return new BlockStatementSyntax(missingBrace, [recoveredStatement], missingCloseBrace);
     }
 
-    private VariableDeclarationSyntax ParseVariableDeclaration()
+    private VariableDeclarationSyntax ParseVariableDeclaration() =>
+        ParseVariableDeclarator(refKeyword: Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null);
+
+    /// <summary>
+    /// A declaration from its <c>var</c> or <c>const</c> on (both optional): the name and its type, written
+    /// either first (<c>Int count</c>) or after a colon, then the initializer. The modifiers before it are
+    /// already read; the declaration carries them.
+    /// </summary>
+    private VariableDeclarationSyntax ParseVariableDeclarator(
+        SyntaxToken? refKeyword = null,
+        SyntaxToken? privateKeyword = null,
+        SyntaxToken? readonlyKeyword = null,
+        SyntaxToken? staticKeyword = null)
     {
-        SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken? keyword = Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword
             ? NextToken()
             : null;
@@ -1123,7 +1237,10 @@ internal sealed partial class Parser
             type,
             equalsToken,
             initializer,
-            refKeyword);
+            refKeyword,
+            privateKeyword,
+            readonlyKeyword,
+            staticKeyword);
     }
 
     private VariableDeclarationSyntax ParseClassFieldDeclaration()
@@ -1151,43 +1268,8 @@ internal sealed partial class Parser
             break;
         }
 
-        SyntaxToken? keyword = Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword
-            ? NextToken()
-            : null;
-        SyntaxToken identifier;
-        SyntaxToken? colonToken = null;
-        TypeReferenceSyntax? type = null;
-        if (IsTypeFirstVariableDeclarationStart())
-        {
-            type = ParseTypeReference();
-            identifier = MatchToken(SyntaxKind.IdentifierToken);
-        }
-        else
-        {
-            identifier = MatchToken(SyntaxKind.IdentifierToken);
-            if (Current.Kind == SyntaxKind.ColonToken)
-            {
-                colonToken = NextToken();
-                type = ParseTypeReference();
-            }
-        }
-        SyntaxToken? equalsToken = null;
-        ExpressionSyntax? initializer = null;
-        if (Current.Kind == SyntaxKind.EqualsToken)
-        {
-            equalsToken = NextToken();
-            initializer = ParseExpression();
-        }
-        return new VariableDeclarationSyntax(
-            keyword,
-            identifier,
-            colonToken,
-            type,
-            equalsToken,
-            initializer,
-            privateKeyword: privateKeyword,
-            readonlyKeyword: readonlyKeyword,
-            staticKeyword: staticKeyword);
+        return ParseVariableDeclarator(
+            privateKeyword: privateKeyword, readonlyKeyword: readonlyKeyword, staticKeyword: staticKeyword);
     }
 
     private bool IsTypeFirstVariableDeclarationStart()

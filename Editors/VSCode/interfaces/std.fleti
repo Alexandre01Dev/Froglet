@@ -35,6 +35,11 @@ native fun clamp(value: Number, minimum: Number, maximum: Number): Number;
 /// Real-time: safe. Allocation: none.
 native fun cpuCount(): Int;
 
+/// Decodes UTF-8 bytes into a String; ill-formed bytes become U+FFFD, one per maximal subpart.
+/// @param bytes The UTF-8 bytes.
+/// Real-time: unsafe. Allocation: possible.
+native fun fromUtf8(bytes: List<UInt8>): String;
+
 /// Returns the length of a String or the number of elements in a collection; len(x) is x.length.
 /// @param value A String, List, Map, Set, Deque or PriorityQueue.
 /// Real-time: safe. Allocation: none.
@@ -82,6 +87,11 @@ native fun sleep(duration: Duration): Future<Void>;
 /// @param value Value to convert.
 /// Real-time: unsafe. Allocation: possible.
 native fun str(value: Any): String;
+
+/// Encodes a String as a new List<UInt8> of UTF-8 bytes; a lone surrogate is U+FFFD, EF BF BD.
+/// @param text The String to encode.
+/// Real-time: unsafe. Allocation: possible.
+native fun toUtf8(text: String): List<UInt8>;
 
 /// Returns the name of the value's runtime type, such as Int, Float, String, List or a class name.
 /// @param value Value to inspect; null is Null.
@@ -218,10 +228,21 @@ native type List {
     /// Real-time: unsafe. Allocation: none.
     native fun removeAt(index: Int): Any;
 
+    /// Makes this List length values long: appends fill until it is, or removes the values past it.
+    /// @param length The new length, 0 or more.
+    /// @param fill The value appended while the List is shorter.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun resize(length: Int, fill: Any): Void;
+
     /// Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive.
     /// @param compare A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.
     /// Real-time: unsafe. Allocation: possible.
     native fun sort(compare?: Any): Void;
+
+    /// Removes the values from position length on; a List no longer than length is left as it is.
+    /// @param length The length to keep, 0 or more.
+    /// Real-time: unsafe. Allocation: none.
+    native fun truncate(length: Int): Void;
 }
 
 native type Map {
@@ -585,6 +606,11 @@ native type String {
     /// Returns a new String without surrounding whitespace.
     /// Real-time: unsafe. Allocation: possible.
     native fun trim(): String;
+
+    /// Returns the number of bytes of this String in UTF-8, a lone surrogate counting as U+FFFD.
+    /// Real-time: unsafe. Allocation: none.
+    /// Writable: no.
+    native property utf8Length: Int;
 }
 
 /// A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn starts one.

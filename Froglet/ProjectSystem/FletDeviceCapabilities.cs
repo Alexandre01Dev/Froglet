@@ -5,7 +5,7 @@ namespace Froglet.ProjectSystem;
 
 /// <summary>
 /// A device capability of FROGLET_SPEC.md §15.4.8: what an application asks of the system it runs on, which a
-/// <c>capability &lt;name&gt; "reason" [options]</c> line of <c>froglet.fletproj</c> requests.
+/// <c>capability &lt;name&gt; "reason" [options]</c> line of <c>project.pad</c> requests.
 /// </summary>
 /// <param name="Name">The name the manifest line uses.</param>
 /// <param name="Summary">What the application reaches with it.</param>

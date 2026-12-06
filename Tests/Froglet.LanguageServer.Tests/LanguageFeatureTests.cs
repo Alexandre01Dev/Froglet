@@ -260,6 +260,52 @@ public sealed class LanguageFeatureTests : IDisposable
     }
 
     [Fact]
+    public async Task An_extern_blocks_handles_constants_and_functions_are_declarations()
+    {
+        const string source = """
+            extern "sqlite3" {
+                handle Connection close sqlite3_close_v2
+                const SQLITE_OK: Int32 = 0
+                fun sqlite3_errmsg(database: Connection): String
+            }
+
+            fun check(database: Connection, code: Int32): String {
+                if (code == SQLITE_OK) {
+                    return "";
+                }
+                return sqlite3_errmsg(database);
+            }
+            """;
+        (LspTestClient client, string uri) = await OpenAsync(source);
+        await using LspTestClient _ = client;
+
+        JsonElement symbols = await client.RequestAsync(
+            "textDocument/documentSymbol", new JsonObject
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri },
+            });
+        string[] top = symbols.EnumerateArray()
+            .Select(symbol => symbol.GetProperty("name").GetString()!)
+            .ToArray();
+        Assert.Contains("Connection", top);
+        Assert.Contains("SQLITE_OK", top);
+        Assert.Contains("sqlite3_errmsg", top);
+
+        foreach ((string use, string declaration) in new[]
+                 {
+                     ("code == SQLITE_O", "    const SQLITE_O"),
+                     ("fun check(database: Connectio", "    handle Connectio"),
+                 })
+        {
+            JsonElement definition = await client.RequestAsync(
+                "textDocument/definition", PositionParams(uri, After(source, use)));
+            JsonElement location = definition.ValueKind == JsonValueKind.Array ? definition[0] : definition;
+            (int line, int _) = After(source, declaration);
+            Assert.Equal(line, location.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32());
+        }
+    }
+
+    [Fact]
     public async Task Definition_of_an_unknown_name_returns_nothing()
     {
         const string source = "print(never_declared)\n";

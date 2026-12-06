@@ -156,12 +156,12 @@ different aliases (`FLET1310`).
 
 ### Project Manifest and Startup
 
-A Froglet project may place a `froglet.fletproj` file beside an entry file or in any parent directory. The nearest
+A Froglet project may place a `project.pad` file beside an entry file or in any parent directory. The nearest
 manifest is used. Its line-oriented format lists native modules whose public functions are available without
 explicit imports, authorizes installed feature manifests, and may select one startup entry:
 
 ```text
-# froglet.fletproj
+# project.pad
 include std
 include core
 feature core.ecs runtime
@@ -177,7 +177,7 @@ startup Scripts/Game.flet event game.start
 ```
 
 Only one startup declaration is allowed. Its file is relative to the manifest and must remain inside the project.
-Running a `.flet` directly ignores the startup selection, while running `froglet.fletproj` uses it. The standalone
+Running a `.flet` directly ignores the startup selection, while running `project.pad` uses it. The standalone
 runner accepts `--root`, `--function <name>`, or `--event <qualified-name>` as explicit overrides; repeated `--arg`
 values are converted from the selected function or event parameter types.
 
@@ -228,7 +228,7 @@ points at a `froglet-package.json` inside the project (embedded hosts use `FletH
 `feature` lines authorize its features, and a source module activates one with `use`:
 
 ```text
-# froglet.fletproj
+# project.pad
 include std
 package example-shortcuts
 feature example.components
@@ -860,6 +860,7 @@ frog test             # 1 test passed
 | `frog test [file\|folder…]` | runs the `*_test.flet` files: each function named `test…` is a test, and fails by throwing |
 | `frog explain <CODE> [--json]` | what a diagnostic means, how to fix it, and for common codes a failing and a fixed example |
 | `frog trace [app] [--list]` | the engine's newest black box report (`resume.md`), or an app's, or the five newest with their time |
+| `frog diagnose [file.flet]` | one run instrumented for the Tracy profiler: a `capture.tracy` and a black box report folder beside it ([`Docs/froglet/tracy.md`](../Docs/froglet/tracy.md)); `frog run --native --tracy` to watch live |
 | `frog add`, `install`, `publish`… | packages: see [`Docs/PACKAGES.md`](../Docs/PACKAGES.md) |
 
 The native C backend's runtime has a code name, **CCMEL** — "CCMEL's Chocolate Milk Execution Layer", a recursive

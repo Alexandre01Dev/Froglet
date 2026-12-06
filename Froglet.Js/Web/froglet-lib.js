@@ -184,7 +184,8 @@ const $th=v=>v!==null&&typeof v=="object"&&v.e===1?$E(v.c,v.m):$E("FLET2005","On
 const $as=(c,m)=>c===true?null:$E("FLET2011",m===undefined?"Assertion failed":m);
 //# pf
 const $pf=()=>typeof matchMedia=="function"&&matchMedia("(hover: none) and (pointer: coarse)").matches?Math.min(screen.width,screen.height)>=600?"tablet":"mobile":"desktop";
-// std.trace: marks and measures in the browser's performance timeline (performance.mark, performance.measure). Tracing
+// std.trace: marks and measures in the browser's performance timeline (performance.mark, performance.measure); a plot is
+// a mark whose detail is the value, a frame a mark named "frame" (or its own name). Tracing
 // never throws: without performance, or with one that refuses, a call does nothing. A page has no black box: report
 // answers false. A measure's end is in a finally, so it is reached however the block leaves.
 //# tr cv
@@ -194,6 +195,8 @@ return{
 mark(n,d){const p=P();if(p)try{p.mark(n,{detail:d===undefined?"":d})}catch(x){}return null},
 measure(n,f){const b=$cv(f,0),p=P();let t=0;if(p)try{t=typeof p.now=="function"?p.now():0;p.mark(n)}catch(x){}
 try{b()}finally{if(p&&typeof p.measure=="function")try{p.measure(n,{start:t,end:typeof p.now=="function"?p.now():t})}catch(x){}}return null},
+plot(n,v){const p=P();if(p)try{p.mark(n,{detail:v instanceof $F?v.f:typeof v=="bigint"?Number(v):v})}catch(x){}return null},
+frame(n){const p=P();if(p)try{p.mark(n===undefined||n===""?"frame":n)}catch(x){}return null},
 report(r){return false}}})();
 // A function value called with n arguments (CallValue): the VM's FLET2028 and FLET2029.
 //# cv E

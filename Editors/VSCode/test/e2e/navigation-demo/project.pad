@@ -1,0 +1,4 @@
+project {
+    include std
+    include garden
+}

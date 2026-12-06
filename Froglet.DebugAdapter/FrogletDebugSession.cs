@@ -209,7 +209,7 @@ public sealed class FrogletDebugSession
         if (string.IsNullOrWhiteSpace(program))
         {
             _channel.SendError(request, "The launch configuration needs a 'program': a .flet file or " +
-                "a project (froglet.fletproj or its folder).");
+                $"a project ({FletProjectManifest.DefaultFileName} or its folder).");
             return;
         }
 
@@ -642,8 +642,7 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
         string? manifestPath = null;
         if (Directory.Exists(path))
         {
-            string candidate = Path.Combine(path, FletProjectManifest.DefaultFileName);
-            if (File.Exists(candidate))
+            if (FletProjectManifest.FindIn(path) is { } candidate)
             {
                 manifestPath = candidate;
             }
@@ -654,11 +653,11 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
             }
             else
             {
-                problem = $"'{path}' contains neither froglet.fletproj nor main.flet.";
+                problem = $"'{path}' contains neither {FletProjectManifest.DefaultFileName} nor main.flet.";
                 return false;
             }
         }
-        else if (string.Equals(Path.GetFileName(path), FletProjectManifest.DefaultFileName, StringComparison.OrdinalIgnoreCase))
+        else if (FletProjectManifest.IsManifestFileName(path))
         {
             manifestPath = path;
         }
@@ -687,7 +686,7 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
             if (!File.Exists(entry))
             {
                 problem = $"Nothing to run: '{entry}' does not exist. Add a 'startup' line to " +
-                    "froglet.fletproj, or a main.flet.";
+                    $"{FletProjectManifest.DefaultFileName}, or a main.flet.";
                 return false;
             }
 
@@ -709,7 +708,7 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
 
         if (!string.Equals(Path.GetExtension(path), ".flet", StringComparison.OrdinalIgnoreCase))
         {
-            problem = "The program must be a .flet file, a froglet.fletproj, or a project folder.";
+            problem = $"The program must be a .flet file, a {FletProjectManifest.DefaultFileName}, or a project folder.";
             return false;
         }
 

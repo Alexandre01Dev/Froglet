@@ -1,0 +1,5 @@
+// The curl facade binds the system libcurl; nothing it calls opens a connection.
+project {
+    include std
+    native curl
+}

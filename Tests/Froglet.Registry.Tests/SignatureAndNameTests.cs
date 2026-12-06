@@ -119,7 +119,7 @@ public sealed class SignatureAndNameTests
             await PublishAsync(folder, root, "lib", "1.0.0", alice);
             string project = Path.Combine(root, "app");
             Directory.CreateDirectory(project);
-            File.WriteAllText(Path.Combine(project, "froglet.fletproj"), "name app\nversion 0.1.0\ndependency lib ^1.0.0\n");
+            File.WriteAllText(Path.Combine(project, $"{FletProjectManifest.DefaultFileName}"), "name app\nversion 0.1.0\ndependency lib ^1.0.0\n");
             File.WriteAllText(Path.Combine(project, "main.flet"), "print(1);\n");
 
             await InstallAsync(project, folder);
@@ -154,7 +154,7 @@ public sealed class SignatureAndNameTests
             File.WriteAllBytes(indexPath, FrogJson.Serialize(tampered));
             Directory.Delete(Path.Combine(project, ".frog"), recursive: true);
             File.Delete(Path.Combine(project, "frog.lock"));
-            File.WriteAllText(Path.Combine(project, "froglet.fletproj"), "name app\nversion 0.1.0\ndependency lib 1.1.0\n");
+            File.WriteAllText(Path.Combine(project, $"{FletProjectManifest.DefaultFileName}"), "name app\nversion 0.1.0\ndependency lib 1.1.0\n");
             Assert.Contains("is invalid", (await Assert.ThrowsAsync<FrogPackageException>(() =>
                 InstallAsync(project, folder, allowSignerChange: true))).Message);
         }
@@ -181,7 +181,7 @@ public sealed class SignatureAndNameTests
     {
         string folder = Path.Combine(root, "src", name + version);
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "froglet.fletproj"), $"name {name}\nversion {version}\nlicense MIT\n");
+        File.WriteAllText(Path.Combine(folder, $"{FletProjectManifest.DefaultFileName}"), $"name {name}\nversion {version}\nlicense MIT\n");
         File.WriteAllText(Path.Combine(folder, name + ".flet"), "export fun one(): Int { return 1; }\n");
         byte[] archive = FrogArchive.Pack(folder);
         FrogSignature? signature = key is null ? null : FrogSignatures.Sign(key, name, version, FrogArchive.Integrity(archive));

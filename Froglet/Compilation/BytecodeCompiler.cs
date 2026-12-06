@@ -115,6 +115,12 @@ internal sealed partial class BytecodeCompiler
                     case NewtypeDeclarationSyntax newtypeDeclaration:
                         ValidateNewtypeDeclaration(newtypeDeclaration);
                         break;
+                    case ExternHandleDeclarationSyntax handle:
+                        ValidateExternHandle(handle);
+                        break;
+                    case ExternConstantDeclarationSyntax constant:
+                        DeclareExternConstant(constant, statement is ExportDeclarationSyntax);
+                        break;
                 }
             }
         }
@@ -439,6 +445,16 @@ internal sealed partial class BytecodeCompiler
             case NewtypeDeclarationSyntax newtypeDeclaration:
                 if (_currentFunction is not null || _scopes.Count != 1)
                     Report("FLET1288", "Newtype declarations are only allowed at module scope.", newtypeDeclaration.Span);
+                break;
+            case ExternHandleDeclarationSyntax:
+            case ExternConstantDeclarationSyntax:
+                // Declared with the module (BytecodeCompiler.ExternBlocks.cs); only a block at module scope has them.
+                break;
+            case ExternBlockSyntax block:
+                Report("FLET1854",
+                    $"An extern block (extern \"{block.LibraryName}\" {{ ... }}) must be declared at module scope, not " +
+                    "inside a function or block.",
+                    TextSpan.FromBounds(block.ExternKeyword.Span.Start, block.OpenBraceToken.Span.End));
                 break;
             case EventContractDeclarationSyntax eventContract:
                 CompileEventContractDeclaration(eventContract);
@@ -995,7 +1011,8 @@ internal sealed partial class BytecodeCompiler
         }
         if (function.IsExtern)
         {
-            DeclareExternFunction(function, isExported);
+            if (!TryDeclareLoweredExtern(function, isExported))
+                DeclareExternFunction(function, isExported);
             return;
         }
         if (!function.HasBody)
@@ -3150,6 +3167,9 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        if (TryCompileExternConstant(name))
+            return;
+
         if (TryCompileConstantName(name))
             return;
 
@@ -3178,7 +3198,9 @@ internal sealed partial class BytecodeCompiler
         string name = assignment.IdentifierToken.Text;
         if (!TryLookupVariable(name, out VariableSymbol? symbol) || symbol is null)
         {
-            Report("FLET1202", $"Undefined name '{name}'.", assignment.IdentifierToken.Span);
+            Report(IsExternConstantName(name) ? "FLET1206" : "FLET1202",
+                IsExternConstantName(name) ? $"Cannot assign to constant '{name}'." : $"Undefined name '{name}'.",
+                assignment.IdentifierToken.Span);
             CompileExpression(assignment.Expression);
             if (!valueRequired)
                 Emit(OpCode.Pop, assignment.Span);
@@ -4025,66 +4047,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        if (TryResolveRecord(functionName, out RecordBuilder? recordBuilder) && recordBuilder is not null)
-        {
-            CompileRecordConstruction(call, recordBuilder, expectedType);
-            return;
-        }
-        if (TryResolveClass(functionName, out ClassBuilder? classBuilder) && classBuilder is not null)
-        {
-            CompileClassConstruction(call, functionName, classBuilder);
-            return;
-        }
-
-        if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
-        {
-            CompileFunctionCallSite(call, fletFunction, functionName, expectedType);
-            return;
-        }
-
-        if (!TryResolveNativeFunction(functionName, out NativeFunctionDescriptor? function) || function is null)
-        {
-            Report("FLET1204", $"Undefined function '{functionName}'.", name.Span);
-            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
-            return;
-        }
-        if (TryCompileDomHelperCall(call, function, expectedType))
-            return;
-        if (TryCompileUntypedJsonEncode(call, function, expectedType))
-            return;
-        if (HasReifiedTypeParameters(function))
-        {
-            if (function.QualifiedName == JsonDecodeName)
-                ReportUntypedJsonDecode(call.Span);
-            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
-            return;
-        }
-
-        call = RejectNamedArguments(call, "native functions take positional arguments only.");
-        int argumentCount = call.Arguments.Count;
-        if (argumentCount < function.MinimumArguments || argumentCount > function.MaximumArguments)
-        {
-            string expected = function.MinimumArguments == function.MaximumArguments
-                ? function.MinimumArguments.ToString()
-                : $"between {function.MinimumArguments} and {function.MaximumArguments}";
-            Report("FLET1205",
-                $"Function '{functionName}' expects {expected} argument(s), but received {argumentCount}.",
-                call.Span);
-        }
-
-        if (TryCompileStandardFunctionCall(call, function))
-            return;
-
-        CompileNativeArguments(call, function.Interface);
-
-        ValidateNativeFunctionArguments(call, function);
-
-        _instructions.Add(new Instruction(
-            OpCode.CallNative,
-            function.Id,
-            argumentCount,
-            call.Span,
-            _currentModule.Source.SourceIndex));
+        CompileResolvedCall(call, functionName, name.Span, expectedType);
     }
 
     private void CompileQualifiedModuleCall(CallExpressionSyntax call, string functionName, TextSpan nameSpan,
@@ -4095,6 +4058,16 @@ internal sealed partial class BytecodeCompiler
             CompileNewtypeConstruction(call, newtypeBuilder);
             return;
         }
+        CompileResolvedCall(call, functionName, nameSpan, expectedType);
+    }
+
+    /// <summary>
+    /// A call by name once newtypes (and, unqualified, Result's constructors) are ruled out: a record or a class
+    /// constructed, a Froglet function, else a native function — FLET1204 when there is none.
+    /// </summary>
+    private void CompileResolvedCall(CallExpressionSyntax call, string functionName, TextSpan nameSpan,
+        string? expectedType)
+    {
         if (TryResolveRecord(functionName, out RecordBuilder? recordBuilder) && recordBuilder is not null)
         {
             CompileRecordConstruction(call, recordBuilder, expectedType);
@@ -5816,10 +5789,12 @@ internal sealed partial class BytecodeCompiler
             ValidateListSortArguments(call, memberAccess);
             return;
         }
-        if (memberAccess.NameToken.Text != "add" || call.Arguments.Count == 0)
+        // add's value and resize's fill become elements: what the element type takes.
+        int element = memberAccess.NameToken.Text switch { "add" => 0, "resize" => 1, _ => -1 };
+        if (element < 0 || call.Arguments.Count <= element)
             return;
 
-        ValidateListElementAssignment(memberAccess.Receiver, call.Arguments[0]);
+        ValidateListElementAssignment(memberAccess.Receiver, call.Arguments[element]);
     }
 
     /// <summary>
@@ -5943,6 +5918,8 @@ internal sealed partial class BytecodeCompiler
 
     private string InferExpressionTypeCore(ExpressionSyntax expression) => expression switch
     {
+        NameExpressionSyntax name when TryInferExternConstantType(name, out string externConstantType) =>
+            externConstantType,
         NameExpressionSyntax or MemberAccessExpressionSyntax
             when TryInferConstantType(expression, out string constantType) => constantType,
         LiteralExpressionSyntax literal => TypeAnalysisFacts.InferLiteralType(literal.Value),
@@ -6910,7 +6887,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     private void Report(string code, string message, TextSpan span) =>
-        _diagnostics.Report(code, message, _currentModule.Source.SyntaxTree.Text, span);
+        _diagnostics.Report(code, message, _currentModule.Source.SyntaxTree.Text, MapGlueSpan(span));
 
     private enum VariableStorage : byte
     {
@@ -7447,7 +7424,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     private bool CanAccessField(FieldBuilder field, ClassBuilder classBuilder) =>
-        !field.IsPrivate || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType);
+        !field.IsPrivate || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType) || IsGlueAccess(field);
 
     private bool CanWriteField(FieldBuilder field, ClassBuilder classBuilder) =>
         !field.IsReadOnly || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType);

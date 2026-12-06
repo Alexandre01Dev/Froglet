@@ -1785,12 +1785,19 @@ static void froglet_nodes_trim(FrogletWorld *world, FrogletNodes *nodes, size_t 
  * subset of the candidates, since it only frees what is held from inside the part it traced. Returns the cells
  * freed.
  */
+/* A profiler's view of a collection (froglet-tracy.h, an instrumented build only); nothing otherwise. */
+#ifndef FROGLET_TRACE_COLLECTION_BEGIN
+#define FROGLET_TRACE_COLLECTION_BEGIN(roots) ((void)0)
+#define FROGLET_TRACE_COLLECTION_END() ((void)0)
+#endif
+
 static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     if (world == NULL || world->collecting || world->releasing || world->roots.count == 0)
         return 0;
     world->collecting = true;
     world->collections++;
     FROGLET_ON_COLLECTION();
+    FROGLET_TRACE_COLLECTION_BEGIN(world->roots.count);
 
     /* The buffer is taken; the spare, reserved, takes the candidates released while this runs, and the ones past
      * `limit`, which wait for the next slice. */
@@ -1905,6 +1912,7 @@ finished:
     froglet_nodes_trim(world, &world->dying, FROGLET_GC_RESERVE_ENTRIES / 4u);
     froglet_nodes_trim(world, &world->spare, FROGLET_GC_RESERVE_ENTRIES);
     froglet_cycle_root_count = world->roots.count;
+    FROGLET_TRACE_COLLECTION_END();
     world->collecting = false;
     return freed;
 }

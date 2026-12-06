@@ -249,18 +249,9 @@ public sealed class JsonCodec(ForyFletModule fory) : IFletCodec
                     : element.GetDouble());
             if (!element.TryGetInt64(out long value))
                 throw Shape(path, $"{element.GetRawText()} is not an integer that fits in {scalar.FletName}");
-            bool fits = scalar.Kind switch
-            {
-                ForyScalarKind.Int8 => value is >= sbyte.MinValue and <= sbyte.MaxValue,
-                ForyScalarKind.Int16 => value is >= short.MinValue and <= short.MaxValue,
-                ForyScalarKind.Int32 => value is >= int.MinValue and <= int.MaxValue,
-                ForyScalarKind.UInt8 => value is >= 0 and <= byte.MaxValue,
-                ForyScalarKind.UInt16 => value is >= 0 and <= ushort.MaxValue,
-                ForyScalarKind.UInt32 => value is >= 0 and <= uint.MaxValue,
-                ForyScalarKind.UInt64 => value >= 0,
-                _ => true
-            };
-            return fits ? FletValue.FromInteger(value) : throw Shape(path, $"{value} does not fit in {scalar.FletName}");
+            return scalar.Fits(value)
+                ? FletValue.FromInteger(value)
+                : throw Shape(path, $"{value} does not fit in {scalar.FletName}");
         }
 
         private FletValue ReadArray(JsonElement element, ForySlot item, string path, bool isSet, bool integers)

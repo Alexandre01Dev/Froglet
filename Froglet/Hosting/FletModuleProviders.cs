@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Froglet.Diagnostics;
 using Froglet.ProjectSystem;
+using Froglet.Text;
 
 namespace Froglet.Hosting;
 
@@ -71,6 +72,33 @@ public sealed class FletSourceModuleResult
 
     /// <summary>Errors; spans are relative to the included file unless a diagnostic names another file.</summary>
     public IReadOnlyList<FletProviderDiagnostic> Diagnostics { get; }
+
+    /// <summary>
+    /// Where each part of <see cref="Source"/> comes from in the included file (a language workbench's lowering,
+    /// Docs/DESIGN-LANG-WORKBENCH.md §4). The module is compiled under <see cref="FletSourceMap.GeneratedPath"/>,
+    /// and its diagnostics are reported in the included file.
+    /// </summary>
+    public FletSourceMap? SourceMap { get; private init; }
+
+    /// <summary>The same result with a source map for its <see cref="Source"/>.</summary>
+    /// <example>
+    /// <code>
+    /// return FletSourceModuleResult.SuccessSource(lowered.Froglet).WithSourceMap(lowered.Map);
+    /// </code>
+    /// </example>
+    public FletSourceModuleResult WithSourceMap(FletSourceMap sourceMap)
+    {
+        ArgumentNullException.ThrowIfNull(sourceMap);
+        if (Source is null)
+            throw new InvalidOperationException("Only a result with Froglet source has a source map.");
+        return new FletSourceModuleResult(Module, Diagnostics)
+        {
+            Source = Source,
+            StyleSheet = StyleSheet,
+            IsStyleModule = IsStyleModule,
+            SourceMap = sourceMap,
+        };
+    }
 
     public static FletSourceModuleResult Success(FletConstantModule module)
     {

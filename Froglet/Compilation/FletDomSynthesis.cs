@@ -20,7 +20,9 @@ internal static class FletSourceSynthesis
             FletJsonDecodeSynthesis.Generate(tree),
             FletJsonEncodeSynthesis.Generate(tree),
             FletDomSynthesis.Generate(tree),
-            target == FletBuildTarget.Web ? null : FletTraceSynthesis.Generate(tree)
+            target == FletBuildTarget.Web ? null : FletTraceSynthesis.Generate(tree),
+            // Last, so that its header is the last one in the module (FletExternGlueSynthesis.GlueStart).
+            FletExternGlueSynthesis.Generate(tree)
         ];
         string[] present = parts.OfType<string>().ToArray();
         return present.Length == 0 ? null : string.Join("\n", present);

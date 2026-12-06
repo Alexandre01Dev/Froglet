@@ -42,7 +42,7 @@ public sealed class ProjectFacts
     public static ProjectFacts Read(string directory)
     {
         string root = Path.GetFullPath(directory);
-        string manifestPath = Path.Combine(root, FletProjectManifest.DefaultFileName);
+        string manifestPath = FletProjectManifest.PathIn(root);
         FletProjectManifest? manifest = null;
         string? manifestProblem = null;
         if (File.Exists(manifestPath))

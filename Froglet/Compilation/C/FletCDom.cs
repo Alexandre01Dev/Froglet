@@ -88,12 +88,17 @@ internal static class FletCDom
             ("mark", [text, text], Il("Void"), "froglet_trace_mark"),
             ("report", [text], Il("Bool"), "froglet_trace_report"),
             (TraceApi.BeginName, [text], Il("Void"), "froglet_trace_begin"),
-            (TraceApi.EndName, [], Il("Void"), "froglet_trace_end")
+            (TraceApi.EndName, [], Il("Void"), "froglet_trace_end"),
+            ("plot", [text, IlValueType.FromDynamic("Float")], Il("Void"), "froglet_trace_plot"),
+            ("frame", [], Il("Void"), "froglet_trace_frame"),
+            ("frame", [text], Il("Void"), "froglet_trace_frame_1")
         ];
+        // A program on its own (frog run --native builds it with FROGLET_STANDALONE) has no page host, and none of
+        // the page runtime: its std.trace goes to Tracy when the build is instrumented, and nowhere otherwise.
         foreach ((string name, IlValueType[] parameters, IlValueType result, string function) in trace)
             CNativeFunctions.Register(TraceApi.ModuleName + "." + name, parameters.Length,
                 new CNativeFunctions.Native(parameters, result, function, TakesStatus: false,
-                    Definition: Runtime + TraceRuntime));
+                    Definition: "#ifndef FROGLET_STANDALONE\n" + Runtime + "#endif\n" + TraceRuntime));
         // std.memory's natives (StandardMemoryModule.cs): the runtime's world and collector (froglet-rt-mem.h).
         foreach ((string function, IlValueType[] parameters, IlValueType result, string cFunction) in
             ((string, IlValueType[], IlValueType, string)[])[
@@ -649,6 +654,58 @@ internal static class FletCDom
     internal static readonly string TraceRuntime = """
         #ifndef FROGLET_TRACE_RT
         #define FROGLET_TRACE_RT 1
+        #ifdef FROGLET_TRACY
+        /* An instrumented build (froglet-tracy.h): a String as UTF-8 in a buffer, cut on a code point when it is full. */
+        FROGLET_MAYBE_UNUSED static void froglet_trace_utf8(FrogletValue value, char *out, size_t capacity) {
+            size_t at = 0;
+            if (value.kind == FROGLET_STRING) {
+                const FrogletString *text = froglet_as_text(value);
+                for (int64_t index = 0; index < text->length; index++) {
+                    uint32_t point = froglet_text_unit(text, index);
+                    if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < text->length) {
+                        uint32_t low = froglet_text_unit(text, index + 1);
+                        if (low >= 0xDC00u && low <= 0xDFFFu) {
+                            point = 0x10000u + ((point - 0xD800u) << 10) + (low - 0xDC00u);
+                            index++;
+                        }
+                    }
+                    if (point >= 0xD800u && point <= 0xDFFFu)
+                        point = 0xFFFDu;
+                    size_t size = point < 0x80u ? 1 : point < 0x800u ? 2 : point < 0x10000u ? 3 : 4;
+                    if (at + size >= capacity)
+                        break;
+                    if (size == 1) {
+                        out[at++] = (char)point;
+                    } else if (size == 2) {
+                        out[at++] = (char)(0xC0u | (point >> 6));
+                        out[at++] = (char)(0x80u | (point & 0x3Fu));
+                    } else if (size == 3) {
+                        out[at++] = (char)(0xE0u | (point >> 12));
+                        out[at++] = (char)(0x80u | ((point >> 6) & 0x3Fu));
+                        out[at++] = (char)(0x80u | (point & 0x3Fu));
+                    } else {
+                        out[at++] = (char)(0xF0u | (point >> 18));
+                        out[at++] = (char)(0x80u | ((point >> 12) & 0x3Fu));
+                        out[at++] = (char)(0x80u | ((point >> 6) & 0x3Fu));
+                        out[at++] = (char)(0x80u | (point & 0x3Fu));
+                    }
+                }
+            }
+            out[at] = '\0';
+        }
+        #ifndef FROGLET_TRACY_PROGRAM_FILE
+        #define FROGLET_TRACY_PROGRAM_FILE "froglet"
+        #endif
+        #endif
+        #ifdef FROGLET_STANDALONE
+        FROGLET_MAYBE_UNUSED static bool froglet_trace_send(uint32_t op, FrogletValue text, FrogletValue text2, int64_t *answer) {
+            (void)op;
+            (void)text;
+            (void)text2;
+            (void)answer;
+            return false;
+        }
+        #else
         FROGLET_MAYBE_UNUSED static bool froglet_trace_send(uint32_t op, FrogletValue text, FrogletValue text2, int64_t *answer) {
             if (froglet_dom_host == NULL)
                 return false;
@@ -683,13 +740,27 @@ internal static class FletCDom
                 *answer = result.value;
             return result.status == 0;
         }
+        #endif
         FROGLET_MAYBE_UNUSED static void froglet_trace_mark(FrogletValue name, FrogletValue detail) {
+        #ifdef FROGLET_TRACY
+            char name_text[121];
+            char detail_text[1001];
+            froglet_trace_utf8(name, name_text, sizeof name_text);
+            froglet_trace_utf8(detail, detail_text, sizeof detail_text);
+            froglet_tracy_mark(name_text, detail_text);
+        #endif
             (void)froglet_trace_send(180u, name, detail, NULL);
         }
         FROGLET_MAYBE_UNUSED static void froglet_trace_mark_1(FrogletValue name) {
-            (void)froglet_trace_send(180u, name, froglet_null(), NULL);
+            froglet_trace_mark(name, froglet_null());
         }
         FROGLET_MAYBE_UNUSED static void froglet_trace_begin(FrogletValue name) {
+        #ifdef FROGLET_TRACY
+            char name_text[121];
+            froglet_trace_utf8(name, name_text, sizeof name_text);
+            froglet_tracy_measure_begin(name_text, FROGLET_TRACY_PROGRAM_FILE);
+        #endif
+        #ifndef FROGLET_STANDALONE
             int64_t depth = froglet_trace_depth++;
             if (depth >= 64)
                 return;
@@ -698,8 +769,15 @@ internal static class FletCDom
                 froglet_trace_sent |= bit;
             else
                 froglet_trace_sent &= ~bit;
+        #else
+            (void)name;
+        #endif
         }
         FROGLET_MAYBE_UNUSED static void froglet_trace_end(void) {
+        #ifdef FROGLET_TRACY
+            froglet_tracy_measure_end();
+        #endif
+        #ifndef FROGLET_STANDALONE
             if (froglet_trace_depth <= 0)
                 return;
             int64_t depth = --froglet_trace_depth;
@@ -710,10 +788,34 @@ internal static class FletCDom
                 return;
             froglet_trace_sent &= ~bit;
             (void)froglet_trace_send(182u, froglet_null(), froglet_null(), NULL);
+        #endif
         }
         FROGLET_MAYBE_UNUSED static bool froglet_trace_report(FrogletValue reason) {
             int64_t answer = 0;
             return froglet_trace_send(183u, reason, froglet_null(), &answer) && answer != 0;
+        }
+        /* plot and frame have no page host operation yet (c-abi.md): a profiler's only, nothing without one. */
+        FROGLET_MAYBE_UNUSED static void froglet_trace_plot(FrogletValue name, double value) {
+        #ifdef FROGLET_TRACY
+            char name_text[121];
+            froglet_trace_utf8(name, name_text, sizeof name_text);
+            froglet_tracy_plot(name_text, value);
+        #else
+            (void)name;
+            (void)value;
+        #endif
+        }
+        FROGLET_MAYBE_UNUSED static void froglet_trace_frame_1(FrogletValue name) {
+        #ifdef FROGLET_TRACY
+            char name_text[121];
+            froglet_trace_utf8(name, name_text, sizeof name_text);
+            froglet_tracy_frame(name_text);
+        #else
+            (void)name;
+        #endif
+        }
+        FROGLET_MAYBE_UNUSED static void froglet_trace_frame(void) {
+            froglet_trace_frame_1(froglet_null());
         }
         #endif
 

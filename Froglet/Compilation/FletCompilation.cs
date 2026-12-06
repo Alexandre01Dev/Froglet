@@ -236,9 +236,10 @@ public sealed class FletCompilation
         providerModules = graphResult.Graph?.ProviderModules ?? graphResult.ProviderModules;
         if (!graphResult.IsSuccess)
         {
+            // A module a language workbench lowered reports in the file the user wrote (FletSourceMap).
             FletCompilationResult failed = new(
                 null,
-                [.. graphResult.Diagnostics, .. pipeline.AllowDiagnostics],
+                [.. FletSourceMap.RemapAll(graphResult.Diagnostics, graphResult.SourceMaps), .. pipeline.AllowDiagnostics],
                 graphResult.Graph?.Features,
                 pipeline.Metadata);
             FletAnalyzerRunResult availableAnalysis = FletAnalyzerRunner.Run(
@@ -263,7 +264,7 @@ public sealed class FletCompilation
         passes.RecordTypes(compiler.ProbedTypes);
         FletCompilationResult result = new(
             compiled.Module,
-            [.. compiled.Diagnostics, .. pipeline.AllowDiagnostics],
+            [.. FletSourceMap.RemapAll(compiled.Diagnostics, graphResult.SourceMaps), .. pipeline.AllowDiagnostics],
             compiled.Features,
             pipeline.Metadata);
         FletAnalyzerRunResult analysis = FletAnalyzerRunner.Run(

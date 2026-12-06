@@ -140,10 +140,19 @@ internal sealed class SourceModuleGraphResult(
     public IReadOnlyList<Diagnostic> Diagnostics { get; } = diagnostics;
 
     public bool IsSuccess => Graph is not null && Diagnostics.Count == 0;
+
+    /// <summary>
+    /// The source maps of the modules a provider wrote with one (a language workbench's lowering), by the path the
+    /// module is compiled under: its diagnostics belong in the file the user wrote.
+    /// </summary>
+    public IReadOnlyDictionary<string, FletSourceMap> SourceMaps { get; init; } =
+        new Dictionary<string, FletSourceMap>(StringComparer.Ordinal);
 }
 
 internal sealed class SourceModuleGraphBuilder
 {
+    private readonly Dictionary<string, FletSourceMap> _sourceMaps = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SourceModule Module, bool IsStyle)> _providerSourceModules = new(StringComparer.Ordinal);
     private readonly FletHost _host;
     private readonly FletProjectSettings _projectSettings;
     private readonly string? _sourceRoot;
@@ -192,15 +201,15 @@ internal sealed class SourceModuleGraphBuilder
         builder.ValidateAutoIncludes();
         builder.ValidateFeatureAuthorizations();
         if (builder._diagnostics.Count > 0)
-            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray());
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray()) { SourceMaps = builder._sourceMaps };
 
         SourceModule entry = builder.LoadEntry(entryTree);
         if (builder._diagnostics.Count > 0)
-            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules);
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules) { SourceMaps = builder._sourceMaps };
 
         builder.CheckCapabilities();
         if (builder._diagnostics.Count > 0)
-            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules);
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules) { SourceMaps = builder._sourceMaps };
 
         SourceModuleGraph graph = new(
             entry,
@@ -210,7 +219,7 @@ internal sealed class SourceModuleGraphBuilder
             new FletFeatureRegistry(builder._activeFeatures.Values),
             builder._providerModules,
             projectSettings);
-        return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>());
+        return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>()) { SourceMaps = builder._sourceMaps };
     }
 
     private SourceModule LoadEntry(SyntaxTree entryTree)
@@ -239,6 +248,16 @@ internal sealed class SourceModuleGraphBuilder
     {
         foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
         {
+            if (statement is ExportDeclarationSyntax
+                {
+                    Declaration: ExternHandleDeclarationSyntax or ExternConstantDeclarationSyntax
+                })
+            {
+                // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis); an
+                // exported constant is refused by the compiler (FLET1861).
+                continue;
+            }
+
             if (statement is ExportDeclarationSyntax export)
             {
                 string? exportName = export.Declaration switch
@@ -297,6 +316,8 @@ internal sealed class SourceModuleGraphBuilder
                 not RecordDeclarationSyntax and
                 not NewtypeDeclarationSyntax and
                 not EnumDeclarationSyntax and
+                not ExternHandleDeclarationSyntax and
+                not ExternConstantDeclarationSyntax and
                 not VariableDeclarationSyntax { IsReference: false })
             {
                 string message = statement is EventDeclarationSyntax
@@ -598,8 +619,9 @@ internal sealed class SourceModuleGraphBuilder
         FletConstantModule? constantModule = LoadConstantModule(provider, fullPath, module, include);
         if (_providerSourceModules.TryGetValue(CanonicalKey(fullPath), out (SourceModule Module, bool IsStyle) sourced))
         {
-            // The file is a module of functions and types (a style sheet): the alias's members are its exports, and
-            // its enums are also known under their own names (ItemSize.small beside s.item(size: …)).
+            // The file is a module of functions and types (a style sheet, a language workbench's lowering): the
+            // alias's members are its exports, and its enums are also known under their own names (ItemSize.small
+            // beside s.item(size: …)).
             AddSourceModuleExports(module, include, alias, sourced.Module, importedNames);
             foreach ((string name, StatementSyntax declaration) in sourced.Module.Exports.OrderBy(export => export.Key, StringComparer.Ordinal))
             {
@@ -673,8 +695,11 @@ internal sealed class SourceModuleGraphBuilder
         _constantModulesByPath[key] = module;
         if (result.Source is { } generated && _diagnostics.Count == before)
         {
-            // Compiled as a module of its own, under a name no file has.
-            string virtualPath = "<" + Path.GetFileName(fullPath) + ">";
+            // Compiled as a module of its own, under the path its source map names (a language workbench puts it
+            // beside the language's runtime), else under a name no file has.
+            string virtualPath = result.SourceMap?.GeneratedPath ?? "<" + Path.GetFileName(fullPath) + ">";
+            if (result.SourceMap is { } map)
+                _sourceMaps[virtualPath] = map;
             SyntaxTree tree = ParseModuleTree(generated, virtualPath);
             if (tree.Diagnostics.Count > 0)
             {
@@ -682,7 +707,10 @@ internal sealed class SourceModuleGraphBuilder
                 return null;
             }
             SourceModule sourceModule = CreateModule(tree, isEntry: false);
-            _generatedModules.Add(sourceModule);
+            // A module lowered from a file the user wrote, holes included, is held to the project's capabilities like
+            // the project's own code (DESIGN-LANG-WORKBENCH.md §7.2); only host-generated text is unrestricted.
+            if (result.SourceMap is null)
+                _generatedModules.Add(sourceModule);
             _generatedModuleNames[sourceModule] = include.ModuleQualifiedName;
             sourceModule.GeneratedName = include.ModuleQualifiedName;
             string moduleKey = CanonicalKey(virtualPath + "#" + key);
@@ -875,10 +903,14 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             foreach (FunctionDeclarationSyntax extern_ in TopLevelExterns(module))
             {
-                TextSpan span = TextSpan.FromBounds(extern_.ExternKeyword!.Span.Start,
-                    extern_.ExternLibrary?.Span.End ?? extern_.ExternKeyword.Span.End);
+                TextSpan span = extern_.ExternHeaderSpan;
                 ReportCapability(module, FletCapabilities.Ffi,
                     $"native code (extern \"{extern_.ExternLibraryName}\" fun {extern_.Identifier.Text})", span);
+            }
+            foreach (ExternHandleDeclarationSyntax handle in TopLevelHandles(module))
+            {
+                ReportCapability(module, FletCapabilities.Ffi,
+                    $"native code (extern \"{handle.LibraryName}\" handle {handle.Identifier.Text})", handle.Span);
             }
         }
     }
@@ -943,14 +975,22 @@ internal sealed class SourceModuleGraphBuilder
 
     private static IEnumerable<FunctionDeclarationSyntax> TopLevelExterns(SourceModule module)
     {
-        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them.
+        // Externs exist only at module scope (FLET1854 refuses one in a block), so the top level is all of them —
+        // the program's own: the glue of its handles binds the same libraries again (FletExternGlueSynthesis).
+        int glue = FletExternGlueSynthesis.GlueStart(module.SyntaxTree);
         foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
         {
             StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
-            if (declaration is FunctionDeclarationSyntax { IsExtern: true } function)
+            if (declaration is FunctionDeclarationSyntax { IsExtern: true } function &&
+                (glue < 0 || function.Span.Start < glue))
                 yield return function;
         }
     }
+
+    private static IEnumerable<ExternHandleDeclarationSyntax> TopLevelHandles(SourceModule module) =>
+        module.SyntaxTree.Root.Statements
+            .Select(statement => statement is ExportDeclarationSyntax export ? export.Declaration : statement)
+            .OfType<ExternHandleDeclarationSyntax>();
 
     private string DisplayName(SourceModule module) =>
         _generatedModuleNames.TryGetValue(module, out string? name)
@@ -965,7 +1005,7 @@ internal sealed class SourceModuleGraphBuilder
             Report(
                 "FLET1736",
                 $"Package '{package.Name}' {package.Version} reaches {what}, which needs {need}, but the package does " +
-                $"not declare it, so it cannot be compiled into this project. Its froglet.fletproj must list it " +
+                $"not declare it, so it cannot be compiled into this project. Its {FletProjectManifest.DefaultFileName} must list it " +
                 $"('capabilities {capability}'); if you did not write '{package.Name}', remove it or report it to its author.",
                 module,
                 span);
@@ -979,7 +1019,7 @@ internal sealed class SourceModuleGraphBuilder
         string who = metadata.Name is { } name ? $"Package '{name}'" : "This project";
         Report(
             "FLET1736",
-            $"{who} reaches {what}, which needs {need}, but its froglet.fletproj does not declare it; {fix}.",
+            $"{who} reaches {what}, which needs {need}, but its {FletProjectManifest.DefaultFileName} does not declare it; {fix}.",
             module,
             span);
     }
@@ -1258,7 +1298,7 @@ internal sealed class SourceModuleGraphBuilder
             {
                 Report(
                     "FLET1602",
-                    $"Feature '{featureName}' is installed but not authorized by froglet.fletproj.",
+                    $"Feature '{featureName}' is installed but not authorized by {FletProjectManifest.DefaultFileName}.",
                     module,
                     use.Span);
                 continue;

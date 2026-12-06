@@ -97,7 +97,7 @@ public sealed class PlatformConformanceTests
     public void Case_GeneratesTheNativeFiles(string id)
     {
         (_, string directory, Expected expected) = Load(id);
-        string manifestPath = Path.Combine(directory, "froglet.fletproj");
+        string manifestPath = Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}");
         FletProjectManifestResult manifest = FletProjectManifest.Parse(File.ReadAllText(manifestPath), manifestPath);
         Assert.True(manifest.IsSuccess, string.Join("; ", manifest.Diagnostics));
         foreach ((string platform, string file) in expected.Generated)
@@ -177,7 +177,7 @@ public sealed class PlatformConformanceTests
             string id = entry["id"]!.GetValue<string>();
             Assert.True(ids.Add(id), $"Duplicate case '{id}'.");
             string directory = Path.Combine(Root.Value, entry["path"]!.GetValue<string>());
-            Assert.True(File.Exists(Path.Combine(directory, "froglet.fletproj")), $"{id}: no froglet.fletproj");
+            Assert.True(File.Exists(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}")), $"{id}: no {FletProjectManifest.DefaultFileName}");
             Assert.True(File.Exists(Path.Combine(directory, "main.flet")), $"{id}: no main.flet");
             Assert.True(File.Exists(Path.Combine(Root.Value, entry["expected"]!.GetValue<string>())), $"{id}: no expected.txt");
         }
@@ -212,11 +212,13 @@ public sealed class PlatformConformanceTests
         JsonNode compileFor = entry["compileFor"]!;
         if (compileFor is JsonArray list)
             return list.Select(node => node!.GetValue<string>()).ToArray();
-        // The platforms line alone: another line of the manifest may be the fault the case shows.
-        string? line = File.ReadAllLines(Path.Combine(directory, "froglet.fletproj"))
+        // The platforms entry alone: another entry of the manifest may be the fault the case shows. In the project
+        // block it is the statement `platforms a, b`, in the line format the line `platforms a b`.
+        string? line = File.ReadAllLines(Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}"))
+            .Select(candidate => candidate.Trim())
             .FirstOrDefault(candidate => candidate.StartsWith("platforms ", StringComparison.Ordinal));
-        Assert.True(line is not null, $"{entry["id"]}: 'targeted' needs a platforms line");
-        return FletPlatforms.Expand(line!.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1)).Names.ToArray();
+        Assert.True(line is not null, $"{entry["id"]}: 'targeted' needs a platforms entry");
+        return FletPlatforms.Expand(line!.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Skip(1)).Names.ToArray();
     }
 
     /// <summary>The diagnostics as expected.txt writes them, sorted by file (the manifest first), line, column and code.</summary>
@@ -224,7 +226,7 @@ public sealed class PlatformConformanceTests
         diagnostics
             .Select(diagnostic => (diagnostic, file: Path.GetRelativePath(directory, Path.GetFullPath(diagnostic.FilePath))
                 .Replace('\\', '/')))
-            .OrderBy(item => item.file == "froglet.fletproj" ? 0 : 1)
+            .OrderBy(item => item.file == $"{FletProjectManifest.DefaultFileName}" ? 0 : 1)
             .ThenBy(item => item.file, StringComparer.Ordinal)
             .ThenBy(item => item.diagnostic.Position.Line)
             .ThenBy(item => item.diagnostic.Position.Column)
@@ -248,7 +250,7 @@ public sealed class PlatformConformanceTests
     /// </summary>
     private static bool StartsCommands(string directory)
     {
-        string path = Path.Combine(directory, "froglet.fletproj");
+        string path = Path.Combine(directory, $"{FletProjectManifest.DefaultFileName}");
         return FletProjectManifest.Parse(File.ReadAllText(path), path).Manifest?.Platforms.FindCapability("process") is not null;
     }
 
