@@ -74,8 +74,9 @@ public sealed partial class CBackendTests
                 dynamic(belowTop, top), dynamic(bottom, aboveBottom), dynamic(aboveBottom, bottom));
             print(againstConstant(edge), againstConstant(big));
             Float twoToTheFiftyThree = 9007199254740992.0;
-            print(big > twoToTheFiftyThree, big >= twoToTheFiftyThree, big == twoToTheFiftyThree,
-                top < 9223372036854775807.0, top >= 9223372036854775807.0);
+            // The Float on the left: natively an Int on the left of a Float is refused (FLETC1508), not compared.
+            print(twoToTheFiftyThree < big, twoToTheFiftyThree <= big, twoToTheFiftyThree == big,
+                9223372036854775807.0 > top, 9223372036854775807.0 <= top);
             print(dynamic(big, twoToTheFiftyThree), dynamic(twoToTheFiftyThree, big));
             """;
 
