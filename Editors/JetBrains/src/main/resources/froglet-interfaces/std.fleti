@@ -234,6 +234,11 @@ native type List {
     /// Real-time: unsafe. Allocation: possible.
     native fun resize(length: Int, fill: Any): Void;
 
+    /// Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive.
+    /// @param compare A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun sort(compare?: Any): Void;
+
     /// Removes the values from position length on; a List no longer than length is left as it is.
     /// @param length The length to keep, 0 or more.
     /// Real-time: unsafe. Allocation: none.

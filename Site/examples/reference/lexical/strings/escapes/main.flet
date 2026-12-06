@@ -1,0 +1,5 @@
+print("tab:\tend")
+print("two\nlines")
+print("say \"hi\"", "back\\slash", "cost: \$5", "a lone $ stays")
+print("\${not interpolated}")
+print("a\tb".length)        // an escape is one character

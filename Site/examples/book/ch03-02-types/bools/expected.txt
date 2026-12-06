@@ -1,0 +1,12 @@
+false true false
+true false true
+false is falsy
+null is falsy
+0 is falsy
+0 is falsy
+ is falsy
+[] is falsy
+{} is falsy
+0 is truthy
+[0] is truthy
+true true

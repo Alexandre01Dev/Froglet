@@ -486,6 +486,35 @@ internal sealed partial class CFunctionEmitter
             ForgetObjectSlot(depth);
     }
 
+    /// <summary>
+    /// A label: the field references every edge into it carried, when they all carried the same ones — each
+    /// still names its receiver as it did, nothing between the jumps having written the local it is lent from
+    /// (OwnObjectLoansOf would have given it a keeper of its own, which the other edges would not share).
+    /// </summary>
+    private bool TryEnterFieldReferences(int label, FlowState? state, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        _enteredLabels.Add(label);
+        if (!_edgeFieldReferences.Remove(label, out List<Dictionary<int, FieldReference>>? edges) ||
+            edges.All(edge => edge.Count == 0))
+            return true;
+        Dictionary<int, FieldReference> first = edges[0];
+        bool agree = state is not null && edges.All(edge => edge.Count == first.Count &&
+            edge.All(entry => first.TryGetValue(entry.Key, out FieldReference? other) && other == entry.Value));
+        if (!agree || first.Keys.Any(depth => depth >= state!.Stack.Count))
+        {
+            reason = ObjectsUnsupported("a field reference held across a jump") with
+            {
+                Where = $"'{_function.Name}', label {label}",
+                FunctionName = _function.Name
+            };
+            return false;
+        }
+        foreach ((int depth, FieldReference reference) in first)
+            _fieldReferences[depth] = reference;
+        return true;
+    }
+
     private void ClearObjectSlots()
     {
         _globalReferences.Clear();
@@ -614,15 +643,33 @@ internal sealed partial class CFunctionEmitter
 
     private int _ownedFieldReferences;
 
-    /// <summary>A jump: struct loans that survive it are copied into their slot, field references refused.</summary>
-    private bool TryNormaliseObjectSlots(FlowState state, int surviving, out FletCFallbackReason? reason)
+    /// <summary>
+    /// The field references each edge into a label not yet reached carried below the stack top: the target of
+    /// `a.f = b ?? c` stays a field reference across the jumps of `??`, and the label takes it up when every
+    /// edge into it carried the same one.
+    /// </summary>
+    private readonly Dictionary<int, List<Dictionary<int, FieldReference>>> _edgeFieldReferences = [];
+
+    private readonly HashSet<int> _enteredLabels = [];
+
+    /// <summary>
+    /// A jump: struct loans that survive it are copied into their slot. A field reference that survives it is
+    /// handed to a label further on (TryEnterFieldReferences); one held across a back edge, or a global's, is
+    /// refused.
+    /// </summary>
+    private bool TryNormaliseObjectSlots(FlowState state, int target, int surviving, out FletCFallbackReason? reason)
     {
         reason = null;
-        if (_fieldReferences.Keys.Any(depth => depth < surviving) || _globalReferences.Keys.Any(depth => depth < surviving))
+        Dictionary<int, FieldReference> carried = _fieldReferences.Where(entry => entry.Key < surviving)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+        if ((carried.Count > 0 && _enteredLabels.Contains(target)) || _globalReferences.Keys.Any(depth => depth < surviving))
         {
             reason = ObjectsUnsupported("a field reference held across a jump");
             return false;
         }
+        if (!_edgeFieldReferences.TryGetValue(target, out List<Dictionary<int, FieldReference>>? edges))
+            _edgeFieldReferences[target] = edges = [];
+        edges.Add(carried);
         foreach (int depth in _structLoans.Keys.Where(depth => depth < surviving).Order().ToList())
         {
             if (CValueModel.TryGetCType(module, Effective(state, depth)) is not { } structType)
@@ -787,6 +834,10 @@ internal sealed partial class CFunctionEmitter
             (FletValueKind.Float, "FrogletValue") => $"froglet_from_f64({RenderDouble(constant.AsFloat())})",
             (FletValueKind.Bool, "FrogletValue") => $"froglet_from_bool({(constant.AsBoolean() ? "true" : "false")})",
             (FletValueKind.String, "FrogletValue") => FieldDefaultText(definition, fieldIndex, constant.AsString()),
+            // A struct field has no literal default: every init assigns it on every path (FLET1433), so the
+            // zeroed value only stands until then. The VM holds null there; a read before the assignment is
+            // the one place the two differ.
+            (FletValueKind.Null, _) when cType.StartsWith("flet_struct_", StringComparison.Ordinal) => $"({cType}){{ 0 }}",
             _ => null
         };
         if (value is null)
@@ -882,7 +933,12 @@ internal sealed partial class CFunctionEmitter
             ? $"froglet_is_object_of({receiver}, &{CObjectModel.ClassDefinitionName(members[0].Id)})"
             : $"froglet_is_instance({receiver}, &{objects.UseClassSet(module.Classes[classId])})";
         foreach (FletClass member in members)
-            objects.UseClass(member.Id);
+        {
+            if (member.IsStruct)
+                objects.UseBoxedStruct(member.Id);
+            else
+                objects.UseClass(member.Id);
+        }
         _body.Append("    if (!").Append(test).AppendLine(") {");
         _body.Append("        froglet_fail(status, \"FLET2401\", \"Invalid field access for class '")
             .Append(module.Classes[classId].Name).AppendLine("'.\");");
@@ -919,6 +975,18 @@ internal sealed partial class CFunctionEmitter
                 if (!TryPeek(state, depth - 1, out string? value, out reason))
                     return false;
                 storage = value!;
+                // A struct held boxed — a `Span?` after its null test — is read in its cell, once the value is
+                // known to be one: null fails as the virtual machine's read of a field of null does (FLET2401).
+                if (IsDynamicValue(Effective(state, depth - 1)))
+                {
+                    if (!CObjectModel.IsBoxedValue(module, definition.Name))
+                    {
+                        reason = ObjectsUnsupported($"a field read of a dynamic value of the struct '{definition.Name}'");
+                        return false;
+                    }
+                    EmitObjectReceiverCheck(storage, definition.Id);
+                    storage = $"((const {CObjectModel.BoxedStructCellName(definition.Id)} *){storage}.payload.reference)->value";
+                }
             }
             ForgetObjectSlot(depth - 1);
             return TryStore(index, depth - 1, $"{storage}.{CObjectModel.FieldName(fieldIndex)}", fieldType,
@@ -931,13 +999,83 @@ internal sealed partial class CFunctionEmitter
         EmitObjectReceiverCheck(receiver!, definition.Id, depth - 1);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
         string access = ObjectFieldLvalue(receiver!, definition.Id, fieldIndex, cType);
-        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal))
+        // The virtual machine's read names the struct the object holds, so that `note.span.start = 10` writes
+        // into it: the field of an object this slot only borrows is lent on, the local it came from being the
+        // loan's root (overwriting it copies the loan out first). An object the slot owns is about to go, so
+        // its struct is copied out, and a write into that copy is refused as before.
+        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal) && IsBorrowed(depth - 1))
         {
-            reason = ObjectsUnsupported("a struct held in a class field");
-            return false;
+            int? root = _loanRoots.TryGetValue(depth - 1, out int owner) ? owner : null;
+            _loanRoots.Remove(depth - 1);
+            PushStructLoan(depth - 1, access, root);
+            return true;
+        }
+        // A reference read out of an object that stays alive is lent rather than counted when the very next
+        // operations only look at it: `this.tokens[i]`, `this.tokens.length`, `this.parts.add(text)`. Counting
+        // it cost an increment and a decrement per read, and the decrement made a cell that may be in a cycle
+        // a candidate for the cycle collector each time.
+        if (cType == "FrogletValue" && IsBorrowed(depth - 1) && FieldValueIsUsedAtOnce(index, depth - 1))
+        {
+            // The receiver's loan root becomes the field's: overwriting that local gives the field a count first.
+            int? root = _loanRoots.TryGetValue(depth - 1, out int owner) ? owner : null;
+            return TryBorrow(index, depth - 1, access, IlValueType.Dynamic, out reason, loanRoot: root);
         }
         return TryStore(index, depth - 1, access, cType == "FrogletValue" ? IlValueType.Dynamic : fieldType,
             owned: false, out reason);
+    }
+
+    /// <summary>
+    /// Whether the value a field read leaves in <paramref name="slot"/> is consumed by straight-line code that
+    /// cannot release it first: no label and no store between the read and the one operation that pops it; no
+    /// call but of a List method that drops nothing or of a function that leaves the heap as it is
+    /// (<see cref="CHeapEffects"/>); and that operation only reads it (a field, a property, an index, such a
+    /// call, or the return, which counts what it hands over). Anything else and the read keeps its count.
+    /// </summary>
+    private bool FieldValueIsUsedAtOnce(int index, int slot)
+    {
+        for (int at = index + 1; at < typed.EndPoint && at < module.Instructions.Count; at++)
+        {
+            if (_labels.Contains(at))
+                return false;
+            int stateIndex = at - _function.EntryPoint;
+            if (stateIndex < 0 || stateIndex >= typed.States.Length || typed.States[stateIndex] is not { } before)
+                return false;
+            Instruction next = module.Instructions[at];
+            int count = before.Stack.Count;
+            int popped;
+            switch (next.OpCode)
+            {
+                case OpCode.LoadLocal or OpCode.LoadConstant:
+                    popped = 0;
+                    break;
+                case OpCode.GetObjectField or OpCode.GetNativeProperty or OpCode.Return:
+                    popped = 1;
+                    break;
+                case OpCode.GetIndex:
+                    popped = 2;
+                    break;
+                case OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder or
+                    OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual
+                    when count >= 2 && count - 2 > slot &&
+                         !IsDynamicValue(before.Stack[count - 1]) && !IsDynamicValue(before.Stack[count - 2]):
+                    popped = 2;
+                    break;
+                case OpCode.CallNativeMethod
+                    when CHeapEffects.IsNonDroppingListMethod(module, next.Operand) &&
+                         count - next.Operand2 - 1 >= 0 &&
+                         FletTypeFacts.IsListType(before.Stack[count - next.Operand2 - 1].DisplayName):
+                    popped = next.Operand2 + 1;
+                    break;
+                case OpCode.CallFlet when CHeapEffects.PreservesHeap(module, next.Operand):
+                    popped = module.Functions[next.Operand].ParameterCount;
+                    break;
+                default:
+                    return false;
+            }
+            if (count - popped <= slot)
+                return next.OpCode != OpCode.Return || count - 1 == slot;
+        }
+        return false;
     }
 
     /// <summary>
@@ -1044,7 +1182,7 @@ internal sealed partial class CFunctionEmitter
                 storage = loaned;
                 root = _structLoanRoots.TryGetValue(receiverDepth, out int local) ? local : null;
             }
-            else if (_freshStructs.Contains(receiverDepth))
+            else if (_freshStructs.Contains(receiverDepth) && !IsDynamicValue(Effective(state, receiverDepth)))
             {
                 if (!TryPeek(state, receiverDepth, out string? value, out reason))
                     return null;
@@ -1064,11 +1202,6 @@ internal sealed partial class CFunctionEmitter
         receiver = ObjectReceiver(receiver!);
         EmitObjectReceiverCheck(receiver!, definition.Id, receiverDepth);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
-        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal))
-        {
-            reason = ObjectsUnsupported("a struct held in a class field");
-            return null;
-        }
         int? loanRoot = IsBorrowed(receiverDepth) && _loanRoots.TryGetValue(receiverDepth, out int owner) ? owner : null;
         return new FieldReference(false, receiver!, definition.Id, fieldIndex, cType, fieldType, contract, loanRoot);
     }
@@ -1126,6 +1259,28 @@ internal sealed partial class CFunctionEmitter
         IlValueType leftType = Effective(state, depth - 2);
         IlValueType rightType = Effective(state, depth - 1);
         string? leftC = CValueModel.TryGetCType(module, leftType);
+        // A struct against a dynamic value: the struct is boxed (CObjectModel.IsBoxedValue), and the runtime's
+        // equality decides as FletValue.Equals does — another class, a null or a number is simply not equal.
+        if (IsStructType(leftType) != IsStructType(rightType) &&
+            IsDynamicValue(IsStructType(leftType) ? rightType : leftType))
+        {
+            bool hooked = HasEqualityHooks;
+            if (!TryPeek(state, depth - 2, out string? leftValue, out reason) ||
+                !TryPeek(state, depth - 1, out string? rightValue, out reason) ||
+                !TryConvert(leftValue!, leftType, IlValueType.Dynamic, out string? leftBoxed, out reason) ||
+                !TryConvert(rightValue!, rightType, IlValueType.Dynamic, out string? rightBoxed, out reason) ||
+                (hooked && !TryUseEqualsHooks(out reason)))
+                return false;
+            string boxedFlag = $"e{index}";
+            Declare(boxedFlag, "bool", owned: false);
+            _body.Append("    ").Append(boxedFlag).Append(hooked ? " = froglet_equals_hooked(" : " = froglet_equals(")
+                .Append(leftBoxed).Append(", ").Append(rightBoxed).AppendLine(hooked ? ", status);" : ");");
+            if (hooked)
+                EmitStatusCheck();
+            ForgetObjectSlot(depth - 2);
+            return TryStore(index, depth - 2, instruction.OpCode == OpCode.Equal ? boxedFlag : $"!{boxedFlag}",
+                IlValueType.Boolean, owned: false, out reason);
+        }
         if (leftC != CValueModel.TryGetCType(module, rightType) ||
             CObjectModel.TryResolveClass(module, leftType.DynamicTypeName) is not { } definition)
         {
@@ -1247,11 +1402,17 @@ internal sealed partial class CFunctionEmitter
 
         if (definition is { IsStruct: true })
         {
+            string bare = expected.EndsWith('?') ? expected[..^1] : expected;
             if (IsStructType(source) && CValueModel.TryGetCType(module, source) ==
-                CValueModel.TryGetCType(module, IlValueType.FromDynamic(expected)))
+                CValueModel.TryGetCType(module, IlValueType.FromDynamic(bare)))
                 return true;
-            reason = ObjectsUnsupported($"a runtime check against the struct '{expected}'");
-            return false;
+            // A dynamic value holds a struct as its boxed cell (CObjectModel.IsBoxedValue): checked as an object
+            // of the struct's class, as below.
+            if (!IsDynamicValue(source) || !CObjectModel.IsBoxedValue(module, bare))
+            {
+                reason = ObjectsUnsupported($"a runtime check against the struct '{expected}'");
+                return false;
+            }
         }
 
         if (StaticallySatisfies(source, expected))
@@ -1622,40 +1783,55 @@ internal sealed partial class CFunctionEmitter
         }
 
         // The virtual machine finds the method by name on the receiver's own class, whatever the static type
-        // said: a receiver of any class with a method of this name runs that method. So every such class
-        // counts, and they must agree on the C signature the call is made with.
-        List<FletClass> allWithName = module.Classes.Where(definition =>
+        // said: a receiver of any class with a method of this name runs that method. The classes the receiver
+        // can be must agree on the C signature the call is made with. Every other class whose method of this
+        // name has that signature and this arity shares the table slot (CObjectModel.Selector); a class whose
+        // method takes another C signature has no entry there, so a receiver of it fails as a class without the
+        // method (only a receiver outside its static type could reach it). A class whose method of this name
+        // takes another number of arguments is no target either: the virtual machine enters it and fails with
+        // FLET9009, which a test for that class says before the dispatch (EmitOtherArityChecks).
+        List<FletClass> otherArity = module.Classes.Where(definition =>
             !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct &&
-            definition.FindMethod(methodName) is { FunctionId: >= 0, IsAbstract: false }).ToList();
-        bool everyClassHasIt = module.Classes.Where(definition =>
-            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct).All(allWithName.Contains);
-        foreach (FletClass definition in allWithName)
+            definition.FindMethod(methodName) is { FunctionId: >= 0, IsAbstract: false } other &&
+            other.ParameterCount != argumentCount).ToList();
+        foreach (FletClass definition in otherArity)
         {
-            FletMethod named = definition.FindMethod(methodName)!;
-            if (named.ParameterCount != argumentCount)
-            {
-                reason = ObjectsUnsupported($"a call to '{methodName}', which classes declare with different arities");
-                return false;
-            }
-            targets.Add(named.FunctionId);
             if (!TryGetClass(definition.Id, out _, out reason))
                 return false;
         }
-
         int representative = targets.Min();
         if (!TryGetCalleeSignature(representative, out string? returnType, out string[]? parameterTypes))
         {
             reason = ObjectsUnsupported($"the method '{methodName}'");
             return false;
         }
+        bool SameSignature(int function) =>
+            TryGetCalleeSignature(function, out string? otherReturn, out string[]? otherParameters) &&
+            otherReturn == returnType && otherParameters!.SequenceEqual(parameterTypes!);
         foreach (int target in targets)
         {
-            if (!TryGetCalleeSignature(target, out string? otherReturn, out string[]? otherParameters) ||
-                otherReturn != returnType || !otherParameters!.SequenceEqual(parameterTypes!))
+            if (!SameSignature(target))
             {
                 reason = ObjectsUnsupported($"a dynamic call to '{methodName}' over methods of different C signatures");
                 return false;
             }
+        }
+        List<FletClass> allWithName = [];
+        foreach (FletClass definition in module.Classes)
+        {
+            if (definition.IsInterface || definition.IsAbstract || definition.IsStruct ||
+                definition.FindMethod(methodName) is not { FunctionId: >= 0, IsAbstract: false } named ||
+                named.ParameterCount != argumentCount || !SameSignature(named.FunctionId))
+                continue;
+            allWithName.Add(definition);
+            targets.Add(named.FunctionId);
+            if (!TryGetClass(definition.Id, out _, out reason))
+                return false;
+        }
+        bool everyClassHasIt = module.Classes.Where(definition =>
+            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct).All(allWithName.Contains);
+        foreach (int target in targets)
+        {
             if (calleeName(target) is null)
             {
                 reason = new FletCFallbackReason("FLETC1505",
@@ -1667,6 +1843,9 @@ internal sealed partial class CFunctionEmitter
         if (!TryPeek(state, receiverDepth, out string? receiver, out reason))
             return false;
         receiver = ObjectReceiver(receiver!);
+        // Before the arguments' checks: the virtual machine counts the arguments on entering the method, before
+        // any parameter contract.
+        EmitOtherArityChecks(receiver, methodName, argumentCount, otherArity);
         if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? rest, out reason))
             return false;
 
@@ -1690,7 +1869,8 @@ internal sealed partial class CFunctionEmitter
                 $"{calleeName(representative)}({receiver}, {rest}status)", out reason);
         }
 
-        int selector = objects!.Selector(methodName);
+        int selector = objects!.Selector(methodName, argumentCount,
+            $"{returnType}({string.Join(", ", parameterTypes!)})", targets);
         string method = $"m{index}";
         Declare(method, "FrogletMethod", owned: false);
         // Every class has the method: only the receiver's kind can fail, so the table entry needs no test.
@@ -1700,6 +1880,28 @@ internal sealed partial class CFunctionEmitter
         string pointerType = $"{returnType} (*)({string.Join(", ", parameterTypes!)}, FrogletStatus *)";
         return TryEmitCallResult(index, state, receiverDepth, representative,
             $"(({pointerType}){method})({receiver}, {rest}status)", out reason);
+    }
+
+    /// <summary>
+    /// A receiver of a class whose method <paramref name="methodName"/> takes another number of arguments fails as
+    /// the virtual machine fails it: it finds the method by name, enters it, and reports FLET9009 for the arity, with
+    /// the function's own parameter count (its <c>this</c> included) and what the call supplied.
+    /// </summary>
+    private void EmitOtherArityChecks(string receiver, string methodName, int argumentCount, IReadOnlyList<FletClass> otherArity)
+    {
+        foreach (FletClass definition in otherArity)
+        {
+            FletMethod method = definition.FindMethod(methodName)!;
+            FletFunction function = module.Functions[method.FunctionId];
+            string message = CValueModel.TryRenderCString(
+                $"Function '{function.Name}' expected {function.ParameterCount} argument(s), but bytecode supplied {argumentCount + 1}.")
+                ?? "\"A method was called with the wrong number of arguments.\"";
+            _body.Append("    if (froglet_is_object_of(").Append(receiver).Append(", &")
+                .Append(CObjectModel.ClassDefinitionName(definition.Id)).AppendLine(")) {");
+            _body.Append("        froglet_fail(status, \"FLET9009\", ").Append(message).AppendLine(");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
     }
 
     /// <summary>

@@ -1,0 +1,10 @@
+project std.sync {
+    bundled
+    description = "Semaphore, Permit and Channel for async functions that share one thread"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.sync
+    implementation {
+        generated = "Froglet.StandardLibrary.Sync.StandardSyncModule"
+    }
+}

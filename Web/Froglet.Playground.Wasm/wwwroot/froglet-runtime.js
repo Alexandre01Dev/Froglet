@@ -29,6 +29,9 @@ export async function startFrogletRuntime() {
                     Number(args.maxInstructions ?? 0),
                     Number(args.maxOutputChars ?? 0) | 0,
                     args.traceValues === true));
+            case "request":
+                // A whole Froglet.CodeRun request: several files, stdin, declared capabilities, budget, trace.
+                return JSON.parse(program.RunRequest(JSON.stringify(args.request ?? {})));
             case "packages":
                 return JSON.parse(program.LoadPackages(JSON.stringify(args.packages ?? [])));
             case "lsp":

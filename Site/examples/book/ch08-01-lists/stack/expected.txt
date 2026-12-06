@@ -1,0 +1,10 @@
+delete
+undo delete
+undo type b
+undo type a
+error FLET2507: pop() requires a non-empty List.
+   --> main.flet:10:7
+   |
+10 | print(undo.pop())
+   |       ^^^^^^^^^^
+error: Runtime error

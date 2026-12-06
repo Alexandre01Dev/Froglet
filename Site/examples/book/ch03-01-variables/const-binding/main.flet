@@ -1,0 +1,4 @@
+// const fixes the binding, not the value: a constant list can still change.
+const items = [1, 2]
+items.add(3)
+print(items)

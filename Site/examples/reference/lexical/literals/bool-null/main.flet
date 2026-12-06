@@ -1,0 +1,5 @@
+fun nothing() { }
+Bool ready = true
+String? nickname = null
+print(ready, !ready, typeOf(false), typeOf(null))
+print("nickname: ${nickname}, nothing(): ${nothing()}")

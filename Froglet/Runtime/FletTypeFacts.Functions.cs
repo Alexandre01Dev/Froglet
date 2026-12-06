@@ -55,17 +55,36 @@ public static partial class FletTypeFacts
         return true;
     }
 
+    // The signatures function contracts name, read once each: the check runs on every call of a function that takes
+    // a function, and reading the text again cost each such call a substring, a list and an array per parameter.
+    // A module's contracts are a fixed set of strings, so the table stays small; past its bound it reads, as before.
+    private const int MaximumCachedSignatures = 4096;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string[] Parameters, string Result)?>
+        s_functionSignatures = new(StringComparer.Ordinal);
+
+    private static (string[] Parameters, string Result)? FunctionSignature(string typeName)
+    {
+        if (s_functionSignatures.TryGetValue(typeName, out var cached))
+            return cached;
+        (string[] Parameters, string Result)? signature =
+            TryGetFunctionType(typeName, out string[] parameters, out string result) ? (parameters, result) : null;
+        if (s_functionSignatures.Count < MaximumCachedSignatures)
+            s_functionSignatures.TryAdd(typeName, signature);
+        return signature;
+    }
+
     private static bool IsFunctionValueAssignableTo(FletValue value, string targetTypeName)
     {
-        if (value.Kind != FletValueKind.Function ||
-            !TryGetFunctionType(targetTypeName, out string[] parameters, out string result))
+        if (value.Kind != FletValueKind.Function || FunctionSignature(targetTypeName) is not { } signature)
             return false;
+        (string[] parameters, string result) = signature;
         var function = value.AsClosure().Function;
-        if (function.Parameters.Count != parameters.Length || function.Parameters.Any(parameter => parameter.IsReference))
+        if (function.Parameters.Count != parameters.Length)
             return false;
         for (int i = 0; i < parameters.Length; i++)
         {
-            if (!string.Equals(function.Parameters[i].RuntimeTypeName ?? function.Parameters[i].TypeName ?? Any,
+            if (function.Parameters[i].IsReference ||
+                !string.Equals(function.Parameters[i].RuntimeTypeName ?? function.Parameters[i].TypeName ?? Any,
                     parameters[i], StringComparison.Ordinal))
                 return false;
         }

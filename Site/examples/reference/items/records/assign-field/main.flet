@@ -1,0 +1,3 @@
+record Person { name: String, age: Int }
+var ada = Person(name: "Ada", age: 37)
+ada.age = 38

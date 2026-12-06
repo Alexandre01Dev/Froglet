@@ -1,0 +1,13 @@
+error FLET1295: The default value of parameter 'from' must be a constant expression (a literal, null, or a list or map of literals).
+  --> main.flet:4:24
+  |
+4 | fun range2(from: Int = start(), to: Int) { }   // a default must be a constant; required after optional
+  |                        ^^^^^^^
+
+error FLET1296: Required parameter 'to' cannot follow a parameter with a default value.
+  --> main.flet:4:33
+  |
+4 | fun range2(from: Int = start(), to: Int) { }   // a default must be a constant; required after optional
+  |                                 ^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1296 shows why, with an example and its fix.

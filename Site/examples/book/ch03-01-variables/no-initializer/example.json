@@ -1,0 +1,1 @@
+{ "id": "book/ch03-01-variables/no-initializer", "expectCodes": ["FLET1234"], "expectExit": 1 }

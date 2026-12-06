@@ -1,0 +1,98 @@
+/// LilyFrame's HTML and CSS compiler: a static site's page compiled, as LilyFrameDesktop compiles it, in a window of
+/// the given size, into the node records LilyFrame's UI core lays out.
+///
+/// What this version can say: whether the page compiled, and how many bytes each section holds. The bytes themselves
+/// are not readable from Froglet yet: the library hands back a pointer and a length, which frog bind binds as a bare
+/// pointer.
+///
+/// Threads: any thread; a page is used by one thread at a time.
+
+// Written by hand. compiler/lilyframe_compiler_raw.flet is the C API as frog bind read it from
+// include/lilyframe_compiler.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.compiler.lilyframe_compiler_raw.*;
+
+/// The C ABI version the library was built with. This package is written for version 2 (`LFC_ABI_VERSION`).
+export fun abiVersion(): Int {
+    return Int(lfc_abi_version());
+}
+
+/// The sections a compiled page holds.
+export enum Section {
+    Nodes,
+    Unsupported,
+    Warnings,
+    NotDrawn,
+    States,
+    Media
+}
+
+fun sectionKind(section: Section): UInt32 {
+    match (section) {
+        Section.Nodes => { return LFC_NODES; },
+        Section.Unsupported => { return LFC_UNSUPPORTED; },
+        Section.Warnings => { return LFC_WARNINGS; },
+        Section.NotDrawn => { return LFC_NOT_DRAWN; },
+        Section.States => { return LFC_STATES; },
+        Section.Media => { return LFC_MEDIA; }
+    }
+    return LFC_NODES;
+}
+
+/// Whether a path is absolute: `/…`, `C:\…` or `C:/…`, or a `\\server\…` share.
+export fun isAbsolute(path: String): Bool {
+    if (path.startsWith("/") || path.startsWith("\\\\")) {
+        return true;
+    }
+    if (path.length < 3) {
+        return false;
+    }
+    String drive = path.substring(1, 2);
+    return drive == ":\\" || drive == ":/";
+}
+
+/// Compiles the page `page` of the site in `folder` (null: index.html) for a window of `width` x `height` CSS
+/// pixels. `folder` is absolute (the library reads no relative one); `page` is relative to it. Err when the page
+/// cannot be read or the size is not a positive number.
+export fun compileSite(folder: String, page: String?, width: Float, height: Float): Result<Page, String> {
+    if (lfc_abi_version() != 2) {
+        return Err("lilyframe_compiler has C ABI ${lfc_abi_version()}, this package is written for 2");
+    }
+    if (!isAbsolute(folder)) {
+        return Err("the site's folder must be an absolute path: " + folder);
+    }
+    if (!(width > 0.0) || !(height > 0.0)) {
+        return Err("a window of ${width} x ${height}: both sides must be more than 0");
+    }
+    LfcPage? raw = lfc_compile_site(folder, page, width, height);
+    if (raw == null) {
+        return Err("the page could not be read: " + (page ?? "index.html") + " in " + folder);
+    }
+    return Ok(Page(raw));
+}
+
+/// A compiled page, made by `compileSite`, freed by `dispose()` (or `using`).
+export class Page : Disposable {
+    private var raw: LfcPage;
+
+    init(raw: LfcPage) {
+        this.raw = raw;
+    }
+
+    /// Whether the compiler made the page (false: it refused it, a state or a width past the core's depth included).
+    fun compiled(): Bool {
+        return lfc_page_compiled(this.raw);
+    }
+
+    /// How many bytes a section holds (0 for an empty one).
+    fun byteCount(section: Section): Int {
+        UInt64 length = 0;
+        lfc_page_bytes(this.raw, sectionKind(section), ref length);
+        return Int(length);
+    }
+
+    /// Frees what the compiler made. Called once, by `using` or by hand.
+    fun dispose() {
+        this.raw.dispose();
+    }
+}

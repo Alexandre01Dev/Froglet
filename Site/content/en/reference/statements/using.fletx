@@ -1,0 +1,74 @@
+// covers: lang.errors.defer lang.errors.using
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/try"]}>
+        <p>
+            <code>using</code> owns a resource for the length of a block and disposes of it however the block is
+            left. <code>defer</code> runs an expression when the enclosing block ends. Both are cleanup tied to a
+            scope, where <code>finally</code> is tied to a statement (<Xref page="reference/statements/try">try and throw</Xref>). A tour is
+            in <Xref page="by-example/resources">By Example: resources</Xref>.
+        </p>
+        <Code text={"usingStatement = 'using' ( typeRef | \"var\" ) IDENT \"=\" expression block ;\ndeferStatement = \"defer\" expression ;"}/>
+
+        <h2>using</h2>
+        <ul>
+            <li>The resource is declared with its type, or with <code>var</code> to take the type of its value. It is
+                initialized (<Diag code="FLET1107"/>), and its type implements the built-in
+                interface <code>Disposable</code>, whose one method is <code>dispose()</code>, without parameters
+                (<Diag code="FLET1243"/>). A <code>dispose</code> method on a class that does not
+                declare <code>: Disposable</code> is not enough.</li>
+            <li>The value is evaluated, then the block runs, then <code>dispose()</code> is called once, whichever way
+                the block is left: its end, <code>return</code>, <code>break</code>, <code>continue</code>, an error, or
+                the <code>?</code> of a Result. After an error, the error goes on once <code>dispose()</code> has
+                run.</li>
+            <li>The name is visible in the block only (<Diag code="FLET1202"/> after it).</li>
+            <li>Nested <code>using</code> statements dispose from the inside out.</li>
+            <li>The handle types of an <code>extern</code> block are <code>Disposable</code>: their <code>close</code> function is their <code>dispose</code> (<Xref page="reference/items/extern">Extern</Xref>).</li>
+            <li>A <code>using</code> whose block leaves on every path counts as leaving for narrowing.</li>
+        </ul>
+        <Example id="reference/statements/using/using"/>
+        <Example id="reference/statements/using/every-exit"/>
+        <Example id="reference/statements/using/not-disposable"/>
+        <Example id="reference/statements/using/not-initialized"/>
+        <Example id="reference/statements/using/scope"/>
+
+        <h2>defer</h2>
+        <ul>
+            <li><code>defer expression</code> evaluates the expression when the enclosing block ends: its end,
+                a <code>return</code> (after the returned value is evaluated), <code>break</code>, <code>continue</code>,
+                a thrown error, a runtime error such as a failed <code>assert</code> or a <code>panic</code>, or
+                the <code>?</code> of a Result.</li>
+            <li>The expression is evaluated then, not where <code>defer</code> stands: it sees the variables' values
+                at the end of the block.</li>
+            <li>Several defers of a block run in the reverse order of their declaration: what was set up last is
+                undone first.</li>
+            <li>The scope is the nearest block: a <code>defer</code> in a loop body runs at the end of each pass. At
+                the top level of the entry file, it runs when the file's code ends.</li>
+            <li><code>defer</code> takes one expression; without one it is <Diag code="FLET1106"/>. A brace after it is
+                read as a Map literal (<Diag code="FLET1103"/>): put several steps in a function and defer the
+                call.</li>
+            <li>A deferred expression whose value is a Future is <Diag code="FLET1961"/>; in an async function, the
+                defers run after the awaits of their scope (<Xref page="reference/expressions/await">await</Xref>).</li>
+        </ul>
+        <Example id="reference/statements/using/defer"/>
+        <Example id="reference/statements/using/defer-late"/>
+        <Example id="reference/statements/using/defer-scope"/>
+        <Example id="reference/statements/using/defer-on-exits"/>
+        <Example id="reference/statements/using/defer-block"/>
+        <Example id="reference/statements/using/defer-empty"/>
+        <Note>
+            The specification gives <code>defer</code> a block form, <code>{"defer { ... }"}</code>, which the
+            compiler does not have (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
+        </Note>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM, typed IL and native C: everything on this page; both forms compile to the same cleanup
+                as <code>finally</code>.</li>
+            <li>web: refused, as <code>try</code> is (<Diag code="FLETJS002"/>); classes, and so
+                Disposable resources, are not in the web build either.</li>
+        </ul>
+    </Page>;
+}

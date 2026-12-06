@@ -41,7 +41,7 @@ internal sealed partial class Cli
         string manifest = FletProjectManifest.PathIn(checkout.Directory);
         if (!File.Exists(manifest))
             throw new FrogPackageException($"{source!.Spec} is not a Froglet package: it has no {FletProjectManifest.DefaultFileName}.");
-        FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest).Manifest?.Package;
+        FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(await File.ReadAllTextAsync(manifest), manifest).Manifest?.Package;
         return metadata?.Name ?? throw new FrogPackageException(
             $"{source!.Spec} declares no 'name' in its {FletProjectManifest.DefaultFileName}, so it cannot be a dependency.");
     }

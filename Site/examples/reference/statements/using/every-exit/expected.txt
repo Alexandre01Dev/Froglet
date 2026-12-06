@@ -1,0 +1,9 @@
+dispose return
+1
+dispose throw
+caught FAIL
+dispose pass 0
+dispose pass 1
+both open
+dispose inner
+dispose outer

@@ -1,0 +1,5 @@
+// A try-out of the library: frog run runs it. A project that adds the package imports it the same way.
+import text.{bracket, repeat};
+
+print(bracket("sunny"))
+print(repeat("ab", 3))

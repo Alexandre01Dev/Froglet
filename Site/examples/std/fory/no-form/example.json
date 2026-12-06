@@ -1,0 +1,7 @@
+{
+  "id": "std/fory/no-form",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET3301"
+  ]
+}

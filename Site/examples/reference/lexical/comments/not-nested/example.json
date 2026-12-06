@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/comments/not-nested", "expectCodes": ["FLET1102"], "expectExit": 1 }

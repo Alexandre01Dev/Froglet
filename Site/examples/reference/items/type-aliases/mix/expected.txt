@@ -1,0 +1,13 @@
+error FLET1216: Argument for parameter 'id' expects 'UserId', but received 'OrderId'.
+  --> main.flet:7:12
+  |
+7 | print(find(order))
+  |            ^^^^^
+
+error FLET1216: Argument for parameter 'id' expects 'UserId', but received 'Int'.
+  --> main.flet:8:12
+  |
+8 | print(find(7))
+  |            ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1216 shows why, with an example and its fix.

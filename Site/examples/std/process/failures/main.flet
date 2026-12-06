@@ -1,0 +1,12 @@
+include std.process as process;
+
+try {
+    process.output("git", ["no-such-command"])
+} catch (e: Error) {
+    print(e.code, e.message.substring(0, 24))
+}
+try {
+    process.run("no-such-program")
+} catch (e: Error) {
+    print(e.code, e.message.substring(0, 35))
+}

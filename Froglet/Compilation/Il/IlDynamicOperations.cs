@@ -325,6 +325,20 @@ public static class IlDynamicOperations
         }
         if (!IsNumber(left) || !IsNumber(right))
             throw new InvalidOperationException("FLET2001: Comparison requires numeric operands.");
+        if (left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer)
+        {
+            // Two Ints compare as Ints, as the virtual machine compares them: beyond 2^53 two can share a double.
+            long leftInteger = left.AsInteger();
+            long rightInteger = right.AsInteger();
+            return (OpCode)opCode switch
+            {
+                OpCode.Less => leftInteger < rightInteger,
+                OpCode.LessOrEqual => leftInteger <= rightInteger,
+                OpCode.Greater => leftInteger > rightInteger,
+                OpCode.GreaterOrEqual => leftInteger >= rightInteger,
+                _ => throw new InvalidOperationException($"Unsupported comparison opcode '{opCode}'.")
+            };
+        }
         double leftValue = left.AsFloat();
         double rightValue = right.AsFloat();
         return (OpCode)opCode switch
@@ -1048,6 +1062,9 @@ public static class IlDynamicOperations
             : message;
     }
 
+    /// <summary>The failure of a function a native member called, on its way back through the native (InvokeNative).</summary>
+    private sealed class IlCallbackException(Exception inner) : Exception(inner.Message, inner);
+
     /// <summary>
     /// A Froglet value thrown out of generated code. Its message is the error's own <c>"FLETxxxx: message"</c>,
     /// the form every other runtime error takes, so a host reading an uncaught <c>throw</c>, <c>panic</c> or
@@ -1188,6 +1205,53 @@ public static class IlDynamicOperations
             return invoker;
         }
 
+        /// <summary>Calls a generated function with Froglet arguments and its environment, and gives its result back.</summary>
+        private delegate FletValue ValueInvoker(FletValue[] arguments, FletReferenceCell[] cells);
+
+        // Per function id; null for a function the general path must call (a reference parameter).
+        private readonly Dictionary<int, ValueInvoker?> _valueInvokers = [];
+
+        /// <summary>
+        /// The call of a function value, compiled once per function: each argument converted straight to its
+        /// parameter's type and the result straight to a FletValue. The general path boxed every argument and the
+        /// result, asked reflection for the parameters and searched the numeric types on every call — 544 bytes for a
+        /// call of <c>fun(x: Int): Int</c>. The conversions are the ones <see cref="FletIlCompiledFunction.ConvertFletValue"/>
+        /// and <see cref="IlNativeCallOperations.ToFletValue"/> make, failures included: <c>null</c> for a value type is
+        /// a <see cref="NullReferenceException"/>, an Int out of a narrower parameter's range an <see cref="OverflowException"/>.
+        /// </summary>
+        private ValueInvoker? ValueInvokerFor(int functionId, MethodInfo method, int argumentCount)
+        {
+            if (_valueInvokers.TryGetValue(functionId, out ValueInvoker? cached))
+                return cached;
+            ParameterInfo[] parameters = method.GetParameters();
+            if (parameters.Length != argumentCount && parameters.Length != argumentCount + 1)
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called function value does not match its compiled method.");
+            }
+            ValueInvoker? invoker = null;
+            if (!parameters.Any(parameter => parameter.ParameterType.IsByRef))
+            {
+                var arguments = System.Linq.Expressions.Expression.Parameter(typeof(FletValue[]), "arguments");
+                var cells = System.Linq.Expressions.Expression.Parameter(typeof(FletReferenceCell[]), "cells");
+                var converted = new System.Linq.Expressions.Expression[parameters.Length];
+                for (int index = 0; index < argumentCount; index++)
+                {
+                    converted[index] = IlValueConversions.Argument(
+                        System.Linq.Expressions.Expression.ArrayIndex(arguments, System.Linq.Expressions.Expression.Constant(index)),
+                        parameters[index].ParameterType);
+                }
+                // A generated function that captures takes its environment as a trailing argument.
+                if (parameters.Length == argumentCount + 1)
+                    converted[argumentCount] = System.Linq.Expressions.Expression.Convert(cells, parameters[argumentCount].ParameterType);
+                var call = System.Linq.Expressions.Expression.Call(method, converted);
+                invoker = System.Linq.Expressions.Expression.Lambda<ValueInvoker>(
+                    IlValueConversions.Result(call), arguments, cells).Compile();
+            }
+            _valueInvokers[functionId] = invoker;
+            return invoker;
+        }
+
         private bool TryGetMethod(int functionId, [NotNullWhen(true)] out MethodInfo? method)
         {
             method = null;
@@ -1325,6 +1389,9 @@ public static class IlDynamicOperations
                     "FLET2028: The called function value has no compiled method in this module.");
             }
 
+            if (ValueInvokerFor(closure.FunctionId, method, arguments.Length) is { } direct)
+                return direct(arguments, closure.Cells);
+
             ParameterInfo[] parameters = method.GetParameters();
             object?[] converted = new object?[parameters.Length];
             for (int index = 0; index < arguments.Length; index++)
@@ -1414,6 +1481,10 @@ public static class IlDynamicOperations
         public FletValue CreateListOwning(FletValue[] ownedValues) =>
             FletValue.FromList(FletList.Adopt(_nextIdentity++, ownedValues));
 
+        /// <summary>A list in the form its static type asks for, drawing its identity as any list does.</summary>
+        public FletValue CreateListOfForm(ReadOnlySpan<FletValue> values, FletListForm form) =>
+            FletValue.FromList(FletList.Create(_nextIdentity++, values, form));
+
         /// <summary>A list of Ints over an array the caller gives up, drawing its identity as any list does.</summary>
         public FletValue CreateIntegerList(long[] ownedValues) =>
             FletValue.FromList(FletList.AdoptIntegers(_nextIdentity++, ownedValues));
@@ -1430,11 +1501,15 @@ public static class IlDynamicOperations
             return FletValue.FromMap(new FletMap(_nextIdentity++, entries));
         }
 
-        public FletValue CreateDefaultList() => FletValue.FromList(new FletList(_nextIdentity++, []));
+        public FletValue CreateDefaultList(FletListForm form) =>
+            FletValue.FromList(FletList.CreateEmpty(_nextIdentity++, form));
 
         public FletValue AdoptList(FletValue[] ownedItems) => CreateListOwning(ownedItems);
 
         public FletValue AdoptIntegerList(long[] ownedItems) => CreateIntegerList(ownedItems);
+
+        public FletValue AdoptByteList(byte[] ownedBytes) =>
+            FletValue.FromList(FletList.AdoptBytes(_nextIdentity++, ownedBytes));
 
         public BytecodeModule Module => module;
 
@@ -1450,6 +1525,25 @@ public static class IlDynamicOperations
             value.Kind == FletValueKind.Object && value.AsObject().ClassDefinition.IsStruct
                 ? FletValue.FromObject(value.AsObject().Copy(_nextIdentity++))
                 : value;
+
+        /// <summary>
+        /// A function value called from inside a native member (List.sort's comparator). A failure of the function
+        /// travels wrapped through the native, which lets it pass, and InvokeNative throws it again unwrapped, so the
+        /// generated code around the native's call catches what the function threw. A limit reached (a budget, the
+        /// call depth) is not wrapped: it ends the run as it would anywhere.
+        /// </summary>
+        FletValue IFletObjectRuntime.CallFunction(FletValue function, ReadOnlySpan<FletValue> arguments)
+        {
+            try
+            {
+                return CallFunctionValue(function, arguments.ToArray());
+            }
+            catch (Exception exception) when (IsCatchableByScript(exception))
+            {
+                throw new IlCallbackException(
+                    exception is TargetInvocationException { InnerException: { } inner } ? inner : exception);
+            }
+        }
 
         public NativeMemberDescriptor ResolveNativeMember(
             FletValue receiver,
@@ -1736,6 +1830,12 @@ public static class IlDynamicOperations
             try
             {
                 result = implementation(ref callContext, values);
+            }
+            // A function the native called failed (List.sort's comparator): its own failure goes on from here.
+            catch (IlCallbackException callback)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(callback.InnerException!);
+                throw;
             }
             // Not what a script must not catch (a budget run out in a toString the native called, the host out of
             // memory): that goes on as it is.

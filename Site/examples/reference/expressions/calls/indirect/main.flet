@@ -1,0 +1,4 @@
+fun area(width: Int, height: Int = 1): Int { return width * height }
+var f = area
+var g: fun(Int, Int): Int = area
+print(f(3, 4), g(5, 6))               // every argument, by position

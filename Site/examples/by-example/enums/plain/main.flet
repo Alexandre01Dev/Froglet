@@ -1,0 +1,5 @@
+enum Season { Spring, Summer, Autumn, Winter }
+
+var now = Season.Autumn
+print(now, str(now), typeOf(now))
+print(now == Season.Autumn, now == Season.Winter)

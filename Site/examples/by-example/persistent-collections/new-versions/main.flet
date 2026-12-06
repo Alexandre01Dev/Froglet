@@ -1,0 +1,7 @@
+PersistentList<Int> empty = PersistentList()
+var one = empty.add(1)
+var two = one.add(2)
+var changed = two.set(0, 10)
+print(empty, one, two, changed)
+print(two.length, two[-1], two.last, two.contains(2))
+print(changed.removeLast(), changed)

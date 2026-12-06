@@ -1,0 +1,2 @@
+total: 5
+after the failure: 0 - restarts: 1

@@ -69,6 +69,22 @@ public sealed class DocBuilder(RegistryService registry)
         RunnableClosure closure = await registry.RunnableAsync(name, version, cancellation).ConfigureAwait(false);
         DocSite site = new(package, $"/docs/{name}/{version}/", new RunnableExample(name, version, closure.Runnable, closure.Reason));
 
+        (Dictionary<string, (byte[] Bytes, string Type)> files, byte[] listing) = Render(package, site, registry.Options.PublicUrl);
+        foreach ((string path, (byte[] bytes, string type)) in files)
+            await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, path), bytes, type, BlobCache.Immutable, cancellation).ConfigureAwait(false);
+        await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, "_files.json"), listing,
+            "application/json; charset=utf-8", BlobCache.Immutable, cancellation).ConfigureAwait(false);
+        await registry.Repository.SetDocStatusAsync(name, version, "built", cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Every file of a version's docs (the AI mode's Markdown and JSON, the site's models) and its <c>_files.json</c>:
+    /// what <see cref="BuildAsync"/> stores, and what <see cref="BundledDocs"/> keeps in memory for the packages that
+    /// ship with Froglet.
+    /// </summary>
+    public static (Dictionary<string, (byte[] Bytes, string Type)> Files, byte[] Listing) Render(
+        FrogDocPackage package, DocSite site, Uri? publicUrl)
+    {
         Dictionary<string, (byte[] Bytes, string Type)> files = new(StringComparer.Ordinal);
         // The AI mode, from the package as is.
         foreach (FrogDocPage page in package.Pages)
@@ -80,44 +96,50 @@ public sealed class DocBuilder(RegistryService registry)
         if (package.ApiJson is not null)
             files["api.json"] = (package.ApiJson, "application/json; charset=utf-8");
         files["api.md"] = (Encoding.UTF8.GetBytes(site.ApiMarkdown()), "text/markdown; charset=utf-8");
-        files["llms.txt"] = (Encoding.UTF8.GetBytes(LlmsTxt.ForVersion(package, registry.Options.PublicUrl)), "text/plain; charset=utf-8");
+        files["llms.txt"] = (Encoding.UTF8.GetBytes(LlmsTxt.ForVersion(package, publicUrl, site.UseLine)), "text/plain; charset=utf-8");
 
-        // The registry's own rendering, wrapped in the site's frame when served; each page with its own navigation,
-        // so the page being read is marked in it.
-        void Rendered(string key, Html body, string url)
-        {
-            files[key] = (Encoding.UTF8.GetBytes(body.ToString()), "text/html; charset=utf-8");
-            files["_nav/" + key[1..]] = (Encoding.UTF8.GetBytes(site.Navigation(url).ToString()), "text/html; charset=utf-8");
-        }
+        // The registry's own models of the pages (Web/SiteModels), drawn in the site's frame when served (ui/docs.fletx).
+        void Model(string key, SiteModels.DocBody body) =>
+            files[key] = (JsonSerializer.SerializeToUtf8Bytes(body, ModelJson), "application/json; charset=utf-8");
         foreach (FrogDocPage page in package.Pages)
-            Rendered("_page/" + page.Path + ".html", site.Page(page), site.PageUrl(page.Path));
-        Rendered("_api/index.html", site.ApiIndex(), $"/docs/{name}/{version}/api/");
+            Model("_page/" + page.Path + ".json", site.Page(page));
+        Model("_api/index.json", site.ApiIndex());
         foreach (FrogDocApiModule module in package.Modules)
-            Rendered("_api/" + module.Name + ".html", site.Module(module), $"/docs/{name}/{version}/api/{Uri.EscapeDataString(module.Name)}");
+            Model("_api/" + module.Name + ".json", site.Module(module));
         if (package.Examples.Count > 0)
-            Rendered("_examples.html", site.Examples(), $"/docs/{name}/{version}/examples");
-        files["_nav.html"] = (Encoding.UTF8.GetBytes(site.Navigation(null).ToString()), "text/html; charset=utf-8");
+            Model("_examples.json", site.Examples());
+        files["_nav.json"] = (JsonSerializer.SerializeToUtf8Bytes(site.Navigation(), ModelJson), "application/json; charset=utf-8");
         files["_search.json"] = (site.SearchIndex(), "application/json; charset=utf-8");
 
-        foreach ((string path, (byte[] bytes, string type)) in files)
-            await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, path), bytes, type, BlobCache.Immutable, cancellation).ConfigureAwait(false);
-        string listing = JsonSerializer.Serialize(new
+        byte[] listing = JsonSerializer.SerializeToUtf8Bytes(new
         {
+            format = DocListing.CurrentFormat,
             files = files.Keys.Where(path => !IsReserved(path)).Order(StringComparer.Ordinal).ToArray(),
             first = package.Pages.FirstOrDefault()?.Path,
             modules = package.Modules.Select(module => module.Name).ToArray(),
         });
-        await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, "_files.json"), Encoding.UTF8.GetBytes(listing),
-            "application/json; charset=utf-8", BlobCache.Immutable, cancellation).ConfigureAwait(false);
-        await registry.Repository.SetDocStatusAsync(name, version, "built", cancellation).ConfigureAwait(false);
+        return (files, listing);
     }
+
+    /// <summary>How the models are written: as the site's pages read them (camelCase), nulls left out.</summary>
+    public static readonly JsonSerializerOptions ModelJson = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        MaxDepth = Web.SiteUi.JsonDepth,
+    };
 
     internal static string OneLine(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
 }
 
-/// <summary>What <c>_files.json</c> says about a version's docs.</summary>
-public sealed record DocListing(string[] Files, string? First, string[] Modules)
+/// <summary>
+/// What <c>_files.json</c> says about a version's docs. <see cref="Format"/> is how its pages are stored: 0, HTML (a
+/// registry before the .fletx site), or <see cref="CurrentFormat"/>, the site's models as JSON; docs of an older
+/// format are built again before they are shown.
+/// </summary>
+public sealed record DocListing(string[] Files, string? First, string[] Modules, int Format = 0)
 {
+    public const int CurrentFormat = 1;
+
     public static DocListing Read(byte[] json)
     {
         using JsonDocument document = JsonDocument.Parse(json);
@@ -125,7 +147,8 @@ public sealed record DocListing(string[] Files, string? First, string[] Modules)
         return new DocListing(
             root.GetProperty("files").EnumerateArray().Select(value => value.GetString()!).ToArray(),
             root.TryGetProperty("first", out JsonElement first) && first.ValueKind == JsonValueKind.String ? first.GetString() : null,
-            root.GetProperty("modules").EnumerateArray().Select(value => value.GetString()!).ToArray());
+            root.GetProperty("modules").EnumerateArray().Select(value => value.GetString()!).ToArray(),
+            root.TryGetProperty("format", out JsonElement format) && format.ValueKind == JsonValueKind.Number ? format.GetInt32() : 0);
     }
 }
 
@@ -137,6 +160,9 @@ public sealed class DocSite
     private readonly Dictionary<string, FrogDocSymbol> _byName = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pages;
     private readonly MarkdownLinks _links;
+
+    /// <summary>What the AI pages say instead of the install line (a package that ships with Froglet), or null.</summary>
+    public string? UseLine { get; init; }
 
     public DocSite(FrogDocPackage package, string basePath, RunnableExample? runnable = null)
     {
@@ -235,69 +261,71 @@ public sealed class DocSite
         return FrogDocPackage.IsValidPath(path) ? path + fragment : null;
     }
 
-    public Html Page(FrogDocPage page) => Html.Of($"<div class=\"prose\">{SafeMarkdown.Render(page.Markdown, LinksFor(page.Path))}</div>");
+    private static SiteModels.Md Doc(SiteModels.Md? doc) => doc ?? new SiteModels.Md("doc") { Children = [] };
 
-    /// <summary>The version's navigation, with <paramref name="current"/> (a URL of this version) marked.</summary>
-    public Html Navigation(string? current)
-    {
-        Html Item(string url, Html label) =>
-            Html.Of($"<li><a href=\"{url}\"{(url == current ? Html.Raw(" aria-current=\"page\"") : Html.Empty)}>{label}</a></li>");
-        return Html.Of($"""
-            <nav aria-label="Documentation">
-              <form action="{_base}search" method="get" role="search"><label class="sr-only" for="doc-search">Search the docs</label><input id="doc-search" type="search" name="q" placeholder="Search the docs" maxlength="100"></form>
-              {(_package.Pages.Count == 0 ? Html.Empty : Html.Of($"<h2>Guide</h2><ul>{Html.Join(_package.Pages.Select(page => Item(PageUrl(page.Path), Html.Encode(page.Title))))}</ul>"))}
-              <h2>API</h2><ul>{Item(_base + "api/", Html.Raw("Overview"))}{Html.Join(_package.Modules.Select(module => Item($"{_base}api/{Uri.EscapeDataString(module.Name)}", Html.Of($"<code>{module.Name}</code>"))))}</ul>
-              {(_package.Examples.Count == 0 ? Html.Empty : Html.Of($"<h2>More</h2><ul>{Item(_base + "examples", Html.Raw("Examples"))}</ul>"))}
-              <h2>For AI agents</h2><ul><li><a href="{_base}llms.txt">llms.txt</a></li><li><a href="{_base}api.md">api.md</a></li><li><a href="{_base}api.json">api.json</a></li></ul>
-            </nav>
-            """);
-    }
+    public SiteModels.DocBody Page(FrogDocPage page) =>
+        new("page", PageUrl(page.Path)) { Doc = Doc(SafeMarkdown.Model(page.Markdown, LinksFor(page.Path))) };
+
+    /// <summary>The version's navigation; <see cref="SiteModels.DocNav.Marking"/> marks the page being read.</summary>
+    public SiteModels.DocNav Navigation() => new(
+        _base + "search",
+        _package.Pages.Select(page => new SiteModels.NavItem(page.Title, PageUrl(page.Path), false, false)).ToList(),
+        [
+            new SiteModels.NavItem("Overview", _base + "api/", false, false),
+            .. _package.Modules.Select(module => new SiteModels.NavItem(module.Name, $"{_base}api/{Uri.EscapeDataString(module.Name)}", false, true)),
+        ],
+        _package.Examples.Count == 0 ? [] : [new SiteModels.NavItem("Examples", _base + "examples", false, false)],
+        [new SiteModels.Link("llms.txt", _base + "llms.txt"), new SiteModels.Link("api.md", _base + "api.md"), new SiteModels.Link("api.json", _base + "api.json")]);
 
     /// <summary>A page's URL: its path without <c>.md</c>, each segment escaped.</summary>
     public string PageUrl(string path) => _base + string.Join('/', path[..^3].Split('/').Select(Uri.EscapeDataString));
 
-    public Html ApiIndex() => Html.Of($"""
-        <h1>API of <span class="mono">{_package.Name}</span> <span class="pill">{_package.Version}</span></h1>
-        {(_package.Modules.Count == 0 ? Layout.Empty("No symbol", "This package documents no module.") : Html.Of($"<ul class=\"list\">{Html.Join(_package.Modules.Select(module => Html.Of($"<li><span><span class=\"kind kind-module\">module</span> <a class=\"name\" href=\"{_base}api/{Uri.EscapeDataString(module.Name)}\">{module.Name}</a></span><span class=\"muted\">{FirstLine(module.Doc)}</span></li>")))}</ul>"))}
-        """);
-
-    public Html Module(FrogDocApiModule module) => Html.Of($"""
-        <h1><span class="kind kind-module">module</span> <span class="mono">{module.Name}</span></h1>
-        <div class="prose">{SafeMarkdown.Render(module.Doc, _links)}</div>
-        {(module.Items.Count == 0 ? Layout.Empty("Nothing exported", "This module exports no symbol.") : Html.Empty)}
-        {Html.Join(module.Items.Select(id => _package.Symbols.TryGetValue(id, out FrogDocSymbol? symbol) ? Symbol(symbol, 2) : Html.Empty))}
-        """);
-
-    /// <summary>The kind as a CSS class suffix: one of frog-docs' kinds, else plain.</summary>
-    private static string KindClass(string kind) =>
-        kind.All(char.IsAsciiLetterLower) && kind.Length <= 20 ? "kind kind-" + kind : "kind";
-
-    private Html Symbol(FrogDocSymbol symbol, int level)
+    public SiteModels.DocBody ApiIndex() => new("api", _base + "api/")
     {
-        Html heading = Html.Raw("h" + Math.Min(level, 6));
-        string anchor = Anchor(symbol);
-        Html parameters = symbol.Params.Count == 0 ? Html.Empty : Html.Of($"""
-            <div class="table-wrap"><table class="params"><thead><tr><th>Parameter</th><th>Type</th><th>Description</th></tr></thead><tbody>
-            {Html.Join(symbol.Params.Select(parameter => Html.Of($"<tr><td>{parameter.Name}</td><td>{(parameter.Type is null ? Html.Empty : Html.Of($"<code>{FrogletHighlighter.Highlight(parameter.Type)}</code>"))}</td><td>{SafeMarkdown.Render(parameter.Doc, _links)}</td></tr>")))}
-            </tbody></table></div>
-            """);
-        return Html.Of($"""
-            <article class="symbol" id="{anchor}"{(level == 2 ? Html.Of($" data-toc=\"{symbol.Name}\"") : Html.Empty)}>
-              <div class="symbol-head"><span class="{KindClass(symbol.Kind)}">{symbol.Kind}</span><{heading}>{symbol.Name}</{heading}><a class="anchor" href="#{anchor}" aria-label="Link to {symbol.QualifiedName}">{Icons.Link}</a></div>
-              {(symbol.Signature is null ? Html.Empty : Html.Of($"<pre class=\"signature\"><code>{FrogletHighlighter.Highlight(symbol.Signature)}</code></pre>"))}
-              <div class="prose">{SafeMarkdown.Render(symbol.Summary, _links)}{SafeMarkdown.Render(symbol.Doc, _links)}</div>
-              {parameters}
-              {(symbol.Returns is null ? Html.Empty : Html.Of($"<p><strong>Returns</strong> <code>{FrogletHighlighter.Highlight(symbol.Returns)}</code></p>"))}
-              {(symbol.SourcePath is null ? Html.Empty : Html.Of($"<p class=\"source\">{symbol.SourcePath}{(symbol.Line is { } line ? ":" + line : "")}</p>"))}
-              {Html.Join(symbol.Children.Select(child => _package.Symbols.TryGetValue(child, out FrogDocSymbol? member) && level < 5 ? Symbol(member, level + 1) : Html.Empty))}
-            </article>
-            """);
+        Name = _package.Name,
+        Version = _package.Version,
+        Modules = _package.Modules.Select(module =>
+            new SiteModels.ModuleRow(module.Name, $"{_base}api/{Uri.EscapeDataString(module.Name)}", FirstLine(module.Doc))).ToList(),
+    };
+
+    public SiteModels.DocBody Module(FrogDocApiModule module) => new("module", $"{_base}api/{Uri.EscapeDataString(module.Name)}")
+    {
+        Name = module.Name,
+        Doc = Doc(SafeMarkdown.Model(module.Doc, _links)),
+        Symbols = module.Items.Select(id => _package.Symbols.GetValueOrDefault(id)).OfType<FrogDocSymbol>().Select(symbol => Symbol(symbol, 2)).ToList(),
+    };
+
+    private static IReadOnlyList<SiteModels.Token> Code(string? code) => code is null ? [] : FrogletHighlighter.Tokens(code);
+
+    private SiteModels.DocSymbol Symbol(FrogDocSymbol symbol, int level)
+    {
+        // The summary and the documentation as one article, as they read.
+        List<SiteModels.Md> blocks =
+        [
+            .. SafeMarkdown.Model(symbol.Summary, _links)?.Children ?? [],
+            .. SafeMarkdown.Model(symbol.Doc, _links)?.Children ?? [],
+        ];
+        return new SiteModels.DocSymbol(
+            Anchor(symbol), symbol.Kind, symbol.Name, symbol.QualifiedName, Math.Min(level, 6),
+            symbol.Signature is not null, Code(symbol.Signature),
+            new SiteModels.Md("doc") { Children = blocks },
+            symbol.Params.Select(parameter => new SiteModels.DocParam(parameter.Name, parameter.Type is not null, Code(parameter.Type),
+                SafeMarkdown.Model(parameter.Doc, _links))).ToList(),
+            symbol.Returns is not null, Code(symbol.Returns),
+            symbol.SourcePath is null ? "" : symbol.SourcePath + (symbol.Line is { } line ? ":" + line : ""),
+            level < 5
+                ? symbol.Children.Select(child => _package.Symbols.GetValueOrDefault(child)).OfType<FrogDocSymbol>()
+                    .Select(member => Symbol(member, level + 1)).ToList()
+                : []);
     }
 
-    public Html Examples() => Html.Of($"""
-        <h1>Examples</h1>
-        {Html.Join(_package.Examples.Select(example => Html.Of($"<section class=\"prose\"><h2 id=\"{ExampleId(example.Path)}\">{example.Title}</h2><p class=\"source\"><a href=\"{_base}{example.Path}\">{example.Path}</a></p><pre><code>{(example.Path.EndsWith(".flet", StringComparison.Ordinal) ? FrogletHighlighter.Highlight(example.Text) : Html.Encode(example.Text))}</code></pre></section>")))}
-        """);
+    public SiteModels.DocBody Examples() => new("examples", _base + "examples")
+    {
+        Examples = _package.Examples.Select(example => new SiteModels.DocExample(ExampleId(example.Path), example.Title, _base + example.Path,
+            example.Path, example.Path.EndsWith(".flet", StringComparison.Ordinal)
+                ? FrogletHighlighter.Tokens(example.Text)
+                : [new SiteModels.Token("", example.Text)])).ToList(),
+    };
 
     private static string ExampleId(string path) =>
         "example-" + new string(path.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
@@ -318,7 +346,10 @@ public sealed class DocSite
     {
         StringBuilder text = new();
         text.Append("# API of ").Append(_package.Name).Append(' ').Append(_package.Version).Append("\n\n");
-        text.Append("Install: `frog add ").Append(_package.Name).Append('@').Append(_package.Version).Append("`\n\n");
+        if (UseLine is not null)
+            text.Append(UseLine).Append("\n\n");
+        else
+            text.Append("Install: `frog add ").Append(_package.Name).Append('@').Append(_package.Version).Append("`\n\n");
         foreach (FrogDocApiModule module in _package.Modules)
         {
             text.Append("## Module `").Append(module.Name).Append("`\n\n");
@@ -380,17 +411,18 @@ public static class DocSearch
             .Take(MaxResults).Select(pair => pair.entry).ToList();
     }
 
-    public static Html Render(IReadOnlyList<SearchEntry> entries, string query)
+    /// <summary>The results page of <paramref name="query"/>. Every URL in the index was written by DocSite (the
+    /// version's own paths); still, only local paths are linked.</summary>
+    public static SiteModels.DocBody Model(IReadOnlyList<SearchEntry> entries, string query)
     {
         IReadOnlyList<SearchEntry> hits = Find(entries, query);
-        // Every URL in the index was written by DocSite (the version's own paths); still, only local paths are linked.
-        return Html.Of($"""
-            <h1>Results for “{query}”</h1>
-            <p class="muted">{FrogFormat.Count(hits.Count, "result", "results")}</p>
-            {(hits.Count == 0 ? Layout.Empty("Nothing matches", "Try a symbol's name or a word of a page.") : Html.Empty)}
-            <ul class="search-results">{Html.Join(hits.Where(hit => hit.Url.StartsWith("/docs/", StringComparison.Ordinal)).Select(hit =>
-                Html.Of($"<li><span class=\"kind{(hit.Kind == "page" ? "" : " kind-" + (hit.Kind.All(char.IsAsciiLetterLower) ? hit.Kind : "x"))}\">{hit.Kind}</span> <a class=\"mono\" href=\"{hit.Url}\">{hit.Title}</a><span class=\"snippet\">{hit.Text}</span></li>")))}</ul>
-            """);
+        return new SiteModels.DocBody("search", "")
+        {
+            Query = query,
+            Count = FrogFormat.Count(hits.Count, "result", "results"),
+            Hits = hits.Where(hit => hit.Url.StartsWith("/docs/", StringComparison.Ordinal))
+                .Select(hit => new SiteModels.SearchHit(hit.Kind, hit.Title, hit.Url, hit.Text)).ToList(),
+        };
     }
 }
 
@@ -404,12 +436,12 @@ public static class LlmsTxt
 
     private static string Url(Uri? publicUrl, string path) => publicUrl is null ? path : new Uri(publicUrl, path).AbsoluteUri;
 
-    public static string ForVersion(FrogDocPackage package, Uri? publicUrl)
+    public static string ForVersion(FrogDocPackage package, Uri? publicUrl, string? use = null)
     {
         string root = $"/docs/{package.Name}/{package.Version}/";
         StringBuilder text = new();
         text.Append("# ").Append(package.Name).Append(' ').Append(package.Version).Append('\n');
-        text.Append("\nA Froglet library. Install it with `frog add ").Append(package.Name).Append("`.\n\n## Docs\n\n");
+        text.Append('\n').Append(use ?? $"A Froglet library. Install it with `frog add {package.Name}`.").Append("\n\n## Docs\n\n");
         foreach (FrogDocPage page in package.Pages.Take(200))
             text.Append("- [").Append(DocBuilder.OneLine(page.Title)).Append("](").Append(Url(publicUrl, root + page.Path)).Append(")\n");
         text.Append("- [API reference](").Append(Url(publicUrl, root + "api.md")).Append("): every module and symbol, with signatures\n");

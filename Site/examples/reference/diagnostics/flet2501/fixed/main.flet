@@ -1,0 +1,6 @@
+List<Int> scores = [10, 20];
+if (5 < scores.length) {
+    print(scores[5]);
+} else {
+    print("no score 5");
+}

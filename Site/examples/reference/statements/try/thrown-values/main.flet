@@ -1,0 +1,3 @@
+try { throw Error("NOT_FOUND", "no such level") } catch (e) { print(e.code, e.message) }
+try { throw Error("one argument") } catch (e) { print(e.code, e.message) }
+try { throw 5 } catch (e) { print(e.code, e.message) }        // wrapped in an Error

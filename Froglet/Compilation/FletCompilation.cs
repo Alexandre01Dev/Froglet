@@ -217,7 +217,7 @@ public sealed class FletCompilation
             return new FletCompilationResult(null, loweringDiagnostics.ToArray());
 
         // json.decode<T>: the entry again, with the decoders it asks for appended (FletJsonDecodeSynthesis).
-        if (FletSourceSynthesis.Generate(entryTree, host.BuildTarget) is { } decoders)
+        if (FletSourceSynthesis.GenerateForEntry(entryTree, host.BuildTarget) is { } decoders)
         {
             entryTree = pipeline.ParseAndLower(entryTree.Text.Append("\n" + decoders), loweringDiagnostics);
             if (loweringDiagnostics.Count > 0)
@@ -257,7 +257,7 @@ public sealed class FletCompilation
         passes.RecordUses(selection.Platform, graphResult.Graph!, host);
         BytecodeCompiler compiler = new(graphResult.Graph!, host, manifest?.Edition ?? FletEdition.Gradual)
         {
-            TypeProbes = passes.ArmProbes(selection),
+            TypeProbes = FletPlatformPassResults.ArmProbes(selection),
             SelectedPlatform = selection.Platform
         };
         FletCompilationResult compiled = compiler.Compile();

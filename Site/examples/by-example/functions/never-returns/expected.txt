@@ -1,0 +1,7 @@
+5
+error FLET2010: division by zero
+  --> main.flet:2:5
+  |
+2 |     panic(message)
+  |     ^^^^^^^^^^^^^^
+error: Runtime error

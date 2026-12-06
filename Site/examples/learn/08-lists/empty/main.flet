@@ -1,0 +1,5 @@
+List<Int> squares = []
+for (n in 1..6) {
+    squares.add(n * n)
+}
+print(squares)

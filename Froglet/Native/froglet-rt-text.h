@@ -118,9 +118,9 @@ static inline size_t froglet_text_block_size(int64_t capacity, int wide) {
 
 /* The empty string. Static, so every operation that yields "" yields it without allocating. */
 /* The empty string's units are eight bytes nothing reads, so no access to them is through a null pointer. */
-FROGLET_MAYBE_UNUSED static uint8_t froglet_empty_units[8];
-FROGLET_MAYBE_UNUSED static FrogletString froglet_empty_text =
-    { FROGLET_TEXT_IMMORTAL, 0, 0, froglet_empty_units, 8, 0, 0, 1, 0 };
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE uint8_t froglet_empty_units[8];
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletString froglet_empty_text
+    FROGLET_UNIT_STATE_INIT({ FROGLET_TEXT_IMMORTAL, 0, 0, froglet_empty_units, 8, 0, 0, 1, 0 });
 
 static inline FrogletValue froglet_text_empty(void) {
     froglet_empty_text.references++;
@@ -379,77 +379,232 @@ static inline FrogletValue froglet_text_from_i64(int64_t value, FrogletTextBuffe
     return froglet_from_text(text);
 }
 
-FROGLET_MAYBE_UNUSED static struct { FrogletString header; uint8_t units[8]; } froglet_true_text =
-    { { FROGLET_TEXT_IMMORTAL, 0, 4, froglet_true_text.units, 8, 0, 0, 1, 0 }, { 't', 'r', 'u', 'e', 0, 0, 0, 0 } };
-FROGLET_MAYBE_UNUSED static struct { FrogletString header; uint8_t units[8]; } froglet_false_text =
-    { { FROGLET_TEXT_IMMORTAL, 0, 5, froglet_false_text.units, 8, 0, 0, 1, 0 }, { 'f', 'a', 'l', 's', 'e', 0, 0, 0 } };
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[8]; } froglet_true_text
+    FROGLET_UNIT_STATE_INIT({ { FROGLET_TEXT_IMMORTAL, 0, 4, froglet_true_text.units, 8, 0, 0, 1, 0 }, { 't', 'r', 'u', 'e', 0, 0, 0, 0 } });
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[8]; } froglet_false_text
+    FROGLET_UNIT_STATE_INIT({ { FROGLET_TEXT_IMMORTAL, 0, 5, froglet_false_text.units, 8, 0, 0, 1, 0 }, { 'f', 'a', 'l', 's', 'e', 0, 0, 0 } });
 
 /*
  * A Float's display string, as .NET's double.ToString("G", CultureInfo.InvariantCulture) writes it — which is
  * what FletValue displays: the shortest decimal that reads back as the same double (.NET Core 3.0 and later),
  * laid out the way "G" lays it out. Returns the length written into `out`, at most 26 characters.
  *
- * The shortest digits come from the C library's correctly rounded conversions: for each precision from one
- * digit up, %.*e gives the decimal of that precision closest to the value, and strtod says whether it reads
- * back. The first that does is the shortest, and the closest one of that length, which is .NET's answer. At
- * a power of two, whose lower neighbour is half as far as its upper one, the closest can miss while the one
- * on the far side reads back, so that one is tried too; and for two powers of two .NET accepts a decimal that
- * does not read back at all: froglet_within_lower_margin. A test
- * compares this with .NET on tens of thousands of doubles.
+ * The digits are computed exactly, in integers, by the free-format algorithm of Burger and Dybvig ("Printing
+ * Floating-Point Numbers Quickly and Accurately", PLDI 1996), written here from the paper: the value and the
+ * two half-gaps to its neighbours are scaled to integers, and digits are produced until the decimal so far lies
+ * strictly inside the interval of decimals that read back as the value — inclusive of its ends when the
+ * mantissa is even, since a reader rounds a tie to even. The last digit is the closer of the two candidates.
+ * That is the shortest decimal that reads back, and the closest one of that length: .NET's answer. Nothing
+ * depends on the C library's own conversions, which are not correctly rounded everywhere (msvcrt's strtod,
+ * under MinGW, reads some 16-digit decimals back as the wrong double). At a power of two the gap below is half
+ * the gap above, which the margins carry. A test compares this with .NET on every power of two and tens of
+ * thousands of random doubles.
  *
  * The layout is .NET's FormatGeneral with 17 significant digits, the most a double needs: fixed notation
  * unless the first digit would stand more than 17 places before the point or more than three after it, scientific ("1E+15", "1.5E-05") otherwise, with a signed exponent of at
  * least two digits. Negative zero is "-0"; NaN and the infinities are the invariant culture's symbols.
  */
+
 /*
- * .NET's one departure from reading back. Its shortest-digits search has a fast path (Grisu3) that knows a
- * power of two is twice as close to the double below it as to the one above, and a fallback (Dragon4) that
- * gives it the upper margin on both sides. Where the fast path gives up and the fallback runs, a decimal
- * between the two half-gaps below is accepted although it reads back as the double below: 2^-25 prints as
- * "2.980232238769531E-08", sixteen digits that do not round-trip, where the true shortest has seventeen.
- * Across every double that happens for exactly two values, 2^-958 and 2^-25 (the other 2 096 powers of two
- * and two million random doubles all read back), and a test compares every power of two with .NET.
- *
- * This says whether a decimal `text` (%.*e output) is in that extra margin of one of those two: below
- * `value`, and no lower than value minus half the upper gap — exactly the double below it. The comparison is
- * of exact decimal expansions, since the double below has more digits than the candidate.
+ * The unsigned integers of the digit generation: little-endian 32-bit limbs. The largest is the scaled value of
+ * the smallest subnormal times ten, under 2^1140; 40 limbs hold 2^1280.
  */
-static inline bool froglet_within_lower_margin(const char *text, double value) {
-    int binary;
-    double fraction = frexp(value, &binary);
-    /* frexp gives 2^e as 0.5 * 2^(e + 1). */
-    if (fraction != 0.5 || (binary != -957 && binary != -24))
-        return false;
-    double below = nextafter(value, 0.0);
-    if (strtod(text, NULL) >= value)
-        return false;
-    static FROGLET_RT_TLS char exact[1100];
-    snprintf(exact, sizeof exact, "%.1074e", below);
-    const char *mark_text = strchr(text, 'e');
-    const char *mark_exact = strchr(exact, 'e');
-    int exponent_text = atoi(mark_text + 1);
-    int exponent_exact = atoi(mark_exact + 1);
-    if (exponent_text != exponent_exact)
-        return exponent_text > exponent_exact;
-    /* Same exponent: compare the digits, the shorter one padded with zeros. */
-    const char *left = text;
-    const char *right = exact;
-    for (;;) {
-        while (*left == '.')
-            left++;
-        while (*right == '.')
-            right++;
-        char x = left < mark_text ? *left : '0';
-        char y = right < mark_exact ? *right : '0';
-        if (left >= mark_text && right >= mark_exact)
-            return true;
-        if (x != y)
-            return x > y;
-        if (left < mark_text)
-            left++;
-        if (right < mark_exact)
-            right++;
+#define FROGLET_DECIMAL_LIMBS 40
+typedef struct {
+    int size;
+    uint32_t limb[FROGLET_DECIMAL_LIMBS];
+} FrogletDecimalNumber;
+
+static inline void froglet_decimal_set(FrogletDecimalNumber *number, uint64_t value) {
+    number->size = 0;
+    while (value != 0) {
+        number->limb[number->size++] = (uint32_t)value;
+        value >>= 32;
     }
+}
+
+static inline void froglet_decimal_shift_left(FrogletDecimalNumber *number, int bits) {
+    if (number->size == 0 || bits == 0)
+        return;
+    int words = bits / 32;
+    int rest = bits % 32;
+    int size = number->size;
+    uint32_t top = rest == 0 ? 0 : number->limb[size - 1] >> (32 - rest);
+    for (int index = size - 1; index >= 0; index--) {
+        uint32_t below = rest == 0 || index == 0 ? 0 : number->limb[index - 1] >> (32 - rest);
+        number->limb[index + words] = (number->limb[index] << rest) | below;
+    }
+    for (int index = 0; index < words; index++)
+        number->limb[index] = 0;
+    number->size = size + words;
+    if (top != 0)
+        number->limb[number->size++] = top;
+}
+
+static inline void froglet_decimal_multiply_small(FrogletDecimalNumber *number, uint32_t factor) {
+    uint64_t carry = 0;
+    for (int index = 0; index < number->size; index++) {
+        uint64_t product = (uint64_t)number->limb[index] * factor + carry;
+        number->limb[index] = (uint32_t)product;
+        carry = product >> 32;
+    }
+    if (carry != 0)
+        number->limb[number->size++] = (uint32_t)carry;
+}
+
+static inline void froglet_decimal_multiply_power_of_ten(FrogletDecimalNumber *number, int power) {
+    for (; power >= 9; power -= 9)
+        froglet_decimal_multiply_small(number, 1000000000u);
+    static const uint32_t small[9] = { 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000 };
+    if (power > 0)
+        froglet_decimal_multiply_small(number, small[power]);
+}
+
+static inline int froglet_decimal_compare(const FrogletDecimalNumber *left, const FrogletDecimalNumber *right) {
+    if (left->size != right->size)
+        return left->size < right->size ? -1 : 1;
+    for (int index = left->size - 1; index >= 0; index--) {
+        if (left->limb[index] != right->limb[index])
+            return left->limb[index] < right->limb[index] ? -1 : 1;
+    }
+    return 0;
+}
+
+/* left + right compared with than: the sum is never stored. */
+static inline int froglet_decimal_compare_sum(const FrogletDecimalNumber *left, const FrogletDecimalNumber *right,
+        const FrogletDecimalNumber *than) {
+    FrogletDecimalNumber sum;
+    int size = left->size > right->size ? left->size : right->size;
+    uint64_t carry = 0;
+    for (int index = 0; index < size; index++) {
+        uint64_t total = carry + (index < left->size ? left->limb[index] : 0) +
+            (index < right->size ? right->limb[index] : 0);
+        sum.limb[index] = (uint32_t)total;
+        carry = total >> 32;
+    }
+    sum.size = size;
+    if (carry != 0)
+        sum.limb[sum.size++] = (uint32_t)carry;
+    return froglet_decimal_compare(&sum, than);
+}
+
+/* left -= right, where left >= right. */
+static inline void froglet_decimal_subtract(FrogletDecimalNumber *left, const FrogletDecimalNumber *right) {
+    int64_t borrow = 0;
+    for (int index = 0; index < left->size; index++) {
+        int64_t difference = (int64_t)left->limb[index] - (index < right->size ? right->limb[index] : 0) - borrow;
+        borrow = difference < 0;
+        left->limb[index] = (uint32_t)(difference + (borrow << 32));
+    }
+    while (left->size > 0 && left->limb[left->size - 1] == 0)
+        left->size--;
+}
+
+/*
+ * The shortest digits of a finite, positive double: writes them into `digits` (at most 17) and returns their
+ * count; `*exponent` is the power of ten of the first digit (value = d.ddd × 10^exponent).
+ */
+static inline int froglet_shortest_digits(double magnitude, char digits[20], int *exponent) {
+    uint64_t bits;
+    memcpy(&bits, &magnitude, sizeof bits);
+    uint64_t mantissa = bits & ((UINT64_C(1) << 52) - 1);
+    int biased = (int)(bits >> 52) & 0x7ff;
+    int binary;
+    if (biased == 0) {
+        binary = -1074;
+    } else {
+        mantissa |= UINT64_C(1) << 52;
+        binary = biased - 1075;
+    }
+    /* value = mantissa × 2^binary = r / s; the gaps to the neighbours are 2·m_plus / s and 2·m_minus / s. */
+    bool even = (mantissa & 1) == 0;
+    bool narrower_below = mantissa == (UINT64_C(1) << 52) && biased > 1;
+    FrogletDecimalNumber r, s, m_plus, m_minus;
+    froglet_decimal_set(&r, mantissa);
+    if (binary >= 0) {
+        froglet_decimal_shift_left(&r, binary + (narrower_below ? 2 : 1));
+        froglet_decimal_set(&s, narrower_below ? 4 : 2);
+        froglet_decimal_set(&m_plus, 1);
+        froglet_decimal_shift_left(&m_plus, binary + (narrower_below ? 1 : 0));
+        froglet_decimal_set(&m_minus, 1);
+        froglet_decimal_shift_left(&m_minus, binary);
+    } else {
+        froglet_decimal_shift_left(&r, narrower_below ? 2 : 1);
+        froglet_decimal_set(&s, 1);
+        froglet_decimal_shift_left(&s, -binary + (narrower_below ? 2 : 1));
+        froglet_decimal_set(&m_plus, narrower_below ? 2 : 1);
+        froglet_decimal_set(&m_minus, 1);
+    }
+    /* An estimate of the decimal exponent k with value < 10^k, from the bit length; corrected below. */
+    int length = 0;
+    for (uint64_t rest = mantissa; rest != 0; rest >>= 1)
+        length++;
+    int k = (int)ceil((binary + length - 1) * 0.30102999566398114 - 1e-10);
+    if (k >= 0) {
+        froglet_decimal_multiply_power_of_ten(&s, k);
+    } else {
+        froglet_decimal_multiply_power_of_ten(&r, -k);
+        froglet_decimal_multiply_power_of_ten(&m_plus, -k);
+        froglet_decimal_multiply_power_of_ten(&m_minus, -k);
+    }
+    /* k is right when the top of the interval, r + m_plus, is below s (or at it, for an odd mantissa)... */
+    while (froglet_decimal_compare_sum(&r, &m_plus, &s) >= (even ? 0 : 1)) {
+        froglet_decimal_multiply_small(&s, 10);
+        k++;
+    }
+    /* ...and not a tenth of it or less. */
+    for (;;) {
+        FrogletDecimalNumber scaled_r = r, scaled_plus = m_plus;
+        froglet_decimal_multiply_small(&scaled_r, 10);
+        froglet_decimal_multiply_small(&scaled_plus, 10);
+        if (froglet_decimal_compare_sum(&scaled_r, &scaled_plus, &s) >= (even ? 0 : 1))
+            break;
+        r = scaled_r;
+        m_plus = scaled_plus;
+        froglet_decimal_multiply_small(&m_minus, 10);
+        k--;
+    }
+    *exponent = k - 1;
+    int count = 0;
+    for (;;) {
+        froglet_decimal_multiply_small(&r, 10);
+        froglet_decimal_multiply_small(&m_plus, 10);
+        froglet_decimal_multiply_small(&m_minus, 10);
+        int digit = 0;
+        while (froglet_decimal_compare(&r, &s) >= 0) {
+            froglet_decimal_subtract(&r, &s);
+            digit++;
+        }
+        /* low: the digits so far already read back from below; high: one more in the last digit does. */
+        int against_minus = froglet_decimal_compare(&r, &m_minus);
+        bool low = even ? against_minus <= 0 : against_minus < 0;
+        bool high = froglet_decimal_compare_sum(&r, &m_plus, &s) >= (even ? 0 : 1);
+        if (!low && !high) {
+            digits[count++] = (char)('0' + digit);
+            continue;
+        }
+        if (low && high) {
+            /* Both read back: the closer one, 2r against s; on a tie, the even digit. */
+            int twice = froglet_decimal_compare_sum(&r, &r, &s);
+            if (twice > 0 || (twice == 0 && (digit & 1) != 0))
+                digit++;
+        } else if (high) {
+            digit++;
+        }
+        digits[count++] = (char)('0' + digit);
+        break;
+    }
+    /* A last digit rounded up to ten carries into the ones before it. */
+    for (int index = count - 1; index > 0 && digits[index] > '9'; index--) {
+        digits[index] = '0';
+        digits[index - 1]++;
+    }
+    if (digits[0] > '9') {
+        digits[0] = '1';
+        count = 1;
+        ++*exponent;
+    }
+    return count;
 }
 
 static inline int froglet_format_f64(double value, char out[32]) {
@@ -474,55 +629,9 @@ static inline int froglet_format_f64(double value, char out[32]) {
         return length;
     }
 
-    char buffer[40];
     char digits[20];
-    int count = 0;
     int exponent = 0;
-    for (int precision = 1; precision <= 17 && count == 0; precision++) {
-        snprintf(buffer, sizeof buffer, "%.*e", precision - 1, magnitude);
-        double back = strtod(buffer, NULL);
-        bool exact = back == magnitude || froglet_within_lower_margin(buffer, magnitude);
-        if (!exact) {
-            /* At a power of two the double below is twice as close as the one above, so the closest decimal
-             * can miss on the near side while its neighbour on the far side reads back: try that one. */
-            char *mark = strchr(buffer, 'e');
-            char candidate[40];
-            memcpy(candidate, buffer, sizeof candidate);
-            bool upward = back < magnitude;
-            int position = (int)(mark - buffer) - 1;
-            bool carried = false;
-            for (;;) {
-                if (candidate[position] == '.') {
-                    position--;
-                    continue;
-                }
-                if (candidate[position] != (upward ? '9' : '0')) {
-                    candidate[position] = (char)(candidate[position] + (upward ? 1 : -1));
-                    break;
-                }
-                candidate[position] = upward ? '0' : '9';
-                if (position == 0) {
-                    carried = true;
-                    break;
-                }
-                position--;
-            }
-            /* A carry or a borrow through the first digit would change the exponent; it is never the answer. */
-            if (!carried && candidate[0] != '0' && strtod(candidate, NULL) == magnitude) {
-                memcpy(buffer, candidate, sizeof candidate);
-                exact = true;
-            }
-        }
-        if (!exact)
-            continue;
-        const char *cursor = buffer;
-        while (*cursor != 'e') {
-            if (*cursor != '.')
-                digits[count++] = *cursor;
-            cursor++;
-        }
-        exponent = atoi(cursor + 1);
-    }
+    int count = froglet_shortest_digits(magnitude, digits, &exponent);
     while (count > 1 && digits[count - 1] == '0')
         count--;
 
@@ -626,6 +735,53 @@ static inline FrogletValue froglet_text_concat(FrogletValue left, FrogletValue r
         return froglet_null();
     froglet_text_copy(text, 0, a, 0, a->length);
     froglet_text_copy(text, a->length, b, 0, b->length);
+    text->length = length;
+    return froglet_from_text(text);
+}
+
+/*
+ * `list.join(separator)` (StandardFletModule.ListJoin): the Strings of a list end to end, `separator` between
+ * each two, in one block sized by a first pass, so assembling a text from n pieces copies each unit once and
+ * allocates once. FLET3002 for an element that is not a String. One piece is shared, not copied, as .NET's
+ * string.Join returns it.
+ */
+static inline FrogletValue froglet_text_join(const FrogletList *list, FrogletValue separator,
+        FrogletTextBuffer *into, FrogletStatus *status) {
+    const FrogletValue *items = (const FrogletValue *)list->items;
+    int64_t count = list->count;
+    const FrogletString *between = froglet_as_text(separator);
+    int64_t length = count > 1 ? between->length * (count - 1) : 0;
+    int wide = count > 1 ? between->wide : 0;
+    for (int64_t index = 0; index < count; index++) {
+        if (items[index].kind != FROGLET_STRING) {
+            froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "join expects a List of Strings.");
+            return froglet_null();
+        }
+        const FrogletString *piece = froglet_as_text(items[index]);
+        length += piece->length;
+        wide |= piece->wide;
+    }
+    if (length == 0)
+        return froglet_text_empty();
+    if (count == 1)
+        return froglet_text_share(items[0], into, status);
+    if (length > FROGLET_TEXT_MAX_LENGTH) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string would exceed the longest string.");
+        return froglet_null();
+    }
+    FrogletString *text = froglet_text_allocate_in(length, wide, into, status);
+    if (text == NULL)
+        return froglet_null();
+    int64_t at = 0;
+    for (int64_t index = 0; index < count; index++) {
+        if (index > 0 && between->length > 0) {
+            froglet_text_copy(text, at, between, 0, between->length);
+            at += between->length;
+        }
+        const FrogletString *piece = froglet_as_text(items[index]);
+        froglet_text_copy(text, at, piece, 0, piece->length);
+        at += piece->length;
+    }
     text->length = length;
     return froglet_from_text(text);
 }
@@ -1543,10 +1699,18 @@ static inline FrogletValue froglet_expect_map(FrogletValue value, const FrogletM
     return value;
 }
 
-/* Reading a list out of a dynamic value, checked as froglet_expect_map checks a map. */
+/*
+ * Reading a list out of a dynamic value, checked as froglet_expect_map checks a map. A list laid out alike
+ * under another name fits, as FROGLET_CHECK_COLLECTION lets it through: a List<Node> read as the gradual
+ * List<Any?> it was cast to, whose elements are the same FrogletValue references.
+ */
 static inline FrogletValue froglet_expect_list(FrogletValue value, const FrogletListDef *definition,
         FrogletStatus *status) {
-    if (value.kind != FROGLET_LIST || ((const FrogletList *)value.payload.reference)->definition != definition) {
+    const FrogletListDef *have = value.kind == FROGLET_LIST
+        ? ((const FrogletList *)value.payload.reference)->definition : NULL;
+    if (have != definition && (have == NULL || have->element_kind != definition->element_kind ||
+            have->element_size != definition->element_size || have->record != definition->record ||
+            have->holds_references != definition->holds_references)) {
         froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
         return froglet_null();
     }
@@ -1786,6 +1950,13 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
                 hash ^= hash >> 29;
             }
             return hash;
+        }
+        case FROGLET_OBJECT: {
+            /* A boxed struct hashes by its fields, as it compares by them (froglet_equals). */
+            const FrogletClassDef *klass = froglet_as_object(value)->klass;
+            if (klass->value_layout != NULL && klass->equals == NULL)
+                return froglet_hash_members(klass->value_layout, froglet_struct_members(value));
+            return (uint64_t)(uintptr_t)value.payload.reference;
         }
         default:
             return (uint64_t)(uintptr_t)value.payload.reference;
@@ -2587,6 +2758,12 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
              * the inner display is another rendering: the interpreter's hook guard answers it with the marker. */
             if ((object->hooks & 2u) || !froglet_display_enter(display, object)) {
                 froglet_display_append(display, "<cycle>", 7);
+                return;
+            }
+            /* A boxed struct without a hook: FormatObjectFields, one level deeper as GetObjectDisplayString is. */
+            if (object->klass->to_string == NULL && object->klass->value_layout != NULL) {
+                froglet_display_members(display, object->klass->value_layout, froglet_struct_members(value), depth + 1);
+                froglet_display_leave(display);
                 return;
             }
             if (object->klass->to_string == NULL) {

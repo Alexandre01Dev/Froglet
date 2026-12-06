@@ -1,0 +1,13 @@
+enum Download {
+    Waiting,
+    Running(Int, Int),
+    Done(String),
+    Failed(String)
+}
+
+Download a = Download.Running(40, 100)
+Download b = Download.Done("frog.zip")
+print(a, b, Download.Waiting)
+print(a == Download.Running(40, 100))
+print(a == Download.Running(41, 100))
+print(typeOf(b))

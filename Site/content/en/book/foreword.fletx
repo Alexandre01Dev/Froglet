@@ -1,0 +1,44 @@
+// covers:
+include std.dom;
+import site.{Page, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet began as the scripting language of a game engine, FrogEngine, and the demands of that job still
+            shape it. A game script runs sixty times a second next to code that must not stall; it is changed while the
+            game runs; it is written by people who want to try an idea in a minute, and read by people who must keep
+            that idea working for years. A language for that job cannot ask for a type on every line, and it cannot let
+            a typo reach a player either.
+        </p>
+        <p>
+            Froglet's answer is written as one sentence in its specification: <em>dynamic without magic, concise
+            without ambiguity</em>. You may leave types out, and the program still runs; you may add them where they
+            help, and the compiler then holds you to them, before the program starts and again at run time where a
+            value crosses from untyped to typed code. Nothing happens behind your back: there is no implicit
+            conversion of a Float to an Int, no hidden <code>new</code>, no operator that changes meaning, no
+            reflection over the host. When something is wrong, the message has a stable code, a place, and a longer
+            explanation one command away.
+        </p>
+        <p>
+            The same program runs in several ways. A bytecode virtual machine runs everything and is what you use by
+            default; a typed IL tier hands hot functions to the .NET JIT; a C backend turns a program into native code
+            or a module into a C library; a web build turns pages and modules into plain JavaScript. The language
+            does not change between them, and where a tier cannot take a construct yet, it says so with a code instead
+            of guessing.
+        </p>
+        <p>
+            Froglet is also written for two kinds of reader. One is the professional developer who wants a compiler
+            that checks, a test runner, a debugger, versioned packages and explicit capabilities. The other knows a
+            little programming and builds with the help of an AI: for that reader the language is not made simpler;
+            instead the tools show the structure of a program, its values and its dependencies, in views precise
+            enough to hand to an AI. Both readers use the same language and the same tools.
+        </p>
+        <p>
+            This book is the long way through that language. It assumes you can already program in some language,
+            and it tries never to hide a rule or a limit: where a feature works on one tier and not yet on another, or
+            where the compiler behaves differently from what the specification says, the page tells you.
+        </p>
+        <p>Next: <Xref page="book/introduction">Introduction: who Froglet is for</Xref>.</p>
+    </Page>;
+}

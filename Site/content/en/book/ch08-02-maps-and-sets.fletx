@@ -1,0 +1,206 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch08-01-lists"]}>
+        <p>
+            Lists find a value by its position. The other collections find it by a key, keep it unique, take it from
+            the front or by priority, keep it sorted, or never change at all. They all follow the rules of the
+            previous chapter: an element type checked on the way in, one shared object behind every name (except the
+            persistent collections, which are values), and no change while a <code>for</code> goes through them.
+        </p>
+
+        <h2>Maps</h2>
+        <p>
+            A <code>{"Map<K, V>"}</code> associates keys with values. A literal lists <code>key: value</code> pairs
+            between braces; a key written as a bare name is a string (<code>{"{apples: 12}"}</code> has the
+            key <code>"apples"</code>), and any other expression can be a
+            key: <code>{"{1: \"one\", \"two words\": 2}"}</code>. <code>{"{}"}</code> is the empty map.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/map-basics"/>
+        <p>
+            <code>map[key] = value</code> and <code>set(key, value)</code> add or replace; <code>remove(key)</code> answers
+            whether the key was there. Reading <code>map[key]</code> for a key that is not there stops the
+            program:
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/missing-key"/>
+        <p>
+            When a key may be missing, ask with <code>get</code>. <code>get(key, fallback)</code> returns the fallback
+            for a missing key; <code>get(key)</code> alone returns a <code>V?</code>, null when the key is missing,
+            which the checker then makes you handle (<Xref page="book/ch04-02-nullability">Nullability</Xref>):
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/get"/>
+        <p>
+            Like a list, a typed map checks what goes in, keys and values both:
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/typed-map"/>
+
+        <h2>Order and iteration</h2>
+        <p>
+            A map keeps its keys in the order they were first inserted. <code>for (key in map)</code> visits the keys
+            in that order; read the value with <code>map[key]</code>. Removing a key and adding it again puts it at the
+            end. Removal takes constant time and never reorders the others.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/map-iterate"/>
+        <p>
+            No change is allowed during the loop, not even a new value for an existing key:
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/map-modify-oops"/>
+        <p>
+            Collect the keys in a list first (<code>{"List<String> keys = []"}</code>, then a loop that adds each key),
+            and update the map in a loop over that list. A map has no <code>keys</code> or <code>values</code> member.
+        </p>
+
+        <h2>What can be a key</h2>
+        <p>
+            Keys are compared and hashed by content for numbers, strings, records, enum values and persistent
+            collections, so a record built again with the same fields finds the same entry. Class instances and the
+            mutable collections are keys by identity: the same object, not an equal one. Since changing an object
+            never changes its identity, mutating a key object can never lose its entry.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/keys"/>
+
+        <h2>Sets</h2>
+        <p>
+            A <code>{"Set<T>"}</code> holds each value once. <code>add</code> answers whether the value was new;
+            <code>remove</code>, <code>contains</code>, <code>length</code> and <code>clear</code> do what they say. A
+            set keeps insertion order like a map, and compares members as a map compares keys. There is no literal
+            (<code>{"{}"}</code> is a map): <code>{"Set<String>()"}</code> makes an empty one, as does a declaration
+            without a value (<code>{"Set<String> seen"}</code>). It cannot be built from a list in one call; add the
+            elements in a loop.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/set"/>
+
+        <h2>Queues: Deque and PriorityQueue</h2>
+        <p>
+            A <code>{"Deque<T>"}</code> adds and removes at both ends in constant
+            time: <code>pushBack</code>, <code>pushFront</code>, <code>popFront</code>, <code>popBack</code>,
+            and <code>front</code> and <code>back</code> to look. It is also indexed like a list. <code>pushBack</code> with <code>popFront</code> is
+            a first-in, first-out queue; Froglet has no separate queue type.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/deque"/>
+        <p>
+            A <code>{"PriorityQueue<T>"}</code> pops the element with the lowest priority
+            first: <code>push(item, priority)</code> takes an <code>Int</code> or <code>Float</code> priority, <code>pop()</code> removes
+            the next one and <code>peek()</code> reads it. Equal priorities come
+            out in the order they went in, so the order is the same on every run. A priority queue cannot be iterated
+            (<code>FLET1219</code>): its storage order is not its pop order.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/priority-queue"/>
+        <p>
+            <code>pop</code>, <code>popFront</code>, <code>popBack</code>, <code>peek</code>, <code>front</code> and <code>back</code> on
+            an empty collection are <code>FLET2507</code>, as <code>pop</code> on a list is.
+        </p>
+
+        <h2>Sorted collections</h2>
+        <p>
+            <code>{"SortedSet<T>"}</code> and <code>{"SortedMap<K, V>"}</code> keep their keys in increasing order
+            (a B+tree inside). Besides the members of a set or a map they
+            have <code>first</code>, <code>last</code>, <code>floor(k)</code> (the greatest key not
+            above <code>k</code>), <code>ceiling(k)</code> (the least key not below it) and <code>range(from, to)</code>, the keys
+            from <code>from</code> included to <code>to</code> excluded, returned as a persistent list. Keys are all
+            numbers or all strings, compared as <code>sort()</code> compares them.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/sorted"/>
+        <p>
+            <code>floor</code> and <code>ceiling</code> return <code>null</code> when there is no such key, so their
+            type is <code>T?</code>.
+        </p>
+
+        <h2>SlotMap: handles that know when they are stale</h2>
+        <p>
+            A <code>{"SlotMap<T>"}</code> stores values that are created and destroyed while other code holds on to
+            them, such as the enemies of a game. <code>insert</code> returns a handle, an <code>Int</code> that is
+            never 0; <code>get</code>, <code>set</code>, <code>contains</code> and <code>remove</code> take it, in
+            constant time. Removing a value makes every handle to it stale: <code>get</code> returns
+            null, <code>contains</code> false, and <code>slots[handle]</code> stops the program
+            with <code>FLET2509</code>. A stale handle never reaches the value that later reuses its slot.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/slotmap"/>
+        <p>
+            Values are kept packed, so iteration is fast and has no holes; a removal moves the last value into the
+            hole, so the order is insertion order only until the first removal.
+        </p>
+
+        <h2>Persistent collections</h2>
+        <p>
+            <code>{"PersistentList<T>"}</code> and <code>{"PersistentMap<K, V>"}</code> never change. An
+            update (<code>add</code>, <code>set</code>, <code>removeLast</code>, <code>remove</code>) returns a new
+            collection that shares every unchanged part with the old one, so keeping every version (an undo history,
+            a snapshot per frame) costs only what changed. They are values: two with the same contents are equal and
+            hash alike, they can be record fields and map keys, and they are covariant.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/persistent"/>
+        <p>
+            Since an update leaves the original as it was, an update whose result is thrown away is a mistake the
+            compiler catches:
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/persistent-dropped"/>
+        <p>
+            A persistent map iterates in an order fixed by its keys' hashes, the same on every run, not in insertion
+            order.
+        </p>
+
+        <h2>Read-only maps</h2>
+        <p>
+            <code>{"ReadMap<K, V>"}</code> is to a map what <code>{"ReadList<T>"}</code> is to a list: the map itself,
+            with <code>set</code>, <code>remove</code>, <code>clear</code> and writes refused at compile time. It is
+            covariant in its values (a <code>{"Map<String, Int>"}</code> passes as
+            a <code>{"ReadMap<String, Number>"}</code>) but not in its keys. Set, Deque and PriorityQueue have no
+            read-only view yet.
+        </p>
+        <Example id="book/ch08-02-maps-and-sets/read-map"/>
+
+        <h2>Choosing a collection</h2>
+        <table>
+            <thead><tr><th>Need</th><th>Collection</th><th>Main costs</th></tr></thead>
+            <tbody>
+                <tr><td>a sequence, a stack</td><td><code>{"List<T>"}</code></td><td>index O(1), add at the end O(1)</td></tr>
+                <tr><td>look up by key</td><td><code>{"Map<K, V>"}</code></td><td>get, set, remove O(1) expected</td></tr>
+                <tr><td>unique values</td><td><code>{"Set<T>"}</code></td><td>add, remove, contains O(1) expected</td></tr>
+                <tr><td>a queue, both ends</td><td><code>{"Deque<T>"}</code></td><td>push and pop at both ends O(1)</td></tr>
+                <tr><td>the next most urgent</td><td><code>{"PriorityQueue<T>"}</code></td><td>push and pop O(log n), peek O(1)</td></tr>
+                <tr><td>keys in order, nearest key</td><td><code>{"SortedSet<T>"}</code>, <code>{"SortedMap<K, V>"}</code></td><td>O(log n); first, last O(1)</td></tr>
+                <tr><td>objects referred to from elsewhere</td><td><code>{"SlotMap<T>"}</code></td><td>everything by handle O(1)</td></tr>
+                <tr><td>versions, values that never change</td><td><code>{"PersistentList<T>"}</code>, <code>{"PersistentMap<K, V>"}</code></td><td>O(log₃₂ n) per read and update</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Every collection can be built without its type arguments when the context gives
+            them: <code>{"Set<Int> seen = Set()"}</code>, <code>{"PersistentList([1, 2])"}</code>. The bare names
+            (<code>Set</code>, <code>Map</code>) without arguments are the untyped, gradual forms.
+        </p>
+
+        <h2>On each tier</h2>
+        <p>
+            Every collection of this page runs alike on the virtual machine and on typed IL, with the same iteration
+            order, the same handles and the same order of ties. The native C backend compiles all of them, stores
+            their elements by declared type, and reproduces the same order and errors; it refuses today the bare
+            untyped forms, sorted and persistent keys other than <code>Int</code> or <code>String</code>, and reading
+            a map as a map of another type, such as a <code>{"Map<String, Int>"}</code> passed as
+            a <code>{"ReadMap<String, Number>"}</code> (<code>FLETC1512</code>).
+        </p>
+        <Warning>
+            <code>print(map.get(key))</code> is refused (<code>FLET1216</code>): <code>get</code> returns
+            a <code>V?</code> and <code>print</code> takes only non-null values. The same goes
+            for <code>floor</code>, <code>ceiling</code> and a slot map's <code>get</code>. Give a fallback
+            with <code>??</code> or interpolate the value.
+        </Warning>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>{"{key: value}"}</code> makes a map; <code>map[key]</code> fails on a missing
+                key, <code>get</code> does not.</li>
+            <li>Maps and sets keep insertion order; records and enums are keys by content, objects by identity.</li>
+            <li><code>Deque</code> is the queue, <code>PriorityQueue</code> pops the lowest priority first, the sorted
+                collections answer nearest-key questions, <code>SlotMap</code> detects stale handles.</li>
+            <li>Persistent collections are values: updates return new versions and must be kept.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/types/collections">List, Map, Set and the other collections</Xref>, <Xref page="reference/types/persistent">Persistent
+            collections</Xref>, <Xref page="std/collections">Collections</Xref>.
+            Next: <Xref page="book/ch09-01-errors">Errors, try and catch</Xref>.
+        </p>
+    </Page>;
+}

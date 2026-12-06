@@ -1,0 +1,1 @@
+{"id":"reference/statements/match/arm-types-wrong","expectExit":1,"expectCodes":["FLET1251"]}

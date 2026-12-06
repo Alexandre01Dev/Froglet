@@ -1,0 +1,8 @@
+var votes = {pear: 3, apple: 5, fig: 1}
+votes["kiwi"] = 2
+votes.remove("pear")
+votes["pear"] = 4
+
+for (fruit in votes) {
+    print(fruit, votes[fruit])
+}

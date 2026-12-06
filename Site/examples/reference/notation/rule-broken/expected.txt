@@ -1,0 +1,31 @@
+error FLET1101: Expected a comma or line break between record fields.
+  --> main.flet:2:25
+  |
+2 | record Point { x: Float = 0.0, y: Float }
+  |                         ^
+
+error FLET1103: Expected IdentifierToken, found EqualsToken.
+  --> main.flet:2:25
+  |
+2 | record Point { x: Float = 0.0, y: Float }
+  |                         ^
+
+error FLET1103: Expected ColonToken, found EqualsToken.
+  --> main.flet:2:25
+  |
+2 | record Point { x: Float = 0.0, y: Float }
+  |                         ^
+
+error FLET1103: Expected IdentifierToken, found EqualsToken.
+  --> main.flet:2:25
+  |
+2 | record Point { x: Float = 0.0, y: Float }
+  |                         ^
+
+error FLET1101: Expected a record field, found EqualsToken.
+  --> main.flet:2:25
+  |
+2 | record Point { x: Float = 0.0, y: Float }
+  |                         ^
+error: Compilation failed: 5 errors
+  → frog explain FLET1101 shows why, with an example and its fix.

@@ -1,0 +1,7 @@
+error FLET1304: Export 'thing' is already declared.
+  --> main.flet:2:8
+  |
+2 | export record thing { a: Int }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

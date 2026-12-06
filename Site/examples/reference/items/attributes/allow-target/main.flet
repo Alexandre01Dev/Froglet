@@ -1,0 +1,7 @@
+fun adapt(value: Any): String {
+    @allow(FLET2801, reason: "Broad on purpose.")
+    print(value)
+    return str(value)
+}
+
+print(adapt(42))

@@ -1,0 +1,7 @@
+error FLET1412: Readonly field 'id' can be written only inside class 'Account'.
+  --> main.flet:6:3
+  |
+6 | a.id = 8
+  |   ^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -87,7 +87,7 @@ internal static class FletWorkerTransfer
             case FletValueKind.List:
             {
                 FletList list = value.AsList();
-                if (contentsKnownShareable || list.HoldsIntegers)
+                if (contentsKnownShareable || list.HoldsScalars)
                     return true;
                 for (int index = 0; index < list.Count; index++)
                 {
@@ -242,7 +242,7 @@ internal static class FletWorkerTransfer
             case FletValueKind.List:
             {
                 FletList list = current.AsList();
-                if (list.HoldsIntegers)
+                if (list.HoldsScalars)
                     return;
                 for (int index = 0; index < list.Count; index++)
                 {

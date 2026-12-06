@@ -1,0 +1,19 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:20
+  |
+2 | match (n) { 0 => {a: 1}, _ => print(n) }                // { opens a block here: write ({a: 1})
+  |                    ^
+
+error FLET1102: Expected an expression, found ':'.
+  --> main.flet:2:20
+  |
+2 | match (n) { 0 => {a: 1}, _ => print(n) }                // { opens a block here: write ({a: 1})
+  |                    ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:22
+  |
+2 | match (n) { 0 => {a: 1}, _ => print(n) }                // { opens a block here: write ({a: 1})
+  |                      ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1101 shows why, with an example and its fix.

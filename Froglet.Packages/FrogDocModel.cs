@@ -22,6 +22,9 @@ public sealed record FrogDocItem(
 
     /// <summary>A function's or method's written return type, or null.</summary>
     public string? Returns { get; init; }
+
+    /// <summary>A parameter's own documentation by name (a contract's <c>@param</c> lines), when it has any.</summary>
+    public IReadOnlyDictionary<string, string> ParamDocs { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>One module of a package: <c>json</c> for <c>json.flet</c>, <c>json.format</c> for <c>json/format.flet</c>.</summary>
@@ -122,17 +125,236 @@ public sealed record FrogDocModel(
             package.Keywords.ToArray(), modules, readme);
     }
 
-    /// <summary><c>json</c> for <c>json.flet</c>, <c>json.format</c> for <c>json/format.flet</c>; null for other files.</summary>
+    /// <summary>
+    /// The model of a package that ships with Froglet (Docs/DESIGN-BUNDLED-PACKAGES.md §8), from its files in the
+    /// catalog: its contracts (<c>.fleti</c>, for modules the host implements) and its Froglet sources. A contract names
+    /// its module on its <c>module</c> line; a source is the package's module when it claims one, else <c>owner.stem</c>.
+    /// </summary>
+    public static FrogDocModel FromBundled(
+        string name, string version, string? description, string? license, IReadOnlyList<string> keywords,
+        IReadOnlyList<string> claimedModules, IReadOnlyDictionary<string, string> files)
+    {
+        List<FrogDocModule> modules = [];
+        foreach ((string path, string source) in files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (path.EndsWith(".fleti", StringComparison.Ordinal))
+                modules.Add(ReadContract(path, source, claimedModules.FirstOrDefault() ?? name));
+            else if (path.EndsWith(".flet", StringComparison.Ordinal) && !path.EndsWith("_test.flet", StringComparison.Ordinal))
+            {
+                string stem = System.IO.Path.GetFileNameWithoutExtension(path);
+                string owner = name[..Math.Max(0, name.IndexOf('.'))];
+                string module = claimedModules.Contains(stem) ? stem
+                    : claimedModules.Count == 1 ? claimedModules[0]
+                    : claimedModules.FirstOrDefault(claimed => claimed == owner + "." + stem) ?? claimedModules.FirstOrDefault() ?? name;
+                modules.Add(ReadModule(module, path, source));
+            }
+        }
+        // Two files of one module (a contract and its Froglet half) read as one module.
+        List<FrogDocModule> merged = modules.GroupBy(module => module.Name, StringComparer.Ordinal)
+            .Select(group => group.Count() == 1 ? group.First()
+                : new FrogDocModule(group.Key, group.First().Path, group.Select(module => module.Doc).FirstOrDefault(doc => doc is not null),
+                    group.SelectMany(module => module.Items).ToArray()))
+            .OrderBy(module => module.Name, StringComparer.Ordinal).ToList();
+        return new FrogDocModel(name, version, description, license, keywords, merged, files.GetValueOrDefault("README.md"));
+    }
+
+    /// <summary>
+    /// A contract (<c>.fleti</c>): every declaration is <c>native</c> and on one line (<c>native fun f(x: T): R;</c>,
+    /// <c>native property p: T;</c>, <c>native init(…);</c>, <c>native type T {</c> … <c>}</c>), each after its
+    /// <c>///</c> lines. All of it is what an importer reaches, so every item is exported.
+    /// </summary>
+    private static FrogDocModule ReadContract(string path, string text, string fallbackModule)
+    {
+        string module = fallbackModule;
+        string? moduleDoc = null;
+        List<FrogDocItem> items = [];
+        List<string> doc = [];
+        (string Name, string Signature, string? Doc, int Line, List<FrogDocItem> Members)? type = null;
+        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        for (int index = 0; index < lines.Length; index++)
+        {
+            string line = lines[index].Trim();
+            if (line.StartsWith("///", StringComparison.Ordinal))
+            {
+                doc.Add(StripOne(line[3..]));
+                continue;
+            }
+            if (line.Length == 0)
+            {
+                // A block that stands alone before the first declaration is the module's own comment.
+                if (doc.Count > 0 && items.Count == 0 && type is null && moduleDoc is null)
+                    moduleDoc = string.Join('\n', doc);
+                doc.Clear();
+                continue;
+            }
+            string? comment = doc.Count == 0 ? null : string.Join('\n', doc);
+            doc.Clear();
+            if (line.StartsWith("module ", StringComparison.Ordinal))
+            {
+                module = line[7..].TrimEnd(';').Trim();
+                continue;
+            }
+            if (line == "}" && type is { } open)
+            {
+                items.Add(new FrogDocItem("class", open.Name, open.Signature, open.Doc, open.Line, true, open.Members));
+                type = null;
+                continue;
+            }
+            if (!line.StartsWith("native ", StringComparison.Ordinal))
+                continue;
+            string declaration = line[7..].Trim();
+            if (declaration.StartsWith("type ", StringComparison.Ordinal) && declaration.EndsWith('{'))
+            {
+                string header = declaration.TrimEnd('{').Trim();
+                string typeName = header[5..].Split([' ', ':', '<'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? header[5..];
+                type = (typeName, header, comment, index + 1, []);
+                continue;
+            }
+            FrogDocItem? item = ContractItem(declaration.TrimEnd(';').Trim(), comment, index + 1, type is not null);
+            if (item is null)
+                continue;
+            if (type is { } current)
+                current.Members.Add(item);
+            else
+                items.Add(item);
+        }
+        return new FrogDocModule(module, path, moduleDoc, items);
+    }
+
+    /// <summary>One <c>native</c> declaration of a contract, without <c>native</c> and its <c>;</c>.</summary>
+    private static FrogDocItem? ContractItem(string declaration, string? doc, int line, bool member)
+    {
+        int space = declaration.IndexOf(' ');
+        string keyword = space < 0 ? declaration : declaration[..space];
+        if (keyword.StartsWith("init", StringComparison.Ordinal))
+            return Callable("method", "init", declaration, declaration[4..], doc, line);
+        if (space < 0)
+            return null;
+        string rest = declaration[(space + 1)..].Trim();
+        switch (keyword)
+        {
+            case "fun":
+            {
+                int open = rest.IndexOf('(');
+                string name = (open < 0 ? rest : rest[..open]).Split('<')[0].Trim();
+                return Callable(member ? "method" : "function", name, declaration, open < 0 ? "" : rest[open..], doc, line);
+            }
+            case "property" or "const" or "event" or "var" or "let":
+            {
+                string name = rest.Split([':', ' ', '('], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? rest;
+                return new FrogDocItem(keyword == "event" ? "method" : "field", name, declaration, doc, line, true, []);
+            }
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>A function, method or initialiser: its parameters and return type read from <c>(…): R</c>.</summary>
+    private static FrogDocItem Callable(string kind, string name, string declaration, string tail, string? doc, int line)
+    {
+        List<(string Name, string? Type)> parameters = [];
+        string? returns = null;
+        int open = tail.IndexOf('(');
+        int close = MatchingParen(tail, open);
+        if (open >= 0 && close > open)
+        {
+            foreach (string parameter in SplitTopLevel(tail[(open + 1)..close]))
+            {
+                int colon = parameter.IndexOf(':');
+                string parameterName = (colon < 0 ? parameter : parameter[..colon]).Trim().TrimEnd('?');
+                if (parameterName.StartsWith("ref ", StringComparison.Ordinal))
+                    parameterName = parameterName[4..].Trim();
+                if (parameterName.Length > 0)
+                    parameters.Add((parameterName, colon < 0 ? null : parameter[(colon + 1)..].Split('=')[0].Trim()));
+            }
+            string after = tail[(close + 1)..].Trim();
+            if (after.StartsWith(':'))
+                returns = after[1..].Trim();
+        }
+        (string? text, Dictionary<string, string> parameterDocs) = SplitParamDocs(doc);
+        return new FrogDocItem(kind, name, declaration, text, line, true, []) { Params = parameters, Returns = returns, ParamDocs = parameterDocs };
+    }
+
+    /// <summary>A contract comment without its <c>@param name text</c> lines, and those lines by parameter name.</summary>
+    private static (string? Text, Dictionary<string, string> Params) SplitParamDocs(string? doc)
+    {
+        Dictionary<string, string> parameters = new(StringComparer.Ordinal);
+        if (doc is null)
+            return (null, parameters);
+        List<string> kept = [];
+        foreach (string line in doc.Split('\n'))
+        {
+            string trimmed = line.Trim();
+            if (trimmed.StartsWith("@param ", StringComparison.Ordinal))
+            {
+                string rest = trimmed[7..].Trim();
+                int space = rest.IndexOf(' ');
+                if (space > 0)
+                    parameters[rest[..space]] = rest[(space + 1)..].Trim();
+                continue;
+            }
+            kept.Add(line);
+        }
+        string text = string.Join('\n', kept).Trim();
+        return (text.Length == 0 ? null : text, parameters);
+    }
+
+    private static int MatchingParen(string text, int open)
+    {
+        if (open < 0)
+            return -1;
+        int depth = 0;
+        for (int index = open; index < text.Length; index++)
+        {
+            if (text[index] == '(')
+                depth++;
+            else if (text[index] == ')' && --depth == 0)
+                return index;
+        }
+        return -1;
+    }
+
+    /// <summary>A parameter list split on the commas outside brackets (<c>Map&lt;K, V&gt;</c>, <c>(A, B) -&gt; C</c>).</summary>
+    private static IEnumerable<string> SplitTopLevel(string text)
+    {
+        int depth = 0;
+        int start = 0;
+        for (int index = 0; index < text.Length; index++)
+        {
+            char character = text[index];
+            if (character is '(' or '<' or '[' or '{')
+                depth++;
+            else if (character is ')' or '>' or ']' or '}' && !(character == '>' && index > 0 && text[index - 1] == '-'))
+                depth--;
+            else if (character == ',' && depth == 0)
+            {
+                yield return text[start..index].Trim();
+                start = index + 1;
+            }
+        }
+        if (text[start..].Trim().Length > 0)
+            yield return text[start..].Trim();
+    }
+
+    /// <summary>
+    /// The module a file is, named as an import names it: for <c>alice.json</c>, <c>alice.json</c> for <c>json.flet</c>
+    /// and <c>alice.json.format</c> for <c>json/format.flet</c> (a legacy package <c>json</c>: <c>json</c>,
+    /// <c>json.format</c>); null for other files. A package's files are laid out under its short name.
+    /// </summary>
     internal static string? ModuleName(string package, string path)
     {
         if (!path.EndsWith(".flet", StringComparison.Ordinal) || path.EndsWith("_test.flet", StringComparison.Ordinal))
             return null;
-        if (path == package + ".flet")
+        string shortName = FletPackageNaming.ShortName(package);
+        if (path == shortName + ".flet")
             return package;
-        if (!path.StartsWith(package + "/", StringComparison.Ordinal))
+        if (!path.StartsWith(shortName + "/", StringComparison.Ordinal))
             return null;
         string[] segments = path[..^5].Split('/');
-        return segments.All(FletPackageMetadata.IsValidName) ? string.Join('.', segments) : null;
+        if (!segments.All(segment => FletPackageNaming.IsSegment(segment)))
+            return null;
+        string? owner = FletPackageNaming.OwnerOf(package);
+        return (owner is null ? "" : owner + ".") + string.Join('.', segments);
     }
 
     private static FrogDocModule ReadModule(string module, string path, string source)
@@ -183,7 +405,7 @@ public sealed record FrogDocModel(
         }
     }
 
-    private static IReadOnlyList<FrogDocItem> Members(SourceText text, IReadOnlyList<StatementSyntax> members)
+    private static List<FrogDocItem> Members(SourceText text, IReadOnlyList<StatementSyntax> members)
     {
         List<FrogDocItem> items = [];
         foreach (StatementSyntax member in members)
@@ -347,6 +569,7 @@ public sealed record FrogDocModel(
                         writer.WriteStartObject();
                         writer.WriteString("name", name);
                         WriteOptional(writer, "type", type);
+                        WriteOptional(writer, "doc", item.ParamDocs.GetValueOrDefault(name));
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();

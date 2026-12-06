@@ -112,10 +112,10 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
-    private FletDebugInfo BuildDebugInfo(IReadOnlyList<FletFunction> functions)
+    private FletDebugInfo BuildDebugInfo(FletFunction[] functions)
     {
         List<FletLocalVariableInfo> moduleLocals = [];
-        List<FletLocalVariableInfo>[] functionLocals = new List<FletLocalVariableInfo>[functions.Count];
+        List<FletLocalVariableInfo>[] functionLocals = new List<FletLocalVariableInfo>[functions.Length];
         for (int index = 0; index < functionLocals.Length; index++)
             functionLocals[index] = [];
 
@@ -165,7 +165,7 @@ internal sealed partial class BytecodeCompiler
             }
         }
 
-        int moduleEnd = functions.Count == 0 ? _instructions.Count : functions.Min(function => function.EntryPoint);
+        int moduleEnd = functions.Length == 0 ? _instructions.Count : functions.Min(function => function.EntryPoint);
         int[] globalDeclarations = new int[_globalNames.Count];
         for (int index = moduleEnd - 1; index >= 0; index--)
         {

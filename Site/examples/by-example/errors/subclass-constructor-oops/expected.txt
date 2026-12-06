@@ -1,0 +1,7 @@
+error FLET1205: Error constructor 'DryPondError' expects 0 argument(s), but received 1.
+  --> main.flet:7:7
+  |
+7 | throw DryPondError("desert")
+  |       ^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1205 shows why, with an example and its fix.

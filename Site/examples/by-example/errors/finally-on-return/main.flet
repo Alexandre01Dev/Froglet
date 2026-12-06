@@ -1,0 +1,10 @@
+fun load(): Int {
+    try {
+        print("loading")
+        return 1
+    } finally {
+        print("cleaning up")
+    }
+}
+
+print("result", load())

@@ -1,0 +1,5 @@
+export fun next(count: Int): Int { return count + 1 }
+export fun label(count: Int): String {
+    if (count == 1) { return "1 click" }
+    return "${count} clicks"
+}

@@ -1,0 +1,10 @@
+List<String> undo = []
+undo.add("type a")
+undo.add("type b")
+undo.add("delete")
+
+print(undo.last)
+while (undo.length > 0) {
+    print("undo", undo.pop())
+}
+print(undo.pop())

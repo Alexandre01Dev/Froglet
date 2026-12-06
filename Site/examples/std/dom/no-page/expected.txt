@@ -1,0 +1,7 @@
+the module compiles anywhere
+error FLET3301: std.dom needs a page: build the logic with frog build --lib (a page host) or frog build --target web.
+  --> main.flet:4:17
+  |
+4 |     var title = document.getElementById("title")
+  |                 ^^^^^^^^
+error: Runtime error

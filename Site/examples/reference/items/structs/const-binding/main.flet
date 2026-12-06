@@ -1,0 +1,6 @@
+struct Vec2 {
+    var x: Int = 0
+}
+const origin = Vec2()
+origin.x = 3                        // accepted: const does not freeze a struct's fields
+print(origin)

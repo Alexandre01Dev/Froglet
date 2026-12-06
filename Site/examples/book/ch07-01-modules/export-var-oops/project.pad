@@ -1,0 +1,3 @@
+project shapes {
+    include std
+}

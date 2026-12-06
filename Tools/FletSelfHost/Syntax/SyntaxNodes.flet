@@ -867,18 +867,25 @@ export class ParameterSyntax extends SyntaxNode {
     var refKeyword: SyntaxToken?;
     var colonToken: SyntaxToken?;
     var type: TypeReferenceSyntax?;
+    /// The contextual `count` after an extern list parameter's type (`bytes: List<UInt8> count UInt32`), naming the
+    /// C integer its element count crosses as; null for any other parameter.
+    var countKeyword: SyntaxToken?;
+    /// The integer type after `count`, or null.
+    var countType: TypeReferenceSyntax?;
     /// The `=` introducing a default value, when the parameter declares one.
     var equalsToken: SyntaxToken?;
     /// The constant default value expression (`b: Int = 2`), or null for a required parameter.
     var defaultValue: ExpressionSyntax?;
 
-    init(identifier: SyntaxToken, colonToken: SyntaxToken? = null, type: TypeReferenceSyntax? = null, refKeyword: SyntaxToken? = null, equalsToken: SyntaxToken? = null, defaultValue: ExpressionSyntax? = null) {
+    init(identifier: SyntaxToken, colonToken: SyntaxToken? = null, type: TypeReferenceSyntax? = null, refKeyword: SyntaxToken? = null, equalsToken: SyntaxToken? = null, defaultValue: ExpressionSyntax? = null, countKeyword: SyntaxToken? = null, countType: TypeReferenceSyntax? = null) {
         this.identifier = identifier;
         this.colonToken = colonToken;
         this.type = type;
         this.refKeyword = refKeyword;
         this.equalsToken = equalsToken;
         this.defaultValue = defaultValue;
+        this.countKeyword = countKeyword;
+        this.countType = countType;
     }
 
     override fun kind(): SyntaxKind { return SyntaxKind.Parameter; }
@@ -887,11 +894,11 @@ export class ParameterSyntax extends SyntaxNode {
     fun hasDefault(): Bool { return this.defaultValue != null; }
 
     override fun span(): TextSpan {
-        return TextSpan.fromBounds(tokenStart(this.refKeyword) ?? this.identifier.span().start, nodeEnd(this.defaultValue) ?? nodeEnd(this.type) ?? this.identifier.span().end());
+        return TextSpan.fromBounds(tokenStart(this.refKeyword) ?? this.identifier.span().start, nodeEnd(this.defaultValue) ?? nodeEnd(this.countType) ?? nodeEnd(this.type) ?? this.identifier.span().end());
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("Identifier", this.identifier), property("RefKeyword", this.refKeyword), property("IsReference", this.isReference()), property("ColonToken", this.colonToken), property("Type", this.type), property("EqualsToken", this.equalsToken), property("DefaultValue", this.defaultValue), property("HasDefault", this.hasDefault())];
+        return [property("Identifier", this.identifier), property("RefKeyword", this.refKeyword), property("IsReference", this.isReference()), property("ColonToken", this.colonToken), property("Type", this.type), property("CountKeyword", this.countKeyword), property("CountType", this.countType), property("EqualsToken", this.equalsToken), property("DefaultValue", this.defaultValue), property("HasDefault", this.hasDefault())];
     }
 }
 

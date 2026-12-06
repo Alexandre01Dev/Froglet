@@ -43,42 +43,42 @@ public sealed class GpuDiagnosticsTests
         for (i in 0..xs.length) {
             var s = "text";
         }
-        """), "FLET1923", 2, "string");
+        """), "FLET1943", 2, "string");
 
     [Fact]
     public void AllocationIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             var l = [1, 2, 3];
         }
-        """), "FLET1924", 2, "allocate");
+        """), "FLET1944", 2, "allocate");
 
     [Fact]
     public void RecursionIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             k(xs);
         }
-        """), "FLET1925", 2, "recursion");
+        """), "FLET1945", 2, "recursion");
 
     [Fact]
     public void OtherFunctionCallIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             xs[i] = helper(xs[i]);
         }
-        """), "FLET1925", 2, "helper");
+        """), "FLET1945", 2, "helper");
 
     [Fact]
     public void ClosureIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             var f = fun(x: Int): Int => x + 1;
         }
-        """), "FLET1926", 2, "closure");
+        """), "FLET1946", 2, "closure");
 
     [Fact]
     public void InputOutputIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             print(xs[i]);
         }
-        """), "FLET1928", 2, "print");
+        """), "FLET1948", 2, "print");
 
     [Fact]
     public void RaceOnOuterVariableIsRefused() => AssertAt(Errors("""
@@ -86,41 +86,41 @@ public sealed class GpuDiagnosticsTests
         for (i in 0..xs.length) {
             total += xs[i];
         }
-        """), "FLET1929", 3, "race");
+        """), "FLET1949", 3, "race");
 
     [Fact]
     public void ParameterWriteIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             n = 3;
         }
-        """, "xs: List<Float32>, n: Int"), "FLET1929", 2, "shared");
+        """, "xs: List<Float32>, n: Int"), "FLET1949", 2, "shared");
 
     [Fact]
     public void DoubleListParameterIsRefused() =>
-        AssertAt(Errors("for (i in 0..xs.length) { }", "xs: List<Float>"), "FLET1921", 0, "Float32");
+        AssertAt(Errors("for (i in 0..xs.length) { }", "xs: List<Float>"), "FLET1941", 0, "Float32");
 
     [Fact]
     public void StringParameterIsRefused() =>
-        AssertAt(Errors("for (i in 0..1) { }", "name: String"), "FLET1923", 0, "string");
+        AssertAt(Errors("for (i in 0..1) { }", "name: String"), "FLET1943", 0, "string");
 
     [Fact]
     public void ReturnValueIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             return 1;
         }
-        """), "FLET1922", 2, "value");
+        """), "FLET1942", 2, "value");
 
     [Fact]
     public void BreakOutOfParallelLoopIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             break;
         }
-        """), "FLET1920", 2, "break");
+        """), "FLET1940", 2, "break");
 
     [Fact]
     public void MissingParallelLoopIsRefused() => AssertAt(Errors("""
         var a = 1;
-        """), "FLET1920", 0, "for");
+        """), "FLET1940", 0, "for");
 
     [Fact]
     public void StatementAfterLoopIsRefused() => AssertAt(Errors("""
@@ -128,28 +128,28 @@ public sealed class GpuDiagnosticsTests
             xs[i] = 1.0;
         }
         var after = 2;
-        """), "FLET1920", 4, "Nothing follows");
+        """), "FLET1940", 4, "Nothing follows");
 
     [Fact]
     public void TryIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             throw "x";
         }
-        """), "FLET1927", 2, "throw");
+        """), "FLET1947", 2, "throw");
 
     [Fact]
     public void GlobalReadIsRefused() => AssertAt(Errors("""
         for (i in 0..xs.length) {
             xs[i] = someGlobal;
         }
-        """), "FLET1930", 2, "globals");
+        """), "FLET1950", 2, "globals");
 
     [Fact]
     public void BadModeIsRefused() => AssertAt(Errors("for (i in 0..xs.length) { }", annotation: "@gpu(mode: \"fast\")"),
-        "FLET1931", -1, "mode");
+        "FLET1951", -1, "mode");
 
     [Fact]
     public void BadWorkgroupIsRefused() =>
-        AssertAt(Errors("for (i in 0..xs.length) { }", annotation: "@gpu(workgroup: 48)"), "FLET1931", -1,
+        AssertAt(Errors("for (i in 0..xs.length) { }", annotation: "@gpu(workgroup: 48)"), "FLET1951", -1,
             "power of two");
 }

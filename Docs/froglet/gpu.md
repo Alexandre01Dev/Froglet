@@ -37,7 +37,7 @@ Complete example: `Examples/Froglet/gpu/blur.flet`.
   - the results are the same on the VM, on the CPU cores and on the GPU, up to floating-point rounding;
   - without `use frog.gpu`, the body runs as is.
 - Every iteration writes its own elements. A variable declared outside the loop cannot be written inside it
-  (FLET1929). Two iterations that write the same element of a list are not detected: the result is then that of one
+  (FLET1949). Two iterations that write the same element of a list are not detected: the result is then that of one
   of them.
 
 ## The options
@@ -73,18 +73,18 @@ It is checked at compile time. Every rejection points at the line and names the 
 
   | Code | Rejection |
   |---|---|
-  | 1920 | shape, `break` or `return` at the parallel level |
-  | 1921 | parameter type, including `List<Float>`: write `List<Float32>` |
-  | 1922 | returned value |
-  | 1923 | string |
-  | 1924 | allocation (list, map, object) |
-  | 1925 | call to another function, recursion |
-  | 1926 | closure |
-  | 1927 | `try`, `throw`, `defer`, actors, workers |
-  | 1928 | input/output (`print`…) |
-  | 1929 | write to a shared variable |
-  | 1930 | unknown name, type or operator, read of a global |
-  | 1931 | invalid `@gpu` argument |
+  | 1940 | shape, `break` or `return` at the parallel level |
+  | 1941 | parameter type, including `List<Float>`: write `List<Float32>` |
+  | 1942 | returned value |
+  | 1943 | string |
+  | 1944 | allocation (list, map, object) |
+  | 1945 | call to another function, recursion |
+  | 1946 | closure |
+  | 1947 | `try`, `throw`, `defer`, actors, workers |
+  | 1948 | input/output (`print`…) |
+  | 1949 | write to a shared variable |
+  | 1950 | unknown name, type or operator, read of a global |
+  | 1951 | invalid `@gpu` argument |
 
 - **Numbers**:
   - **CPU**: an `Int` keeps 64 bits and checked overflow there, as on the VM. Floats are computed in 32 bits there,

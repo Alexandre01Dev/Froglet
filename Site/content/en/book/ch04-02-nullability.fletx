@@ -1,0 +1,104 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch04-01-values-and-references"]}>
+        <p>
+            <code>null</code> means "no value". In Froglet a type says whether it allows it: <code>T</code> never
+            holds <code>null</code>, <code>T?</code> may. The checker then makes every use of a <code>T?</code> deal
+            with the missing case, by a test, a fallback or a safe access. This removes the null reference errors of
+            languages where every reference may be null, without wrapping values in a container.
+        </p>
+
+        <h2>T and T?</h2>
+        <Example id="book/ch04-02-nullability/basics"/>
+        <Example id="book/ch04-02-nullability/non-null"/>
+        <p>
+            A <code>T?</code> is not a <code>T</code>: reading a member of it, passing it where a <code>T</code> is
+            expected, or assigning it to a <code>T</code> is refused until the value is known to be present.
+        </p>
+        <Example id="book/ch04-02-nullability/member-access"/>
+        <p>
+            This includes <code>Any</code>, the type of every value <em>except</em> null; the type of anything at
+            all is <code>Any?</code>. <code>T??</code> does not exist: a nullable type is nullable once.
+        </p>
+        <Example id="book/ch04-02-nullability/any-is-not-null"/>
+
+        <h2>?., ?? and ??=</h2>
+        <ul>
+            <li><code>a?.member</code> reads the member if <code>a</code> is present and gives <code>null</code> otherwise;
+                a chain <code>a?.b?.c</code> stops at the first null. The result is nullable.</li>
+            <li><code>a ?? b</code> is <code>a</code> if it is present, else <code>b</code>, evaluated only then.
+                Only <code>null</code> is replaced: <code>0</code>, <code>false</code> and <code>""</code> are values. The
+                result is non-null when <code>b</code> is.</li>
+            <li><code>a ??= b</code> assigns <code>b</code> to <code>a</code> only when <code>a</code> is null.</li>
+        </ul>
+        <Example id="book/ch04-02-nullability/operators"/>
+        <p>
+            There is no <code>?[]</code> for indexing (a <code>?</code> after a value is error propagation, a different
+            operator) and no <code>!</code> that asserts presence; test the value, or cast it
+            with <code>value as T</code>, which fails at run time with <code>FLET2012</code> on null. A fallback on a
+            value that cannot be null is refused, since it can never be used:
+        </p>
+        <Example id="book/ch04-02-nullability/fallback-on-non-null"/>
+
+        <h2>Narrowing</h2>
+        <p>
+            After a test, the checker knows more. Where <code>x != null</code> holds (the branch of an <code>if</code>, the
+            body of a <code>while</code>, the right side of <code>&amp;&amp;</code>), <code>x</code> has
+            type <code>T</code>; where <code>x == null</code> holds, the same goes for the <code>else</code> branch and the
+            right side of <code>||</code>. A branch that certainly leaves (<code>return</code>, <code>throw</code>, <code>break</code>, <code>continue</code>) narrows the rest of the block. In a <code>match</code>, the arms
+            after a <code>null</code> arm see the value as present.
+        </p>
+        <Example id="book/ch04-02-nullability/narrowing"/>
+        <p>
+            Narrowing applies to local variables and parameters, and to <code>readonly</code> or <code>const</code> fields
+            of <code>this</code>. It does not apply to a <code>var</code> field, a list element or a call's result:
+            those may change between the test and the use. Copy such a value into a local first, and test the local.
+            An assignment to the variable ends its narrowing.
+        </p>
+        <Note>
+            The specification says that top-level variables are never narrowed. The compiler does narrow one tested
+            inside a function's <code>if</code>, but not on the right of <code>&amp;&amp;</code> at the top level; do not
+            rely on either, and test a local copy.
+        </Note>
+
+        <h2>Printing a nullable value</h2>
+        <p>
+            <code>print</code> and <code>str</code> take an <code>Any</code>, so a value typed <code>T?</code> is refused
+            even though <code>print(null)</code> could show <code>null</code>. Give a fallback, compare with null, or use
+            interpolation, which shows <code>null</code>:
+        </p>
+        <Example id="book/ch04-02-nullability/print-nullable"/>
+        <Example id="book/ch04-02-nullability/print-fixed"/>
+
+        <h2>Untyped variables</h2>
+        <p>
+            The checks above need a declared type. A variable without one keeps whatever it is given, null included, and
+            the checker does not track that the value may be absent; a member read on null then fails at run time.
+            Declare nullable results with their type (<code>String? result = find()</code>) to have them checked.
+        </p>
+        <Example id="book/ch04-02-nullability/untyped-null"/>
+
+        <h2>Optional</h2>
+        <p>
+            <code>{"Optional<T>"}</code> is the same thing as <code>T?</code>, with methods: <code>hasValue</code>, <code>value</code> (a runtime error when absent) and <code>orElse(fallback)</code>. <code>{"Optional<T>()"}</code> is absent and <code>{"Optional<T>(v)"}</code> present. It has the
+            representation of <code>T?</code>, allocates nothing, and the two convert freely. It suits interfaces that
+            prefer methods to operators; <Xref page="book/ch09-02-result-optional">Result and Optional</Xref> puts it
+            next to <code>Result</code>.
+        </p>
+        <Example id="book/ch04-02-nullability/optional"/>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>T</code> excludes null and <code>T?</code> allows it; <code>Any</code> excludes it too.</li>
+            <li><code>?.</code>, <code>??</code> and <code>??=</code> handle absence; <code>??</code> replaces only null.</li>
+            <li>Tests narrow local variables and parameters; copy fields and elements into locals before testing.</li>
+            <li><code>print</code> refuses a <code>T?</code>: give a fallback.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/types/nullable">Nullable types</Xref>, <Xref page="reference/expressions/null-operators">Null operators</Xref>. Next: <Xref page="book/ch04-03-strings">Strings and text</Xref>.
+        </p>
+    </Page>;
+}

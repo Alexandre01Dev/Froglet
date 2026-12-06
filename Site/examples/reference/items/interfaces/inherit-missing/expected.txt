@@ -1,0 +1,7 @@
+error FLET1426: Class 'Cube' must implement abstract method 'area'.
+  --> main.flet:9:7
+  |
+9 | class Cube : Solid {
+  |       ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

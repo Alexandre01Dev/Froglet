@@ -1,0 +1,13 @@
+fun parsePercent(n: Int): Result<Int, String> {
+    if (n < 0 || n > 100) {
+        return Err("${n} is not a percentage")
+    }
+    return Ok(n)
+}
+
+for (n in [50, 150]) {
+    match (parsePercent(n)) {
+        Ok(value) => print("ok", value),
+        Err(message) => print("error:", message)
+    }
+}

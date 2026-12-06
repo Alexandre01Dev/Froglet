@@ -1,0 +1,150 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch09-02-result-optional"]}>
+        <p>
+            The collections of chapter 8 already take type
+            arguments: <code>{"List<Int>"}</code>, <code>{"Map<String, Int>"}</code>. This chapter writes your own: functions, records and enums with
+            a <Term id="type-parameter">type parameter</Term>, checked at compile time like any other type. It also
+            covers newtypes, which go the other way: one existing type split into several that the checker keeps
+            apart.
+        </p>
+
+        <h2>Generic functions</h2>
+        <p>
+            A function declares its type parameters between angle brackets after its name, and uses them in its
+            parameters and return type. Each call infers them from the arguments: <code>first([3, 4,
+            5])</code> takes <code>T</code> as <code>Int</code>, so its result is an <code>Int?</code>.
+        </p>
+        <Example id="book/ch10-01-generics/first"/>
+        <p>
+            The result keeps its type at the call site: <code>word</code> is a <code>String</code>, so <code>toUpper</code> is
+            checked and allowed. A function that returned <code>Any</code> would lose that.
+        </p>
+        <p>
+            Type arguments can also be given explicitly, after the name: <code>{"wrap<Float>(1)"}</code>. Inference
+            takes the type of the argument, an <code>Int</code>; the explicit form decides it, here a list that will
+            later take a <code>0.5</code>. The number of type arguments must match the declaration
+            (<code>FLET1278</code>).
+        </p>
+        <Example id="book/ch10-01-generics/explicit"/>
+
+        <h2>What a generic function may do with T</h2>
+        <p>
+            Inside the function, <code>T</code> is any type at all, so the checker allows only what every type
+            supports: store the value, pass it on, return it, compare it with <code>==</code> and turn it into a string.
+            Arithmetic, ordering and members are refused:
+        </p>
+        <Example id="book/ch10-01-generics/opaque-oops"/>
+        <p>
+            Froglet has no constraints on type parameters (no <code>T: Comparable</code>). When a generic function
+            needs an operation on its values, it takes that operation as a function argument, as <code>before</code> does
+            here:
+        </p>
+        <Example id="book/ch10-01-generics/functions-as-arguments"/>
+        <p>
+            Each argument is checked against the type the call inferred. Two arguments that are both
+            a <code>T</code> must agree; the first one decides:
+        </p>
+        <Example id="book/ch10-01-generics/inference-oops"/>
+
+        <h2>Generic records</h2>
+        <p>
+            A record takes type parameters too. The construction infers them from the fields, or they are given
+            explicitly; the fields keep their types when read. Records stay values, compared field by field.
+        </p>
+        <Example id="book/ch10-01-generics/records"/>
+        <p>
+            Because a record never changes, a <code>{"Box<Int>"}</code> can stand where
+            a <code>{"Box<Number>"}</code> is expected: generic records are covariant. A list is not: a <code>{"List<Number>"}</code> could
+            receive a <code>Float</code>, and the <code>{"List<Int>"}</code> behind it would then hold one. So mutable
+            collections are invariant; their read-only views (<code>{"ReadList<T>"}</code>) are covariant, as chapter 8
+            showed.
+        </p>
+        <Example id="book/ch10-01-generics/variance"/>
+
+        <h2>Generic enums</h2>
+        <p>
+            Enums are generic the same way, and a variant's payload can be the enum itself, which makes recursive
+            structures. <code>{"Result<T, E>"}</code> of the previous chapter is such an enum, built in.
+        </p>
+        <Example id="book/ch10-01-generics/enums"/>
+
+        <h2>What is not generic</h2>
+        <p>
+            Only module-level functions, records and enums take type parameters. Classes, methods and lambdas do
+            not (<code>FLET1277</code>). A container class is written for one element type, or holds a generic record
+            or a typed collection; a method that would need its own <code>T</code> becomes a module-level function.
+        </p>
+        <Example id="book/ch10-01-generics/no-generic-class"/>
+        <p>
+            A generic function cannot be overloaded either (<code>FLET1445</code>): another function of the same name
+            needs another name.
+        </p>
+
+        <h2>Types are erased at run time</h2>
+        <p>
+            Type arguments exist for the checker. At run time a <code>{"Box<Int>"}</code> is a <code>Box</code>,
+            as <code>typeOf</code> showed above for a <code>{"List<Float>"}</code>. A runtime test that would need them
+            is refused, and so is a generic function used as a value, since nothing would say which <code>T</code> it
+            is for:
+        </p>
+        <Example id="book/ch10-01-generics/erasure-oops"/>
+        <p>
+            Test <code>value is Box</code> and then the field, or wrap the generic call in a function with concrete
+            types: <code>{"fun identityInt(x: Int): Int { return identity(x) }"}</code> is a value like any other.
+        </p>
+
+        <h2>Newtypes</h2>
+        <p>
+            <code>type UserId = Int</code> declares a <Term id="newtype">newtype</Term>: a distinct type whose values
+            are <code>Int</code> inside. <code>UserId(41)</code> makes one, <code>.value</code> reads the <code>Int</code> back.
+            The checker keeps a <code>UserId</code> apart from an <code>OrderId</code> and from a plain <code>Int</code>,
+            both ways, so an argument passed in the wrong place is a compile error instead of a wrong lookup.
+        </p>
+        <Example id="book/ch10-01-generics/newtype"/>
+        <Example id="book/ch10-01-generics/newtype-oops"/>
+        <p>
+            A newtype has one member, <code>value</code>: no arithmetic (<code>id + 1</code> is <code>FLET1224</code>), and
+            the underlying type's members go through <code>value</code> (<code>name.length</code> on
+            a <code>type Name = String</code> is <code>FLET1288</code>). It costs nothing at run time: the value is the
+            plain <code>Int</code>, <code>typeOf</code> says <code>Int</code>, it prints and compares as one,
+            and <code>is UserId</code> is refused like any erased type (<code>FLET1279</code>).
+        </p>
+        <Note>
+            Newtypes are not units. A number written with a unit, such as <code>2s</code> or <code>90deg</code>, is
+            converted by the compiler (to seconds, to radians) and stays a number; <Xref page="reference/types/units">Units</Xref> lists
+            them.
+        </Note>
+
+        <h2>On each tier</h2>
+        <p>
+            Since types are erased, a generic function is compiled once, not once per type argument, and runs alike
+            on the virtual machine and typed IL. Typed IL refuses today one shape: a generic function that returns
+            an <code>if</code> expression whose branches are a <code>T</code>, such
+            as <code>{"return if (empty) fallback else items[-1]"}</code>, is <code>FLETIL1305</code>, "incompatible IL
+            stacks"; the <code>if</code> statement used in <code>last</code> above compiles. The native C backend
+            stores values by declared type, and refuses today several generic shapes: a list of a type parameter
+            checked against a concrete list (<code>FLETC1510</code>), a generic enum or record as parameter
+            (<code>FLETC1501</code>). The examples of this page that use them run on the virtual machine and typed
+            IL only.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>{"fun name<T>(…)"}</code> declares a generic function; calls infer <code>T</code> or
+                give it as <code>{"name<Int>(…)"}</code>.</li>
+            <li>Inside, a <code>T</code> can be stored, passed, returned, compared with <code>==</code> and printed;
+                other operations come in as function arguments.</li>
+            <li>Records and enums take type parameters; records are covariant, mutable collections are not.</li>
+            <li>Classes, methods and lambdas are not generic; type arguments are erased at run time.</li>
+            <li><code>type UserId = Int</code> makes a distinct type with one member, <code>value</code>.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/types/generics">Generics</Xref>, <Xref page="reference/items/type-aliases">Type
+            aliases and newtypes</Xref>. Next: <Xref page="book/ch10-02-interfaces">Interfaces</Xref>.
+        </p>
+    </Page>;
+}

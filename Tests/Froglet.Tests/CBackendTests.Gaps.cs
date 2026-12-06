@@ -132,6 +132,54 @@ public sealed partial class CBackendTests
     }
 
     /// <summary>
+    /// A Float displays as its shortest decimal that reads back, on every tier: the VM and IL through .NET, the
+    /// native tier through froglet_format_f64. Every power of two from the smallest subnormal to the largest
+    /// normal (2^-958 and 2^-792 among them, which a formatter trusting the C library's strtod got wrong), the
+    /// subnormal boundary, every power of ten and its reciprocal, integers around 2^53, and a few fractions; each
+    /// value is built by exact operations, so every tier holds the same double.
+    /// </summary>
+    [Fact]
+    public void FloatsDisplayTheirShortestRoundTripDecimalOnEveryTier() => AssertTiersAgree("""
+        fun show(value: Float) {
+            print(value);
+            print(-value);
+        }
+        Float smallest = 1.0;
+        Float minNormal = 1.0;
+        for (i in 0..1074) {
+            smallest = smallest / 2.0;
+            if (i == 1021) {
+                minNormal = smallest;
+            }
+            show(smallest);
+        }
+        Float power = 1.0;
+        for (i in 0..1023) {
+            power = power * 2.0;
+            show(power);
+        }
+        show(minNormal - smallest);
+        show(minNormal + smallest);
+        show(smallest * 3.0);
+        show(power * (2.0 - 2.0 / 4503599627370496.0));
+        Float ten = 1.0;
+        for (k in 0..308) {
+            ten = ten * 10.0;
+            show(ten);
+            show(1.0 / ten);
+        }
+        show(9007199254740992.0);
+        show(9007199254740992.0 - 1.0);
+        show(9007199254740992.0 + 2.0);
+        show(123456789.0);
+        show(100000000000000000000.0);
+        show(0.1 + 0.2);
+        show(1.0 / 3.0);
+        show(2.0 / 3.0);
+        show(0.0);
+        """, requireIl: true);
+
+    /// <summary>
     /// toFixed writes as JavaScript's toFixed on every tier (froglet_text_to_fixed natively), and a dynamic number
     /// compares with an Int or a Float by its own kind: an Any holding 2.5 is greater than 2, never unboxed as an Int.
     /// </summary>
@@ -519,7 +567,7 @@ public sealed partial class CBackendTests
     /// asserts that each printed the same lines and ended the same way. Natively the globals are then released and
     /// the collector run, and no cell may be left. Every compiler and binary run is bounded in time.
     /// </summary>
-    private static void AssertTiersAgree(string source)
+    private static void AssertTiersAgree(string source, bool requireIl = false)
     {
         string expected = RunWholeProgramOnVm(source, out BytecodeModule module);
 
@@ -527,6 +575,7 @@ public sealed partial class CBackendTests
         FletHost ilHost = new FletHostBuilder().AddModule(new StandardFletModule(ilOutput), exposeGlobally: true).Build();
         BytecodeModule ilModule = FletCompilation.Create(source, "program.flet").Compile(ilHost).Module!;
         FletIlModuleCompilationResult il = new FletIlCompiler(ilModule, ilHost).CompileModule();
+        Assert.True(il.IsSuccess || !requireIl, $"The IL tier refused the program: {il.FailureReason}");
         if (il.IsSuccess)
         {
             string ending = "status ok";
@@ -551,14 +600,14 @@ public sealed partial class CBackendTests
         Assert.Equal(expected, BuildAndRunWholeProgram(compiler, emitted));
     }
 
-    private static string RunWholeProgramOnVm(string source, out BytecodeModule module)
+    private static string RunWholeProgramOnVm(string source, out BytecodeModule module, bool fastPath = true)
     {
         StringWriter output = new();
         FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
         FletCompilationResult compilation = FletCompilation.Create(source, "program.flet").Compile(host);
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
         module = compilation.Module!;
-        FletVirtualMachine machine = new(module, host);
+        FletVirtualMachine machine = new(module, host) { IsFastPathEnabled = fastPath };
         FletExecutionResult execution = machine.Execute(new FletExecutionOptions { InstructionBudget = 100_000_000 });
         return output.ToString().ReplaceLineEndings("\n") +
             (execution.IsSuccess ? "status ok" : $"status {execution.Error?.Code}");
@@ -595,8 +644,8 @@ public sealed partial class CBackendTests
                 """);
             string binary = Path.Combine(work, "program");
             (int exitCode, string _, string error) build = BoundedProcess.Run(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
-                    "-fno-sanitize-recover=undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=undefined"), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                     "-o", binary, "-lm"], work);
             Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");

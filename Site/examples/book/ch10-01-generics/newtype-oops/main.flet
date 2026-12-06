@@ -1,0 +1,10 @@
+type UserId = Int
+type OrderId = Int
+
+fun nextUser(id: UserId): UserId {
+    return UserId(id.value + 1)
+}
+
+OrderId order = OrderId(7)
+print(nextUser(order))
+UserId raw = 5

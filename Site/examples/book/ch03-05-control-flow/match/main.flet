@@ -1,0 +1,22 @@
+fun name(n: Int): String {
+    return match (n) {
+        0 => "zero",
+        1 => "one",
+        2 => "two",
+        _ => "many"                 // _ matches anything; it is required here
+    }
+}
+print(name(0), name(2), name(7))
+
+const command = "stop"
+match (command) {                   // match as a statement: arms may be blocks
+    "go" => print("going")
+    "stop" => {
+        print("stopping")
+        print("stopped")
+    }
+    _ => print("unknown command")
+}
+
+Bool ready = true
+print(match (ready) { true => "yes", false => "no" })   // a typed Bool needs no _

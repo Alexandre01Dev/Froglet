@@ -1,0 +1,7 @@
+error FLET1102: Expected an expression, found '/'.
+  --> main.flet:1:42
+  |
+1 | /* outer /* inner */ this is code again */
+  |                                          ^
+error: Compilation failed: 1 error
+  → frog explain FLET1102 shows why, with an example and its fix.

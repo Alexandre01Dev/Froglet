@@ -1,0 +1,8 @@
+Map document = { name: "frog", hp: 12, tags: ["green", "small"] }
+String name = document["name"] as String
+Int hp = document["hp"] as Int
+List tags = document["tags"] as List
+print(name, hp + 1, tags.length)
+Int? missing = document["hp"] as? Int
+String? wrong = document["hp"] as? String
+print("${missing} ${wrong}")

@@ -1,0 +1,18 @@
+include codec;
+
+record Point { x: Float, y: Float, label: String }
+
+Point p = Point(x: 1.0, y: 2.0, label: "pond")
+for (name in ["Json", "Binary"]) {
+    List<UInt8> bytes = codec.toBytes(name, p)
+    print("${name} (${codec.contentType(name)}): ${bytes.length} bytes")
+}
+
+// Json is text: Raw reads its bytes back as a String.
+print(codec.fromBytes<String>("Raw", codec.toBytes("Json", p)))
+
+// Json decodes into a real Point, or says which property is wrong.
+List<UInt8> text = codec.toBytes("Raw", "{\"x\": 3, \"y\": 4, \"label\": \"lily\"}")
+print(codec.fromBytes<Point>("Json", text))
+List<UInt8> wrong = codec.toBytes("Raw", "{\"x\": \"three\", \"y\": 4, \"label\": \"lily\"}")
+print(codec.fromBytes<Point>("Json", wrong))

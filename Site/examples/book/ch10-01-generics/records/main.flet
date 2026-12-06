@@ -1,0 +1,13 @@
+record Pair<A, B> { first: A, second: B }
+
+fun swap<A, B>(pair: Pair<A, B>): Pair<B, A> {
+    return Pair(first: pair.second, second: pair.first)
+}
+
+var p = Pair(first: 1, second: "one")
+var q = swap(p)
+print(p, q)
+print(q.first.toUpper(), q.second + 1)
+
+Pair<String, Int> named = Pair<String, Int>(first: "two", second: 2)
+print(named == q, named == Pair(first: "two", second: 2))

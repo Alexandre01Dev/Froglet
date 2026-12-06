@@ -1,0 +1,6 @@
+error FLET3004: Type 'Null' has no property 'length'.
+  --> main.flet:6:33
+  |
+6 |     var measure = fun(): Int => name.length
+  |                                 ^^^^^^^^^^^
+error: Runtime error

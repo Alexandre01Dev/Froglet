@@ -1,0 +1,7 @@
+error FLET1856: Extern function 'cosine' declares symbol 'cos' as 'double cos(int64_t)', but 'cos' already declares it as 'double cos(double)'.
+  --> main.flet:2:16
+  |
+2 | extern "m" fun cosine(x: Int): Float as "cos"
+  |                ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

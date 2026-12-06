@@ -1,0 +1,12 @@
+project std.platform {
+    bundled
+    description = "What the build of the program runs on, so one source builds for every target"
+    license     = "Froglet"
+    tiers         vm, il, c, web
+    modules       std.platform
+    internal      nativeplatform, webplatform
+    implementation {
+        generated = "Froglet.StandardLibrary.Platform.StandardPlatformModule"
+        module    = ["Froglet.StandardLibrary.Platform.NativePlatformModule", "Froglet.Js.Web.WebPlatformModule"]
+    }
+}

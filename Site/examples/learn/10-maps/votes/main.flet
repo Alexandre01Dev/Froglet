@@ -1,0 +1,15 @@
+var votes: List<String> = ["red", "blue", "red", "green", "red", "blue"]
+Map<String, Int> counts = {}
+for (vote in votes) {
+    counts[vote] = counts.get(vote, 0) + 1
+}
+var winner: String = ""
+var most: Int = 0
+for (colour in counts) {
+    print(colour, counts[colour])
+    if (counts[colour] > most) {
+        most = counts[colour]
+        winner = colour
+    }
+}
+print("The winner is", winner, "with", most, "votes.")

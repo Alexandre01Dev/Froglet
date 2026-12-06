@@ -1,0 +1,76 @@
+// covers: std.system std.system.module
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <Upcoming branch="feat/fletx-moss">
+            <code>std.system</code> is on that branch only; the release has no such module.
+        </Upcoming>
+        <p>
+            <code>std.system</code> reads the machine a program runs on: its processes, what memory each holds, their
+            counters, the machine itself. It never changes them: no function starts, stops or signals a process, and
+            the only thing it writes is the program's own settings. Scalpel, an inspector of trees of processes, is
+            built on it (<Xref page="ui/scalpel-case-study">the Scalpel case study</Xref>; its driver reads
+            the processes through this module when FrogLight grants it, see <Xref page="tools/scalpel">Scalpel</Xref>).
+        </p>
+        <Code text={"include std.system as system;"}/>
+
+        <h2>Who answers</h2>
+        <p>
+            The module runs only where its host grants it. Natively, a library built with <code>frog build --lib</code> asks the page host it is attached to (operation 190), and LilyFrame's host answers only an application
+            started by FrogLight with <code>--grant system</code>, never on a manifest's request alone. On the
+            virtual machine and typed IL, the <code>IFletSystemHost</code> the host installs answers; <code>std</code> registers one that refuses, and <code>frog run</code> installs no other. A web build has nothing to ask.
+            Where nothing answers, every call fails with <code>FLET3006</code>: <code>available()</code> says so
+            beforehand. How the grant is given is in <Xref page="security/grants">run-time grants</Xref>.
+        </p>
+        <Example id="std/system/unavailable"/>
+        <p>
+            The module stands for the capability <code>system</code>: an application requests it
+            with <code>{"capability system \"why\""}</code> (<code>FLET4202</code> without the line), a package whose code
+            reaches it declares it and is granted it in <code>frog.lock</code> (<code>FLET1736</code>). Code at the top
+            level of a page's logic runs before FrogLight grants <code>system</code>: call the module
+            from <code>start</code> or a handler.
+        </p>
+
+        <h2>Functions</h2>
+        <p>
+            Every figure the system did not give is <code>null</code>, never a plausible zero.
+        </p>
+        <table>
+            <thead><tr><th>Function</th><th>Returns</th></tr></thead>
+            <tbody>
+                <tr><td><code>available(): Bool</code></td><td>whether this program may read the machine</td></tr>
+                <tr><td><code>pid(): Int</code></td><td>this program's process id (natively, its host's)</td></tr>
+                <tr><td><code>{"processes(): List<Process>"}</code></td><td>every process the system shows</td></tr>
+                <tr><td><code>{"environments(pids: List<Int>): List<Variable>"}</code></td><td>of each environment, only <code>UNBOUND_ELECTRON_HEAP_STATS</code> and <code>FROGLIGHT_STATS</code></td></tr>
+                <tr><td><code>{"footprints(pids: List<Int>): List<Footprint>"}</code></td><td>what each holds, by category; a process gone is left out</td></tr>
+                <tr><td><code>{"memory(pids: List<Int>, gpu: List<Int>): List<Memory>"}</code></td><td>each footprint, with the GPU's memory of the pids of <em>gpu</em></td></tr>
+                <tr><td><code>{"counters(pids: List<Int>): List<Counters>"}</code></td><td>CPU time, threads, disk read and written, GPU time</td></tr>
+                <tr><td><code>{"bridges(pids: List<Int>): List<Bridge>"}</code></td><td>the JavaScript bridge library each maps (Linux only)</td></tr>
+                <tr><td><code>machine(): Machine</code></td><td>the processor, its cores, the memory, the display adapters</td></tr>
+                <tr><td><code>{"stats(folder: String): Map<String, Json>"}</code></td><td>the <code>{"<pid>-<n>.json"}</code> and <code>{"<pid>-window.json"}</code> files of a stats folder an <code>environments</code> answer named; no link followed</td></tr>
+                <tr><td><code>running(pid: Int): Bool</code></td><td>whether the process runs</td></tr>
+                <tr><td><code>clock(): Clock</code></td><td>now, in ms since 1970, and the local offset from UTC in minutes</td></tr>
+                <tr><td><code>setting(name: String): String</code></td><td>the text the program kept under the name, empty when none</td></tr>
+                <tr><td><code>keep(name: String, text: String)</code></td><td>keeps the text for the program's next run</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A setting's name is 1 to 32 characters of <code>a-z</code>, <code>0-9</code> and <code>-</code>, not a
+            Windows device name (<code>con</code>, <code>nul</code>, <code>com1</code>…); a setting holds 64 KiB, a
+            program 64 of them, kept by library and by site. The host's bounds: 4,096 pids a call, an answer of
+            16 MiB.
+        </p>
+
+        <h2>Records</h2>
+        <Code text={"record Process {\n    pid: Int, ppid: Int, started: Int?, cpuNs: Int?, rss: Int?, privateBytes: Int?, threads: Int?,\n    name: String, executable: String, command: String, privateWorkingSet: Int?\n}\nrecord Variable { pid: Int, name: String, value: String }\nrecord Category { category: String, dirty: Int, clean: Int, regions: Int }\nrecord Footprint { pid: Int, name: String, categories: List<Category> }\nrecord Memory { pid: Int, footprint: Int, gpu: Int?, resident: Int? }\nrecord Counters { pid: Int, cpuNs: Int?, threads: Int?, diskRead: Int?, diskWritten: Int?, gpuNs: Int? }\nrecord Bridge { pid: Int, path: String }\nrecord Machine { cpu: String?, cores: Int?, memory: Int?, gpus: List<String> }\nrecord Clock { epochMs: Int, offsetMinutes: Int }"}/>
+        <p>
+            <code>started</code> is in ms since 1970; <code>privateBytes</code> is named so
+            because <code>private</code> is a keyword, and is the commit charge on Windows; <code>privateWorkingSet</code> and <code>Memory.resident</code> are the private pages in RAM now (Task Manager's Memory column), given on
+            Windows only. The answers travel as JSON and are read with <Xref page="std/json">json.decode</Xref>, the
+            same on every backend.
+        </p>
+        <Code text={"include std.system as system;\n\nexport fun start() {\n    if (!system.available()) {\n        return\n    }\n    var me = system.pid()\n    for (p in system.processes()) {\n        if (p.pid == me) {\n            print(\"\${p.name}: \${p.threads} threads, \${p.rss} bytes resident\")\n        }\n    }\n    var machine = system.machine()\n    print(\"\${machine.cores} cores, GPUs: \${machine.gpus}\")\n    system.keep(\"last-run\", \"\${system.clock().epochMs}\")\n}"}/>
+    </Page>;
+}

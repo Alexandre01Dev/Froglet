@@ -1,0 +1,2 @@
+SAVE cannot save slot-1.json: disk full
+retry later with slot-1.json

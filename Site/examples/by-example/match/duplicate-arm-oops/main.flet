@@ -1,0 +1,6 @@
+var n = 7
+var what = match (n) {
+    7 => "seven",
+    7 => "never reached",
+    _ => "other"
+}

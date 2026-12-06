@@ -4,6 +4,7 @@ public sealed class FletHostBuilder
 {
     private IFletScheduler? _scheduler;
     private FletClock _clock = FletClock.System;
+    private FletRuntimeGrants _grants = FletRuntimeGrants.Unrestricted;
     private FletWorkerTier _workerTier = FletWorkerTier.VirtualMachine;
     private readonly List<ModuleRegistration> _modules = [];
     private readonly List<FletFeatureManifest> _features = [];
@@ -44,6 +45,17 @@ public sealed class FletHostBuilder
     public FletHostBuilder UseClock(FletClock clock)
     {
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        return this;
+    }
+
+    /// <summary>
+    /// What programs on this host may reach at run time (<see cref="FletRuntimeGrants"/>): the network endpoints,
+    /// folders and environment variables the host modules let through. <see cref="FletRuntimeGrants.Unrestricted"/>
+    /// by default, an embedder's own decision; <c>frog</c> passes the project's <c>capability</c> lines.
+    /// </summary>
+    public FletHostBuilder UseGrants(FletRuntimeGrants grants)
+    {
+        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
         return this;
     }
 
@@ -280,6 +292,18 @@ public sealed class FletHostBuilder
             !registrations.Any(registration =>
                 registration.Module.Info.Name == StandardLibrary.Memory.StandardMemoryModule.NativeHostModule))
             registrations.Add(new ModuleRegistration(new StandardLibrary.Memory.NativeMemoryModule(), false));
+        // std.system's natives (StandardSystemModule.cs), refusing until a host installs its reader (or registers its own).
+        if (_buildTarget == FletBuildTarget.Native &&
+            registrations.Any(registration => registration.Module.Info.Name == "std") &&
+            !registrations.Any(registration =>
+                registration.Module.Info.Name == StandardLibrary.SystemInfo.SystemApi.NativeHostModule))
+            registrations.Add(new ModuleRegistration(new StandardLibrary.SystemInfo.NativeSystemModule(), false));
+        // std.math's natives (StandardMathModule.cs), on every target: the web build and the C backend give them
+        // their own implementation.
+        if (registrations.Any(registration => registration.Module.Info.Name == "std") &&
+            !registrations.Any(registration =>
+                registration.Module.Info.Name == StandardLibrary.Mathematics.StandardMathModule.NativeHostModule))
+            registrations.Add(new ModuleRegistration(new StandardLibrary.Mathematics.NativeMathModule(), false));
 
         foreach (ModuleRegistration registration in registrations)
         {
@@ -377,6 +401,21 @@ public sealed class FletHostBuilder
             }
         }
 
+        // The older paths of renamed bundled modules (http for std.http, Docs/DESIGN-BUNDLED-PACKAGES.md §4.3) name the
+        // same module, unless this host registers a module or a generated module of that name itself.
+        Dictionary<string, string> moduleAliases = new(StringComparer.Ordinal);
+        foreach ((string alias, string target) in ProjectSystem.Bundled.FletBundledCatalog.Shipped.ModuleAliases)
+        {
+            if (!moduleNames.Contains(target) || moduleNames.Contains(alias) || _generatedModuleProviders.ContainsKey(alias))
+                continue;
+            moduleAliases.Add(alias, target);
+            foreach (NativeFunctionDescriptor function in functionsById)
+            {
+                if (string.Equals(function.ModuleName, target, StringComparison.Ordinal))
+                    functionsByName.TryAdd(alias + function.QualifiedName[target.Length..], function);
+            }
+        }
+
         Dictionary<string, NativeMemberDescriptor[]> memberArrays = membersByName.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.ToArray(),
@@ -389,7 +428,8 @@ public sealed class FletHostBuilder
             nativeTypes,
             eventsByName,
             moduleInfos,
-            features);
+            features,
+            moduleAliases);
         foreach (string generatedName in _generatedModuleProviders.Keys)
         {
             if (moduleNames.Contains(generatedName))
@@ -401,6 +441,7 @@ public sealed class FletHostBuilder
 
         host.Scheduler = _scheduler;
         host.Clock = _clock;
+        host.Grants = _grants;
         host.WorkerTier = _workerTier;
         host.BuildTarget = _buildTarget;
         host.Platform = _platform ?? FletPlatforms.DefaultFor(_buildTarget);
@@ -429,6 +470,15 @@ public sealed class FletHostBuilder
             generatedModules.TryAdd(
                 StandardLibrary.Memory.StandardMemoryModule.Name,
                 new StandardLibrary.Memory.StandardMemoryModule(_buildTarget));
+            // (std.system decodes its host's answers with std.json: a host without it offers no std.system, rather
+            // than one that fails inside the module the compiler wrote.)
+            if (moduleNames.Contains(StandardLibrary.Dom.StandardJsonModule.ModuleName))
+                generatedModules.TryAdd(
+                    StandardLibrary.SystemInfo.StandardSystemModule.Name,
+                    new StandardLibrary.SystemInfo.StandardSystemModule(_buildTarget));
+            generatedModules.TryAdd(
+                StandardLibrary.Mathematics.StandardMathModule.Name,
+                new StandardLibrary.Mathematics.StandardMathModule());
             generatedModules.TryAdd(
                 StandardLibrary.Permissions.StandardPermissionsModule.Name,
                 new StandardLibrary.Permissions.StandardPermissionsModule());

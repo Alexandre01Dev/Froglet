@@ -1,0 +1,4 @@
+Int n = 1
+var whole = match (n) { 0 => 1, _ => 2.5 }              // Int and Float: Float
+var name = match (n) { 0 => "zero", _ => null }         // String and null: String?
+print(whole, name ?? "none")

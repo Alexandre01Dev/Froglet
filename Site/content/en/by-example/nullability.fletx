@@ -1,0 +1,85 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/variables"]}>
+        <p>
+            A type without a question mark never holds null. Writing <code>String?</code> allows it, and the
+            compiler then asks for a check before the value is used as a String.
+        </p>
+
+        <h2>Nullable types</h2>
+        <Example id="by-example/nullability/nullable-types"/>
+        <p>
+            A nullable variable declared without a value starts as null. Interpolation shows null as the word.
+        </p>
+        <Example id="by-example/nullability/not-nullable-oops"/>
+
+        <h2>The fallback ??</h2>
+        <Example id="by-example/nullability/fallback"/>
+        <p>
+            The operator <code>??</code> replaces null only: 0 and the empty string are values and are kept. The
+            Reference page on <Xref page="reference/expressions/null-operators">null operators</Xref> gives its
+            typing rules.
+        </p>
+        <Example id="by-example/nullability/fallback-is-lazy"/>
+        <p>
+            The right side is evaluated only when the left side is null.
+        </p>
+        <Example id="by-example/nullability/fallback-chain"/>
+        <p>
+            Fallbacks chain: the first value that is not null wins, and a last value that cannot be null makes
+            the result not nullable.
+        </p>
+
+        <h2>Assigning only if null</h2>
+        <Example id="by-example/nullability/assign-if-null"/>
+        <p>
+            The operator <code>??=</code> assigns only when the variable holds null. The variable keeps its
+            nullable type afterward, so it is printed through interpolation.
+        </p>
+
+        <h2>Safe member access</h2>
+        <Example id="by-example/nullability/safe-member-access"/>
+        <p>
+            The operator <code>?.</code> reads a member only when the value on its left is not null, and gives
+            null otherwise, so a chain stops at the first null.
+        </p>
+        <Example id="by-example/nullability/safe-assign-oops"/>
+        <p>
+            A safe access reads; it cannot be the target of an assignment.
+        </p>
+
+        <h2>Narrowing</h2>
+        <Example id="by-example/nullability/narrowing"/>
+        <p>
+            After a test against null, the compiler knows the variable is not null: below a branch that returns,
+            or on the right of <code>{"&&"}</code>.
+        </p>
+
+        <h2>Optional</h2>
+        <Example id="by-example/nullability/optional"/>
+        <p>
+            The type <code>Optional{"<"}String{">"}</code> is the same value as <code>String?</code>, with the
+            members <code>hasValue</code>, <code>orElse</code> and <code>value</code>. The two forms assign to each
+            other freely.
+        </p>
+        <Example id="by-example/nullability/optional-value-oops"/>
+        <p>
+            Reading <code>value</code> when there is none stops the program.
+        </p>
+
+        <h2>Lookups that may fail</h2>
+        <Example id="by-example/nullability/map-lookups"/>
+        <p>
+            The method <code>get</code> of a typed map answers a nullable value, or the fallback it is given. The
+            page <Xref page="by-example/errors">Error handling</Xref> shows the repository's example of safe
+            defaults, which also uses <code>??=</code>.
+        </p>
+
+        <p>
+            More: <Xref page="book/ch04-02-nullability">Nullability</Xref> in the Book; <Xref page="reference/types/nullable">Nullable types</Xref> and <Xref page="reference/expressions/null-operators">Null operators</Xref> in the Reference.
+        </p>
+    </Page>;
+}

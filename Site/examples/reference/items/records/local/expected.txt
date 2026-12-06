@@ -1,0 +1,7 @@
+error FLET1270: Record declarations are only allowed at module scope.
+  --> main.flet:2:5
+  |
+2 |     record Local { a: Int }         // records belong to the module
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,6 @@
+open a
+work with a
+dispose a
+open b
+work with b
+dispose b

@@ -1,0 +1,6 @@
+class Entity { }
+class Enemy extends Entity { }
+class Door { }
+Entity thing = Enemy()
+print(match (thing) { Door d => 1, _ => 0 })            // an Entity is never a Door
+print(match (thing) { Entity a => 1, Enemy b => 2, _ => 0 })   // Enemy is caught above

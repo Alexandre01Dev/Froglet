@@ -40,10 +40,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _loweredModule = FletLoweredModule.Create(_module);
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        if (initialStackCapacity <= 0)
-            throw new ArgumentOutOfRangeException(nameof(initialStackCapacity));
-        if (initialCallFrameCapacity <= 0)
-            throw new ArgumentOutOfRangeException(nameof(initialCallFrameCapacity));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialStackCapacity);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialCallFrameCapacity);
 
         _globals = new FletValue[module.GlobalNames.Count];
         _globalCells = new FletReferenceCell?[module.GlobalNames.Count];
@@ -738,6 +736,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         _exceptionHandlers.Clear();
         _caughtErrors.Clear();
         _unhandledErrorValue = null;
+        _callbackFailure = null;
         if (clearGlobals)
         {
             Array.Clear(_globals);
@@ -859,7 +858,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (_isDisposed)
             return;
         if (Volatile.Read(ref _executionState) != 0)
-            throw new InvalidOperationException("The Froglet VM cannot be disposed while it is executing.");
+            throw new InvalidOperationException("The Froglet VM cannot be disposed while it is executing."); // NOSONAR: disposing mid-run would free the state the running code uses; refusing is the contract
 
         _isDisposed = true;
         _isInitialized = false;
@@ -1061,8 +1060,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         FletObject value, FletValueDisplayContext context, int depth) =>
         GetObjectDisplayString(value, context, depth);
 
-    FletValue IFletObjectRuntime.CreateDefaultList() =>
-        FletValue.FromList(new FletList(_nextObjectIdentity++, []));
+    FletValue IFletObjectRuntime.CreateDefaultList(FletListForm form) =>
+        FletValue.FromList(FletList.CreateEmpty(_nextObjectIdentity++, form));
 
     FletValue IFletObjectRuntime.CreateDefaultMap() =>
         FletValue.FromMap(new FletMap(_nextObjectIdentity++, []));
@@ -1072,6 +1071,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
     FletValue IFletObjectRuntime.AdoptIntegerList(long[] ownedItems) =>
         FletValue.FromList(FletList.AdoptIntegers(_nextObjectIdentity++, ownedItems));
+
+    FletValue IFletObjectRuntime.AdoptByteList(byte[] ownedBytes) =>
+        FletValue.FromList(FletList.AdoptBytes(_nextObjectIdentity++, ownedBytes));
 
     BytecodeModule IFletObjectRuntime.Module => _module;
 
@@ -1424,6 +1426,23 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 span);
         }
 
+        if (left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer)
+        {
+            // Two Ints compare as Ints: beyond 2^53 two of them can round to one double.
+            long leftInteger = left.AsInteger();
+            long rightInteger = right.AsInteger();
+            Push(FletValue.FromBoolean(opCode switch
+            {
+                OpCode.Less => leftInteger < rightInteger,
+                OpCode.LessOrEqual => leftInteger <= rightInteger,
+                OpCode.Greater => leftInteger > rightInteger,
+                OpCode.GreaterOrEqual => leftInteger >= rightInteger,
+                _ => throw new InvalidOperationException($"Unsupported comparison opcode '{opCode}'.")
+            }));
+            return null;
+        }
+
+        // An Int against a Float compares as two doubles, as C# and C compare a long with a double.
         double leftValue = left.AsFloat();
         double rightValue = right.AsFloat();
         bool result = opCode switch
@@ -1677,11 +1696,13 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         }
 
         int start = _stackPointer - count;
-        FletValue[] values = _stack.AsSpan(start, count).ToArray();
+        // One array, straight off the stack, in the narrowest form that holds every element and the static type
+        // allows: a List<UInt8> literal is a byte array, a List<Int> one a long array.
+        FletList list = FletList.Create(
+            _nextObjectIdentity++, _stack.AsSpan(start, count), FletListForms.FromOperand(instruction.Operand2));
         Array.Clear(_stack, start, count);
         _stackPointer = start;
-        // `values` was copied off the stack a moment ago, so the list takes it rather than copying it again.
-        Push(FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, values)));
+        Push(FletValue.FromList(list));
         return null;
     }
 
@@ -2567,6 +2588,13 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         {
             callResult = member.Implementation(ref context, invocationArguments);
         }
+        // A function the native called failed (List.sort's comparator): that failure, the value thrown included, is
+        // thrown again here, at the native's call (TryHandleThrownError picks the value up).
+        catch (NativeCallbackException callback)
+        {
+            _callbackFailure = callback.Thrown;
+            return callback.Thrown.RuntimeError;
+        }
         catch (Exception exception)
         {
             return Error(
@@ -2742,6 +2770,14 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             }
         }
 
+        // Tiered loading (FletVirtualMachine.Tiering.cs): compiled code may take the call, its arguments checked.
+        if (_callRedirect is not null &&
+            TryRedirectCall(instruction.Operand, basePointer, argumentCount, returnInstructionPointer, closure,
+                out entryPoint))
+        {
+            return null;
+        }
+
         EnsureStackCapacity(basePointer + function.LocalCount);
         for (int slot = argumentCount; slot < function.LocalCount; slot++)
             _stack[basePointer + slot] = FletValue.Null;
@@ -2907,8 +2943,20 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             ? value.AsString()
             : fallback;
 
-    private bool TryHandleThrownError(FletRuntimeError error, out int catchInstructionPointer) =>
-        TryHandleThrownError(new FletThrownError(FletValue.FromError(error), error), out catchInstructionPointer);
+    private bool TryHandleThrownError(FletRuntimeError error, out int catchInstructionPointer)
+    {
+        // The failure of a function a native called carries the value that was thrown, which a catch receives.
+        FletThrownError thrown = new(FletValue.FromError(error), error);
+        bool fromCallback = _callbackFailure is { } failure && ReferenceEquals(failure.RuntimeError, error);
+        if (fromCallback)
+            thrown = _callbackFailure!.Value;
+        _callbackFailure = null;
+        if (TryHandleThrownError(thrown, out catchInstructionPointer))
+            return true;
+        if (fromCallback)
+            _unhandledErrorValue = thrown.Value;
+        return false;
+    }
 
     private bool TryHandleThrownError(FletThrownError error, out int catchInstructionPointer)
     {

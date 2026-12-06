@@ -1,0 +1,7 @@
+error FLET1227: List index expects 'Int', but received 'Float'.
+  --> main.flet:2:10
+  |
+2 | print(xs[1.5])
+  |          ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

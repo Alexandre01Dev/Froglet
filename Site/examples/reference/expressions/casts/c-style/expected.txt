@@ -1,0 +1,13 @@
+error FLET1113: Froglet has no C-style cast: write 'thing as Enemy', or 'if (thing is Enemy enemy)' to test first.
+  --> main.flet:3:11
+  |
+3 |     print((Enemy) thing)
+  |           ^^^^^^^^^^^^^
+
+error FLET1113: Froglet has no C-style cast: write Int(x): a conversion, which fails instead of wrapping.
+  --> main.flet:4:11
+  |
+4 |     print((Int) x)
+  |           ^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1113 shows why, with an example and its fix.

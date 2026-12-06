@@ -1,0 +1,5 @@
+interface Named {
+    fun label(): String
+}
+var n = Named()
+print(n)

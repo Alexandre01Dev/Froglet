@@ -1,0 +1,19 @@
+// An element's box as drawn, read where a pointer event happens: the pointer's place in the element is its clientX
+// less the box's left (a canvas zoomed about the pointer). The small DOM gives the box from data-mini-rect; a
+// browser and LilyFrame's host from their layout.
+include std.dom;
+
+fun show(r: DOMRect): String {
+    return "left " + str(r.left) + " top " + str(r.top) + " x " + str(r.x) + " y " + str(r.y) + " width " +
+        str(r.width) + " height " + str(r.height) + " right " + str(r.right) + " bottom " + str(r.bottom);
+}
+
+export fun start() {
+    const canvas = document.getElementById("canvas");
+    console.log("canvas " + show(canvas.getBoundingClientRect()));
+    console.log("out " + show(document.getElementById("out").getBoundingClientRect()));
+    canvas.addEventListener("click", fun(e: Event) {
+        const box = canvas.getBoundingClientRect();
+        document.getElementById("out").textContent = "at " + str(e.clientX - box.left) + "," + str(e.clientY - box.top);
+    });
+}

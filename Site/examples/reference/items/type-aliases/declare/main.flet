@@ -1,0 +1,13 @@
+type UserId = Int
+type Email = String
+type Ids = List<UserId>
+
+fun next(id: UserId): UserId {
+    return UserId(id.value + 1)
+}
+
+UserId first = UserId(41)
+Ids all = Ids([first, next(first)])
+Email mail = Email("frog@example.org")
+print(next(first).value, all.value.length, mail.value.length)
+print(first, mail, first == UserId(41), typeOf(first))

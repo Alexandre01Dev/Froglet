@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/source-files/no-break-space", "expectCodes": ["FLET1001"], "expectExit": 1 }

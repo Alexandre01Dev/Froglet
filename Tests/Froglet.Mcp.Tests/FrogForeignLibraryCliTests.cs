@@ -129,6 +129,39 @@ public sealed class FrogForeignLibraryCliTests : IDisposable
     }
 
     [Fact(Timeout = Timeout)]
+    public async Task AddWithABadVersionPrintsTheParseErrorNotAStackTrace()
+    {
+        _folder.Write($"app/{FletProjectManifest.DefaultFileName}", "include std\nstartup main.flet root\n");
+        _folder.Write("app/main.flet", "print(\"hi\");\n");
+        string manifest = _folder.Read($"app/{FletProjectManifest.DefaultFileName}");
+
+        // A range bound past the largest version number used to throw out of FletVersionRange.TryParse.
+        FrogRun tooLarge = await Frog("app", "add", "gitlib@^2147483647");
+        Assert.Equal(64, tooLarge.ExitCode);
+        Assert.Contains("invalid version range for gitlib: '^2147483647' has no upper bound: 2147483647 is the largest version number.",
+            tooLarge.Error);
+        AssertNoStackTrace(tooLarge);
+
+        FrogRun malformed = await Frog("app", "add", "gitlib@1.x.3");
+        Assert.Equal(64, malformed.ExitCode);
+        Assert.Contains("invalid version range for gitlib: '1.x.3' is not a version.", malformed.Error);
+        AssertNoStackTrace(malformed);
+
+        FrogRun gitRange = await Frog("app", "add", "git+https://example.com/gitlib.git@^2147483647");
+        Assert.Equal(64, gitRange.ExitCode);
+        Assert.Contains("'^2147483647' is a version range", gitRange.Error);
+        AssertNoStackTrace(gitRange);
+
+        Assert.Equal(manifest, _folder.Read($"app/{FletProjectManifest.DefaultFileName}"));
+    }
+
+    private static void AssertNoStackTrace(FrogRun run)
+    {
+        Assert.DoesNotContain("Unhandled exception", run.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("   at ", run.Error, StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = Timeout)]
     public async Task TheHelpExplainsTheNativeAndGitOptions()
     {
         string install = (await Frog(null, "help", "install")).Output;

@@ -1,0 +1,6 @@
+String? name = "frog"
+print(match (name) { null => "anonymous", _ => name.toUpper() })
+fun size(text: String?): Int {
+    return match (text) { "" => 0, null => -1, _ => text.length }
+}
+print(size("abc"), size(null))

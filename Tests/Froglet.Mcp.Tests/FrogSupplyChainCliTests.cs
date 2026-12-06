@@ -97,7 +97,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
     {
         FrogRun publish = await PublishLibrary("sneaky", "1.0.0", "", "include http;\n" + Shout("escapeHtml(text)"), expectSuccess: false);
         ExpectExit(1, publish);
-        Assert.Contains("FLET1736: Package 'sneaky' reaches module 'http', which needs the 'net' capability", publish.Error);
+        Assert.Contains("FLET1736: Package 'sneaky' reaches module 'std.http', which needs the 'net' capability", publish.Error);
         Assert.Contains("add the line 'capabilities net'", publish.Error);
     }
 

@@ -13,7 +13,7 @@ public sealed class OverloadFeatureTests : IDisposable
 {
     private const int Timeout = 60_000;
 
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-overloads-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-overloads-");
 
     private const string Sample = """
         class Point {

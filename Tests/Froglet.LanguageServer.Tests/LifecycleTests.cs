@@ -57,7 +57,7 @@ public sealed class LifecycleTests
     [Fact]
     public async Task Log_file_option_records_the_session()
     {
-        string logFile = Path.Combine(Path.GetTempPath(), $"froglet-lsp-{Guid.NewGuid():N}.log");
+        string logFile = Path.Combine(TempPaths.Root, $"froglet-lsp-{Guid.NewGuid():N}.log");
 
         try
         {

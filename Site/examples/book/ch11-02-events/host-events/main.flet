@@ -1,0 +1,1 @@
+emit runtime.error(Error("FAKE", "pretending to fail"))

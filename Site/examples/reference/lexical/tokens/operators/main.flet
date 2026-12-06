@@ -1,0 +1,7 @@
+// The longest token wins: '??=' is one token, not '??' then '='.
+Int? best = null
+best ??= 10
+var lives = 3
+lives -= 1
+String? name = null
+print("${best}", lives, lives >= 2, lives != 3, !(lives == 2), name?.length ?? 0)

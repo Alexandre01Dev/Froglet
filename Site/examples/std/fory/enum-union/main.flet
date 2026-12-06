@@ -1,0 +1,13 @@
+include fory;
+
+enum Shape { Dot, Circle(Float), Rect(Float, Float) }
+
+fory.registerId<Shape>(3)
+for (shape in [Shape.Dot, Shape.Circle(1.5), Shape.Rect(1.0, 2.0)]) {
+    List<UInt8> bytes = fory.encode(shape)
+    match (fory.decode<Shape>(bytes)) {
+        Ok(back) => print("${back}: ${bytes.length} bytes"),
+        Err(error) => print(error.message)
+    }
+}
+print(fory.encode(Shape.Circle(1.5)))

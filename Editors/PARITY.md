@@ -249,7 +249,7 @@ contracts open read-only.
 | `generated` | anything under a project's `obj/Froglet/` (the build's `obj/Froglet/interfaces`) | yes |
 | `rendered` | `obj/Froglet/language-server/` and `<temp>/froglet-lsp/contracts/` (the server's own copies) | yes |
 | `package` | `.frog/packages/<name>/…` (installed with frog) | yes |
-| `user` | any other `.fleti` — a source file of the workspace, such as a library author's own contract, or this repository's `Froglet/Interfaces/std.fleti` | **no** |
+| `user` | any other `.fleti` — a source file of the workspace, such as a library author's own contract, or this repository's `Bundled/std.core/interfaces/std.fleti` | **no** |
 
 **Editors ask, they do not guess.** The server answers `froglet/contractAccess` (`{ uris }` → one
 `{ uri, readOnly, owner, reason }` per URI), announced as `experimental.frogletContractAccess` in the `initialize`

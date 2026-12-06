@@ -1,0 +1,66 @@
+// covers: std.process std.process~b std.process~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.process</code> starts a program of the system the application runs on (<code>git</code>, <code>uname</code>, <code>cmd</code>) and waits for it. It is the command half of calling the operating
+            system; the other half is an <code>extern</code> block (<Xref page="ffi/extern-blocks">extern blocks</Xref>).
+        </p>
+        <Code text={"include std.process as process;"}/>
+
+        <h2>Functions</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>Returns</th><th>Fails with FLET3005</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"run(program: String, arguments: List<String> = []): Int"}</code></td><td>the program's exit code, once it has ended</td><td>when it cannot start or passes a bound</td></tr>
+                <tr><td><code>{"output(program: String, arguments: List<String> = []): String"}</code></td><td>what it wrote on its standard output</td><td>also when its exit code is not 0</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Neither is real-time safe. A program name that is empty or holds a NUL character, or an argument that is
+            not a String, is <code>FLET3002</code>.
+        </p>
+        <Example id="std/process/run"/>
+
+        <h2>No shell</h2>
+        <p>
+            The program is started directly, not through a shell. Each String of the list reaches it as one
+            argument, spaces included, and nothing is expanded: <code>*</code>, <code>$HOME</code> and <code>;</code> are ordinary characters. Text that comes from the program's data therefore cannot become another
+            command. To run a shell command on purpose, start the shell: <code>{"process.run(\"sh\", [\"-c\", line])"}</code>.
+        </p>
+        <Example id="std/process/output"/>
+
+        <h2>Bounds and failures</h2>
+        <p>
+            A program may run 30 seconds and write 1 MiB on its standard output, and 1 MiB on its standard error.
+            Past either bound it is stopped with every process it started, and the call fails
+            with <code>FLET3005</code>. The same code reports a program that cannot be started, and,
+            for <code>output</code>, an exit code other than 0 (the message quotes its standard error). A host changes the
+            bounds and the starting folder through <code>FletProcessOptions</code> (<code>Timeout</code>, <code>MaxOutputBytes</code>, <code>WorkingDirectory</code>); without a folder, programs start in the
+            host's current folder.
+        </p>
+        <Example id="std/process/failures"/>
+
+        <h2>The process capability</h2>
+        <p>
+            The module stands for the capability <code>process</code>. An application requests it with a line of its
+            manifest; <code>include std.process</code> without that line is <code>FLET4202</code>, which says what to
+            write. A package whose code reaches the module declares the capability in its <code>capabilities</code> line, and the application grants it in <code>frog.lock</code> (<code>FLET1736</code> otherwise).
+            See <Xref page="security/capabilities">capabilities</Xref>.
+        </p>
+        <Code text={"project tools {\n    include std\n    capability process \"Runs git to read the repository's state.\"\n}"}/>
+        <Example id="std/process/no-capability"/>
+
+        <h2>Where it runs</h2>
+        <p>
+            On Windows, macOS, Linux and Android. iOS and the web start no other program, and the module is not
+            there. It runs on the virtual machine and typed IL; the native C backend has no implementation of it
+            (<code>frog build --lib</code> refuses a call with <code>FLETC1502</code>). A host offers the module by
+            registering it: <code>std</code> does not bring it, and <code>frog</code> registers it. To choose the
+            command per system, use <code>when platform</code> (<Xref page="platforms/when-platform">when platform</Xref>):
+        </p>
+        <Code text={"include std.process as process;\n\nvar system = when platform {\n    windows => process.output(\"cmd\", [\"/c\", \"ver\"])\n    macos, linux => process.output(\"uname\", [\"-s\"])\n}\nprint(system.trim())"}/>
+    </Page>;
+}

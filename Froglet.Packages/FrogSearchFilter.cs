@@ -49,14 +49,14 @@ public static class FrogSearchFilter
                 .Where(version => !version.Yanked && !version.Version.Contains('-') &&
                                   FletSemanticVersion.TryParse(version.Version, out _))
                 .OrderByDescending(version => version.SemanticVersion)
-                .FirstOrDefault(version => forbids.FirstCapability(version.DeclaredCapabilities) is null);
+                .FirstOrDefault(version => forbids.FirstCapability(version.RequiredCapabilities) is null);
             if (newest is not null)
             {
-                shown.Add(hit with { Version = newest.Version, Capabilities = newest.DeclaredCapabilities });
+                shown.Add(hit with { Version = newest.Version, Capabilities = newest.RequiredCapabilities });
                 continue;
             }
             FletForbid? forbid = forbids.FirstCapability(hit.Capabilities ??
-                                                         index?.Find(hit.Version)?.DeclaredCapabilities ?? []);
+                                                         index?.Find(hit.Version)?.RequiredCapabilities ?? []);
             hidden.Add(new HiddenHit(hit.Name, forbid is null
                 ? "no version without a forbidden capability"
                 : $"needs '{forbid.Name}', forbidden by {forbid.Origin}"));

@@ -1,0 +1,4 @@
+false SortedSet{10, 30, 40} 10 40
+30 40 true
+PersistentList[10, 30]
+true false 2

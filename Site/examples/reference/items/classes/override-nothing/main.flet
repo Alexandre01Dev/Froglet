@@ -1,0 +1,6 @@
+class Base {
+    fun size(): Int { return 1 }
+}
+class Derived extends Base {
+    override fun length(): Int { return 2 }
+}

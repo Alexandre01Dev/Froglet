@@ -1,0 +1,6 @@
+import std.sync.{ Channel, Received }
+
+var pipe = Channel()
+for await (value in pipe) {
+    print(value)
+}

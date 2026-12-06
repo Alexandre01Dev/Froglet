@@ -1,0 +1,88 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Before writing programs, it helps to know what one is, who reads it, and why it has to be written so
+            exactly. This page has no installation and nothing to type yet: read the small programs and what they
+            print.
+        </p>
+
+        <h2>Instructions, in order</h2>
+        <p>
+            A <Term id="program">program</Term> is a list of instructions for a computer. A computer is very fast and
+            never gets tired, but it does nothing on its own and guesses nothing: it does exactly what the
+            instructions say, one after the other, from the first to the last. Here is a program of four
+            instructions:
+        </p>
+        <Example id="learn/01-what-is-a-program/steps"/>
+        <p>
+            Each line is one instruction. <code>print</code> means "show this text", and the text to show is between
+            the double quotes. Below the program, the site shows its <Term id="output">output</Term>: what it showed
+            when it ran. Running a program means asking the computer to follow its instructions. The four lines come
+            out in the order they were written; swap two instructions and the output changes with them.
+        </p>
+
+        <h2>A language between you and the computer</h2>
+        <p>
+            The computer itself only understands long lists of numbers, which are hard for people to read and write.
+            So people write programs in a <Term id="programming-language">programming language</Term>: a written
+            language with a small vocabulary and strict rules, made so that a person can read it and a tool can turn
+            it into something the computer runs. Froglet is one of those languages. The text of a program, as you
+            write it, is called its <Term id="source-code">source code</Term>, and a Froglet source file has a name
+            that ends in <code>.flet</code>.
+        </p>
+        <p>
+            The tool that reads Froglet source code is called <code>frog</code>. Before running anything, it reads the
+            whole file and checks it against the rules of the language. That reading part is
+            the <Term id="compiler">compiler</Term>. If the file breaks a rule, the compiler stops with a message
+            that says what is wrong and where, and nothing runs. If the file is correct, the program runs.
+        </p>
+
+        <h2>Exactly what you wrote</h2>
+        <p>
+            Because the computer does not guess, a small difference in what you write is a different program. These
+            two lines look alike, but they do not say the same thing:
+        </p>
+        <Example id="learn/01-what-is-a-program/exactly"/>
+        <p>
+            The first line shows the text <code>2 + 3</code>, exactly as written between the quotes: for the computer,
+            text between quotes is just characters. The second line has no quotes, so it is a calculation, and the
+            computer shows its result. Learning to program is mostly learning to say exactly what you mean.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> Without looking at the output, write down what this program prints, line by
+            line. Then open the solution.
+            <Code text={"print(\"three\")\nprint(\"two\")\nprint(\"one\")\nprint(\"one\" + \"two\")"}/>
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/01-what-is-a-program/predict"/>
+                <p>
+                    The lines come out in the order they are written, not in the order of the numbers they name. In
+                    the last line, <code>+</code> between two pieces of text joins them, with no space added.
+                </p>
+            </details>
+        </Note>
+
+        <h2>Mistakes are normal</h2>
+        <p>
+            Every programmer, beginner or expert, writes programs that do not work the first time. A message from the
+            compiler is not a failure: it is the tool helping you find the place to fix. You will meet the first ones
+            in <Xref page="learn/03-first-program">Your first program</Xref>, and a whole
+            page, <Xref page="learn/11-mistakes">When things go wrong</Xref>, teaches how to read them.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A program is a list of instructions that the computer follows exactly, in order.</li>
+            <li>Programs are written in a programming language; Froglet files end in <code>.flet</code>.</li>
+            <li>The compiler reads and checks the whole file first; a correct program then runs and shows its
+                output.</li>
+            <li>Text between quotes is shown as it is; a calculation without quotes is worked out.</li>
+        </ul>
+        <p>Next: <Xref page="learn/02-install">Installing Froglet</Xref>.</p>
+    </Page>;
+}

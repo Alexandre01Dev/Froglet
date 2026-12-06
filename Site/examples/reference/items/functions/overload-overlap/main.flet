@@ -1,0 +1,2 @@
+fun half(n: Int): Int { return n / 2 }
+fun half(n: Float): Float { return n / 2.0 }    // Int and Float overlap: a number fits both

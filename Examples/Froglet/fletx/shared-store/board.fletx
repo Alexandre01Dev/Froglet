@@ -1,0 +1,10 @@
+// The store: this file's shared state. Another file reads a field with board.rows() and writes it with
+// board.setRows(...); setRows does nothing when the value is the one held.
+include std.dom;
+
+export record Row { id: String, label: String }
+
+store {
+    rows: List<Row> = []
+    selected: String = ""
+}

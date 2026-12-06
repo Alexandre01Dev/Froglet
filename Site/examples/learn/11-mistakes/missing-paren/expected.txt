@@ -1,0 +1,6 @@
+error FLET1103: Expected CloseParenthesisToken, found OpenBraceToken.
+  --> main.flet:2:15
+  |
+2 | if (lives > 0 {
+  |               ^
+error: Compilation failed: 1 error

@@ -8,7 +8,7 @@ page then shows. `Docs/FROGPKG.md` describes the registry; this page is for pack
 | Piece | Where | Checked by |
 |---|---|---|
 | Manifest | `project.pad` at the root | `frog publish` and the registry (refused if invalid) |
-| Sources | `.flet` files: `<name>.flet` is module `<name>`, `<name>/x.flet` is `<name>.x` | the compiler, as a package (`CompileAsPackage`) |
+| Sources | `.flet` files under the short name: for `alice.json`, `json.flet` is module `alice.json`, `json/x.flet` is `alice.json.x` | the compiler, as a package (`CompileAsPackage`) |
 | Documentation | `///` comments on what the modules export, a `README.md`, pages under `docs/` | `frog doc`, then the registry (`FD001`…`FD015`) |
 | Runnable examples | ```` ```froglet run ```` fences in the README or `docs/`, each followed by an ```` ```output ```` block | `frog publish` runs each one and refuses a wrong output |
 | Tests | `*_test.flet` files | `frog test` (run them before publishing; not sent to readers) |
@@ -16,20 +16,28 @@ page then shows. `Docs/FROGPKG.md` describes the registry; this page is for pack
 
 ### The manifest
 
-```text
-name        json                     # a-z, 0-9, _ and -, starting with a letter; never reused
-version     1.0.0                    # semantic version; a version is immutable once published (yank, never replace)
-froglet     0.1                      # the language version it is written for
-description Write simple JSON objects from Froglet
-license     MIT                      # an SPDX expression
-keywords    json format
-repository  https://example.org/json # http(s) only
-include     std                      # the modules it uses (a package reaches nothing it does not include)
-dependency  text ^0.1.0              # one line per dependency, with a version range
-capabilities fs                      # only if it needs one: fs, net, process, env, time
+```froglet
+// project.pad
+project alice.json {                        // owner.name: your account or organisation, then the name; never reused
+    version     = "1.0.0"                   // semantic version; a version is immutable once published (yank, never replace)
+    froglet     = "0.1"                     // the language version it is written for
+    description = "Write simple JSON objects from Froglet"
+    license     = "MIT"                     // an SPDX expression
+    keywords    = ["json", "format"]
+    repository  = "https://example.org/json" // http(s) only
+    include std                             // the modules it uses (a package reaches nothing it does not include)
+    capabilities fs                         // only if it needs one: fs, net, process, env, time
+
+    dependencies {
+        alice.text = "^0.1.0"               // one entry per dependency, by owner.name, with a version range
+    }
+}
 ```
 
-Names are descriptive English words (`append-log`, `paged-history`, `bounded-cache`), not brand names. A package that
+The owner is your frogpkg account or one of your organisations: only its members publish under it, and `std` and
+`froglet` belong to the language (Docs/PACKAGES.md, "Package names"). Each part is lowercase letters, digits and `_`,
+starting with a letter. Names are descriptive English words (`append_log`, `paged_history`, `bounded_cache`), not
+brand names; a brand belongs in the owner, whose verified domain shows as a badge (Docs/FROGPKG.md, "Owners"). A package that
 declares no `capabilities` line is held to none: compiling it with `CompileAsPackage` refuses any use of the file
 system, the network, processes or the environment (FLET1736).
 

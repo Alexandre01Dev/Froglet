@@ -1,0 +1,6 @@
+error FLET2005: Expected a value of type 'Int8', found 'Int'.
+  --> main.flet:2:1
+  |
+2 | level += 1
+  | ^^^^^
+error: Runtime error

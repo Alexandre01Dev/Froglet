@@ -1,0 +1,9 @@
+record Pet {
+    name: String,
+    kind: String,
+    age: Int
+}
+
+var rex: Pet = Pet(name: "Rex", kind: "dog", age: 3)
+print(rex)
+print(rex.name, "is a", rex.kind, "aged", rex.age)

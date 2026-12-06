@@ -1,0 +1,5 @@
+record Person { name: String, age: Int }
+var ada = Person(name: "Ada", age: 36)
+print(ada with { height: 3 })
+print(ada with { age: 1, age: 2 })
+print(ada with { age: "old" })

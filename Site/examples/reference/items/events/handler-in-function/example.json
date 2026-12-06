@@ -1,0 +1,1 @@
+{ "id": "reference/items/events/handler-in-function", "expectCodes": ["FLET1212"], "expectExit": 1 }

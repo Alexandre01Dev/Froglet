@@ -1,0 +1,7 @@
+var ints = [1, 2]                         // List<Int>
+var floats = [1, 2.5]                     // List<Float>: numbers promote
+var anything = [1, "a"]                   // List<Any>
+anything.add(true)
+List<String> names = []                   // [] takes the declared type
+names.add("Kat")
+print(ints, floats, anything, names)

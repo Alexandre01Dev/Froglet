@@ -1,0 +1,10 @@
+project std.cli {
+    bundled
+    description = "A terminal program's arguments, standard input and standard error"
+    license     = "Froglet"
+    platforms     windows, macos, linux
+    modules       std.cli
+    implementation {
+        module = "Froglet.StandardLibrary.Cli.StandardCliModule"
+    }
+}

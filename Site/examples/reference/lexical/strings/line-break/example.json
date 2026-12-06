@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/strings/line-break", "expectCodes": ["FLET1004","FLET1101","FLET1102"], "expectExit": 1 }

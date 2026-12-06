@@ -1,3 +1,4 @@
+using System.Globalization;
 using Froglet.Bytecode;
 using Froglet.Runtime;
 using Froglet.Syntax;
@@ -28,6 +29,9 @@ internal sealed partial class BytecodeCompiler
     private readonly Dictionary<ModuleState, int> _glueStarts = [];
     private readonly Dictionary<ModuleState, Dictionary<string, ExternConstant>> _externConstants = [];
     private readonly Dictionary<ModuleState, Dictionary<string, ExternHandleDeclarationSyntax>> _externHandles = [];
+
+    /// <summary>Where the current module's glue starts, or -1: <see cref="SetCurrentModule"/> keeps it.</summary>
+    private int _currentGlueStart = -1;
 
     private sealed record ExternConstant(string Name, string TypeName, FletValue Value, TextSpan Span);
 
@@ -69,6 +73,32 @@ internal sealed partial class BytecodeCompiler
         if (function is null || field.DeclaringType is not { } owner || !ReferenceEquals(owner.Module, function.Module))
             return false;
         return IsInGlue(function.Module, function.DeclarationSpan.Start) && IsInGlue(owner.Module, owner.NameSpan.Start);
+    }
+
+    /// <summary>
+    /// A name of the program's own text that starts with <c>__ffi_</c>: the prefix is the handle glue's, whose
+    /// functions read a handle's pointer, wrap a pointer in a new handle and release it. A program that called them
+    /// could hold one pointer in two handles or release it twice, so it cannot name them (FLET1860).
+    /// </summary>
+    private void RefuseGlueNames(SourceModule module)
+    {
+        int glue = GlueStartOf(_currentModule);
+        foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
+        {
+            if (glue >= 0 && statement.Span.Start >= glue)
+                break;
+            foreach (NameExpressionSyntax name in statement.DescendantsAndSelf().OfType<NameExpressionSyntax>())
+            {
+                if (name.IdentifierToken.Text.StartsWith(FletExternGlueSynthesis.ReservedPrefix, StringComparison.Ordinal))
+                {
+                    Report("FLET1860",
+                        $"'{name.IdentifierToken.Text}' is a name of the compiler's handle code: names starting with " +
+                        $"'{FletExternGlueSynthesis.ReservedPrefix}' are reserved, and a handle is used only through its " +
+                        "externs and dispose().",
+                        name.IdentifierToken.Span);
+                }
+            }
+        }
     }
 
     private Dictionary<string, ExternHandleDeclarationSyntax> HandlesOf(ModuleState module)
@@ -118,16 +148,13 @@ internal sealed partial class BytecodeCompiler
 
     // ------------------------------------------------------------------------------------------------- constants
 
-    private void DeclareExternConstant(ExternConstantDeclarationSyntax constant, bool isExported)
+    /// <remarks>
+    /// An exported constant is importable like an exported function (<c>import raw.{SQLITE_OK}</c>, <c>import raw.*</c>
+    /// or <c>include raw</c>), and the importing module reads the same literal (<see cref="LinkExternConstantImport"/>).
+    /// </remarks>
+    private void DeclareExternConstant(ExternConstantDeclarationSyntax constant)
     {
         string name = constant.Identifier.Text;
-        if (isExported)
-        {
-            Report("FLET1861",
-                $"Extern constant '{name}' cannot be exported yet: it is private to its module. Export a function " +
-                "that uses it, or declare the constant where it is used.",
-                constant.Span);
-        }
         if (!_externConstants.TryGetValue(_currentModule, out Dictionary<string, ExternConstant>? constants))
             _externConstants[_currentModule] = constants = new Dictionary<string, ExternConstant>(StringComparer.Ordinal);
         if (constants.ContainsKey(name) || IsDeclaredUserTypeName(_currentModule, name))
@@ -208,12 +235,41 @@ internal sealed partial class BytecodeCompiler
                 problem = $"{typeName} constant '{name}' needs a number literal.";
                 return false;
             }
+            if (!numeric.Contains(real.Value))
+            {
+                problem = $"{real.Value.ToString(CultureInfo.InvariantCulture)} is outside the range of {typeName}, " +
+                          $"the type of constant '{name}'.";
+                return false;
+            }
             value = FletValue.FromFloat(real.Value);
             return true;
         }
         problem = $"Extern constant '{name}' has type '{typeName}'; a constant is a Bool, a number type, a String or " +
                   "a Pointer.";
         return false;
+    }
+
+    /// <summary>
+    /// An import of another module's exported extern constant: the importing module reads the same literal under the
+    /// local name. A local name already taken is FLET1308, as for any import.
+    /// </summary>
+    /// <returns>Whether the import named an extern constant.</returns>
+    private bool LinkExternConstantImport(ModuleState module, ResolvedModuleImport import)
+    {
+        if (import.SourceModule is null ||
+            !_externConstants.TryGetValue(_modules[import.SourceModule], out Dictionary<string, ExternConstant>? exported) ||
+            !exported.TryGetValue(import.SourceSymbolName!, out ExternConstant? constant))
+            return false;
+        if (!_externConstants.TryGetValue(module, out Dictionary<string, ExternConstant>? constants))
+            _externConstants[module] = constants = new Dictionary<string, ExternConstant>(StringComparer.Ordinal);
+        bool taken = module.Functions.ContainsKey(import.LocalName) || module.NativeFunctions.ContainsKey(import.LocalName) ||
+                     module.Classes.ContainsKey(import.LocalName) || module.Records.ContainsKey(import.LocalName) ||
+                     constants.TryGetValue(import.LocalName, out ExternConstant? existing) && !ReferenceEquals(existing, constant);
+        if (taken)
+            Report("FLET1308", $"Import name '{import.LocalName}' conflicts with another symbol.", import.Span);
+        else
+            constants[import.LocalName] = constant;
+        return true;
     }
 
     /// <summary>The value of a literal, a negated number literal, or null for anything else.</summary>

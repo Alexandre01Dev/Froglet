@@ -57,7 +57,7 @@ internal static class ProgramRunner
         return builder.Build();
     }
 
-    private static IReadOnlyList<FletNativeLibrary> InstalledNativeLibraries(FletProjectManifest? manifest)
+    private static FletNativeLibrary[] InstalledNativeLibraries(FletProjectManifest? manifest)
     {
         if (manifest is null)
             return [];

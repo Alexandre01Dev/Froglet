@@ -75,6 +75,8 @@
              integrity and unpacks it as an install does (FrogArchive). Nothing of its signatures is reached, so the
              trimmer drops BouncyCastle. -->
         <ProjectReference Include="../../Froglet.Packages/Froglet.Packages.csproj" />
+        <!-- The runner itself: the same compile and run as frog examples check and frog publish. -->
+        <ProjectReference Include="../../Froglet.CodeRun/Froglet.CodeRun.csproj" />
     </ItemGroup>
 
     <!-- Froglet.Syntax derives a node's children from its properties by reflection

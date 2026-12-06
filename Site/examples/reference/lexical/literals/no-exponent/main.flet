@@ -1,0 +1,1 @@
+var big = 1e3                   // no exponent notation: write 1000.0

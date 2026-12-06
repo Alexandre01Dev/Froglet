@@ -144,11 +144,11 @@ public sealed class GpuContractTests
 
     public static TheoryData<string, string, string> Constructs => new()
     {
-        { "var a = 1 ?? 2;", "FLET1930", "The operator '??' does not exist in a kernel." },
-        { "var a = i is Int;", "FLET1930", "The construct 'IsExpression' does not exist in a GPU kernel." },
-        { "var a = i as Float;", "FLET1930", "The construct 'CastExpression' does not exist in a GPU kernel." },
-        { "var a = 32px;", "FLET1930", "The literal '32px' does not exist in a kernel." },
-        { "var a = 1;\n        a ??= 2;", "FLET1930", "The assignment '??=' does not exist in a kernel." },
+        { "var a = 1 ?? 2;", "FLET1950", "The operator '??' does not exist in a kernel." },
+        { "var a = i is Int;", "FLET1950", "The construct 'IsExpression' does not exist in a GPU kernel." },
+        { "var a = i as Float;", "FLET1950", "The construct 'CastExpression' does not exist in a GPU kernel." },
+        { "var a = 32px;", "FLET1950", "The literal '32px' does not exist in a kernel." },
+        { "var a = 1;\n        a ??= 2;", "FLET1950", "The assignment '??=' does not exist in a kernel." },
     };
 
     [Theory]

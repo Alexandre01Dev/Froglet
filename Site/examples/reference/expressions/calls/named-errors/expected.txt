@@ -1,0 +1,43 @@
+error FLET1290: Function 'move' has no parameter named 'dz'. Did you mean 'dx'?
+  --> main.flet:2:17
+  |
+2 | print(move(1.0, dz: 2.0))             // no such parameter
+  |                 ^^
+
+error FLET1293: Function 'move' is missing an argument for parameter 'dx'.
+  --> main.flet:2:7
+  |
+2 | print(move(1.0, dz: 2.0))             // no such parameter
+  |       ^^^^^^^^^^^^^^^^^^
+
+error FLET1291: Parameter 'x' of Function 'move' receives more than one argument.
+  --> main.flet:3:17
+  |
+3 | print(move(1.0, x: 2.0, dx: 1.0))     // x given twice
+  |                 ^^^^^^
+
+error FLET1292: A positional argument cannot follow a named argument.
+  --> main.flet:4:21
+  |
+4 | print(move(dx: 1.0, 2.0))             // positional after named
+  |                     ^^^
+
+error FLET1293: Function 'move' is missing an argument for parameter 'x'.
+  --> main.flet:4:7
+  |
+4 | print(move(dx: 1.0, 2.0))             // positional after named
+  |       ^^^^^^^^^^^^^^^^^^
+
+error FLET1293: Function 'move' is missing an argument for parameter 'x'.
+  --> main.flet:5:7
+  |
+5 | print(move(dy: 1.0))                  // x and dx missing
+  |       ^^^^^^^^^^^^^
+
+error FLET1205: Function 'move' expects between 2 and 3 argument(s), but received 4.
+  --> main.flet:6:7
+  |
+6 | print(move(1.0, 2.0, 3.0, 4.0))       // too many
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 7 errors
+  → frog explain FLET1205 shows why, with an example and its fix.

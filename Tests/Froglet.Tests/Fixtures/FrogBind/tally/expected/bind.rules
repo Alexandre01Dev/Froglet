@@ -1,0 +1,12 @@
+lang c
+lib tally
+header vendor/tally.h
+free tally_describe tally_string_free
+macro TALLY_SQUARE(x: int64_t): int64_t
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle tally Tally close tally_close  # default: the one function that takes a tally * and is named like a release
+# param tally_add values List<Int64>  # default: a const int64_t * followed by its size_t count is one list
+# param tally_min_max min ref Int64  # default: a int64_t * is an out-parameter
+# param tally_min_max max ref Int64  # default: a int64_t * is an out-parameter
+# param tally_string_free text Pointer?  # default: tally_string_free is the release a free rule names; Froglet calls it on the text itself

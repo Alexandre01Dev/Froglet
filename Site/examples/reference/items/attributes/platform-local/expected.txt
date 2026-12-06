@@ -1,0 +1,7 @@
+error FLET4126: '@platform' goes before a declaration at module scope, not inside a class, a function or a block: use 'when platform' there.
+  --> main.flet:2:5
+  |
+2 |     @platform(windows)
+  |     ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,7 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:13
+  |
+1 | var mask = 0xFF
+  |             ^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1101 shows why, with an example and its fix.

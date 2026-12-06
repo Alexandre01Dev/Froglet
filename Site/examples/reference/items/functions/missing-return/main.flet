@@ -1,0 +1,10 @@
+fun sign(n: Int): Int {
+    if (n > 0) {
+        return 1
+    }
+    if (n < 0) {
+        return -1
+    }
+}                               // n == 0 reaches the end: the result is null
+print(sign(5))
+print(sign(0))

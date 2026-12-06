@@ -1,0 +1,9 @@
+event scored(player: String, points: Int)
+
+on scored(player: String, points: String) {
+    print(player, points)
+}
+
+on scored(player) {
+    print(player)
+}

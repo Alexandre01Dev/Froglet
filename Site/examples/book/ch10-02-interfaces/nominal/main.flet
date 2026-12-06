@@ -1,0 +1,9 @@
+interface Named {
+    fun name(): String
+}
+
+class Rock {
+    fun name(): String { return "rock" }
+}
+
+Named n = Rock()

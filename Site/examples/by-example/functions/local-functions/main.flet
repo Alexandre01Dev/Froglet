@@ -1,0 +1,14 @@
+fun countdown(from: Int): List<Int> {
+    var seen: List<Int> = []
+    fun step(n: Int) {
+        if (n < 0) {
+            return
+        }
+        seen.add(n)
+        step(n - 1)
+    }
+    step(from)
+    return seen
+}
+
+print(countdown(3))

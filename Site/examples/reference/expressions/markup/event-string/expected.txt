@@ -1,0 +1,7 @@
+error FLET1919: onClick takes a function, not a string: onClick={listener}.
+  --> view.fletx:3:28
+  |
+3 |     return <button onClick="go()">Go</button>;
+  |                            ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

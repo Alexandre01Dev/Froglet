@@ -1,0 +1,4 @@
+var label = "n = "                    // untyped: checked when the line runs
+var n = 3
+print(label + str(n))
+print(label + n)

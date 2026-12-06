@@ -1,0 +1,4 @@
+Bool? missing = false
+print(missing ?? false || true)   // (missing ?? false) || true
+Int? none = null
+print(none ?? 1 + 2)              // none ?? (1 + 2)

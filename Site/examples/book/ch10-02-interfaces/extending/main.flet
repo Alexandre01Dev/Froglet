@@ -1,0 +1,20 @@
+interface Named {
+    fun name(): String
+}
+
+interface Pet : Named {
+    fun owner(): String
+}
+
+class Cat : Pet {
+    fun name(): String { return "Mo" }
+    fun owner(): String { return "Kat" }
+}
+
+fun label(n: Named): String {
+    return "<${n.name()}>"
+}
+
+Pet p = Cat()
+print(label(p), p.owner())
+print(p is Named, Cat() is Pet)

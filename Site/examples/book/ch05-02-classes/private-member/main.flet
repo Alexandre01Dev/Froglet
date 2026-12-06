@@ -1,0 +1,9 @@
+class Account {
+    private var balance: Int = 0
+    fun deposit(n: Int) { this.balance += n }
+    fun total(): Int { return this.balance }
+}
+
+var a = Account()
+a.deposit(10)
+print(a.balance)

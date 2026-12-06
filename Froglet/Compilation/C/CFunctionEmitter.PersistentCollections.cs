@@ -31,6 +31,40 @@ internal sealed partial class CFunctionEmitter
                 "collection's nodes are shared between its versions, and the cycle collector cannot count those edges.")
             : null;
 
+    /// <summary>
+    /// Whether the member call at <paramref name="index"/> may write into its receiver rather than copy it. The runtime's
+    /// <c>_reuse</c> forms change the receiver in place when its count (and a node's) says nobody else holds it, and
+    /// copy as before otherwise; that is only right when the old value is unreachable once the call returns:
+    /// <list type="bullet">
+    /// <item>the receiver's slot holds a count of its own — a local's last read takes its count
+    /// (<c>current = current.set(...)</c> is usually this), or a temporary of a chain (<c>l.add(1).add(2)</c>) — and the
+    /// call consumes the slot, so that count was the frame's only way to the old value;</item>
+    /// <item>or it is lent by a counted local and the very next instruction stores the result back into that local,
+    /// with no other loan of the local on the stack and no ref or closure reaching it.</item>
+    /// </list>
+    /// </summary>
+    private bool ReusesReceiver(int index, int receiver)
+    {
+        if (!IsBorrowed(receiver))
+            return true;
+        if (index + 1 >= typed.EndPoint || _labels.Contains(index + 1) ||
+            module.Instructions[index + 1] is not { OpCode: OpCode.StoreLocal } store ||
+            !IsBorrowed(receiver) || !_loanRoots.TryGetValue(receiver, out int local) || local != store.Operand ||
+            IsUncountedLocal(local) || IsCapturedSlot(local))
+            return false;
+        foreach ((int depth, int root) in _loanRoots)
+        {
+            if (depth != receiver && root == local && IsBorrowed(depth))
+                return false;
+        }
+        for (int at = _function.EntryPoint; at < typed.EndPoint; at++)
+        {
+            if (module.Instructions[at] is { OpCode: OpCode.CreateLocalReference } reference && reference.Operand == local)
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>A persistent collection built from a source: a List's elements, or a Map's entries, of the same layout.</summary>
     private bool TryEmitPersistentFromSource(int index, FlowState state, int depth, CValueModel.CollectionLayout layout,
         out FletCFallbackReason? reason)
@@ -109,8 +143,9 @@ internal sealed partial class CFunctionEmitter
                     return false;
                 string cell = PinCell(index, list, layout);
                 string owned = DeclareOwnedElement(index, element, value!);
-                return TryStoreOwnedCall(index, receiver, $"froglet_vector_add({cell}, {definition}, &{owned}, status)",
-                    out reason);
+                return TryStoreOwnedCall(index, receiver, ReusesReceiver(index, receiver)
+                    ? $"froglet_vector_add_reuse({list}, {definition}, &{owned}, status)"
+                    : $"froglet_vector_add({cell}, {definition}, &{owned}, status)", out reason);
             }
 
             case ("set", 2):
@@ -127,8 +162,9 @@ internal sealed partial class CFunctionEmitter
                 string slot = EmitCountedSlot(index, $"{cell}->count", position!, "FROGLET_LIST_INDEX",
                     "PersistentList index must be an Int within bounds.");
                 string owned = DeclareOwnedElement(index, element, value!);
-                return TryStoreOwnedCall(index, receiver,
-                    $"froglet_vector_set({cell}, {definition}, {slot}, &{owned}, status)", out reason);
+                return TryStoreOwnedCall(index, receiver, ReusesReceiver(index, receiver)
+                    ? $"froglet_vector_set_reuse({list}, {definition}, {slot}, &{owned}, status)"
+                    : $"froglet_vector_set({cell}, {definition}, {slot}, &{owned}, status)", out reason);
             }
 
             case ("removeLast", 0):
@@ -191,8 +227,9 @@ internal sealed partial class CFunctionEmitter
                     .AppendLine(";");
                 _body.Append("    ").Append(entry).Append(".value = ")
                     .Append(keys.CountedValues ? $"froglet_retain({value})" : value).AppendLine(";");
-                return TryStoreOwnedCall(index, receiver,
-                    $"froglet_champ_set({pinned}, {definition}, (const char *)&{entry}, status)", out reason);
+                return TryStoreOwnedCall(index, receiver, ReusesReceiver(index, receiver)
+                    ? $"froglet_champ_set_reuse({map}, {definition}, (const char *)&{entry}, status)"
+                    : $"froglet_champ_set({pinned}, {definition}, (const char *)&{entry}, status)", out reason);
             }
 
             case ("remove", 1):
@@ -200,8 +237,9 @@ internal sealed partial class CFunctionEmitter
                 if (TrySortedKey(index, state, depth - 1, keys, out reason) is not { } key)
                     return false;
                 string pinned = PinCell(index, map, layout);
-                return TryStoreOwnedCall(index, receiver, $"froglet_champ_remove({pinned}, {definition}, &{key}, status)",
-                    out reason);
+                return TryStoreOwnedCall(index, receiver, ReusesReceiver(index, receiver)
+                    ? $"froglet_champ_remove_reuse({map}, {definition}, &{key}, status)"
+                    : $"froglet_champ_remove({pinned}, {definition}, &{key}, status)", out reason);
             }
 
             default:

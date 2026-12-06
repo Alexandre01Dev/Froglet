@@ -1,0 +1,12 @@
+class Shape {
+    var name: String = ""
+
+    init named(name: String) {
+        this.name = name
+    }
+}
+
+class Circle extends Shape {
+}
+
+var c = Circle.named("wheel")

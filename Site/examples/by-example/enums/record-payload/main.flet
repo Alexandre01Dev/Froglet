@@ -1,0 +1,10 @@
+record Point { x: Int, y: Int }
+enum Event { Click(Point), Key(String) }
+
+var events = [Event.Click(Point(x: 3, y: 4)), Event.Key("q")]
+for (e in events) {
+    match (e) {
+        Event.Click(p) => print("click at", p.x, p.y)
+        Event.Key(k) => print("key", k)
+    }
+}

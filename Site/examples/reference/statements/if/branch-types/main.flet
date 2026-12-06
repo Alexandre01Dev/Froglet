@@ -1,0 +1,9 @@
+var n = 7
+var whole = if (n > 5) 1 else 2.5            // Int and Float: Float
+print(whole, whole is Float)
+var name = if (n > 5) "frog" else null       // String and null: String?
+print(name ?? "none")
+fun check(n: Int): Int {
+    return if (n >= 0) n else throw Error("NEGATIVE", "n is negative")   // throw fits any type
+}
+print(check(3))

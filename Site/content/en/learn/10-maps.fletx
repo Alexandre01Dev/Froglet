@@ -1,0 +1,89 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/09-functions"]}>
+        <p>
+            A list finds a value by its position. Often you know something else: a person's name, and you want their
+            phone number; a product, and you want its price. A <Term id="map">map</Term> finds a value by a name of
+            your choice, as a dictionary finds a definition by its word.
+        </p>
+
+        <h2>Keys and values</h2>
+        <p>
+            A map is a set of pairs. In each pair, the <Term id="key">key</Term> is what you look up and
+            the value is what you find. A map is written between braces, each pair as a key, a colon and a value,
+            the pairs separated by commas. Its type names both kinds: <code>{"Map<String, String>"}</code> has
+            String keys and String values.
+        </p>
+        <Example id="learn/10-maps/phone-book"/>
+        <p>
+            <code>phones["Mo"]</code> reads the value of the key <code>"Mo"</code>: the same square brackets as a
+            list, with a key instead of an index. Each key appears at most once in a map; values may repeat.
+        </p>
+
+        <h2>Adding, changing, removing</h2>
+        <p>
+            Assigning to a key adds the pair when the key is new, and replaces the value when it is already there.
+            The method <code>remove(key)</code> takes a pair out, and <code>containsKey(key)</code> says whether a
+            key is in the map.
+        </p>
+        <Example id="learn/10-maps/changing"/>
+
+        <h2>Going through a map</h2>
+        <p>
+            A <code>for</code> loop over a map gives its keys, in the order they were added. The value of each key
+            is then one lookup away:
+        </p>
+        <Example id="learn/10-maps/each"/>
+
+        <h2>A key that is not there</h2>
+        <p>
+            Reading a key that the map does not hold is a mistake, found while the program runs:
+        </p>
+        <Example id="learn/10-maps/missing-oops"/>
+        <p>
+            There are two ways to avoid it. Ask first with <code>containsKey</code>, or use the
+            method <code>get(key, fallback)</code>, which gives the value of the key, or the fallback when the key
+            is missing:
+        </p>
+        <Example id="learn/10-maps/safe"/>
+
+        <h2>Counting with a map</h2>
+        <p>
+            Maps are perfect for counting. For each word, add one to its count; <code>get(word, 0)</code> gives 0
+            the first time a word is seen, so the first count is 1:
+        </p>
+        <Example id="learn/10-maps/counting"/>
+        <p>
+            Notice that a map can start empty, written <code>{"{}"}</code>, as long as its type is written.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> A class voted for its favourite
+            colour: <code>{"[\"red\", \"blue\", \"red\", \"green\", \"red\", \"blue\"]"}</code>. Count the votes in a map,
+            print each colour with its count, then find and print the winner.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/10-maps/votes"/>
+                <p>
+                    The second loop keeps the best colour seen so far, as the best score was found
+                    in <Xref page="learn/08-lists">Lists</Xref>.
+                </p>
+            </details>
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A map holds key and value pairs: <code>{"{\"tea\": 3, \"cake\": 4}"}</code>, of
+                type <code>{"Map<String, Int>"}</code>.</li>
+            <li><code>map[key]</code> reads a value; <code>map[key] = value</code> adds or replaces one;
+                the method <code>remove(key)</code> takes a pair out.</li>
+            <li>A missing key stops the program with <code>FLET2502</code>: check
+                with <code>containsKey</code> or read with <code>get(key, fallback)</code>.</li>
+            <li><code>for (key in map)</code> visits the keys in the order they were added.</li>
+        </ul>
+        <p>Next: <Xref page="learn/11-mistakes">When things go wrong: reading errors</Xref>.</p>
+    </Page>;
+}

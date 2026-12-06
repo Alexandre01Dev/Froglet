@@ -1,0 +1,3 @@
+Pet(Rex, dog, 3)
+Pet(Rex, dog, 4)
+true

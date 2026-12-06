@@ -23,34 +23,70 @@ internal sealed class WorkbenchLowerer
     private List<FletSourceMapSegment> _segments = [];
 
     public WorkbenchLowerer(LanguageDeclaration language, IReadOnlyList<WorkbenchToken> tokens,
-        List<WorkbenchDiagnostic> diagnostics, string fileName, string? runtimeInclude)
+        List<WorkbenchDiagnostic> diagnostics, string fileName, string? runtimeInclude, int outputCap)
     {
         _language = language;
         _tokens = tokens;
         _diagnostics = diagnostics;
         _fileName = fileName;
         _runtimeInclude = runtimeInclude;
+        _outputLeft = outputCap;
+        _outputCap = outputCap;
+        _stepsLeft = Math.Max(MinimumSteps, StepsPerToken * tokens.Count);
     }
 
     /// <summary>The prefix of the functions a typed splice calls (<c>{text: String}</c>).</summary>
     public const string CheckPrefix = "__wb_";
 
-    public (string Text, List<FletSourceMapSegment> Segments) Lower(CstNode root)
+    /// <summary>
+    /// Elements lowered at most, per token of the file (and at least <see cref="MinimumSteps"/>): a template that
+    /// splices a recursive child twice doubles its work at each level, with or without output.
+    /// </summary>
+    public const int StepsPerToken = 64;
+
+    public const int MinimumSteps = 1 << 16;
+
+    private readonly HashSet<CstNode> _lowering = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<string> _selfSplices = new(StringComparer.Ordinal);
+    private string? _rendering;
+    private readonly int _outputCap;
+    private int _outputLeft;
+    private int _stepsLeft;
+
+    /// <summary>Thrown when the lowering exceeds its output or its steps; the diagnostic is already reported.</summary>
+    private sealed class Stopped : Exception;
+
+    /// <summary>The generated text and its segments, or null when the lowering ran away (FLW1201 is reported).</summary>
+    public (string Text, List<FletSourceMapSegment> Segments)? Lower(CstNode root)
     {
-        LowerNode(root);
-        if (_checkedTypes.Count > 0)
+        try
         {
-            // A typed splice is a call to an identity function of that type: a value of another type is a type error
-            // at the spliced child, which the source map puts where the user wrote it.
-            Glue("\n", root.Span);
-            foreach (string type in _checkedTypes)
-                Glue($"fun {CheckPrefix}{type}(value: {type}): {type} {{ return value; }}\n", root.Span);
+            LowerNode(root);
+            if (_checkedTypes.Count > 0)
+            {
+                // A typed splice is a call to an identity function of that type: a value of another type is a type
+                // error at the spliced child, which the source map puts where the user wrote it.
+                Glue("\n", root.Span);
+                foreach (string type in _checkedTypes)
+                    Glue($"fun {CheckPrefix}{type}(value: {type}): {type} {{ return value; }}\n", root.Span);
+            }
+        }
+        catch (Stopped)
+        {
+            return null;
         }
         return (_output.ToString(), _segments);
     }
 
     private void LowerElement(CstElement element, CstNode context)
     {
+        if (--_stepsLeft < 0)
+        {
+            _diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Output,
+                $"the lowering does more than {Math.Max(MinimumSteps, StepsPerToken * _tokens.Count)} steps: a template " +
+                "splices the same part of the file too many times", new TextSpan(0, 0)));
+            throw new Stopped();
+        }
         if (element.Node is { } node)
             LowerNode(node);
         else
@@ -61,13 +97,32 @@ internal sealed class WorkbenchLowerer
     {
         if (node.IsError)
             return;
-        if (_language.Lowerings.TryGetValue(node.Rule, out Template? template))
+        // A template that splices a node it is inside of ({Script} in Scene's template) would lower it forever.
+        if (!_lowering.Add(node))
         {
-            Render(template, node, token: null);
+            string owner = _rendering ?? node.Rule;
+            if (_selfSplices.Add(owner + " " + node.Rule))
+            {
+                _diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Output,
+                    $"the lowering of '{owner}' splices '{node.Rule}', which it is inside of: a template may splice " +
+                    "what its node holds, not a node it is part of", node.Span));
+            }
             return;
         }
-        foreach (CstElement child in node.Children)
-            LowerElement(child, node);
+        try
+        {
+            if (_language.Lowerings.TryGetValue(node.Rule, out Template? template))
+            {
+                Render(template, node, token: null);
+                return;
+            }
+            foreach (CstElement child in node.Children)
+                LowerElement(child, node);
+        }
+        finally
+        {
+            _lowering.Remove(node);
+        }
     }
 
     private void LowerToken(int index, CstNode context)
@@ -76,6 +131,11 @@ internal sealed class WorkbenchLowerer
         if (token.Kind == WorkbenchTokenKind.Froglet)
         {
             Verbatim(token.Text, token.Span.Start);
+            // A hole whose last line holds a // comment would comment out the glue after it: end that line. A newline
+            // is only whitespace to Froglet, so one written for a "//" inside a string does no harm.
+            int lastLine = token.Text.LastIndexOf('\n') + 1;
+            if (token.Text.IndexOf("//", lastLine, StringComparison.Ordinal) >= 0)
+                Glue("\n", token.Span);
             return;
         }
         if (_language.Lowerings.TryGetValue(token.Name, out Template? template))
@@ -90,20 +150,29 @@ internal sealed class WorkbenchLowerer
     private void Render(Template template, CstNode node, WorkbenchToken? token)
     {
         TextSpan anchor = token?.Span ?? node.Span;
-        foreach (TemplatePart part in template.Parts)
+        string? outer = _rendering;
+        _rendering = template.Owner;
+        try
         {
-            switch (part)
+            foreach (TemplatePart part in template.Parts)
             {
-                case TextPart text:
-                    Glue(text.Text, anchor);
-                    break;
-                case SplicePart splice:
-                    RenderSplice(splice, node, token, anchor);
-                    break;
-                case EachPart each:
-                    RenderEach(each, node);
-                    break;
+                switch (part)
+                {
+                    case TextPart text:
+                        Glue(text.Text, anchor);
+                        break;
+                    case SplicePart splice:
+                        RenderSplice(splice, node, token, anchor);
+                        break;
+                    case EachPart each:
+                        RenderEach(each, node);
+                        break;
+                }
             }
+        }
+        finally
+        {
+            _rendering = outer;
         }
     }
 
@@ -296,16 +365,29 @@ internal sealed class WorkbenchLowerer
 
     // ───────────────────────────── output ─────────────────────────────
 
+    /// <summary>Counts what is written (captured text once, when it is first written) against the output cap.</summary>
+    private void Spend(int length)
+    {
+        _outputLeft -= length;
+        if (_outputLeft >= 0)
+            return;
+        _diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Output,
+            $"the lowering writes more than {_outputCap} characters", new TextSpan(0, 0)));
+        throw new Stopped();
+    }
+
     private void Glue(string text, TextSpan anchor)
     {
         if (text.Length == 0)
             return;
+        Spend(text.Length);
         _segments.Add(new FletSourceMapSegment(new TextSpan(_output.Length, text.Length), anchor, Verbatim: false));
         _output.Append(text);
     }
 
     private void Verbatim(string text, int sourceStart)
     {
+        Spend(text.Length);
         _segments.Add(new FletSourceMapSegment(new TextSpan(_output.Length, text.Length), new TextSpan(sourceStart, text.Length), Verbatim: true));
         _output.Append(text);
     }

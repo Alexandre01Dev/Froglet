@@ -1,0 +1,11 @@
+struct Vec2 {
+    var x: Int = 0
+    var y: Int = 0
+}
+var a = Vec2()
+a.x = 1
+var b = Vec2()
+b.x = 1
+Map<Vec2, String> names = {}
+names[a] = "start"
+print(a == b, names[b], typeOf(a))

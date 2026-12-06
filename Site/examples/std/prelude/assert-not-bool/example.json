@@ -1,0 +1,7 @@
+{
+  "id": "std/prelude/assert-not-bool",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1216"
+  ]
+}

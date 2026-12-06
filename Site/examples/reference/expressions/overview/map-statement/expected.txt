@@ -1,0 +1,19 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:3
+  |
+2 | {k: x}
+  |   ^
+
+error FLET1102: Expected an expression, found ':'.
+  --> main.flet:2:3
+  |
+2 | {k: x}
+  |   ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:5
+  |
+2 | {k: x}
+  |     ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1101 shows why, with an example and its fix.

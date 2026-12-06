@@ -1,0 +1,22 @@
+List<fun(): Int> fromFor = []
+for (i in 0..3) {
+    fromFor.add(fun(): Int => i)
+}
+print(fromFor[0](), fromFor[1](), fromFor[2]())
+
+List<fun(): Int> fromWhile = []
+var k = 0
+while (k < 3) {
+    fromWhile.add(fun(): Int => k)
+    k += 1
+}
+print(fromWhile[0](), fromWhile[1](), fromWhile[2]())
+
+List<fun(): Int> fixed = []
+var j = 0
+while (j < 3) {
+    var current = j
+    fixed.add(fun(): Int => current)
+    j += 1
+}
+print(fixed[0](), fixed[1](), fixed[2]())

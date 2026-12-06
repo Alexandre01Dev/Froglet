@@ -1,0 +1,16 @@
+// tally.flet — the package's API. frog bind wrote it once and never overwrites it: it is yours.
+// The C API is in tally_raw.flet, regenerated from the headers; users import this file.
+import tally_raw.*;
+
+// Wrap the raw API here: return Result<T, String> where the library returns error codes, keep each
+// handle inside a class that is Disposable so callers can write `using`, and export only what users need.
+//
+// For example, a class that owns a Tally (released by tally_close):
+//
+// export class TallyOwner : Disposable {
+//     var raw: Tally;
+//     init(raw: Tally) { this.raw = raw; }
+//     fun dispose() { this.raw.dispose(); }
+// }
+//
+// tally_open gives one: see its declaration in the raw file.

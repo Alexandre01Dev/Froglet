@@ -1,0 +1,8 @@
+fun loud(value: Bool): Bool {
+    print("evaluated", value)
+    return value
+}
+
+print(loud(false) && loud(true))
+print(loud(true) || loud(false))
+print(!loud(false))

@@ -1,0 +1,13 @@
+error FLET1216: Argument for parameter 'id' expects 'UserId', but received 'OrderId'.
+  --> main.flet:9:16
+  |
+9 | print(nextUser(order))
+  |                ^^^^^
+
+error FLET1215: Cannot assign a value of type 'Int' to variable 'raw' of type 'UserId'.
+   --> main.flet:10:14
+   |
+10 | UserId raw = 5
+   |              ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1216 shows why, with an example and its fix.

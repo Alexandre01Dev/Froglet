@@ -1,0 +1,6 @@
+var queue = [1, 2, 3]
+for (item in queue) {
+    if (item == 2) {
+        queue.add(4)                // a collection cannot change while a loop walks it
+    }
+}

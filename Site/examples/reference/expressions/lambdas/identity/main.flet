@@ -1,0 +1,4 @@
+var f = fun() => 1
+var g = fun() => 1
+var h = f
+print(f == g, f == h)

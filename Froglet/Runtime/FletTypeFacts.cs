@@ -170,14 +170,14 @@ public static partial class FletTypeFacts
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
     public static bool IsNullableType(string typeName) =>
         !IsFunctionType(typeName) && typeName.Length > 1 &&
-        (typeName.EndsWith("?", StringComparison.Ordinal) || TryGetOptionalValueType(typeName, out _));
+        (typeName.EndsWith('?') || TryGetOptionalValueType(typeName, out _));
 
     /// <summary>Gets the value type represented by a nullable suffix or Optional view.</summary>
     public static string GetNonNullableTypeName(string typeName)
     {
         if (IsFunctionType(typeName))
             return typeName;
-        if (typeName.Length > 1 && typeName.EndsWith("?", StringComparison.Ordinal))
+        if (typeName.Length > 1 && typeName.EndsWith('?'))
             return typeName[..^1];
         return TryGetOptionalValueType(typeName, out string valueTypeName) ? valueTypeName : typeName;
     }
@@ -550,7 +550,7 @@ public static partial class FletTypeFacts
         int expectedCount,
         out string[] arguments)
     {
-        string nonNullableTypeName = typeName.EndsWith("?", StringComparison.Ordinal)
+        string nonNullableTypeName = typeName.EndsWith('?')
             ? typeName[..^1]
             : typeName;
         // Matched without building the prefix. Concatenating `genericTypeName + "<"` allocated a string on

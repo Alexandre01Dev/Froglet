@@ -1,0 +1,7 @@
+include std.permissions as permissions;
+
+print("camera: ${permissions.status("camera")}")
+
+permissions.request("camera", fun(status: String): Void {
+    print("after asking: ${status}")
+})

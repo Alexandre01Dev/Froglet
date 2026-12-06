@@ -1,0 +1,2 @@
+FLET3005 'git' exited with code 1
+FLET3005 'no-such-program' cannot be started

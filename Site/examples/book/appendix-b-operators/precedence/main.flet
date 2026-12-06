@@ -1,0 +1,29 @@
+print(2 + 3 * 4)                     // * before +: 14
+print(-2 * 3 + 10 % 4)               // (-2 * 3) + (10 % 4): -4
+print(7 / 2, 7.0 / 2)                // Int / Int stays an Int: 3 3.5
+print(1 + 2 == 3 && 4 > 3 || false)  // arithmetic, comparison, ==, &&, ||: true
+
+Int? missing = null
+print(missing ?? 1 + 1)              // + before ??: 2
+Bool? flag = false
+print(flag ?? false || true)         // ?? and || share a level, left to right: (flag ?? false) || true
+
+var thing: Any = 5
+print(thing as Int + 1)              // as before +: (thing as Int) + 1
+print(thing is Int && true)          // is before &&
+
+String? name = null
+print("${name?.length}")             // ?. gives null when name is null
+
+var a = 1
+var b = 2
+a = b = 7                            // assignment goes right to left
+var c = 10
+c += 5
+c *= 2
+Int? d = null
+d ??= 4                              // assigns only when d is null
+print(a, b, c, d ?? 0)
+
+var list = [1, 2, 3, 4, 5]
+print(list[1:4], list[::2])          // slices: start, end, step

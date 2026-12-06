@@ -26,7 +26,7 @@ public sealed class HostileProjectTests
         if (!ProcessInspection.IsSupported)
             return;
 
-        string folder = Directory.CreateTempSubdirectory("froglet-inspection-").FullName;
+        string folder = TempPaths.CreateDirectory("froglet-inspection-");
         AssemblyLoadContext? context = null;
         try
         {
@@ -130,7 +130,7 @@ public sealed class HostileProjectTests
         path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
         !Path.HasExtension(path);
 
-    private static IEnumerable<string> Codes(JsonElement diagnostics) =>
+    private static string[] Codes(JsonElement diagnostics) =>
         diagnostics.EnumerateArray()
             .Select(diagnostic => diagnostic.TryGetProperty("code", out JsonElement code) ? code.ToString() : "")
             .ToArray();

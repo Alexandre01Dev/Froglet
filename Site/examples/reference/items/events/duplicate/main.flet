@@ -1,0 +1,3 @@
+event scored(points: Int)
+event scored(points: Int, by: String)
+print("never")

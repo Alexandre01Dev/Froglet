@@ -346,8 +346,8 @@ public sealed class McpServer
             return ToolError($"{tool.Name}: {invalid}");
 
         JsonNode? progressToken = parameters["_meta"]?["progressToken"];
-        McpToolCall call = new(tool.Name, arguments, cancellationToken, (progress, total, message) =>
-            progressToken is null ? Task.CompletedTask : SendProgressAsync(progressToken, progress, total, message));
+        McpToolCall call = new(tool.Name, arguments, (progress, total, message) =>
+            progressToken is null ? Task.CompletedTask : SendProgressAsync(progressToken, progress, total, message), cancellationToken);
 
         try
         {

@@ -1,0 +1,7 @@
+7
+error FUNDS: cannot take 30 from 10
+  --> main.flet:3:15
+  |
+3 |         throw Error("FUNDS", "cannot take ${amount} from ${balance}")
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

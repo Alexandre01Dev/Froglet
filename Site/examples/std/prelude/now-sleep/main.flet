@@ -1,0 +1,8 @@
+fun wait() {
+    var started = now()
+    await sleep(20ms)
+    print("waited 20 ms:", now() - started >= 20ms)
+}
+
+wait().detach()
+print("sleep does not block: this line comes first")

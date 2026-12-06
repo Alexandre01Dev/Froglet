@@ -262,7 +262,7 @@
       {
         "name": "std",
         "fileName": "std.fleti",
-        "sourcePath": "Froglet/Interfaces/std.fleti"
+        "sourcePath": "Bundled/std.core/interfaces/std.fleti"
       },
       {
         "name": "core",
@@ -270,9 +270,9 @@
         "sourcePath": "EngineContracts/core.fleti"
       },
       {
-        "name": "http",
+        "name": "std.http",
         "fileName": "http.fleti",
-        "sourcePath": "Froglet/Interfaces/http.fleti"
+        "sourcePath": "Bundled/std.http/interfaces/http.fleti"
       }
     ]
   },
@@ -2642,6 +2642,10 @@
     {
       "code": "FLET1113",
       "summary": "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."
+    },
+    {
+      "code": "FLET1114",
+      "summary": "An extern block takes no annotation: annotate one-line externs instead."
     },
     {
       "code": "FLET1202",

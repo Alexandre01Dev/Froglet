@@ -1,0 +1,9 @@
+class A { }
+class B { }
+type Id = Int
+fun f(a: A, x: Float, id: Id, s: String) {
+    print(a as B)                                // impossible
+    print(x as Int)                              // a numeric conversion: write Int(x)
+    print(id as Int)                             // a newtype is not its underlying type
+    print(s as String)                           // redundant: a warning
+}

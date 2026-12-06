@@ -1,0 +1,2 @@
+show() has returned
+doubled 8

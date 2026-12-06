@@ -13,7 +13,7 @@ if (args.Length != 3)
     return 64;
 }
 
-string source = $"Int iterationCount = {long.Parse(args[1])};\n" + File.ReadAllText(args[0]);
+string source = $"Int iterationCount = {long.Parse(args[1])};\n" + await File.ReadAllTextAsync(args[0]);
 FletHost host = new FletHostBuilder()
     .AddStandardLoweringHandlers()
     .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
@@ -34,8 +34,8 @@ if (!emitted.IsSuccess)
 }
 
 Directory.CreateDirectory(args[2]);
-File.WriteAllText(Path.Combine(args[2], "kernel.c"), emitted.Source);
-File.WriteAllText(Path.Combine(args[2], "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
-File.WriteAllText(Path.Combine(args[2], "froglet-rt.c"), FletCCompiler.RuntimeSource);
-File.WriteAllText(Path.Combine(args[2], "entry.txt"), emitted.EntryPointName);
+await File.WriteAllTextAsync(Path.Combine(args[2], "kernel.c"), emitted.Source);
+await File.WriteAllTextAsync(Path.Combine(args[2], "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+await File.WriteAllTextAsync(Path.Combine(args[2], "froglet-rt.c"), FletCCompiler.RuntimeSource);
+await File.WriteAllTextAsync(Path.Combine(args[2], "entry.txt"), emitted.EntryPointName);
 return 0;

@@ -23,6 +23,7 @@ internal sealed partial class Parser
             .Where(token => token.Kind != SyntaxKind.BadToken)
             .ToArray();
         Diagnostics.AddRange(lexer.Diagnostics);
+        InitializeStates();
     }
 
     private Parser(SourceText source, IReadOnlyList<SyntaxToken> tokens, FletActiveSyntaxSet extensions)
@@ -53,7 +54,9 @@ internal sealed partial class Parser
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
             int start = Current.Position;
-            AddModuleStatement(statements, ParseStatement());
+            StatementSyntax statement = ParseStatement();
+            RefuseAnnotatedExternBlock(statements, statement);
+            AddModuleStatement(statements, statement);
 
             if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
             {
@@ -69,6 +72,7 @@ internal sealed partial class Parser
             }
         }
 
+        ReportUnwrappedStateAssignments();
         return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective);
     }
 
@@ -185,7 +189,7 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.EmitKeyword)
             return ParseEmitStatement();
 
-        return new ExpressionStatementSyntax(ParseExpression());
+        return WrapStateAssignment(new ExpressionStatementSyntax(ParseExpression()));
     }
 
     private ImportDeclarationSyntax ParseImportDeclaration()
@@ -275,6 +279,8 @@ internal sealed partial class Parser
         SyntaxToken openBraceToken = MatchToken(SyntaxKind.OpenBraceToken);
         List<SyntaxToken> importedNames = [];
         List<SyntaxToken> commaTokens = [];
+        // Like a list literal: a line break may follow '{', each name and each ',', so a long list takes one name per line.
+        SkipLineBreaks();
         if (Current.Kind == SyntaxKind.CloseBraceToken)
         {
             Diagnostics.Report(
@@ -288,9 +294,11 @@ internal sealed partial class Parser
             while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
             {
                 importedNames.Add(MatchToken(SyntaxKind.IdentifierToken));
+                SkipLineBreaks();
                 if (Current.Kind != SyntaxKind.CommaToken)
                     break;
                 commaTokens.Add(NextToken());
+                SkipLineBreaks();
             }
         }
 
@@ -583,6 +591,7 @@ internal sealed partial class Parser
         SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
         List<StatementSyntax> statements = [];
         SkipSeparators();
+        EnterStateScope();
 
         while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
         {
@@ -603,6 +612,7 @@ internal sealed partial class Parser
             }
         }
 
+        LeaveStateScope();
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
         return new BlockStatementSyntax(openBrace, statements, closeBrace);
     }
@@ -870,6 +880,27 @@ internal sealed partial class Parser
         IsExternDeclarationStart() && Peek(2).Kind == SyntaxKind.OpenBraceToken;
 
     /// <summary>
+    /// An annotation before an extern block would reach only its first member once the block is replaced by its
+    /// members (<see cref="AddModuleStatement"/>): <c>@platform</c> would remove that member alone and leave the rest
+    /// of the block as broken text. A block takes no annotation; each function written <c>extern "library" fun</c>
+    /// takes its own.
+    /// </summary>
+    private void RefuseAnnotatedExternBlock(List<StatementSyntax> statements, StatementSyntax statement)
+    {
+        if (statement is not ExternBlockSyntax and not ExportDeclarationSyntax { Declaration: ExternBlockSyntax })
+            return;
+        for (int index = statements.Count - 1; index >= 0 && statements[index] is AnnotationStatementSyntax; index--)
+        {
+            AnnotationStatementSyntax annotation = (AnnotationStatementSyntax)statements[index];
+            Diagnostics.Report("FLET1114",
+                $"An extern block takes no annotation: '@{string.Join(".", annotation.PathSegments.Select(segment => segment.Text))}' " +
+                "would apply to its first member only. Write the declarations it is for as 'extern \"library\" fun ...', " +
+                "each with its own annotation, or move them to a file of the platform.",
+                _source, annotation.Span);
+        }
+    }
+
+    /// <summary>
     /// A module-scope statement, with an extern block replaced by its members (an exported block exports each of
     /// them), so that everything which reads a module's declarations sees the block's functions as the extern
     /// functions they are.
@@ -1017,7 +1048,7 @@ internal sealed partial class Parser
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = ParseParameterList();
+        List<ParameterSyntax> parameters = ParseParameterList(externParameters: true);
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         TypeReferenceSyntax? returnType = ParseOptionalReturnType(out SyntaxToken? returnTypeColon);
 
@@ -1149,12 +1180,16 @@ internal sealed partial class Parser
             closeParenthesis);
     }
 
-    private List<ParameterSyntax> ParseParameterList()
+    /// <summary>
+    /// A parameter list; an extern's (<paramref name="externParameters"/>) may give a list parameter its count's
+    /// C type, <c>bytes: List&lt;UInt8&gt; count UInt32</c>, where <c>count</c> is contextual like <c>free</c>.
+    /// </summary>
+    private List<ParameterSyntax> ParseParameterList(bool externParameters = false)
     {
         List<ParameterSyntax> parameters = [];
         while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
         {
-            parameters.Add(ParseParameter());
+            parameters.Add(ParseParameter(externParameters));
             if (Current.Kind != SyntaxKind.CommaToken)
                 break;
             NextToken();
@@ -1225,6 +1260,7 @@ internal sealed partial class Parser
             equalsToken = NextToken();
             initializer = ParseExpression();
         }
+        DeclareInStateScope(keyword, identifier);
         return new VariableDeclarationSyntax(
             keyword,
             identifier,
@@ -1323,16 +1359,26 @@ internal sealed partial class Parser
         return Peek(offset + length).Kind == SyntaxKind.QuestionToken ? length + 1 : length;
     }
 
-    private ParameterSyntax ParseParameter()
+    private ParameterSyntax ParseParameter(bool externParameter = false)
     {
         SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        ReportIfHidesState(identifier);
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
         if (Current.Kind == SyntaxKind.ColonToken)
         {
             colonToken = NextToken();
             type = ParseTypeReference();
+        }
+
+        SyntaxToken? countKeyword = null;
+        TypeReferenceSyntax? countType = null;
+        if (externParameter && type is not null && Current.Kind == SyntaxKind.IdentifierToken &&
+            Current.Text == "count" && Peek(1).Kind == SyntaxKind.IdentifierToken)
+        {
+            countKeyword = NextToken();
+            countType = ParseTypeReference();
         }
 
         SyntaxToken? equalsToken = null;
@@ -1343,7 +1389,8 @@ internal sealed partial class Parser
             defaultValue = ParseBinaryExpression();
         }
 
-        return new ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue);
+        return new ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword,
+            countType);
     }
 
     private TypeReferenceSyntax ParseTypeReference()
@@ -1416,7 +1463,11 @@ internal sealed partial class Parser
         SkipIfExpressionContinuation();
         ExpressionSyntax right = ParseExpression();
         if (target is NameExpressionSyntax name)
-            return new AssignmentExpressionSyntax(name.IdentifierToken, equalsToken, right);
+        {
+            AssignmentExpressionSyntax assignment = new(name.IdentifierToken, equalsToken, right);
+            NoteStateAssignment(assignment);
+            return assignment;
+        }
         if (target is MemberAccessExpressionSyntax memberAccess)
             return new MemberAssignmentExpressionSyntax(memberAccess, equalsToken, right);
         if (target is IndexExpressionSyntax index)
@@ -1756,7 +1807,7 @@ internal sealed partial class Parser
             return new LiteralExpressionSyntax(NextToken());
 
         if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword)
-            return new NameExpressionSyntax(NextToken());
+            return ReadName(NextToken());
 
         SyntaxToken unexpected = NextToken();
         Diagnostics.Report("FLET1102", $"Expected an expression, found '{unexpected.Text}'.",
@@ -1778,7 +1829,8 @@ internal sealed partial class Parser
                     break;
                 case InterpolatedStringExpressionTokenPart interpolation:
                 {
-                    Parser expressionParser = new(_source, interpolation.Tokens, _extensions);
+                    // (A state read in "${…}" is a read like any other: the same blocks are open.)
+                    Parser expressionParser = new(_source, interpolation.Tokens, _extensions) { _stateScopes = _stateScopes };
                     ExpressionSyntax expression;
                     if (expressionParser.Current.Kind == SyntaxKind.EndOfFileToken)
                     {

@@ -1,0 +1,7 @@
+error FLET1294: Named argument 'n' is not supported: function values require positional arguments.
+  --> main.flet:3:10
+  |
+3 | print(op(n: 4))                 // a function value takes positional arguments only
+  |          ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

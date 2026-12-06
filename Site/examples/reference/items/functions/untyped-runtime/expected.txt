@@ -1,0 +1,7 @@
+6
+error FLET2001: Operator '*' requires numeric operands, found String and Integer.
+  --> main.flet:1:24
+  |
+1 | fun double(x) { return x * 2 }      // x is checked when the line runs
+  |                        ^^^^^
+error: Runtime error

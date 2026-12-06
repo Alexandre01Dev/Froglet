@@ -184,7 +184,7 @@ internal sealed class GpuFletModule(GpuRuntime runtime, FrogGpuOptions options) 
         }
         catch (InvalidOperationException e)
         {
-            return FletCallResult.Failure("FLET1930", e.Message);
+            return FletCallResult.Failure("FLET1950", e.Message);
         }
         KernelIr ir = kernel.Ir;
         bool hasGpuArray = ir.Parameters.Any(p => p.Type.IsGpuArray);

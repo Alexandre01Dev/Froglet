@@ -1,0 +1,7 @@
+error FLET1288: 'String' is a built-in type and cannot be redeclared as a newtype.
+  --> main.flet:1:6
+  |
+1 | type String = Int
+  |      ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

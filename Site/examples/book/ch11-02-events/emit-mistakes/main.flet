@@ -1,0 +1,4 @@
+event scored(player: String, points: Int)
+
+emit scored("Kat", "three")
+emit scored(player: "Mo", points: 3)

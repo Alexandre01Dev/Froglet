@@ -98,6 +98,90 @@ static uint64_t froglet_now_ns(void) {
 #endif
 }
 
+/*
+ * std.now() (FROGLET_SPEC.md §10.3): real, monotonic time in seconds, counted from the first reading in this runtime —
+ * the meaning of the virtual machine's FletClock.System, a Stopwatch counted from its first use in the process. The
+ * clock is monotonic, unaffected by changes to the wall clock, so `now() - started` is a duration: CLOCK_MONOTONIC on
+ * POSIX, QueryPerformanceCounter on Windows (GetSystemTimePreciseAsFileTime is the wall clock, which can step back).
+ *
+ * glibc and musl hide clock_gettime and CLOCK_MONOTONIC under a strict -std=c11, which is how libraries are built;
+ * on Linux the call is the kernel's, with an int clock id and CLOCK_MONOTONIC 1 in every C library, so it is
+ * declared here. Elsewhere without CLOCK_MONOTONIC the C11 wall clock stands in.
+ */
+#if !defined(_WIN32)
+#if defined(CLOCK_MONOTONIC)
+#define FROGLET_CLOCK_MONOTONIC CLOCK_MONOTONIC
+#elif defined(__linux__)
+extern int clock_gettime(int clock, struct timespec *time);
+#define FROGLET_CLOCK_MONOTONIC 1
+#endif
+#endif
+
+/* The clock's reading in its own ticks: nanoseconds, or performance-counter ticks on Windows. */
+static int64_t froglet_clock_ticks(void) {
+#if defined(_WIN32)
+    LARGE_INTEGER counter;
+    QueryPerformanceCounter(&counter);
+    return (int64_t)counter.QuadPart;
+#else
+    struct timespec now;
+#if defined(FROGLET_CLOCK_MONOTONIC)
+    clock_gettime(FROGLET_CLOCK_MONOTONIC, &now);
+#else
+    timespec_get(&now, TIME_UTC);
+#endif
+    return (int64_t)now.tv_sec * 1000000000 + (int64_t)now.tv_nsec;
+#endif
+}
+
+static int64_t froglet_clock_origin;
+
+/* The origin is taken once; workers share the runtime's origin, so it is taken under a once guard there. */
+#if defined(FROGLET_RT_WORKERS) && defined(_WIN32)
+static INIT_ONCE froglet_clock_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK froglet_clock_start(PINIT_ONCE once, PVOID parameter, PVOID *context) {
+    (void)once;
+    (void)parameter;
+    (void)context;
+    froglet_clock_origin = froglet_clock_ticks();
+    return TRUE;
+}
+#define FROGLET_CLOCK_START() InitOnceExecuteOnce(&froglet_clock_once, froglet_clock_start, NULL, NULL)
+#elif defined(FROGLET_RT_WORKERS)
+#include <pthread.h>
+static pthread_once_t froglet_clock_once = PTHREAD_ONCE_INIT;
+
+static void froglet_clock_start(void) {
+    froglet_clock_origin = froglet_clock_ticks();
+}
+#define FROGLET_CLOCK_START() pthread_once(&froglet_clock_once, froglet_clock_start)
+#else
+/* One thread runs a runtime built without workers, as the scheduler's contract says. */
+static bool froglet_clock_started;
+#define FROGLET_CLOCK_START()                                  \
+    do {                                                       \
+        if (!froglet_clock_started) {                          \
+            froglet_clock_origin = froglet_clock_ticks();      \
+            froglet_clock_started = true;                      \
+        }                                                      \
+    } while (0)
+#endif
+
+FROGLET_RT_API double froglet_clock_now(void) {
+    FROGLET_CLOCK_START();
+    int64_t elapsed = froglet_clock_ticks() - froglet_clock_origin;
+    if (elapsed < 0)
+        elapsed = 0;
+#if defined(_WIN32)
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    return (double)(elapsed / frequency.QuadPart) + (double)(elapsed % frequency.QuadPart) / (double)frequency.QuadPart;
+#else
+    return (double)(elapsed / 1000000000) + (double)(elapsed % 1000000000) / 1e9;
+#endif
+}
+
 /* The collector's lists of cells: the root buffer, its spare, the marking stack, the garbage and the dying. */
 typedef struct FrogletNode {
     void *cell;
@@ -170,6 +254,10 @@ struct FrogletWorld {
     uint64_t random;
     /* the collector */
     uint64_t gc_threshold;
+    /* The threshold collections run at now: gc_threshold, raised while collections find little garbage when the
+     * world was given none (gc_adaptive); see froglet_gc_adapt. */
+    uint64_t gc_threshold_live;
+    bool gc_adaptive;
     uint64_t trim_threshold;
     uint64_t freed_since_trim;
     uint64_t trims;
@@ -324,8 +412,8 @@ static FrogletSettings froglet_settings_resolve(const FrogletWorldConfig *config
         profile != NULL ? profile->quota_bytes : 0);
     settings.pressure_percent = froglet_setting(FROGLET_CONFIG_GET(config, pressure_percent),
         "FROGLET_MEMORY_PRESSURE", 80);
-    settings.gc_threshold = froglet_setting(FROGLET_CONFIG_GET(config, gc_threshold), "FROGLET_GC_THRESHOLD",
-        FROGLET_CYCLE_THRESHOLD);
+    /* 0 when neither the host nor the environment gives one: FROGLET_CYCLE_THRESHOLD, adaptive (froglet_gc_adapt). */
+    settings.gc_threshold = froglet_setting(FROGLET_CONFIG_GET(config, gc_threshold), "FROGLET_GC_THRESHOLD", 0);
     settings.pool_capacity = froglet_setting(FROGLET_CONFIG_GET(config, pool_capacity), "FROGLET_POOL_CAPACITY",
         FROGLET_POOL_CAPACITY);
     settings.fail_at = froglet_setting(FROGLET_CONFIG_GET(config, fail_at), "FROGLET_FAIL_ALLOC_AT", 0);
@@ -352,8 +440,9 @@ static void froglet_world_apply(FrogletWorld *world, const FrogletSettings *sett
     world->pressure_mark = world->quota == 0 ? 0
         : world->quota / 100u * world->pressure_percent + world->quota % 100u * world->pressure_percent / 100u;
     world->pressure_armed = world->bytes < world->pressure_mark || world->pressure_mark == 0;
-    world->gc_threshold = settings->gc_threshold == 0 || settings->gc_threshold == FROGLET_SETTING_OFF
-        ? FROGLET_CYCLE_THRESHOLD : settings->gc_threshold;
+    world->gc_adaptive = settings->gc_threshold == 0 || settings->gc_threshold == FROGLET_SETTING_OFF;
+    world->gc_threshold = world->gc_adaptive ? FROGLET_CYCLE_THRESHOLD : settings->gc_threshold;
+    world->gc_threshold_live = world->gc_threshold;
     uint64_t pool = settings->pool_capacity == FROGLET_SETTING_OFF ? 0 : settings->pool_capacity;
     world->pool_capacity = (int32_t)(pool > INT32_MAX ? INT32_MAX : pool);
     world->fail_at = settings->fail_at == FROGLET_SETTING_OFF ? 0 : settings->fail_at;
@@ -387,7 +476,7 @@ static void froglet_world_load(FrogletWorld *world) {
     memcpy(froglet_pool, world->pool, sizeof world->pool);
     memcpy(froglet_pool_depth, world->pool_depth, sizeof world->pool_depth);
     froglet_pool_capacity = world->pool_capacity;
-    froglet_gc_threshold_now = world->gc_threshold;
+    froglet_gc_threshold_now = world->gc_threshold_live;
     froglet_cycle_root_count = world->roots.count;
     froglet_fuel_left = world->fuel_left;
     froglet_fuel_budget = (int64_t)(world->fuel_per_tick > INT64_MAX ? INT64_MAX : world->fuel_per_tick);
@@ -613,7 +702,8 @@ FROGLET_RT_API void froglet_world_configure(FrogletWorld *world, const FrogletWo
     settings.quota = FROGLET_CONFIG_GET(config, quota_bytes) != 0 ? config->quota_bytes : world->quota;
     settings.pressure_percent = FROGLET_CONFIG_GET(config, pressure_percent) != 0
         ? config->pressure_percent : world->pressure_percent;
-    settings.gc_threshold = FROGLET_CONFIG_GET(config, gc_threshold) != 0 ? config->gc_threshold : world->gc_threshold;
+    settings.gc_threshold = FROGLET_CONFIG_GET(config, gc_threshold) != 0 ? config->gc_threshold
+        : world->gc_adaptive ? 0 : world->gc_threshold;
     settings.pool_capacity = FROGLET_CONFIG_GET(config, pool_capacity) != 0
         ? config->pool_capacity : (uint64_t)world->pool_capacity;
     settings.fail_at = FROGLET_CONFIG_GET(config, fail_at) != 0 ? config->fail_at : world->fail_at;
@@ -1427,6 +1517,20 @@ static void froglet_release_slot(FrogletValue *slot) {
 }
 
 static void froglet_finish_dead(void *cell, uint8_t type) {
+    /* A record or a list taken off the queue is released the ordinary way; whatever it holds that dies in turn
+     * comes back here through froglet_release_dead, queued behind it, so nesting never deepens the stack. */
+    switch (type) {
+        case FROGLET_RECORD:
+        case FROGLET_ENUM:
+        case FROGLET_ERROR:
+            froglet_release_cell((FrogletRecord *)cell);
+            return;
+        case FROGLET_LIST:
+            froglet_release_list((FrogletList *)cell);
+            return;
+        default:
+            break;
+    }
     switch (type) {
         case FROGLET_OBJECT: {
             FrogletObject *object = (FrogletObject *)cell;
@@ -1482,17 +1586,16 @@ static void froglet_queue_dead(void *cell, uint8_t type) {
 
 FROGLET_RT_API void froglet_release_dead(FrogletValue value) {
     switch (value.kind) {
+        /* Records and lists too: a dying cell's children reach here, and the queue is what keeps a long chain
+         * through any field (`record Node { next: Node?, value: Int }`), or lists nested in lists, from recursing
+         * once per link. */
         case FROGLET_OBJECT:
         case FROGLET_FUNCTION:
-            froglet_queue_dead(value.payload.reference, value.kind);
-            return;
         case FROGLET_LIST:
-            froglet_release_list(froglet_as_list(value));
-            return;
         case FROGLET_RECORD:
         case FROGLET_ENUM:
         case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
-            froglet_release_cell(froglet_as_record(value));
+            froglet_queue_dead(value.payload.reference, value.kind);
             return;
         case FROGLET_STRING:
         case FROGLET_MAP:
@@ -1512,6 +1615,34 @@ FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell) {
 /* ---- the root buffer ------------------------------------------------------------------------------------ */
 
 static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit);
+
+/* How far the adaptive threshold may rise above the world's own: 4096 roots become at most 262 144, 4 MB of buffer. */
+#ifndef FROGLET_GC_GROWTH_LIMIT
+#define FROGLET_GC_GROWTH_LIMIT 64u
+#endif
+
+/*
+ * After a collection the root buffer's fill triggered. Trial deletion walks everything reachable from each root, so
+ * a program that keeps a large structure alive while it drops counts into it (a parser building its tree: every
+ * token and node it lets go of a reference to) pays a walk of the live structure per collection and gets nothing
+ * back. When a collection frees fewer cells than a quarter of the roots it was given, the threshold doubles, up to
+ * FROGLET_GC_GROWTH_LIMIT times the world's; one that frees more brings it back, so a program that does make
+ * cyclic garbage is collected as often as before. Only for a world given no threshold of its own (neither the
+ * host's config nor FROGLET_GC_THRESHOLD). The self-hosted compiler's native parse of 4 files: 138 ms -> 124 ms.
+ */
+static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed) {
+    if (!world->gc_adaptive)
+        return;
+    uint64_t live = world->gc_threshold;
+    if (freed * 4u < offered) {
+        uint64_t ceiling = world->gc_threshold * FROGLET_GC_GROWTH_LIMIT;
+        live = world->gc_threshold_live * 2u;
+        if (live > ceiling)
+            live = ceiling;
+    }
+    world->gc_threshold_live = live;
+    froglet_gc_threshold_now = live;
+}
 
 FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
     uint8_t *state = froglet_state_of(cell, type);
@@ -1533,8 +1664,10 @@ FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type) {
     FROGLET_ON_CANDIDATE();
     froglet_cycle_root_count = world->roots.count;
     /* Never from inside a release or a collection: both are half way through changing counts. */
-    if (world->roots.count >= froglet_gc_threshold_now && !world->collecting && !world->releasing)
-        froglet_collect_some(world, SIZE_MAX);
+    if (world->roots.count >= froglet_gc_threshold_now && !world->collecting && !world->releasing) {
+        size_t offered = world->roots.count;
+        froglet_gc_adapt(world, offered, froglet_collect_some(world, SIZE_MAX));
+    }
 }
 
 /* ---- trial deletion --------------------------------------------------------------------------------------

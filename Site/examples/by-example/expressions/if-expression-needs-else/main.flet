@@ -1,0 +1,2 @@
+var depth = 7
+var label = if (depth > 3) "deep"

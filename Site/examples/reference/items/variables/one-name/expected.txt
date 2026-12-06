@@ -1,0 +1,25 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:5
+  |
+1 | Int width, height               // one name per declaration
+  |     ^^^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:10
+  |
+1 | Int width, height               // one name per declaration
+  |          ^
+
+error FLET1102: Expected an expression, found ','.
+  --> main.flet:1:10
+  |
+1 | Int width, height               // one name per declaration
+  |          ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:12
+  |
+1 | Int width, height               // one name per declaration
+  |            ^^^^^^
+error: Compilation failed: 4 errors
+  → frog explain FLET1101 shows why, with an example and its fix.

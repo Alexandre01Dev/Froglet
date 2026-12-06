@@ -1,0 +1,27 @@
+class Temperature {
+    readonly celsius: Float
+    static var created: Int = 0
+
+    init(celsius: Float) {
+        this.celsius = celsius
+        Temperature.created += 1
+    }
+
+    init fromFahrenheit(f: Float) {
+        this.celsius = (f - 32.0) * 5.0 / 9.0
+        Temperature.created += 1
+    }
+
+    static fun freezing(): Temperature {
+        return Temperature(0.0)
+    }
+
+    fun toString(): String {
+        return "${this.celsius} C"
+    }
+}
+
+const body = Temperature(37.0)
+const oven = Temperature.fromFahrenheit(212.0)
+print(body, oven, Temperature.freezing())
+print(Temperature.created)

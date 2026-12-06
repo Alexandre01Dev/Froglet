@@ -1,0 +1,6 @@
+record Point { x: Int, y: Int }
+var a = Point(x: 1, y: 2)
+var b = Point(y: 2, x: 1)
+Map<Point, String> names = {}
+names[a] = "start"
+print(a == b, names[b])             // equal fields: equal records, same key

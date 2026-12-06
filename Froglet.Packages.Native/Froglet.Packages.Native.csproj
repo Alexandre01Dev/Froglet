@@ -14,4 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="../Froglet.Packages/Froglet.Packages.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Froglet.Tests" />
+  </ItemGroup>
 </Project>

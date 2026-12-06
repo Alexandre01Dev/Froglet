@@ -1,0 +1,27 @@
+dump:
+<html>
+  <body>
+    <div>
+      <ul data-fx="" id="list">
+        <li data-fx="" class="off">
+          "A"
+        <li data-fx="" class="off">
+          "B"
+        <li data-fx="" class="off">
+          "C"
+      <p>
+        "Selected:"
+dump:
+<html>
+  <body>
+    <div>
+      <ul data-fx="" id="list">
+        <li data-fx="" class="off">
+          "C"
+        <li data-fx="" class="on">
+          "A"
+        <li data-fx="" class="off">
+          "D"
+      <p>
+        "Selected:"
+        "a"

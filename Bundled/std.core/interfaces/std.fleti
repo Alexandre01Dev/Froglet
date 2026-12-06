@@ -1,0 +1,697 @@
+module std;
+
+/// Library version: 0.1.0
+/// Froglet API: V1
+
+/// Converts a number to Float.
+/// @param value Number to convert.
+/// Real-time: safe. Allocation: none.
+native fun Float(value: Number): Float;
+
+/// Converts a number to Int, truncating toward zero; NaN, infinities and out-of-range values fail.
+/// @param value Number to convert.
+/// Real-time: safe. Allocation: none.
+native fun Int(value: Number): Int;
+
+/// Converts a value to its Froglet display String, exactly as str does.
+/// @param value Value to convert.
+/// Real-time: unsafe. Allocation: possible.
+native fun String(value: Any): String;
+
+/// Fails with runtime error FLET2011 when condition is false; the message is evaluated only then.
+/// @param condition What must hold.
+/// @param message Error message, Assertion failed by default.
+/// Real-time: safe. Allocation: possible.
+native fun assert(condition: Bool, message?: String): Void;
+
+/// Returns min(max(value, minimum), maximum); bounds out of order or NaN fail.
+/// @param value Number to clamp.
+/// @param minimum Lower bound, included.
+/// @param maximum Upper bound, included.
+/// Real-time: safe. Allocation: none.
+native fun clamp(value: Number, minimum: Number, maximum: Number): Number;
+
+/// Returns how many logical cores this machine has: how many workers keep every core busy.
+/// Real-time: safe. Allocation: none.
+native fun cpuCount(): Int;
+
+/// Decodes UTF-8 bytes into a String; ill-formed bytes become U+FFFD, one per maximal subpart.
+/// @param bytes The UTF-8 bytes.
+/// Real-time: unsafe. Allocation: possible.
+native fun fromUtf8(bytes: List<UInt8>): String;
+
+/// Returns the length of a String or the number of elements in a collection; len(x) is x.length.
+/// @param value A String, List, Map, Set, Deque or PriorityQueue.
+/// Real-time: safe. Allocation: none.
+native fun len(value: Any): Int;
+
+/// Returns the larger of two numbers, or the largest number in a List, Set or Deque.
+/// @param a A number, or a collection of numbers when b is omitted.
+/// @param b The other number.
+/// Real-time: safe. Allocation: none.
+native fun max(a: Any, b?: Number): Number;
+
+/// Returns the smaller of two numbers, or the smallest number in a List, Set or Deque.
+/// @param a A number, or a collection of numbers when b is omitted.
+/// @param b The other number.
+/// Real-time: safe. Allocation: none.
+native fun min(a: Any, b?: Number): Number;
+
+/// Returns the host clock's monotonic time: real time, or the virtual time of a test clock.
+/// Real-time: safe. Allocation: none.
+native fun now(): Duration;
+
+/// Stops the program with runtime error FLET2010 carrying message.
+/// @param message What went wrong.
+/// Real-time: safe. Allocation: possible.
+native fun panic(message: String): Never;
+
+/// Writes values to the host output separated by spaces.
+/// @param values Values to display.
+/// Real-time: safe. Allocation: possible.
+native fun print(values?: Any...): Void;
+
+/// Returns a new List of the Ints that for (i in start..end step step) visits.
+/// @param start First value, included.
+/// @param end Bound, excluded.
+/// @param step Increment, 1 by default; negative counts down.
+/// Real-time: unsafe. Allocation: possible.
+native fun range(start: Int, end: Int, step?: Int): List<Int>;
+
+/// Returns a Future that completes once duration has passed on the host clock; cancel() stops it.
+/// @param duration How long to wait; zero or less waits for the next timer.
+/// Real-time: unsafe. Allocation: possible.
+native fun sleep(duration: Duration): Future<Void>;
+
+/// Converts a value to its Froglet display String.
+/// @param value Value to convert.
+/// Real-time: unsafe. Allocation: possible.
+native fun str(value: Any): String;
+
+/// Encodes a String as a new List<UInt8> of UTF-8 bytes; a lone surrogate is U+FFFD, EF BF BD.
+/// @param text The String to encode.
+/// Real-time: unsafe. Allocation: possible.
+native fun toUtf8(text: String): List<UInt8>;
+
+/// Returns the name of the value's runtime type, such as Int, Float, String, List or a class name.
+/// @param value Value to inspect; null is Null.
+/// Real-time: safe. Allocation: none.
+native fun typeOf(value: Any?): String;
+
+native type Deque {
+
+    /// Returns the back value without removing it. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property back: Any;
+
+    /// Removes every value from this Deque.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns the front value without removing it. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property front: Any;
+
+    /// Returns the number of values in this Deque.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes and returns the back value. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    native fun popBack(): Any;
+
+    /// Removes and returns the front value. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    native fun popFront(): Any;
+
+    /// Appends a value at the back; with popFront, the Deque is a queue.
+    /// @param value Value to append.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun pushBack(value: Any): Void;
+
+    /// Inserts a value at the front.
+    /// @param value Value to insert.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun pushFront(value: Any): Void;
+}
+
+native type Error {
+
+    /// Stable Froglet error code, such as FLET4000 for a thrown String.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property code: String;
+
+    /// Source file path associated with the error.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property filePath: String;
+
+    /// Human-readable Froglet error message.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property message: String;
+}
+
+native type Float {
+
+    /// Returns the number written with the given count of digits after the point, rounded half away from zero.
+    /// @param digits Digits after the point, from 0 to 20.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toFixed(digits: Int): String;
+}
+
+native type Future {
+
+    /// Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped.
+    /// Real-time: safe. Allocation: none.
+    native fun cancel(): Bool;
+
+    /// Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.
+    /// Real-time: safe. Allocation: none.
+    native fun detach(): Void;
+
+    /// Calls callback with this Future's Result<T, Error> once it completes. The callback is always queued on the host scheduler, never run inline, even when the Future is already complete.
+    /// @param callback A fun(Result<T, Error>): Void.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun then(callback: Any): Void;
+}
+
+native type Int {
+
+    /// Returns the number written with the given count of digits after the point, rounded half away from zero.
+    /// @param digits Digits after the point, from 0 to 20.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toFixed(digits: Int): String;
+}
+
+native type List {
+
+    /// Appends a value to this List.
+    /// @param value Value to append.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): Void;
+
+    /// Removes every value from this List.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this List contains value.
+    /// @param value Value to find.
+    /// Real-time: unsafe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the first matching index or -1.
+    /// @param value Value to find.
+    /// Real-time: unsafe. Allocation: none.
+    native fun indexOf(value: Any): Int;
+
+    /// Returns the last value without removing it. Fails on an empty List.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
+    /// Returns the number of values in this List.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes and returns the last value, so a List works as a stack. Fails on an empty List.
+    /// Real-time: safe. Allocation: none.
+    native fun pop(): Any;
+
+    /// Removes and returns the value at index.
+    /// @param index Zero-based index to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun removeAt(index: Int): Any;
+
+    /// Makes this List length values long: appends fill until it is, or removes the values past it.
+    /// @param length The new length, 0 or more.
+    /// @param fill The value appended while the List is shorter.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun resize(length: Int, fill: Any): Void;
+
+    /// Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a comparator that answers negative, zero or positive.
+    /// @param compare A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun sort(compare?: Any): Void;
+
+    /// Removes the values from position length on; a List no longer than length is left as it is.
+    /// @param length The length to keep, 0 or more.
+    /// Real-time: unsafe. Allocation: none.
+    native fun truncate(length: Int): Void;
+}
+
+native type Map {
+
+    /// Removes every entry from this Map.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this Map contains key.
+    /// @param key Key to find.
+    /// Real-time: safe. Allocation: none.
+    native fun containsKey(key: Any): Bool;
+
+    /// Returns the value for key, an optional fallback, or null.
+    /// @param key Key to read.
+    /// @param fallback Value used when missing.
+    /// Real-time: safe. Allocation: none.
+    native fun get(key: Any, fallback?: Any): Any;
+
+    /// Returns the number of entries in this Map.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes key and returns whether it existed.
+    /// @param key Key to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(key: Any): Bool;
+
+    /// Stores a value for key and returns the value.
+    /// @param key Key to store.
+    /// @param value Value to store.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(key: Any, value: Any): Any;
+}
+
+native type PersistentList {
+
+    /// Returns a new PersistentList with value appended; this one is unchanged.
+    /// @param value Value to append.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): PersistentList;
+
+    /// Returns whether this PersistentList contains value.
+    /// @param value Value to find.
+    /// Real-time: unsafe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the last value. Fails on an empty PersistentList.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
+    /// Returns the number of values in this PersistentList.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns a new PersistentList without its last value. Fails on an empty PersistentList.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun removeLast(): PersistentList;
+
+    /// Returns a new PersistentList with the value at index replaced; this one is unchanged.
+    /// @param index Zero-based index; negative counts from the end.
+    /// @param value Replacement value.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(index: Int, value: Any): PersistentList;
+}
+
+native type PersistentMap {
+
+    /// Returns whether this PersistentMap contains key.
+    /// @param key Key to find.
+    /// Real-time: safe. Allocation: none.
+    native fun containsKey(key: Any): Bool;
+
+    /// Returns the value for key, an optional fallback, or null.
+    /// @param key Key to read.
+    /// @param fallback Value used when missing.
+    /// Real-time: safe. Allocation: none.
+    native fun get(key: Any, fallback?: Any): Any;
+
+    /// Returns the number of entries in this PersistentMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns a new PersistentMap without key; this one is unchanged.
+    /// @param key Key to remove.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun remove(key: Any): PersistentMap;
+
+    /// Returns a new PersistentMap with key bound to value; this one is unchanged.
+    /// @param key Key to store.
+    /// @param value Value to store.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(key: Any, value: Any): PersistentMap;
+}
+
+native type PriorityQueue {
+
+    /// Removes every item from this PriorityQueue.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns the number of items in this PriorityQueue.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns the item that pops next without removing it. Fails on an empty PriorityQueue.
+    /// Real-time: safe. Allocation: none.
+    native fun peek(): Any;
+
+    /// Removes and returns the item with the lowest priority. Fails on an empty PriorityQueue.
+    /// Real-time: safe. Allocation: none.
+    native fun pop(): Any;
+
+    /// Adds item with a priority. The lowest priority pops first; equal priorities pop in the order they were pushed.
+    /// @param item Item to add.
+    /// @param priority Ordering key; NaN is refused.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun push(item: Any, priority: Number): Void;
+}
+
+native type Set {
+
+    /// Adds value and returns whether it was absent. A present value is left in place.
+    /// @param value Value to add.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): Bool;
+
+    /// Removes every value from this Set.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this Set contains value.
+    /// @param value Value to find.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the number of values in this Set.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes value and returns whether it was present.
+    /// @param value Value to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(value: Any): Bool;
+}
+
+native type SlotMap {
+
+    /// Removes every value; every handle given out so far becomes stale.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether a handle still names a live value.
+    /// @param handle Handle returned by insert.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(handle: Int): Bool;
+
+    /// Returns the value a handle names, or null when the handle is stale.
+    /// @param handle Handle returned by insert.
+    /// Real-time: safe. Allocation: none.
+    native fun get(handle: Int): Any;
+
+    /// Returns the handle of the value at a position in iteration order.
+    /// @param index Zero-based position.
+    /// Real-time: safe. Allocation: none.
+    native fun handleAt(index: Int): Int;
+
+    /// Adds value and returns its handle, an Int that is never 0.
+    /// @param value Value to add.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun insert(value: Any): Int;
+
+    /// Returns the number of live values in this SlotMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes the value a handle names, in O(1), and returns whether it was live.
+    /// @param handle Handle returned by insert.
+    /// Real-time: safe. Allocation: none.
+    native fun remove(handle: Int): Bool;
+
+    /// Replaces the value a handle names; returns false, changing nothing, when the handle is stale.
+    /// @param handle Handle returned by insert.
+    /// @param value Replacement value.
+    /// Real-time: safe. Allocation: none.
+    native fun set(handle: Int, value: Any): Bool;
+}
+
+native type SortedMap {
+
+    /// Returns the smallest key not below key, or null.
+    /// @param key Lower bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun ceiling(key: Any): Any;
+
+    /// Removes every entry from this SortedMap.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this SortedMap contains key.
+    /// @param key Key to find.
+    /// Real-time: safe. Allocation: none.
+    native fun containsKey(key: Any): Bool;
+
+    /// Returns the smallest key. Fails on an empty SortedMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property first: Any;
+
+    /// Returns the largest key not above key, or null.
+    /// @param key Upper bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun floor(key: Any): Any;
+
+    /// Returns the value for key, an optional fallback, or null.
+    /// @param key Key to read.
+    /// @param fallback Value used when missing.
+    /// Real-time: safe. Allocation: none.
+    native fun get(key: Any, fallback?: Any): Any;
+
+    /// Returns the largest key. Fails on an empty SortedMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
+    /// Returns the number of entries in this SortedMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns the keys from from, inclusive, to to, exclusive, in order.
+    /// @param from Lower bound, inclusive.
+    /// @param to Upper bound, exclusive.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun range(from: Any, to: Any): PersistentList;
+
+    /// Removes key and returns whether it existed.
+    /// @param key Key to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(key: Any): Bool;
+
+    /// Stores a value for key, in key order, and returns the value. Keys are all numbers or all Strings.
+    /// @param key Key to store.
+    /// @param value Value to store.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(key: Any, value: Any): Any;
+}
+
+native type SortedSet {
+
+    /// Adds value in order and returns whether it was absent. Values are all numbers or all Strings.
+    /// @param value Value to add.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): Bool;
+
+    /// Returns the smallest value not below value, or null.
+    /// @param value Lower bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun ceiling(value: Any): Any;
+
+    /// Removes every value from this SortedSet.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this SortedSet contains value.
+    /// @param value Value to find.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the smallest value. Fails on an empty SortedSet.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property first: Any;
+
+    /// Returns the largest value not above value, or null.
+    /// @param value Upper bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun floor(value: Any): Any;
+
+    /// Returns the largest value. Fails on an empty SortedSet.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
+    /// Returns the number of values in this SortedSet.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns the values from from, inclusive, to to, exclusive, in order.
+    /// @param from Lower bound, inclusive.
+    /// @param to Upper bound, exclusive.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun range(from: Any, to: Any): PersistentList;
+
+    /// Removes value and returns whether it was present.
+    /// @param value Value to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(value: Any): Bool;
+}
+
+native type String {
+
+    /// Returns whether this String contains search.
+    /// @param search Text to find.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(search: String): Bool;
+
+    /// Returns whether this String ends with suffix.
+    /// @param suffix Suffix to test.
+    /// Real-time: safe. Allocation: none.
+    native fun endsWith(suffix: String): Bool;
+
+    /// Returns the first ordinal index or -1.
+    /// @param search Text to find.
+    /// Real-time: safe. Allocation: none.
+    native fun indexOf(search: String): Int;
+
+    /// Returns whether the String has no characters.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property isEmpty: Bool;
+
+    /// Returns the number of UTF-16 code units.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns a new String with ordinal replacements.
+    /// @param search Text to replace.
+    /// @param replacement Replacement text.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun replace(search: String, replacement: String): String;
+
+    /// Returns whether this String starts with prefix.
+    /// @param prefix Prefix to test.
+    /// Real-time: safe. Allocation: none.
+    native fun startsWith(prefix: String): Bool;
+
+    /// Returns a new String containing the requested range.
+    /// @param start Zero-based start index.
+    /// @param length Optional character count.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun substring(start: Int, length?: Int): String;
+
+    /// Returns an invariant lowercase String.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toLower(): String;
+
+    /// Returns an invariant uppercase String.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toUpper(): String;
+
+    /// Returns a new String without surrounding whitespace.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun trim(): String;
+
+    /// Returns the number of bytes of this String in UTF-8, a lone surrogate counting as U+FFFD.
+    /// Real-time: unsafe. Allocation: none.
+    /// Writable: no.
+    native property utf8Length: Int;
+}
+
+/// A worker: a thread running its own Froglet runtime, with its own heap and statics. Worker.spawn starts one.
+native type Worker {
+
+    /// Written Worker.spawn(entry, arguments…, affinity: Affinity.Any): the compiler checks what crosses to the worker, then calls this. A direct call is refused.
+    /// @param entry The function the worker runs.
+    /// @param affinity An Affinity from std.workers, or null.
+    /// @param moved Bit i: argument i was written 'move x'.
+    /// @param trusted Bit i: the compiler proved argument i's contents shareable.
+    /// @param arguments The entry's arguments, in order.
+    /// Real-time: unsafe. Allocation: possible.
+    native init(entry: Any, affinity: Any, moved: Int, trusted: Int, arguments: List);
+
+    /// Whether the worker's function is still running.
+    /// Real-time: safe. Allocation: none.
+    native fun isRunning(): Bool;
+
+    /// A Future of what the worker's function returns, or of the error it failed with. The worker's heap is gone once it ends, so a mutable result comes back without a copy.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun join(): Future;
+
+    /// Blocks this thread until the worker ends, then returns its result or throws its error. For code with no scheduler (typed IL, native C); async code awaits join().
+    /// Real-time: unsafe. Allocation: possible.
+    native fun joinBlocking(): Any;
+
+    /// What the affinity became on this platform, such as "efficiency cores (QoS background)".
+    /// Real-time: safe. Allocation: possible.
+    native fun placement(): String;
+
+    /// Where the worker's function ran: "virtual machine" or "typed IL" (the host chooses).
+    /// Real-time: safe. Allocation: possible.
+    native fun tier(): String;
+}
+
+/// A queue between workers, with std.sync Channel's surface: values cross it by copy or by move.
+native type WorkerChannel {
+
+    /// A channel between workers: WorkerChannel<T>() is unbounded, WorkerChannel<T>(capacity: n) holds at most n values and makes send wait while full.
+    /// @param capacity At most this many values wait; 0 for no bound.
+    /// Real-time: unsafe. Allocation: possible.
+    native init(capacity?: Int);
+
+    /// Ends the channel: receivers see the end once it is empty, waiting senders fail.
+    /// Real-time: safe. Allocation: none.
+    native fun close(): Void;
+
+    /// Whether close() was called.
+    /// Real-time: safe. Allocation: none.
+    native fun isClosed(): Bool;
+
+    /// A Future of the next step, its value or the end: what 'for await' reads.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun next(): Future;
+
+    /// A Future of the next value, waiting while the channel is empty; fails with ChannelClosed once it is closed and empty.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun receive(): Future;
+
+    /// Blocks this thread until a value arrives; fails with ChannelClosed once closed and empty.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun receiveBlocking(): Any;
+
+    /// Puts a value in: at once while there is room or a receiver waiting, otherwise once a receiver makes room. A mutable value crosses only as 'send(move x)'. Fails with ChannelClosed once closed.
+    /// @param value The value; a mutable one written 'move x'.
+    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun send(value: Any, moved?: Int): Future;
+
+    /// Blocks this thread until the value is in; fails with ChannelClosed once closed.
+    /// @param value The value; a mutable one written 'move x'.
+    /// @param moved Written by the compiler: 1 when the value was given up with 'move', 3 when its contents are also proved immutable.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun sendBlocking(value: Any, moved?: Int): Void;
+
+    /// How many values are buffered.
+    /// Real-time: safe. Allocation: none.
+    native fun size(): Int;
+
+    /// Puts a shareable value in if there is room right now; never waits.
+    /// @param value An immutable value.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun trySend(value: Any): Bool;
+}

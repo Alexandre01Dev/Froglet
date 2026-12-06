@@ -1,0 +1,4 @@
+class Base { }
+class Enemy extends Base { }
+Enemy e = Enemy();
+var b = e as Base;

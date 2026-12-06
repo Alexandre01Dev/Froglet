@@ -1,0 +1,7 @@
+import std.streams.{ streamOf, collect }
+
+fun main() {
+    print(await collect(streamOf([1], capacity: 0)))
+}
+
+main().detach()

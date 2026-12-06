@@ -37,15 +37,26 @@ namespace Froglet.Js.Web;
 public static class FletWebCompiler
 {
     /// <summary>The host a web build compiles with: std exposed globally, std.platform for the web.</summary>
-    public static FletHost CreateHost() =>
-        new FletHostBuilder()
+    public static FletHost CreateHost() => CreateHost([]);
+
+    /// <summary>
+    /// The web build's host with the providers of the files a module includes by path (a MOSS file's:
+    /// <c>include "app.moss" as s;</c>).
+    /// </summary>
+    public static FletHost CreateHost(IEnumerable<IFletSourceModuleProvider> sourceModuleProviders)
+    {
+        ArgumentNullException.ThrowIfNull(sourceModuleProviders);
+        FletHostBuilder builder = new FletHostBuilder()
             .ForTarget(FletBuildTarget.Web)
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
             .AddModule(new WebPlatformModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
             .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
-            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule())
-            .Build();
+            .AddModule(new Froglet.StandardLibrary.Trace.StandardTraceModule());
+        foreach (IFletSourceModuleProvider provider in sourceModuleProviders)
+            builder.AddSourceModuleProvider(provider);
+        return builder.Build();
+    }
 
     /// <summary>
     /// Compiles the file at <paramref name="path"/>, or its <c>.web.flet</c> variant when there is one beside it.
@@ -65,7 +76,15 @@ public static class FletWebCompiler
         FletCompilationResult compiled = compilation.Compile(host);
         if (!compiled.IsSuccess)
             return new FletWebCompilationResult(null, compiled.Diagnostics, [], filePath);
-        return new Emitter(compiled.Module!, host, compilation.SyntaxTree).Emit(compiled.Diagnostics);
+        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree).Emit(compiled.Diagnostics);
+        return new FletWebCompilationResult(emitted.JavaScript, emitted.Diagnostics, emitted.Exports, emitted.SourcePath)
+        {
+            StringConstants = emitted.StringConstants,
+            UsesDom = emitted.UsesDom,
+            Templates = FletPage.TemplatesOf(compiled.Module!),
+            StyleSheets = FletPage.StyleSheetsOf(compiled),
+            IsApplication = FletPage.IsApplication(compilation.SyntaxTree)
+        };
     }
 
     private sealed class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree)
@@ -355,6 +374,15 @@ public sealed class FletWebCompilationResult
 
     /// <summary>Whether the module is a std.dom script (it exports __froglet), rather than a logic returning effects.</summary>
     public bool UsesDom { get; init; }
+
+    /// <summary>The templates the module's markup clones (its .fletx files'), which its page must hold: id to HTML.</summary>
+    public IReadOnlyDictionary<string, string> Templates { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The style sheets of the module's style modules (a .moss file's CSS): file name (<c>app.css</c>) to text.</summary>
+    public IReadOnlyDictionary<string, string> StyleSheets { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Whether the entry is an application: a .fletx file exporting the root component, whose page the build writes.</summary>
+    public bool IsApplication { get; init; }
 
     /// <summary>Whether JavaScript was emitted.</summary>
     public bool IsSuccess => JavaScript is not null;

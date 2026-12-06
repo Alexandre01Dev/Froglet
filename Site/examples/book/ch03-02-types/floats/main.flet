@@ -1,0 +1,7 @@
+Float half = 0.5                        // Float is a 64-bit IEEE 754 number
+print(half * 3, 7.0 / 2, 0.1 + 0.2)
+print(3.0, 2.50)                        // shown without useless zeros
+print((2.0 / 3.0).toFixed(2))           // a fixed number of decimals, as a String
+
+print(Int(2.9), Int(-2.9))              // a Float becomes an Int only by Int(), truncating
+print(Float(7) / 2)                     // and an Int becomes a Float by Float()

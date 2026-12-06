@@ -1,0 +1,18 @@
+class Pond {
+    var name: String = "pond"
+    var depth: Int = 1
+
+    init() {}
+    init(name: String) {
+        this.name = name
+    }
+    init(name: String, depth: Int) {
+        this.name = name
+        this.depth = depth
+    }
+}
+
+var a = Pond()
+var b = Pond("Lily")
+var c = Pond("Deep", 9)
+print(a.name, a.depth, b.name, b.depth, c.name, c.depth)

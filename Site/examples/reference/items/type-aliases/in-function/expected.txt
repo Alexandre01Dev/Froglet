@@ -1,0 +1,13 @@
+error FLET1288: Newtype declarations are only allowed at module scope.
+  --> main.flet:2:5
+  |
+2 |     type Local = Int
+  |     ^^^^^^^^^^^^^^^^
+
+error FLET1204: Undefined function 'Local'.
+  --> main.flet:3:11
+  |
+3 |     print(Local(1).value)
+  |           ^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1204 shows why, with an example and its fix.

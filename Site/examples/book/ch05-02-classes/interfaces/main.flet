@@ -1,0 +1,21 @@
+interface Named {
+    fun name(): String
+}
+
+class Frog : Named {
+    fun name(): String { return "frog" }
+}
+
+class Pond : Named {
+    readonly frogs: List<Frog> = []
+    fun name(): String { return "pond of ${this.frogs.length}" }
+}
+
+fun greet(n: Named) {
+    print("hello, ${n.name()}")
+}
+
+var pond = Pond()
+pond.frogs.add(Frog())
+greet(Frog())
+greet(pond)

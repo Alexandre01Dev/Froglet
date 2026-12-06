@@ -1,0 +1,8 @@
+List<Any> values = [0, 1, "", "pad", [], [0], false, 0.0]
+for (value in values) {
+    if (value) {
+        print("'${value}' is true")
+    } else {
+        print("'${value}' is false")
+    }
+}

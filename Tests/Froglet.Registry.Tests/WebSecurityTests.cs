@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Froglet.Packages;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
+using static Froglet.Registry.Web.SiteModels;
 using Xunit;
 
 namespace Froglet.Registry.Tests;
@@ -51,7 +52,8 @@ public sealed partial class WebSecurityTests
     [GeneratedRegex(@"<(script|img|svg|iframe|object|embed|style|base|meta|form|math|details|link)\b", RegexOptions.IgnoreCase)]
     private static partial Regex DangerousTag();
 
-    [GeneratedRegex("<svg class=\"(?:icon|icon icon-copy|icon icon-done|logo)\" viewBox=\"0 0 (?:24 24|32 32)\" aria-hidden=\"true\" focusable=\"false\">(?:<(?:path|circle|rect)(?: (?:class|d|cx|cy|r|x|y|width|height|rx)=\"[-a-zA-Z0-9 .,]*\")+/>)+</svg>")]
+    /// <summary>The site's own icons (ui/parts.fletx's Icon, its classes taken out): only shapes with plain geometry.</summary>
+    [GeneratedRegex("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"(?: (?:fill|stroke|stroke-width|stroke-linecap|stroke-linejoin)=\"[a-zA-Z0-9]*\")*>(?:<(?:path|circle|rect)(?: (?:d|cx|cy|r|x|y|width|height|rx)=\"[-a-zA-Z0-9 .,]*\")+(?:/>|></(?:path|circle|rect)>))+</svg>")]
     private static partial Regex OwnIcon();
 
     [GeneratedRegex(@"\son[a-z]+\s*=", RegexOptions.IgnoreCase)]
@@ -60,14 +62,20 @@ public sealed partial class WebSecurityTests
     [GeneratedRegex("href=\"([^\"]*)\"")]
     private static partial Regex Href();
 
-    /// <summary>Scripts from the site's own files only: never inline, never eval, never from elsewhere.</summary>
+    /// <summary>
+    /// Scripts from the site's own files only: never inline, never eval, never from elsewhere; requests (the search
+    /// suggestions) to the site only.
+    /// </summary>
     internal static void AssertStrictPolicy(string csp)
     {
         // A page may frame the run origin (runnable examples), and nothing else from elsewhere.
-        System.Text.RegularExpressions.Match frames = System.Text.RegularExpressions.Regex.Match(csp, "frame-src ([^;]*);");
+        Match frames = FrameSources().Match(csp);
         Assert.True(frames.Success, csp);
         Assert.Matches("^('none'|https?://run\\.[a-z0-9.-]+(:[0-9]+)?)$", frames.Groups[1].Value);
         csp = csp.Replace(frames.Value, "", StringComparison.Ordinal);
+        System.Text.RegularExpressions.Match connect = System.Text.RegularExpressions.Regex.Match(csp, "connect-src ([^;]*);");
+        Assert.True(connect.Success, csp);
+        Assert.Equal("'self'", connect.Groups[1].Value);
         Assert.Contains("default-src 'none'", csp);
         Assert.Contains("script-src 'self';", csp);
         Assert.DoesNotContain("unsafe-inline", csp);
@@ -83,25 +91,31 @@ public sealed partial class WebSecurityTests
         int start = open < 0 ? -1 : page.IndexOf('>', open) + 1;
         int end = page.LastIndexOf("</main>", StringComparison.Ordinal);
         Assert.True(open >= 0 && end > start, "a page has one <main>");
-        string main = page[start..end];
+        // What is checked is the markup: the classes MOSS gives the site's own elements are taken out first.
+        string main = Markup.Bare(page[start..end]);
         // The site's own icons (constant markup of Icons: only shapes with plain geometry) are not the publisher's.
         main = OwnIcon().Replace(main, "");
-        main = main.Replace("<details class=\"menu\">", "", StringComparison.Ordinal); // the version menu, the site's own
+        int menu = main.IndexOf("<details><summary>", StringComparison.Ordinal); // the version menu, the site's own
+        if (menu >= 0)
+            main = main.Remove(menu, "<details>".Length);
         // Every script of a page is one of the site's own files.
-        foreach (Match script in Regex.Matches(page, "<script\\b[^>]*>"))
+        foreach (Match script in ScriptTag().Matches(page))
             Assert.Matches("^<script src=\"/static/[a-z-]+\\.js\\?v=[0-9a-f]{12}\"( defer)?>$", script.Value);
-        foreach (Match form in Regex.Matches(main, "<form\\b[^>]*>"))
+        foreach (Match form in FormTag().Matches(main))
             Assert.Matches("action=\"/", form.Value);
-        AssertInert(Regex.Replace(main, "<form\\b[^>]*action=\"/[^\"]*\"[^>]*>", "<form>"), allowForms: true);
+        AssertInert(OwnFormTag().Replace(main, "<form>"), allowForms: true);
     }
 
     private static void AssertInert(string html, bool allowForms = false)
     {
-        string checkedHtml = allowForms ? Regex.Replace(html, "<form>", "") : html;
+        string checkedHtml = allowForms ? html.Replace("<form>", "", StringComparison.Ordinal) : html;
         Assert.DoesNotMatch(DangerousTag(), checkedHtml);
-        foreach (Match tag in Regex.Matches(html, "<[a-zA-Z][^>]*>"))
-            Assert.DoesNotMatch(EventHandler(), tag.Value);
-        foreach (Match href in Href().Matches(html))
+        // The attributes of tags only: a text may hold href="…" or onload=… as words (the page escapes its '<', and,
+        // as the HTML standard writes text, not its quotes).
+        MatchCollection tags = OpeningTag().Matches(html);
+        foreach (Match tag in tags)
+            Assert.DoesNotMatch(EventHandler(), Regex.Replace(tag.Value, "=\"[^\"]*\"", "=\"\""));
+        foreach (Match href in tags.SelectMany(tag => Href().Matches(tag.Value)))
         {
             string url = System.Net.WebUtility.HtmlDecode(href.Groups[1].Value).Trim();
             Assert.True(url == "#" || url.StartsWith('/') || url.StartsWith("https://", StringComparison.Ordinal) ||
@@ -116,24 +130,45 @@ public sealed partial class WebSecurityTests
     {
         foreach (string payload in XssPayloads)
         {
-            string html = SafeMarkdown.Render(payload).ToString();
-            AssertInert(html);
+            // As the docs page draws it, through the site's own components.
+            string html = Markup.Markdown(payload);
+            try
+            {
+                AssertInert(OwnIcon().Replace(html, "")); // a code block's copy button has the site's icons
+            }
+            catch (Exception exception)
+            {
+                Assert.Fail($"{payload}\n{html}\n{exception.Message}");
+            }
+            Assert.True(Markup.IsInert(html), $"{payload}: {html}");
             Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase); // images are never loaded
         }
-        Assert.Contains("rel=\"nofollow noopener noreferrer ugc\"", SafeMarkdown.Render("[a](https://ok.example)").ToString());
+        Assert.Contains("rel=\"nofollow noopener noreferrer ugc\"", Markup.Markdown("[a](https://ok.example)"));
         // Raw HTML is text, even the harmless tags the output would allow, and the Markdown around it still renders (M12).
-        string mixed = SafeMarkdown.Render("<em>raw</em> and **bold**").ToString();
+        string mixed = Markup.Markdown("<em>raw</em> and **bold**");
         Assert.Contains("&lt;em&gt;raw&lt;/em&gt;", mixed);
         Assert.Contains("<strong>bold</strong>", mixed);
-        Assert.Contains("<table>", SafeMarkdown.Render("| a | b |\n|:--|--:|\n| 1 | 2 |").ToString()); // aligned tables survive
+        Assert.Contains("<table>", Markup.Markdown("| a | b |\n|:--|--:|\n| 1 | 2 |")); // aligned tables survive
     }
 
     [Fact]
-    public void HtmlHolesAreEncodedUnlessAlreadyHtml()
+    public void ThePagesWriteEveryStringAsText()
     {
-        string text = "<script>\"'&";
-        Assert.Equal("<p>&lt;script&gt;&quot;&#x27;&amp;</p>", Html.Of($"<p>{text}</p>").ToString());
-        Assert.Equal("<p><b>x</b></p>", Html.Of($"<p>{Html.Raw("<b>x</b>")}</p>").ToString());
+        // A string of a model is a text node or an attribute value, whatever it holds: no kind of node writes markup.
+        const string Text = "<script>\"'&";
+        string page = Markup.Doc(new Md("doc")
+        {
+            Children =
+            [
+                new Md("para") { Children = [new Md("text") { Text = Text }] },
+                new Md("para") { Children = [new Md("link") { Href = "https://ok.example/?a=\"><script>", Title = Text, Children = [new Md("text") { Text = Text }] }] },
+                new Md("code") { Tokens = [new Token("keyword", Text), new Token("", Text)] },
+                new Md("html") { Text = Text }, // a kind the components do not know: never markup
+            ],
+        });
+        Assert.DoesNotContain("<script", page);
+        Assert.Contains("&lt;script&gt;", page);
+        Assert.True(Markup.IsInert(Markup.Markdown("x")));
         Assert.Null(SafeUrl.External("javascript:alert(1)"));
         Assert.Null(SafeUrl.External("https://user:pass@evil.example/"));
         Assert.Null(SafeUrl.External("//evil.example"));
@@ -377,7 +412,7 @@ public sealed partial class WebSecurityTests
 
         (HttpStatusCode status, string body, _) = await browser.PostAsync("/account/tokens", form);
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Matches("<code>frogpkg_[A-Za-z0-9_-]{43}</code>", body);
+        Assert.Matches("<code>frogpkg_[A-Za-z0-9_-]{43}</code>", Markup.Bare(body));
 
         // Another visitor's token does not work in this session.
         RegistryFixture.Browser other = registry.NewBrowser();
@@ -458,13 +493,13 @@ public sealed partial class WebSecurityTests
     [InlineData("/docs/greet/1.0.0/_body.html")]
     [InlineData("/docs/..%2f..%2fetc/1.0.0/passwd")]
     [InlineData("/docs/greet/..%2f1.0.0/index.md")]
-    [InlineData("/static/theme/..%2f..%2fregistry.db")]
-    [InlineData("/static/theme/%2e%2e")]
+    [InlineData("/static/..%2f..%2fregistry.db")]
+    [InlineData("/static/%2e%2e%2fregistry.db")]
     [InlineData("/v1/packages/..%2f..%2fregistry.db")]
     [InlineData("/v1/packages/greet/..%2f..%2f1.0.0.zip")]
     public async Task PathsCannotLeaveWhatTheyServe(string path)
     {
-        await using RegistryFixture registry = await RegistryFixture.StartAsync(options => options.ThemeDirectory = Path.GetTempPath());
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
         string token = await registry.TokenAsync(await registry.UserAsync("alice"));
         await registry.PublishAsync(token, registry.Archive("greet"));
         await registry.RunJobsAsync();
@@ -477,15 +512,15 @@ public sealed partial class WebSecurityTests
     }
 
     [Fact]
-    public void BlobKeysNeverBecomePaths()
+    public async Task BlobKeysNeverBecomePaths()
     {
         foreach (string key in new[] { "../x", "a/../b", "/abs", "a//b", "a\\b", "", ".", "a/./b", "a b", "a\0b", new string('a', 600) })
             Assert.False(BlobKeys.IsValid(key), key);
         Assert.True(BlobKeys.IsValid("v1/packages/json/1.0.0+build.zip"));
         string root = Path.Combine(Path.GetTempPath(), "blobs-" + Guid.NewGuid().ToString("N"));
         FileBlobStore store = new(root);
-        Assert.ThrowsAsync<ArgumentException>(() => store.PutAsync("../escape", [1], "x", BlobCache.Private)).GetAwaiter().GetResult();
-        store.PutAsync("docs/a/1.0.0/index.html", [1], "x", BlobCache.Private).GetAwaiter().GetResult();
+        await Assert.ThrowsAsync<ArgumentException>(() => store.PutAsync("../escape", [1], "x", BlobCache.Private));
+        await store.PutAsync("docs/a/1.0.0/index.html", [1], "x", BlobCache.Private);
         string[] files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
         Assert.Single(files);
         Assert.Matches("[0-9a-f]{64}\\.blob$", files[0]); // stored under the hash of its key, never under the key
@@ -537,4 +572,19 @@ public sealed partial class WebSecurityTests
         context.Request.Headers["X-Forwarded-For"] = "not an address";
         Assert.Equal("10.0.0.5", Web.WebAuth.ClientAddress(context, "10.0.0.5"));
     }
+
+    [GeneratedRegex("frame-src ([^;]*);")]
+    private static partial Regex FrameSources();
+
+    [GeneratedRegex("<script\\b[^>]*>")]
+    private static partial Regex ScriptTag();
+
+    [GeneratedRegex("<form\\b[^>]*>")]
+    private static partial Regex FormTag();
+
+    [GeneratedRegex("<form\\b[^>]*action=\"/[^\"]*\"[^>]*>")]
+    private static partial Regex OwnFormTag();
+
+    [GeneratedRegex("<[a-zA-Z](?:[^>\"]|\"[^\"]*\")*>")]
+    private static partial Regex OpeningTag();
 }

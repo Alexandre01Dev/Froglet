@@ -1,0 +1,7 @@
+error FLET1436: Struct 'Vec3' cannot extend a class.
+  --> main.flet:4:13
+  |
+4 | struct Vec3 extends Vec2 {          // structs do not inherit
+  |             ^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

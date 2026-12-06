@@ -1,0 +1,2 @@
+camera: granted
+after asking: granted

@@ -1,0 +1,6 @@
+fun main() {
+    @platform(windows)
+    var x = 1
+    print(x)
+}
+main()

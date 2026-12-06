@@ -20,6 +20,9 @@
     <ProjectReference Include="..\..\Froglet.Packages.Native\Froglet.Packages.Native.csproj" />
     <ProjectReference Include="..\..\Froglet.DebugAdapter\Froglet.DebugAdapter.csproj" />
     <ProjectReference Include="..\..\Froglet.Generators\Froglet.Generators.csproj" />
+    <!-- Every assembly frog ships a bundled package from (BundledCatalogTests). -->
+    <ProjectReference Include="..\..\Froglet.Js\Froglet.Js.csproj" />
+    <ProjectReference Include="..\..\Froglet.Workbench\Froglet.Workbench.csproj" />
     <ProjectReference Include="..\Froglet.GeneratorIntegration\Froglet.GeneratorIntegration.csproj" />
   </ItemGroup>
 

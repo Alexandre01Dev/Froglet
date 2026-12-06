@@ -1,0 +1,27 @@
+import std.sync.{ Channel, Received };
+
+var jobs = Channel(capacity: 2)
+
+async fun producer() {
+    for (i in 1..4) {
+        await jobs.send("job ${i}")
+        print("sent job", i)
+    }
+    jobs.close()
+}
+
+async fun consumer() {
+    for await (job in jobs) {
+        print("  done:", job)
+    }
+}
+
+fun main() {
+    var p = producer()
+    var c = consumer()
+    await p
+    await c
+    print("all jobs done")
+}
+
+main().detach()

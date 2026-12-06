@@ -1,0 +1,17 @@
+interface Swimmer { fun swim(): String }
+interface Jumper { fun jump(): String }
+
+class Animal {
+    var name: String = "animal"
+}
+
+class Frog extends Animal : Swimmer, Jumper {
+    fun swim(): String { return "${this.name} swims" }
+    fun jump(): String { return "${this.name} jumps" }
+}
+
+var frog = Frog()
+frog.name = "Kat"
+Swimmer s = frog
+Jumper j = frog
+print(s.swim(), "/", j.jump())

@@ -1,0 +1,1 @@
+{ "id": "book/ch03-01-variables/out-of-scope", "expectCodes": ["FLET1202"], "expectExit": 1 }

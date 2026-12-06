@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1, "id": "acme.twice", "version": "1.0.0",
+  "features": [ {
+    "name": "acme.twice",
+    "syntaxes": [ {
+      "id": "twice", "category": "expressionHead",
+      "pattern": [ { "kind": "keyword", "text": "twice" }, { "kind": "expression", "capture": "value" } ],
+      "lowering": { "declarations": [ { "kind": "expressionStatement", "expression": { "kind": "binary", "operator": "*", "left": { "kind": "capture", "capture": "value" }, "right": { "kind": "intLiteral", "value": 2 } } } ] }
+    } ]
+  } ]
+}

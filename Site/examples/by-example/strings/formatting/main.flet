@@ -1,0 +1,15 @@
+fun padLeft(text: String, width: Int): String {
+    var result = text
+    while (result.length < width) {
+        result = " " + result
+    }
+    return result
+}
+
+fun twoDecimals(value: Float): String {
+    return str(Float(Int(value * 100)) / 100)
+}
+
+print("[" + padLeft("7", 3) + "]")
+print("[" + padLeft("frog", 3) + "]")
+print(twoDecimals(3.14159), twoDecimals(2.5))

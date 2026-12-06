@@ -1,0 +1,97 @@
+error FLET1103: Expected IdentifierToken, found VarKeyword.
+  --> main.flet:1:6
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |      ^^^
+
+error FLET1103: Expected InKeyword, found VarKeyword.
+  --> main.flet:1:6
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |      ^^^
+
+error FLET1102: Expected an expression, found 'var'.
+  --> main.flet:1:6
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |      ^^^
+
+error FLET1103: Expected CloseParenthesisToken, found IdentifierToken.
+  --> main.flet:1:10
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |          ^
+
+error FLET1104: Expected a block after 'for'.
+  --> main.flet:1:10
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |          ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:12
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |            ^^
+
+error FLET1102: Expected an expression, found 'in'.
+  --> main.flet:1:12
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |            ^^
+
+error FLET1103: Expected CloseBracketToken, found CommaToken.
+  --> main.flet:1:17
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                 ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:17
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                 ^
+
+error FLET1102: Expected an expression, found ','.
+  --> main.flet:1:17
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                 ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:19
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                   ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:20
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                    ^
+
+error FLET1102: Expected an expression, found ']'.
+  --> main.flet:1:20
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                    ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:21
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                     ^
+
+error FLET1102: Expected an expression, found ')'.
+  --> main.flet:1:21
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                     ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:23
+  |
+1 | for (var x in [1, 2]) { print(x) }
+  |                       ^
+error: Compilation failed: 16 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

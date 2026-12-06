@@ -1035,6 +1035,12 @@ internal sealed class JsFunctionEmitter
         // Ints and Floats compare as JavaScript numbers (a BigInt with a Number exactly); NaN compares false.
         if (left is JsKind.Int or JsKind.Float && right is JsKind.Int or JsKind.Float)
         {
+            // A Float not held raw (a record's field, a list's element) is a boxed $F, which JavaScript's < would
+            // read as NaN: it is unboxed first. An Int stays itself, a BigInt comparing exactly with a Number.
+            if (left == JsKind.Float)
+                values[0] = Raw(values[0]);
+            if (right == JsKind.Float)
+                values[1] = Raw(values[1]);
             bool floats = values[0].F || values[1].F;
             Push(floats
                 ? Bool(values[0].Operand + symbol + values[1].Operand, "!(" + values[0].Operand + symbol + values[1].Operand + ")")
@@ -1226,11 +1232,34 @@ internal sealed class JsFunctionEmitter
             case "std.assert":
                 Push(Call(_context.Use("as") + "(" + args + ")"));
                 return;
+            // now(): the seconds of a monotonic clock since its first reading, as FletClock.System counts them.
+            case "std.now" when count == 0:
+                Push(Call(_context.Use("nw") + "()") with { F = true });
+                return;
             case "std.range" when kinds.All(kind => kind == JsKind.Int):
                 Push(Call(_context.Use("rg") + "(" + args + ")"));
                 return;
             case "webplatform.form":
                 Push(Call(_context.Use("pf") + "()"));
+                return;
+            // std.math (StandardMathModule.cs): the browser's Math, but for round (half away from zero, $rn) and pow
+            // (C's pow(1, NaN) and pow(-1, Infinity), $pw).
+            case "nativemath.isNaN" or "nativemath.isFinite":
+            {
+                string test = "Number." + native.QualifiedName["nativemath.".Length..] + "(" +
+                    FloatOperand(arguments[0], kinds[0]) + ")";
+                Push(Bool(test, "!" + test));
+                return;
+            }
+            case "nativemath.round" or "nativemath.pow":
+                Push(Call(_context.Use(native.QualifiedName == "nativemath.round" ? "rn" : "pw") + "(" +
+                    string.Join(',', arguments.Select((argument, index) => FloatOperand(argument, kinds[index]))) + ")")
+                    with { F = true });
+                return;
+            case var math when math.StartsWith("nativemath.", StringComparison.Ordinal):
+                Push(Call("Math." + math["nativemath.".Length..] + "(" +
+                    string.Join(',', arguments.Select((argument, index) => FloatOperand(argument, kinds[index]))) + ")")
+                    with { F = true });
                 return;
             // std.trace: the browser's performance timeline, every call guarded (froglet-lib.js, chunk tr).
             case "std.trace.mark" or "std.trace.measure" or "std.trace.plot" or "std.trace.frame":
@@ -1337,6 +1366,7 @@ internal sealed class JsFunctionEmitter
             (JsKind.List, "indexOf", false, 1) => Call(_context.Use("lx") + "(" + all + ")"),
             (JsKind.List, "clear", false, 0) => Call(_context.Use("lk") + "(" + all + ")"),
             (JsKind.List, "pop", false, 0) => Call(_context.Use("lp") + "(" + all + ")"),
+            (JsKind.List, "sort", false, 0 or 1) => Call(_context.Use("lo") + "(" + all + ")"),
             (JsKind.Map, "length", true, 0) => new Val(r + ".size", true, false),
             (JsKind.Map, "containsKey", false, 1) => Call(_context.Use("mh") + "(" + all + ")"),
             (JsKind.Map, "get", false, 1 or 2) => Call(_context.Use("mg") + "(" + all + ")"),

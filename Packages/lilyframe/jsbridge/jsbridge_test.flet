@@ -1,0 +1,182 @@
+// Tests of lilyframe.jsbridge against the library in native/<platform>/. Run: frog test (after frog install).
+import lilyframe.jsbridge.{World, open, abiVersion, engineVersion};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun succeeded(result: Result<Bool, String>): Bool {
+    match (result) {
+        Ok(value) => { return true; },
+        Err(message) => { return false; }
+    }
+    return false;
+}
+
+fun world(dom: Bool): World {
+    match (open(0, 0, dom)) {
+        Ok(w) => { return w; },
+        Err(message) => { throw Error("TestFailed", "open: " + message); }
+    }
+}
+
+fun testTheLibraryIsThisPackagesAbi() {
+    check(abiVersion() == 1, "abi ${abiVersion()}");
+    check(engineVersion() != "", "no engine version");
+}
+
+fun testEvalGivesTheCompletionValue() {
+    using var w = world(false) {
+        match (w.eval("[1, 2, 3].map(x => x * 2).join('-')")) {
+            Ok(text) => { check(text == "2-4-6", "got " + text); },
+            Err(message) => { check(false, message); }
+        }
+    }
+}
+
+fun testAThrownErrorIsAnErrWithItsMessage() {
+    using var w = world(false) {
+        match (w.eval("throw new TypeError('no frogs here')")) {
+            Ok(text) => { check(false, "expected Err, got " + text); },
+            Err(message) => { check(message.contains("no frogs here"), "message: " + message); }
+        }
+    }
+}
+
+fun testCallPassesItsArgumentAndGivesTheResult() {
+    using var w = world(false) {
+        w.eval("globalThis.shout = s => s.toUpperCase() + '!'");
+        match (w.call("shout", "ribbit")) {
+            Ok(text) => { check(text == "RIBBIT!", "got " + text); },
+            Err(message) => { check(false, message); }
+        }
+        match (w.call("nobodyHome", "")) {
+            Ok(text) => { check(false, "a missing function answered " + text); },
+            Err(message) => { check(message == "no such function", "message: " + message); }
+        }
+    }
+}
+
+fun testTheBudgetStopsARunawayScript() {
+    using var w = world(false) {
+        w.setBudget(50);
+        match (w.eval("for (;;) {}")) {
+            Ok(text) => { check(false, "an endless loop returned " + text); },
+            Err(message) => { check(message == "the time budget ran out", "message: " + message); }
+        }
+        // The world goes on after an interrupted call.
+        match (w.eval("6 * 7")) {
+            Ok(text) => { check(text == "42", "got " + text); },
+            Err(message) => { check(false, message); }
+        }
+    }
+}
+
+fun testGrantsAreTakenBeforeAnythingRunsAndRefusedAfter() {
+    using var w = world(false) {
+        check(succeeded(w.grant("{\"storage\": {\"memory\": true}}")), "a well-formed grant was refused");
+        check(!succeeded(w.grant("{not json")), "a malformed grant was taken");
+    }
+    using var late = world(false) {
+        late.eval("1");
+        match (late.grant("{\"storage\": {\"memory\": true}}")) {
+            Ok(taken) => { check(false, "a grant after a run was taken"); },
+            Err(message) => { check(message.contains("too late"), "message: " + message); }
+        }
+    }
+}
+
+fun testAWorldWithTheDomHasADocument() {
+    using var w = world(true) {
+        match (w.eval("typeof document + ' ' + typeof window.setTimeout")) {
+            Ok(text) => { check(text == "object function", "got " + text); },
+            Err(message) => { check(false, message); }
+        }
+    }
+}
+
+fun testWithoutAHostConsoleIsQuietAndTheWorldGoesOn() {
+    using var w = world(true) {
+        match (w.eval("console.log('to nobody'); 'still here'")) {
+            Ok(text) => { check(text == "still here", "got " + text); },
+            Err(message) => { check(false, message); }
+        }
+    }
+}
+
+fun testPromiseJobsRunWhenAsked() {
+    using var w = world(false) {
+        w.eval("globalThis.done = 'no'; Promise.resolve().then(() => { globalThis.done = 'yes'; })");
+        match (w.runJobs()) {
+            Ok(ran) => { check(ran == 1, "ran ${ran} jobs"); },
+            Err(message) => { check(false, "runJobs: " + message); }
+        }
+        match (w.eval("done")) {
+            Ok(text) => { check(text == "yes", "got " + text); },
+            Err(message) => { check(false, message); }
+        }
+        match (w.runJobs()) {
+            Ok(ran) => { check(ran == 0, "ran ${ran} jobs with none due"); },
+            Err(message) => { check(false, "runJobs: " + message); }
+        }
+    }
+}
+
+fun testAJobStoppedByTheBudgetIsAnErr() {
+    using var w = world(false) {
+        // A job that throws only rejects its promise (Ok); one the engine stops is an Err.
+        w.eval("Promise.resolve().then(() => { throw new RangeError('late frog'); })");
+        match (w.runJobs()) {
+            Ok(ran) => { check(ran == 1, "ran ${ran} jobs"); },
+            Err(message) => { check(false, "a rejected promise gave Err: " + message); }
+        }
+        w.setBudget(50);
+        w.eval("Promise.resolve().then(() => { for (;;) {} })");
+        match (w.runJobs()) {
+            Ok(ran) => { check(false, "an endless job gave Ok(${ran})"); },
+            Err(message) => { check(message != "", "an empty message"); }
+        }
+    }
+}
+
+fun testNegativeSizesAreRefusedBeforeTheLibrary() {
+    match (open(-1, 0, false)) {
+        Ok(w) => { w.dispose(); check(false, "a negative memory limit was taken"); },
+        Err(message) => { check(message.contains("0 or more"), "message: " + message); }
+    }
+}
+
+fun testANegativeStackSizeIsRefusedToo() {
+    match (open(0, -1, false)) {
+        Ok(w) => { w.dispose(); check(false, "a negative stack size was taken"); },
+        Err(message) => { check(message.contains("0 or more"), "message: " + message); }
+    }
+}
+
+fun testAModuleTakesExportsWhereAScriptDoesNot() {
+    using var w = world(false) {
+        match (w.evalModule("export const pond = 12;", "pond.js")) {
+            Ok(text) => { },
+            Err(message) => { check(false, "a module with an export: " + message); }
+        }
+        match (w.eval("export const pond = 12;")) {
+            Ok(text) => { check(false, "a script took an export"); },
+            Err(message) => {
+                check(message.contains("SyntaxError") || message.contains("export"), "message: " + message);
+            }
+        }
+    }
+}
+
+fun testTheWorldsMemoryIsCounted() {
+    using var w = world(false) {
+        Int before = w.memoryUsed();
+        check(before > 0, "a world of ${before} bytes");
+        w.eval("globalThis.lilies = new Array(100000).fill('pad')");
+        check(w.memoryUsed() > before, "${w.memoryUsed()} bytes after 100000 elements, ${before} before");
+        check(!w.pending(), "a world without workers has news");
+        check(w.bytecodeHits() == 0, "bytecode served to a world that compiled none");
+    }
+}

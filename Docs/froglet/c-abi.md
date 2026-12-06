@@ -341,7 +341,8 @@ which is 0 once the runtime is destroyed; the tests use it.
 ### Memory (additive, still ABI 2)
 
 Every library also exports its runtime's *world* ([memory.md](memory.md)): its heap (the C library's `malloc`, or one
-mimalloc heap given back whole by `destroy` with `frog build --lib --malloc mimalloc`), its counters and its limits.
+mimalloc heap given back whole by `destroy` with `allocator = mimalloc` or `frog build --lib --malloc mimalloc`), its
+counters and its limits. A library is on `malloc` unless asked, on Windows too ([memory.md](memory.md)).
 
 ```c
 scoring_status scoring_runtime_create_with(scoring_runtime **runtime, const FrogletWorldConfig *config);
@@ -406,6 +407,13 @@ host cuts names to 120 bytes and details to 1000, and ends the measures still op
 `trace.plot` and `trace.frame` have no operation yet: in a library they do nothing (a profiler's only, see
 [tracy.md](tracy.md)); when the black box takes them, they will be the next free operations, added by the session
 that owns the page ABI.
+
+std.system reads the machine through it too: every verb is `op` 190 (`text` the verb, `text2` its argument), its
+answer the result's text, JSON that the module decodes ([system.md](system.md)). A non-zero `status` is a refusal:
+the call fails with FLET3006 and the result's text as its message (cut to 480 bytes at a character's start), or a
+message of the runtime's when the host gave none; without a host the call fails the same way. `system.available()`
+asks the verb `available` and is false on any refusal. LilyFrame's host answers only a page its user granted
+`system`.
 
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.

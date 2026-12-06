@@ -1,0 +1,4 @@
+Ok(3) Err(cannot divide 1 by zero)
+12 / 4 = 3
+no: cannot divide 12 by zero
+0 true

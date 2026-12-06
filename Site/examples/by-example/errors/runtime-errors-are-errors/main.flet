@@ -1,0 +1,12 @@
+var pads = [1, 2, 3]
+try {
+    print(pads[10])
+} catch (error: Error) {
+    print("caught", error.code)
+}
+try {
+    var m = {a: 1}
+    print(m["b"])
+} catch (error: Error) {
+    print("caught", error.code)
+}

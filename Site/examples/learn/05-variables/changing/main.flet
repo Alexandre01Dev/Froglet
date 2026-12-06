@@ -1,0 +1,8 @@
+var score = 0
+print("Start:", score)
+score = 10
+print("After the first level:", score)
+score = score + 5
+print("After a bonus:", score)
+score += 20
+print("After the second level:", score)

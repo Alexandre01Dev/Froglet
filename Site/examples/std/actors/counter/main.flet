@@ -1,0 +1,26 @@
+import std.actors.{ ActorRef, Reply, spawn, send, trySend, call, answer, stop, isRunning }
+
+enum Counter { Add(Int), Get(Reply<Int>) }
+
+async fun count(total: Int, message: Counter): Int {
+    match (message) {
+        Counter.Add(n) => { return total + n; }
+        Counter.Get(reply) => {
+            answer(reply, total)
+            return total
+        }
+    }
+}
+
+fun main() {
+    var counter = spawn(name: "counter", initial: 0, handle: count, capacity: 4)
+    await send(counter, Counter.Add(2))
+    await send(counter, Counter.Add(3))
+    print("trySend:", trySend(counter, Counter.Add(5)))
+    Int total = await call<Counter, Int>(counter, fun(reply) => Counter.Get(reply), timeout: 1s)
+    print("total:", total)
+    await stop(counter)
+    print("running:", isRunning(counter))
+}
+
+main().detach()

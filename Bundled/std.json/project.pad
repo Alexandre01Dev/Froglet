@@ -1,0 +1,10 @@
+project std.json {
+    bundled
+    description = "JSON values: parse, and decode into a Froglet type"
+    license     = "Froglet"
+    tiers         vm, il, c, web
+    modules       std.json
+    implementation {
+        module = "Froglet.StandardLibrary.Dom.StandardJsonModule"
+    }
+}

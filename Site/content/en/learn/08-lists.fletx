@@ -1,0 +1,107 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/07-repeating"]}>
+        <p>
+            A variable holds one value. To keep the names of all the players, all the scores of a game or all the
+            items of a shopping list, you would need many variables, and you would not know in advance how many.
+            A <Term id="list">list</Term> holds any number of values, in order, under one name.
+        </p>
+
+        <h2>Making a list</h2>
+        <p>
+            A list is written between square brackets <code>[ ]</code>, its values separated by commas. Each value
+            in a list is an <Term id="element">element</Term>. Its type is written <code>{"List<String>"}</code>: a
+            list whose elements are Strings.
+        </p>
+        <Example id="learn/08-lists/first-list"/>
+        <p>
+            Each element has a position, its <Term id="index">index</Term>, and <code>pets[0]</code> reads the
+            element at index 0. Counting starts at 0, not at 1: the first element is <code>pets[0]</code>, the
+            second <code>pets[1]</code>, and the last of three is <code>pets[2]</code>. A negative index counts from
+            the end: <code>pets[-1]</code> is the last element. <code>.length</code> is the number of elements.
+        </p>
+
+        <h2>Changing a list</h2>
+        <p>
+            A list can change after it is made. Its <Term id="method">methods</Term>, functions written after the
+            list and a dot, do the work:
+        </p>
+        <ul>
+            <li><code>add(value)</code> puts a value at the end;</li>
+            <li><code>list[i] = value</code> replaces the element at index <code>i</code>;</li>
+            <li><code>removeAt(i)</code> takes out the element at index <code>i</code>, and the ones after it move
+                back by one;</li>
+            <li><code>contains(value)</code> says whether the value is in the list,
+                and <code>indexOf(value)</code> gives its index (<code>-1</code> when it is not there).</li>
+        </ul>
+        <Example id="learn/08-lists/changing"/>
+
+        <h2>Going through a list</h2>
+        <p>
+            A <code>for</code> loop can go through a list instead of a range: <code>for (pet in pets)</code> runs the
+            block once for each element, in order, with <code>pet</code> holding the current one.
+        </p>
+        <Example id="learn/08-lists/each"/>
+        <p>
+            When you also need the position, loop over the indexes instead. The
+            range <code>0..runners.length</code> gives exactly the indexes of the list, from 0 to one less than its length: this is why ranges start at 0
+            and leave out their end.
+        </p>
+        <Example id="learn/08-lists/with-index"/>
+
+        <h2>Working out results</h2>
+        <p>
+            Loops and variables together calculate things about a list: a total, the biggest element, an average.
+            To find the best score, keep the best one seen so far, and replace it each time a better one comes. The
+            method <code>sort()</code> puts the elements in increasing order.
+        </p>
+        <Example id="learn/08-lists/total"/>
+        <p>
+            The average is 10, not 10.75: <code>total</code> and <code>scores.length</code> are both Ints, so the
+            division drops the remainder, as <Xref page="learn/04-values">Values</Xref> showed.
+        </p>
+
+        <h2>Starting empty</h2>
+        <p>
+            A list can start with no element at all and grow in a loop. Write its type, so that Froglet knows what it
+            will hold:
+        </p>
+        <Example id="learn/08-lists/empty"/>
+
+        <h2>Reading past the end</h2>
+        <p>
+            A list of three elements has the indexes 0, 1 and 2. Asking for index 3 is a mistake that Froglet can
+            only see while the program runs, because a list's length can change. The program stops at that line,
+            after printing what came before:
+        </p>
+        <Example id="learn/08-lists/index-oops"/>
+        <p>
+            "Within bounds" means between the first and the last index. When an index comes from a calculation,
+            check it against <code>.length</code> first, or loop over the list itself.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> A week's temperatures are <code>[18, 22, 25, 19, 27, 21, 16]</code>. With one
+            loop, find the highest temperature and count the days above 20.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/08-lists/warm-days"/>
+            </details>
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A list holds values in order: <code>[1, 2, 3]</code>; its type is <code>{"List<Int>"}</code>.</li>
+            <li>Indexes start at 0; <code>list[-1]</code> is the last element; <code>.length</code> counts them.</li>
+            <li><code>add</code>, <code>removeAt</code>, <code>contains</code>, <code>indexOf</code> and <code>sort</code> change and
+                search a list.</li>
+            <li><code>for (item in list)</code> visits each element; <code>for (i in 0..list.length)</code> visits
+                each index.</li>
+            <li>An index past the end stops the program with <code>FLET2501</code>.</li>
+        </ul>
+        <p>Next: <Xref page="learn/09-functions">Functions: naming a piece of work</Xref>.</p>
+    </Page>;
+}

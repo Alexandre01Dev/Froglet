@@ -1,0 +1,21 @@
+module std.codec;
+
+/// Library version: 0.1.0
+/// Froglet API: V1
+
+/// The media type a transport announces for the named codec, such as application/json.
+/// @param codec "Json", "Binary" or "Raw".
+/// Real-time: unsafe. Allocation: none.
+native fun contentType(codec: String): String;
+
+/// Decodes bytes into a T with the named codec; malformed or mismatched bytes give Err.
+/// @param codec "Json", "Binary" or "Raw".
+/// @param bytes One whole message.
+/// Real-time: unsafe. Allocation: possible.
+native fun fromBytes<T>(codec: String, bytes: List<UInt8>): Result<T, Error>;
+
+/// Encodes value with the named codec ("Json", "Binary" or "Raw"), following its static type T.
+/// @param codec "Json", "Binary" or "Raw".
+/// @param value The value to encode.
+/// Real-time: unsafe. Allocation: possible.
+native fun toBytes<T>(codec: String, value: T): List<UInt8>;

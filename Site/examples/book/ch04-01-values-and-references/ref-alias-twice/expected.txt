@@ -1,0 +1,8 @@
+error FLET1232: 'ref items[i]' and 'ref items[j]' may refer to the same element: their indices are not distinct constants, and a call cannot receive two references that may alias.
+  --> main.flet:3:24
+  |
+3 |     swap(ref items[i], ref items[j])  // i and j may be equal
+  |                        ^^^^^^^^^^^^
+  = help: A call cannot receive two references that may alias: pass one of them by value, or copy one into a local, make the call, and write the local back.
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

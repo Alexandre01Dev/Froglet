@@ -1,0 +1,13 @@
+enum Maybe<T> { Some(T), Nothing }
+
+fun firstLong(words: List<String>): Maybe<String> {
+    for (word in words) {
+        if (word.length > 4) {
+            return Maybe.Some(word)
+        }
+    }
+    return Maybe.Nothing
+}
+
+print(firstLong(["frog", "salamander", "newt"]))
+print(firstLong(["frog"]))

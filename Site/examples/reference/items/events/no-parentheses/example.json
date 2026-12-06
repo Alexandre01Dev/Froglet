@@ -1,0 +1,1 @@
+{ "id": "reference/items/events/no-parentheses", "expectCodes": ["FLET1103"], "expectExit": 1 }

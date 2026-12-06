@@ -1,0 +1,1 @@
+{"id":"by-example/match/nested-not-exhaustive-oops","expectExit":1,"expectCodes":["FLET1254"]}

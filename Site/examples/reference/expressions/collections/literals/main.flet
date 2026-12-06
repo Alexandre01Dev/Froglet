@@ -1,0 +1,11 @@
+var xs = [10, 20, 30,]                    // a trailing comma is allowed
+var key = "dyn"
+Map m = {
+    name: "Kat",                          // an identifier key is a String
+    "two words": 2,
+    7: "seven",                           // any expression is a key
+    (key): true,                          // parentheses: the value of key, not "key"
+}
+Map empty = {}
+print(xs, m, empty)
+print(m["name"], m[7], m["dyn"], m.length)

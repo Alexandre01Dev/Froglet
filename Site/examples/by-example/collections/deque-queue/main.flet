@@ -1,0 +1,8 @@
+Deque<String> line = Deque()
+line.pushBack("Kat")
+line.pushBack("Mo")
+line.pushFront("Ada")
+print(line.front, line.back, line.length, line[1])
+while (line.length > 0) {
+    print("serving", line.popFront())
+}

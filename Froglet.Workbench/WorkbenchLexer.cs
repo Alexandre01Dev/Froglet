@@ -71,6 +71,7 @@ public static class WorkbenchLexer
         modes.Push(LanguageDeclaration.DefaultMode);
         int position = 0;
         int badStart = -1;
+        int ignoredPushes = 0;
 
         void FlushBad(int end)
         {
@@ -85,22 +86,7 @@ public static class WorkbenchLexer
         while (position < text.Length)
         {
             ModeDeclaration mode = language.Modes[modes.Peek()];
-            TokenDeclaration? best = null;
-            int bestLength = 0;
-            foreach (TokenDeclaration token in mode.Tokens)
-            {
-                int length = MatchLength(token, text, position);
-                if (length <= 0)
-                    continue;
-                bool better = length > bestLength ||
-                              (length == bestLength && token.Literal is not null && best!.Literal is null);
-                if (better)
-                {
-                    best = token;
-                    bestLength = length;
-                }
-            }
-
+            (TokenDeclaration? best, int bestLength) = Longest(mode, text, position);
             if (best is null)
             {
                 if (badStart < 0)
@@ -124,26 +110,58 @@ public static class WorkbenchLexer
             switch (best.Action)
             {
                 case ModeAction.Push:
+                    // Past the cap the mode stays as it is, and the pop that answers the push is ignored: the rest is
+                    // still lexed, and the tokens still end with EOF.
                     if (modes.Count >= MaximumModeDepth)
                     {
-                        diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Lexical,
-                            $"modes nest deeper than {MaximumModeDepth}", span));
-                        return (tokens, trivia);
+                        if (ignoredPushes == 0)
+                        {
+                            diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Lexical,
+                                $"modes nest deeper than {MaximumModeDepth}", span));
+                        }
+                        ignoredPushes++;
+                        break;
                     }
                     modes.Push(best.Target!);
                     break;
                 case ModeAction.Pop:
-                    if (modes.Count > 1)
+                    if (ignoredPushes > 0)
+                        ignoredPushes--;
+                    else if (modes.Count > 1)
                         modes.Pop();
                     break;
                 case ModeAction.PushFroglet:
-                    position = ReadFroglet(best, text, position, tokens, diagnostics);
+                    position = ReadFroglet(best, source, text, position, tokens, diagnostics);
                     break;
             }
         }
         FlushBad(position);
         tokens.Add(new WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, new TextSpan(text.Length, 0), "", null));
         return (tokens, trivia);
+    }
+
+    /// <summary>
+    /// The token a mode reads at <paramref name="position"/>: the longest match; at equal length a quoted text wins over
+    /// a pattern, else the first declared. Null when none matches.
+    /// </summary>
+    internal static (TokenDeclaration? Token, int Length) Longest(ModeDeclaration mode, string text, int position)
+    {
+        TokenDeclaration? best = null;
+        int bestLength = 0;
+        foreach (TokenDeclaration token in mode.Tokens)
+        {
+            int length = MatchLength(token, text, position);
+            if (length <= 0)
+                continue;
+            bool better = length > bestLength ||
+                          (length == bestLength && token.Literal is not null && best!.Literal is null);
+            if (better)
+            {
+                best = token;
+                bestLength = length;
+            }
+        }
+        return (best, bestLength);
     }
 
     private static int MatchLength(TokenDeclaration token, string text, int position)
@@ -158,11 +176,12 @@ public static class WorkbenchLexer
     /// Froglet from <paramref name="start"/> up to the declared closing text at nesting depth zero, read with
     /// Froglet's own lexer so that strings, interpolation and comments inside it are Froglet's.
     /// </summary>
-    private static int ReadFroglet(TokenDeclaration opener, string text, int start, List<WorkbenchToken> tokens,
-        List<WorkbenchDiagnostic> diagnostics)
+    private static int ReadFroglet(TokenDeclaration opener, SourceText source, string text, int start,
+        List<WorkbenchToken> tokens, List<WorkbenchDiagnostic> diagnostics)
     {
         string until = opener.Until!;
-        FrogletLexer lexer = new(SourceText.From(text[start..], "<froglet>"));
+        // Lexed in place: a copy of the rest of the file for each hole would make a file of many holes quadratic.
+        FrogletLexer lexer = new(source, start, source.Length);
         int depth = 0;
         int end = text.Length;
         bool closed = false;
@@ -174,7 +193,7 @@ public static class WorkbenchLexer
             string tokenText = token.Text;
             if (depth == 0 && tokenText == until)
             {
-                end = start + token.Position;
+                end = token.Position;
                 closed = true;
                 break;
             }
@@ -189,7 +208,7 @@ public static class WorkbenchLexer
             }
             if (depth < 0)
             {
-                end = start + token.Position;
+                end = token.Position;
                 break;
             }
         }

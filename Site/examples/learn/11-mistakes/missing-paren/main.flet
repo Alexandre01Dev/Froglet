@@ -1,0 +1,4 @@
+var lives: Int = 3
+if (lives > 0 {
+    print("Still alive")
+}

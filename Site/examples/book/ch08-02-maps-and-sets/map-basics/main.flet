@@ -1,0 +1,11 @@
+var stock = {apples: 12, pears: 4}
+print(stock, stock.length, typeOf(stock))
+print(stock["apples"])
+
+stock["figs"] = 9
+stock.set("pears", 5)
+stock["apples"] -= 2
+print(stock)
+
+print(stock.containsKey("figs"), stock.containsKey("kiwis"))
+print(stock.remove("figs"), stock.remove("figs"), stock)

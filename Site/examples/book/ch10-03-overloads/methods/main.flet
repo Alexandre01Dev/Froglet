@@ -1,0 +1,32 @@
+class Log {
+    var lines: List<String> = []
+
+    fun add(text: String) {
+        this.lines.add(text)
+    }
+
+    fun add(count: Int, what: String) {
+        this.lines.add("${count} ${what}")
+    }
+
+    static fun of(text: String): Log {
+        var log = Log()
+        log.add(text)
+        return log
+    }
+
+    static fun of(count: Int): Log {
+        return Log()
+    }
+}
+
+class LoudLog extends Log {
+    override fun add(text: String) {
+        this.lines.add(text.toUpper())
+    }
+}
+
+Log log = LoudLog()
+log.add("ready")
+log.add(3, "frogs")
+print(log.lines, Log.of("start").lines)

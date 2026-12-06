@@ -1,0 +1,8 @@
+include std.ui;
+
+export fun counter() {
+    state count = 0;
+    derived double = count * 2;
+    effect { print("count ${count}, double ${double}"); }
+    count += 1;   // queues the effect: the flush is a timer of the page
+}

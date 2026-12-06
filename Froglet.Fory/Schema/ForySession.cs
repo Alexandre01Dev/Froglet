@@ -220,6 +220,9 @@ internal sealed class ForyDecoder
     public FletValue NewList(FletValue[] items) =>
         _runtime?.AdoptList(items) ?? FletValue.FromList(FletList.Adopt(ForyIdentities.Next(), items));
 
+    public FletValue NewByteList(byte[] items) =>
+        _runtime?.AdoptByteList(items) ?? FletValue.FromList(FletList.AdoptBytes(ForyIdentities.Next(), items));
+
     public FletValue NewIntegerList(long[] items) =>
         _runtime?.AdoptIntegerList(items) ?? FletValue.FromList(FletList.AdoptIntegers(ForyIdentities.Next(), items));
 

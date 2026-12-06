@@ -1,0 +1,3 @@
+Fly(buzz, Point(0, 0))
+Fly(buzz, Point(5, 0))
+5

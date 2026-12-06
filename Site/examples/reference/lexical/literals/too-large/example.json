@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/literals/too-large", "expectCodes": ["FLET1002"], "expectExit": 1 }

@@ -84,8 +84,11 @@ public sealed class BytecodeModule
     {
         int displaySeparator = typeName.IndexOf(FletRecordDefinition.RuntimeTypeDisplaySeparator);
         ReadOnlySpan<char> key = displaySeparator < 0 ? typeName : typeName.AsSpan(0, displaySeparator);
-        foreach (FletRecordDefinition record in Records)
+        // By index: a foreach over the interface allocated an enumerator on every runtime check that reached here.
+        IReadOnlyList<FletRecordDefinition> records = Records;
+        for (int index = 0; index < records.Count; index++)
         {
+            FletRecordDefinition record = records[index];
             if (key.SequenceEqual(record.RuntimeTypeKey.AsSpan()))
             {
                 definition = record;

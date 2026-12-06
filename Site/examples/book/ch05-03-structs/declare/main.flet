@@ -1,0 +1,28 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+
+    init(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+
+    fun lengthSquared(): Float {
+        return this.x * this.x + this.y * this.y
+    }
+
+    fun scale(k: Float) {
+        this.x *= k
+        this.y *= k
+    }
+
+    static fun zero(): Vec2 {
+        return Vec2(0.0, 0.0)
+    }
+}
+
+var v = Vec2(3.0, 4.0)
+print(v, v.lengthSquared())
+v.scale(2.0)
+v.x += 1.0
+print(v, Vec2.zero())

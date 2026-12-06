@@ -1,0 +1,5 @@
+fun move(x: Int, y: Int, dx: Int = 0): Int {
+    return x + y + dx
+}
+move(1, 2, dz: 3)       // no parameter is named dz
+move(dx: 1, 1, 2)       // a positional argument after a named one

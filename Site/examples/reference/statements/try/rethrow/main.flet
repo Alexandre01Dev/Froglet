@@ -1,0 +1,9 @@
+fun load() {
+    try {
+        throw Error("IO", "disk")
+    } catch (e) {
+        print("logging", e.code)
+        throw;                               // the same error, unchanged
+    }
+}
+try { load() } catch (e) { print("caller", e.code, e.message) }

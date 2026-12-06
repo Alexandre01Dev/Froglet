@@ -1,0 +1,7 @@
+error FLET1302: Unable to read imported module 'C:\lf-build\froglet-docsite\Site\examples\reference\diagnostics\flet1302\wrong\tool.flet'.
+  --> main.flet:1:1
+  |
+1 | import tool.{shown};
+  | ^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1302 shows why, with an example and its fix.

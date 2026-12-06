@@ -1,0 +1,4 @@
+both() is done
+Ok(3)
+both() is done
+Err(not positive)

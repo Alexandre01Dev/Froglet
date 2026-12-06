@@ -1,0 +1,8 @@
+fun divide(a: Int, b: Int): Result<Int, String> {
+    if (b == 0) {
+        return Err(404)
+    }
+    return Ok(a / b)
+}
+
+print(divide(1, 0))

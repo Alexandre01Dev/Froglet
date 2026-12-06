@@ -473,7 +473,9 @@ public sealed partial class FletVirtualMachine
             bool simple = function.LocalCount >= function.ParameterCount &&
                 (uint)function.EntryPoint < (uint)instructionCount &&
                 function.CapturedLocals.Count == 0 &&
-                function.Captures.Count == 0;
+                function.Captures.Count == 0 &&
+                // A function tiered loading watches is entered through EnterFunction, where its call is counted.
+                _callRedirect?.Watches(id) != true;
             for (int index = 0; index < function.ParameterCount; index++)
             {
                 FletParameterInfo parameter = function.Parameters[index];
@@ -1174,9 +1176,10 @@ public sealed partial class FletVirtualMachine
                     if (check is not null && !check.Accepts(stack[start + index]))
                         return -1;
                 }
-                FletValue[] fields = stack.AsSpan(start, fieldCount).ToArray();
+                // Up to four fields held in the record itself: one object, not an object and an array.
+                FletRecordValue record = FletInlineRecordValue.Create(site.Record!, stack.AsSpan(start, fieldCount));
                 stack.AsSpan(start, fieldCount).Clear();
-                stack[start] = FletValue.FromRecordOwning(site.Record!, fields);
+                stack[start] = FletValue.FromRecordValue(record);
                 return start + 1;
             }
 
@@ -2431,8 +2434,9 @@ public sealed partial class FletVirtualMachine
     }
 
     /// <summary>
-    /// <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c> and <c>&gt;=</c> on two numbers, both read as Float exactly as
-    /// <c>ExecuteComparison</c> reads them (so two large Ints compare as their doubles do).
+    /// <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c> and <c>&gt;=</c> on two numbers, exactly as <c>ExecuteComparison</c>
+    /// reads them: two Ints as Ints, so two beyond 2^53 that round to one double still order, and an Int against a
+    /// Float as two doubles, as C# and C compare a long with a double.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryCompare(FastOp op, in FletValue left, in FletValue right, out bool result)
@@ -2444,6 +2448,20 @@ public sealed partial class FletVirtualMachine
         {
             result = false;
             return false;
+        }
+
+        if (leftKind == FletValueKind.Integer && rightKind == FletValueKind.Integer)
+        {
+            long a = left.RawBits;
+            long b = right.RawBits;
+            result = op switch
+            {
+                FastOp.Less => a < b,
+                FastOp.LessOrEqual => a <= b,
+                FastOp.Greater => a > b,
+                _ => a >= b
+            };
+            return true;
         }
 
         double x = leftKind == FletValueKind.Integer ? left.RawBits : left.RawFloat;

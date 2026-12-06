@@ -1,0 +1,4 @@
+frogs: 3 true 2.5
+
+[1, 2] {pond: 4} 5
+nickname: null

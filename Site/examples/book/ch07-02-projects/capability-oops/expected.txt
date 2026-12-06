@@ -1,0 +1,7 @@
+error FLET1736: Package 'weather' reaches module 'http', which needs the 'net' capability (network access: servers, sockets, HTTP), but its project.pad does not declare it; add 'net' to its 'capabilities' line.
+  --> main.flet:1:1
+  |
+1 | include http
+  | ^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

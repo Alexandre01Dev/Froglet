@@ -1,0 +1,7 @@
+error FLET1217: Function 'half' returns 'Int', but this expression is 'String'.
+  --> main.flet:2:12
+  |
+2 |     return "half";
+  |            ^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1217 shows why, with an example and its fix.

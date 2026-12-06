@@ -1,0 +1,3 @@
+// The contract, and the code of every platform without a file of its own (here: mobile).
+export fun saveFolder(): String { return "the app documents folder" }
+export fun describe(): String { return "storage.flet" }

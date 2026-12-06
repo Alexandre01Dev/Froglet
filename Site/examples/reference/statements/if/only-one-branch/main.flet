@@ -1,0 +1,5 @@
+fun side(name: String): Bool {
+    print("evaluated", name)
+    return true
+}
+var r = if (side("condition")) side("then") else side("else")

@@ -1,0 +1,4 @@
+record Point { x: Int, y: Int }
+
+var p = Point(x: 1, y: 2)
+p.x = 5                 // fields cannot be assigned: use p = p with { x: 5 }

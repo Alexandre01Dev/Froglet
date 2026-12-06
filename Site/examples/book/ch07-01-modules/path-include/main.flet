@@ -1,0 +1,3 @@
+include "geometry.flet" as geo
+
+print(geo.area(2, 5))

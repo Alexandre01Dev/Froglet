@@ -1,0 +1,29 @@
+abstract class Shape {
+    var name: String
+    init(name: String) { this.name = name }
+    abstract fun area(): Float
+    fun describe(): String { return "${this.name} of area ${this.area()}" }
+}
+class Rectangle extends Shape {
+    var width: Float
+    var height: Float
+    init(width: Float, height: Float) {
+        super("rectangle")          // runs the base constructor first
+        this.width = width
+        this.height = height
+    }
+    init square(side: Float) {
+        super("square")
+        this.width = side
+        this.height = side
+    }
+    override fun area(): Float { return this.width * this.height }
+}
+class Tile extends Rectangle {
+    init() { super.square(2.0) }    // a named base constructor
+    override fun describe(): String { return "tile, " + super.describe() }
+}
+List<Shape> shapes = [Rectangle(2.0, 3.0), Tile()]
+for (s in shapes) {
+    print(s.describe(), s is Rectangle, s is Tile)
+}

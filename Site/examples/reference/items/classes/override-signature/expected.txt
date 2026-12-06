@@ -1,0 +1,7 @@
+error FLET1425: Method 'Derived.size' must match the inherited signature.
+  --> main.flet:5:5
+  |
+5 |     fun size(): String { return "2" }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

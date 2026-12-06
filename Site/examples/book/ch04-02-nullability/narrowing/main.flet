@@ -1,0 +1,29 @@
+fun describe(name: String?): String {
+    if (name == null) {
+        return "nobody"              // leaves: below, name is a String
+    }
+    return name.toUpper()
+}
+
+fun longName(name: String?): Bool {
+    return name != null && name.length > 5   // narrowed in the right of &&
+}
+
+fun greeting(name: String?): String {
+    if (name != null) {
+        return "Hello, " + name     // narrowed in the branch
+    }
+    return "Hello"
+}
+
+fun label(name: String?): String {
+    return match (name) {
+        null => "anonymous",
+        _ => name.toUpper()         // after a null arm, the others see a String
+    }
+}
+
+print(describe(null), describe("frog"))
+print(longName("frog"), longName("salamander"), longName(null))
+print(greeting("toad"), greeting(null))
+print(label(null), label("newt"))

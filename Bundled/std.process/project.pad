@@ -1,0 +1,12 @@
+project std.process {
+    bundled
+    description = "Run a program and read its output, within bounds of time and size"
+    license     = "Froglet"
+    capabilities  process
+    platforms     windows, macos, linux, android
+    tiers         vm, il
+    modules       std.process
+    implementation {
+        module = "Froglet.StandardLibrary.Process.StandardProcessModule"
+    }
+}

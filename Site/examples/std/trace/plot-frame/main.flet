@@ -1,0 +1,10 @@
+include std.trace as trace;
+
+var enemies = [3, 5, 8]
+for (count in enemies) {
+    trace.plot("enemies", count)
+    trace.plot("speed", 1.5)
+    trace.frame()
+}
+trace.frame("physics")
+print("frames marked:", enemies.length)

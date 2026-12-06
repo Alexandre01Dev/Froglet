@@ -1,0 +1,22 @@
+interface Shape {
+    fun area(): Float
+}
+
+struct Square : Shape {
+    var side: Float = 1.0
+    init(side: Float) { this.side = side }
+    fun area(): Float { return this.side * this.side }
+}
+
+struct Circle : Shape {
+    var radius: Float = 1.0
+    init(radius: Float) { this.radius = radius }
+    fun area(): Float { return 3.14159 * this.radius * this.radius }
+}
+
+List<Shape> shapes = [Square(2.0), Circle(radius: 1.0)]
+var total = 0.0
+for (s in shapes) {
+    total += s.area()
+}
+print(total)

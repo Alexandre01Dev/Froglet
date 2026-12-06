@@ -1,0 +1,14 @@
+fun squareAll(values: List<Int>): List<Int> {
+    for (i in 0..values.length) {
+        values[i] = values[i] * values[i]
+    }
+    return values
+}
+
+fun main() {
+    List<Int> numbers = [1, 2, 3, 4, 5]
+    var worker = Worker.spawn(squareAll, numbers)
+    print(await worker.join())
+}
+
+main().detach()

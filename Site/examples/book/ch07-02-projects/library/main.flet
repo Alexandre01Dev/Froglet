@@ -1,0 +1,7 @@
+import wallet.Wallet
+
+var purse = Wallet("Kat")
+purse.add(5)
+purse.add(-3)
+purse.add(2)
+print(purse.owner, "has", purse.balance())

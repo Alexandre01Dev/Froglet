@@ -1,0 +1,4 @@
+Lily jumps 1.8 m
+Max jumps 2.4 m
+Pip jumps 0.9 m
+Best jumper: Max

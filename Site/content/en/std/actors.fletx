@@ -1,0 +1,115 @@
+// covers: std.actors std.actors~b std.actors~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/sync"]}>
+        <p>
+            <code>std.actors</code> brings actors and supervision in the manner of Erlang/OTP, as a library. An actor
+            is an async loop over its own mailbox, a bounded <Xref page="std/sync">Channel</Xref>, with private state
+            nothing else touches: the only way in is a message, handled one at a time, in the order sent. Its messages
+            are a type of the program, usually an enum its handler matches exhaustively, so a message the actor does
+            not understand is a compile error. A <code>Supervisor</code> restarts an actor that fails. The model is
+            explained in <Xref page="reference/concurrency/actors">the reference</Xref>, with more programs
+            in <Xref page="by-example/actors">by example</Xref>.
+        </p>
+        <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, SupervisorEvent, spawn, send, call, answer }"}/>
+        <p>
+            The module is Froglet source (<code>Froglet/StandardLibrary/Actors/actors.flet</code>) served
+            with <code>std</code>, and runs on the virtual machine only: typed IL refuses async code
+            (<code>FLETIL1407</code>), the native C backend Futures (<code>FLETC1502</code>, <code>FLETC1503</code>).
+            Classes cannot take type parameters yet, so the typed handles are generic records and the operations
+            module functions: <code>send(room, RoomMsg.Join("ana"))</code> is checked
+            against <code>{"ActorRef<RoomMsg>"}</code>. Nested supervisors, a restart budget per actor, links and
+            monitors, and actors on other machines are not done.
+        </p>
+
+        <h2>Types</h2>
+        <table>
+            <thead><tr><th>Type</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"record ActorRef<M> { id: Int, name: String, cell: ActorCell }"}</code></td><td>a handle on an actor taking messages of type M; valid across restarts; two handles on one actor are equal</td></tr>
+                <tr><td><code>{"record Reply<T>"}</code></td><td>where an actor answers a call; the message that asks carries it</td></tr>
+                <tr><td><code>{"enum Strategy { OneForOne, OneForAll }"}</code></td><td>restart only the actor that failed, or every actor of the supervisor</td></tr>
+                <tr><td><code>{"enum SupervisorEvent"}</code></td><td><code>Started(name)</code>, <code>Restarted(name, error)</code>, <code>Stopped(name)</code>, <code>GaveUp(error)</code></td></tr>
+                <tr><td><code>Supervisor</code></td><td>a class (below)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Functions</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"spawn<S, M>(name: String, initial: S, handle: fun(S, M): Future<S>, capacity: Int = 64, supervisor: Supervisor? = null): ActorRef<M>"}</code></td><td>starts an actor; <em>handle</em> returns the next state</td></tr>
+                <tr><td><code>{"send<M>(actor: ActorRef<M>, message: M)"}</code></td><td>puts a message in the mailbox, waiting while it is full</td></tr>
+                <tr><td><code>{"trySend<M>(actor: ActorRef<M>, message: M): Bool"}</code></td><td>the same if there is room now; false when full or ended</td></tr>
+                <tr><td><code>{"call<M, T>(actor: ActorRef<M>, ask: fun(Reply<T>): M, timeout: Duration = 5s): T"}</code></td><td>sends the message <em>ask</em> builds around a Reply, and waits for the answer</td></tr>
+                <tr><td><code>{"answer<T>(reply: Reply<T>, value: T): Bool"}</code></td><td>answers a call; false when already answered or the caller gave up</td></tr>
+                <tr><td><code>{"stop<M>(actor: ActorRef<M>): Future<Void>"}</code></td><td>stops it once the waiting messages are handled; it is not restarted</td></tr>
+                <tr><td><code>{"exited<M>(actor: ActorRef<M>): Future<Void>"}</code></td><td>completes when it ends, fails with the error that ended it</td></tr>
+                <tr><td><code>{"isRunning<M>(actor): Bool"}</code>, <code>{"restartCount<M>(actor): Int"}</code></td><td>whether it takes messages; how many times it was restarted</td></tr>
+                <tr><td><code>{"lookup<M>(name: String): ActorRef<M>?"}</code></td><td>the running actor registered under the name, or null</td></tr>
+                <tr><td><code>{"registered(): List<String>"}</code></td><td>the registered names, in the order they were registered</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Spawning, sending, calling</h2>
+        <p>
+            The handler is declared <code>async fun</code>, so that it may await (a call to another actor, a sleep)
+            while its actor waits for it before the next message. The initial state should be an immutable value (a
+            number, a record, an enum, a PersistentMap), since a restart starts from it again. The mailbox
+            holds <em>capacity</em> messages (at least 1, else <code>ActorError</code>): a sender faster than the actor
+            waits in <code>send</code>, which is backpressure. A call's type T comes from the expected type or an
+            explicit type argument.
+        </p>
+        <Example id="std/actors/counter"/>
+        <p>
+            The message type is checked where the message is sent:
+        </p>
+        <Example id="std/actors/wrong-message"/>
+        <p>
+            <code>call</code> fails with <code>CallTimeout</code> when no answer comes in time (the clock starts before
+            the message waits for room), with the actor's own error when its handler fails on that message, and
+            with <code>ActorStopped</code> once the actor has ended. An answer that comes too late is dropped.
+        </p>
+        <Example id="std/actors/timeout"/>
+        <p>
+            After <code>stop</code>, the actor refuses new messages with <code>ActorStopped</code>.
+        </p>
+        <Example id="std/actors/stopped"/>
+
+        <h2>The registry</h2>
+        <p>
+            A non-empty name registers the actor until it ends; <code>""</code> leaves it anonymous. A name already
+            running is <code>ActorNameTaken</code>. <code>lookup</code> trusts the caller about the message type, as
+            Erlang's <code>whereis</code> does.
+        </p>
+        <Example id="std/actors/registry"/>
+
+        <h2>Supervisor</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Supervisor(name: String, strategy: Strategy, maxRestarts: Int = 3, period: Duration = 5s)</code></td><td>a supervisor; negative restarts or a period not above 0s is <code>ActorError</code></td></tr>
+                <tr><td><code>onEvent(listener)</code></td><td>calls the listener with each <code>SupervisorEvent</code> as it happens</td></tr>
+                <tr><td><code>{"childNames(): List<String>"}</code>, <code>restarts(): Int</code>, <code>isRunning(): Bool</code></td><td>its actors, its restarts so far, whether it runs</td></tr>
+                <tr><td><code>{"exited(): Future<Void>"}</code>, <code>stop()</code></td><td>completes when it ends (fails when it gave up); stops it and its actors</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A restart starts the actor again from its initial state, with the same handler, name and handle, and the
+            messages still in its mailbox; the message that failed is dropped. More than <em>maxRestarts</em> within <em>period</em>, and the supervisor gives up: it stops its actors and fails
+            with <code>SupervisorGaveUp</code>. Spawning under a stopped supervisor is <code>SupervisorStopped</code>.
+        </p>
+        <Example id="std/actors/supervisor"/>
+        <Example id="std/actors/gave-up"/>
+
+        <h2>Where errors land</h2>
+        <p>
+            An error in an actor always lands somewhere: in its supervisor, in the caller of the call that failed,
+            in whoever awaits <code>exited(actor)</code>; for an actor nobody supervises or awaits, in the run itself,
+            which ends with <code>FLET2032</code>.
+        </p>
+        <Example id="std/actors/unsupervised"/>
+    </Page>;
+}

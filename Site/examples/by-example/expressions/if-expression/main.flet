@@ -1,0 +1,4 @@
+var depth = 7
+var label = if (depth > 10) "deep" else if (depth > 3) "medium" else "shallow"
+print(label)
+print((if (depth > 3) 1 else 2) + 10)

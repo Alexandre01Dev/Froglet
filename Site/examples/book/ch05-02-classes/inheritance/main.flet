@@ -1,0 +1,34 @@
+abstract class Shape {
+    readonly name: String
+    init(name: String) { this.name = name }
+
+    abstract fun area(): Float
+
+    fun describe(): String {
+        return "${this.name} of area ${this.area()}"
+    }
+}
+
+class Rect extends Shape {
+    readonly w: Float
+    readonly h: Float
+    init(w: Float, h: Float) {
+        super("rect")
+        this.w = w
+        this.h = h
+    }
+    override fun area(): Float { return this.w * this.h }
+}
+
+class Square extends Rect {
+    init(side: Float) { super(side, side) }
+    override fun describe(): String {
+        return "square, " + super.describe()
+    }
+}
+
+List<Shape> shapes = [Rect(2.0, 3.5), Square(3.0)]
+for (s in shapes) {
+    print(s.describe())
+}
+print(shapes[1] is Rect, shapes[0] is Square)

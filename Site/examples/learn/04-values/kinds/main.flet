@@ -1,0 +1,4 @@
+print(typeOf(42))
+print(typeOf(4.2))
+print(typeOf("42"))
+print(typeOf(4 > 2))

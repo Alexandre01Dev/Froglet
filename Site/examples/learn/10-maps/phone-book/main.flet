@@ -1,0 +1,4 @@
+Map<String, String> phones = {"Kat": "555-0101", "Mo": "555-0199", "Lin": "555-0142"}
+print(phones)
+print("Mo's number is", phones["Mo"])
+print("Entries:", phones.length)

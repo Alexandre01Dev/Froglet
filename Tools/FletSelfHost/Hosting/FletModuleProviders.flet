@@ -1,0 +1,128 @@
+// Port of the records of Froglet/Hosting/FletModuleProviders.cs that the module graph reads and builds.
+// Not ported: the provider interfaces IFletSourceModuleProvider and IFletGeneratedModuleProvider (they run C# code;
+// the port's host only knows how many a C# host registered, FletHost.sourceModuleProviderCount and
+// generatedModuleProviderCount, and SourceModuleGraph reports FLETSH04 when a program would use one), and
+// FletGeneratedModuleInputs.FromFiles / MatchFiles (SHA-256 over globbed files).
+import Hosting.FletConstantModule.{FletConstantModule};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import Diagnostics.FletProviderDiagnostic.{FletProviderDiagnostic};
+
+/// What a source module provider receives.
+export class FletSourceModuleRequest {
+    /// The absolute path of the included file.
+    var filePath: String = "";
+    /// The file contents.
+    var text: String = "";
+    /// The manifest directory, when the compilation has a project.
+    var projectDirectory: String? = null;
+
+    init(filePath: String, text: String, projectDirectory: String?) {
+        this.filePath = filePath;
+        this.text = text;
+        this.projectDirectory = projectDirectory;
+    }
+}
+
+/// The outcome of a source module provider's Load.
+export class FletSourceModuleResult {
+    var module: FletConstantModule? = null;
+    /// Errors; spans are relative to the included file unless a diagnostic names another file.
+    var diagnostics: List<FletProviderDiagnostic> = [];
+
+    init(module: FletConstantModule?, diagnostics: List<FletProviderDiagnostic>) {
+        this.module = module;
+        this.diagnostics = diagnostics;
+    }
+
+    static fun success(module: FletConstantModule): FletSourceModuleResult {
+        List<FletProviderDiagnostic> none = [];
+        return FletSourceModuleResult(module, none);
+    }
+
+    static fun failure(diagnostics: List<FletProviderDiagnostic>): FletSourceModuleResult {
+        if (diagnostics.length == 0) {
+            throw Error("Argument", "A failed source module needs at least one diagnostic. (Parameter 'diagnostics')");
+        }
+        return FletSourceModuleResult(null, diagnostics[:]);
+    }
+}
+
+/// The project a generated module is requested for.
+export class FletGeneratedModuleContext {
+    /// The manifest directory, when a manifest was found.
+    var projectDirectory: String? = null;
+    /// The entry file directory used to resolve source modules.
+    var sourceRoot: String? = null;
+    /// The project manifest, when one was found.
+    var manifest: FletProjectManifest? = null;
+
+    init(projectDirectory: String?, sourceRoot: String?, manifest: FletProjectManifest?) {
+        this.projectDirectory = projectDirectory;
+        this.sourceRoot = sourceRoot;
+        this.manifest = manifest;
+    }
+
+    /// The directory generated inputs are relative to: the project, else the source root.
+    fun rootDirectory(): String? {
+        return this.projectDirectory ?? this.sourceRoot;
+    }
+}
+
+/// What a generated module depends on: path patterns and a hash of their current content.
+export class FletGeneratedModuleInputs {
+    /// Root-relative paths or globs (*, ?, **, forward slashes).
+    var patterns: List<String> = [];
+    /// Changes whenever the generated text may change.
+    var contentHash: String = "";
+
+    init(patterns: List<String>, contentHash: String) {
+        this.patterns = patterns[:];
+        this.contentHash = contentHash;
+    }
+}
+
+/// The outcome of a generated module provider's Generate.
+export class FletGeneratedModuleResult {
+    /// The generated Froglet source text.
+    var source: String? = null;
+    /// The path diagnostics in the generated text are reported against; defaults to <generated:module.name>.
+    var virtualPath: String? = null;
+    var diagnostics: List<FletProviderDiagnostic> = [];
+
+    init(source: String?, virtualPath: String?, diagnostics: List<FletProviderDiagnostic>) {
+        this.source = source;
+        this.virtualPath = virtualPath;
+        this.diagnostics = diagnostics;
+    }
+
+    static fun success(source: String, virtualPath: String? = null): FletGeneratedModuleResult {
+        List<FletProviderDiagnostic> none = [];
+        return FletGeneratedModuleResult(source, virtualPath, none);
+    }
+
+    static fun failure(diagnostics: List<FletProviderDiagnostic>): FletGeneratedModuleResult {
+        if (diagnostics.length == 0) {
+            throw Error("Argument", "A failed generated module needs at least one diagnostic. (Parameter 'diagnostics')");
+        }
+        return FletGeneratedModuleResult(null, null, diagnostics[:]);
+    }
+}
+
+/// A provider-backed module a compilation depended on, for tools that cache analyses.
+export class FletProviderModuleInfo {
+    /// The virtual module name, or the include path for a source module provider.
+    var moduleName: String = "";
+    /// The included file, or the virtual path of generated text.
+    var filePath: String = "";
+    /// True for generated modules.
+    var isGenerated: Bool = false;
+    /// The invalidation inputs of a generated module.
+    var inputs: FletGeneratedModuleInputs? = null;
+
+    init(moduleName: String, filePath: String, isGenerated: Bool, inputs: FletGeneratedModuleInputs?) {
+        this.moduleName = moduleName;
+        this.filePath = filePath;
+        this.isGenerated = isGenerated;
+        this.inputs = inputs;
+    }
+}

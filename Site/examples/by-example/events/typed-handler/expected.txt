@@ -1,0 +1,2 @@
+left click at 3 4
+untyped handler sees Point(3, 4)

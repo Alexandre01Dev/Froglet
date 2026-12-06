@@ -1,0 +1,13 @@
+extern "c" {
+    handle File close fclose
+    fun fopen(path: String, mode: String): File?
+    fun fgetc(file: File): Int32
+}
+
+File? opened = fopen("main.flet", "r")
+if (opened != null) {
+    using var file = opened {
+        print(fgetc(file), fgetc(file))
+    }
+}
+print(File() is Disposable)

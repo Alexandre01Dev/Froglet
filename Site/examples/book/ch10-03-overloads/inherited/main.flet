@@ -1,0 +1,19 @@
+class Shape {
+    var name: String = ""
+
+    init named(name: String) {
+        this.name = name
+    }
+}
+
+class Circle extends Shape {
+    var radius: Float = 0.0
+
+    init named(name: String, radius: Float) {
+        super.named(name)
+        this.radius = radius
+    }
+}
+
+var c = Circle.named("wheel", 2.0)
+print(c.name, c.radius)

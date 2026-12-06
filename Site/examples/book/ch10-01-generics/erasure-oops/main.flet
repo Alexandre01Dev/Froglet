@@ -1,0 +1,12 @@
+record Box<T> { item: T }
+
+fun isIntBox(value: Any): Bool {
+    return value is Box<Int>
+}
+
+fun identity<T>(x: T): T {
+    return x
+}
+
+var f = identity
+print(isIntBox(Box(item: 1)))

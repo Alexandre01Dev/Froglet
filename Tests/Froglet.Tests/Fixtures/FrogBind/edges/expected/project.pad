@@ -1,0 +1,13 @@
+// project.pad — written once by frog bind; yours to edit (version, license, upstream).
+project edges {
+    version = "0.1.0"
+    froglet = "0.1"
+    capabilities ffi
+    include std
+    native edges
+    native edges_shim {
+        source = "shim"
+        files = ["shim.c"]
+        defines = ["EDGES_FEATURE=1"]
+    }
+}

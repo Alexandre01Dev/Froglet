@@ -17,7 +17,7 @@ public sealed class DiagnosticsPublisherOrderTests
 
     private static TextDocumentState OpenDocument(DocumentStore documents, string name, int version, string text)
     {
-        string path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"publisher-{name}.flet"));
+        string path = Path.GetFullPath(Path.Combine(Harness.TempPaths.Root, $"publisher-{name}.flet"));
         string uri = DocumentUri.FromFileSystemPath(path).ToString();
         return documents.Open(uri, path, "froglet", version, text);
     }
@@ -113,7 +113,7 @@ public sealed class DiagnosticsPublisherOrderTests
 
         async Task SendAsync(PublishDiagnosticsParams parameters, CancellationToken _)
         {
-            if (parameters.Uri.ToString() == imported.Uri && parameters.Diagnostics.Count() > 0)
+            if (parameters.Uri.ToString() == imported.Uri && parameters.Diagnostics.Any())
             {
                 importedReachedBoundary.TrySetResult();
                 await releaseImported.Task;

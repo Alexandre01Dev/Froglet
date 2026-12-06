@@ -36,7 +36,7 @@ internal sealed partial class CFunctionEmitter
 
     private static string CellExpression(int slot) => CObjectModel.CellName(slot);
 
-    private IlValueType CellIlType(string? cellType) => cellType switch
+    private static IlValueType CellIlType(string? cellType) => cellType switch
     {
         "int64_t" => IntegerType,
         "double" => IlValueType.FromDynamic(FletTypeFacts.Float),

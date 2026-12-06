@@ -1,0 +1,6 @@
+class Animal { var name: String = "animal" }
+class Frog extends Animal { var jump: Int = 3 }
+
+Frog frog = Frog()
+Animal animal = frog as Animal
+print(animal.name)

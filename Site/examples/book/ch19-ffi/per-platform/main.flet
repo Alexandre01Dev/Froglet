@@ -1,0 +1,6 @@
+@platform(windows)
+extern "kernel32" fun processId(): Int32 as "GetCurrentProcessId"
+@platform(unix)
+extern "c" fun processId(): Int32 as "getpid"
+
+print(processId() > 0)

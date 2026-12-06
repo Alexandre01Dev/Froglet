@@ -1,0 +1,5 @@
+event scored(points: Int)
+fun setup() {
+    on scored(points) { print(points) }
+}
+setup()

@@ -55,7 +55,7 @@ internal static class SyntaxNodeChildren
         return accessors.ToArray();
     }
 
-    private static IEnumerable<Type> Hierarchy(Type type)
+    private static List<Type> Hierarchy(Type type)
     {
         List<Type> levels = [];
         for (Type? current = type; current is not null && current != typeof(object); current = current.BaseType)

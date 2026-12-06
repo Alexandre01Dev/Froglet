@@ -1,0 +1,1 @@
+Ok(50) Err(600 is not a percentage) Err(-1 is not a percentage)

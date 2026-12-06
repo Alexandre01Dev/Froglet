@@ -1,0 +1,6 @@
+for (n in 50..100) {
+    if (n % 7 == 0) {
+        print("The first multiple of 7 from 50 is", n)
+        break
+    }
+}

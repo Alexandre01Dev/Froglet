@@ -1,0 +1,3 @@
+enum Load { Idle, Ready(Int) }
+Load l = Load.Ready("three")
+print(l)

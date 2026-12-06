@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Froglet.Gpu.Runtime;
@@ -7,7 +8,7 @@ namespace Froglet.Gpu.Runtime;
 /// `FROG_GPU_LIBRARY` variable (a path), then the name `frog_gpu` through the ordinary .NET search. When it is absent,
 /// there is simply no GPU: the CPU fallback is used.
 /// </summary>
-internal static unsafe class FgpuNative
+internal static unsafe partial class FgpuNative
 {
     public const uint AbiVersion = 1;
     private const string Library = "frog_gpu";
@@ -113,40 +114,52 @@ internal static unsafe class FgpuNative
         public byte* Label;
     }
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern uint fgpu_abi_version();
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial uint fgpu_abi_version();
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern nuint fgpu_last_error(byte* buf, nuint cap);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial nuint fgpu_last_error(byte* buf, nuint cap);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_context_create(ContextDesc* desc, ulong* context);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_context_create(ContextDesc* desc, ulong* context);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_context_destroy(ulong context);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_context_destroy(ulong context);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_context_info_get(ulong context, ContextInfo* info);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_context_info_get(ulong context, ContextInfo* info);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_buffer_create(ulong context, ulong bytes, ulong* buffer);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_buffer_create(ulong context, ulong bytes, ulong* buffer);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_buffer_destroy(ulong context, ulong buffer);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_buffer_destroy(ulong context, ulong buffer);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_buffer_write(ulong context, ulong buffer, ulong offset, void* src, ulong bytes);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_buffer_write(ulong context, ulong buffer, ulong offset, void* src, ulong bytes);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_buffer_read(ulong context, ulong buffer, ulong offset, void* dst, ulong bytes);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_buffer_read(ulong context, ulong buffer, ulong offset, void* dst, ulong bytes);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_pipeline_create(ulong context, PipelineDesc* desc, ulong* pipeline);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_pipeline_create(ulong context, PipelineDesc* desc, ulong* pipeline);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_pipeline_destroy(ulong context, ulong pipeline);
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_pipeline_destroy(ulong context, ulong pipeline);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int fgpu_run_1d(ulong context, ulong pipeline, ulong* bindings, uint bindingCount, void* push,
+    [LibraryImport(Library)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int fgpu_run_1d(ulong context, ulong pipeline, ulong* bindings, uint bindingCount, void* push,
         uint pushBytes, ulong begin, ulong end);
 }

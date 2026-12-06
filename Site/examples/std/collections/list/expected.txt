@@ -1,0 +1,5 @@
+[lily, reed, frog] 3 frog
+true 2 -1
+lily [reed, frog]
+frog [reed]
+0

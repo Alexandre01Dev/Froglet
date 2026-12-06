@@ -1,0 +1,7 @@
+error FLET1204: Undefined function 'max'.
+  --> main.flet:5:7
+  |
+5 | print(max(1, 2))
+  |       ^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1204 shows why, with an example and its fix.

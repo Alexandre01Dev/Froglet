@@ -1,0 +1,7 @@
+{
+  "id": "std/core/substring-past-end",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET3002"
+  ]
+}

@@ -1,0 +1,38 @@
+import seek.{Config, Hit, parseConfig, search, report};
+
+const text = "Frog one\nno match\nfrog two"
+
+fun config(query: String, flags: String): Config {
+    match (parseConfig(query, flags)) {
+        Ok(c) => { return c }
+        Err(e) => { panic("parseConfig failed: ${e.message}") }
+    }
+}
+
+fun testCaseSensitive() {
+    var hits = search(config("frog", ""), text)
+    assert(hits.length == 1 && hits[0].number == 3, "got ${hits}")
+}
+
+fun testIgnoreCase() {
+    assert(search(config("FROG", "-i"), text).length == 2)
+}
+
+fun testLineNumbers() {
+    var out = report(config("two", "-n"), search(config("two", "-n"), text))
+    assert(out.length == 1 && out[0] == "3: frog two", "got ${out}")
+}
+
+fun testUnknownFlag() {
+    match (parseConfig("frog", "-z")) {
+        Ok(c) => { panic("accepted -z") }
+        Err(e) => { assert(e.code == "Usage") }
+    }
+}
+
+fun testEmptyQuery() {
+    match (parseConfig("  ", "")) {
+        Ok(c) => { panic("accepted an empty word") }
+        Err(e) => { assert(e.message.contains("give a word")) }
+    }
+}

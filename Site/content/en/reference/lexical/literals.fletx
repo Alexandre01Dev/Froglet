@@ -1,0 +1,116 @@
+// covers: lang.literals.bool-null lang.literals.numbers
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/tokens"]}>
+        <p>
+            A <Term id="literal">literal</Term> writes a value directly in the source. This page covers numbers,
+            unit literals, <code>true</code>, <code>false</code> and <code>null</code>; strings have their own
+            page, <Xref page="reference/lexical/strings">String literals and interpolation</Xref>. List and map
+            literals are expressions (<Xref page="reference/expressions/collections">Collection literals</Xref>).
+        </p>
+        <Code text={"literal = INT | FLOAT | UNIT | STRING | \"true\" | \"false\" | \"null\" ;\nINT     = digit { digit } ;\nFLOAT   = digit { digit } \".\" digit { digit } ;\nUNIT    = ( INT | FLOAT ) unitSuffix ;\ndigit   = \"0\" | \"1\" | \"2\" | \"3\" | \"4\" | \"5\" | \"6\" | \"7\" | \"8\" | \"9\" ;"}/>
+
+        <h2>Integer and floating-point literals</h2>
+        <ul>
+            <li>An integer literal is decimal digits. Its value must fit in an <code>Int</code>, a signed 64-bit
+                integer (at most 9223372036854775807); a larger one is {diag("FLET1002")}. Leading zeros are allowed
+                and mean nothing: <code>007</code> is 7.</li>
+            <li>A floating-point literal has digits on both sides of one point: <code>3.14</code>, <code>10.0</code>.
+                Its value is the nearest 64-bit double. <code>.5</code> and <code>1.</code> are not
+                literals: write <code>0.5</code> and <code>1.0</code>.</li>
+            <li>There is no sign in a literal. <code>-3</code> is the prefix operator <code>-</code> applied
+                to <code>3</code>, so the smallest Int is written <code>-9223372036854775807 - 1</code>.</li>
+            <li>There is no exponent (<code>1e3</code>), no hexadecimal, octal or binary form, no digit separator
+                (<code>1_000</code>) and no type suffix. Each splits into a number and an identifier, which is a
+                syntax error.</li>
+            <li>Only ASCII digits make a number. Another Unicode digit, such as the Arabic-Indic three, starts a number
+                that is then {diag("FLET1002")}; inside an identifier, after its first letter, such digits are
+                allowed.</li>
+        </ul>
+        <Example id="reference/lexical/literals/numbers"/>
+        <Example id="reference/lexical/literals/too-large"/>
+        <Example id="reference/lexical/literals/no-exponent"/>
+
+        <h2>The type of a numeric literal</h2>
+        <p>
+            Without context, an integer literal is an <code>Int</code> and a floating-point literal a <code>Float</code>.
+            Where a type is expected, such as an annotated variable, a parameter or a field, a literal takes that
+            numeric type, and its value is checked against the type's range when the program compiles: no suffix is
+            needed for <code>UInt8 alpha = 255</code>, and <code>256</code> there is {diag("FLET1234")}. The sized
+            types are listed in <Xref page="reference/types/numbers">Numeric types</Xref>.
+        </p>
+        <Example id="reference/lexical/literals/typed-context"/>
+        <Example id="reference/lexical/literals/out-of-range"/>
+        <Warning>
+            A negative value is an operator applied to a literal, so it is checked when the line runs, not when the
+            program compiles: <code>Int8 low = -129</code> compiles and stops with {diag("FLET2005")}.
+        </Warning>
+        <Example id="reference/lexical/literals/negative-out-of-range"/>
+        <p>
+            On the VM, an <code>Int</code> literal given to a <code>Float</code> stays an Int: <code>Float r = 3</code> then <code>r / 2</code> is <code>1</code>,
+            while typed IL gives <code>1.5</code>. Write <code>3.0</code> where a Float is meant
+            (<Xref page="reference/types/conversions">Conversions</Xref>).
+        </p>
+
+        <h2>Unit literals</h2>
+        <p>
+            A number directly followed by one of the
+            suffixes <code>px em rem vw vh % fr ms s min deg rad turn</code> is a single token, a unit
+            literal. <code>ms</code>, <code>s</code> and <code>min</code> make a <code>Duration</code> in
+            seconds, <code>deg</code>, <code>rad</code> and <code>turn</code> an <code>Angle</code> in radians, and the
+            others a <code>Length</code>. A named suffix must end the word (<code>2sec</code> is not one).
+            A <code>%</code> right after a number is a suffix only when the next character is not a digit, a
+            letter, <code>_</code> or <code>(</code>: <code>50%</code> is a Length, <code>5%2</code> is a remainder.
+            Their types and arithmetic are in <Xref page="reference/types/units">Units and newtypes</Xref>.
+        </p>
+        <Example id="reference/lexical/literals/units"/>
+
+        <h2>true, false and null</h2>
+        <ul>
+            <li><code>true</code> and <code>false</code> are the two values of <code>Bool</code>.</li>
+            <li><code>null</code> is the only value of the type <code>Null</code>, and the absent value of every
+                nullable type <code>T?</code> (<Xref page="reference/types/nullable">Nullable types</Xref>).</li>
+            <li>A function that ends without <code>return</code>, or returns without a value, gives <code>null</code>.</li>
+            <li><code>print</code> refuses an argument that is statically <code>null</code> or nullable
+                ({diag("FLET1216")}); interpolation shows it as <code>null</code>.</li>
+        </ul>
+        <Example id="reference/lexical/literals/bool-null"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: an annotated sized number is held as an <code>Int</code> or a <code>Float</code> checked against
+                its range, so <code>typeOf</code> of a <code>UInt8</code> is <code>Int</code>.</li>
+            <li>IL and native C: a sized number is stored at its width; a <code>Float32</code> is rounded to a
+                C <code>float</code>.</li>
+            <li>web: an <code>Int</code> is a JavaScript number while it is a safe integer and a BigInt beyond, so
+                arithmetic stays exact; the sized types are refused ({diag("FLETJS003")}).</li>
+        </ul>
+    </Page>;
+}

@@ -2,7 +2,8 @@
 // logic built by frog build --lib (lilyframe-host/src/froglet.rs). The page names the logic with
 //   <script type="module" src="froglet-page.js" data-froglet="logic.js"></script>
 // (data-froglet is read against the page's address, as any address in the page) and optionally data-channel="console|none|post|fetch:<url>|ws:<url>" (where send effects go, console by default)
-// and data-origin="<origin>" (the window a post channel talks to; the page's own origin by default). The build keeps
+// and data-origin="<origin>" (the window a post channel talks to; the page's own origin by default) and data-fetch-token="<header>"
+// (a fetch channel sends the #token= of the page's address in that header, to the page's own origin only). The build keeps
 // the code of the channel the page names only (a channel the build did not keep falls back to the console).
 //
 // A logic that uses std.dom (Docs/froglet/dom.md) is a script beside the page, as JavaScript is: its start() finds
@@ -95,7 +96,7 @@ for(const e of o){const k=e[0];if(k=="log"){C.log(e[1]);continue}
 if(k=="timer"){G(e[1],e[2],e[3]);continue}if(k=="cancel"){const v=M.get(e[1]);v&&clearTimeout(v[0]);M.delete(e[1]);continue}
 //#end
 //#if send
-if(k=="send"){(W.channel||O)(e[1],e[2]);continue}
+if(k=="send"){W.send(e[1],e[2]);continue}
 //#end
 if(X[k]&&k!="text"&&k!="attr"&&k!="rmattr"){X[k].apply(e[1]);continue}const l=D.getElementById(e[1]);if(!l){C.warn(`froglet: no element with the id '${e[1]}'`);continue}if(k=="text")l.textContent=e[2];else if(e[3]==null)l.removeAttribute(e[2]);else{l.setAttribute(e[2],e[3]);/^data-on-/.test(e[2])&&Z(e[2].slice(8))}}},
 // The element nearest n (itself first) naming a handler for type k, and the call.
@@ -110,9 +111,12 @@ for(const e of D.querySelectorAll("*"))for(const a of e.getAttributeNames())a.st
 W.parse=t=>P(""+t);
 //#end
 //#if send
-// Where send effects and a std.dom logic's send go: a function the page set (froglet.channel), else the script's
-// data-channel.
-const O=(()=>{const c=A("channel")||"console",g=(a,b)=>W.message(a,b);
+// Where send effects and a std.dom logic's send go: a function the page set (froglet.channel), else the route the
+// script names for that channel (data-route-<channel>="<transport>", the channel's name in lower case: an embedded
+// page may talk to its host by post on one channel and to a server by fetch on another), else its data-channel.
+// Each transport is made once, however many channels share it; what any of them receives goes to the logic. Routes
+// are the part "route", kept when a page names one.
+const Rf=c=>{const g=(a,b)=>W.message(a,b);
 //#if fetch ws
 const j=x=>{try{x=JSON.parse(x)}catch{return}for(const[a,b]of Array.isArray(x)?x:[[x.channel,x.payload]])g(a,b)};
 //#end
@@ -121,13 +125,31 @@ if(c=="none")return()=>{};
 if(c=="post"){const o=A("origin")||location.origin,p=parent!=window?parent:opener;addEventListener("message",e=>{const d=e.data;e.origin==o&&d&&d.froglet=="message"&&g(d.channel,d.payload)});return(a,b)=>p&&p.postMessage({froglet:"send",channel:a,payload:b},o)}
 //#end
 //#if fetch
-if(c.startsWith("fetch:")){const u=c.slice(6);return(a,b)=>fetch(u,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({channel:a,payload:b})}).then(r=>r.text()).then(j,e=>C.error("froglet: "+e))}
+// data-fetch-token="<header>": the token of the page's address (#token=…) goes in that header, to the page's own origin only.
+if(c.startsWith("fetch:")){const u=c.slice(6),h={"content-type":"application/json"},n=A("fetch-token"),t=n&&/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(n)&&new URL(u,D.baseURI||location.href).origin==location.origin&&new URLSearchParams(location.hash.slice(1)).get("token");t&&(h[n]=t);return(a,b)=>fetch(u,{method:"POST",headers:h,body:JSON.stringify({channel:a,payload:b})}).then(r=>r.text()).then(j,e=>C.error("froglet: "+e))}
 //#end
 //#if ws
 if(/^wss?:/.test(c)){const s=new WebSocket(c),q=[];s.onopen=()=>{for(const m of q.splice(0))s.send(m)};s.onmessage=e=>j(e.data);return(a,b)=>{const m=JSON.stringify({channel:a,payload:b});s.readyState==1?s.send(m):q.push(m)}}
 //#end
-return(a,b)=>C.log(`froglet: message ${a} ${b.replace(/\n/g,"\\n")}`)})();
+return(a,b)=>C.log(`froglet: message ${a} ${b.replace(/\n/g,"\\n")}`)},
+O=Rf(A("channel")||"console");
 W.send=(a,b)=>(W.channel||O)(""+a,""+b);
+//#if route
+{const k={__proto__:null},r={__proto__:null};k[A("channel")||"console"]=O;for(const a of S?S.getAttributeNames():[]){const m=/^data-route-(.+)/.exec(a),c=m&&S.getAttribute(a);if(c)r[m[1]]=k[c]||=Rf(c)}W.send=(a,b)=>(W.channel||r[(""+a).toLowerCase()]||O)(""+a,""+b)}
+//#end
+//#end
+//#if files
+// Files the person chooses (an <input type="file" data-froglet-files>) or drops (on an element with
+// data-froglet-drop, or inside one) are read as text and handed to the logic, which reaches no file itself: a "file"
+// message for each (its payload is JSON: {"name", "text"}), then "files" with how many were read. At most 64 files of
+// at most 32 MiB each; one over that, or that cannot be read, is a "file-refused" message with its name. Nothing is
+// sent anywhere: the texts go to the page's own logic. Kept only for a page whose templates name one of the two
+// attributes.
+{const R=async l=>{let n=0;for(const f of[...l].slice(0,64)){if(f.size>33554432){W.message("file-refused",f.name);continue}try{W.message("file",JSON.stringify({name:f.name,text:await f.text()}));n++}catch{W.message("file-refused",f.name)}}W.message("files",""+n)},
+G=(e,a)=>e.target&&e.target.closest&&e.target.closest("["+a+"]");
+on("change",e=>{const i=G(e,"data-froglet-files");i&&i.files&&R(i.files).then(()=>i.value="")});
+on("dragover",e=>G(e,"data-froglet-drop")&&e.preventDefault());
+on("drop",e=>{if(G(e,"data-froglet-drop")){e.preventDefault();e.dataTransfer&&R(e.dataTransfer.files)}})}
 //#end
 try{L=await import(new URL(A("froglet")||"logic.js",D.baseURI||(S?S.src:location.href)))}catch(e){C.error("froglet: the logic's top-level code failed: "+(e&&e.message||e))}
 L&&(L.start?V(L.start):C.error("froglet: the logic exports no start"));

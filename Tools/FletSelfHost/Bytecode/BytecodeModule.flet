@@ -1,0 +1,54 @@
+// Port of Froglet/Bytecode/BytecodeModule.cs: the compiler's output. The runtime-only members (the cache of runtime
+// type checks, record lookups for the virtual machine) are left out; GetDisplayTypeName stays.
+import Text.SourceText.{SourceText};
+import Runtime.FletValue.{FletValue};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.FletFunction.{FletFunction, FletExportedGlobal, FletEnumDefinition, FletRecordDefinition, FletEventHandler};
+import Bytecode.FletClass.{FletClass};
+import Bytecode.FletDebugInfo.{FletDebugInfo};
+import Bytecode.FletExternFunction.{FletExternFunction};
+
+export class BytecodeModule {
+    var sources: List<SourceText> = [];
+    var constants: List<FletValue> = [];
+    var instructions: List<Instruction> = [];
+    var globalNames: List<String> = [];
+    var exportedGlobals: List<FletExportedGlobal> = [];
+    var functions: List<FletFunction> = [];
+    var classes: List<FletClass> = [];
+    var enums: List<FletEnumDefinition> = [];
+    var records: List<FletRecordDefinition> = [];
+    var eventHandlers: List<FletEventHandler> = [];
+    /// Functions implemented by native libraries, indexed by the operand of CallExtern.
+    var externs: List<FletExternFunction> = [];
+    /// Statement starts and local names, for debuggers.
+    var debugInfo: FletDebugInfo;
+
+    init(sources: List<SourceText>, constants: List<FletValue>, instructions: List<Instruction>, globalNames: List<String>, exportedGlobals: List<FletExportedGlobal>, functions: List<FletFunction>, classes: List<FletClass>, enums: List<FletEnumDefinition>, records: List<FletRecordDefinition>, eventHandlers: List<FletEventHandler>, externs: List<FletExternFunction>?, debugInfo: FletDebugInfo?) {
+        if (sources.length == 0) {
+            throw "A bytecode module requires at least one source. (Parameter 'sources')";
+        }
+        this.sources = sources;
+        this.constants = constants;
+        this.instructions = instructions;
+        this.globalNames = globalNames;
+        this.exportedGlobals = exportedGlobals;
+        this.functions = functions;
+        this.classes = classes;
+        this.enums = enums;
+        this.records = records;
+        this.eventHandlers = eventHandlers;
+        List<FletExternFunction> noExterns = [];
+        this.externs = externs ?? noExterns;
+        this.debugInfo = debugInfo ?? FletDebugInfo.empty(instructions.length, functions.length);
+    }
+
+    fun source(): SourceText {
+        return this.sources[0];
+    }
+
+    fun getDisplayTypeName(runtimeTypeName: String): String {
+        return FletTypeFacts.displayRuntimeTypeName(runtimeTypeName);
+    }
+}

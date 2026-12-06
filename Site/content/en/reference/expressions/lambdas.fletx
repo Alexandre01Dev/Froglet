@@ -1,0 +1,89 @@
+// covers: lang.functions.lambdas language.closures language.closures-delivered language.grammar.anonymous-function
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview", "reference/items/functions"]}>
+        <p>
+            A lambda is a function written as an expression. Its value is a function value, like the name of a
+            declared function used without a call. Lambdas and local functions are closures: they see the variables
+            around them. A tour is in <Xref page="book/ch11-01-closures">Closures</Xref>.
+        </p>
+        <Code text={"anonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | \"=>\" expression ) ;\nparameters        = parameter { \",\" parameter } ;\nparameter         = IDENT [ \":\" typeRef ] ;"}/>
+
+        <h2>Forms</h2>
+        <ul>
+            <li>With <code>=&gt;</code>, the body is one expression and its value is returned. With a block, the body
+                returns with <code>return</code>, and reaching its end returns <code>null</code>.</li>
+            <li>A parameter without a type accepts any value, and the body's use of it is checked when it runs. A
+                result type, when given, is checked at each <code>return</code>.</li>
+            <li>A lambda has no name, no type parameters and no defaults. A default is <Diag code="FLET1298"/> (whose
+                message speaks of event handlers). Generic functions are declared at the top level of a file, and a
+                local <code>fun</code> with type parameters is <Diag code="FLET1277"/>.</li>
+            <li>A lambda that awaits, or that is written <code>async fun</code>, is async and returns
+                a <code>Future</code> (<Xref page="reference/concurrency/async">async functions and futures</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/lambdas/forms"/>
+
+        <h2>Captured variables</h2>
+        <p>
+            A lambda or a local function captures the variables it names from the functions around it, and the
+            top-level variables of its file. It captures the variable itself, not its value: an assignment on
+            either side is seen by the other, and the variable lives as long as a closure that holds it. <Xref page="reference/names/scopes">Names and scopes</Xref> gives the rules of scope that decide which
+            variable a name means.
+        </p>
+        <ul>
+            <li>Each call of a function makes new local variables, so two closures made by two calls do not share
+                them.</li>
+            <li>A <code>for</code> loop makes a new loop variable for each pass, so a closure made in the body keeps
+                the value of its pass. A variable declared before a <code>while</code> loop is one variable for every
+                pass.</li>
+            <li>A <code>ref</code> parameter or a <code>ref</code> alias cannot be captured (<Diag code="FLET1287"/>): the
+                closure could outlive the variable it points to.</li>
+            <li>A variable that a closure assigns is never narrowed by a null or type test, and a lambda sees the
+                narrowing of a variable only if the function never assigns it
+                (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/lambdas/capture"/>
+        <Example id="reference/expressions/lambdas/loop-binding"/>
+        <Example id="reference/expressions/lambdas/no-ref-capture"/>
+
+        <h2>Types</h2>
+        <p>
+            The type of a lambda is built from what it declares: <code>fun(x: Int): Int =&gt; x + 1</code> is
+            a <code>fun(Int): Int</code>. Function types are exact: a lambda fits a function type only when its
+            parameter and result types are the same (<Xref page="reference/types/functions">Function types</Xref>).
+        </p>
+        <Warning>
+            The types of a lambda's parameters are not inferred from the function type it is given to. <code>fun(x) =&gt; x * 3</code> is a function of <code>Any</code>, and passing it where
+            a <code>fun(Int): Int</code> is expected compiles, then stops the program with <Diag code="FLET2005"/>. Write
+            the types.
+        </Warning>
+        <Example id="reference/expressions/lambdas/typed-parameter"/>
+        <Example id="reference/expressions/lambdas/exact-type"/>
+
+        <h2>Calls and equality</h2>
+        <p>
+            A call through a lambda passes every argument by position
+            (<Xref page="reference/expressions/calls">Calls</Xref>). Two function values are equal only when they are
+            the same value: two lambdas with the same text are different.
+        </p>
+        <Example id="reference/expressions/lambdas/async-lambda"/>
+        <Example id="reference/expressions/lambdas/identity"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: every form. A closure keeps its captured variables in shared cells.</li>
+            <li>typed IL: lambdas, captured cells and fresh loop bindings are lowered. A function that captures
+                cannot be an entry point (a root function, an event handler, an exported method) nor be called
+                directly, and a function value called with a <code>ref</code> argument cannot be bound: these run on
+                the VM (<Diag code="FLETIL1405"/>). An async lambda runs on the VM (<Diag code="FLETIL1407"/>).</li>
+            <li>native C: closures keep their captured variables in cells of the frame; async lambdas are refused
+                (<Diag code="FLETC1502"/>).</li>
+            <li>web: lambdas and closures compile and capture by reference; async lambdas are refused
+                (<Diag code="FLETJS010"/>).</li>
+            <li>Real-time callbacks may not create closures or call through a function value
+                (<Diag code="FLET5004"/>).</li>
+        </ul>
+    </Page>;
+}

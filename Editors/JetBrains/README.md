@@ -126,6 +126,34 @@ the PATH (absolute entries only) — with your home folder as its working direct
 inside the project (`Tools/FrogletLanguageServer/bin/…` beside a `Froglet.sln`) is started only when you add
 `-Dfroglet.lsp.allowRepositoryBuild=true` to the IDE's VM options; otherwise the IDE log says it was skipped.
 
+## The graph beside the code (pond)
+
+Froglet files (`.flet`, `.fletx`, `.fleti`, `project.pad`) open in a split editor, as Markdown files do: the code,
+and Tadpole, the graph of [pond](../../Docs/froglet/pond-graph.md), beside it. The graph is hidden at first: the
+layout buttons at the top right of the editor, or **Pond: Open Graph to the Side** (the editor's context menu, the
+Tools menu, or Find Action), show it; the layout you chose last is the one the project's files open with. The graph
+shows the wires of the file by default and follows its cursor; the page's own picker switches to the module, the
+project map or the symbol under the cursor, and the choice is kept for the project. Clicking a node opens its file
+at its line. The graph takes the IDE's colours and font.
+
+The plugin starts one `pond view --serve --json --project <root>` per project root when a graph is first shown, from
+your home folder, and stops it with the project, or five minutes after the last graph of that root closes. pond is
+found through the `froglet.pond.path` property (`-Dfroglet.pond.path=…` in the IDE's VM options), `pond` on the PATH
+(absolute entries only; never a `.cmd` or `.bat`), then `frog x pond` when the project declares the tool. When none
+is there, the panel offers **Install pond** (`frog tool install frogengine.pond`, run in the Run tool window). pond
+is built on native code: the first time, frog asks you, and the panel's **Answer in a Console** runs pond there so
+that you can answer; the plugin never answers for you and never passes `--allow-native`.
+
+- **Untrusted projects.** pond compiles the project, so it never starts in a project the IDE does not trust,
+  whichever pond was found.
+- **What the browser loads.** The graph is JCEF: the plugin serves its own small page at
+  `http://froglet-host.localhost/shell.html` (from memory, nothing goes to the network) holding pond's page from
+  `127.0.0.1` in a sandboxed frame; every other address is refused, and so are pop-ups. Every message from the page is
+  checked (Editors/PondEmbed/protocol-v1): it can only ask to open a file, which must be inside the project and its
+  content roots once links are resolved. Nothing from the page runs a command or opens a URL.
+- An IDE whose runtime has no JCEF shows a message instead of the graph. pond's log is in the IDE log
+  (`pond:` lines).
+
 ## Debug a Froglet file
 
 The plugin ships no debug run configuration. Froglet's debugger is a Debug Adapter Protocol server

@@ -1,0 +1,7 @@
+// A function of the program with the name of a global wins over the global.
+fun min(a: Int, b: Int): Int {
+    print("my min")
+    return if (a < b) a else b
+}
+
+print(min(4, 2))

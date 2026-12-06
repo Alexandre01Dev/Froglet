@@ -1,0 +1,18 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+class Counter {
+    var count: Int = 0
+}
+Int score
+Float ratio
+Bool enabled
+String? nickname
+List<Int> numbers
+Map<String, Int> ages
+Set<String> tags
+Vec2 position
+Counter clicks
+numbers.add(score + 5)
+print(score, ratio, enabled, "${nickname}", numbers, ages.length, tags.length, position, clicks.count)

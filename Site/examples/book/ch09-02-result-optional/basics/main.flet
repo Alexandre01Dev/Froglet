@@ -1,0 +1,18 @@
+fun divide(a: Int, b: Int): Result<Int, String> {
+    if (b == 0) {
+        return Err("cannot divide ${a} by zero")
+    }
+    return Ok(a / b)
+}
+
+print(divide(12, 4), divide(1, 0))
+
+for (b in [4, 0]) {
+    match (divide(12, b)) {
+        Ok(value) => print("12 /", b, "=", value),
+        Err(message) => print("no:", message)
+    }
+}
+
+Int safe = match (divide(5, 0)) { Ok(v) => v, Err(_) => 0 }
+print(safe, divide(9, 3) == Ok(3))

@@ -1,0 +1,5 @@
+include std.platform as platform;
+
+// target() is a constant of the build: "native" on the VM, typed IL and C, "web" in a web build.
+print(platform.target(), platform.isNative(), platform.isWeb())
+print(platform.form())

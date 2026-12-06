@@ -1,0 +1,19 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:25
+  |
+1 | fun square(n: Int): Int => n * n     // '=>' is for lambdas; a function has a block
+  |                         ^^
+
+error FLET1102: Expected an expression, found '=>'.
+  --> main.flet:1:25
+  |
+1 | fun square(n: Int): Int => n * n     // '=>' is for lambdas; a function has a block
+  |                         ^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:28
+  |
+1 | fun square(n: Int): Int => n * n     // '=>' is for lambdas; a function has a block
+  |                            ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1101 shows why, with an example and its fix.

@@ -1,0 +1,13 @@
+class Entity { var name: String = "entity" }
+class Enemy extends Entity { var damage: Int = 3 }
+fun describe(thing: Any): String {
+    if (thing is Enemy enemy) {                  // binds a name of type Enemy
+        return "enemy " + str(enemy.damage)
+    }
+    if (thing is String) {                       // narrows thing itself
+        return "text of " + str(thing.length)
+    }
+    return "other"
+}
+print(describe(Enemy()), describe("pond"), describe(3))
+print([1] is List, "x" is String, null is Int, Enemy() is Entity)

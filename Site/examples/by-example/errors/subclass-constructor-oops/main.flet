@@ -1,0 +1,7 @@
+class PondError extends Error {
+    String pond
+}
+
+class DryPondError extends PondError {}
+
+throw DryPondError("desert")

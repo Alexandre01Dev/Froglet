@@ -151,7 +151,13 @@ public sealed unsafe class GpuRuntime : IDisposable
         }
         FgpuNative.ContextInfo info = default;
         info.Size = (uint)sizeof(FgpuNative.ContextInfo);
-        FgpuNative.fgpu_context_info_get(context, &info);
+        if (FgpuNative.fgpu_context_info_get(context, &info) != FgpuNative.Ok)
+        {
+            // A context that cannot describe its device (an ABI mismatch on the struct) is not used: no GPU.
+            _noGpuReason = FgpuNative.LastError();
+            _ = FgpuNative.fgpu_context_destroy(context); // a failed destroy leaves nothing more to release
+            return;
+        }
         _deviceName = Marshal.PtrToStringUTF8((IntPtr)info.DeviceName) ?? "";
         _software = info.DeviceType == FgpuNative.DeviceSoftware;
         _context = context;
@@ -388,7 +394,7 @@ public sealed unsafe class GpuRuntime : IDisposable
         if (status == FgpuNative.EDeviceLost)
         {
             // The device is lost: release the context, and what follows moves to the CPU.
-            FgpuNative.fgpu_context_destroy(_context);
+            _ = FgpuNative.fgpu_context_destroy(_context); // the device is gone: its status adds nothing
             _context = 0;
             _noGpuReason = "device lost";
             foreach (CompiledKernel k in _kernels.Values)
@@ -407,7 +413,7 @@ public sealed unsafe class GpuRuntime : IDisposable
     internal void DestroyBuffer(ulong buffer)
     {
         if (buffer != 0 && _context != 0)
-            FgpuNative.fgpu_buffer_destroy(_context, buffer);
+            _ = FgpuNative.fgpu_buffer_destroy(_context, buffer); // a release that fails has nothing left to undo
     }
 
     internal void Upload(ulong buffer, Array data)
@@ -576,7 +582,7 @@ public sealed unsafe class GpuRuntime : IDisposable
         lock (_gate)
         {
             if (_context != 0)
-                FgpuNative.fgpu_context_destroy(_context);
+                _ = FgpuNative.fgpu_context_destroy(_context); // disposing: a failed release cannot be retried
             _context = 0;
             _contextTried = true;
             _noGpuReason = "runtime disposed";

@@ -1,0 +1,71 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            <code>return</code> ends the function it is in, with a value or without one. Functions, their result
+            types and lambdas are in <Xref page="reference/items/functions">Functions</Xref> and <Xref page="reference/expressions/lambdas">Lambdas</Xref>.
+        </p>
+        <Code text={"returnStatement = \"return\" [ expression ] ;   (* the expression starts on the line of return *)"}/>
+
+        <h2>Rules</h2>
+        <ul>
+            <li><code>return value</code> evaluates the value and ends the function with it. <code>return</code> alone ends it with <code>null</code>, as reaching the end of the body does.</li>
+            <li>The value starts on the line of <code>return</code>. A line break right after <code>return</code> ends the statement: the next line is a statement of its own, which never runs. The value may go on to
+                other lines where an expression does (<Xref page="reference/statements/overview">Statements and blocks</Xref>).</li>
+            <li><code>return</code> stands in a function, a method, a constructor, a lambda or an event handler, and
+                ends the innermost of them: in a lambda, the lambda. At the top level of a file it
+                is <Diag code="FLET1210"/>.</li>
+            <li>A constructor may <code>return</code> early, without a value (<Diag code="FLET1408"/> with
+                one).</li>
+            <li>A <code>return</code> counts as leaving for narrowing: after <code>if (x == null) {"{ return }"}</code>, <code>x</code> is not null (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+        </ul>
+        <Example id="reference/statements/return/forms"/>
+        <Example id="reference/statements/return/same-line"/>
+        <Example id="reference/statements/return/where"/>
+        <Example id="reference/statements/return/top-level"/>
+        <Example id="reference/statements/return/constructor-value"/>
+
+        <h2>The value and the result type</h2>
+        <ul>
+            <li>With a declared result type, each returned expression whose type is known is checked when the
+                program compiles (<Diag code="FLET1217"/>); <code>return</code> alone counts as <code>null</code>.
+                A value whose type is known only when it runs, an <code>Any</code> for instance, is checked when it is
+                returned (<Diag code="FLET2006"/>).</li>
+            <li><code>Void</code> accepts <code>return</code> alone, and no value (<Diag code="FLET1217"/>).</li>
+            <li>The compiler does not check that every path returns. A path that reaches the end of the body
+                returns <code>null</code>, which stops the program with <Diag code="FLET2006"/> when the result type
+                is not nullable.</li>
+            <li>Without a declared result type, the type comes from the <code>return</code> statements with a
+                value: the join of their types, without <code>null</code>. A function that never returns a value
+                returns <code>null</code>. A function that returns an <code>Int</code> on one path
+                and <code>null</code>, written or by reaching the end, on another stops with <Diag code="FLET2006"/> on the null. Declare the result type <code>Int?</code>.</li>
+        </ul>
+        <Example id="reference/statements/return/static-check"/>
+        <Example id="reference/statements/return/runtime-check"/>
+        <Example id="reference/statements/return/void-wrong"/>
+        <Example id="reference/statements/return/falls-off"/>
+        <Example id="reference/statements/return/untyped"/>
+        <Example id="reference/statements/return/untyped-null"/>
+
+        <h2>Cleanup on return</h2>
+        <p>
+            The value is evaluated first. Then, from the innermost scope out, the <code>finally</code> blocks, <code>using</code> disposals and <code>defer</code> actions of the scopes being left run, and the function
+            returns. A <code>return</code> in a <code>finally</code> block replaces the value
+            (<Xref page="reference/statements/try">try and throw</Xref>). In an async function, <code>return v</code> completes the function's Future with <code>v</code> (<Xref page="reference/expressions/await">await</Xref>).
+        </p>
+        <Example id="reference/statements/return/cleanup"/>
+        <Warning>
+            A function-level <code>defer</code> runs before the <code>finally</code> of a <code>try</code> that
+            returns, the reverse of the scopes' order. Do not make a <code>defer</code> depend on a <code>finally</code> of the same function (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
+        </Warning>
+
+        <h2>Tiers</h2>
+        <p>
+            Every tier compiles <code>return</code>, with the cleanup above. The run-time check of the result
+            (<Diag code="FLET2006"/>) has the same code on the VM, typed IL and native C.
+        </p>
+    </Page>;
+}

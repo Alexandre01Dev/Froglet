@@ -1,0 +1,6 @@
+struct Vec2 {
+    var x: Float = 0.0
+}
+struct Vec3 extends Vec2 {          // structs do not inherit
+    var z: Float = 0.0
+}

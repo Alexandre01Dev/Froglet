@@ -1,0 +1,8 @@
+fun tick(label: String, wait: Duration) {
+    await sleep(wait)
+    print(label)
+}
+
+tick("zero", 0s).detach()
+tick("negative waits as zero does", -5ms).detach()
+print("top level ends first")

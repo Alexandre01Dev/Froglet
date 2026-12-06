@@ -1,0 +1,11 @@
+record Point { x: Int, y: Int }
+event clicked(at: Point, button: String)
+
+on clicked(at: Point, button: String) {
+    print(button, "click at", at.x, at.y)
+}
+on clicked(at, button) {
+    print("untyped handler sees", at)
+}
+
+emit clicked(Point(x: 3, y: 4), "left")

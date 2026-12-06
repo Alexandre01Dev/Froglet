@@ -131,7 +131,9 @@ export class Parser {
 
         while (this.current().kind != SyntaxKind.EndOfFileToken) {
             Int start = this.current().position;
-            Parser.addModuleStatement(statements, this.parseStatement());
+            StatementSyntax statement = this.parseStatement();
+            this.refuseAnnotatedExternBlock(statements, statement);
+            Parser.addModuleStatement(statements, statement);
 
             if (this.current().kind == SyntaxKind.NewLineToken || this.current().kind == SyntaxKind.SemicolonToken) {
                 this.skipSeparators();
@@ -370,6 +372,8 @@ export class Parser {
         SyntaxToken openBraceToken = this.matchToken(SyntaxKind.OpenBraceToken);
         List<SyntaxToken> importedNames = [];
         List<SyntaxToken> commaTokens = [];
+        // Like a list literal: a line break may follow '{', each name and each ',', so a long list takes one name per line.
+        this.skipLineBreaks();
         if (this.current().kind == SyntaxKind.CloseBraceToken) {
             this.diagnostics.report(
                 "FLET1105",
@@ -379,10 +383,12 @@ export class Parser {
         } else {
             while (this.current().kind != SyntaxKind.CloseBraceToken && this.current().kind != SyntaxKind.EndOfFileToken) {
                 importedNames.add(this.matchToken(SyntaxKind.IdentifierToken));
+                this.skipLineBreaks();
                 if (this.current().kind != SyntaxKind.CommaToken) {
                     break;
                 }
                 commaTokens.add(this.nextToken());
+                this.skipLineBreaks();
             }
         }
 
@@ -944,6 +950,38 @@ export class Parser {
         return this.isExternDeclarationStart() && this.peek(2).kind == SyntaxKind.OpenBraceToken;
     }
 
+    /// An annotation before an extern block would reach only its first member once the block is replaced by its
+    /// members (`addModuleStatement`): `@platform` would remove that member alone and leave the rest of the block as
+    /// broken text. A block takes no annotation; each function written `extern "library" fun` takes its own.
+    fun refuseAnnotatedExternBlock(statements: List<StatementSyntax>, statement: StatementSyntax) {
+        Bool isBlock = statement is ExternBlockSyntax;
+        if (statement is ExportDeclarationSyntax exportDeclaration) {
+            if (exportDeclaration.declaration is ExternBlockSyntax) {
+                isBlock = true;
+            }
+        }
+        if (!isBlock) {
+            return;
+        }
+        Int index = statements.length - 1;
+        while (index >= 0) {
+            if (statements[index] is AnnotationStatementSyntax annotation) {
+                List<String> path = [];
+                for (segment in annotation.pathSegments) {
+                    path.add(segment.text);
+                }
+                this.diagnostics.report("FLET1114",
+                    "An extern block takes no annotation: '@" + join(".", path) + "' " +
+                    "would apply to its first member only. Write the declarations it is for as 'extern \"library\" fun ...', " +
+                    "each with its own annotation, or move them to a file of the platform.",
+                    this.source, annotation.span());
+                index = index - 1;
+            } else {
+                break;
+            }
+        }
+    }
+
     /// A module-scope statement, with an extern block replaced by its members (an exported block exports each of
     /// them), so that everything which reads a module's declarations sees the block's functions as the extern
     /// functions they are.
@@ -1064,7 +1102,7 @@ export class Parser {
         SyntaxToken funKeyword = this.matchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = this.parseParameterList();
+        List<ParameterSyntax> parameters = this.parseParameterList(true);
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
         ReturnTypeClause returnClause = this.parseOptionalReturnType();
         SyntaxToken? returnTypeColon = returnClause.colon;
@@ -1199,10 +1237,12 @@ export class Parser {
             closeParenthesis);
     }
 
-    fun parseParameterList(): List<ParameterSyntax> {
+    /// A parameter list; an extern's (`externParameters`) may give a list parameter its count's C type,
+    /// `bytes: List<UInt8> count UInt32`, where `count` is contextual like `free`.
+    fun parseParameterList(externParameters: Bool = false): List<ParameterSyntax> {
         List<ParameterSyntax> parameters = [];
         while (this.current().kind != SyntaxKind.CloseParenthesisToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-            parameters.add(this.parseParameter());
+            parameters.add(this.parseParameter(externParameters));
             if (this.current().kind != SyntaxKind.CommaToken) {
                 break;
             }
@@ -1363,7 +1403,7 @@ export class Parser {
         return if (this.peek(offset + length).kind == SyntaxKind.QuestionToken) length + 1 else length;
     }
 
-    fun parseParameter(): ParameterSyntax {
+    fun parseParameter(externParameter: Bool = false): ParameterSyntax {
         SyntaxToken? refKeyword = if (this.current().kind == SyntaxKind.RefKeyword) this.nextToken() else null;
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
         SyntaxToken? colonToken = null;
@@ -1373,6 +1413,14 @@ export class Parser {
             type = this.parseTypeReference();
         }
 
+        SyntaxToken? countKeyword = null;
+        TypeReferenceSyntax? countType = null;
+        if (externParameter && type != null && this.current().kind == SyntaxKind.IdentifierToken &&
+            this.current().text == "count" && this.peek(1).kind == SyntaxKind.IdentifierToken) {
+            countKeyword = this.nextToken();
+            countType = this.parseTypeReference();
+        }
+
         SyntaxToken? equalsToken = null;
         ExpressionSyntax? defaultValue = null;
         if (this.current().kind == SyntaxKind.EqualsToken) {
@@ -1380,7 +1428,7 @@ export class Parser {
             defaultValue = this.parseBinaryExpression();
         }
 
-        return ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue);
+        return ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword, countType);
     }
 
     fun parseTypeReference(): TypeReferenceSyntax {

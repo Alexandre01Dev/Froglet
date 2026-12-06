@@ -1,0 +1,4 @@
+record Bag { items: List<Int> }
+var bag = Bag(items: [1])
+bag.items.add(2)                    // the field is fixed; the list it holds is not
+print(bag)

@@ -29,8 +29,8 @@ never redefine the language's own keywords (see [Extension packages](#extension-
 | MCP `frog_fix` | the same | the fixes, only with `apply: true` | no | no | no | no |
 | MCP `frog_test` | the same | no | yes, on the VM, under a budget | no | native libraries only with `--allow-native` | no |
 | MCP `frog_verify_snippet` | the snippet it is given | a temporary copy of it | the snippet, on the VM, under a budget | no | never | no |
-| VS Code extension | settings, the files above | no | only Run and Debug, in a trusted folder | the language server you installed; Run, Debug | no | no |
-| JetBrains plugin | the files above | no | only Run | the language server you installed; Run | no | no |
+| VS Code extension | settings, the files above | no | only Run and Debug, in a trusted folder | the language server you installed; Run, Debug; pond's graph server, in a trusted folder | no | pond's page on `127.0.0.1` only |
+| JetBrains plugin | the files above | no | only Run | the language server you installed; Run; pond's graph server, in a trusted project | no | pond's page on `127.0.0.1` only |
 | Neovim plugin | the files above | no | no | the language server you installed | no | no |
 | Browser playground | the code in the page | no | yes, in WebAssembly, in the page | no | no | no |
 | `frog install`, `frog add`, `frog update` | manifests, `frog.lock`, the registry | `.frog/packages`, `frog.lock` | never: packages have no install scripts | no | no | the registry you configured |
@@ -108,12 +108,24 @@ The extension follows VS Code's [workspace trust](https://code.visualstudio.com/
 - The language server is started from your home folder, never from the opened one. The login shell's `PATH` is read
   once, from the home folder. `PATH` entries that are empty or relative — the current folder — are never searched, and
   the server is started by its absolute path.
+- pond (Pond: Open Graph to the Side) compiles the project, so it starts only in a trusted folder, whichever pond
+  was found; a workspace value of `froglet.pond.path` and `frog x pond` (the version the project's lock pins) are
+  folder-chosen and asked about once. It starts from your home folder, never through a shell (a `.cmd` or `.bat` is
+  refused), and never with `--allow-native`: frog asks its question about native code in a terminal you see. The
+  panel loads only pond's page under a strict Content-Security-Policy and acts on the page's messages only after
+  `src/pond-protocol.js` checked them; an `open` must name a file inside the project and the workspace once links are
+  resolved ([`pond-graph.md`](pond-graph.md)).
 
 ### JetBrains
 
 The plugin starts the server you installed (the `froglet.lsp.path` property, `FROGLET_LSP`, or the `PATH`, absolute
 entries only), with your home folder as its working directory. A server built inside the project is started only if you
 add `-Dfroglet.lsp.allowRepositoryBuild=true` to the IDE's VM options; otherwise the IDE log says it was skipped.
+
+pond's graph starts only in a trusted project, from your home folder, never through a shell and never with
+`--allow-native`; the JCEF browser loads only the plugin's own shell page and pond's address, refuses pop-ups and
+every other address, and the plugin acts on the page's messages only after `PondProtocol` checked them
+([`pond-graph.md`](pond-graph.md)).
 
 ### Neovim
 
@@ -202,6 +214,7 @@ multiply empty matches), and a construct nested deeper than 16 is skipped with `
 | `Tests/Froglet.Tests/PackageLimitsTests.cs` | One test per limit and per rule (`FLET1740`–`FLET1746`, `FLET1706` paths including symbolic links), limits accepted exactly at their value, the budget against exponential expression and statement expansions, the parser against nested empty repeats and 50 000 nested constructs, and seeded random inputs: 3 000 mutated documents over the reader and 250 random packages and sources over lowering. Every test runs under a timeout. |
 | `Tests/Froglet.Tests/FrogDiagnosticCatalogTests.cs` | `frog explain` has an entry for every new code, and each failing example really reports its code while each fixed one compiles and runs. |
 | `Editors/VSCode/test/froglet-lsp-resolve.test.js`, `froglet-debug-resolve.test.js`, `froglet-workspace-trust.test.js` | Folder-chosen programs are skipped when untrusted and marked when trusted; `package.json` restricts every setting that names a program; only the two known places start processes, behind their checks. |
+| `Editors/PondEmbed/protocol-v1/*.json`, `Editors/VSCode/test/pond-*.test.js`, `Editors/JetBrains/src/test/java/com/frogengine/froglet/pond/` | Both editors accept and refuse the page's messages for the same reasons (paths out of the project, drive letters, `..`, streams, oversized or malformed messages, unknown types); `open` never leaves the project or the workspace, links included; pond starts from home with the agreed arguments, a batch file is refused, and pond stops when its stdin closes. |
 | `Editors/Neovim/test/trust.lua` | A planted build is not started without the user's opt-in; the current folder is never searched; the server starts from home. |
 
 ## Known limits

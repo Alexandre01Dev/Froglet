@@ -1,0 +1,21 @@
+for (n in 1..100) {
+    if (n % 2 == 0) {
+        continue                    // skip to the next iteration
+    }
+    if (n > 9) {
+        break                       // leave the loop
+    }
+    print("odd", n)
+}
+
+var i = 0
+while (true) {
+    i += 1
+    if (i == 3) {
+        continue                    // in a while: back to the condition
+    }
+    if (i > 5) {
+        break
+    }
+    print("i =", i)
+}

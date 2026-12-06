@@ -1,0 +1,6 @@
+class Counter {
+    var count: Int = 0
+    fun click() {
+        count += 1                  // members are reached through this.
+    }
+}

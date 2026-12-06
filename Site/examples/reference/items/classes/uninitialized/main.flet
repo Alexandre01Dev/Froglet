@@ -1,0 +1,7 @@
+class Account {
+    var id: Int
+    var owner: String
+    init(id: Int) {
+        this.id = id                // owner is never set
+    }
+}

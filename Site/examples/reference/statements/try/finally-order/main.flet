@@ -1,0 +1,20 @@
+fun f(): Int {
+    try {
+        return 1
+    } finally {
+        print("finally runs before the function returns")
+    }
+}
+print(f())
+for (i in 0..3) {
+    try {
+        if (i == 1) { break }
+    } finally {
+        print("finally", i)
+    }
+}
+try {
+    try { throw Error("A", "inner") } finally { print("inner finally") }
+} catch (e) {
+    print("outer catch", e.code)
+}

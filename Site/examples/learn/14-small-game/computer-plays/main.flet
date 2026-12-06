@@ -1,0 +1,26 @@
+// The computer guesses a number between 1 and 100 by halving what is left.
+fun solve(secret: Int): Int {
+    var low: Int = 1
+    var high: Int = 100
+    var tries: Int = 0
+    while (low <= high) {
+        var guess: Int = (low + high) / 2
+        tries += 1
+        if (guess < secret) {
+            print("  ${guess} is too low.")
+            low = guess + 1
+        } else if (guess > secret) {
+            print("  ${guess} is too high.")
+            high = guess - 1
+        } else {
+            print("  ${guess} is right!")
+            return tries
+        }
+    }
+    return tries
+}
+
+for (secret in [37, 100, 1]) {
+    print("Secret", secret)
+    print("  found in", solve(secret), "tries")
+}

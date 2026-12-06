@@ -1,0 +1,5 @@
+print(Int(2.7), Int(-2.7), Int(-0.9), Int(42))
+print(Float(3), Float(2.5), Float(9007199254740993))
+Int32 small = 7
+print(Int(small) + 1, typeOf(Float(small)))
+print(String(-0.0), str(1.0), str(0.1 + 0.2))

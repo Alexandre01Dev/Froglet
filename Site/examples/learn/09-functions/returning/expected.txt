@@ -1,0 +1,2 @@
+A square of side 7 has an area of 49
+25

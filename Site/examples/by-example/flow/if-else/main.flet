@@ -1,0 +1,8 @@
+var temperature = 18
+if (temperature > 25) {
+    print("hot")
+} else if (temperature > 15) {
+    print("mild")
+} else {
+    print("cold")
+}

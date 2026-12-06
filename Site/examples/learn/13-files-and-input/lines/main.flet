@@ -1,0 +1,22 @@
+// Cuts a text into its lines.
+fun lines(text: String): List<String> {
+    List<String> result = []
+    var rest: String = text
+    while (rest.length > 0) {
+        var end: Int = rest.indexOf("\n")
+        if (end < 0) {
+            result.add(rest)
+            rest = ""
+        } else {
+            result.add(rest.substring(0, end))
+            rest = rest.substring(end + 1)
+        }
+    }
+    return result
+}
+
+const shoppingText: String = "milk\neggs\nbread"
+var items: List<String> = lines(shoppingText)
+for (i in 0..items.length) {
+    print("${i + 1}. ${items[i]}")
+}

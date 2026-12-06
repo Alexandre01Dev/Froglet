@@ -1,0 +1,14 @@
+var outer = "outer"
+{
+    var inner = "inner"               // visible to the end of the block
+    print(outer, inner)
+}
+fun f(): String {
+    var n = 1
+    if (n > 0) {
+        var n2 = n + 1
+        return "n2 = " + str(n2)
+    }
+    return "none"
+}
+print(f())

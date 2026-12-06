@@ -381,6 +381,33 @@ public sealed class CBackendSumTypeTests
             return total;
         }
         """, 20)]
+    // A Result whose error is an Error, and one whose value is Void, checked at their boundary (append_log's
+    // `open` and `flush`): the Err payload is an Error value, the Ok payload of a Void is null.
+    [InlineData("""
+        class LogError extends Error { }
+        fun failure(code: Int): Error {
+            return Error("LogError", "failed with " + str(code));
+        }
+        fun open(code: Int): Result<Int, Error> {
+            if (code < 0) { return Err(failure(code)); }
+            if (code == 4) { return Err(LogError()); }
+            return Ok(code * 2);
+        }
+        fun flush(code: Int): Result<Void, Error> {
+            if (code % 3 == 0) { return Err(failure(code)); }
+            return Ok(null);
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0 - 3;
+            while (index < iterations) {
+                total += match (open(index)) { Ok(value) => value, Err(error) => 11 };
+                total += match (flush(index)) { Ok(_) => 1, Err(error) => 100 };
+                index += 1;
+            }
+            return total;
+        }
+        """, 9)]
     public void AResultOrABoxedEnumGivesTheVirtualMachinesAnswer(string source, long argument) =>
         AssertNativeAgrees(source, argument);
 
@@ -833,7 +860,7 @@ public sealed class CBackendSumTypeTests
             // Bounded: a miscompiled endless loop fails the test instead of holding the test host.
             (int buildExit, _, string error) = BoundedProcess.Run(compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
                     Path.Combine(work, "main.c"), "-o", binary, "-lm"], work);
             Assert.True(buildExit == 0, $"The emitted C did not compile:{Environment.NewLine}{error}");

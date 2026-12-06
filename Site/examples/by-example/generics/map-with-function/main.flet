@@ -1,0 +1,10 @@
+fun mapAll<A, B>(items: List<A>, change: fun(A): B): List<B> {
+    List<B> result = []
+    for (item in items) {
+        result.add(change(item))
+    }
+    return result
+}
+
+var lengths = mapAll(["frog", "salamander"], fun(s: String): Int => s.length)
+print(lengths, lengths[0] + lengths[1])

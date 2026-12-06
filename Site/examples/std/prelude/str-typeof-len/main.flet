@@ -1,0 +1,7 @@
+record Frog { name: String }
+
+var label = str(42) + "!"
+print(label, String(1.50), str([1, 2]))
+print(typeOf(3), typeOf(2.5), typeOf("x"), typeOf(null), typeOf(Frog(name: "Lily")), typeOf(Ok(1)))
+print(typeOf(90deg), typeOf(5s), typeOf(fun() => 1))
+print(len("frog"), len([1, 2, 3]), len({"a": 1}))

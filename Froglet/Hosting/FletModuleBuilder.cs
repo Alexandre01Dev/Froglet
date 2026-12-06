@@ -102,10 +102,8 @@ public sealed class FletModuleBuilder
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(implementation);
 
-        if (minimumArguments < 0)
-            throw new ArgumentOutOfRangeException(nameof(minimumArguments));
-        if (maximumArguments < minimumArguments)
-            throw new ArgumentOutOfRangeException(nameof(maximumArguments));
+        ArgumentOutOfRangeException.ThrowIfNegative(minimumArguments);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumArguments, minimumArguments);
         ValidateFunctionInterface(minimumArguments, maximumArguments, functionInterface);
         if (_functions.Any(function => string.Equals(function.Name, name, StringComparison.Ordinal)))
             throw new InvalidOperationException($"Function '{name}' is already registered in module '{Info.Name}'.");
@@ -152,14 +150,8 @@ public sealed class FletModuleBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
         ArgumentNullException.ThrowIfNull(implementation);
-        if (minimumArguments < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(minimumArguments));
-        }
-        if (maximumArguments < minimumArguments)
-        {
-            throw new ArgumentOutOfRangeException(nameof(maximumArguments));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(minimumArguments);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumArguments, minimumArguments);
         ValidateFunctionInterface(minimumArguments, maximumArguments, constructorInterface);
         if (constructorInterface is not null &&
             !string.Equals(constructorInterface.ReturnTypeName, typeName, StringComparison.Ordinal))
@@ -282,10 +274,8 @@ public sealed class FletModuleBuilder
         ArgumentNullException.ThrowIfNull(implementation);
         EnsureNativeType(typeName);
 
-        if (minimumArguments < 0)
-            throw new ArgumentOutOfRangeException(nameof(minimumArguments));
-        if (maximumArguments < minimumArguments)
-            throw new ArgumentOutOfRangeException(nameof(maximumArguments));
+        ArgumentOutOfRangeException.ThrowIfNegative(minimumArguments);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumArguments, minimumArguments);
         ValidateMemberInterface(kind, minimumArguments, maximumArguments, memberInterface);
         if (_members.Any(member =>
                 string.Equals(member.TypeName, typeName, StringComparison.Ordinal) &&

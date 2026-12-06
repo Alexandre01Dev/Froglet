@@ -1,0 +1,4 @@
+north [pond, frogs] true
+2 max true
+lily 3
+max 5

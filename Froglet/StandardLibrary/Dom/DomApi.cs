@@ -80,7 +80,9 @@ public static class DomApi
         ["Text"] = 9,
         ["DocumentFragment"] = 10,
         ["Node"] = 11,
-        ["DOMStringMap"] = 12
+        ["DOMStringMap"] = 12,
+        // (A DOMRect is its element natively: each of its members asks the host for the element's box as drawn.)
+        ["DOMRect"] = 13
     };
 
     /// <summary>The types whose values a <c>Node</c> parameter takes (natively: their tags).</summary>
@@ -110,6 +112,12 @@ public static class DomApi
 
     /// <summary>More timers at once than a page may have.</summary>
     public const string TimerBoundCode = "FLET3306";
+
+    /// <summary>
+    /// A DOMRect's left (and x); top (and y), width, height, right and bottom are the next five. The host answers each
+    /// from the element's box as drawn when it is read (a browser's DOMRect keeps the box getBoundingClientRect saw).
+    /// </summary>
+    public const int OpRectLeft = 142;
 
     /// <summary>Host operations that are not one member's: a listener's removal is the logic's own bookkeeping.</summary>
     public const int OpLog = 150;
@@ -272,6 +280,20 @@ public static class DomApi
                 "The element's border box's width in CSS pixels (0 where not laid out)."),
             .. Property("Element", "offsetHeight", 94, 0, "Int", "Math.round($0.offsetHeight??0)", null,
                 "The element's border box's height in CSS pixels (0 where not laid out)."),
+            Method("Element", "getBoundingClientRect", 0, "DOMRect", None, "$0.getBoundingClientRect()",
+                "The element's border box as drawn (its transforms applied), in the viewport's CSS pixels."),
+            .. Property("DOMRect", "left", OpRectLeft, 0, "Int", "Math.round($0.left)", null,
+                "The box's left edge from the viewport's, rounded to a CSS pixel (0 where not laid out)."),
+            .. Property("DOMRect", "x", OpRectLeft, 0, "Int", "Math.round($0.x)", null, "The box's left edge: left."),
+            .. Property("DOMRect", "top", OpRectLeft + 1, 0, "Int", "Math.round($0.top)", null,
+                "The box's top edge from the viewport's, rounded to a CSS pixel (0 where not laid out)."),
+            .. Property("DOMRect", "y", OpRectLeft + 1, 0, "Int", "Math.round($0.y)", null, "The box's top edge: top."),
+            .. Property("DOMRect", "width", OpRectLeft + 2, 0, "Int", "Math.round($0.width)", null, "The box's width."),
+            .. Property("DOMRect", "height", OpRectLeft + 3, 0, "Int", "Math.round($0.height)", null, "The box's height."),
+            .. Property("DOMRect", "right", OpRectLeft + 4, 0, "Int", "Math.round($0.right)", null,
+                "The box's right edge from the viewport's left one."),
+            .. Property("DOMRect", "bottom", OpRectLeft + 5, 0, "Int", "Math.round($0.bottom)", null,
+                "The box's bottom edge from the viewport's top one."),
             .. Listeners("Element"),
 
             Method("DOMTokenList", "add", 100, "Void", [P("token", "String")], "$0.add($1)", "Adds the class."),
@@ -296,6 +318,9 @@ public static class DomApi
             .. Property("Text", "textContent", 40, 41, "String", "$0.data", "$fl.tdata($0,$1)", "The text node's text."),
             Method("Text", "remove", 54, "Void", None, "$0.remove()", "Takes the text node out of its parent."),
             .. Property("Text", "parentElement", 64, 0, "Element?", "$0.parentElement", null, "The parent element, or null."),
+
+            // Any node (an Element, a Text): what std.ui's regions remove without knowing which it is.
+            Method("Node", "remove", 54, "Void", None, "($0.remove&&$0.remove())", "Takes the node out of its parent."),
 
             .. Property("DocumentFragment", "textContent", 40, 0, "String", "$0.textContent", null,
                 "The text of the fragment's descendants."),
@@ -368,12 +393,35 @@ public static class DomApi
 /// listens to events with function values, as JavaScript does, under the web's names (Docs/froglet/dom.md). The
 /// members are those of <see cref="DomApi"/>. A native build calls the page's host through the table it attaches
 /// (<c>&lt;lib&gt;_dom_attach</c>, c-abi.md); a web build calls the browser's DOM. The virtual machine has no page:
-/// its calls fail with FLET3301.
+/// its calls fail with FLET3301, unless the module is given an implementation of its members: the server page
+/// (<see cref="Froglet.StandardLibrary.Dom.Server.FletServerDom"/>) gives one that builds a document in memory.
 /// </summary>
 public sealed class StandardDomModule : IFletModule
 {
+    private readonly Func<DomMember, FletNativeFunction?>? _implementation;
+
+    /// <summary>std.dom without a page: every call fails with FLET3301 (the compiler only needs its shapes).</summary>
+    public StandardDomModule()
+    {
+    }
+
+    /// <summary>
+    /// std.dom whose members run <paramref name="implementation"/>'s function for each (called with the receiver
+    /// first, then the arguments, as the flat natives are); a member it answers null for fails with FLET3301.
+    /// </summary>
+    public StandardDomModule(Func<DomMember, FletNativeFunction?> implementation)
+    {
+        _implementation = implementation;
+    }
+
     /// <inheritdoc />
     public FletModuleInfo Info { get; } = new(DomApi.ModuleName, new Version(1, 0, 0), FletApiVersion.V1);
+
+    private FletNativeFunction Implementation(DomMember member) => _implementation?.Invoke(member) ?? NoPage;
+
+    private FletNativeFunction? Setter(DomMember member) =>
+        DomApi.Members.FirstOrDefault(other => other.Kind == DomMemberKind.Set && other.Type == member.Type && other.Name == member.Name)
+            is { } setter ? Implementation(setter) : null;
 
     /// <summary>The failure of every call on a host without a page.</summary>
     public const string NoPageCode = "FLET3301";
@@ -401,30 +449,28 @@ public sealed class StandardDomModule : IFletModule
             switch (member.Kind)
             {
                 case DomMemberKind.Global:
-                    module.NativeGlobal(member.Name, member.Return, NoPage, member.Summary);
+                    module.NativeGlobal(member.Name, member.Return, Implementation(member), member.Summary);
                     continue;
                 case DomMemberKind.Function:
-                    module.NativeFunction(member.Name, required, parameters.Length, NoPage, false, true,
+                    module.NativeFunction(member.Name, required, parameters.Length, Implementation(member), false, true,
                         new FletNativeFunctionInterface(member.Summary, member.Return, parameters));
                     continue;
                 case DomMemberKind.Get:
                 {
-                    bool writable = DomApi.Members.Any(other => other.Kind == DomMemberKind.Set &&
-                        other.Type == member.Type && other.Name == member.Name);
                     if (properties.Add((member.Type, member.Name)))
-                        module.NativeProperty(member.Type, member.Name, NoPage, false, true,
-                            new FletNativeMemberInterface(member.Summary, member.Return), writable ? NoPage : null);
+                        module.NativeProperty(member.Type, member.Name, Implementation(member), false, true,
+                            new FletNativeMemberInterface(member.Summary, member.Return), Setter(member));
                     break;
                 }
                 case DomMemberKind.Method:
-                    module.NativeMethod(member.Type, member.Name, required, parameters.Length, NoPage, false, true,
+                    module.NativeMethod(member.Type, member.Name, required, parameters.Length, Implementation(member), false, true,
                         new FletNativeMemberInterface(member.Summary, member.Return, parameters));
                     break;
             }
             // The flat native the compiler calls: the receiver, then the arguments (BytecodeCompiler.TryGetFlatNative).
             FletNativeParameterInfo[] flat =
                 [new FletNativeParameterInfo("receiver", member.Type), .. parameters];
-            module.NativeFunction(member.FlatName, required + 1, flat.Length, NoPage, false, true,
+            module.NativeFunction(member.FlatName, required + 1, flat.Length, Implementation(member), false, true,
                 new FletNativeFunctionInterface(member.Summary, member.Kind == DomMemberKind.Set ? member.Parameters[0].Type : member.Return, flat));
         }
     }

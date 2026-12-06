@@ -209,7 +209,7 @@ public static class FletForeignBindings
         _ => "0"
     };
 
-    private static string Jni(IReadOnlyList<FletExternFunction> functions)
+    private static string Jni(FletExternFunction[] functions)
     {
         string[] classes = functions.Select(function => function.ForeignOwner!).Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal).ToArray();
@@ -236,7 +236,7 @@ public static class FletForeignBindings
             """);
         for (int index = 0; index < classes.Length; index++)
             text.Append("static jclass fletkt_class_").Append(index).Append("; /* ").Append(classes[index]).Append(" */\n");
-        for (int index = 0; index < functions.Count; index++)
+        for (int index = 0; index < functions.Length; index++)
         {
             text.Append("static jmethodID fletkt_method_").Append(index).Append("; /* ").Append(functions[index].ForeignOwner)
                 .Append('.').Append(Method(functions[index])).Append(' ').Append(JniSignature(functions[index])).Append(" */\n");
@@ -340,7 +340,7 @@ public static class FletForeignBindings
             text.Append("    if ((fletkt_class_").Append(index).Append(" = fletkt_find(env, \"").Append(classes[index].Replace('.', '/'))
                 .Append("\")) == NULL)\n        return -1;\n");
         }
-        for (int index = 0; index < functions.Count; index++)
+        for (int index = 0; index < functions.Length; index++)
         {
             FletExternFunction function = functions[index];
             int owner = Array.IndexOf(classes, function.ForeignOwner);
@@ -406,7 +406,7 @@ public static class FletForeignBindings
         // compiler with -Werror refuses an unused static function.
         if (functions.Any(function => function.Parameters.Any(type => type.Scalar == FletExternScalar.String)))
             text.Append(JniStringHelpers);
-        for (int index = 0; index < functions.Count; index++)
+        for (int index = 0; index < functions.Length; index++)
             text.Append(JniFunction(functions[index], index, Array.IndexOf(classes, functions[index].ForeignOwner)));
         return text.ToString();
     }
@@ -579,7 +579,7 @@ public static class FletForeignBindings
     /// load. Java accepts a widened parameter there (an <c>int</c> for a <c>long</c>), so the exact types stay the
     /// Kotlin check's.
     /// </summary>
-    private static string JavaStaticCheck(IReadOnlyList<FletExternFunction> functions)
+    private static string JavaStaticCheck(FletExternFunction[] functions)
     {
         StringBuilder text = new();
         text.Append("// ").Append(Banner).Append('\n');
@@ -587,7 +587,7 @@ public static class FletForeignBindings
         text.Append("// is not a static method (a Kotlin function needs @JvmStatic in an object or a companion).\n");
         text.Append("package froglet.generated;\n\n@SuppressWarnings(\"unused\")\nfinal class FrogletBindingsStaticCheck {\n");
         text.Append("    private FrogletBindingsStaticCheck() {}\n");
-        for (int index = 0; index < functions.Count; index++)
+        for (int index = 0; index < functions.Length; index++)
         {
             FletExternFunction function = functions[index];
             string parameters = string.Join(", ", function.Parameters.Select((type, position) =>

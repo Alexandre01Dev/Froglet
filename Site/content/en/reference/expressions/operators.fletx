@@ -1,0 +1,172 @@
+// covers: lang.operators.arithmetic lang.operators.assignment lang.operators.comparison-equality
+// covers: lang.operators.logical lang.operators.precedence lang.operators.range language.grammar.operators
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview"]}>
+        <p>
+            Froglet has arithmetic, comparison, equality, logical, null and assignment operators. It has no bitwise
+            operators, no <code>++</code> or <code>--</code>, no <code>?:</code> conditional (an <code>if</code> expression takes its place), no power operator and no operator overloading
+            (<Xref page="reference/lexical/tokens">Tokens</Xref>). A tour for newcomers is
+            in <Xref page="book/appendix-b-operators">Appendix B: operators</Xref>.
+        </p>
+
+        <h2>Precedence</h2>
+        <p>
+            From the tightest to the loosest, as the compiler groups them. Operators on one line have the same
+            precedence and group in the direction given.
+        </p>
+        <table>
+            <thead><tr><th>Level</th><th>Operators</th><th>Groups</th></tr></thead>
+            <tbody>
+                <tr><td>postfix</td><td><code>.</code> <code>?.</code> <code>( )</code> <code>[ ]</code> <code>[a:b:c]</code>, the propagation <code>?</code>, <code>with {"{ … }"}</code></td><td>left to right</td></tr>
+                <tr><td>prefix</td><td><code>!</code> <code>-</code> <code>+</code> <code>await</code> <code>ref</code> <code>move</code></td><td>right to left</td></tr>
+                <tr><td>cast</td><td><code>as</code> <code>as?</code></td><td>left to right</td></tr>
+                <tr><td>multiplicative</td><td><code>*</code> <code>/</code> <code>%</code></td><td>left to right</td></tr>
+                <tr><td>additive</td><td><code>+</code> <code>-</code></td><td>left to right</td></tr>
+                <tr><td>comparison and test</td><td><code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> <code>is</code></td><td>left to right</td></tr>
+                <tr><td>equality</td><td><code>==</code> <code>!=</code></td><td>left to right</td></tr>
+                <tr><td>and</td><td><code>&amp;&amp;</code></td><td>left to right</td></tr>
+                <tr><td>or and fallback</td><td><code>||</code> <code>??</code></td><td>left to right</td></tr>
+                <tr><td>assignment</td><td><code>=</code> <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> <code>%=</code> <code>??=</code></td><td>right to left</td></tr>
+            </tbody>
+        </table>
+        <Code text={"assignment     = orElse [ assignOp assignment ] ;\norElse         = and { ( \"||\" | \"??\" ) { NL } and } ;\nand            = equality { \"&&\" { NL } equality } ;\nequality       = comparison { ( \"==\" | \"!=\" ) { NL } comparison } ;\ncomparison     = additive { ( \"<\" | \"<=\" | \">\" | \">=\" ) { NL } additive | \"is\" typeRef [ IDENT ] } ;\nadditive       = multiplicative { ( \"+\" | \"-\" ) { NL } multiplicative } ;\nmultiplicative = cast { ( \"*\" | \"/\" | \"%\" ) { NL } cast } ;\ncast           = prefix { \"as\" [ \"?\" ] { NL } typeRef } ;\nprefix         = ( \"!\" | \"-\" | \"+\" ) prefix | \"throw\" orElse | postfix | … ;   (* Expressions *)"}/>
+        <ul>
+            <li><code>??</code> has the precedence of <code>||</code>, and the two group from left to
+                right: <code>a ?? b || c</code> is <code>(a ?? b) || c</code>, and <code>a || b ?? c</code> is <code>(a || b) ?? c</code>. Parenthesize a mix of the two.</li>
+            <li><code>is</code> has the precedence of <code>&lt;</code>: <code>1 + 2 is Int</code> is <code>(1 + 2) is Int</code>, and <code>a == b is T</code> is <code>a == (b is T)</code>.</li>
+            <li>A cast applies to the prefix expression before it: <code>-x as Int</code> casts <code>-x</code>, <code>a + b as Int</code> casts <code>b</code> (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+            <li><code>throw</code> takes everything after it up to the end of the
+                expression: <code>x ?? throw Error("E", "m")</code> throws when <code>x</code> is null.</li>
+            <li>Comparisons do not chain: <code>a &lt; b &lt; c</code> compares a Bool with <code>c</code>, which is
+                refused when the types are known (<Diag code="FLET1224"/>).</li>
+            <li>A line may break after any binary operator and after <code>as</code>; a line that starts with an
+                operator starts a new statement (<Xref page="reference/expressions/overview">Expressions</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/operators/precedence"/>
+        <Example id="reference/expressions/operators/coalesce-level"/>
+        <Example id="reference/expressions/operators/coalesce-level-wrong"/>
+        <Note>
+            <code>FROGLET_SPEC.md</code> §7 puts <code>??</code> one level below <code>||</code>. The compiler gives them
+            one level, as above (<Xref page="reference/spec-differences">Differences between the specification and
+            the compiler</Xref>).
+        </Note>
+
+        <h2>Arithmetic</h2>
+        <p>
+            <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and <code>%</code> take two numbers;
+            <code>+</code> also joins two Strings. The prefix <code>-</code> negates a number and the
+            prefix <code>+</code> leaves it as it is.
+        </p>
+        <ul>
+            <li>Two Ints give an Int. An Int with a Float gives a Float; the numeric types and their promotions
+                are in <Xref page="reference/types/numbers">Numeric types</Xref>, values with units
+                in <Xref page="reference/types/units">Units and newtypes</Xref>.</li>
+            <li><code>/</code> on two Ints truncates toward zero: <code>-7 / 2</code> is <code>-3</code>.</li>
+            <li><code>%</code> keeps the sign of the dividend: <code>-7 % 2</code> is <code>-1</code>. It also works on
+                Floats.</li>
+            <li>Int arithmetic is checked: a result outside the 64-bit range stops the program
+                with <Diag code="FLET2003"/>. It never wraps.</li>
+            <li>A zero divisor for <code>/</code> or <code>%</code> stops the program with <Diag code="FLET2002"/>, for
+                Floats as for Ints: no operation produces an infinity or NaN.</li>
+            <li>Operands of known types that do not fit are <Diag code="FLET1224"/>: a String and a number, two Strings
+                with <code>-</code>. Untyped operands are checked when the line runs: <Diag code="FLET2001"/>. Join a
+                value to a String with interpolation or <code>str</code>.</li>
+        </ul>
+        <Example id="reference/expressions/operators/arithmetic"/>
+        <Example id="reference/expressions/operators/overflow"/>
+        <Example id="reference/expressions/operators/divide-by-zero"/>
+        <Example id="reference/expressions/operators/mixed-wrong"/>
+        <Example id="reference/expressions/operators/mixed-runtime"/>
+
+        <h2>Comparison</h2>
+        <p>
+            <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code> compare two numbers, an
+            Int and a Float by value, and give a Bool. They do not compare Strings (<Diag code="FLET1224"/>, or <Diag code="FLET2001"/> for untyped values); compare Strings with their methods
+            (<Xref page="reference/types/text">String and Char</Xref>).
+        </p>
+
+        <h2>Equality</h2>
+        <p>
+            <code>==</code> and <code>!=</code> take any two values and never fail. Values of different types are
+            unequal (<code>3 == "3"</code> is false), except numbers, compared by value
+            (<code>1 == 1.0</code> is true).
+        </p>
+        <table>
+            <thead><tr><th>Values</th><th>Equal when</th></tr></thead>
+            <tbody>
+                <tr><td>numbers, Strings, Bool, <code>null</code></td><td>same value</td></tr>
+                <tr><td>records, enums, structs</td><td>same type and equal fields or payload</td></tr>
+                <tr><td>PersistentList, PersistentMap</td><td>equal contents</td></tr>
+                <tr><td>class objects</td><td>same object, unless the class declares <code>equals</code> (and <code>hashCode</code>), which <code>==</code> and <code>!=</code> call</td></tr>
+                <tr><td>List, Map, Set and the other mutable collections, function values</td><td>same object</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The value hooks are in <Xref page="reference/items/classes">Classes</Xref>; how each kind of value is
+            held, in <Xref page="reference/memory/value-semantics">Value and reference semantics</Xref>.
+        </p>
+        <Example id="reference/expressions/operators/equality"/>
+
+        <h2>Logical operators</h2>
+        <ul>
+            <li><code>&amp;&amp;</code> and <code>||</code> evaluate their right operand only when the left one does
+                not decide the result. <code>!</code> negates.</li>
+            <li>The result is always a Bool. The operands are tested for truth: <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, <code>""</code>, an empty List and an empty Map are false, every other
+                value is true. Strict code requires Bool operands
+                (<Xref page="reference/types/bool">Bool</Xref>).</li>
+            <li>A test on the left narrows the right operand: after <code>s != null &amp;&amp;</code> and <code>s == null ||</code>, <code>s</code> is not null; after <code>x is T &amp;&amp;</code>,
+                it is a <code>T</code> (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/operators/logical"/>
+        <Example id="reference/expressions/operators/logical-narrowing"/>
+
+        <h2>Null operators</h2>
+        <p>
+            <code>?.</code>, <code>??</code> and <code>??=</code> are on their own
+            page: <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>.
+        </p>
+
+        <h2>Assignment</h2>
+        <Code text={"assignOp = \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" | \"??=\" ;\ntarget   = IDENT | postfix \".\" IDENT | postfix \"[\" expression \"]\" ;"}/>
+        <ul>
+            <li>The left side is a variable, a field or an element of a List or a Map; anything else
+                is <Diag code="FLET1107"/>. A name that is not declared is <Diag code="FLET1202"/>: an assignment never
+                declares.</li>
+            <li><code>a op= b</code> is <code>a = a op b</code> with the place evaluated once. <code>+=</code> on a
+                String joins. <code>??=</code> assigns only when the variable is null
+                (<Xref page="reference/expressions/null-operators">Null operators</Xref>).</li>
+            <li>Writing <code>map[key] = v</code> adds the key when it is missing; reading a missing key with <code>map[key] += 1</code> is <Diag code="FLET2502"/>.</li>
+            <li>An assignment is an expression whose value is the value assigned, and it groups to the right: <code>a = b = 0</code>.</li>
+            <li>A <code>const</code> cannot be assigned (<Diag code="FLET1206"/>), nor a record field (<Diag code="FLET1274"/>:
+                use <Xref page="reference/expressions/with">with</Xref>), nor a newtype's <code>.value</code>. A <code>ref</code> alias assigns the variable it names
+                (<Xref page="reference/items/variables">Variables and constants</Xref>).</li>
+            <li>An assignment ends the narrowing of the variable it assigns
+                (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/operators/assignment"/>
+        <Example id="reference/expressions/operators/assignment-wrong"/>
+        <Example id="reference/expressions/operators/assignment-target"/>
+
+        <h2>What is not an operator</h2>
+        <ul>
+            <li><code>cond ? a : b</code> is not Froglet: <code>?</code> after a value is the propagation of a
+                Result, and the rest is a syntax error (<Diag code="FLET1101"/>). Write <code>if (cond) a else b</code>.</li>
+            <li><code>start..end</code> is not an expression. It exists only in the header of a <code>for</code> loop (<Xref page="reference/statements/loops">while, for, break and continue</Xref>), where it
+                includes <code>start</code>, excludes <code>end</code> and allocates nothing. Use <code>range(start, end, step)</code> for a List of numbers.</li>
+        </ul>
+        <Example id="reference/expressions/operators/no-ternary"/>
+        <Example id="reference/expressions/operators/range-outside-for"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL give the same results for every example on this page; typed IL words the message
+                of <Diag code="FLET2002"/> differently. The native C runtime checks overflow and zero divisors as the VM
+                does, with the same codes.</li>
+            <li>web: the operators compile to JavaScript; the sized numbers (<code>Int32</code> and the others) are
+                refused (<Diag code="FLETJS003"/>).</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,7 @@
+error FLET1212: Event declarations are only allowed at module scope.
+  --> main.flet:3:5
+  |
+3 |     on scored(points) { print(points) }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

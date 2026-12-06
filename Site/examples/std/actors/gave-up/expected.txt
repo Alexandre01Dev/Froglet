@@ -1,0 +1,8 @@
+supervisor: Started(a)
+supervisor: Started(b)
+supervisor: Restarted(a, Error(Broken): message 1 broke it)
+supervisor: Restarted(b, Error(Broken): message 1 broke it)
+supervisor: GaveUp(Error(SupervisorGaveUp): Supervisor 'pond' gave up after 1 restarts within 5s: actor 'a' failed with Broken: message 2 broke it)
+supervisor: Stopped(a)
+supervisor: Stopped(b)
+SupervisorGaveUp Supervisor 'pond' gave up after 1 restarts within 5s: actor 'a' failed with Broken: message 2 broke it

@@ -1,0 +1,7 @@
+Guess 1: 50 is too big
+Guess 2: 25 is too small
+Guess 3: 37 is too small
+Guess 4: 43 is too big
+Guess 5: 40 is too small
+Guess 6: 42 is correct
+Found in 6 guesses

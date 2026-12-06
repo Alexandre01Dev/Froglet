@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'Float' to variable 'euros' of type 'Int'.
+  --> main.flet:2:13
+  |
+2 | Int euros = price
+  |             ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

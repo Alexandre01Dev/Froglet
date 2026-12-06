@@ -1,0 +1,20 @@
+class SaveError extends Error {
+    var path: String = ""
+    init(path: String) {
+        this.code = "SAVE"
+        this.message = "cannot save " + path
+        this.path = path
+    }
+}
+fun save(path: String) {
+    throw SaveError(path)
+}
+try {
+    save("slot-1")
+} catch (error: SaveError) {                 // tried first
+    print("save error", error.code, error.path)
+} catch (error) {                            // any other Error
+    print("other", error.code)
+} finally {
+    print("finally")
+}

@@ -1,0 +1,5 @@
+project {
+    include std
+    extensions = ["first-package.json", "second-package.json"]
+    features { acme.twice = [], other.twice = [] }
+}

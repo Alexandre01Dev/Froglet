@@ -1,0 +1,10 @@
+project std.dom {
+    bundled
+    description = "A page's elements, text, classes, attributes, templates and events, under the web's names"
+    license     = "Froglet"
+    tiers         vm, il, c, web
+    modules       std.dom
+    implementation {
+        module = "Froglet.StandardLibrary.Dom.StandardDomModule"
+    }
+}

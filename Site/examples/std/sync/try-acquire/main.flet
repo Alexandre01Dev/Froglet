@@ -1,0 +1,11 @@
+import std.sync.{ Semaphore, Permit }
+
+var gate = Semaphore(1)
+Permit? first = gate.tryAcquire()
+Permit? second = gate.tryAcquire()
+print(first != null, second == null, gate.permits())
+if (first != null) {
+    first.release()
+    first.release()
+}
+print(gate.permits())

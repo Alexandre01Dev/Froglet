@@ -1,0 +1,155 @@
+// covers: lang.vision docs-tooling.guide.language-pipeline docs-tooling.frog-docs.froglet-audience-guides
+include std.dom;
+import site.{Page, Code, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet is a programming language with a structured syntax in the line of Java and Haxe, the light touch
+            of Python, and the error handling of modern languages (<code>Result</code>, <code>match</code>, a
+            postfix <code>?</code>). It was made as the native scripting language of the FrogEngine game engine, and it
+            now also builds command-line tools, web servers, user interfaces and C libraries. Source files end
+            in <code>.flet</code>, are read as UTF-8, and are compiled before anything runs.
+        </p>
+
+        <h2>Who this book is for</h2>
+        <p>
+            You already program, in any language. The book does not explain what a variable or a loop is; it explains
+            what Froglet's variables and loops are, how they differ from the ones you know, and what the compiler
+            says when you get them wrong. If you have never programmed, start with the
+            beginners' <Xref page="learn/index">Learn Froglet</Xref>. If you know one language well, the pages
+            of <Xref page="from/index">Coming from another language</Xref> map it to Froglet in an afternoon, and
+            this book fills in the rest.
+        </p>
+        <p>
+            Froglet is designed for two audiences, and both are this book's readers:
+        </p>
+        <ul>
+            <li>
+                <strong>Professional developers</strong>, who expect a checking compiler
+                (<code>frog check</code>), explained diagnostics (<code>frog explain</code>), a test runner (<code>frog test</code>), a debugger
+                (<code>frog debug</code>, used by the editors), versioned packages, and capabilities a program must
+                declare before it may touch the network, the file system or other processes.
+            </li>
+            <li>
+                <strong>People who build with an AI</strong> and know a little programming. The language is not
+                simplified for them. The tools give them views instead: Tadpole shows a program as a graph and as code,
+                the inline values of the editors and the frogpkg site show what a program does and what it depends on,
+                and <code>frog mcp</code> serves the compiler's checks to an AI agent.
+            </li>
+        </ul>
+        <p>
+            The rule behind both is written in the project's decisions: the language stays technical, and the tools
+            make a code base readable (<Xref page="history/decisions">The big decisions and why</Xref>).
+        </p>
+
+        <h2>The principle</h2>
+        <p>
+            The specification states it in one line: <em>dynamic without magic, concise without ambiguity.</em> In
+            practice that means:
+        </p>
+        <ul>
+            <li>
+                <strong>Gradual typing.</strong> Types are optional. A declaration with a type is checked when the
+                program is compiled, and again at run time wherever an untyped value reaches it; a declaration without
+                one accepts any value. You choose, line by line, how much the compiler checks. This is
+                called <Term id="gradual-typing">gradual typing</Term>, and <Xref page="book/ch03-02-types">Data
+                types</Xref> shows exactly where each check happens.
+            </li>
+            <li>
+                <strong>No magic.</strong> No implicit conversion from Float to Int, no <code>new</code>, no operator
+                overloading, no macros, no access to the host's objects by reflection. A host (a game engine, an
+                application) exposes to Froglet only what it registers.
+            </li>
+            <li>
+                <strong>No ambiguity.</strong> A mistake is a diagnostic with a stable code, an English message, a file,
+                a line, a column and an underlined span. A program with an error does not start.
+            </li>
+            <li>
+                <strong>Small.</strong> Froglet 0.1 deliberately leaves out what it cannot implement, test, measure and
+                document thoroughly. Some keywords are reserved for later; the book says which features are planned.
+            </li>
+        </ul>
+        <p>
+            All Froglet code, public interfaces, diagnostics, comments and documentation are written in English.
+        </p>
+
+        <h2>From source to execution</h2>
+        <p>
+            The compiler reads the source as text, splits it into tokens (the lexer), builds a syntax tree (the
+            parser), checks names, types and flow (the checker), and emits bytecode. The syntax tree exists for
+            checking and code generation only; it is never walked while the program runs.
+        </p>
+        <Code text={".flet source -> lexer -> parser -> syntax tree -> checks -> bytecode -> a tier runs it"}/>
+        <p>
+            The compiler and its runtime are written in C# and do not depend on the game engine: an engine, an editor
+            or any other host registers its functions, objects and events with the Froglet host, and Froglet sees only
+            those. Froglet is not transpiled JavaScript and its markup is not JSX, even where it looks alike.
+        </p>
+        <p>
+            The bytecode can then be run by one of several <Term id="tier">tiers</Term>. They give the same results
+            and the same error codes; they differ in speed, in where they run, and in which features they take today:
+        </p>
+        <ul>
+            <li>
+                <strong>The virtual machine</strong> (<code>frog run</code>, or <code>--vm</code>): a stack-based
+                bytecode VM in C#. It runs every feature of the language and is the default.
+            </li>
+            <li>
+                <strong>Typed IL</strong> (<code>frog run --il</code>): eligible functions are compiled to .NET IL and
+                optimized by the .NET JIT. A function the tier cannot take stays on the VM, and the reason is reported
+                with a <code>FLETIL</code> code; the program's meaning does not change.
+            </li>
+            <li>
+                <strong>Native C</strong> (<code>frog run --native</code>, <code>frog build --lib</code>): the program
+                becomes C, built with clang or gcc, on a runtime that counts references and collects cycles. It needs a
+                C compiler, and refuses a function it cannot represent with a <code>FLETC</code> code.
+            </li>
+            <li>
+                <strong>The web</strong> (<code>frog build --target web</code>): a site or a module becomes plain HTML,
+                CSS and JavaScript. It takes a subset of the language (records instead of classes, for example), and
+                refuses the rest with a <code>FLETJS</code> code.
+            </li>
+            <li>
+                <strong>WebAssembly</strong> is not a backend of its own yet: the route is the native runtime compiled to
+                WebAssembly, and it is not finished.
+            </li>
+        </ul>
+        <p>
+            There is no file format for precompiled bytecode yet: <code>frog run</code> compiles from source each
+            time, in memory. <Xref page="book/appendix-c-tiers">Appendix C</Xref> compares the tiers, and
+            the <Xref page="backends/index">Backends</Xref> part documents each one.
+        </p>
+
+        <h2>Working with an AI</h2>
+        <p>
+            Two commands connect a project to an AI agent. <code>frog ai skills</code> writes a skill file that tells
+            the agent how Froglet is written in this project (its edition, its packages, the commands that check and
+            test) and registers <code>frog mcp</code>, a server that gives the agent the compiler's own tools: the
+            diagnostics of a file, the explanation of a code, the references of a symbol, the tests.
+        </p>
+        <Code text={"frog ai skills      # .agents/skills/froglet/SKILL.md and .mcp.json\nfrog mcp            # started by the agent, not by hand"}/>
+        <p>
+            Agents work best when they are given precise references: name a function by its file and line
+            (<code>scoreboard.flet:42</code>), hand over the compiler's output and the expected result, and point
+            them at this documentation (<Xref page="tools/frog-docs">frog-docs</Xref> serves it to an agent too).
+            Before accepting a change, check what it touches: the references and callers of what it changed, the
+            capabilities it asks for, and the values it produces. <Xref page="tools/frog/mcp">frog mcp</Xref> lists
+            every tool the server offers.
+        </p>
+        <Note>
+            The language is the same for both audiences. Nothing in this book is a simplified dialect: the views of
+            Tadpole, Scalpel and the editors show the same programs the compiler checks.
+        </Note>
+
+        <h2>How the book is organized</h2>
+        <p>
+            Chapters 1 and 2 install the tools and build a small game. Chapters 3 to 11 teach the language: variables,
+            types, functions, control flow, values and memory, records, classes and structs, enums and matching,
+            modules, collections, errors, generics, interfaces, closures and events. Chapters 12 to 21 turn to programs:
+            tests, a command-line tool, packages, concurrency, user interfaces, the web, platforms, C, capabilities, and
+            a web server. The appendices list keywords, operators, tiers, tools and versions.
+        </p>
+        <p>Next: <Xref page="book/ch01-01-installation">Installation</Xref>.</p>
+    </Page>;
+}

@@ -83,6 +83,78 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
+    private const string JsonEncodeName = "std.json.encode";
+
+    /// <summary>
+    /// <c>json.encode&lt;T&gt;(value)</c>: a call to the entry point FletJsonEncodeSynthesis wrote into the module for
+    /// <c>T</c>, in place of the native; the entry's parameter checks the argument. A <c>T</c> it could not write an
+    /// encoder for is FLET3306, naming the types it writes.
+    /// </summary>
+    private bool TryCompileJsonEncode(GenericConstructionExpressionSyntax construction)
+    {
+        TypeReferenceSyntax type = construction.Type;
+        if (type.IsNullable || !TryResolveNativeFunction(type.BaseName, out NativeFunctionDescriptor? native) ||
+            native?.QualifiedName != JsonEncodeName)
+        {
+            return false;
+        }
+        if (type.TypeArguments.Count != 1 || construction.Arguments.Count != 1 ||
+            construction.Arguments[0] is NamedArgumentSyntax)
+        {
+            Report("FLET3306", "json.encode takes one type and one argument: json.encode<Order>(order).", construction.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), construction.Span);
+            return true;
+        }
+        TypeReferenceSyntax target = type.TypeArguments[0];
+        ValidateTypeReference(target);
+        string entry = FletJsonEncodeSynthesis.EntryName(target.Name);
+        if (!TryResolveFunction(entry, out FunctionBuilder? function) || function is null)
+        {
+            Report("FLET3306",
+                $"json.encode cannot write a '{target.Name}': it writes Int, Float, Bool, String, Json, List<…>, " +
+                "Map<String, …>, optional types and the non-generic records declared in the same file.",
+                target.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), construction.Span);
+            return true;
+        }
+        CallExpressionSyntax call = new(
+            new NameExpressionSyntax(new SyntaxToken(SyntaxKind.IdentifierToken, type.NameToken.Position, entry)),
+            construction.OpenParenthesisToken, construction.Arguments, construction.CloseParenthesisToken);
+        CompileFletFunctionCall(call, function, entry, new Dictionary<string, string>(StringComparer.Ordinal));
+        return true;
+    }
+
+    /// <summary>
+    /// <c>json.encode(value)</c> without its type: the entry of the argument's static type, which
+    /// FletJsonEncodeSynthesis wrote for the scalars, Json and every record the file declares. Another type
+    /// (a List, a Map, an optional) is FLET3306: write it, <c>json.encode&lt;List&lt;Row&gt;&gt;(rows)</c>.
+    /// </summary>
+    private bool TryCompileUntypedJsonEncode(CallExpressionSyntax call, NativeFunctionDescriptor function, string? expectedType)
+    {
+        if (function.QualifiedName != JsonEncodeName)
+            return false;
+        if (call.Arguments.Count != 1 || call.Arguments[0] is NamedArgumentSyntax)
+        {
+            Report("FLET3306", "json.encode takes one argument: json.encode(order).", call.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return true;
+        }
+        string valueType = InferExpressionType(call.Arguments[0]);
+        string entry = FletJsonEncodeSynthesis.EntryName(valueType);
+        if (!TryResolveFunction(entry, out FunctionBuilder? encoder) || encoder is null)
+        {
+            Report("FLET3306", valueType == FletTypeFacts.Any
+                    ? "json.encode cannot tell this value's type: write it, json.encode<Order>(value)."
+                    : $"json.encode without its type writes Int, Float, Bool, String, Json and the non-generic records " +
+                      $"declared in the same file, not a '{valueType}': write the type, json.encode<{valueType}>(value).",
+                call.Arguments[0].Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return true;
+        }
+        CompileRedirectedCall(call, encoder, entry, expectedType);
+        return true;
+    }
+
     /// <summary>
     /// std.dom's <c>bind(element, value)</c> and <c>list(parent, items, key, render)</c>: a call to the Froglet
     /// FletDomSynthesis wrote into the module, <c>__db_&lt;T&gt;</c> for a value of type <c>T</c> (a record the file

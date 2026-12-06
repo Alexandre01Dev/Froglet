@@ -1,0 +1,14 @@
+fun parsePercent(n: Int): Result<Int, String> {
+    if (n < 0 || n > 100) {
+        return Err("${n} is not a percentage")
+    }
+    return Ok(n)
+}
+
+fun average(a: Int, b: Int): Result<Int, String> {
+    var first = parsePercent(a)?
+    var second = parsePercent(b)?
+    return Ok((first + second) / 2)
+}
+
+print(average(40, 60), average(40, 600), average(-1, 600))

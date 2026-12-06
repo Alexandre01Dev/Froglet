@@ -47,6 +47,9 @@ public sealed partial class RegistryFixture : IAsyncDisposable
             Blobs = "file:" + Path.Combine(root, "blobs"),
             Port = 0,
             Worker = false, // tests run jobs themselves (RunJobsAsync), so nothing happens behind their back
+            // Most tests exercise publishing under the names packages had before owners, which the live registry still
+            // holds until its migration; the tests of owner.name names turn this off (OwnerTests).
+            LegacyNames = true,
         };
         configure?.Invoke(options);
         WebApplication app = await RegistryApp.CreateAsync(options, logging => logging.SetMinimumLevel(LogLevel.None), blobs);
@@ -86,7 +89,7 @@ public sealed partial class RegistryFixture : IAsyncDisposable
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, $"{FletProjectManifest.DefaultFileName}"),
             $"name {name}\nversion {version}\nlicense MIT\ndescription A test package\n{manifestExtra}\n");
-        File.WriteAllText(Path.Combine(folder, name + ".flet"),
+        File.WriteAllText(Path.Combine(folder, Froglet.ProjectSystem.FletPackageNaming.ShortName(name) + ".flet"),
             source ?? "/// Says hello.\n///\n/// Twice if needed.\nexport fun hello(who: String): String {\n    return \"hi \" + who;\n}\n");
         foreach ((string path, string text) in files ?? new Dictionary<string, string>())
         {

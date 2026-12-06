@@ -1,0 +1,3 @@
+error FLET2010: json.decode: at $.items[0].price: expected a Float, found a String.
+   --> main.flet:20:12
+error: Runtime error

@@ -23,6 +23,9 @@ public sealed class FletLoweredModule
 {
     private readonly int[] _sortedEntryPoints;
     private readonly Dictionary<string, FletLoweredEventGroup> _eventGroupsByName;
+    // Built on first use: the reachability walks ask for them at every dynamic call site and every root.
+    private Dictionary<(string Name, int ParameterCount), int[]>? _objectMethodCandidates;
+    private int[]? _objectHookFunctionIds;
 
     private FletLoweredModule(
         BytecodeModule module,
@@ -123,6 +126,27 @@ public sealed class FletLoweredModule
         return reachable;
     }
 
+    /// <summary>
+    /// Adds to <paramref name="reachable"/> every function reachable from each root in turn, as
+    /// <c>reachable.UnionWith(CollectReachableFunctionIds(root))</c> would for each root in order: the same
+    /// functions, added in the same order. <paramref name="reachable"/> must be empty or closed under
+    /// reachability (a union of sets returned by <see cref="CollectReachableFunctionIds(int)"/> and its
+    /// overload): a function already in it is not walked again, so each function is walked at most once over
+    /// all the roots instead of once per root that reaches it.
+    /// </summary>
+    public void AddReachableFunctionIds(HashSet<int> reachable, IEnumerable<int> rootFunctionIds)
+    {
+        ArgumentNullException.ThrowIfNull(reachable);
+        ArgumentNullException.ThrowIfNull(rootFunctionIds);
+        Stack<int> pending = new();
+        foreach (int rootFunctionId in rootFunctionIds)
+        {
+            pending.Push(rootFunctionId);
+            AddObjectHooks(pending);
+            DrainReachable(reachable, pending);
+        }
+    }
+
     private void DrainReachable(HashSet<int> reachable, Stack<int> pending)
     {
         while (pending.Count > 0)
@@ -156,14 +180,26 @@ public sealed class FletLoweredModule
 
     private void AddObjectHooks(Stack<int> pending)
     {
+        foreach (int functionId in LazyInitializer.EnsureInitialized(ref _objectHookFunctionIds, CollectObjectHooks))
+            pending.Push(functionId);
+    }
+
+    /// <summary>
+    /// Every class's declared <c>equals</c>/<c>hashCode</c>/<c>toString</c> value hook, in class order then
+    /// method order.
+    /// </summary>
+    private int[] CollectObjectHooks()
+    {
+        List<int> functionIds = [];
         foreach (FletClass classDefinition in Module.Classes)
         {
-            foreach (FletMethod method in classDefinition.Methods.Where(method =>
-                         method.Name is "equals" or "hashCode" or "toString" && method.FunctionId >= 0))
+            foreach (FletMethod method in classDefinition.Methods)
             {
-                pending.Push(method.FunctionId);
+                if (method.Name is "equals" or "hashCode" or "toString" && method.FunctionId >= 0)
+                    functionIds.Add(method.FunctionId);
             }
         }
+        return functionIds.ToArray();
     }
 
     private void AddObjectMethodCandidates(Instruction instruction, Stack<int> pending)
@@ -175,14 +211,37 @@ public sealed class FletLoweredModule
         }
 
         string methodName = Module.Constants[instruction.Operand].AsString();
-        foreach (FletMethod method in Module.Classes
-                     .SelectMany(classDefinition => classDefinition.Methods)
-                     .Where(method => method.FunctionId >= 0 &&
-                                      method.ParameterCount == instruction.Operand2 &&
-                                      string.Equals(method.Name, methodName, StringComparison.Ordinal)))
+        Dictionary<(string Name, int ParameterCount), int[]> candidates =
+            LazyInitializer.EnsureInitialized(ref _objectMethodCandidates, IndexObjectMethodCandidates);
+        if (!candidates.TryGetValue((methodName, instruction.Operand2), out int[]? functionIds))
+            return;
+        foreach (int functionId in functionIds)
+            pending.Push(functionId);
+    }
+
+    /// <summary>
+    /// The instance methods of every class by dispatch name and arity, each list in class order then method
+    /// order (a function id shared by several classes appears once per class), so that a dynamic call site
+    /// finds its candidates without scanning every method of every class.
+    /// </summary>
+    private Dictionary<(string Name, int ParameterCount), int[]> IndexObjectMethodCandidates()
+    {
+        Dictionary<(string Name, int ParameterCount), List<int>> candidates = [];
+        foreach (FletClass classDefinition in Module.Classes)
         {
-            pending.Push(method.FunctionId);
+            foreach (FletMethod method in classDefinition.Methods)
+            {
+                if (method.FunctionId < 0)
+                    continue;
+                if (!candidates.TryGetValue((method.Name, method.ParameterCount), out List<int>? functionIds))
+                {
+                    functionIds = [];
+                    candidates.Add((method.Name, method.ParameterCount), functionIds);
+                }
+                functionIds.Add(method.FunctionId);
+            }
         }
+        return candidates.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
     }
 
     private static int FindExtentEnd(int[] sortedEntryPoints, int instructionCount, int entryPoint)

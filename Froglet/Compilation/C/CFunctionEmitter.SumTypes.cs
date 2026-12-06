@@ -602,13 +602,16 @@ internal sealed partial class CFunctionEmitter
             {
                 if (argument == FletTypeFacts.Never)
                     continue;
-                if (checkTable(argument) is not { } payloadTable)
+                string payload = $"froglet_enum_payload({value}, 0)";
+                string? payloadTest = checkTable(argument) is { } payloadTable
+                    ? $"froglet_check_accepts(&{payloadTable}, {payload})"
+                    : PayloadKindTest(payload, argument);
+                if (payloadTest is null)
                 {
                     reason = FletCFallbackReason.UnsupportedType(argument, "a Result payload check");
                     return false;
                 }
-                variants.Add($"(froglet_is_variant({value}, &{table}[{variant}]) && " +
-                    $"froglet_check_accepts(&{payloadTable}, froglet_enum_payload({value}, 0)))");
+                variants.Add($"(froglet_is_variant({value}, &{table}[{variant}]) && {payloadTest})");
             }
             inner = variants.Count == 0 ? "false" : $"({string.Join(" || ", variants)})";
         }
@@ -619,6 +622,24 @@ internal sealed partial class CFunctionEmitter
 
         test = nullable ? $"({value}.kind == FROGLET_NULL || {inner})" : inner;
         return true;
+    }
+
+    /// <summary>
+    /// A Result payload's test for the contracts no check table renders, as FletTypeFacts.IsValueAssignableTo answers
+    /// them: <c>Error</c> is an Error value or an instance of an error class (the test TryEmitErrorCheck makes), and
+    /// <c>Void</c> is null alone. Null otherwise. A bare <c>List</c> is not one of them: the virtual machine accepts any
+    /// list, and a native list laid out for its element type would then be read as a list of values.
+    /// </summary>
+    private static string? PayloadKindTest(string payload, string contract)
+    {
+        bool nullable = contract.EndsWith('?');
+        string? test = (nullable ? contract[..^1] : contract) switch
+        {
+            FletTypeFacts.Error => $"froglet_is_error_value({payload})",
+            FletTypeFacts.Void => $"({payload}.kind == FROGLET_NULL)",
+            _ => null
+        };
+        return test is null || !nullable ? test : $"({payload}.kind == FROGLET_NULL || {test})";
     }
 
     /// <summary>
@@ -684,6 +705,34 @@ internal sealed partial class CFunctionEmitter
         if (from == "FrogletValue" && to == CValueModel.ErrorCType)
         {
             converted = $"froglet_error_unbox({expression}, status)";
+            return true;
+        }
+
+        // A struct of scalars reaching a dynamic slot is boxed into an object cell of its class, and read back
+        // out of one, which checks the class (CObjectModel.IsBoxedValue).
+        int fromStruct = CObjectModel.StructIdOfValueName(from);
+        int toStruct = CObjectModel.StructIdOfValueName(to);
+        if ((fromStruct >= 0 && to == "FrogletValue") || (from == "FrogletValue" && toStruct >= 0))
+        {
+            int structId = fromStruct >= 0 ? fromStruct : toStruct;
+            if (objects is null || !CObjectModel.IsBoxedValue(module, module.Classes[structId].Name))
+            {
+                reason = new FletCFallbackReason("FLETC1511",
+                    $"A struct '{module.Classes[structId].Name}' with an `equals`, `hashCode` or `toString` hook held as a dynamic value.");
+                return false;
+            }
+            objects.UseBoxedStruct(structId);
+            if (fromStruct >= 0)
+            {
+                string structBox = $"flet_box{_boxes++}";
+                Declare(structBox, "FrogletValue", owned: true);
+                _body.Append("    froglet_move(&").Append(structBox).Append(", ").Append(from).Append("_box(")
+                    .Append(expression).AppendLine(", status));");
+                EmitStatusCheck();
+                converted = structBox;
+                return true;
+            }
+            converted = $"{to}_unbox({expression}, status)";
             return true;
         }
 

@@ -71,29 +71,50 @@ public sealed class FletSourceMap
     /// </summary>
     public bool TryMapToGenerated(int sourceOffset, out int generatedOffset)
     {
-        foreach (FletSourceMapSegment segment in _segments)
+        // The start of a hole, the common question (once per hole when colouring a file): a lookup, not a scan.
+        Dictionary<int, int> starts = _generatedStartBySourceStart ??= VerbatimStarts();
+        if (starts.TryGetValue(sourceOffset, out generatedOffset))
+            return true;
+        if (VerbatimAt(sourceOffset) is { } segment)
         {
-            if (!segment.Verbatim)
-                continue;
-            if (sourceOffset >= segment.Source.Start && sourceOffset <= segment.Source.End)
-            {
-                generatedOffset = segment.Generated.Start + (sourceOffset - segment.Source.Start);
-                return true;
-            }
+            generatedOffset = segment.Generated.Start + (sourceOffset - segment.Source.Start);
+            return true;
         }
         generatedOffset = 0;
         return false;
     }
 
-    /// <summary>The verbatim segment that holds <paramref name="sourceOffset"/>, if any.</summary>
+    /// <summary>
+    /// The verbatim segment that holds <paramref name="sourceOffset"/>, if any: one whose span contains it, else one
+    /// that ends there (the cursor after the last character of a hole). Two segments side by side are not confused.
+    /// </summary>
     public FletSourceMapSegment? VerbatimAt(int sourceOffset)
     {
+        FletSourceMapSegment? endingHere = null;
         foreach (FletSourceMapSegment segment in _segments)
         {
-            if (segment.Verbatim && sourceOffset >= segment.Source.Start && sourceOffset <= segment.Source.End)
+            if (!segment.Verbatim)
+                continue;
+            if (sourceOffset >= segment.Source.Start && sourceOffset < segment.Source.End)
                 return segment;
+            if (endingHere is null && sourceOffset == segment.Source.End)
+                endingHere = segment;
         }
-        return null;
+        return endingHere;
+    }
+
+    private Dictionary<int, int>? _generatedStartBySourceStart;
+
+    /// <summary>For each source offset where verbatim text starts, the first generated text it starts.</summary>
+    private Dictionary<int, int> VerbatimStarts()
+    {
+        Dictionary<int, int> starts = [];
+        foreach (FletSourceMapSegment segment in _segments)
+        {
+            if (segment.Verbatim)
+                starts.TryAdd(segment.Source.Start, segment.Generated.Start);
+        }
+        return starts;
     }
 
     /// <summary>

@@ -1,0 +1,5 @@
+// Gradual code (the default): a condition may be any value, tested for truthiness.
+var count = 0
+print(if (count) "some" else "none")
+count = 3
+print(if (count) "some" else "none")

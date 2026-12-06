@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs one example of Froglet code the way a reader runs it: the files of the example, its standard input, the
+       capabilities it declares and nothing more, a virtual clock, budgets of instructions and output. The browser's
+       runtime (Web/Froglet.Playground.Wasm, frogengine.coderun's runtime frame), `frog examples check` and
+       `frog publish` all call this code, so an example gives the same result wherever it runs. No reflection: the
+       wasm build trims everything it does not reach. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RootNamespace>Froglet.CodeRun</RootNamespace>
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Froglet/Froglet.csproj" />
+    <ProjectReference Include="../Froglet.Packages/Froglet.Packages.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Froglet.CodeRun.Tests" />
+  </ItemGroup>
+</Project>

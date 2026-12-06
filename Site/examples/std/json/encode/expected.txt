@@ -1,0 +1,2 @@
+{"x":1,"y":2.5,"label":null}
+[{"x":0,"y":0,"label":"origin"}]

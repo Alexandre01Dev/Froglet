@@ -1,0 +1,5 @@
+Int? fromArgs = null
+Int? fromConfig = null
+Int? fromEnv = 8080
+var port = fromArgs ?? fromConfig ?? fromEnv ?? 80
+print(port)

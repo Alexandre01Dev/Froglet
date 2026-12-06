@@ -125,7 +125,9 @@ public sealed class FutureTests
         int continuationThread = -1;
         future.OnCompleted(_ => continuationThread = Environment.CurrentManagedThreadId);
 
-        Task.Run(() => future.Complete(FletValue.FromInteger(1))).GetAwaiter().GetResult();
+        Thread completer = new(() => future.Complete(FletValue.FromInteger(1)));
+        completer.Start();
+        completer.Join();
 
         Assert.Equal(-1, continuationThread);
         Assert.Equal(1, scheduler.RunPending());

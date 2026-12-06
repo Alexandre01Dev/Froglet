@@ -1,0 +1,145 @@
+// covers: lang.events.on-handlers lang.events.runtime-error lang.events.source-events
+// covers: language.event-emit-native-event language.events-delivered language.grammar.on-event language.studio.events
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            An event is a typed contract: <code>event</code> declares its name and parameters, <code>on</code> declares a
+            handler for it, and <code>emit</code> calls every handler. Events come from Froglet source or from the
+            host, such as the engine's game loop. An introduction is in <Xref page="book/ch11-02-events">Events</Xref>.
+        </p>
+        <Code text={"eventDecl    = [ \"export\" ] \"event\" IDENT \"(\" [ eventParam { \",\" eventParam } ] \")\" ;\neventParam   = IDENT \":\" typeRef ;\nhandler      = \"on\" eventPath \"(\" [ handlerParam { \",\" handlerParam } ] \")\" [ 'async' ] block ;\nhandlerParam = IDENT [ \":\" typeRef ] ;\neventPath    = IDENT { \".\" IDENT } ;\nemitStmt     = \"emit\" eventPath \"(\" [ expression { \",\" expression } ] \")\" ;"}/>
+
+        <h2>Event contracts</h2>
+        <ul>
+            <li><code>event</code>, <code>on</code> and <code>emit</code> are keywords.</li>
+            <li>An event is declared at the top level of a module. A name is declared once ({diag("FLET1260")}),
+                whatever its parameters.</li>
+            <li>Every parameter has a type ({diag("FLET1261")}) and none is <code>ref</code> ({diag("FLET1229")}).</li>
+            <li>An event has no result: handlers return nothing to the emitter.</li>
+        </ul>
+        <Example id="reference/items/events/declare"/>
+        <Example id="reference/items/events/duplicate"/>
+        <Example id="reference/items/events/untyped-parameter"/>
+        <Example id="reference/items/events/ref-parameter"/>
+
+        <h2>Handlers</h2>
+        <ul>
+            <li><code>on name(params) {"{ … }"}</code> subscribes a block to an event, of Froglet source or of a native
+                module the program includes. An event declared by neither is {diag("FLET1262")}.</li>
+            <li>Handlers are declared at the top level of the entry file: inside a function it
+                is {diag("FLET1212")}, in an imported module {diag("FLET1307")}.</li>
+            <li>A handler parameter without a type takes the contract's type. A written type must be the contract's
+                exactly ({diag("FLET1264")}).</li>
+            <li>The parentheses are required, even for an event without parameters.</li>
+            <li>Several handlers may subscribe to one event; they run in source order.</li>
+            <li><code>async</code> after the parentheses lets the body <code>await</code>. The handler runs up to its
+                first <code>await</code> during the emission and resumes later, after the code that emitted
+                (<Xref page="reference/concurrency/async">async functions and futures</Xref>).</li>
+        </ul>
+        <Example id="reference/items/events/handler-type"/>
+        <Example id="reference/items/events/undeclared"/>
+        <Example id="reference/items/events/handler-in-function"/>
+        <Example id="reference/items/events/handler-in-module"/>
+        <Example id="reference/items/events/async-handler"/>
+        <Warning>
+            The specification also shows handlers without parentheses (<code>on fire.pressed {"{ }"}</code>) and
+            guards (<code>on hit(other) when other.tag == "Enemy" {"{ }"}</code>). The compiler refuses both as syntax
+            errors: write the parentheses, and test the condition with <code>if</code> in the body.
+        </Warning>
+        <Example id="reference/items/events/no-parentheses"/>
+        <Example id="reference/items/events/guard"/>
+        <Planned>
+            Profiling metadata on a handler, <code>on game.update(dt) budget 1ms</code> and <code>at 60hz</code>, is
+            described but not parsed yet.
+        </Planned>
+
+        <h2>emit</h2>
+        <ul>
+            <li><code>emit name(arguments)</code> is a statement, not an expression: it has no value.</li>
+            <li>It evaluates the arguments once, from left to right, then calls every handler synchronously, in
+                source order, with the same values. It returns when the last synchronous part has run.</li>
+            <li>Arguments are positional: their count is checked ({diag("FLET1263")}), and named arguments
+                are {diag("FLET1297")}.</li>
+            <li>Only the module that declares an event emits it ({diag("FLET1267")}). Native events are emitted
+                by the host alone: Froglet code subscribes to them.</li>
+            <li><code>emit</code> in real-time code pulls the handlers into the real-time analysis
+                (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
+        </ul>
+        <Example id="reference/items/events/arity"/>
+        <Example id="reference/items/events/named-emit"/>
+        <Example id="reference/items/events/emit-value"/>
+
+        <h2>Events across modules</h2>
+        <p>
+            <code>export event</code> makes a contract importable. The entry file subscribes to it through the
+            module's alias, <code>on combat.damaged(…)</code> after <code>include combat as combat</code>. The
+            declaring module emits it, typically from an exported function.
+        </p>
+        <Example id="reference/items/events/modules"/>
+        <Example id="reference/items/events/emit-owner"/>
+
+        <h2>Native events</h2>
+        <p>
+            A host declares native events in its interface files (<code>native event game.update(dt: Float)</code>),
+            with their delivery phase and whether they run in real time. FrogEngine's core module declares <code>game.start</code>, <code>game.update(dt)</code> and <code>game.fixedUpdate(step)</code>;
+            standalone Froglet has no lifecycle events of its own, so the same handler is {diag("FLET1262")} there
+            (<Xref page="ui/engine">FrogEngine</Xref>).
+        </p>
+        <Example id="reference/items/events/native-event"/>
+
+        <h2>runtime.error</h2>
+        <p>
+            <code>on runtime.error(error: Error)</code> is built in. It observes an error that nothing caught, before
+            the program stops with it: the handler neither hides nor stops the failure, which is still reported and
+            ends the program.
+        </p>
+        <Example id="reference/items/events/runtime-error"/>
+
+        <h2>Invoking from the command line</h2>
+        <p>
+            <code>frog run --invoke name --arg value</code> emits an event after the program's top-level code, once per <code>--invoke</code>,
+            in order. Each <code>--arg</code> belongs to the <code>--invoke</code> before it; <code>null</code>, <code>true</code>, <code>false</code>,
+            integers and floats are read as such, anything else as a String. It stops at the first failing emission.
+            See <Xref page="tools/frog/run">frog run</Xref>.
+        </p>
+        <Code text={"frog run --invoke greet --arg frog --arg 2 main.flet"}/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and IL: the same order of handlers and the same evaluation of arguments; a shared IL module
+                keeps the script's state between the top-level code and later events.</li>
+            <li>native C: each handler is a C function, called in order by <code>emit</code>. <code>--invoke</code> is
+                refused there: a native binary runs one function.</li>
+            <li>web: source events compile, each <code>emit</code> becoming direct calls of the handlers in order; an
+                async handler is refused with async functions (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
+        </ul>
+    </Page>;
+}

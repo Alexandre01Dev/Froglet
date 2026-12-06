@@ -1,0 +1,7 @@
+error FLET1289: 'ReadList<Int>' is a read-only view, so 'add' cannot change it; mutate the List it views, or copy it with view[:] to get a List of your own.
+  --> main.flet:3:6
+  |
+3 | view.add(5)
+  |      ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

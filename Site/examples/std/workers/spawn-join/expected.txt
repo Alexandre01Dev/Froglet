@@ -1,0 +1,2 @@
+sum of 1..100000: 5000050000
+false virtual machine

@@ -109,8 +109,9 @@ What a native Froglet program does not have, and so does not send:
   `froglet_mem_realloc`, `froglet_mem_free`, Docs/froglet/memory.md). With the default, the C library's allocator,
   those call `malloc`, `calloc`, `realloc` and `free`, which an instrumented build routes through wrappers: every
   block is seen — except a cell taken back from the runtime's own free lists, which is reused without a new event
-  (Tracy shows the block as one long allocation). A build on mimalloc (`FROGLET_MIMALLOC=1`) allocates from the
-  world's `mi_heap` instead, which nothing announces yet: the place is `froglet_mem_raw_alloc`, `froglet_mem_free`
+  (Tracy shows the block as one long allocation). Under `allocator = auto` a Tracy build is on `malloc`, on Windows
+  too. A build on mimalloc (`allocator = mimalloc`, `--malloc mimalloc`) allocates from the world's `mi_heap` instead,
+  which nothing announces yet: the place is `froglet_mem_raw_alloc`, `froglet_mem_free`
   and `froglet_mem_realloc`, with the two macros `froglet-tracy.h` already defines, `FROGLET_TRACY_ALLOC(pointer,
   size)` and `FROGLET_TRACY_FREE(pointer)` (and `mi_heap_destroy` at a world's close frees without telling). The
   world's trim and `heap_committed_bytes` would be natural plots.

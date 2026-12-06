@@ -1,0 +1,6 @@
+import shapes.{Shape, area}
+
+var shapes = [Shape.Square(2.0), Shape.Circle(1.0)]
+for (s in shapes) {
+    print(s, area(s))
+}

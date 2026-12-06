@@ -1,0 +1,4 @@
+first handler: notes.txt
+second handler: notes.txt
+first handler: x
+emit failed: SHORT

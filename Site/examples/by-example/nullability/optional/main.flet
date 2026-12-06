@@ -1,0 +1,6 @@
+Optional<String> nothing = Optional<String>()
+Optional<String> some = Optional<String>("frog")
+print(nothing.hasValue, some.hasValue)
+print(nothing.orElse("none"), some.orElse("none"), some.value)
+String? plain = some
+print("${plain}")

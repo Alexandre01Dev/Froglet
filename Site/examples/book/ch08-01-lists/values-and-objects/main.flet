@@ -1,0 +1,19 @@
+struct Point {
+    var x: Int = 0
+    var y: Int = 0
+}
+class Frog {
+    var hops: Int = 0
+}
+
+List<Point> points = [Point(), Point()]
+var p = points[0]
+p.x = 5
+print(points[0].x, p.x)
+points[1].x = 7
+print(points[1].x)
+
+List<Frog> frogs = [Frog()]
+var f = frogs[0]
+f.hops = 3
+print(frogs[0].hops)

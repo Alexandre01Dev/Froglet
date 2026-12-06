@@ -1,0 +1,142 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch15-01-async"]}>
+        <p>
+            Async code waits well, but it runs on one thread: two tasks never compute at the same time. To use
+            several cores, Froglet has <Term id="worker">workers</Term>. A worker is an operating-system thread
+            running a Froglet runtime of its own, with its own memory, over the same compiled program. Workers share
+            no mutable memory, so there is no data race to make, no lock in the language and no atomic counter. They
+            communicate by passing values. On top of async functions, <code>std.actors</code> adds <Term id="actor">actors</Term>,
+            which keep state safe by handling one message at a time.
+        </p>
+        <p>
+            There is no other thread API: no <code>Thread</code> class, no mutex, no shared heap. A worker is a thread,
+            and a task inside a worker is an async function on its scheduler.
+        </p>
+
+        <h2>Spawning workers</h2>
+        <Example id="book/ch15-02-workers-actors/sum"/>
+        <ul>
+            <li><code>Worker.spawn(function, arguments…)</code> starts a worker that calls the function with the
+                arguments, and returns a <code>{"Worker<R>"}</code> at once, where <code>R</code> is what the function
+                returns. <code>Worker</code> is built in, as <code>Future</code> is.</li>
+            <li><code>worker.join()</code> is a <code>{"Future<R>"}</code>: await it to get the result. Top-level code,
+                which cannot await, calls <code>joinBlocking()</code> instead.</li>
+            <li>The function is one declared at module scope or a lambda written in the call: never a function value
+                held in a variable, nor a method, which would carry its object. The compiler must see everything the
+                worker can reach.</li>
+            <li><code>cpuCount()</code> says how many cores the machine has, to choose how many workers to start.
+                A worker may also ask for a kind of core (<code>affinity: Affinity.Performance</code>, from the
+                module <code>std.workers</code>), which each system honours as it can.</li>
+        </ul>
+        <p>
+            A run ends only once every worker it started has ended, joined or not, so no thread outlives the program.
+        </p>
+
+        <h2>What crosses between workers</h2>
+        <p>
+            A value given to a worker, sent to it or returned by it crosses from one runtime to another, in one of
+            three ways:
+        </p>
+        <ul>
+            <li><strong>By copy</strong>, when it is immutable all the way down: numbers, strings, <code>Bool</code>,
+                durations, records and enums of such values, <code>Result</code>, optionals, persistent lists and maps.
+                Nothing can write through such a value, so the "copy" is free.</li>
+            <li><strong>By move</strong>, for a mutable collection of immutable elements, or an object of a
+                self-contained class: the sender writes <code>move</code> and gives it up, and the receiver owns it.</li>
+            <li><strong>Handed back</strong>: a worker's result, whatever it is, since the worker's memory is gone once it ends.</li>
+        </ul>
+        <Example id="book/ch15-02-workers-actors/move"/>
+        <p>
+            The list goes to the worker and comes back, and neither trip copies it. Without <code>move</code>, two
+            runtimes would hold the same mutable list, which is what the compiler refuses:
+        </p>
+        <Example id="book/ch15-02-workers-actors/no-move"/>
+        <p>
+            After <code>move</code>, the variable holds nothing until it is assigned again, and the compiler follows that
+            through every branch and loop:
+        </p>
+        <Example id="book/ch15-02-workers-actors/used-after-move"/>
+        <p>
+            <code>move</code> names a local variable that this function made and never shared: not a parameter, which
+            the caller may still hold, and not a field. If the value was shared, move a copy
+            (<code>var copy = items[:];</code>, then <code>move copy</code>). A worker also cannot read or write the
+            program's mutable top-level variables, which would silently be copies of its own; only constants holding
+            immutable values are visible to it:
+        </p>
+        <Example id="book/ch15-02-workers-actors/static"/>
+
+        <h2>Errors and channels</h2>
+        <p>
+            A worker that throws fails its <code>join</code> with the same code and message, so a <code>catch</code> treats
+            it as any other error. A worker that failed while nothing joined it fails the whole run
+            (<code>FLET2041</code>): an error in a worker is never lost.
+        </p>
+        <Example id="book/ch15-02-workers-actors/worker-error"/>
+        <p>
+            For a stream of values rather than one result, a <code>{"WorkerChannel<T>"}</code> is a queue that several
+            workers may hold. It has the surface of std.sync's <code>Channel</code>, plus <code>sendBlocking</code> and
+            the function <code>receiveBlocking</code> for code with no scheduler:
+        </p>
+        <Example id="book/ch15-02-workers-actors/channel"/>
+        <p>
+            When every runtime of a program waits (for a channel value or a worker's end) and nothing can wake any of
+            them, the run fails with <code>FLET2042</code> instead of hanging.
+        </p>
+
+        <h2>Actors</h2>
+        <p>
+            An actor, from <code>std.actors</code>, is a task with a mailbox and a state that nothing else touches. Its
+            handler takes the current state and one message, and returns the next state; messages are handled one at a
+            time, in the order they were sent. The messages are a type of the program's own, usually an enum, so every
+            message sent is checked when compiling. A <code>Supervisor</code> restarts an actor whose handler fails, as in
+            Erlang.
+        </p>
+        <Example id="book/ch15-02-workers-actors/actor"/>
+        <ul>
+            <li><code>spawn(name, initial, handle, supervisor)</code> starts the actor; <code>initial</code> is the state it
+                starts and restarts from.</li>
+            <li><code>send</code> waits while the mailbox is full, so a fast sender goes at the actor's pace.</li>
+            <li><code>call</code> sends a message carrying a <code>{"Reply<T>"}</code> and waits for <code>answer</code>,
+                or fails with <code>CallTimeout</code>.</li>
+            <li>The failing message is dropped, the state goes back to <code>initial</code>, and the messages still in
+                the mailbox are kept. More than <code>maxRestarts</code> failures within <code>period</code>, and the
+                Supervisor gives up and stops its actors.</li>
+        </ul>
+        <p>
+            Actors run inside one runtime, on its scheduler: they make shared state safe, not parallel. For
+            parallel work, give each worker its own actors, and connect workers with channels.
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>The virtual machine runs workers, channels and actors. A host may run a worker's function on typed IL when
+                it is typed and captures nothing; <code>worker.tier()</code> says where it ran.</li>
+            <li>A program that awaits stays on the VM (<code>FLETIL1407</code>), and so does every module that uses
+                std.actors or std.sync.</li>
+            <li>The native C backend refuses a program that spawns a worker or makes a channel
+                (<code>FLETC1530</code>), and the web build refuses async code (<code>FLETJS002</code>).</li>
+        </ul>
+        <Note>
+            Not there yet: spawning from typed IL or native code, cancelling a worker, nested supervisors, links
+            between actors, and actors across machines.
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>Worker.spawn</code> runs a function on a thread with its own runtime; <code>join</code> gives its result or its error.</li>
+            <li>Immutable values cross by copy, mutable collections by <code>move</code>, results are handed back; the compiler checks each crossing.</li>
+            <li>A <code>{"WorkerChannel<T>"}</code> streams values between workers; a deadlock is reported, not hung.</li>
+            <li>An actor handles one message at a time with private state; a Supervisor restarts it.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/concurrency/workers">workers</Xref>,
+            and <Xref page="reference/concurrency/actors">actors</Xref>; more programs
+            in <Xref page="by-example/workers">By Example</Xref> and the <Xref page="cookbook/concurrency">cookbook</Xref>.
+            Next: <Xref page="book/ch16-ui">Building a user interface with fletx and MOSS</Xref>.
+        </p>
+    </Page>;
+}

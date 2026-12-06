@@ -644,6 +644,8 @@ internal sealed partial class CFunctionEmitter(
                 _virtualListLocals.Clear();
                 _virtualListSlots.Clear();
                 ClearObjectSlots(); // native-objects
+                if (!TryEnterFieldReferences(index, state, out reason))
+                    return false;
                 EnterCarriedLabel(index);
                 _reachable = true;
             }
@@ -971,8 +973,21 @@ internal sealed partial class CFunctionEmitter(
                         out string? converted, out reason))
                     return false;
 
-                // The result is retained before the epilogue releases the slot it came from, so the count
-                // the caller receives is one this function hands over rather than one it is still using.
+                // A stack slot that owns its value hands its count over: nothing reads the slot after the
+                // return, so retaining the result and releasing the slot in the epilogue would cancel out. The
+                // release is not free: on a cell that may be part of a cycle it makes the cell a candidate for
+                // the cycle collector, and an accessor such as `peek()` did that on every call.
+                if (string.Equals(converted, result, StringComparison.Ordinal) && !IsBorrowed(depth - 1) &&
+                    CValueModel.TryGetCType(module, typed.ReturnType) == "FrogletValue")
+                {
+                    _body.Append("    froglet_move(&").Append(ResultName).Append(", froglet_take(&")
+                        .Append(result).AppendLine("));");
+                    _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
+                    return true;
+                }
+
+                // Otherwise the result is retained before the epilogue releases the slot it came from, so the
+                // count the caller receives is one this function hands over rather than one it is still using.
                 StoreInto(ResultName, typed.ReturnType, converted!, owned: false, movedFrom: null,
                     declare: false);
                 _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
@@ -1380,7 +1395,7 @@ internal sealed partial class CFunctionEmitter(
 
         value = null;
         IlValueType source = Effective(state, depth);
-        if (ConversionCanFail(source, element.ElementType))
+        if (ConversionCanFail(source, element.SlotType))
         {
             reason = UnsupportedList("a list element whose kind is only known at runtime");
             return false;
@@ -1389,7 +1404,7 @@ internal sealed partial class CFunctionEmitter(
             return false;
 
         string? from = CValueModel.TryGetCType(module, source);
-        string? to = CValueModel.TryGetCType(module, element.ElementType);
+        string? to = CValueModel.TryGetCType(module, element.SlotType);
         if (IsCheckedNarrowing(from, to))
         {
             if (TryGetConstantOperand(consumer, above) is not { } constant || !FitsExactly(constant, to!))
@@ -1402,7 +1417,7 @@ internal sealed partial class CFunctionEmitter(
             value = $"(({to})({raw}))";
             return true;
         }
-        return TryConvert(raw!, source, element.ElementType, out value, out reason);
+        return TryConvert(raw!, source, element.SlotType, out value, out reason);
     }
 
     /// <summary>
@@ -1520,8 +1535,8 @@ internal sealed partial class CFunctionEmitter(
             ForgetSlot(depth);
             // native-objects: an item a loop variable holds uncounted is lent by the list.
             if (element.HoldsReferences && _borrowItemAt == index)
-                return TryBorrow(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, out reason);
-            return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, owned: false,
+                return TryBorrow(index, depth, $"{Items(list, element)}[{slot}]", element.SlotType, out reason);
+            return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.SlotType, owned: false,
                 out reason);
         }
 
@@ -1602,10 +1617,15 @@ internal sealed partial class CFunctionEmitter(
     private bool TryEmitGetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
     {
         reason = null;
+        bool nullable = false;
         if (!TryGetListAt(state, depth - 2, out CValueModel.ListElement? element))
         {
-            reason = UnsupportedList($"indexing into '{Effective(state, depth - 2).DisplayName}'");
-            return false;
+            if (!TryGetNullableListAt(state, depth - 2, out element))
+            {
+                reason = UnsupportedList($"indexing into '{Effective(state, depth - 2).DisplayName}'");
+                return false;
+            }
+            nullable = true;
         }
         if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
         {
@@ -1615,11 +1635,39 @@ internal sealed partial class CFunctionEmitter(
         if (!TryPeek(state, depth - 2, out string? list, out reason) ||
             !TryPeek(state, depth - 1, out string? position, out reason))
             return false;
+        if (nullable)
+        {
+            // What the virtual machine says when the receiver is null (TryReadIndex's last case).
+            _body.Append("    if (").Append(list).Append(".kind == FROGLET_NULL) { froglet_fail(status, \"FLET2503\", ")
+                .Append("\"Type 'Null' does not support indexing.\"); goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
         int? loanRoot = IsBorrowed(depth - 2) && _loanRoots.TryGetValue(depth - 2, out int root) ? root : null;
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
             loanRoot, LoanRootAt(depth - 1));
         return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
+    }
+
+    /// <summary>
+    /// A <c>List&lt;T&gt;?</c> whose <c>List&lt;T&gt;</c> the backend holds by type. After a null test
+    /// (<c>if (xs == null) return …; xs[i]</c>) the bytecode keeps the declared type, and the value is the same
+    /// FrogletValue as a <c>List&lt;T&gt;</c>'s, so it is indexed as one once a null check has run.
+    /// </summary>
+    private bool TryGetNullableListAt(FlowState state, int depth, out CValueModel.ListElement? element)
+    {
+        element = null;
+        IlValueType type = Effective(state, depth);
+        string? typeName = type.DynamicTypeName;
+        if (typeName is null || !typeName.EndsWith('?') || !IsDynamicValue(type) ||
+            CValueModel.IsGradualList(typeName[..^1]))
+        {
+            return false;
+        }
+        element = CValueModel.TryGetListElement(module, typeName[..^1]);
+        if (element is null)
+            return false;
+        UseList(element);
+        return true;
     }
 
     private bool TryEmitSetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
@@ -1734,13 +1782,25 @@ internal sealed partial class CFunctionEmitter(
             _ => 3
         };
         int listDepth = depth - operands;
+        bool nullable = false;
         if (!TryGetListAt(state, listDepth, out CValueModel.ListElement? element))
         {
-            reason = UnsupportedList($"iterating over '{Effective(state, listDepth).DisplayName}'");
-            return false;
+            // A List<T>? after a null test (`if (xs == null) return …; for (x in xs)`), as TryEmitGetIndex.
+            if (!TryGetNullableListAt(state, listDepth, out element))
+            {
+                reason = UnsupportedList($"iterating over '{Effective(state, listDepth).DisplayName}'");
+                return false;
+            }
+            nullable = true;
         }
         if (!TryPeek(state, listDepth, out string? list, out reason))
             return false;
+        if (nullable)
+        {
+            // What the virtual machine says when the collection is null (TryGetCollectionState fails).
+            _body.Append("    if (").Append(list).Append(".kind == FROGLET_NULL) { froglet_fail(status, \"FLET2503\", ")
+                .Append("\"Type 'Null' is not iterable.\"); goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
 
         if (instruction.OpCode == OpCode.GetIterationVersion)
         {
@@ -2081,6 +2141,22 @@ internal sealed partial class CFunctionEmitter(
                 return TryEmitListRemoval(index, receiverDepth, list!, slot, element!, out reason);
             }
 
+            // StandardFletModule.ListJoin: froglet_text_join sizes the result, allocates it once and copies each
+            // piece into it. A list of scalars holds no String, so only a list of references can be joined.
+            case ("join", 0 or 1) when element!.HoldsReferences:
+            {
+                string separator = "froglet_from_text(&froglet_empty_text)";
+                if (arguments == 1)
+                {
+                    if (TryTextArgument(state, depth - 1, "join expects a String separator.", out reason) is not { } given)
+                        return false;
+                    separator = given;
+                }
+                return TryStoreOwnedCall(index, receiverDepth,
+                    $"froglet_text_join({ListOf(list!)}, {separator}, {TextTarget(index, receiverDepth)}, status)",
+                    out reason);
+            }
+
             case ("contains" or "indexOf", 1) when !element!.IsRecord:
             {
                 if (!TryElementValue(state, depth - 1, element, out string? value, out reason, consumer: index))
@@ -2096,6 +2172,27 @@ internal sealed partial class CFunctionEmitter(
                 return name == "contains"
                     ? TryStore(index, receiverDepth, $"({search} >= 0)", IlValueType.Boolean, owned: false, out reason)
                     : TryStore(index, receiverDepth, search!, IntegerType, owned: false, out reason);
+            }
+
+            // FletListSort's merge sort, comparator calls and failures included (froglet_list_sort).
+            case ("sort", 0 or 1):
+            {
+                string compare = "froglet_null()";
+                if (arguments == 1)
+                {
+                    if (!TryPeek(state, depth - 1, out string? function, out reason) ||
+                        !TryConvert(function!, Effective(state, depth - 1), IlValueType.Dynamic, out string? boxed,
+                            out reason))
+                    {
+                        return false;
+                    }
+                    compare = boxed!;
+                }
+                _body.Append("    froglet_list_sort(").Append(list!).Append(", ").Append(compare).Append(", ")
+                    .Append(arguments == 1 ? "true" : "false").AppendLine(", status);");
+                EmitStatusCheck();
+                ForgetSlot(receiverDepth);
+                return true;
             }
 
             default:
@@ -2210,7 +2307,7 @@ internal sealed partial class CFunctionEmitter(
         // condition, and boxing that boolean on its way out — as the first version did — left the jump with
         // a dynamic value to test instead of the bool it had a moment before.
         int surviving = survivingDepth ?? state.Stack.Count;
-        if (!TryNormaliseObjectSlots(state, surviving, out reason)) // native-objects
+        if (!TryNormaliseObjectSlots(state, target, surviving, out reason)) // native-objects
             return false;
         if (_virtualReferences.Keys.Any(depth => depth < surviving))
         {
@@ -2314,15 +2411,20 @@ internal sealed partial class CFunctionEmitter(
         }
 
         // A list checked against the list type it already is: the elements are stored by that type, so the
-        // check cannot fail. Anything else would need the elements inspected at runtime, which is not here.
+        // check cannot fail. A value whose type is only known at runtime (a field's, a join of one) is tested
+        // below as any dynamic value is, the list's layout against the contract's (FROGLET_CHECK_COLLECTION).
+        // Anything else would need the elements inspected at runtime, which is not here.
         if (CValueModel.TryGetListElement(module, expectedName) is { } expectedList)
         {
             // The nullable form of that list type — `List<T>?` narrowed to `List<T>` — is held the same way, a
             // FrogletValue that is null or the list, so its check is only the null test, failing with the
             // virtual machine's FLET2005.
             string? sourceName = sourceType.DynamicTypeName;
-            bool nullableSource = sourceName is { Length: > 1 } && sourceName.EndsWith('?');
-            if (CValueModel.TryGetListElement(module, nullableSource ? sourceName![..^1] : sourceName) is { } sourceList &&
+            bool nullableSource = sourceName is { Length: > 1 } && sourceName.EndsWith('?') &&
+                !expectedName.EndsWith('?');
+            CValueModel.ListElement? sourceList =
+                CValueModel.TryGetListElement(module, nullableSource ? sourceName![..^1] : sourceName);
+            if (sourceList is not null &&
                 sourceList.CType == expectedList.CType &&
                 // native-strings-maps: the gradual List and a typed list of references are both lists of
                 // FrogletValue, but one list must not be read as both (CValueModel.BareListElement).
@@ -2339,8 +2441,11 @@ internal sealed partial class CFunctionEmitter(
                 }
                 return true;
             }
-            reason = UnsupportedList($"a runtime check against '{expectedName}'");
-            return false;
+            if (sourceList is not null || !IsDynamicValue(sourceType))
+            {
+                reason = UnsupportedList($"a runtime check against '{expectedName}'");
+                return false;
+            }
         }
 
         // A dynamic value against a record contract is a real test, not a conversion, and the virtual
@@ -2451,17 +2556,14 @@ internal sealed partial class CFunctionEmitter(
             {
                 bool plainOperator = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
                     OpCode.Add or OpCode.Subtract or OpCode.Multiply;
-                string typed = plainOperator
-                    ? $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
-                        instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}"
-                    : $"froglet_{helper}_{typedSuffix}({dynamicLeft}, {dynamicRight}, status)";
-                if (!TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason))
-                    return false;
+                if (!plainOperator)
+                    return TryEmitCheckedInteger(index, depth, helper, typedSuffix, operandCType, dynamicLeft!,
+                        dynamicRight!, Effective(state, depth - 2), out reason);
                 // A floating +, - or * cannot fail, and the status load after it is not free: it is memory the
                 // element stores may alias, so clang keeps it in every iteration of the loop.
-                if (!plainOperator)
-                    EmitStatusCheck();
-                return true;
+                string typed = $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
+                    instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}";
+                return TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason);
             }
             if (!TryConvert(dynamicLeft!, Effective(state, depth - 2), dynamic, out string? boxedLeft, out reason) ||
                 !TryConvert(dynamicRight!, Effective(state, depth - 1), dynamic, out string? boxedRight, out reason))
@@ -2511,12 +2613,49 @@ internal sealed partial class CFunctionEmitter(
         // native-objects: a loop counter's `i += 1` under its own `i < bound` test cannot overflow.
         if (instruction.OpCode == OpCode.Add && suffix == "i64" && IsSafeIncrement(index))
             return TryStore(index, depth - 2, $"({leftValue} + {rightValue})", pushed, owned: false, out reason);
-        if (!TryStore(index, depth - 2, $"froglet_{helper}_{suffix}({leftValue}, {rightValue}, status)",
-                pushed, owned: false, out reason))
+        return TryEmitCheckedInteger(index, depth, helper, suffix, pushedCType!, leftValue!, rightValue!, pushed,
+            out reason);
+    }
+
+    /// <summary>
+    /// Checked integer arithmetic into the slot at <c>depth - 2</c>. +, - and * branch on the overflow flag the
+    /// runtime's <c>froglet_try_*</c> answers, rather than storing and then reloading <c>status-&gt;code</c>:
+    /// that load is memory any store may alias, so clang keeps it after every operation of a loop. Division and
+    /// remainder by an Int literal other than 0 and -1 cannot fail at all, so they are the C operator; every
+    /// other division keeps the runtime's helper, which owns the zero and <c>MIN / -1</c> rules.
+    /// </summary>
+    private bool TryEmitCheckedInteger(int index, int depth, string helper, string suffix, string cType,
+        string left, string right, IlValueType type, out FletCFallbackReason? reason)
+    {
+        if (helper is "add" or "sub" or "mul")
+        {
+            string result = $"flet_o{depth - 2}_{suffix}";
+            Declare(result, cType, owned: false);
+            _body.Append("    if (!froglet_try_").Append(helper).Append('_').Append(suffix).Append('(').Append(left)
+                .Append(", ").Append(right).Append(", &").Append(result).Append(", status)) goto ")
+                .Append(EpilogueLabel).AppendLine(";");
+            return TryStore(index, depth - 2, result, type, owned: false, out reason);
+        }
+        if (suffix == "i64" && IsHarmlessIntegerDivisor(index))
+            return TryStore(index, depth - 2, $"({left} {(helper == "div" ? "/" : "%")} {right})", type,
+                owned: false, out reason);
+        if (!TryStore(index, depth - 2, $"froglet_{helper}_{suffix}({left}, {right}, status)", type, owned: false,
+                out reason))
             return false;
         EmitStatusCheck();
         return true;
     }
+
+    /// <summary>
+    /// Whether the divisor of the Divide or Remainder at <paramref name="index"/> is the Int literal pushed just
+    /// before it, and is neither 0 (an error) nor -1 (<c>MIN / -1</c> overflows, and <c>MIN % -1</c> is undefined
+    /// in C). No jump may land on the operation, or the divisor could come from another path.
+    /// </summary>
+    private bool IsHarmlessIntegerDivisor(int index) =>
+        index - 1 >= _function.EntryPoint && !_labels.Contains(index) &&
+        module.Instructions[index - 1] is { OpCode: OpCode.LoadConstant } constant &&
+        module.Constants[constant.Operand] is { Kind: Runtime.FletValueKind.Integer } divisor &&
+        divisor.AsInteger() is not (0 or -1);
 
     private static readonly IlValueType FloatType = IlValueType.FromDynamic(FletTypeFacts.Float);
 
@@ -2828,6 +2967,8 @@ internal sealed partial class CFunctionEmitter(
         List<string> texts = [];
         // What the library left in a ref Pointer's cell, stored back into the variable.
         List<string> writeBacks = [];
+        // Whether a list's count was checked against a narrow count type, which fails before the call.
+        bool countChecked = false;
         call.Append('(');
         for (int argument = 0; argument < argumentCount; argument++)
         {
@@ -2862,7 +3003,8 @@ internal sealed partial class CFunctionEmitter(
                 }
                 if (!TryPeek(state, slot, out string? list, out reason))
                     return false;
-                call.Append(Items(list!, element)).Append(", (size_t)").Append(ListOf(list!)).Append("->count");
+                call.Append(Items(list!, element)).Append(", ").Append(ExternListCount(index, argument, parameter,
+                    ListOf(list!), ref countChecked));
                 if (parameter.Scalar == FletExternScalar.UInt64)
                     afterCall.Add($"froglet_native_list_u64({ListOf(list!)}, status);");
                 continue;
@@ -2905,13 +3047,18 @@ internal sealed partial class CFunctionEmitter(
         if (declaration.ForeignLanguage is not null)
             afterCall.Insert(0, "fletforeign_raise(status);");
 
-        // A string that could not be converted fails before the call, and every one allocated is freed first.
+        // A string that could not be converted, or a list too long for its count, fails before the call, and every
+        // string allocated is freed first.
         if (texts.Count > 0)
         {
             _body.Append("    if (status->code != NULL) { ");
             foreach (string text in texts)
                 _body.Append("free(").Append(text).Append("); ");
             _body.Append("goto ").Append(EpilogueLabel).AppendLine("; }");
+        }
+        else if (countChecked)
+        {
+            EmitStatusCheck();
         }
 
         int resultDepth = depth - argumentCount;
@@ -3006,6 +3153,30 @@ internal sealed partial class CFunctionEmitter(
         }
 
         return TryStore(index, resultDepth, result, resultType, owned: false, out reason);
+    }
+
+    /// <summary>
+    /// A list's element count as the library takes it: its <c>count</c> type, <c>size_t</c> by default. A list
+    /// holds at most 2147483591 elements, so only a count narrower than 32 bits can be too small for it, and
+    /// that one is checked before the call — FLET2005, as on the virtual machine, never a count cut short. A
+    /// failed check leaves the status set; the caller tests it once every argument is ready.
+    /// </summary>
+    private string ExternListCount(int index, int argument, FletExternType parameter, string list,
+        ref bool checkedCount)
+    {
+        string count = $"{list}->count";
+        if (parameter.CountMaximum >= int.MaxValue)
+            return $"({parameter.CountCName})({count})";
+        string narrowed = $"x{index}_{argument}n";
+        Declare(narrowed, parameter.CScalarNameOfCount, owned: false);
+        _body.Append("    if (").Append(count).Append(" > ").Append(parameter.CountMaximum.ToString(CultureInfo.InvariantCulture))
+            .Append(") froglet_fail(status, FROGLET_EXTERN_CONTRACT, \"A List passed to a native function is longer ")
+            .Append("than its count, a '").Append(parameter.CountCName).AppendLine("', can hold.\");");
+        _body.Append("    ").Append(narrowed).Append(" = (").Append(parameter.CScalarNameOfCount).Append(")(")
+            .Append(count).AppendLine(");");
+        // Checked once every argument is ready, so that the strings allocated before it are freed too.
+        checkedCount = true;
+        return narrowed;
     }
 
     /// <summary>

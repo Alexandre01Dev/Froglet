@@ -1,0 +1,7 @@
+fun multiplier(factor: Int): fun(Int): Int {
+    return fun(n: Int): Int => n * factor
+}
+
+var double = multiplier(2)
+var triple = multiplier(3)
+print(double(10), triple(10), multiplier(5)(5))

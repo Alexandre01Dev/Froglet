@@ -1,0 +1,7 @@
+var prices: List<Int> = [4, 6, 2]
+var total: Int = 0
+for (price in prices) {
+    total += price
+}
+print("Total: " + str(total))
+print(total)

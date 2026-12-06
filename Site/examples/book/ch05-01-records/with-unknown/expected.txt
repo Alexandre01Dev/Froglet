@@ -1,0 +1,7 @@
+error FLET1271: Record 'Point' has no field 'z'.
+  --> main.flet:4:20
+  |
+4 | const q = p with { z: 3 }
+  |                    ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

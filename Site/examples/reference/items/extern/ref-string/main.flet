@@ -1,0 +1,2 @@
+extern "c" fun fill(ref text: String): Int
+print("never")

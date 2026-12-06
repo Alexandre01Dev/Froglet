@@ -1,0 +1,1 @@
+{ "id": "book/ch11-01-closures/invariant", "expectCodes": ["FLET1216"], "expectExit": 1 }

@@ -82,6 +82,15 @@ public sealed class FletCCompiler
     }
 
     /// <summary>
+    /// Off by default. On, a host function the C backend has no C implementation of is called back through the
+    /// host by name, when its arguments and result are null, Bool, Int, Float or String: the unit then calls
+    /// <c>froglet_host_call</c>, <c>froglet_host_call_void</c> and <c>froglet_host_flush</c>, which the embedder
+    /// defines (a game's mod runner, over the pipe of the mod's confined process). See
+    /// CFunctionEmitter.HostCalls.cs.
+    /// </summary>
+    public bool HostCalls { get; init; }
+
+    /// <summary>
     /// The compiler switch of a profiling build (<c>frog run --native --tracy</c>, <c>frog diagnose</c>): every Froglet
     /// function is emitted with a profiler zone that carries its Froglet file, line and name, and the unit includes
     /// <c>froglet-tracy.h</c>. Off by default, and then the unit has no zone and no include: the switch adds lines,
@@ -225,7 +234,7 @@ public sealed class FletCCompiler
                     out FletIlFallbackReason? reason))
             {
                 return FletCCompilationResult.Unsupported(
-                    FletCFallbackReason.LoweringRefused(reason!.ToString()));
+                    FletCFallbackReason.LoweringRefused(reason!.ToString()) with { FunctionName = reason.FunctionName });
             }
             typedFunctions.Add(functionId, typed!);
         }
@@ -290,6 +299,59 @@ public sealed class FletCCompiler
     }
 
     /// <summary>
+    /// Every refusal of the whole program, function by function, instead of the first: each function of the module
+    /// is lowered and emitted, and one that is refused is set aside while the others go on. A function that
+    /// only calls a refused one is reported with FLETC1505. For the native coverage census
+    /// (Tools/FrogletNativeCoverage --functions); nothing is rendered.
+    /// </summary>
+    public IReadOnlyList<FletCCensusEntry> CensusProgram()
+    {
+        _census = [];
+        _censusFunctions = [];
+        try
+        {
+            // Every function is a root, not only what the top-level code reaches: a test file's tests, a library's
+            // exports and an event's handlers are called from outside.
+            FletCCompilationResult result = CompileWhole(Enumerable.Range(0, _module.Functions.Count), library: null);
+            if (!result.IsSuccess && _census.Count == 0 && result.FailureReason!.Code != CensusDone)
+                return [new FletCCensusEntry(-1, null, result.FailureReason, null)];
+            Dictionary<int, FletCFallbackReason> refused = [];
+            foreach ((int id, FletCFallbackReason reason) in _census)
+                refused.TryAdd(id, reason);
+            List<FletCCensusEntry> entries = [];
+            // The top-level code (its id is past the module's functions) is the program itself.
+            foreach ((int id, FletCFallbackReason reason) in _census.Where(refusal => !_censusFunctions.Contains(refusal.FunctionId)))
+                entries.Add(new FletCCensusEntry(-1, null, reason, null));
+            foreach (int id in _censusFunctions.Order())
+            {
+                string name = _module.Functions[id].Name;
+                if (refused.TryGetValue(id, out FletCFallbackReason? own))
+                {
+                    entries.Add(new FletCCensusEntry(id, name, own, null));
+                    continue;
+                }
+                // A function emitted whole with its callees or not at all: the first refused callee blocks it.
+                int blocker = _loweredModule.CollectReachableFunctionIds(id).Where(refused.ContainsKey)
+                    .Where(callee => callee != id).DefaultIfEmpty(-1).Min();
+                entries.Add(new FletCCensusEntry(id, name, null, blocker >= 0 ? blocker : null));
+            }
+            return entries;
+        }
+        finally
+        {
+            _census = null;
+            _censusFunctions = null;
+        }
+    }
+
+    private const string CensusDone = "CENSUS";
+
+    private HashSet<int>? _censusFunctions;
+
+    /// <summary>Set while <see cref="CensusProgram"/> runs: where refusals go instead of ending the compilation.</summary>
+    private List<(int FunctionId, FletCFallbackReason Reason)>? _census;
+
+    /// <summary>
     /// frog build --lib: the module as a library unit — its top-level code, which the library runs once when its
     /// runtime is created, every exported function and all they reach — with private linkage throughout, and how
     /// each exported function is called (<see cref="CLibraryUnit.Signatures"/>). The public ABI around it is
@@ -307,7 +369,7 @@ public sealed class FletCCompiler
                 out FletIlFallbackReason? initializerFailure))
         {
             return FletCCompilationResult.Unsupported(
-                FletCFallbackReason.LoweringRefused(initializerFailure!.ToString()));
+                FletCFallbackReason.LoweringRefused(initializerFailure!.ToString()) with { FunctionName = initializerFailure.FunctionName });
         }
 
         int initializerId = _module.Functions.Count;
@@ -328,13 +390,22 @@ public sealed class FletCCompiler
             programFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(root));
         if (RefuseWorkers(programFunctions, topLevel: true) is { } workers)
             return FletCCompilationResult.Unsupported(workers);
+        _censusFunctions?.UnionWith(programFunctions);
         foreach (int functionId in programFunctions)
         {
             if (!functionLowerer.TryLower(_module.Functions[functionId], out TypedFunction? typed,
                     out FletIlFallbackReason? reason))
             {
+                if (_census is not null)
+                {
+                    _census.Add((functionId, FletCFallbackReason.LoweringRefused(reason!.ToString()) with
+                    {
+                        FunctionName = _module.Functions[functionId].Name
+                    }));
+                    continue;
+                }
                 return FletCCompilationResult.Unsupported(
-                    FletCFallbackReason.LoweringRefused(reason!.ToString()));
+                    FletCFallbackReason.LoweringRefused(reason!.ToString()) with { FunctionName = reason.FunctionName });
             }
             typedFunctions.Add(functionId, typed!);
         }
@@ -488,6 +559,7 @@ public sealed class FletCCompiler
                     objects)
                 {
                     NativeFunction = NativeFunction,
+                    HostCalls = HostCalls,
                     KnownParameterClosures = known,
                     Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId),
                     Zone = ZoneOf(typed.Function, program && functionId == rootFunctionId),
@@ -531,17 +603,36 @@ public sealed class FletCCompiler
             return null;
         }
 
+        // CensusProgram: the refusals of this round only, after the lowering's.
+        List<(int, FletCFallbackReason)> roundRefusals = [];
         foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
         {
             if (EmitOne(functionId, typed, null, null) is { } failure)
-                return FletCCompilationResult.Unsupported(failure);
+            {
+                if (_census is null)
+                    return FletCCompilationResult.Unsupported(failure);
+                roundRefusals.Add((functionId, failure with { FunctionName = failure.FunctionName ?? typed.Function.Name }));
+            }
         }
         while (specialisations.Count > 0)
         {
             (int callee, SortedDictionary<int, int> known, string specialisedName) = specialisations.Dequeue();
             if (EmitOne(callee, typedFunctions[callee], known, specialisedName) is { } failure)
-                return FletCCompilationResult.Unsupported(failure);
+            {
+                if (_census is null)
+                    return FletCCompilationResult.Unsupported(failure);
+                roundRefusals.Add((callee, failure with { FunctionName = failure.FunctionName ?? typedFunctions[callee].Function.Name }));
+            }
         }
+        if (_census is not null && (cellFailures.Count == 0 || !objects.DropCellTypes(cellFailures)))
+        {
+            _census.AddRange(roundRefusals);
+            return FletCCompilationResult.Unsupported(roundRefusals.Count > 0
+                ? roundRefusals[0].Item2
+                : new FletCFallbackReason(CensusDone, "Every function emitted."));
+        }
+        if (_census is not null)
+            continue;
         if (cellFailures.Count == 0 || !objects.DropCellTypes(cellFailures))
             break;
         }
@@ -568,6 +659,9 @@ public sealed class FletCCompiler
                 if (element.IsRecord)
                     usedRecords.Add(element.RecordId);
             }
+            // An enum a check names: the records its variants' payload checks name.
+            foreach (int enumId in objects.CheckedEnums)
+                usedRecords.UnionWith(CValueModel.RecordsOfEnum(_module, enumId));
             if (usedRecords.Count == known)
                 break;
             CValueModel.ExpandRecordClosure(_module, usedRecords);
@@ -614,6 +708,14 @@ public sealed class FletCCompiler
         {
             source.Append("static const FrogletMapDef ").Append(map.DefinitionName).AppendLine(";");
             unitDefinitions.TryAdd(map.DefinitionName, CValueModel.RenderMapDefinition(map));
+        }
+        // The enums checks name (a record field of an enum type): their variant tables declared before the tables
+        // that point at them, defined with the unit's sum types.
+        foreach (int enumId in objects.CheckedEnums)
+        {
+            source.Append("static const FrogletRecordDef ").Append(CValueModel.VariantTableName(enumId)).Append('[')
+                .Append(_module.Enums[enumId].Variants.Count).AppendLine("];");
+            usedSums.Add(CValueModel.VariantTableUse(enumId));
         }
         if (tables!.Length > 0)
             source.Append(tables);
@@ -833,3 +935,10 @@ public sealed class FletCCompiler
         return reader.ReadToEnd();
     }
 }
+
+/// <summary>
+/// One function of <see cref="FletCCompiler.CensusProgram"/>: native when <paramref name="Refused"/> and
+/// <paramref name="BlockedBy"/> are both null, refused in itself, or blocked by the callee it names. An entry with id
+/// -1 is a refusal of the whole program (its top-level code, or a worker).
+/// </summary>
+public sealed record FletCCensusEntry(int FunctionId, string? Name, FletCFallbackReason? Refused, int? BlockedBy);

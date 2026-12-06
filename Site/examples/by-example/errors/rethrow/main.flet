@@ -1,0 +1,14 @@
+fun risky() {
+    throw Error("E_RISK", "risky failed")
+}
+
+try {
+    try {
+        risky()
+    } catch (error: Error) {
+        print("logging", error.code)
+        throw
+    }
+} catch (error: Error) {
+    print("outer got", error.message)
+}

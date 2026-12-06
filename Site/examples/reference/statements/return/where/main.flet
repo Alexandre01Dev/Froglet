@@ -1,0 +1,10 @@
+var twice = fun(x: Int): Int { return x * 2 }   // returns from the lambda
+print(twice(4))
+class Counter {
+    var n = 0
+    init(start: Int) {
+        if (start < 0) { return }            // a constructor may leave early, without a value
+        this.n = start
+    }
+}
+print(Counter(-1).n, Counter(5).n)

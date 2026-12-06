@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/strings/single-quotes", "expectCodes": ["FLET1001"], "expectExit": 1 }

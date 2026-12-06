@@ -1,0 +1,12 @@
+// C's div_t is { int quot; int rem; }: a record of the same fields, in the same order.
+record Div { quot: Int32, rem: Int32 }
+
+extern "c" {
+    fun div(numerator: Int32, denominator: Int32): Div
+    fun abs(n: Int32): Int32
+}
+
+const d = div(17, 5)
+print(d)
+print("17 = 5 * ${d.quot} + ${d.rem}")
+print(abs(-42))
