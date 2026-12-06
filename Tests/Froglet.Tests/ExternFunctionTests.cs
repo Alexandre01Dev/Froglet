@@ -493,6 +493,36 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
         Assert.Equal("error FLET2003", RunNatively(module, host, -1));
     }
 
+    [Fact]
+    public void AByteListBesideScalarArgumentsGetsWhatTheLibraryWrites()
+    {
+        // A List<UInt8> held at its own width goes to the library as its own array, with scalars after it and
+        // before it: every element is the value the library wrote, and the sum is the bytes', not the count's.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_fill_u8(bytes: List<UInt8>, value: UInt8)
+            extern "frogtest" fun ft_scale_sum_u8(factor: Int, bytes: List<UInt8>): Int
+            fun kernel(iterations: Int): Int {
+                List<UInt8> bytes = [1, 2, 3, 4, 5];
+                Int before = ft_scale_sum_u8(10, bytes);
+                ft_fill_u8(bytes, iterations);
+                Int first = bytes[0];
+                Int last = bytes[4];
+                return before * 1000000 + ft_scale_sum_u8(2, bytes) * 1000 + first * 10 + last;
+            }
+            """, host);
+
+        // before 15 * 10 = 150; after five 9s, 45 * 2 = 90; first and last 9.
+        Assert.Equal("ok 150090099", RunOnVirtualMachine(module, host, 9));
+        Assert.Equal("ok 150090099", RunOnIl(module, host, 9));
+        if (library.Compiler is null)
+            return;
+        Assert.Equal("ok 150090099", RunNatively(module, host, 9));
+    }
+
     [Theory]
     [InlineData(200L, "ok 201")]
     [InlineData(300L, "error FLET2005")]
@@ -1304,6 +1334,14 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             }
             FT_EXPORT void ft_fill_u64(uint64_t *values, size_t count, int64_t value) {
                 for (size_t index = 0; index < count; index++) values[index] = (uint64_t)value;
+            }
+            FT_EXPORT void ft_fill_u8(uint8_t *bytes, size_t count, uint8_t value) {
+                for (size_t index = 0; index < count; index++) bytes[index] = value;
+            }
+            FT_EXPORT int64_t ft_scale_sum_u8(int64_t factor, const uint8_t *bytes, size_t count) {
+                int64_t total = 0;
+                for (size_t index = 0; index < count; index++) total += bytes[index];
+                return total * factor;
             }
 
             typedef struct { uint8_t r; uint8_t g; uint8_t b; uint8_t a; } ft_color;
