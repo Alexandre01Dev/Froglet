@@ -163,3 +163,9 @@ M233 killed (the test host crashed) — a capture scanning itself recurses witho
 M234 killed by 1 test(s): PastItsBudgetTheRestIsPlain — a text of any size coloured (Froglet.Registry/Web/Highlight/CodeHighlighter.cs, 79 s)
 M235 killed (the test host crashed) — Froglet's lexer on a 1 MB stack: nested interpolations end the process (Froglet.Registry/Web/Ui.cs, 39 s)
 M236 killed by 1 test(s): EachLanguageColoursItsPiecesAsTheirKind(id: "shell", code: "echo \"hi $USER\" # done\nif — \G matches wherever a search starts (rules never close) (Froglet.Registry/Web/Highlight/Tokenizer.cs, 20 s)
+
+# Package page side card, 2026-12-06 (PC, Windows; judged by RichPageTests): 4/4 killed
+M237 killed by 1 test(s): TheSideCardLinksTheRepositoryAndHomepageOnlyWhenTheyAreWebAddresses — a repository or homepage of any scheme followed (Froglet.Registry/Web/Pages.cs, 32 s)
+M238 killed by 1 test(s): ANewVersionSaysWhichCommandsItAddsOrDropsAndWhatItsSandboxGains — an update whose commands reach further says nothing (Froglet.Registry/Web/Pages.cs, 28 s)
+M239 killed by 1 test(s): ANewVersionSaysWhichCommandsItAddsOrDropsAndWhatItsSandboxGains — an update's new commands not said (Froglet.Registry/Web/Pages.cs, 31 s)
+M240 killed by 1 test(s): NativeCodeIsSaidAtTheTopOfThePage — native code not said (Froglet.Registry/Web/Pages.cs, 164 s)

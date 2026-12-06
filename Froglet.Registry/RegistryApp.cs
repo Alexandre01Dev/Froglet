@@ -508,6 +508,9 @@ public static partial class RegistryApp
                     ["integrity"] = v.Entry.Integrity,
                     ["signer"] = v.Entry.Signature?.KeyId,
                     ["capabilities"] = v.Entry.DeclaredCapabilities,
+                    // Where its source and web page are, as its manifest said (shown, never fetched).
+                    ["repository"] = v.Entry.Repository,
+                    ["homepage"] = v.Entry.Homepage,
                     // A pack's members as its manifest asks for them (Docs/DESIGN-PACKS.md §5).
                     ["members"] = v.Entry.IsPack
                         ? v.Entry.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal)

@@ -69,6 +69,12 @@ public sealed record FrogPublishedVersion(
     /// <summary>The <see cref="Kind"/> of a pack: a package with no code whose dependencies are its members.</summary>
     public const string PackKind = FletLockedLibrary.PackKind;
 
+    /// <summary>Where the source lives (the manifest's <c>repository</c>), as the archive says; shown, never fetched.</summary>
+    public string? Repository { get; init; }
+
+    /// <summary>The package's web page (the manifest's <c>homepage</c>), as the archive says; shown, never fetched.</summary>
+    public string? Homepage { get; init; }
+
     /// <summary>Whether this version is a pack's (Docs/DESIGN-PACKS.md).</summary>
     [JsonIgnore]
     public bool IsPack => Kind == PackKind;

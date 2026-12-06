@@ -307,6 +307,11 @@ MUTANTS = [
     ("M234", "Froglet.Registry/Web/Highlight/CodeHighlighter.cs", "language.Engine == CodeEngine.None || code.Length > MaxChars)", "language.Engine == CodeEngine.None)", "a text of any size coloured"),
     ("M235", "Froglet.Registry/Web/Ui.cs", "if (code.Length <= SmallCode)", "if (true)", "Froglet's lexer on a 1 MB stack: nested interpolations end the process"),
     ("M236", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "!pattern.Anchored || position == anchor ? pattern.Regex : pattern.Unanchored", "pattern.Regex", "\\G matches wherever a search starts (rules never close)"),
+    # The package page's side card (feat/frogpkg-ui item 5): the publisher's links, what an update's commands gain
+    ("M237", "Froglet.Registry/Web/Pages.cs", "if (SafeUrl.External(url) is not { } href)", "if (url is not { } href)", "a repository or homepage of any scheme followed"),
+    ("M238", "Froglet.Registry/Web/Pages.cs", "foreach (string grant in SandboxOf(previous?.Entry).Added(SandboxOf(record.Entry)))", "foreach (string grant in Array.Empty<string>())", "an update whose commands reach further says nothing"),
+    ("M239", "Froglet.Registry/Web/Pages.cs", "foreach (FrogPublishedCommand command in commands.Where(command => oldCommands.All(old => old.Name != command.Name)))", "foreach (FrogPublishedCommand command in Array.Empty<FrogPublishedCommand>())", "an update's new commands not said"),
+    ("M240", "Froglet.Registry/Web/Pages.cs", "        if (IsNative(record.Entry))\n", "        if (false)\n", "native code not said"),
 ]
 
 

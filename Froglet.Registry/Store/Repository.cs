@@ -423,6 +423,23 @@ public sealed partial class Repository(RegistryDb db)
             }
         }, c);
 
+    /// <summary>
+    /// A package's downloads in each of the last <paramref name="weeks"/> weeks of seven days, the oldest first; the
+    /// last one ends with <paramref name="today"/> (a day number: Unix seconds / 86,400, as the daily table counts).
+    /// </summary>
+    public Task<long[]> WeeklyDownloadsAsync(string package, int weeks, int today, CancellationToken c = default) =>
+        db.ForReads.ReadAsync(async s =>
+        {
+            long[] totals = new long[weeks];
+            int first = today - weeks * 7 + 1;
+            List<(long Day, long Count)> rows = await s.QueryAsync(
+                "SELECT day, SUM(count) FROM downloads_daily WHERE package = @n AND day >= @f AND day <= @t GROUP BY day",
+                r => (Convert.ToInt64(r.GetValue(0)), Convert.ToInt64(r.GetValue(1))), "@n", package, "@f", first, "@t", today);
+            foreach ((long day, long count) in rows)
+                totals[(day - first) / 7] += count;
+            return totals;
+        }, c);
+
     // ───────────────────────────── reserved names ─────────────────────────────
 
     /// <summary>

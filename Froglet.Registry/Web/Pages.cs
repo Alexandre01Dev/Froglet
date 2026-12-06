@@ -65,7 +65,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             string owner = PackageOwner.Of(package.Name, firstOwners.GetValueOrDefault(package.Name));
             return new Card(package.Name, SafeUrl.Path("packages", package.Name), package.Latest ?? "",
                 package.Description ?? "No description.", Format.Count(package.Downloads), Format.Ago(package.UpdatedAt),
-                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner));
+                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner), Commands: package.Commands ?? "");
         }).ToList();
     }
 
@@ -316,6 +316,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             badges.Add(new Pill("latest", "ok"));
         if (record.Version.Contains('-'))
             badges.Add(new Pill("pre-release", "pre"));
+        if (IsNative(record.Entry))
+            badges.Add(new Pill("native code", "warn", "alert",
+                "Ships or builds native code (ffi): it runs with your rights, outside Froglet's checks"));
         return badges;
     }
 
@@ -342,6 +345,14 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             lines.Add(new Change("dependency-removed", removed));
         if (previous is not null && previous.Publisher != record.Publisher && previous.Publisher is not null)
             lines.Add(new Change("publisher", record.Publisher ?? "?", previous.Publisher));
+        IReadOnlyList<FrogPublishedCommand> commands = record.Entry.Commands ?? [];
+        IReadOnlyList<FrogPublishedCommand> oldCommands = previous?.Entry.Commands ?? [];
+        foreach (FrogPublishedCommand command in commands.Where(command => oldCommands.All(old => old.Name != command.Name)))
+            lines.Add(new Change("command-new", command.Name, command.Description ?? ""));
+        foreach (FrogPublishedCommand command in oldCommands.Where(old => commands.All(now => now.Name != old.Name)))
+            lines.Add(new Change("command-removed", command.Name));
+        foreach (string grant in SandboxOf(previous?.Entry).Added(SandboxOf(record.Entry)))
+            lines.Add(new Change("sandbox-gained", grant));
         if (previous?.Entry.Signature?.KeyId is { } oldKey && record.Entry.Signature?.KeyId != oldKey)
             lines.Add(new Change("key", Truncate.Middle(oldKey), record.Entry.Signature?.KeyId is { } key ? Truncate.Middle(key) : "unsigned"));
         string title = previous is null ? "First version" : $"Since {previous.Version}";
@@ -361,6 +372,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
                 Truncate.Middle(signed.KeyId), key?.RevokedAt is not null, key is not null);
         }
         User? publisher = record.Publisher is null ? null : await Store.UserAsync(record.Publisher, c);
+        int today = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 86_400);
+        long[] weeks = await Store.WeeklyDownloadsAsync(record.Package, ChartWeeks, today, c);
         List<Link> docLinks = record.DocStatus is "pending" or "failed"
             ? []
             :
@@ -380,8 +393,76 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             entry.Integrity, Truncate.Middle(entry.Integrity),
             record.DocStatus is "pending" or "failed" ? record.DocStatus : "ready", docLinks,
             owners.Select(owner => new Link(owner, SafeUrl.Path("users", owner))).ToList(),
-            (entry.Keywords ?? []).Select(k => new Link(k, "/search?q=" + Uri.EscapeDataString(k))).ToList());
+            (entry.Keywords ?? []).Select(k => new Link(k, "/search?q=" + Uri.EscapeDataString(k))).ToList(),
+            LinkOf(entry.Repository), LinkOf(entry.Homepage), Format.Count(weeks[^1]), Bars(weeks, today),
+            $"Downloads of the last {ChartWeeks} weeks",
+            entry.Commands is { Count: > 0 } ? "frog tool install " + record.Package : "",
+            (entry.Commands ?? []).Select(command => new CommandRow(command.Name, command.Description ?? "")).ToList(),
+            SandboxRows(SandboxOf(entry)));
     }
+
+    /// <summary>How many weeks the side card's downloads chart shows.</summary>
+    internal const int ChartWeeks = 12;
+
+    /// <summary>
+    /// The downloads chart: each week's height from 0 to 8 of the busiest week shown (a week with any download is at
+    /// least 1), and its count in words. Heights are variants of the style, never a number written into the page.
+    /// </summary>
+    internal static List<Bar> Bars(IReadOnlyList<long> weeks, int today)
+    {
+        long busiest = weeks.Count == 0 ? 0 : weeks.Max();
+        List<Bar> bars = [];
+        for (int i = 0; i < weeks.Count; i++)
+        {
+            long count = weeks[i];
+            int level = busiest == 0 || count <= 0 ? 0 : (int)Math.Max(1, Math.Ceiling(count * 8.0 / busiest));
+            DateTime end = DateTime.UnixEpoch.AddDays(today - (weeks.Count - 1 - i) * 7);
+            bars.Add(new Bar(level.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                $"{Format.Count(count)} {(count == 1 ? "download" : "downloads")} in the week to {end:yyyy-MM-dd}"));
+        }
+        return bars;
+    }
+
+    /// <summary>A link the publisher wrote (repository, homepage): followable when it is http(s), else shown as text.</summary>
+    private static Link? LinkOf(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return null;
+        string text = url.Trim();
+        if (text.Length > 200)
+            text = text[..200] + "…";
+        if (SafeUrl.External(url) is not { } href)
+            return new Link(text, "");
+        int scheme = text.IndexOf("://", StringComparison.Ordinal);
+        return new Link((scheme >= 0 ? text[(scheme + 3)..] : text).TrimEnd('/'), href);
+    }
+
+    /// <summary>Whether a version brings native code: it declares ffi, or ships native libraries.</summary>
+    private static bool IsNative(FrogPublishedVersion entry) =>
+        entry.DeclaredCapabilities.Contains(FletCapabilities.Ffi) || entry.NativePlatforms is { Count: > 0 };
+
+    /// <summary>A version's sandbox as the index lists it, or nothing granted.</summary>
+    private static FletCommandSandbox SandboxOf(FrogPublishedVersion? entry)
+    {
+        if (entry?.Sandbox is not { } sandbox)
+            return FletCommandSandbox.Empty;
+        IReadOnlyList<string> Get(string key) => sandbox.TryGetValue(key, out IReadOnlyList<string>? values) ? values : [];
+        return new FletCommandSandbox(Get("net"), Get("fs"), Get("fs-read"), Get("env"));
+    }
+
+    private static List<SandboxRow> SandboxRows(FletCommandSandbox sandbox) =>
+        FletCommandSandbox.Keys.Where(key => sandbox.Get(key).Count > 0).Select(key =>
+        {
+            string values = string.Join(", ", sandbox.Get(key));
+            string meaning = key switch
+            {
+                "net" => "may connect to " + values,
+                "fs" => "may read and write in " + values,
+                "fs-read" => "may read in " + values,
+                _ => "may read the variables " + values,
+            };
+            return new SandboxRow(key, values, meaning);
+        }).ToList();
 
     private static List<VersionRow> VersionRows(string name, IReadOnlyList<VersionRecord> versions, string shown) =>
         versions.AsEnumerable().Reverse().Take(200).Select(v => new VersionRow(v.Version, SafeUrl.Path("packages", name, v.Version),

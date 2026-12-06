@@ -1088,6 +1088,59 @@ style metaValue {
     overflow-wrap: anywhere
 }
 
+// The side card's weekly downloads: last week's count beside a chart of the last weeks.
+style weekly {
+    display: flex
+    align: end
+    justify: space-between
+    gap: 12px
+}
+
+style weeklyCount {
+    font-size: 20px
+    font-weight: 600
+    line-height: 1
+}
+
+style chart {
+    display: flex
+    align: end
+    gap: 2px
+    height: 32px
+    flex: 1
+    max-width: 160px
+}
+
+// One week: its height is a step of eight, of the busiest week shown (Pages.Bars).
+style chartBar {
+    flex: 1
+    min-width: 3px
+    height: 2px
+    radius: 1px
+    background: accent
+    variant level: l0 | l1 | l2 | l3 | l4 | l5 | l6 | l7 | l8 {
+        l0 { background: line }
+        l1 { height: 4px }
+        l2 { height: 8px }
+        l3 { height: 12px }
+        l4 { height: 16px }
+        l5 { height: 20px }
+        l6 { height: 24px }
+        l7 { height: 28px }
+        l8 { height: 32px }
+    }
+}
+
+style commandList {
+    list-style: none
+    margin: 0
+    padding: 0
+    display: grid
+    gap: 4px
+    font-size: 13px
+    overflow-wrap: anywhere
+}
+
 style signedBy {
     display: flex
     align: flex-start

@@ -199,7 +199,7 @@ internal static class FletProjectManifestLoader
         // A pack's block (Docs/DESIGN-PACKS.md): its header and the list of what it brings.
         FletManifestSyntax.PackHeader, FletPackManifest.PackagesKey,
         "include", "feature", "package", "startup", "edition", "allocator", "blackbox",
-        "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
+        "name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
         // Docs/PACKAGES.md, "Command-line tools": the block's words and the lines they lower to.
         "commands", "sandbox", "tools", "command", "tool", "json-errors",
