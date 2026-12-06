@@ -19,6 +19,7 @@ public sealed class FletHost
     private readonly IReadOnlyDictionary<string, FletModuleInfo> _modules;
     private readonly IReadOnlyDictionary<string, NativeEventDescriptor> _eventsByName;
     private readonly IReadOnlyDictionary<string, FletFeatureManifest> _features;
+    private readonly IReadOnlyDictionary<string, string> _moduleAliases;
 
     internal FletHost(
         IReadOnlyDictionary<string, NativeFunctionDescriptor> functionsByName,
@@ -28,7 +29,8 @@ public sealed class FletHost
         IReadOnlyDictionary<string, NativeTypeDescriptor> nativeTypes,
         IReadOnlyDictionary<string, NativeEventDescriptor> eventsByName,
         IReadOnlyList<FletModuleInfo> modules,
-        IReadOnlyDictionary<string, FletFeatureManifest> features)
+        IReadOnlyDictionary<string, FletFeatureManifest> features,
+        IReadOnlyDictionary<string, string> moduleAliases)
     {
         _functionsByName = functionsByName;
         _functionsById = functionsById;
@@ -38,6 +40,7 @@ public sealed class FletHost
         _eventsByName = eventsByName;
         _modules = modules.ToDictionary(module => module.Name, StringComparer.Ordinal);
         _features = features;
+        _moduleAliases = moduleAliases;
     }
 
     /// <summary>
@@ -54,7 +57,8 @@ public sealed class FletHost
         _nativeTypes,
         _eventsByName,
         _modules.Values.ToArray(),
-        _features)
+        _features,
+        _moduleAliases)
     {
         Packages = Packages,
         LoweringHandlers = LoweringHandlers,
@@ -140,7 +144,8 @@ public sealed class FletHost
     /// <summary>Gets the documented native functions registered by a module.</summary>
     public IReadOnlyList<NativeFunctionDescriptor> GetFunctionsForModule(string moduleName) =>
         _functionsById
-            .Where(function => string.Equals(function.ModuleName, moduleName, StringComparison.Ordinal))
+            .Where(function =>
+                string.Equals(function.ModuleName, CanonicalModuleName(moduleName), StringComparison.Ordinal))
             .ToArray();
 
     /// <summary>How many native functions are registered: the bound of a descriptor id.</summary>
@@ -168,7 +173,7 @@ public sealed class FletHost
     /// <summary>Gets the documented native properties and methods registered by a module.</summary>
     public IReadOnlyList<NativeMemberDescriptor> GetMembersForModule(string moduleName) =>
         _membersByType.Values
-            .Where(member => string.Equals(member.ModuleName, moduleName, StringComparison.Ordinal))
+            .Where(member => string.Equals(member.ModuleName, CanonicalModuleName(moduleName), StringComparison.Ordinal))
             .OrderBy(member => member.TypeName, StringComparer.Ordinal)
             .ThenBy(member => member.Name, StringComparer.Ordinal)
             .ToArray();
@@ -179,12 +184,22 @@ public sealed class FletHost
     /// <summary>Gets the native types declared by a module, including empty types.</summary>
     public IReadOnlyList<NativeTypeDescriptor> GetTypesForModule(string moduleName) =>
         _nativeTypes.Values
-            .Where(type => string.Equals(type.ModuleName, moduleName, StringComparison.Ordinal))
+            .Where(type => string.Equals(type.ModuleName, CanonicalModuleName(moduleName), StringComparison.Ordinal))
             .OrderBy(type => type.Name, StringComparer.Ordinal)
             .ToArray();
 
     public bool TryGetModuleInfo(string moduleName, out FletModuleInfo? moduleInfo) =>
-        _modules.TryGetValue(moduleName, out moduleInfo);
+        _modules.TryGetValue(CanonicalModuleName(moduleName), out moduleInfo);
+
+    /// <summary>
+    /// The module an import path names on this host: itself, or for the older path of a renamed bundled module the
+    /// module it stands for (<c>http</c> → <c>std.http</c>, Docs/DESIGN-BUNDLED-PACKAGES.md §4.3).
+    /// </summary>
+    public string CanonicalModuleName(string moduleName) =>
+        _moduleAliases.GetValueOrDefault(moduleName, moduleName);
+
+    /// <summary>The older import paths this host resolves, with the module each stands for.</summary>
+    public IReadOnlyDictionary<string, string> ModuleAliases => _moduleAliases;
 
     public IReadOnlyList<FletModuleInfo> Modules => _modules.Values
         .OrderBy(module => module.Name, StringComparer.Ordinal)
@@ -322,7 +337,8 @@ public sealed class FletHost
     /// <summary>Gets the native events registered by a module.</summary>
     public IReadOnlyList<NativeEventDescriptor> GetEventsForModule(string moduleName) =>
         _eventsByName.Values
-            .Where(eventDescriptor => string.Equals(eventDescriptor.ModuleName, moduleName, StringComparison.Ordinal))
+            .Where(eventDescriptor =>
+                string.Equals(eventDescriptor.ModuleName, CanonicalModuleName(moduleName), StringComparison.Ordinal))
             .OrderBy(eventDescriptor => eventDescriptor.Name, StringComparer.Ordinal)
             .ToArray();
 

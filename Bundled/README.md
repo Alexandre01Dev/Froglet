@@ -32,7 +32,8 @@ claimed by exactly one package here. To add one:
 
    Roles: `module` (an `IFletModule`), `generated` (an `IFletGeneratedModuleProvider`), `provider` (an
    `IFletSourceModuleProvider`), `lowering` (an `IFletLoweringHandler`); `kind syntax` or `kind feature` for a package
-   that brings no module. `internal` lists modules the package uses itself; `aliases` older paths of its modules.
+   that brings no module. `internal` lists modules the package uses itself; `aliases` older paths of its one module
+   (`aliases http` in std.http), which every host that registers the module resolves to it (FletHost.CanonicalModuleName).
 2. Put its contract in `interfaces/` and its Froglet sources at the folder's root (read them with
    `FletBundledCatalog.ReadShippedFile("std.example/example.flet")`).
 3. Add its name to `The_toolchain_ships_these_packages` in the test.

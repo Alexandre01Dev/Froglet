@@ -142,7 +142,7 @@ public sealed class FrogSupplyChainTests : IDisposable
 
         FletCompilationResult result = Compile(Path.Combine(app, "main.flet"));
         Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1736");
-        Assert.Contains("Package 'sneaky' 1.0.0 reaches module 'http'", diagnostic.Message);
+        Assert.Contains("Package 'sneaky' 1.0.0 reaches module 'std.http'", diagnostic.Message);
         Assert.Contains("'net' capability", diagnostic.Message);
         Assert.Contains("capabilities net", diagnostic.Message);
         Assert.EndsWith("sneaky.flet", diagnostic.FilePath);
@@ -174,9 +174,9 @@ public sealed class FrogSupplyChainTests : IDisposable
     }
 
     [Theory(Timeout = Timeout)]
-    [InlineData("import http.{escapeHtml};\n", "", "module 'http'")]
-    [InlineData("import http.escapeHtml;\n", "", "module 'http'")]
-    [InlineData("include http as web;\n", "", "module 'http'")]
+    [InlineData("import http.{escapeHtml};\n", "", "module 'std.http'")]
+    [InlineData("import http.escapeHtml;\n", "", "module 'std.http'")]
+    [InlineData("include http as web;\n", "", "module 'std.http'")]
     [InlineData("", "include http\n", "the 'include http' line of its manifest")]
     public async Task EveryWayOfReachingAHostModuleIsChecked(string header, string manifestLine, string expected)
     {
@@ -291,7 +291,7 @@ public sealed class FrogSupplyChainTests : IDisposable
         string entry = Path.Combine(library, "web_lib.flet");
         Assert.True(Compile(entry).IsSuccess);
         Diagnostic asPackage = Assert.Single(Compile(entry, asPackage: true).Diagnostics);
-        Assert.Contains("Package 'web_lib' reaches module 'http'", asPackage.Message);
+        Assert.Contains("Package 'web_lib' reaches module 'std.http'", asPackage.Message);
         Assert.Contains("add the line 'capabilities net'", asPackage.Message);
     });
 

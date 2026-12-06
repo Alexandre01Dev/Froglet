@@ -256,7 +256,7 @@ module.exports = {
         "sourcePath": "EngineContracts/core.fleti"
       },
       {
-        "name": "http",
+        "name": "std.http",
         "fileName": "http.fleti",
         "sourcePath": "Bundled/std.http/interfaces/http.fleti"
       }

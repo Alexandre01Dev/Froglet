@@ -377,6 +377,21 @@ public sealed class FletHostBuilder
             }
         }
 
+        // The older paths of renamed bundled modules (http for std.http, Docs/DESIGN-BUNDLED-PACKAGES.md §4.3) name the
+        // same module, unless this host registers a module or a generated module of that name itself.
+        Dictionary<string, string> moduleAliases = new(StringComparer.Ordinal);
+        foreach ((string alias, string target) in ProjectSystem.Bundled.FletBundledCatalog.Shipped.ModuleAliases)
+        {
+            if (!moduleNames.Contains(target) || moduleNames.Contains(alias) || _generatedModuleProviders.ContainsKey(alias))
+                continue;
+            moduleAliases.Add(alias, target);
+            foreach (NativeFunctionDescriptor function in functionsById)
+            {
+                if (string.Equals(function.ModuleName, target, StringComparison.Ordinal))
+                    functionsByName.TryAdd(alias + function.QualifiedName[target.Length..], function);
+            }
+        }
+
         Dictionary<string, NativeMemberDescriptor[]> memberArrays = membersByName.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.ToArray(),
@@ -389,7 +404,8 @@ public sealed class FletHostBuilder
             nativeTypes,
             eventsByName,
             moduleInfos,
-            features);
+            features,
+            moduleAliases);
         foreach (string generatedName in _generatedModuleProviders.Keys)
         {
             if (moduleNames.Contains(generatedName))

@@ -221,7 +221,7 @@ public final class FrogletGeneratedSyntax {
         List.of(
             new InterfaceModule("std", "std.fleti", "Bundled/std.core/interfaces/std.fleti"),
             new InterfaceModule("core", "core.fleti", "EngineContracts/core.fleti"),
-            new InterfaceModule("http", "http.fleti", "Bundled/std.http/interfaces/http.fleti")
+            new InterfaceModule("std.http", "http.fleti", "Bundled/std.http/interfaces/http.fleti")
         )
     );
     public static final ModuleSystem MODULES = new ModuleSystem(

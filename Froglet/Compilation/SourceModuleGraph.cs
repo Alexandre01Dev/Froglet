@@ -325,7 +325,7 @@ internal sealed class SourceModuleGraphBuilder
         foreach (ExcludeDeclarationSyntax exclude in
                  module.SyntaxTree.Root.Statements.OfType<ExcludeDeclarationSyntax>())
         {
-            module.ExcludedAutoIncludes.Add(exclude.ModuleQualifiedName);
+            module.ExcludedAutoIncludes.Add(_host.CanonicalModuleName(exclude.ModuleQualifiedName));
         }
 
         foreach (ImportDeclarationSyntax import in module.SyntaxTree.Root.Statements.OfType<ImportDeclarationSyntax>())
@@ -820,8 +820,11 @@ internal sealed class SourceModuleGraphBuilder
                     if (capability is not null && !allowed.Contains(capability, StringComparer.Ordinal) &&
                         reported.Add(capability + "|" + nativeModule))
                     {
+                        // The manifest line is quoted as written: 'include http' reaches module 'std.http'.
+                        string written = AutoIncludesOf(module).FirstOrDefault(include =>
+                            _host.CanonicalModuleName(include) == nativeModule) ?? nativeModule;
                         string what = import.IsAutomatic
-                            ? $"module '{nativeModule}' (the 'include {nativeModule}' line of its manifest)"
+                            ? $"module '{nativeModule}' (the 'include {written}' line of its manifest)"
                             : $"module '{nativeModule}'";
                         ReportCapability(module, capability, what, import.Span);
                     }
@@ -1123,7 +1126,7 @@ internal sealed class SourceModuleGraphBuilder
         HashSet<string> automaticNames = new(StringComparer.Ordinal);
         foreach (string includeName in AutoIncludesOf(module))
         {
-            if (module.ExcludedAutoIncludes.Contains(includeName))
+            if (module.ExcludedAutoIncludes.Contains(_host.CanonicalModuleName(includeName)))
                 continue;
 
             IReadOnlyList<NativeFunctionDescriptor> functions = _host.GetFunctionsForModule(includeName);
@@ -1210,7 +1213,7 @@ internal sealed class SourceModuleGraphBuilder
             .ToHashSet(StringComparer.Ordinal);
         foreach (string includeName in AutoIncludesOf(module))
         {
-            if (!module.ExcludedAutoIncludes.Contains(includeName))
+            if (!module.ExcludedAutoIncludes.Contains(_host.CanonicalModuleName(includeName)))
                 availableModules.Add(includeName);
         }
 

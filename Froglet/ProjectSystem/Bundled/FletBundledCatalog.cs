@@ -68,6 +68,25 @@ public sealed class FletBundledCatalog
         }
     }
 
+    /// <summary>
+    /// The module an older import path stands for (<c>http</c> → <c>std.http</c>, Docs/DESIGN-BUNDLED-PACKAGES.md §4.3),
+    /// or null when the path is no alias.
+    /// </summary>
+    public string? ModuleOfAlias(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return _byModule.TryGetValue(path, out FletBundledPackage? package) &&
+               package.Aliases.Contains(path, StringComparer.Ordinal)
+            ? package.Modules[0]
+            : null;
+    }
+
+    /// <summary>Every alias with the module it stands for, in ordinal order of the alias.</summary>
+    public IEnumerable<KeyValuePair<string, string>> ModuleAliases =>
+        Packages
+            .SelectMany(package => package.Aliases.Select(alias => new KeyValuePair<string, string>(alias, package.Modules[0])))
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal);
+
     /// <summary>A file of a package (<c>README.md</c>, <c>interfaces/dom.fleti</c>), or null.</summary>
     public string? ReadFile(string packageName, string relativePath) =>
         _files.GetValueOrDefault(packageName + "/" + relativePath);

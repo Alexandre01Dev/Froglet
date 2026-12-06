@@ -1,9 +1,9 @@
-// The module is still named fory; it becomes std.fory, with fory kept as an alias (question Q2).
 project std.fory {
     bundled
     description = "Apache Fory XLang encoding of Froglet values"
     license     = "Froglet"
-    modules       fory
+    modules       std.fory
+    aliases       fory
     implementation {
         module = "Froglet.Fory.ForyFletModule"
     }

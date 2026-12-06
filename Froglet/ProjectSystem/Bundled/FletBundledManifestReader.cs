@@ -168,6 +168,8 @@ public static class FletBundledManifestReader
             context.Error(document.ProjectKeyword, "a library lists the modules it provides: modules std.name.");
         if (implementation.Count == 0)
             context.Error(document.ProjectKeyword, "a bundled package names the C# types behind it in implementation { … }.");
+        if (aliases.Count > 0 && modules.Count != 1)
+            context.Error(document.ProjectKeyword, "aliases are older paths of the package's one module: list exactly one module.");
 
         HashSet<string> claimed = new(StringComparer.Ordinal);
         foreach (string module in modules.Concat(internalModules).Concat(aliases))

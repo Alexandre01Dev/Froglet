@@ -56,7 +56,7 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         Limits.Validate();
     }
 
-    public FletModuleInfo Info { get; } = new("http", new Version(0, 1, 0), FletApiVersion.V1, "http.fleti",
+    public FletModuleInfo Info { get; } = new("std.http", new Version(0, 1, 0), FletApiVersion.V1, "http.fleti",
         Capability: ProjectSystem.FletCapabilities.Net);
 
     /// <summary>The scheduler requests are posted to.</summary>

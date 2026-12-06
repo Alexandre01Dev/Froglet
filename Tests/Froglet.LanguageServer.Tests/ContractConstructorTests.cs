@@ -70,7 +70,7 @@ public sealed class ContractConstructorTests : IDisposable
     {
         using HttpFletModule http = new(new FletEventLoop());
         FletHost real = RealHost(http);
-        FletHost contract = ContractHost(HttpContract, "http");
+        FletHost contract = ContractHost(HttpContract, "std.http");
 
         Assert.Equal(
             real.GetTypesForModule("http").Select(type => type.Name).Order(StringComparer.Ordinal),
@@ -130,7 +130,7 @@ public sealed class ContractConstructorTests : IDisposable
         string[] real = Codes(RealHost(http), source);
 
         Assert.Equal(isWrong, real.Length > 0);
-        Assert.Equal(real, Codes(ContractHost(HttpContract, "http"), source));
+        Assert.Equal(real, Codes(ContractHost(HttpContract, "std.http"), source));
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class ContractConstructorTests : IDisposable
         using HttpFletModule http = new(new FletEventLoop());
 
         Assert.Empty(Codes(RealHost(http), source));
-        Assert.Empty(Codes(ContractHost(HttpContract, "http"), source));
+        Assert.Empty(Codes(ContractHost(HttpContract, "std.http"), source));
     }
 
     private const string Counters = """

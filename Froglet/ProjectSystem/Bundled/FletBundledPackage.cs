@@ -95,7 +95,7 @@ public sealed class FletBundledPackage
     /// <summary>Modules the package uses itself and that are not meant to be included by name.</summary>
     public IReadOnlyList<string> InternalModules { get; }
 
-    /// <summary>Earlier import paths of its modules, still resolved.</summary>
+    /// <summary>Earlier import paths of its one module (<see cref="Modules"/> has exactly one then), still resolved.</summary>
     public IReadOnlyList<string> Aliases { get; }
 
     /// <summary>The C# types behind it, by role (<see cref="FletBundledRoles"/>).</summary>

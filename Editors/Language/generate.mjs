@@ -274,7 +274,7 @@ function validateMetadata(value) {
     entry.name === "core" && entry.fileName === "core.fleti" &&
     entry.sourcePath === "EngineContracts/core.fleti"));
   assert.ok(value.interfaces.modules.some((entry) =>
-    entry.name === "http" && entry.fileName === "http.fleti" &&
+    entry.name === "std.http" && entry.fileName === "http.fleti" &&
     entry.sourcePath === "Bundled/std.http/interfaces/http.fleti"));
 
   assert.equal(value.variables.supportsNameFirst, true);

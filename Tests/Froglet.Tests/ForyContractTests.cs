@@ -15,7 +15,7 @@ public sealed class ForyContractTests
     {
         ForyFletModule fory = new();
         FletHost host = new FletHostBuilder().AddModule(fory).AddModule(new CodecFletModule(fory)).Build();
-        string generated = FletLibraryInterfaceGenerator.Generate(host, module);
+        string generated = FletLibraryInterfaceGenerator.Generate(host, "std." + module);
         string path = Path.Combine(FindRepositoryRoot(), "Bundled", "std." + module, "interfaces", $"{module}.fleti");
         // FROGLET_WRITE_CONTRACTS=1 rewrites the files after an interface change; the test then holds them.
         if (Environment.GetEnvironmentVariable("FROGLET_WRITE_CONTRACTS") == "1")

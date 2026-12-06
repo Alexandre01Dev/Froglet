@@ -257,6 +257,24 @@ public sealed class BundledCatalogTests
     }
 
     [Fact]
+    public void Renamed_modules_keep_their_old_paths_as_aliases() =>
+        Assert.Equal(
+            [new("codec", "std.codec"), new("fory", "std.fory"), new KeyValuePair<string, string>("http", "std.http")],
+            Catalog.ModuleAliases);
+
+    [Theory]
+    [InlineData("http", "std.http")]
+    [InlineData("fory", "std.fory")]
+    [InlineData("codec", "std.codec")]
+    [InlineData("std.http", null)]
+    [InlineData("nativeplatform", null)]
+    [InlineData("std", null)]
+    [InlineData("http.client", null)]
+    [InlineData("nope", null)]
+    public void An_alias_leads_to_its_module(string path, string? module) =>
+        Assert.Equal(module, Catalog.ModuleOfAlias(path));
+
+    [Fact]
     public void Capabilities_follow_the_modules()
     {
         Assert.Equal([FletCapabilities.Net], Catalog.Find("std.http")!.Capabilities);
@@ -342,6 +360,7 @@ public sealed class BundledCatalogTests
         Assert.Throws<ArgumentNullException>(() => FletBundledCatalog.EmbeddedFiles(null!));
         Assert.Throws<ArgumentNullException>(() => FletBundledCatalog.ReadShippedFile(null!));
         Assert.Throws<ArgumentNullException>(() => Catalog.PackageOfModule(null!));
+        Assert.Throws<ArgumentNullException>(() => Catalog.ModuleOfAlias(null!));
     }
 
     [Fact]

@@ -18,13 +18,16 @@ public sealed class BundledManifestReaderTests
             platforms     windows, linux
             modules       std.sample, std.sample.extra
             internal      nativesample
-            aliases       sample
             implementation {
                 module    = "Froglet.Sample.SampleModule"
                 generated = ["Froglet.Sample.A", "Froglet.Sample.B"]
             }
         }
         """.ReplaceLineEndings("\n");
+
+    // Aliases are older paths of a package's one module.
+    private static readonly string Aliased = Valid.Replace(
+        "modules       std.sample, std.sample.extra", "modules       std.sample\n    aliases       sample");
 
     private static FletBundledPackage? Read(string text, out List<string> errors, string folder = "std.sample",
         IReadOnlyList<string>? files = null)
@@ -60,7 +63,7 @@ public sealed class BundledManifestReaderTests
         Assert.Equal(["windows", "linux"], package.Platforms);
         Assert.Equal(["std.sample", "std.sample.extra"], package.Modules);
         Assert.Equal(["nativesample"], package.InternalModules);
-        Assert.Equal(["sample"], package.Aliases);
+        Assert.Empty(package.Aliases);
         Assert.Equal(["Froglet.Sample.SampleModule"], package.TypesFor(FletBundledRoles.Module));
         Assert.Equal(["Froglet.Sample.A", "Froglet.Sample.B"], package.TypesFor(FletBundledRoles.Generated));
         Assert.Empty(package.TypesFor(FletBundledRoles.Provider));
@@ -72,7 +75,7 @@ public sealed class BundledManifestReaderTests
     [InlineData("std.sample", true)]
     [InlineData("std.sample.extra", true)]
     [InlineData("nativesample", true)]
-    [InlineData("sample", true)]
+    [InlineData("sample", false)]
     [InlineData("std", false)]
     [InlineData("std.other", false)]
     [InlineData("Sample", false)]
@@ -230,11 +233,31 @@ public sealed class BundledManifestReaderTests
 
     [Fact]
     public void Aliases_are_module_paths() =>
-        AssertRefused(Valid.Replace("aliases       sample", "aliases       \"sample.\""), "a module path is lowercase");
+        AssertRefused(Aliased.Replace("aliases       sample", "aliases       \"sample.\""), "a module path is lowercase");
+
+    [Fact]
+    public void An_alias_stands_for_the_one_module_of_its_package()
+    {
+        FletBundledPackage? package = Read(Aliased, out List<string> errors);
+        Assert.Empty(errors);
+        Assert.Equal(["std.sample"], package!.Modules);
+        Assert.Equal(["sample"], package.Aliases);
+        Assert.True(package.Claims("sample"));
+    }
+
+    [Fact]
+    public void Aliases_of_a_package_with_two_modules_are_refused() =>
+        AssertRefused(
+            Aliased.Replace("modules       std.sample\n", "modules       std.sample, std.sample.extra\n"),
+            "list exactly one module");
+
+    [Fact]
+    public void Aliases_of_a_package_without_modules_are_refused() =>
+        AssertRefused(Aliased.Replace("    modules       std.sample\n", "    kind          feature\n"), "list exactly one module");
 
     [Fact]
     public void A_module_listed_in_two_fields_is_refused() =>
-        AssertRefused(Valid.Replace("aliases       sample", "aliases       std.sample"), "the module 'std.sample' is listed twice");
+        AssertRefused(Aliased.Replace("aliases       sample", "aliases       std.sample"), "the module 'std.sample' is listed twice");
 
     [Theory]
     [InlineData("implementation = \"x\"", "implementation is a block")]
