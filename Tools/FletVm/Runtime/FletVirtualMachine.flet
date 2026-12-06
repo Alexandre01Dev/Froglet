@@ -1,0 +1,2815 @@
+// Port of Froglet/Runtime/FletVirtualMachine.cs with .Closures.cs, .Enums.cs and .Records.cs, and of the parts of
+// FletValue.cs that need the machine: equality (an object's `equals` hook), display (`toString`), truthiness, the
+// hashing of Map keys (`hashCode`). The fast path (FletVirtualMachine.Fast.cs) is not ported: it runs the same
+// instructions with the same results and only skips checks it has proved (COMPARISON.md).
+//
+// C# throws FletVmErrorException out of an instruction and catches it in the loop; here a handler returns the
+// FletRuntimeError? it would have thrown. What C# lets escape the loop uncaught (an object hook that failed,
+// FletObjectHookException; an invalid bytecode state, InvalidOperationException) is `abortError`: set by whatever
+// meets it, read after each instruction, never handed to a `catch` of the program.
+import Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
+import Bytecode.FletClass.{FletClass, FletField, FletMethod};
+import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
+import Bytecode.OpCode.{opCodeName};
+import Runtime.Values.{FletList, FletMap, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal};
+import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
+import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
+import Host.Floats.{isNaN};
+import Host.Text.{recordKeyMarker, recordDisplaySeparator};
+
+/// What the machine asks of its host: the native functions and members a module may call, by name (C#'s FletHost
+/// with the modules registered on it). A function or member id is the host's own; -1 means the host has none of that
+/// name, -2 that C#'s standard library has it but this host does not (the machine refuses it, FLETVM02).
+export interface IFletHostModule {
+    fun resolveFunction(qualifiedName: String): Int
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any?
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int
+    fun memberMinimumArguments(id: Int): Int
+    fun memberMaximumArguments(id: Int): Int
+    fun memberQualifiedName(id: Int): String
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any?
+}
+
+/// FletExecutionResult.
+export class FletExecutionResult {
+    var isSuccess: Bool;
+    var value: Any?;
+    var error: FletRuntimeError?;
+    var executedInstructionCount: Int;
+
+    init(isSuccess: Bool, value: Any?, error: FletRuntimeError?, executedInstructionCount: Int) {
+        this.isSuccess = isSuccess;
+        this.value = value;
+        this.error = error;
+        this.executedInstructionCount = executedInstructionCount;
+    }
+}
+
+fun largestInt(): Int {
+    return 9223372036854775807;
+}
+
+fun smallestInt(): Int {
+    return -9223372036854775807 - 1;
+}
+
+/// Float's Equals: exact, NaN equal to NaN, 0 equal to -0 (GAPS.md §9: the host's `==` on two NaNs differs by tier).
+fun floatsEqual(left: Float, right: Float): Bool {
+    if (isNaN(left) || isNaN(right)) {
+        return isNaN(left) && isNaN(right);
+    }
+    return left == right;
+}
+
+fun asFloat(value: Any?): Float {
+    if (value is Int i) {
+        return Float(i);
+    }
+    if (value is Float f) {
+        return f;
+    }
+    return 0.0;
+}
+
+fun isNumber(value: Any?): Bool {
+    return value is Int || value is Float;
+}
+
+/// Display(OpCode) for the operators an error names.
+fun operatorText(op: Int): String {
+    match (op) {
+        17 => { return "+"; }
+        18 => { return "-"; }
+        19 => { return "*"; }
+        20 => { return "/"; }
+        21 => { return "%"; }
+        26 => { return "<"; }
+        27 => { return "<="; }
+        28 => { return ">"; }
+        29 => { return ">="; }
+        _ => { return opCodeName(op); }
+    }
+}
+
+/// FletValueKind's name, as C# writes `{left.Kind}` in an operator's error.
+fun kindName(value: Any?): String {
+    if (value == null) { return "Null"; }
+    if (value is Bool) { return "Bool"; }
+    if (value is Int) { return "Integer"; }
+    if (value is Float) { return "Float"; }
+    if (value is String) { return "String"; }
+    if (value is FletObject) { return "Object"; }
+    if (value is FletList) { return "List"; }
+    if (value is FletMap) { return "Map"; }
+    if (value is FletRuntimeError) { return "Error"; }
+    if (value is FletReference) { return "Reference"; }
+    if (value is FletLength) { return "Length"; }
+    if (value is FletLengthUnit) { return "LengthUnit"; }
+    if (value is FletClosure) { return "Function"; }
+    if (value is FletEnumValue) { return "Enum"; }
+    if (value is FletRecordValue) { return "Record"; }
+    return "Shared";
+}
+
+export class FletVirtualMachine {
+    var module: BytecodeModule;
+    var host: IFletHostModule;
+    var stack: List<Any?> = [];
+    var stackPointer: Int = 0;
+    var frames: List<CallFrame> = [];
+    var globals: List<Any?> = [];
+    var globalCells: List<FletReferenceCell?> = [];
+    var exceptionHandlers: List<ExceptionHandler> = [];
+    var caughtErrors: List<FletThrownError> = [];
+    /// _unhandledErrorValue: the value a `throw` no handler caught threw, which the `runtime.error` handlers receive
+    /// in place of the Error (hasUnhandledErrorValue, since a value may be null).
+    var unhandledErrorValue: Any? = null;
+    var hasUnhandledErrorValue: Bool = false;
+    var activeObjectHooks: List<String> = [];
+    var nativeFunctionIds: List<Int> = [];
+    var currentSourceIndex: Int = 0;
+    var spanStart: Int = 0;
+    var spanLength: Int = 0;
+    var nextObjectIdentity: Int = 1;
+    var nextSerial: Int = 1;
+    var executedInstructionCount: Int = 0;
+    var entryPoint: Int = 0;
+    var abortError: FletRuntimeError? = null;
+    var nativeFailure: FletRuntimeError? = null;
+    var activeDisplay: DisplayContext? = null;
+    /// Set when the module calls a native function the host does not have: the machine refuses to run it.
+    var loadError: FletRuntimeError? = null;
+
+    init(module: BytecodeModule, host: IFletHostModule) {
+        this.module = module;
+        this.host = host;
+        for (slot in 0..module.globalNames.length) {
+            this.globals.add(null);
+            this.globalCells.add(null);
+        }
+        for (function in module.functions) {
+            for (capture in function.captures) {
+                // FletCaptureSource.Global
+                if (capture.source == 2 && capture.slot >= 0 && capture.slot < this.globalCells.length && this.globalCells[capture.slot] == null) {
+                    this.globalCells[capture.slot] = FletReferenceCell(null);
+                }
+            }
+        }
+        for (index in 0..module.nativeNames.length) {
+            String name = module.nativeNames[index];
+            Int id = host.resolveFunction(name);
+            this.nativeFunctionIds.add(id);
+            if (id < 0 && this.loadError == null) {
+                var code = "FLETVM04";
+                if (id == -2) {
+                    code = "FLETVM02";
+                }
+                this.loadError = FletRuntimeError(code, "Native function '${name}' is not available in this virtual machine.", module.source().filePath, 0, 0);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Execution
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// Execute: runs the module's top level from its first instruction.
+    fun execute(): FletExecutionResult {
+        if (this.loadError != null) {
+            return FletExecutionResult(false, null, this.loadError, 0);
+        }
+        this.resetExecutionState(true);
+        this.nextObjectIdentity = 1;
+        FletExecutionResult result = this.executeInstructions(0, false, 0);
+        FletRuntimeError? error = result.error;
+        // A refusal (FLETVM) is this machine's, not the program's: no handler of the program sees it.
+        if (!result.isSuccess && error != null && !error.code.startsWith("FLETVM")) {
+            if (this.hasUnhandledErrorValue) {
+                this.dispatchUnhandledError(this.unhandledErrorValue);
+            } else {
+                this.dispatchUnhandledError(error);
+            }
+        }
+        return result;
+    }
+
+    /// DispatchUnhandledError: each `on runtime.error` handler taking one parameter, in order, receives what the
+    /// failed run threw (or its Error), on a fresh stack with the globals kept; the first one that fails ends it.
+    /// The run's own result stays the failure.
+    fun dispatchUnhandledError(value: Any?) {
+        for (handler in this.module.eventHandlers) {
+            if (handler.eventName != "runtime.error" || handler.parameterCount != 1) {
+                continue;
+            }
+            this.resetExecutionState(false);
+            this.push(value);
+            this.currentSourceIndex = handler.sourceIndex;
+            this.spanStart = handler.spanStart;
+            this.spanLength = handler.spanLength;
+            if (this.enterFunction(handler.functionId, 1, -1, null) != null) {
+                continue;
+            }
+            FletExecutionResult result = this.executeInstructions(this.entryPoint, true, 0);
+            if (!result.isSuccess) {
+                return;
+            }
+        }
+    }
+
+    fun resetExecutionState(clearGlobals: Bool) {
+        this.stack.clear();
+        this.stackPointer = 0;
+        this.frames.clear();
+        this.exceptionHandlers.clear();
+        this.caughtErrors.clear();
+        this.unhandledErrorValue = null;
+        this.hasUnhandledErrorValue = false;
+        if (!clearGlobals) {
+            return;
+        }
+        for (slot in 0..this.globals.length) {
+            this.globals[slot] = null;
+            if (this.globalCells[slot] != null) {
+                this.globalCells[slot] = FletReferenceCell(null);
+            }
+        }
+    }
+
+    fun failure(error: FletRuntimeError): FletExecutionResult {
+        return FletExecutionResult(false, null, error, this.executedInstructionCount);
+    }
+
+    /// The loop: what ExecuteInstructions does, instruction by instruction.
+    fun executeInstructions(start: Int, stopOnRootReturn: Bool, rootCallFrameDepth: Int): FletExecutionResult {
+        BytecodeModule module = this.module;
+        Int count = module.ops.length;
+        var ip = start;
+        while (ip < count) {
+            Int op = module.ops[ip];
+            Int operand = module.operands[ip];
+            Int operand2 = module.operands2[ip];
+            this.currentSourceIndex = module.sourceIndexes[ip];
+            this.spanStart = module.spanStarts[ip];
+            this.spanLength = module.spanLengths[ip];
+            this.executedInstructionCount += 1;
+            var next = ip + 1;
+            FletRuntimeError? error = null;
+            if (op == 0) {
+                // LoadConstant
+                this.push(module.constants[operand]);
+            } else if (op == 1) {
+                // LoadGlobal
+                this.push(this.loadGlobal(operand));
+            } else if (op == 2) {
+                // StoreGlobal
+                this.storeGlobal(operand, this.pop());
+            } else if (op == 3) {
+                // LoadLocal
+                this.push(this.loadLocal(operand));
+            } else if (op == 4) {
+                // StoreLocal
+                this.storeLocal(operand, this.pop());
+            } else if (op == 5) {
+                error = this.executeCreateLocalReference(operand);
+            } else if (op == 6) {
+                error = this.executeCreateGlobalReference(operand);
+            } else if (op == 7) {
+                error = this.executeCreateObjectFieldReference(operand, operand2);
+            } else if (op == 9) {
+                error = this.executeCreateIndexReference();
+            } else if (op == 10) {
+                error = this.executeLoadReference();
+            } else if (op == 11) {
+                error = this.executeStoreReference(true);
+            } else if (op == 12) {
+                error = this.executeStoreReference(false);
+            } else if (op == 13) {
+                error = this.executeTypeCheck(operand);
+            } else if (op == 14) {
+                error = this.executeTypeIs(operand);
+            } else if (op == 80) {
+                error = this.executeCastType(operand);
+            } else if (op == 15) {
+                // CopyValue
+                this.push(this.copyValue(this.pop()));
+            } else if (op == 16) {
+                // Duplicate
+                this.push(this.peekValue());
+            } else if (op >= 17 && op <= 21) {
+                error = this.executeBinary(op);
+            } else if (op == 22) {
+                error = this.executeNegate();
+            } else if (op == 23) {
+                // Not
+                this.push(!this.isTruthy(this.pop()));
+            } else if (op == 24 || op == 25) {
+                // Equal, NotEqual
+                Any? right = this.pop();
+                Any? left = this.pop();
+                Bool areEqual = this.valuesEqual(left, right);
+                if (op == 24) {
+                    this.push(areEqual);
+                } else {
+                    this.push(!areEqual);
+                }
+            } else if (op >= 26 && op <= 29) {
+                error = this.executeComparison(op);
+            } else if (op == 30) {
+                // ToBoolean
+                this.push(this.isTruthy(this.pop()));
+            } else if (op == 31) {
+                // Jump
+                next = operand;
+            } else if (op == 32) {
+                // JumpIfFalse
+                if (!this.isTruthy(this.pop())) {
+                    next = operand;
+                }
+            } else if (op == 60) {
+                error = this.executeMakeClosure(operand);
+            } else if (op == 61) {
+                // LoadUpvalue
+                FletReferenceCell? cell = this.getUpvalue(operand);
+                if (cell != null) {
+                    this.push(cell.value);
+                }
+            } else if (op == 62) {
+                // StoreUpvalue
+                FletReferenceCell? cell = this.getUpvalue(operand);
+                Any? value = this.pop();
+                if (cell != null) {
+                    cell.value = value;
+                }
+            } else if (op == 63) {
+                // CreateUpvalueReference
+                FletReferenceCell? cell = this.getUpvalue(operand);
+                if (cell != null) {
+                    this.push(this.externalReference(cell));
+                }
+            } else if (op == 65) {
+                this.freshLocalCell(operand);
+            } else if (op == 66) {
+                this.freshGlobalCell(operand);
+            } else if (op == 64) {
+                // CallValue
+                error = this.executeCallValue(operand2, ip);
+                if (error == null) {
+                    next = this.entryPoint;
+                }
+            } else if (op == 33) {
+                // CallFlet
+                error = this.enterFunction(operand, operand2, ip, null);
+                if (error == null) {
+                    next = this.entryPoint;
+                }
+            } else if (op == 34) {
+                // CallObjectMethod
+                error = this.executeObjectMethodCall(operand, operand2, ip);
+                if (error == null) {
+                    next = this.entryPoint;
+                }
+            } else if (op == 35) {
+                error = this.executeNativeCall(operand, operand2);
+            } else if (op == 36) {
+                error = this.executeCreateObject(operand);
+            } else if (op == 67) {
+                error = this.executeMakeEnum(operand, operand2);
+            } else if (op == 68) {
+                error = this.executeIsEnumVariant(operand, operand2);
+            } else if (op == 69) {
+                error = this.executeGetEnumPayload(operand);
+            } else if (op == 70) {
+                error = this.executeMakeRecord(operand, operand2);
+            } else if (op == 71) {
+                error = this.executeCopyRecord(operand);
+            } else if (op == 72) {
+                error = this.executeGetRecordField(operand, operand2);
+            } else if (op == 73) {
+                error = this.executeUpdateRecordField(operand, operand2);
+            } else if (op == 37) {
+                error = this.executeCreateError(operand);
+            } else if (op == 38) {
+                error = this.executeGetObjectField(operand, operand2);
+            } else if (op == 39) {
+                error = this.executeSetObjectField(operand, operand2, false);
+            } else if (op == 40) {
+                error = this.executeSetObjectField(operand, operand2, true);
+            } else if (op == 41) {
+                error = this.executeCreateList(operand);
+            } else if (op == 59) {
+                error = this.executeAppendChildren();
+            } else if (op == 42) {
+                error = this.executeCreateMap(operand);
+            } else if (op == 75) {
+                error = this.executeCreateCollection(operand);
+            } else if (op == 43) {
+                error = this.executeGetIndex();
+            } else if (op == 44) {
+                error = this.executeSetIndex();
+            } else if (op == 45) {
+                error = this.executeSliceList();
+            } else if (op == 46) {
+                error = this.executeGetIterationVersion();
+            } else if (op == 47) {
+                error = this.executeGetIterationCount();
+            } else if (op == 48) {
+                error = this.executeGetIterationItem();
+            } else if (op == 49) {
+                error = this.executeCheckRangeStep();
+            } else if (op == 50) {
+                // EnterTry
+                if (operand2 < 0 || operand2 >= module.constants.length || !(module.constants[operand2] is String)) {
+                    error = this.error("FLET9024", "ENTER_TRY contains an invalid catch type.");
+                } else {
+                    this.exceptionHandlers.add(ExceptionHandler(operand, this.constantText(operand2), this.frames.length, this.stackPointer));
+                }
+            } else if (op == 51) {
+                // LeaveTry
+                if (this.exceptionHandlers.length == 0) {
+                    return this.failure(this.error("FLET9024", "LEAVE_TRY was executed without an active handler."));
+                }
+                this.exceptionHandlers.removeAt(this.exceptionHandlers.length - 1);
+            } else if (op == 52) {
+                // LeaveCatch
+                if (this.caughtErrors.length == 0) {
+                    return this.failure(this.error("FLET9025", "LEAVE_CATCH was executed without an active caught error."));
+                }
+                this.caughtErrors.removeAt(this.caughtErrors.length - 1);
+            } else if (op == 53) {
+                // Throw
+                if (operand == 1 && this.caughtErrors.length == 0) {
+                    return this.failure(this.error("FLET9026", "A bare throw was executed without an active caught error."));
+                }
+                var thrown: FletThrownError? = null;
+                if (operand == 1) {
+                    thrown = this.caughtErrors[this.caughtErrors.length - 1];
+                    this.caughtErrors.removeAt(this.caughtErrors.length - 1);
+                } else {
+                    thrown = this.createThrownError(this.pop());
+                }
+                if (this.abortError != null) {
+                    return this.takeAbort();
+                }
+                if (thrown != null) {
+                    if (!this.tryHandleThrownError(thrown)) {
+                        this.unhandledErrorValue = thrown.value;
+                        this.hasUnhandledErrorValue = true;
+                        return this.failure(thrown.runtimeError);
+                    }
+                    next = this.entryPoint;
+                }
+            } else if (op == 54) {
+                // GetNativeProperty
+                error = this.executeNativeMember(operand, true, 0);
+            } else if (op == 55) {
+                // CallNativeMethod
+                error = this.executeNativeMember(operand, false, operand2);
+            } else if (op == 56) {
+                // Return
+                this.removeHandlersForCurrentFrame();
+                error = this.returnFromFunction();
+                if (error == null) {
+                    Int returnInstructionPointer = this.entryPoint;
+                    if (stopOnRootReturn && returnInstructionPointer == -1 && this.frames.length == rootCallFrameDepth) {
+                        Any? returned = this.pop();
+                        return FletExecutionResult(true, returned, null, this.executedInstructionCount);
+                    }
+                    next = returnInstructionPointer + 1;
+                }
+            } else if (op == 57) {
+                // Pop
+                this.pop();
+            } else if (op == 58) {
+                // Halt
+                return FletExecutionResult(true, null, null, this.executedInstructionCount);
+            } else if (op >= 0 && op <= 80) {
+                // CreateNativePropertyReference, CallExtern, the futures: not in this machine.
+                error = this.refuse("FLETVM01", "The opcode '${opCodeName(op)}' is not supported by this virtual machine.");
+            } else {
+                return this.failure(this.error("FLET9004", "Unknown opcode '${op}'."));
+            }
+            if (this.abortError != null) {
+                return this.takeAbort();
+            }
+            if (error != null) {
+                if (error.code.startsWith("FLETVM")) {
+                    return this.failure(error);
+                }
+                if (this.tryHandleThrownError(FletThrownError(error, error))) {
+                    next = this.entryPoint;
+                } else {
+                    return this.failure(error);
+                }
+            }
+            ip = next;
+        }
+        FletSourceText source = this.module.source();
+        return this.failure(FletRuntimeError("FLET9006", "Bytecode ended without HALT.", source.filePath, source.text.length, 0));
+    }
+
+    /// The error that stopped the machine, handed back once.
+    fun takeAbort(): FletExecutionResult {
+        FletRuntimeError? error = this.abortError;
+        this.abortError = null;
+        if (error == null) {
+            return this.failure(this.error("FLET9005", "Invalid bytecode state."));
+        }
+        return this.failure(error);
+    }
+
+    /// What C# throws as InvalidOperationException inside the loop: FLET9005, past every catch.
+    fun invalidState(message: String) {
+        if (this.abortError == null) {
+            this.abortError = FletRuntimeError("FLET9005", "Invalid bytecode state: ${message}", this.module.sources[this.currentSourceIndex].filePath, 0, 0);
+        }
+    }
+
+    /// A refusal: something the program does that this machine does not do. Never caught by the program.
+    fun refuse(code: String, message: String): FletRuntimeError {
+        return this.error(code, message);
+    }
+
+    /// Error(code, message, span): the current instruction's source and span.
+    fun error(code: String, message: String): FletRuntimeError {
+        FletSourceText source = this.module.sources[this.currentSourceIndex];
+        return FletRuntimeError(code, message, source.filePath, this.spanStart, this.spanLength);
+    }
+
+    /// For a native function or member: the call fails with this error.
+    fun fail(code: String, message: String): Any? {
+        this.nativeFailure = this.error(code, message);
+        return null;
+    }
+
+    fun constantText(index: Int): String {
+        Any? constant = this.module.constants[index];
+        if (constant is String text) {
+            return text;
+        }
+        return "";
+    }
+
+    fun isConstantString(index: Int): Bool {
+        return index >= 0 && index < this.module.constants.length && this.module.constants[index] is String;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Stack, locals, globals
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun push(value: Any?) {
+        if (this.stackPointer == this.stack.length) {
+            this.stack.add(value);
+        } else {
+            this.stack[this.stackPointer] = value;
+        }
+        this.stackPointer += 1;
+    }
+
+    fun pop(): Any? {
+        if (this.stackPointer == 0) {
+            this.invalidState("The value stack is empty.");
+            return null;
+        }
+        this.stackPointer -= 1;
+        Any? value = this.stack[this.stackPointer];
+        this.stack[this.stackPointer] = null;
+        return value;
+    }
+
+    fun peekValue(): Any? {
+        if (this.stackPointer == 0) {
+            this.invalidState("The value stack is empty.");
+            return null;
+        }
+        return this.stack[this.stackPointer - 1];
+    }
+
+    /// Makes the stack at least `required` long, so slots up to it can be written.
+    fun ensureStackLength(required: Int) {
+        while (this.stack.length < required) {
+            this.stack.add(null);
+        }
+    }
+
+    /// Drops the values from `start` to the top.
+    fun truncateStack(start: Int) {
+        var index = start;
+        while (index < this.stackPointer) {
+            this.stack[index] = null;
+            index += 1;
+        }
+        this.stackPointer = start;
+    }
+
+    fun currentFrame(slot: Int): CallFrame? {
+        if (this.frames.length == 0) {
+            this.invalidState("Local access requires an active call frame.");
+            return null;
+        }
+        CallFrame frame = this.frames[this.frames.length - 1];
+        if (slot < 0 || slot >= frame.localCount) {
+            this.invalidState("Local slot '${slot}' is outside the current call frame.");
+            return null;
+        }
+        return frame;
+    }
+
+    fun loadLocal(slot: Int): Any? {
+        CallFrame? frame = this.currentFrame(slot);
+        if (frame == null) {
+            return null;
+        }
+        List<FletReferenceCell?>? cells = frame.localCells;
+        if (cells != null) {
+            FletReferenceCell? cell = cells[slot];
+            if (cell != null) {
+                return cell.value;
+            }
+        }
+        return this.stack[frame.basePointer + slot];
+    }
+
+    fun storeLocal(slot: Int, value: Any?) {
+        CallFrame? frame = this.currentFrame(slot);
+        if (frame == null) {
+            return;
+        }
+        List<FletReferenceCell?>? cells = frame.localCells;
+        if (cells != null) {
+            FletReferenceCell? cell = cells[slot];
+            if (cell != null) {
+                cell.value = value;
+                return;
+            }
+        }
+        this.stack[frame.basePointer + slot] = value;
+    }
+
+    fun loadGlobal(slot: Int): Any? {
+        FletReferenceCell? cell = this.globalCells[slot];
+        if (cell != null) {
+            return cell.value;
+        }
+        return this.globals[slot];
+    }
+
+    fun storeGlobal(slot: Int, value: Any?) {
+        FletReferenceCell? cell = this.globalCells[slot];
+        if (cell != null) {
+            cell.value = value;
+        } else {
+            this.globals[slot] = value;
+        }
+    }
+
+    fun freshGlobalCell(slot: Int) {
+        FletReferenceCell? cell = this.globalCells[slot];
+        if (cell == null) {
+            this.invalidState("Invalid captured global slot.");
+            return;
+        }
+        this.globalCells[slot] = FletReferenceCell(cell.value);
+    }
+
+    fun freshLocalCell(slot: Int) {
+        CallFrame? frame = this.currentFrame(slot);
+        if (frame == null) {
+            return;
+        }
+        List<FletReferenceCell?>? cells = frame.localCells;
+        if (cells != null) {
+            FletReferenceCell? cell = cells[slot];
+            if (cell != null) {
+                cells[slot] = FletReferenceCell(cell.value);
+                return;
+            }
+        }
+        this.invalidState("Invalid captured local slot.");
+    }
+
+    fun getUpvalue(slot: Int): FletReferenceCell? {
+        if (this.frames.length > 0) {
+            List<FletReferenceCell>? cells = this.frames[this.frames.length - 1].upvalues;
+            if (cells != null && slot >= 0 && slot < cells.length) {
+                return cells[slot];
+            }
+        }
+        this.invalidState("Invalid upvalue slot.");
+        return null;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Calls
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// EnterFunction: checks the call and pushes its frame; `entryPoint` is where it starts.
+    fun enterFunction(functionId: Int, argumentCount: Int, returnInstructionPointer: Int, closure: FletClosure?): FletRuntimeError? {
+        if (functionId < 0 || functionId >= this.module.functions.length) {
+            return this.error("FLET9008", "Unknown Froglet function id '${functionId}'.");
+        }
+        FletFunction function = this.module.functions[functionId];
+        Int parameterCount = function.parameters.length;
+        if (function.localCount < parameterCount) {
+            return this.error("FLET9012", "Function '${function.name}' has fewer local slots than parameters.");
+        }
+        if (function.entryPoint < 0 || function.entryPoint >= this.module.ops.length) {
+            return this.error("FLET9013", "Function '${function.name}' has an invalid entry point.");
+        }
+        if (argumentCount != parameterCount) {
+            return this.error("FLET9009", "Function '${function.name}' expected ${parameterCount} argument(s), but bytecode supplied ${argumentCount}.");
+        }
+        if (argumentCount > this.stackPointer) {
+            return this.error("FLET9010", "Function call requires more arguments than the stack contains.");
+        }
+        Int basePointer = this.stackPointer - argumentCount;
+        for (index in 0..parameterCount) {
+            FletParameterInfo parameter = function.parameters[index];
+            var argument = this.stack[basePointer + index];
+            if (parameter.isReference) {
+                if (!(argument is FletReference)) {
+                    return this.error("FLET2007", "Parameter '${parameter.name}' requires a ref argument.");
+                }
+                this.push(argument);
+                FletRuntimeError? referenceError = this.executeLoadReference();
+                if (referenceError != null) {
+                    return referenceError;
+                }
+                argument = this.pop();
+            } else if (argument is FletReference) {
+                return this.error("FLET2007", "Parameter '${parameter.name}' does not accept a ref argument.");
+            }
+            var runtimeParameterType = parameter.runtimeTypeName;
+            if (runtimeParameterType == null) {
+                runtimeParameterType = parameter.typeName;
+            }
+            if (runtimeParameterType == null) {
+                continue;
+            }
+            if (!this.isRuntimeValueAssignableTo(argument, runtimeParameterType)) {
+                String declared = this.optionalText(parameter.typeName);
+                return this.error("FLET2005", "Parameter '${parameter.name}' expects '${declared}', but received '${typeNameOf(argument)}'.");
+            }
+        }
+        this.ensureStackLength(basePointer + function.localCount);
+        var slot = argumentCount;
+        while (slot < function.localCount) {
+            this.stack[basePointer + slot] = null;
+            slot += 1;
+        }
+        var closureCellCount = 0;
+        var upvalues: List<FletReferenceCell>? = null;
+        if (closure != null) {
+            closureCellCount = closure.cells.length;
+            upvalues = closure.cells;
+        }
+        if (function.captures.length != closureCellCount) {
+            return this.error("FLET9012", "A closure requires its captured environment.");
+        }
+        var localCells: List<FletReferenceCell?>? = null;
+        if (function.capturedLocals.length > 0) {
+            List<FletReferenceCell?> cells = [];
+            for (k in 0..function.localCount) {
+                cells.add(null);
+            }
+            for (captured in function.capturedLocals) {
+                if (captured < 0 || captured >= function.localCount) {
+                    return this.error("FLET9012", "A captured local slot is invalid.");
+                }
+                cells[captured] = FletReferenceCell(this.stack[basePointer + captured]);
+            }
+            localCells = cells;
+        }
+        this.stackPointer = basePointer + function.localCount;
+        this.frames.add(CallFrame(returnInstructionPointer, basePointer, function.localCount, functionId, localCells, upvalues));
+        this.entryPoint = function.entryPoint;
+        return null;
+    }
+
+    fun optionalText(text: String?): String {
+        if (text == null) {
+            return "";
+        }
+        return text;
+    }
+
+    /// ReturnFromFunction: `entryPoint` becomes the instruction the call was made from.
+    fun returnFromFunction(): FletRuntimeError? {
+        if (this.frames.length == 0) {
+            return this.error("FLET9011", "RETURN was executed without an active call frame.");
+        }
+        Any? returnValue = this.pop();
+        CallFrame frame = this.frames[this.frames.length - 1];
+        this.frames.removeAt(this.frames.length - 1);
+        FletFunction function = this.module.functions[frame.functionId];
+        var runtimeReturnType = function.runtimeReturnTypeName;
+        if (runtimeReturnType == null) {
+            runtimeReturnType = function.returnTypeName;
+        }
+        if (runtimeReturnType != null && !this.isRuntimeValueAssignableTo(returnValue, runtimeReturnType)) {
+            return this.error("FLET2006", "Function '${function.name}' expects return type '${this.optionalText(function.returnTypeName)}', but returned '${typeNameOf(returnValue)}'.");
+        }
+        this.truncateStack(frame.basePointer);
+        this.push(returnValue);
+        this.entryPoint = frame.returnInstructionPointer;
+        return null;
+    }
+
+    fun executeObjectMethodCall(nameConstant: Int, argumentCount: Int, instructionPointer: Int): FletRuntimeError? {
+        if (!this.isConstantString(nameConstant)) {
+            return this.error("FLET9017", "Method-call bytecode contains an invalid member name.");
+        }
+        if (argumentCount < 0 || argumentCount + 1 > this.stackPointer) {
+            return this.error("FLET9010", "Method call requires more values than the stack contains.");
+        }
+        Any? receiverValue = this.stack[this.stackPointer - argumentCount - 1];
+        if (receiverValue is FletObject receiver) {
+            String methodName = this.constantText(nameConstant);
+            FletMethod? method = receiver.classDefinition.findMethod(methodName);
+            if (method == null) {
+                return this.error("FLET2404", "Class '${receiver.classDefinition.name}' has no method '${methodName}'.");
+            }
+            if (method.isAbstract || method.functionId < 0) {
+                return this.error("FLET2405", "Abstract method '${receiver.classDefinition.name}.${methodName}' has no implementation.");
+            }
+            return this.enterFunction(method.functionId, argumentCount + 1, instructionPointer, null);
+        }
+        return this.error("FLET2404", "Method calls on Froglet objects require an object receiver.");
+    }
+
+    fun executeMakeClosure(functionId: Int): FletRuntimeError? {
+        if (functionId < 0 || functionId >= this.module.functions.length) {
+            return this.error("FLET9008", "Closure references an unknown function.");
+        }
+        FletFunction function = this.module.functions[functionId];
+        List<FletReferenceCell> cells = [];
+        for (capture in function.captures) {
+            var cell: FletReferenceCell? = null;
+            if (capture.source == 2) {
+                if (capture.slot >= 0 && capture.slot < this.globalCells.length) {
+                    cell = this.globalCells[capture.slot];
+                }
+            } else if (this.frames.length > 0) {
+                CallFrame frame = this.frames[this.frames.length - 1];
+                if (capture.source == 0) {
+                    List<FletReferenceCell?>? localCells = frame.localCells;
+                    if (localCells != null && capture.slot >= 0 && capture.slot < frame.localCount) {
+                        cell = localCells[capture.slot];
+                    }
+                } else if (capture.source == 1) {
+                    List<FletReferenceCell>? upvalues = frame.upvalues;
+                    if (upvalues != null && capture.slot >= 0 && capture.slot < upvalues.length) {
+                        cell = upvalues[capture.slot];
+                    }
+                }
+            }
+            if (cell == null) {
+                return this.error("FLET9012", "Invalid closure capture metadata.");
+            }
+            cells.add(cell);
+        }
+        this.push(FletClosure(functionId, cells, this.takeSerial()));
+        return null;
+    }
+
+    fun takeSerial(): Int {
+        Int serial = this.nextSerial;
+        this.nextSerial += 1;
+        return serial;
+    }
+
+    fun takeIdentity(): Int {
+        Int identity = this.nextObjectIdentity;
+        this.nextObjectIdentity += 1;
+        return identity;
+    }
+
+    fun executeCallValue(argumentCount: Int, returnInstructionPointer: Int): FletRuntimeError? {
+        Int targetIndex = this.stackPointer - argumentCount - 1;
+        if (targetIndex < 0) {
+            return this.error("FLET9010", "Function call is missing a target or arguments.");
+        }
+        Any? target = this.stack[targetIndex];
+        if (target is FletClosure closure) {
+            FletFunction function = this.module.functions[closure.functionId];
+            if (argumentCount != function.parameters.length) {
+                return this.error("FLET2029", "Function expects ${function.parameters.length} argument(s), but received ${argumentCount}.");
+            }
+            for (k in 0..argumentCount) {
+                this.stack[targetIndex + k] = this.stack[targetIndex + k + 1];
+            }
+            this.stackPointer -= 1;
+            this.stack[this.stackPointer] = null;
+            return this.enterFunction(closure.functionId, argumentCount, returnInstructionPointer, closure);
+        }
+        return this.error("FLET2028", "The called value is not a function belonging to this runtime.");
+    }
+
+    fun executeNativeCall(nativeIndex: Int, argumentCount: Int): FletRuntimeError? {
+        if (argumentCount > this.stackPointer) {
+            return this.error("FLET9007", "Native call requires more arguments than the stack contains.");
+        }
+        Int id = this.nativeFunctionIds[nativeIndex];
+        Int start = this.stackPointer - argumentCount;
+        List<Any?> arguments = [];
+        for (k in 0..argumentCount) {
+            arguments.add(this.stack[start + k]);
+        }
+        Any? result = this.host.callFunction(this, id, arguments);
+        this.truncateStack(start);
+        FletRuntimeError? failure = this.nativeFailure;
+        if (failure != null) {
+            this.nativeFailure = null;
+            return failure;
+        }
+        this.push(result);
+        return null;
+    }
+
+    /// ExecuteNativeMember: a property (`isProperty`) or a method of a built-in type, the receiver under the
+    /// arguments on the stack.
+    fun executeNativeMember(nameConstant: Int, isProperty: Bool, argumentCount: Int): FletRuntimeError? {
+        Int valueCount = argumentCount + 1;
+        if (valueCount > this.stackPointer) {
+            return this.error("FLET9007", "Native member call requires more values than the stack contains.");
+        }
+        if (!this.isConstantString(nameConstant)) {
+            return this.error("FLET9014", "Native member bytecode contains an invalid member name.");
+        }
+        Int receiverIndex = this.stackPointer - valueCount;
+        Any? receiver = this.stack[receiverIndex];
+        String receiverType = typeNameOf(receiver);
+        String memberName = this.constantText(nameConstant);
+        if (isProperty && argumentCount == 0) {
+            if (receiver is FletLength length) {
+                if (memberName == "value") {
+                    this.truncateStack(receiverIndex);
+                    this.push(length.value);
+                    return null;
+                }
+                if (memberName == "unit") {
+                    this.truncateStack(receiverIndex);
+                    this.push(FletLengthUnit(length.unit));
+                    return null;
+                }
+            }
+            if (receiver is FletObject errorObject) {
+                if (errorObject.classDefinition.isAssignableTo("Error") && (memberName == "code" || memberName == "message" || memberName == "filePath")) {
+                    Int slot = errorObject.fieldSlot(memberName);
+                    if (slot >= 0) {
+                        this.truncateStack(receiverIndex);
+                        this.push(errorObject.fields[slot]);
+                        return null;
+                    }
+                }
+            }
+        }
+        Int id = this.host.resolveMember(receiverType, memberName, isProperty);
+        if (id == -2) {
+            return this.refuse("FLETVM02", "The member '${receiverType}.${memberName}' is not supported by this virtual machine.");
+        }
+        if (id < 0) {
+            var kindText = "method";
+            if (isProperty) {
+                kindText = "property";
+            }
+            return this.error("FLET3004", "Type '${receiverType}' has no ${kindText} '${memberName}'.");
+        }
+        if (argumentCount < this.host.memberMinimumArguments(id) || argumentCount > this.host.memberMaximumArguments(id)) {
+            return this.error("FLET9015", "Native member '${this.host.memberQualifiedName(id)}' received an invalid argument count.");
+        }
+        List<Any?> arguments = [];
+        for (k in 0..valueCount) {
+            arguments.add(this.stack[receiverIndex + k]);
+        }
+        Any? result = this.host.callMember(this, id, arguments);
+        this.truncateStack(receiverIndex);
+        FletRuntimeError? failure = this.nativeFailure;
+        if (failure != null) {
+            this.nativeFailure = null;
+            return failure;
+        }
+        this.push(result);
+        return null;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Errors
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun executeCreateError(argumentCount: Int): FletRuntimeError? {
+        if (argumentCount < 1 || argumentCount > 2 || argumentCount > this.stackPointer) {
+            return this.error("FLET9027", "Error construction has invalid argument metadata.");
+        }
+        if (argumentCount == 1) {
+            Any? messageValue = this.pop();
+            if (messageValue is String message) {
+                this.push(this.error("FLET4000", message));
+                return null;
+            }
+            return this.error("FLET2005", "Error message must be a String.");
+        }
+        Any? messageValue = this.pop();
+        Any? codeValue = this.pop();
+        if (messageValue is String message) {
+            if (codeValue is String code) {
+                this.push(this.error(code, message));
+                return null;
+            }
+        }
+        return this.error("FLET2005", "Error code and message must be Strings.");
+    }
+
+    fun readErrorString(errorObject: FletObject, fieldName: String, fallback: String): String {
+        Int slot = errorObject.fieldSlot(fieldName);
+        if (slot >= 0) {
+            Any? value = errorObject.fields[slot];
+            if (value is String text) {
+                if (text.length > 0) {
+                    return text;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    fun createThrownError(value: Any?): FletThrownError {
+        if (value is FletRuntimeError runtimeError) {
+            return FletThrownError(value, runtimeError);
+        }
+        if (value is FletObject errorObject) {
+            if (errorObject.classDefinition.isAssignableTo("Error")) {
+                String className = errorObject.classDefinition.name;
+                String code = this.readErrorString(errorObject, "code", className);
+                String message = this.readErrorString(errorObject, "message", className);
+                String filePath = this.readErrorString(errorObject, "filePath", this.module.sources[this.currentSourceIndex].filePath);
+                return FletThrownError(value, FletRuntimeError(code, message, filePath, this.spanStart, this.spanLength));
+            }
+        }
+        FletRuntimeError wrapped = this.error("FLET4000", this.toDisplayString(value));
+        return FletThrownError(wrapped, wrapped);
+    }
+
+    /// TryHandleThrownError: unwinds to the innermost handler whose catch type takes the value; `entryPoint` is its
+    /// catch block.
+    fun tryHandleThrownError(thrown: FletThrownError): Bool {
+        var found: ExceptionHandler? = null;
+        while (this.exceptionHandlers.length > 0) {
+            ExceptionHandler candidate = this.exceptionHandlers[this.exceptionHandlers.length - 1];
+            this.exceptionHandlers.removeAt(this.exceptionHandlers.length - 1);
+            if (!this.isValueAssignableTo(thrown.value, candidate.catchTypeName)) {
+                continue;
+            }
+            found = candidate;
+            break;
+        }
+        if (found == null) {
+            return false;
+        }
+        while (this.frames.length > found.callFrameDepth) {
+            CallFrame frame = this.frames[this.frames.length - 1];
+            this.frames.removeAt(this.frames.length - 1);
+            this.truncateStack(frame.basePointer);
+        }
+        this.truncateStack(found.stackPointer);
+        this.push(thrown.value);
+        this.caughtErrors.add(thrown);
+        this.entryPoint = found.catchInstructionPointer;
+        return true;
+    }
+
+    fun removeHandlersForCurrentFrame() {
+        var index = this.exceptionHandlers.length - 1;
+        while (index >= 0) {
+            if (this.exceptionHandlers[index].callFrameDepth == this.frames.length) {
+                this.exceptionHandlers.removeAt(index);
+            }
+            index -= 1;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Arithmetic and comparison
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun executeBinary(op: Int): FletRuntimeError? {
+        Any? right = this.pop();
+        Any? left = this.pop();
+        if (op == 17) {
+            if (left is String leftText) {
+                if (right is String rightText) {
+                    this.push(leftText + rightText);
+                    return null;
+                }
+            }
+        }
+        if (left is FletLength || right is FletLength) {
+            return this.executeLengthBinary(op, left, right);
+        }
+        if (!isNumber(left) || !isNumber(right)) {
+            return this.error("FLET2001", "Operator '${operatorText(op)}' requires numeric operands, found ${kindName(left)} and ${kindName(right)}.");
+        }
+        if ((op == 20 || op == 21) && asFloat(right) == 0.0) {
+            return this.error("FLET2002", "Division by zero.");
+        }
+        if (left is Int a) {
+            if (right is Int b) {
+                Int? result = integerResult(op, a, b);
+                if (result == null) {
+                    return this.error("FLET2003", "Integer arithmetic overflow.");
+                }
+                this.push(result);
+                return null;
+            }
+        }
+        Float x = asFloat(left);
+        Float y = asFloat(right);
+        if (op == 17) {
+            this.push(x + y);
+        } else if (op == 18) {
+            this.push(x - y);
+        } else if (op == 19) {
+            this.push(x * y);
+        } else if (op == 20) {
+            this.push(x / y);
+        } else {
+            this.push(x % y);
+        }
+        return null;
+    }
+
+    fun executeLengthBinary(op: Int, left: Any?, right: Any?): FletRuntimeError? {
+        if (left is FletLength leftLength) {
+            if (right is FletLength rightLength) {
+                if (op == 17 || op == 18) {
+                    if (leftLength.unit != rightLength.unit) {
+                        return this.error("FLET2001", "Length arithmetic requires matching units, found '${leftLength.unitText()}' and '${rightLength.unitText()}'.");
+                    }
+                    var sum = leftLength.value - rightLength.value;
+                    if (op == 17) {
+                        sum = leftLength.value + rightLength.value;
+                    }
+                    if (!(sum - sum == 0.0)) {
+                        return this.error("FLET2003", "Length arithmetic overflow.");
+                    }
+                    this.push(FletLength(sum, leftLength.unit));
+                    return null;
+                }
+            }
+            if (isNumber(right) && (op == 19 || op == 20)) {
+                Float scalar = asFloat(right);
+                if (op == 20 && scalar == 0.0) {
+                    return this.error("FLET2002", "Division by zero.");
+                }
+                var scaled = leftLength.value / scalar;
+                if (op == 19) {
+                    scaled = leftLength.value * scalar;
+                }
+                if (!(scaled - scaled == 0.0)) {
+                    return this.error("FLET2003", "Length arithmetic overflow.");
+                }
+                this.push(FletLength(scaled, leftLength.unit));
+                return null;
+            }
+        }
+        if (right is FletLength length) {
+            if (isNumber(left) && op == 19) {
+                Float product = asFloat(left) * length.value;
+                if (!(product - product == 0.0)) {
+                    return this.error("FLET2003", "Length arithmetic overflow.");
+                }
+                this.push(FletLength(product, length.unit));
+                return null;
+            }
+        }
+        return this.error("FLET2001", "Operator '${operatorText(op)}' is not defined for '${typeNameOf(left)}' and '${typeNameOf(right)}'.");
+    }
+
+    fun executeNegate(): FletRuntimeError? {
+        Any? value = this.pop();
+        if (value is FletLength length) {
+            this.push(FletLength(0.0 - length.value, length.unit));
+            return null;
+        }
+        if (value is Int i) {
+            if (i == smallestInt()) {
+                return this.error("FLET2003", "Integer arithmetic overflow.");
+            }
+            this.push(0 - i);
+            return null;
+        }
+        if (value is Float f) {
+            this.push(negateFloat(f));
+            return null;
+        }
+        return this.error("FLET2001", "Unary '-' requires a number, found ${kindName(value)}.");
+    }
+
+    fun executeComparison(op: Int): FletRuntimeError? {
+        Any? right = this.pop();
+        Any? left = this.pop();
+        if (left is FletLength leftLength) {
+            if (right is FletLength rightLength) {
+                if (leftLength.unit != rightLength.unit) {
+                    return this.error("FLET2001", "Length comparison requires matching units.");
+                }
+                this.push(compareFloats(op, leftLength.value, rightLength.value));
+                return null;
+            }
+        }
+        if (!isNumber(left) || !isNumber(right)) {
+            return this.error("FLET2001", "Operator '${operatorText(op)}' requires numeric operands, found ${kindName(left)} and ${kindName(right)}.");
+        }
+        // C# compares two Ints as doubles too (FletVirtualMachine.ExecuteComparison): ported as it is.
+        this.push(compareFloats(op, asFloat(left), asFloat(right)));
+        return null;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Type checks
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun executeTypeCheck(typeConstant: Int): FletRuntimeError? {
+        if (!this.isConstantString(typeConstant)) {
+            return this.error("FLET9016", "Type-check bytecode contains an invalid type name.");
+        }
+        Any? value = this.peekValue();
+        String expectedType = this.constantText(typeConstant);
+        if (this.isRuntimeValueAssignableTo(value, expectedType)) {
+            return null;
+        }
+        var nominalRecordNote = "";
+        if (value is FletRecordValue) {
+            nominalRecordNote = " (record type identity does not match)";
+        }
+        return this.error("FLET2005", "Expected a value of type '${this.displayTypeName(expectedType)}', found '${typeNameOf(value)}'${nominalRecordNote}.");
+    }
+
+    fun executeTypeIs(typeConstant: Int): FletRuntimeError? {
+        if (!this.isConstantString(typeConstant)) {
+            return this.error("FLET9028", "TYPE_IS contains an invalid type name.");
+        }
+        this.push(this.isRuntimeValueAssignableTo(this.pop(), this.constantText(typeConstant)));
+        return null;
+    }
+
+    fun executeCastType(typeConstant: Int): FletRuntimeError? {
+        if (!this.isConstantString(typeConstant)) {
+            return this.error("FLET9028", "CAST_TYPE contains an invalid type name.");
+        }
+        Any? value = this.peekValue();
+        String typeName = this.constantText(typeConstant);
+        if (this.isRuntimeValueAssignableTo(value, typeName)) {
+            return null;
+        }
+        return this.error("FLET2012", describeFailedCast(value, this.displayTypeName(typeName)));
+    }
+
+    fun displayTypeName(runtimeTypeName: String): String {
+        return displayRuntimeTypeName(runtimeTypeName, recordKeyMarker(), recordDisplaySeparator());
+    }
+
+    /// IsRuntimeValueAssignableTo (FletVirtualMachine.Records.cs, the unresolved path; the resolved one is a cache of
+    /// the same answers, FletRuntimeTypeCheck.cs).
+    fun isRuntimeValueAssignableTo(start: Any?, expected: String): Bool {
+        var value = start;
+        var expectedTypeName = expected;
+        while (true) {
+            if (isNullableType(expectedTypeName)) {
+                if (value == null) {
+                    return true;
+                }
+                expectedTypeName = nonNullableTypeName(expectedTypeName);
+                continue;
+            }
+            List<String>? results = resultTypes(expectedTypeName);
+            if (results == null) {
+                break;
+            }
+            if (value is FletEnumValue result) {
+                if (result.enumName != "Result" || result.payload.length != 1) {
+                    return false;
+                }
+                if (result.variantName == "Ok") {
+                    expectedTypeName = results[0];
+                } else if (result.variantName == "Err") {
+                    expectedTypeName = results[1];
+                } else {
+                    return false;
+                }
+                value = result.payload[0];
+                continue;
+            }
+            return false;
+        }
+        FletRecordDefinition? record = this.module.findRecordDefinition(expectedTypeName);
+        if (record != null) {
+            if (value is FletRecordValue recordValue) {
+                return recordValue.definition.id == record.id;
+            }
+            return false;
+        }
+        if (value is FletRecordValue) {
+            return expectedTypeName == "Any";
+        }
+        return this.isValueAssignableTo(value, expectedTypeName);
+    }
+
+    /// FletTypeFacts.IsValueAssignableTo (with IsFunctionValueAssignableTo): a closure's function comes from this
+    /// machine's module.
+    fun isValueAssignableTo(value: Any?, targetTypeName: String): Bool {
+        if (isFunctionType(targetTypeName)) {
+            return this.isFunctionValueAssignableTo(value, targetTypeName);
+        }
+        if (isNullableType(targetTypeName)) {
+            return value == null || this.isValueAssignableTo(value, nonNullableTypeName(targetTypeName));
+        }
+        List<String>? results = resultTypes(targetTypeName);
+        if (results != null) {
+            if (value is FletEnumValue result) {
+                if (result.enumName != "Result" || result.payload.length != 1) {
+                    return false;
+                }
+                if (result.variantName == "Ok") {
+                    return this.isValueAssignableTo(result.payload[0], results[0]);
+                }
+                if (result.variantName == "Err") {
+                    return this.isValueAssignableTo(result.payload[0], results[1]);
+                }
+            }
+            return false;
+        }
+        if (targetTypeName == "Any") {
+            return value != null;
+        }
+        if (targetTypeName == "Number") {
+            return isNumber(value);
+        }
+        if (targetTypeName == "Duration" || targetTypeName == "Angle") {
+            return value is Float;
+        }
+        if (targetTypeName == "Pointer") {
+            return value is Int;
+        }
+        if (targetTypeName == "Length") {
+            return value is FletLength;
+        }
+        if (targetTypeName == "LengthUnit") {
+            return value is FletLengthUnit;
+        }
+        FletNumericType? numeric = numericType(targetTypeName);
+        if (numeric != null) {
+            if (value is Int i) {
+                return numeric.containsInteger(i);
+            }
+            if (value is Float f) {
+                return numeric.containsFloat(f);
+            }
+            return false;
+        }
+        if (value is FletObject objectValue) {
+            return objectValue.classDefinition.isAssignableTo(targetTypeName);
+        }
+        if (value is FletRecordValue) {
+            return false;
+        }
+        if (targetTypeName == "Future" || (targetTypeName.startsWith("Future<") && targetTypeName.endsWith(">"))) {
+            return false;
+        }
+        return isTypeAssignableTo(typeNameOf(value), targetTypeName);
+    }
+
+    fun isFunctionValueAssignableTo(value: Any?, targetTypeName: String): Bool {
+        if (value is FletClosure closure) {
+            List<String>? parts = functionTypeParts(targetTypeName);
+            if (parts == null) {
+                return false;
+            }
+            FletFunction function = this.module.functions[closure.functionId];
+            Int parameterCount = parts.length - 1;
+            if (function.parameters.length != parameterCount) {
+                return false;
+            }
+            for (i in 0..parameterCount) {
+                FletParameterInfo parameter = function.parameters[i];
+                if (parameter.isReference) {
+                    return false;
+                }
+                var declared = parameter.runtimeTypeName;
+                if (declared == null) {
+                    declared = parameter.typeName;
+                }
+                if (declared == null) {
+                    declared = "Any";
+                }
+                if (declared != parts[i]) {
+                    return false;
+                }
+            }
+            var returnType = function.runtimeReturnTypeName;
+            if (returnType == null) {
+                returnType = function.returnTypeName;
+            }
+            if (returnType == null) {
+                returnType = "Any";
+            }
+            return returnType == parts[parameterCount];
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Objects
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun executeCreateObject(classId: Int): FletRuntimeError? {
+        if (classId < 0 || classId >= this.module.classes.length) {
+            return this.error("FLET2401", "Unknown class id '${classId}'.");
+        }
+        FletClass classDefinition = this.module.classes[classId];
+        if (classDefinition.isInterface) {
+            return this.error("FLET2401", "Interface '${classDefinition.name}' cannot be instantiated.");
+        }
+        if (classDefinition.isAbstract) {
+            return this.error("FLET2401", "Abstract class '${classDefinition.name}' cannot be instantiated.");
+        }
+        Int identity = this.takeIdentity();
+        FletObject created = this.createObject(classDefinition, identity);
+        if (this.abortError != null) {
+            return null;
+        }
+        this.push(created);
+        return null;
+    }
+
+    /// FletObject.Create: the fields at their defaults, an empty List or Map taking the next identities.
+    fun createObject(classDefinition: FletClass, identity: Int): FletObject {
+        FletObject created = FletObject(classDefinition, identity);
+        for (field in classDefinition.fields) {
+            if (field.defaultKind == 1) {
+                created.fields.add(FletList(this.takeIdentity()));
+            } else if (field.defaultKind == 2) {
+                created.fields.add(FletMap(this.takeIdentity()));
+            } else if (field.defaultKind >= 3) {
+                if (this.abortError == null) {
+                    this.abortError = this.refuse("FLETVM03", "The field '${classDefinition.name}.${field.name}' defaults to a collection this virtual machine does not support.");
+                }
+                created.fields.add(null);
+            } else {
+                created.fields.add(field.defaultValue);
+            }
+        }
+        return created;
+    }
+
+    /// CopyValue: a struct is copied wherever it is assigned; everything else is shared.
+    fun copyValue(value: Any?): Any? {
+        if (value is FletObject objectValue) {
+            if (objectValue.classDefinition.isStruct) {
+                Int identity = this.takeIdentity();
+                return this.copyObject(objectValue, identity);
+            }
+        }
+        return value;
+    }
+
+    /// FletArrayObject.Copy: a new object (its defaults built, as the constructor does) given copies of the fields.
+    fun copyObject(source: FletObject, identity: Int): FletObject {
+        FletObject copy = this.createObject(source.classDefinition, identity);
+        for (index in 0..source.fields.length) {
+            copy.fields[index] = this.copyValue(source.fields[index]);
+        }
+        return copy;
+    }
+
+    fun objectAndField(receiver: Any?, fieldSlot: Int, classId: Int): FletObject? {
+        if (receiver is FletObject objectValue) {
+            if (!objectValue.classDefinition.isCompatibleWithClassId(classId) || fieldSlot < 0 || fieldSlot >= objectValue.classDefinition.fields.length) {
+                return null;
+            }
+            return objectValue;
+        }
+        return null;
+    }
+
+    fun fieldAccessError(receiver: Any?): FletRuntimeError {
+        if (receiver is FletObject objectValue) {
+            return this.error("FLET2401", "Invalid field access for class '${objectValue.classDefinition.name}'.");
+        }
+        return this.error("FLET2401", "Field access requires a Froglet object.");
+    }
+
+    fun executeGetObjectField(fieldSlot: Int, classId: Int): FletRuntimeError? {
+        Any? receiver = this.pop();
+        FletObject? objectValue = this.objectAndField(receiver, fieldSlot, classId);
+        if (objectValue == null) {
+            return this.fieldAccessError(receiver);
+        }
+        this.push(objectValue.fields[fieldSlot]);
+        return null;
+    }
+
+    fun fieldAssignmentError(field: FletField, value: Any?): FletRuntimeError? {
+        if (field.isConst) {
+            return this.error("FLET2402", "Cannot assign to constant field '${field.name}'.");
+        }
+        String? declared = field.typeName;
+        if (declared != null) {
+            var runtimeType = field.runtimeTypeName;
+            if (runtimeType == null) {
+                runtimeType = declared;
+            }
+            if (!this.isRuntimeValueAssignableTo(value, runtimeType)) {
+                return this.error("FLET2403", "Field '${field.name}' expects '${declared}', but received '${typeNameOf(value)}'.");
+            }
+        }
+        return null;
+    }
+
+    fun executeSetObjectField(fieldSlot: Int, classId: Int, allowReadOnly: Bool): FletRuntimeError? {
+        Any? fieldValue = this.pop();
+        Any? receiver = this.pop();
+        FletObject? objectValue = this.objectAndField(receiver, fieldSlot, classId);
+        if (objectValue == null) {
+            return this.fieldAccessError(receiver);
+        }
+        FletRuntimeError? assignmentError = this.fieldAssignmentError(objectValue.classDefinition.fields[fieldSlot], fieldValue);
+        if (assignmentError != null) {
+            return assignmentError;
+        }
+        objectValue.fields[fieldSlot] = fieldValue;
+        this.push(fieldValue);
+        return null;
+    }
+
+    /// InvokeObjectHook: runs `equals`, `hashCode` or `toString` on an object, in the middle of an instruction, as a
+    /// call that returns to nowhere. A failure stops the whole run (FletObjectHookException).
+    fun invokeObjectHook(receiver: FletObject, method: FletMethod, arguments: List<Any?>): Any? {
+        String hookKey = "${receiver.identity}:${method.name}";
+        for (active in this.activeObjectHooks) {
+            if (active == hookKey) {
+                if (this.abortError == null) {
+                    this.abortError = this.error("FLET2601", "Value method '${receiver.classDefinition.name}.${method.name}' called itself recursively.");
+                }
+                return null;
+            }
+        }
+        this.activeObjectHooks.add(hookKey);
+        Int stackBase = this.stackPointer;
+        Int callFrameBase = this.frames.length;
+        Int sourceIndex = this.currentSourceIndex;
+        Int savedSpanStart = this.spanStart;
+        Int savedSpanLength = this.spanLength;
+        Int savedEntryPoint = this.entryPoint;
+        this.push(receiver);
+        for (argument in arguments) {
+            this.push(argument);
+        }
+        this.spanStart = 0;
+        this.spanLength = 0;
+        this.currentSourceIndex = 0;
+        var result: Any? = null;
+        FletRuntimeError? callError = this.enterFunction(method.functionId, arguments.length + 1, -1, null);
+        if (callError != null) {
+            this.abortError = callError;
+        } else {
+            FletExecutionResult run = this.executeInstructions(this.entryPoint, true, callFrameBase);
+            if (run.isSuccess) {
+                result = run.value;
+            } else {
+                this.abortError = run.error;
+            }
+        }
+        this.truncateStack(stackBase);
+        while (this.frames.length > callFrameBase) {
+            this.frames.removeAt(this.frames.length - 1);
+        }
+        this.currentSourceIndex = sourceIndex;
+        this.spanStart = savedSpanStart;
+        this.spanLength = savedSpanLength;
+        this.entryPoint = savedEntryPoint;
+        for (index in 0..this.activeObjectHooks.length) {
+            if (this.activeObjectHooks[index] == hookKey) {
+                this.activeObjectHooks.removeAt(index);
+                break;
+            }
+        }
+        return result;
+    }
+
+    fun areObjectsEqual(left: FletObject, right: FletObject): Bool {
+        if (left.identity == right.identity) {
+            return true;
+        }
+        if (left.classDefinition.id != right.classDefinition.id) {
+            return false;
+        }
+        FletMethod? method = left.classDefinition.findMethod("equals");
+        if (method == null) {
+            if (!left.classDefinition.isStruct) {
+                return false;
+            }
+            for (index in 0..left.fields.length) {
+                if (!this.valuesEqual(left.fields[index], right.fields[index])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        List<Any?> arguments = [right];
+        Any? result = this.invokeObjectHook(left, method, arguments);
+        if (result is Bool equal) {
+            return equal;
+        }
+        if (this.abortError == null) {
+            this.invalidState("Expected Bool, found ${kindName(result)}.");
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Values: equality, truthiness, display, Map keys
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// FletValue.Equals.
+    fun valuesEqual(left: Any?, right: Any?): Bool {
+        if (left == null) {
+            return right == null;
+        }
+        if (left is Int a) {
+            if (right is Int b) {
+                return a == b;
+            }
+            if (right is Float y) {
+                return floatsEqual(Float(a), y);
+            }
+            return false;
+        }
+        if (left is Float x) {
+            if (right is Float y) {
+                return floatsEqual(x, y);
+            }
+            if (right is Int b) {
+                return floatsEqual(x, Float(b));
+            }
+            return false;
+        }
+        if (left is Bool p) {
+            if (right is Bool q) {
+                return p == q;
+            }
+            return false;
+        }
+        if (left is String s) {
+            if (right is String t) {
+                return s == t;
+            }
+            return false;
+        }
+        if (left is FletObject leftObject) {
+            if (right is FletObject rightObject) {
+                return this.areObjectsEqual(leftObject, rightObject);
+            }
+            return false;
+        }
+        if (left is FletList leftList) {
+            if (right is FletList rightList) {
+                return leftList.identity == rightList.identity;
+            }
+            return false;
+        }
+        if (left is FletMap leftMap) {
+            if (right is FletMap rightMap) {
+                return leftMap.identity == rightMap.identity;
+            }
+            return false;
+        }
+        if (left is FletClosure leftClosure) {
+            if (right is FletClosure rightClosure) {
+                return leftClosure.serial == rightClosure.serial;
+            }
+            return false;
+        }
+        if (left is FletEnumValue leftEnum) {
+            if (right is FletEnumValue rightEnum) {
+                if (leftEnum.serial == rightEnum.serial) {
+                    return true;
+                }
+                if (leftEnum.enumName != rightEnum.enumName || leftEnum.variantName != rightEnum.variantName || leftEnum.payload.length != rightEnum.payload.length) {
+                    return false;
+                }
+                for (index in 0..leftEnum.payload.length) {
+                    if (!this.valuesEqual(leftEnum.payload[index], rightEnum.payload[index])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        if (left is FletRecordValue leftRecord) {
+            if (right is FletRecordValue rightRecord) {
+                if (leftRecord.serial == rightRecord.serial) {
+                    return true;
+                }
+                if (leftRecord.definition.id != rightRecord.definition.id || leftRecord.fields.length != rightRecord.fields.length) {
+                    return false;
+                }
+                for (index in 0..leftRecord.fields.length) {
+                    if (!this.valuesEqual(leftRecord.fields[index], rightRecord.fields[index])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        if (left is FletRuntimeError leftError) {
+            if (right is FletRuntimeError rightError) {
+                return leftError.code == rightError.code && leftError.message == rightError.message && leftError.filePath == rightError.filePath && leftError.spanStart == rightError.spanStart && leftError.spanLength == rightError.spanLength;
+            }
+            return false;
+        }
+        if (left is FletLength leftLength) {
+            if (right is FletLength rightLength) {
+                return leftLength.unit == rightLength.unit && floatsEqual(leftLength.value, rightLength.value);
+            }
+            return false;
+        }
+        if (left is FletLengthUnit leftUnit) {
+            if (right is FletLengthUnit rightUnit) {
+                return leftUnit.unit == rightUnit.unit;
+            }
+            return false;
+        }
+        if (left is FletReference leftReference) {
+            if (right is FletReference rightReference) {
+                return this.referencesEqual(leftReference, rightReference);
+            }
+            return false;
+        }
+        return false;
+    }
+
+    /// Two refs are equal when they name the same place: a slot, an object's field, or the same reference made once.
+    fun referencesEqual(left: FletReference, right: FletReference): Bool {
+        if (left.kind != right.kind || left.slot != right.slot) {
+            return false;
+        }
+        if (left.kind == referenceLocal() || left.kind == referenceGlobal()) {
+            return true;
+        }
+        FletObject? leftTarget = left.target;
+        FletObject? rightTarget = right.target;
+        if (leftTarget != null && rightTarget != null) {
+            return leftTarget.identity == rightTarget.identity;
+        }
+        return false;
+    }
+
+    /// FletValue.IsTruthy.
+    fun isTruthy(value: Any?): Bool {
+        if (value == null) {
+            return false;
+        }
+        if (value is Bool b) {
+            return b;
+        }
+        if (value is Int i) {
+            return i != 0;
+        }
+        if (value is Float f) {
+            // NaN is truthy: NaN != 0.
+            return isNaN(f) || f != 0.0;
+        }
+        if (value is String s) {
+            return s.length != 0;
+        }
+        if (value is FletList list) {
+            return list.items.length != 0;
+        }
+        if (value is FletMap map) {
+            return map.keys.length != 0;
+        }
+        return true;
+    }
+
+    /// FletValue.ToDisplayString: in the display already under way, if a `toString` hook asks for one.
+    fun toDisplayString(value: Any?): String {
+        DisplayContext? existing = this.activeDisplay;
+        if (existing != null) {
+            return this.displayValue(value, existing, 0);
+        }
+        DisplayContext context = DisplayContext();
+        this.activeDisplay = context;
+        String text = this.displayValue(value, context, 0);
+        this.activeDisplay = null;
+        return text;
+    }
+
+    fun displayValue(value: Any?, context: DisplayContext, depth: Int): String {
+        if (!context.tryVisit(depth)) {
+            return context.limit();
+        }
+        if (value == null) {
+            return context.append("null");
+        }
+        if (value is Bool b) {
+            if (b) {
+                return context.append("true");
+            }
+            return context.append("false");
+        }
+        if (value is Int i) {
+            return context.append("${i}");
+        }
+        if (value is Float f) {
+            return context.append("${f}");
+        }
+        if (value is String s) {
+            return context.append(s);
+        }
+        if (value is FletObject objectValue) {
+            return this.formatObject(objectValue, context, depth);
+        }
+        if (value is FletList list) {
+            return this.formatList(list, context, depth);
+        }
+        if (value is FletMap map) {
+            return this.formatMap(map, context, depth);
+        }
+        if (value is FletRuntimeError runtimeError) {
+            var text = context.append("Error(");
+            text = text + context.append(runtimeError.code);
+            text = text + context.append("): ");
+            text = text + context.append(runtimeError.message);
+            return text;
+        }
+        if (value is FletReference) {
+            return context.append("<ref>");
+        }
+        if (value is FletClosure) {
+            return context.append("<function>");
+        }
+        if (value is FletEnumValue enumValue) {
+            if (enumValue.payload.length == 0) {
+                return context.append(enumValue.variantName);
+            }
+            String key = "e${enumValue.serial}";
+            if (!context.enterComposite(key)) {
+                return context.cycle();
+            }
+            String shown = this.formatNamedValues(enumValue.variantName, enumValue.payload, context, depth);
+            context.leaveComposite(key);
+            return shown;
+        }
+        if (value is FletRecordValue recordValue) {
+            String key = "r${recordValue.serial}";
+            if (!context.enterComposite(key)) {
+                return context.cycle();
+            }
+            String shown = this.formatNamedValues(recordValue.definition.name, recordValue.fields, context, depth);
+            context.leaveComposite(key);
+            return shown;
+        }
+        if (value is FletLength length) {
+            return context.append("${length.value}${length.unitText()}");
+        }
+        if (value is FletLengthUnit unit) {
+            return context.append(lengthUnitText(unit.unit));
+        }
+        return context.append("<value>");
+    }
+
+    fun formatNamedValues(name: String, fields: List<Any?>, context: DisplayContext, depth: Int): String {
+        var result = context.append(name);
+        result = result + context.append("(");
+        var first = true;
+        for (field in fields) {
+            if (context.isLimited) {
+                break;
+            }
+            if (!first) {
+                result = result + context.append(", ");
+            }
+            first = false;
+            result = result + this.displayValue(field, context, depth + 1);
+        }
+        if (!context.isLimited) {
+            result = result + context.append(")");
+        }
+        return result;
+    }
+
+    fun formatObject(value: FletObject, context: DisplayContext, depth: Int): String {
+        String key = "o${value.identity}";
+        if (!context.enterComposite(key)) {
+            return context.cycle();
+        }
+        var shown = "";
+        FletMethod? method = value.classDefinition.findMethod("toString");
+        if (method == null) {
+            if (value.classDefinition.isStruct) {
+                shown = this.formatNamedValues(value.classDefinition.name, value.fields, context, depth + 1);
+            } else {
+                shown = context.append("<${value.classDefinition.name} #${value.identity}>");
+            }
+        } else {
+            List<Any?> none = [];
+            Any? text = this.invokeObjectHook(value, method, none);
+            shown = this.displayValue(text, context, depth + 1);
+        }
+        context.leaveComposite(key);
+        return shown;
+    }
+
+    fun formatList(value: FletList, context: DisplayContext, depth: Int): String {
+        String key = "l${value.identity}";
+        if (!context.enterComposite(key)) {
+            return context.append("[...]");
+        }
+        var result = context.append("[");
+        var index = 0;
+        while (index < value.items.length && !context.isLimited) {
+            if (index > 0) {
+                result = result + context.append(", ");
+            }
+            if (!context.isLimited) {
+                result = result + this.displayValue(value.items[index], context, depth + 1);
+            }
+            index += 1;
+        }
+        if (!context.isLimited) {
+            result = result + context.append("]");
+        }
+        context.leaveComposite(key);
+        return result;
+    }
+
+    fun formatMap(value: FletMap, context: DisplayContext, depth: Int): String {
+        String key = "m${value.identity}";
+        if (!context.enterComposite(key)) {
+            return context.append("{...}");
+        }
+        var result = context.append("{");
+        var first = true;
+        for (index in 0..value.keys.length) {
+            if (context.isLimited) {
+                break;
+            }
+            if (!first) {
+                result = result + context.append(", ");
+            }
+            first = false;
+            if (context.isLimited) {
+                break;
+            }
+            result = result + this.displayValue(value.keys[index], context, depth + 1);
+            if (context.isLimited) {
+                break;
+            }
+            result = result + context.append(": ");
+            if (!context.isLimited) {
+                result = result + this.displayValue(value.values[index], context, depth + 1);
+            }
+        }
+        if (!context.isLimited) {
+            result = result + context.append("}");
+        }
+        context.leaveComposite(key);
+        return result;
+    }
+
+    /// The text a Map files a key under: keys the language calls equal get the same text, as C#'s hashes are equal
+    /// (Int and Float through the Float value, an object through its `hashCode` hook or its identity). Keys of one
+    /// text are then told apart by the language's equality, as C# does within one hash.
+    fun hashText(key: Any?): String {
+        if (key == null) {
+            return "n";
+        }
+        if (key is Bool b) {
+            if (b) {
+                return "b1";
+            }
+            return "b0";
+        }
+        if (key is Int i) {
+            return numberHash(Float(i));
+        }
+        if (key is Float f) {
+            return numberHash(f);
+        }
+        if (key is String s) {
+            return "s" + s;
+        }
+        if (key is FletObject objectValue) {
+            FletMethod? method = objectValue.classDefinition.findMethod("hashCode");
+            if (method == null) {
+                if (objectValue.classDefinition.isStruct) {
+                    return "S${objectValue.classDefinition.id}";
+                }
+                return "o${objectValue.identity}";
+            }
+            List<Any?> none = [];
+            Any? hash = this.invokeObjectHook(objectValue, method, none);
+            if (hash is Int h) {
+                return "h${h}";
+            }
+            if (this.abortError == null) {
+                this.invalidState("Expected Integer, found ${kindName(hash)}.");
+            }
+            return "h";
+        }
+        if (key is FletList list) {
+            return "l${list.identity}";
+        }
+        if (key is FletMap map) {
+            return "m${map.identity}";
+        }
+        if (key is FletClosure closure) {
+            return "c${closure.serial}";
+        }
+        if (key is FletEnumValue enumValue) {
+            return "E${enumValue.enumName}.${enumValue.variantName}";
+        }
+        if (key is FletRecordValue recordValue) {
+            return "R${recordValue.definition.id}";
+        }
+        if (key is FletRuntimeError runtimeError) {
+            return "x${runtimeError.code}";
+        }
+        if (key is FletLength length) {
+            return "L${length.unit}";
+        }
+        if (key is FletLengthUnit unit) {
+            return "U${unit.unit}";
+        }
+        return "?";
+    }
+
+    /// The position of `key` in `map`, or -1.
+    fun mapFind(map: FletMap, key: Any?): Int {
+        List<Int> candidates = map.bucket(this.hashText(key));
+        for (position in candidates) {
+            if (this.valuesEqual(map.keys[position], key)) {
+                return position;
+            }
+        }
+        return -1;
+    }
+
+    /// FletMap.Set: stores and moves the version, a replaced value included.
+    fun mapSet(map: FletMap, key: Any?, value: Any?) {
+        String hash = this.hashText(key);
+        List<Int> candidates = map.bucket(hash);
+        for (position in candidates) {
+            if (this.valuesEqual(map.keys[position], key)) {
+                map.values[position] = value;
+                map.version += 1;
+                return;
+            }
+        }
+        map.appendEntry(key, value, hash);
+        map.version += 1;
+    }
+
+    /// FletMap.Remove.
+    fun mapRemove(map: FletMap, key: Any?): Bool {
+        Int position = this.mapFind(map, key);
+        if (position < 0) {
+            return false;
+        }
+        map.removeEntry(position);
+        return true;
+    }
+
+    /// A new List owned by this machine (IFletObjectRuntime.AdoptList), for the natives.
+    fun newList(items: List<Any?>): FletList {
+        FletList list = FletList(this.takeIdentity());
+        list.items = items;
+        return list;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Lists and Maps
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun executeCreateList(count: Int): FletRuntimeError? {
+        if (count < 0 || count > this.stackPointer) {
+            return this.error("FLET9020", "List bytecode contains an invalid element count.");
+        }
+        Int start = this.stackPointer - count;
+        List<Any?> items = [];
+        for (k in 0..count) {
+            items.add(this.stack[start + k]);
+        }
+        this.truncateStack(start);
+        this.push(this.newList(items));
+        return null;
+    }
+
+    /// FletList.TryAppendChildren: flattens nested lists into the accumulator, skipping nulls; a list met again
+    /// inside itself is a cycle.
+    fun executeAppendChildren(): FletRuntimeError? {
+        Any? value = this.pop();
+        Any? target = this.pop();
+        if (target is FletList accumulator) {
+            List<Int> active = [];
+            if (!this.appendChildren(accumulator, value, active)) {
+                return this.error("FLET2027", "A cyclic List cannot be flattened as children.");
+            }
+            return null;
+        }
+        return this.error("FLET9020", "Child accumulator must be a List.");
+    }
+
+    fun appendChildren(accumulator: FletList, value: Any?, active: List<Int>): Bool {
+        if (value == null) {
+            return true;
+        }
+        if (value is FletList list) {
+            for (identity in active) {
+                if (identity == list.identity) {
+                    return false;
+                }
+            }
+            active.add(list.identity);
+            // A snapshot: C# pushes the items before it appends any of them.
+            List<Any?> items = [];
+            for (item in list.items) {
+                items.add(item);
+            }
+            for (item in items) {
+                if (!this.appendChildren(accumulator, item, active)) {
+                    return false;
+                }
+            }
+            active.removeAt(active.length - 1);
+            return true;
+        }
+        if (value is FletObject) {
+            accumulator.append(this.copyValue(value));
+            return true;
+        }
+        accumulator.append(value);
+        return true;
+    }
+
+    fun executeCreateMap(entryCount: Int): FletRuntimeError? {
+        if (entryCount < 0 || entryCount * 2 > this.stackPointer) {
+            return this.error("FLET9021", "Map bytecode contains an invalid entry count.");
+        }
+        Int start = this.stackPointer - entryCount * 2;
+        FletMap map = FletMap(this.takeIdentity());
+        for (k in 0..entryCount) {
+            this.mapSet(map, this.stack[start + k * 2], this.stack[start + k * 2 + 1]);
+        }
+        // C# builds the map in its constructor, so a fresh map starts at the version its entries moved it to.
+        this.truncateStack(start);
+        this.push(map);
+        return null;
+    }
+
+    fun executeCreateCollection(kind: Int): FletRuntimeError? {
+        if (kind >= 17 && kind <= 24) {
+            return this.refuse("FLETVM03", "The collection kind ${kind} (Set, Deque, PriorityQueue, the persistent and sorted collections, SlotMap) is not supported by this virtual machine.");
+        }
+        return this.error("FLET9032", "Collection bytecode names a kind or a source count that no collection accepts.");
+    }
+
+    /// TryGetListIndex: an Int, negative counting from the end.
+    fun listIndex(value: Any?, count: Int): Int {
+        if (value is Int candidate) {
+            var index = candidate;
+            if (index < 0) {
+                index += count;
+            }
+            if (index >= 0 && index < count) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    fun executeGetIndex(): FletRuntimeError? {
+        Any? index = this.pop();
+        Any? receiver = this.pop();
+        return this.readIndex(receiver, index);
+    }
+
+    /// TryReadIndex: pushes what was read.
+    fun readIndex(receiver: Any?, index: Any?): FletRuntimeError? {
+        if (receiver is FletList list) {
+            Int position = this.listIndex(index, list.items.length);
+            if (position < 0) {
+                return this.error("FLET2501", "List index must be an Int within bounds.");
+            }
+            this.push(list.items[position]);
+            return null;
+        }
+        if (receiver is FletMap map) {
+            Int position = this.mapFind(map, index);
+            if (position < 0) {
+                return this.error("FLET2502", "Map does not contain key '${this.toDisplayString(index)}'.");
+            }
+            this.push(map.values[position]);
+            return null;
+        }
+        return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support indexing.");
+    }
+
+    fun executeSetIndex(): FletRuntimeError? {
+        Any? value = this.pop();
+        Any? index = this.pop();
+        Any? receiver = this.pop();
+        FletRuntimeError? writeError = this.writeIndex(receiver, index, value);
+        if (writeError != null) {
+            return writeError;
+        }
+        this.push(value);
+        return null;
+    }
+
+    /// TryWriteIndex.
+    fun writeIndex(receiver: Any?, index: Any?, value: Any?): FletRuntimeError? {
+        if (receiver is FletList list) {
+            Int position = this.listIndex(index, list.items.length);
+            if (position < 0) {
+                return this.error("FLET2501", "List index must be an Int within bounds.");
+            }
+            list.store(position, value);
+            return null;
+        }
+        if (receiver is FletMap map) {
+            this.mapSet(map, index, value);
+            return null;
+        }
+        return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support indexed assignment.");
+    }
+
+    fun executeSliceList(): FletRuntimeError? {
+        Any? stepValue = this.pop();
+        Any? endValue = this.pop();
+        Any? startValue = this.pop();
+        Any? receiver = this.pop();
+        if (receiver is FletList source) {
+            if (!(startValue == null || startValue is Int) || !(endValue == null || endValue is Int) || !(stepValue == null || stepValue is Int)) {
+                return this.error("FLET2501", "List slice bounds must be Int values.");
+            }
+            var step = 1;
+            if (stepValue is Int givenStep) {
+                step = givenStep;
+            }
+            if (step == 0) {
+                return this.error("FLET2506", "A List slice step cannot be zero.");
+            }
+            Int count = source.items.length;
+            var sliceStart = 0;
+            var sliceEnd = 0;
+            if (step > 0) {
+                sliceStart = normalizeForward(startValue, count, 0);
+                sliceEnd = normalizeForward(endValue, count, count);
+            } else {
+                sliceStart = normalizeReverse(startValue, count, count - 1);
+                sliceEnd = normalizeReverse(endValue, count, -1);
+            }
+            List<Any?> items = [];
+            if (step > 0) {
+                var at = sliceStart;
+                while (at < sliceEnd) {
+                    items.add(source.items[at]);
+                    if (at > largestInt() - step) {
+                        break;
+                    }
+                    at += step;
+                }
+            } else {
+                var at = sliceStart;
+                while (at > sliceEnd) {
+                    items.add(source.items[at]);
+                    if (at < smallestInt() - step) {
+                        break;
+                    }
+                    at += step;
+                }
+            }
+            this.push(this.newList(items));
+            return null;
+        }
+        return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support slicing.");
+    }
+
+    /// TryGetCollectionState: the count then the version, or null for what is not iterable here.
+    fun collectionState(collection: Any?): List<Int>? {
+        if (collection is FletList list) {
+            List<Int> state = [list.items.length, list.version];
+            return state;
+        }
+        if (collection is FletMap map) {
+            List<Int> mapState = [map.keys.length, map.version];
+            return mapState;
+        }
+        return null;
+    }
+
+    fun executeGetIterationVersion(): FletRuntimeError? {
+        Any? collection = this.pop();
+        List<Int>? state = this.collectionState(collection);
+        if (state == null) {
+            return this.error("FLET2503", "Type '${typeNameOf(collection)}' is not iterable.");
+        }
+        this.push(state[1]);
+        return null;
+    }
+
+    /// ValidateIterationVersion: the count when the collection is unchanged, else the error (as `iterationError`).
+    fun validateIterationVersion(collection: Any?, expectedVersion: Any?): Int {
+        if (expectedVersion is Int expected) {
+            List<Int>? state = this.collectionState(collection);
+            if (state == null) {
+                this.iterationError = this.error("FLET2503", "Type '${typeNameOf(collection)}' is not iterable.");
+                return -1;
+            }
+            if (expected != state[1]) {
+                this.iterationError = this.error("FLET2504", "A collection cannot be modified while it is being iterated.");
+                return -1;
+            }
+            return state[0];
+        }
+        this.iterationError = this.error("FLET9022", "Collection bytecode contains an invalid iteration version.");
+        return -1;
+    }
+
+    var iterationError: FletRuntimeError? = null;
+
+    fun executeGetIterationCount(): FletRuntimeError? {
+        Any? expectedVersion = this.pop();
+        Any? collection = this.pop();
+        Int count = this.validateIterationVersion(collection, expectedVersion);
+        if (count < 0) {
+            FletRuntimeError? failure = this.iterationError;
+            this.iterationError = null;
+            return failure;
+        }
+        this.push(count);
+        return null;
+    }
+
+    fun executeGetIterationItem(): FletRuntimeError? {
+        Any? expectedVersion = this.pop();
+        Any? indexValue = this.pop();
+        Any? collection = this.pop();
+        Int count = this.validateIterationVersion(collection, expectedVersion);
+        if (count < 0) {
+            FletRuntimeError? failure = this.iterationError;
+            this.iterationError = null;
+            return failure;
+        }
+        Int index = this.listIndex(indexValue, count);
+        if (index < 0) {
+            return this.error("FLET9022", "Collection bytecode contains an invalid iteration index.");
+        }
+        if (collection is FletList list) {
+            this.push(list.items[index]);
+        } else if (collection is FletMap map) {
+            this.push(map.keys[index]);
+        }
+        return null;
+    }
+
+    fun executeCheckRangeStep(): FletRuntimeError? {
+        Any? step = this.peekValue();
+        if (step is Int value) {
+            if (value == 0) {
+                return this.error("FLET2505", "A range step cannot be zero.");
+            }
+            return null;
+        }
+        return this.error("FLET9023", "Range bytecode contains a non-integer step.");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // References
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun externalReference(cell: FletReferenceCell): FletReference {
+        FletReference reference = FletReference(referenceExternal(), 0);
+        reference.cell = cell;
+        return reference;
+    }
+
+    fun executeCreateLocalReference(slot: Int): FletRuntimeError? {
+        CallFrame? frame = this.currentFrame(slot);
+        if (frame == null) {
+            return null;
+        }
+        List<FletReferenceCell?>? cells = frame.localCells;
+        if (cells != null) {
+            FletReferenceCell? cell = cells[slot];
+            if (cell != null) {
+                this.push(this.externalReference(cell));
+                return null;
+            }
+        }
+        this.push(FletReference(referenceLocal(), frame.basePointer + slot));
+        return null;
+    }
+
+    fun executeCreateGlobalReference(slot: Int): FletRuntimeError? {
+        if (slot < 0 || slot >= this.globals.length) {
+            return this.error("FLET9024", "Reference bytecode contains an invalid global slot.");
+        }
+        FletReferenceCell? cell = this.globalCells[slot];
+        if (cell != null) {
+            this.push(this.externalReference(cell));
+        } else {
+            this.push(FletReference(referenceGlobal(), slot));
+        }
+        return null;
+    }
+
+    fun executeCreateObjectFieldReference(fieldSlot: Int, classId: Int): FletRuntimeError? {
+        Any? receiver = this.pop();
+        FletObject? objectValue = this.objectAndField(receiver, fieldSlot, classId);
+        if (objectValue == null) {
+            return this.fieldAccessError(receiver);
+        }
+        FletField field = objectValue.classDefinition.fields[fieldSlot];
+        if (field.isConst) {
+            return this.error("FLET2402", "Cannot reference constant field '${field.name}'.");
+        }
+        FletReference reference = FletReference(referenceObjectField(), fieldSlot);
+        reference.target = objectValue;
+        this.push(reference);
+        return null;
+    }
+
+    fun executeCreateIndexReference(): FletRuntimeError? {
+        Any? index = this.pop();
+        Any? receiver = this.pop();
+        if (!(receiver is FletList) && !(receiver is FletMap)) {
+            return this.error("FLET2503", "Type '${typeNameOf(receiver)}' does not support indexed assignment.");
+        }
+        FletReference reference = FletReference(referenceIndex(), 0);
+        reference.receiver = receiver;
+        reference.index = index;
+        this.push(reference);
+        return null;
+    }
+
+    fun executeLoadReference(): FletRuntimeError? {
+        Any? value = this.pop();
+        if (value is FletReference reference) {
+            Int kind = reference.kind;
+            if (kind == referenceLocal()) {
+                if (reference.slot < 0 || reference.slot >= this.stackPointer) {
+                    return this.error("FLET2008", "A local ref is no longer valid.");
+                }
+                this.push(this.stack[reference.slot]);
+                return null;
+            }
+            if (kind == referenceGlobal()) {
+                if (reference.slot < 0 || reference.slot >= this.globals.length) {
+                    return this.error("FLET2008", "A global ref is no longer valid.");
+                }
+                this.push(this.loadGlobal(reference.slot));
+                return null;
+            }
+            if (kind == referenceObjectField()) {
+                FletObject? target = reference.target;
+                if (target == null || reference.slot >= target.classDefinition.fields.length) {
+                    return this.error("FLET2008", "An object field ref is no longer valid.");
+                }
+                this.push(target.fields[reference.slot]);
+                return null;
+            }
+            if (kind == referenceIndex()) {
+                return this.readIndex(reference.receiver, reference.index);
+            }
+            FletReferenceCell? cell = reference.cell;
+            if (cell != null) {
+                this.push(cell.value);
+                return null;
+            }
+            return this.error("FLET9024", "Reference bytecode contains an invalid target kind.");
+        }
+        return this.error("FLET2007", "Expected a ref value.");
+    }
+
+    fun executeStoreReference(preserveValue: Bool): FletRuntimeError? {
+        Any? value = this.pop();
+        Any? referenceValue = this.pop();
+        if (referenceValue is FletReference reference) {
+            Int kind = reference.kind;
+            if (kind == referenceLocal()) {
+                if (reference.slot < 0 || reference.slot >= this.stackPointer) {
+                    return this.error("FLET2008", "A local ref is no longer valid.");
+                }
+                this.stack[reference.slot] = value;
+            } else if (kind == referenceGlobal()) {
+                if (reference.slot < 0 || reference.slot >= this.globals.length) {
+                    return this.error("FLET2008", "A global ref is no longer valid.");
+                }
+                this.storeGlobal(reference.slot, value);
+            } else if (kind == referenceObjectField()) {
+                FletObject? target = reference.target;
+                if (target == null || reference.slot >= target.classDefinition.fields.length) {
+                    return this.error("FLET2008", "An object field ref is no longer valid.");
+                }
+                FletRuntimeError? assignmentError = this.fieldAssignmentError(target.classDefinition.fields[reference.slot], value);
+                if (assignmentError != null) {
+                    return assignmentError;
+                }
+                target.fields[reference.slot] = value;
+            } else if (kind == referenceIndex()) {
+                FletRuntimeError? writeError = this.writeIndex(reference.receiver, reference.index, value);
+                if (writeError != null) {
+                    return writeError;
+                }
+            } else {
+                FletReferenceCell? cell = reference.cell;
+                if (cell == null) {
+                    return this.error("FLET9024", "Reference bytecode contains an invalid target kind.");
+                }
+                cell.value = value;
+            }
+            if (preserveValue) {
+                this.push(value);
+            }
+            return null;
+        }
+        return this.error("FLET2007", "Expected a ref value.");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Enums and records
+    // ---------------------------------------------------------------------------------------------------------------
+
+    fun executeMakeEnum(enumId: Int, variantIndex: Int): FletRuntimeError? {
+        if (enumId < 0 || enumId >= this.module.enums.length) {
+            return this.error("FLET9016", "Enum construction bytecode references an invalid enum.");
+        }
+        FletEnumDefinition definition = this.module.enums[enumId];
+        if (variantIndex < 0 || variantIndex >= definition.variants.length) {
+            return this.error("FLET9016", "Enum construction bytecode references an invalid variant.");
+        }
+        FletEnumVariantDefinition variant = definition.variants[variantIndex];
+        Int payloadCount = variant.payloadTypes.length;
+        if (this.stackPointer < payloadCount) {
+            return this.error("FLET9016", "Enum construction bytecode has an invalid stack shape.");
+        }
+        Int start = this.stackPointer - payloadCount;
+        List<Any?> payload = [];
+        for (k in 0..payloadCount) {
+            payload.add(this.stack[start + k]);
+        }
+        this.truncateStack(start);
+        for (index in 0..payloadCount) {
+            var expectedType = variant.payloadTypes[index];
+            List<String>? runtimeTypes = variant.runtimePayloadTypes;
+            if (runtimeTypes != null) {
+                expectedType = runtimeTypes[index];
+            }
+            if (!this.isRuntimeValueAssignableTo(payload[index], expectedType)) {
+                return this.error("FLET2005", "Enum variant '${definition.name}.${variant.name}' expects '${variant.payloadTypes[index]}', found '${typeNameOf(payload[index])}'.");
+            }
+        }
+        this.push(FletEnumValue(definition.name, variant.name, payload, this.takeSerial()));
+        return null;
+    }
+
+    fun executeIsEnumVariant(enumId: Int, variantIndex: Int): FletRuntimeError? {
+        if (enumId < 0 || enumId >= this.module.enums.length || variantIndex < 0 || variantIndex >= this.module.enums[enumId].variants.length) {
+            return this.error("FLET9016", "Enum match bytecode references an invalid variant.");
+        }
+        FletEnumDefinition definition = this.module.enums[enumId];
+        String variantName = definition.variants[variantIndex].name;
+        Any? subject = this.pop();
+        if (subject is FletEnumValue enumValue) {
+            this.push(enumValue.enumName == definition.name && enumValue.variantName == variantName);
+        } else {
+            this.push(false);
+        }
+        return null;
+    }
+
+    fun executeGetEnumPayload(index: Int): FletRuntimeError? {
+        Any? subject = this.pop();
+        if (subject is FletEnumValue enumValue) {
+            if (index >= 0 && index < enumValue.payload.length) {
+                this.push(enumValue.payload[index]);
+                return null;
+            }
+        }
+        return this.error("FLET2001", "Enum payload access does not match the selected variant.");
+    }
+
+    fun recordFieldType(field: FletRecordFieldDefinition): String {
+        String? runtimeType = field.runtimeTypeName;
+        if (runtimeType != null) {
+            return runtimeType;
+        }
+        return field.typeName;
+    }
+
+    fun executeMakeRecord(recordId: Int, count: Int): FletRuntimeError? {
+        if (recordId < 0 || recordId >= this.module.records.length) {
+            return this.error("FLET9016", "Record bytecode contains an invalid record id.");
+        }
+        FletRecordDefinition definition = this.module.records[recordId];
+        if (count != definition.fields.length || count < 0 || count > this.stackPointer) {
+            return this.error("FLET9016", "Record bytecode contains an invalid field count.");
+        }
+        Int start = this.stackPointer - count;
+        List<Any?> fields = [];
+        for (k in 0..count) {
+            fields.add(this.stack[start + k]);
+        }
+        for (index in 0..count) {
+            FletRecordFieldDefinition field = definition.fields[index];
+            if (!this.isRuntimeValueAssignableTo(fields[index], this.recordFieldType(field))) {
+                return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', but found '${typeNameOf(fields[index])}'.");
+            }
+        }
+        this.truncateStack(start);
+        this.push(FletRecordValue(definition, fields, this.takeSerial()));
+        return null;
+    }
+
+    fun executeCopyRecord(recordId: Int): FletRuntimeError? {
+        if (recordId < 0 || recordId >= this.module.records.length) {
+            return this.error("FLET9016", "Record copy bytecode contains an invalid record id.");
+        }
+        FletRecordDefinition definition = this.module.records[recordId];
+        Any? receiver = this.pop();
+        if (receiver is FletRecordValue record) {
+            if (record.definition.id == definition.id) {
+                List<Any?> fields = [];
+                for (field in record.fields) {
+                    fields.add(field);
+                }
+                this.push(FletRecordValue(definition, fields, this.takeSerial()));
+                return null;
+            }
+        }
+        return this.error("FLET2005", "Expected record '${definition.name}'.");
+    }
+
+    fun recordDefinitionFor(recordId: Int, fieldIndex: Int): FletRecordDefinition? {
+        if (recordId < 0 || recordId >= this.module.records.length) {
+            return null;
+        }
+        FletRecordDefinition definition = this.module.records[recordId];
+        if (fieldIndex < 0 || fieldIndex >= definition.fields.length) {
+            return null;
+        }
+        return definition;
+    }
+
+    fun executeGetRecordField(fieldIndex: Int, recordId: Int): FletRuntimeError? {
+        FletRecordDefinition? definition = this.recordDefinitionFor(recordId, fieldIndex);
+        if (definition == null) {
+            return this.error("FLET9016", "Record field bytecode contains invalid metadata.");
+        }
+        Any? receiver = this.pop();
+        if (receiver is FletRecordValue record) {
+            if (record.definition.id == definition.id) {
+                this.push(this.copyValue(record.fields[fieldIndex]));
+                return null;
+            }
+        }
+        return this.error("FLET2005", "Expected record '${definition.name}'.");
+    }
+
+    fun executeUpdateRecordField(fieldIndex: Int, recordId: Int): FletRuntimeError? {
+        FletRecordDefinition? definition = this.recordDefinitionFor(recordId, fieldIndex);
+        if (definition == null) {
+            return this.error("FLET9016", "Record update bytecode contains invalid metadata.");
+        }
+        Any? value = this.pop();
+        Any? receiver = this.pop();
+        if (receiver is FletRecordValue record) {
+            if (record.definition.id == definition.id) {
+                FletRecordFieldDefinition field = definition.fields[fieldIndex];
+                if (!this.isRuntimeValueAssignableTo(value, this.recordFieldType(field))) {
+                    return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', found '${typeNameOf(value)}'.");
+                }
+                List<Any?> fields = [];
+                for (existing in record.fields) {
+                    fields.add(existing);
+                }
+                fields[fieldIndex] = value;
+                this.push(FletRecordValue(definition, fields, this.takeSerial()));
+                return null;
+            }
+        }
+        return this.error("FLET2005", "Expected record '${definition.name}'.");
+    }
+}
+
+/// The result of an Int operation, or null when C#'s checked arithmetic would overflow (FLET2003). The bounds are
+/// tested before the operation, so the host's own Int never overflows (CERT INT32-C).
+fun integerResult(op: Int, a: Int, b: Int): Int? {
+    Int largest = largestInt();
+    Int smallest = smallestInt();
+    if (op == 17) {
+        if ((b > 0 && a > largest - b) || (b < 0 && a < smallest - b)) {
+            return null;
+        }
+        return a + b;
+    }
+    if (op == 18) {
+        if ((b < 0 && a > largest + b) || (b > 0 && a < smallest + b)) {
+            return null;
+        }
+        return a - b;
+    }
+    if (op == 19) {
+        if (a > 0) {
+            if (b > 0) {
+                if (a > largest / b) {
+                    return null;
+                }
+            } else if (b < smallest / a) {
+                return null;
+            }
+        } else if (b > 0) {
+            if (a < smallest / b) {
+                return null;
+            }
+        } else if (a != 0 && b < largest / a) {
+            return null;
+        }
+        return a * b;
+    }
+    // Divide and Remainder: long.MinValue / -1 and long.MinValue % -1 both throw OverflowException in C#.
+    if (a == smallest && b == -1) {
+        return null;
+    }
+    if (op == 20) {
+        return a / b;
+    }
+    return a % b;
+}
+
+fun negateFloat(value: Float): Float {
+    return -value;
+}
+
+fun compareFloats(op: Int, left: Float, right: Float): Bool {
+    if (op == 26) {
+        return left < right;
+    }
+    if (op == 27) {
+        return left <= right;
+    }
+    if (op == 28) {
+        return left > right;
+    }
+    return left >= right;
+}
+
+fun numberHash(value: Float): String {
+    if (isNaN(value)) {
+        return "fNaN";
+    }
+    if (value == 0.0) {
+        return "f0";
+    }
+    return "f${value}";
+}
+
+fun normalizeForward(value: Any?, count: Int, fallback: Int): Int {
+    if (value is Int given) {
+        var index = given;
+        if (index < 0) {
+            index += count;
+        }
+        if (index < 0) {
+            return 0;
+        }
+        if (index > count) {
+            return count;
+        }
+        return index;
+    }
+    return fallback;
+}
+
+fun normalizeReverse(value: Any?, count: Int, fallback: Int): Int {
+    if (value is Int given) {
+        var index = given;
+        if (index < 0) {
+            index += count;
+        }
+        if (index < -1) {
+            return -1;
+        }
+        if (index > count - 1) {
+            return count - 1;
+        }
+        return index;
+    }
+    return fallback;
+}

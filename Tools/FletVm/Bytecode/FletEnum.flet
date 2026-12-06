@@ -1,0 +1,90 @@
+// Port of Froglet/Bytecode/FletEnum.cs and FletRecord.cs.
+
+/// Compile-time declaration metadata for a closed Froglet enum.
+export class FletEnumDefinition {
+    var id: Int;
+    var name: String;
+    var variants: List<FletEnumVariantDefinition>;
+
+    init(id: Int, name: String, variants: List<FletEnumVariantDefinition>) {
+        this.id = id;
+        this.name = name;
+        this.variants = variants;
+    }
+}
+
+/// One enum case and the types of its positional payload.
+export class FletEnumVariantDefinition {
+    var name: String;
+    var payloadTypes: List<String>;
+    /// Nominal runtime payload contracts, separate from source-visible payload types.
+    var runtimePayloadTypes: List<String>?;
+
+    init(name: String, payloadTypes: List<String>, runtimePayloadTypes: List<String>?) {
+        this.name = name;
+        this.payloadTypes = payloadTypes;
+        this.runtimePayloadTypes = runtimePayloadTypes;
+    }
+}
+
+/// Compile-time metadata for a nongeneric immutable Froglet record.
+export class FletRecordDefinition {
+    var id: Int;
+    var name: String;
+    /// A deterministic key resolved within a module; the definition object is nominal identity.
+    var runtimeTypeKey: String;
+    var fields: List<FletRecordFieldDefinition>;
+
+    init(id: Int, name: String, runtimeTypeKey: String, fields: List<FletRecordFieldDefinition>) {
+        this.id = id;
+        this.name = name;
+        this.runtimeTypeKey = runtimeTypeKey;
+        this.fields = fields;
+    }
+}
+
+/// One required typed record field.
+export class FletRecordFieldDefinition {
+    var name: String;
+    var typeName: String;
+    /// Nominal runtime type contract, separate from the source-visible field type.
+    var runtimeTypeName: String?;
+
+    init(name: String, typeName: String, runtimeTypeName: String?) {
+        this.name = name;
+        this.typeName = typeName;
+        this.runtimeTypeName = runtimeTypeName;
+    }
+}
+
+/// FletEventHandler.cs: a source event handler.
+export class FletEventHandler {
+    var eventName: String;
+    var functionId: Int;
+    var parameterCount: Int;
+    var sourceIndex: Int;
+    var spanStart: Int;
+    var spanLength: Int;
+
+    init(eventName: String, functionId: Int, parameterCount: Int, sourceIndex: Int, spanStart: Int, spanLength: Int) {
+        this.eventName = eventName;
+        this.functionId = functionId;
+        this.parameterCount = parameterCount;
+        this.sourceIndex = sourceIndex;
+        this.spanStart = spanStart;
+        this.spanLength = spanLength;
+    }
+}
+
+/// FletExportedGlobal.cs.
+export class FletExportedGlobal {
+    var name: String;
+    var slot: Int;
+    var typeName: String?;
+
+    init(name: String, slot: Int, typeName: String?) {
+        this.name = name;
+        this.slot = slot;
+        this.typeName = typeName;
+    }
+}

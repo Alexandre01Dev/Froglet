@@ -1,0 +1,373 @@
+// The runtime values of the machine, a port of the value classes of Froglet/Runtime: FletList and FletMap
+// (FletCollections.cs, FletOrderedTable.cs), FletObject.cs, FletEnumValue.cs, FletRecordValue.cs, FletClosure.cs,
+// FletReferenceCell.cs, FletRuntimeError.cs, the reference forms of FletValue.cs and FletValueDisplayContext.cs.
+//
+// C#'s FletValue is a tagged struct (a kind, 64 bits, a reference). Here a value is an `Any?` holding what Froglet
+// already has (null, Bool, Int, Float, String) or one of the classes below, and its kind is asked with `is`
+// (GAPS.md §10). What needs the machine (equality through an `equals` hook, display through `toString`, a Map's
+// hashing) lives in FletVirtualMachine.flet, since C# reaches it through IFletObjectRuntime and Froglet has no import
+// cycle to do the same.
+import Bytecode.FletClass.{FletClass, FletField};
+import Bytecode.FletEnum.{FletRecordDefinition};
+
+/// FletList: the values, the identity a display shows, and the version every change moves (a `for` loop over the
+/// list compares it, FLET2504).
+export class FletList {
+    var identity: Int;
+    var items: List<Any?> = [];
+    var version: Int = 0;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun count(): Int {
+        return this.items.length;
+    }
+
+    /// Add: appends and moves the version.
+    fun append(value: Any?) {
+        this.items.add(value);
+        this.version += 1;
+    }
+
+    /// The indexer's setter: stores and moves the version.
+    fun store(index: Int, value: Any?) {
+        this.items[index] = value;
+        this.version += 1;
+    }
+
+    /// RemoveAt: removes, moves the version and returns what was there.
+    fun removeAtIndex(index: Int): Any? {
+        Any? value = this.items[index];
+        this.items.removeAt(index);
+        this.version += 1;
+        return value;
+    }
+
+    /// Clear: an empty list keeps its version.
+    fun clearAll() {
+        if (this.items.length == 0) {
+            return;
+        }
+        this.items.clear();
+        this.version += 1;
+    }
+}
+
+/// FletMap: an insertion-ordered table. C# keeps a SwissTable over entries with their hashes; this one keeps the
+/// entries in order (keys, values, and the hash text each key was filed under) and, for each hash text, the
+/// positions holding it. The machine computes the hash text (FletVirtualMachine.hashText) and compares the keys of one
+/// bucket with the language's equality, as C# compares the keys of one hash.
+export class FletMap {
+    var identity: Int;
+    var keys: List<Any?> = [];
+    var values: List<Any?> = [];
+    var hashes: List<String> = [];
+    var buckets: Map<String, List<Int>> = {};
+    var version: Int = 0;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun count(): Int {
+        return this.keys.length;
+    }
+
+    /// The positions whose key was filed under `hash`, an empty list when there is none.
+    fun bucket(hash: String): List<Int> {
+        List<Int>? found = this.buckets.get(hash);
+        if (found == null) {
+            List<Int> none = [];
+            return none;
+        }
+        return found;
+    }
+
+    /// Appends a new entry (the caller has checked the key is absent). Moves no version: Set does that.
+    fun appendEntry(key: Any?, value: Any?, hash: String) {
+        Int position = this.keys.length;
+        this.keys.add(key);
+        this.values.add(value);
+        this.hashes.add(hash);
+        List<Int>? found = this.buckets.get(hash);
+        if (found == null) {
+            List<Int> positions = [position];
+            this.buckets.set(hash, positions);
+        } else {
+            found.add(position);
+        }
+    }
+
+    /// RemoveKey's removal of the entry at `position`: the later entries move up, keeping their order, and the
+    /// buckets are filed again from the stored hashes (no hook runs again). Moves the version.
+    fun removeEntry(position: Int) {
+        this.keys.removeAt(position);
+        this.values.removeAt(position);
+        this.hashes.removeAt(position);
+        this.refile();
+        this.version += 1;
+    }
+
+    /// Clear: an empty map keeps its version.
+    fun clearAll() {
+        if (this.keys.length == 0) {
+            return;
+        }
+        this.keys.clear();
+        this.values.clear();
+        this.hashes.clear();
+        this.refile();
+        this.version += 1;
+    }
+
+    fun refile() {
+        Map<String, List<Int>> buckets = {};
+        for (position in 0..this.hashes.length) {
+            String hash = this.hashes[position];
+            List<Int>? found = buckets.get(hash);
+            if (found == null) {
+                List<Int> positions = [position];
+                buckets.set(hash, positions);
+            } else {
+                found.add(position);
+            }
+        }
+        this.buckets = buckets;
+    }
+}
+
+/// FletObject (FletArrayObject): an instance of a Froglet class.
+export class FletObject {
+    var classDefinition: FletClass;
+    var identity: Int;
+    var fields: List<Any?> = [];
+
+    init(classDefinition: FletClass, identity: Int) {
+        this.classDefinition = classDefinition;
+        this.identity = identity;
+    }
+
+    /// TryGetField by name: the slot, or -1.
+    fun fieldSlot(name: String): Int {
+        for (index in 0..this.classDefinition.fields.length) {
+            if (this.classDefinition.fields[index].name == name) {
+                return index;
+            }
+        }
+        return -1;
+    }
+}
+
+/// FletEnumValue: a variant and its payload. `serial` only tells two values apart while a display or a
+/// comparison walks them (C# uses the object's reference); nothing shows it.
+export class FletEnumValue {
+    var enumName: String;
+    var variantName: String;
+    var payload: List<Any?>;
+    var serial: Int;
+
+    init(enumName: String, variantName: String, payload: List<Any?>, serial: Int) {
+        this.enumName = enumName;
+        this.variantName = variantName;
+        this.payload = payload;
+        this.serial = serial;
+    }
+}
+
+/// FletRecordValue: a record's definition and its fields, never changed after construction (WithField copies).
+export class FletRecordValue {
+    var definition: FletRecordDefinition;
+    var fields: List<Any?>;
+    var serial: Int;
+
+    init(definition: FletRecordDefinition, fields: List<Any?>, serial: Int) {
+        this.definition = definition;
+        this.fields = fields;
+        this.serial = serial;
+    }
+}
+
+/// FletReferenceCell: a boxed value shared by a closure and the frame or global it captured.
+export class FletReferenceCell {
+    var value: Any?;
+
+    init(value: Any?) {
+        this.value = value;
+    }
+}
+
+/// FletClosure: a function of the module and the cells it captured.
+export class FletClosure {
+    var functionId: Int;
+    var cells: List<FletReferenceCell>;
+    var serial: Int;
+
+    init(functionId: Int, cells: List<FletReferenceCell>, serial: Int) {
+        this.functionId = functionId;
+        this.cells = cells;
+        this.serial = serial;
+    }
+}
+
+// FletReferenceKind (C# enum; GAPS.md §3).
+export fun referenceLocal(): Int { return 0; }
+export fun referenceGlobal(): Int { return 1; }
+export fun referenceObjectField(): Int { return 2; }
+export fun referenceIndex(): Int { return 4; }
+export fun referenceExternal(): Int { return 5; }
+
+/// A `ref` value (FletValue of kind Reference): a stack slot, a global slot, an object's field, an index of a
+/// collection or a cell. Native property references (FletReferenceKind.NativeProperty) need native objects, which
+/// this machine does not have.
+export class FletReference {
+    var kind: Int;
+    var slot: Int;
+    var target: FletObject?;
+    var receiver: Any?;
+    var index: Any?;
+    var cell: FletReferenceCell?;
+
+    init(kind: Int, slot: Int) {
+        this.kind = kind;
+        this.slot = slot;
+        this.target = null;
+        this.receiver = null;
+        this.index = null;
+        this.cell = null;
+    }
+}
+
+/// FletRuntimeError: a code, a message, the file and the span of source it points at. As a value it is an Error
+/// (FletValueKind.Error).
+export class FletRuntimeError {
+    var code: String;
+    var message: String;
+    var filePath: String;
+    var spanStart: Int;
+    var spanLength: Int;
+
+    init(code: String, message: String, filePath: String, spanStart: Int, spanLength: Int) {
+        this.code = code;
+        this.message = message;
+        this.filePath = filePath;
+        this.spanStart = spanStart;
+        this.spanLength = spanLength;
+    }
+}
+
+/// FletVirtualMachine.CallFrame.
+export class CallFrame {
+    var returnInstructionPointer: Int;
+    var basePointer: Int;
+    var localCount: Int;
+    var functionId: Int;
+    var localCells: List<FletReferenceCell?>?;
+    var upvalues: List<FletReferenceCell>?;
+
+    init(returnInstructionPointer: Int, basePointer: Int, localCount: Int, functionId: Int, localCells: List<FletReferenceCell?>?, upvalues: List<FletReferenceCell>?) {
+        this.returnInstructionPointer = returnInstructionPointer;
+        this.basePointer = basePointer;
+        this.localCount = localCount;
+        this.functionId = functionId;
+        this.localCells = localCells;
+        this.upvalues = upvalues;
+    }
+}
+
+/// FletVirtualMachine.ExceptionHandler.
+export class ExceptionHandler {
+    var catchInstructionPointer: Int;
+    var catchTypeName: String;
+    var callFrameDepth: Int;
+    var stackPointer: Int;
+
+    init(catchInstructionPointer: Int, catchTypeName: String, callFrameDepth: Int, stackPointer: Int) {
+        this.catchInstructionPointer = catchInstructionPointer;
+        this.catchTypeName = catchTypeName;
+        this.callFrameDepth = callFrameDepth;
+        this.stackPointer = stackPointer;
+    }
+}
+
+/// FletVirtualMachine.FletThrownError: the value a catch receives and the error it stands for.
+export class FletThrownError {
+    var value: Any?;
+    var runtimeError: FletRuntimeError;
+
+    init(value: Any?, runtimeError: FletRuntimeError) {
+        this.value = value;
+        this.runtimeError = runtimeError;
+    }
+}
+
+/// FletValueDisplayContext: the limits of one display (characters, elements, depth) and the composites being shown,
+/// by the key `identityKey` gives them. C# counts UTF-16 code units; this counts what String.length counts (GAPS.md §11).
+export class DisplayContext {
+    // 16384 less the length of "<output-limit>".
+    var remainingCharacters: Int = 16370;
+    var remainingElements: Int = 4096;
+    var isLimited: Bool = false;
+    var active: List<String> = [];
+
+    init() {}
+
+    fun tryVisit(depth: Int): Bool {
+        if (this.isLimited || depth >= 256 || this.remainingElements == 0) {
+            return false;
+        }
+        this.remainingElements -= 1;
+        return true;
+    }
+
+    fun enterComposite(key: String): Bool {
+        for (existing in this.active) {
+            if (existing == key) {
+                return false;
+            }
+        }
+        this.active.add(key);
+        return true;
+    }
+
+    fun leaveComposite(key: String) {
+        for (index in 0..this.active.length) {
+            if (this.active[index] == key) {
+                this.active.removeAt(index);
+                return;
+            }
+        }
+    }
+
+    fun cycle(): String {
+        return this.append("<cycle>");
+    }
+
+    fun limit(): String {
+        if (this.isLimited) {
+            return "";
+        }
+        this.isLimited = true;
+        this.remainingCharacters = 0;
+        return "<output-limit>";
+    }
+
+    fun append(text: String): String {
+        if (this.isLimited || text.length == 0) {
+            return "";
+        }
+        if (text.length <= this.remainingCharacters) {
+            this.remainingCharacters -= text.length;
+            return text;
+        }
+        Int prefixLength = this.remainingCharacters;
+        var prefix = "";
+        if (prefixLength > 0) {
+            prefix = text.substring(0, prefixLength);
+        }
+        this.isLimited = true;
+        this.remainingCharacters = 0;
+        return prefix + "<output-limit>";
+    }
+}
