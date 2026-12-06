@@ -73,7 +73,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "registry" => await RegistryCommand(),
             "showcase" => Showcase(),
             "mcp" => await Mcp(),
-            "ai" => Ai(),
+            "ai" => await Ai(),
             "debug" => Debug(),
             "trace" => Trace(),
             "diagnose" => await Diagnose(),
@@ -292,6 +292,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     {
                         loader.Complete(success: false);
                         return AskCapabilities(requests);
+                    }
+                    : null,
+                ConfirmAiSkills = CanAsk
+                    ? changes =>
+                    {
+                        loader.Complete(success: false);
+                        return AskAiSkillChanges(changes);
                     }
                     : null
             });
@@ -793,6 +800,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                              $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {preview.Integrity[..19]}…"),
                     _out.Dim(examples > 0 ? $"{FrogFormat.Count(examples, "runnable example", "runnable examples")} checked" : "no runnable example"),
+                    .. AiSkillLines(preview.AiSkills),
                     .. preview.Files.Select(file => "  " + file)
                 ];
                 Succeed($"Ready to publish {preview.Name} {preview.Version} (dry run)", lines);
@@ -815,12 +823,25 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                          $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {published.Integrity[..19]}…"),
                 published.Signature is { } signature ? _out.Dim("signed by " + signature.KeyId) : _out.Dim("unsigned (frog key generate)"),
                 _checkedExamples > 0 ? _out.Dim($"{FrogFormat.Count(_checkedExamples, "runnable example", "runnable examples")} checked") : _out.Dim("no runnable example"),
+                .. AiSkillLines(preview.AiSkills),
                 _out.Dim("To use it: ") + Code($"frog add {preview.Name}"),
             ]);
         }
         foreach (string warning in preview.Warnings)
             Warn(warning);
         return 0;
+    }
+
+    /// <summary>One line per AI skill an archive carries, with what its review flagged.</summary>
+    private IEnumerable<string> AiSkillLines(IReadOnlyList<FrogAiReviewedSkill> skills)
+    {
+        foreach (FrogAiReviewedSkill skill in skills)
+        {
+            yield return _out.Dim($"AI skill {skill.Skill.Name} ({skill.Skill.Origin})") +
+                         (skill.Review.FlaggedCount > 0 ? _out.Yellow($" · {skill.Review.FlaggedCount} flagged, shown with it on the registry") : "");
+            foreach (FrogAiFinding finding in skill.Review.Findings)
+                yield return "  " + _out.Yellow(finding.Code) + _out.Dim($" line {finding.Line}: {finding.Why}");
+        }
     }
 
     /// <summary>Compiles the package's root module so a broken library is never published.</summary>

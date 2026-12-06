@@ -133,9 +133,41 @@ What is missing:
 - **Third-party sites.** `frame-ancestors` stays the registry's own origin. Opening it, public hosting of the
   playground and a licence for embedding are the user's decisions; then a site needs only the module and the frames.
 
+## 4c. AI skills in packages (2026-12-06)
+
+The user asked for packages to carry skills an AI coding agent loads, defended against hostile ones, in six layers:
+text only; checked at publish; everything visible on frogpkg; off by default and enabled per project after reading
+(the lock pins each accepted skill by hash); provenance (signature, cooldown, yank, reports, quarantine); generated
+from the API docs by default. Built on `feat/ai-skills`; the user-facing account is PACKAGES.md and FROGPKG.md,
+"AI skills".
+
+Decisions:
+- **One rule set, two places.** frog and frogpkg run the same checks (`FrogAiSkills`, `FrogAiRules`, rules version
+  1), at pack, publish, install, enable and export. A registry therefore cannot exempt one archive: a contested
+  refusal goes to the administrators (`frogpkg admin ai refusals`), and a false positive is fixed in the rules.
+- **Two families refused, the rest flagged** (the user, 2026-12-06): downloading and running code or turning
+  confirmations off (FAI011), and reading or sending credential stores (FAI012), plus everything that hides text
+  from a reader. Other findings are published, shown, and accepted with `--accept-findings` when enabling.
+- **Normalise, then match.** Patterns run on the raw text, on a folded copy (confusables, width, leet, letters
+  spelled one at a time, split words) and on decoded copies (percent, entities, escapes, base64, hex, ROT13, nested
+  to depth 4, also in place within a line). Fuzzed with the bypasses a publisher would try.
+- **Generated skill checked, not declared.** `ai-skills/generated/api.md` (`frog-api/1`) is a pure function of
+  `docs/api.json` and the manifest; the registry makes it again and refuses a copy that differs (FAI030).
+- **The guard.** frog, never the package, wraps each package's exported skills in fixed English text between
+  `BEGIN/END THIRD-PARTY SKILL <nonce>` (48 random bits per export that changes a skill); look-alikes refused.
+  Only in the body an agent loads on use, once per package; header about 90 tokens, footer about 11, held by a test.
+  It lowers the risk and is no guarantee.
+- **Lock format 2** (shared with the other lots that add fields): `aiSkills` per package; a lock without the new
+  fields is written as format 1, byte for byte as before.
+- **Auto-quarantine** (the user, 2026-12-06): three reports since the last release, from three distinct accounts
+  at least 7 days old, not owners, from three distinct addresses; reports limited to 10 a day per account; the
+  owners notified (`/api/v2/me/notifications`; frogpkg has no mail); administrators hold and release directly.
+- **Later:** the AI tab of the package page (with the new site), notifications shown on the site, a review by a
+  model at publish (needs the user's approval to call an external service).
+
 ## 5. Security (class A): what is tested before the merge
 
 Extraction (zip slip, bombs, sizes, duplicates, links), package JSON (seeded fuzzing), XSS (README, docs, manifest
 fields), authentication (tokens, scopes, expiry, sessions), CSRF, path traversal (`/docs`, archives), rate limits,
-typosquatting, reserved names, signatures (forged, replayed, another key, missing once a key exists). Mutants on the
+typosquatting, reserved names, signatures (forged, replayed, another key, missing once a key exists), AI skills (the checks fuzzed for bypasses, the guard, reports and quarantine). Mutants on the
 security files. An independent review after the merge, on master (the agents' rules, §5).

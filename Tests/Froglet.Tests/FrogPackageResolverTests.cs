@@ -355,6 +355,7 @@ public sealed class FrogPackageResolverTests
 
     [Theory]
     [InlineData("""{"formatVersion": 3, "packages": {}}""")]
+    [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0.0", "integrity": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "aiSkills": {"usage": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}}}""")]
     [InlineData("""{"packages": {}}""")]
     [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0.0", "integrity": "md5:abc"}}}""")]
     [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0", "integrity": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}}""")]
