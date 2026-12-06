@@ -1,0 +1,16 @@
+fun describe(value: Int): String {
+    return "the number ${value}"
+}
+
+fun describe(value: String): String {
+    return "the word \"${value}\""
+}
+
+fun describe(value: Bool, loud: Bool): String {
+    var text = if (value) "yes" else "no"
+    return if (loud) text.toUpper() else text
+}
+
+print(describe(3))
+print(describe("pond"))
+print(describe(true, loud: true))

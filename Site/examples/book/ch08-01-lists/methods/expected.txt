@@ -1,0 +1,5 @@
+true 2 -1
+Kat [Mo, Lily]
+[Mo, Lily, (empty), (empty)]
+[Mo]
+[] 0

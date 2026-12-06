@@ -1,0 +1,32 @@
+interface Named {
+    fun name(): String
+}
+
+interface Swimmer {
+    fun swim(metres: Int): String
+}
+
+class Animal {
+    var legs: Int = 4
+}
+
+class Frog extends Animal : Named, Swimmer {
+    fun name(): String { return "frog" }
+    fun swim(metres: Int): String { return "${this.name()} swims ${metres} m" }
+}
+
+class Duck : Named, Swimmer {
+    fun name(): String { return "duck" }
+    fun swim(metres: Int): String { return "duck paddles ${metres} m" }
+}
+
+fun race(swimmers: List<Swimmer>) {
+    for (s in swimmers) {
+        print(s.swim(10))
+    }
+}
+
+List<Swimmer> pool = [Frog(), Duck()]
+race(pool)
+Named n = Frog()
+print(n.name(), Frog().legs)

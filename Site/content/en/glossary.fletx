@@ -9,12 +9,21 @@ export fun App(): Node {
             Every word this site uses with a meaning of its own, in alphabetical order. A word in a page that links
             here is defined below; the page named after it explains it in full.
         </p>
-        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a></p>
+        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-N">N</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a> <a href="#letter-W">W</a></p>
         <h2 id="letter-A">A</h2>
+        <section id="actor">
+            <h3>{"actor"}</h3>
+            <p>{"An async loop over its own mailbox, with private state, from std.actors; it handles one message at a time."}</p>
+            <p>Explained in <Xref page="book/ch15-02-workers-actors">{"Workers, actors and threads"}</Xref>.</p>
+        </section>
         <section id="algorithm">
             <h3>{"algorithm"}</h3>
             <p>{"A precise method for solving a problem, step by step, such as binary search."}</p>
             <p>Explained in <Xref page="learn/14-small-game">{"Project: a guessing game"}</Xref>.</p>
+        </section>
+        <section id="annotation">
+            <h3>{"annotation"}</h3>
+            <p>{"A line starting with "}<code>{"@"}</code>{" before a declaration, such as "}<code>{"@allow(...)"}</code>{", that tells the compiler or a tool something about it."}</p>
         </section>
         <section id="argument">
             <h3>{"argument"}</h3>
@@ -25,6 +34,11 @@ export fun App(): Node {
             <h3>{"assignment"}</h3>
             <p>{"Storing a new value in an existing variable, written "}<code>{"name = value"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/05-variables">{"Naming things: variables"}</Xref>.</p>
+        </section>
+        <section id="async-function">
+            <h3>{"async function"}</h3>
+            <p>{"A function that awaits, or is declared async; its callers receive a Future of its result."}</p>
+            <p>Explained in <Xref page="book/ch15-01-async">{"async and await"}</Xref>.</p>
         </section>
         <h2 id="letter-B">B</h2>
         <section id="block">
@@ -51,7 +65,22 @@ export fun App(): Node {
         <section id="capability">
             <h3>{"capability"}</h3>
             <p>{"A permission a project must state before its program may reach something outside it, such as files or the network."}</p>
-            <p>Explained in <Xref page="learn/13-files-and-input">{"Reading input and files"}</Xref>; also used in <Xref page="learn/15-next-steps">{"Where to go next"}</Xref>.</p>
+            <p>Explained in <Xref page="learn/13-files-and-input">{"Reading input and files"}</Xref>; also used in <Xref page="learn/15-next-steps">{"Where to go next"}</Xref>, <Xref page="book/ch07-02-projects">{"Projects, packages and visibility"}</Xref>, <Xref page="book/ch20-capabilities">{"Capabilities: what a program may do"}</Xref>.</p>
+        </section>
+        <section id="capture-cell">
+            <h3>{"capture cell"}</h3>
+            <p>{"The shared storage a captured variable lives in, so that the enclosing function and its closures read and write one variable."}</p>
+            <p>Explained in <Xref page="book/ch11-01-closures">{"Closures and function values"}</Xref>.</p>
+        </section>
+        <section id="class">
+            <h3>{"class"}</h3>
+            <p>{"A type whose values are objects with an identity and fields that can change; variables share an object rather than copy it."}</p>
+            <p>Explained in <Xref page="reference/items/classes">{"Classes"}</Xref>.</p>
+        </section>
+        <section id="closure">
+            <h3>{"closure"}</h3>
+            <p>{"A function value together with the variables it captured from the code around it, which it shares with that code."}</p>
+            <p>Explained in <Xref page="book/ch11-01-closures">{"Closures and function values"}</Xref>.</p>
         </section>
         <section id="command">
             <h3>{"command"}</h3>
@@ -73,6 +102,11 @@ export fun App(): Node {
             <p>{"The part of "}<code>{"frog"}</code>{" that reads and checks the whole program before it runs."}</p>
             <p>Explained in <Xref page="learn/01-what-is-a-program">{"What a program is"}</Xref>.</p>
         </section>
+        <section id="component">
+            <h3>{"component"}</h3>
+            <p>{"In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter."}</p>
+            <p>Explained in <Xref page="book/ch16-ui">{"Building a user interface with fletx and MOSS"}</Xref>.</p>
+        </section>
         <section id="condition">
             <h3>{"condition"}</h3>
             <p>{"A question whose answer is a Bool, such as "}<code>{"age >= 18"}</code>{", that decides what an "}<code>{"if"}</code>{" or a "}<code>{"while"}</code>{" does."}</p>
@@ -82,6 +116,11 @@ export fun App(): Node {
             <h3>{"constant"}</h3>
             <p>{"A name declared with "}<code>{"const"}</code>{", whose value cannot change."}</p>
             <p>Explained in <Xref page="learn/05-variables">{"Naming things: variables"}</Xref>.</p>
+        </section>
+        <section id="contextual-word">
+            <h3>{"contextual word"}</h3>
+            <p>{"An identifier that the language reads as a word in one position only, such as "}<code>{"record"}</code>{" before a type name, and that stays a name everywhere else."}</p>
+            <p>Explained in <Xref page="reference/lexical/tokens">{"Tokens, identifiers and keywords"}</Xref>.</p>
         </section>
         <h2 id="letter-D">D</h2>
         <section id="declaration">
@@ -100,6 +139,11 @@ export fun App(): Node {
             <p>Explained in <Xref page="learn/11-mistakes">{"When things go wrong: reading errors"}</Xref>.</p>
         </section>
         <h2 id="letter-E">E</h2>
+        <section id="edition">
+            <h3>{"edition"}</h3>
+            <p>{"The set of rules a file is checked under: gradual, the default, or strict."}</p>
+            <p>Explained in <Xref page="book/ch15-01-async">{"async and await"}</Xref>.</p>
+        </section>
         <section id="element">
             <h3>{"element"}</h3>
             <p>{"One of the values held in a list."}</p>
@@ -118,12 +162,17 @@ export fun App(): Node {
         <section id="event">
             <h3>{"event"}</h3>
             <p>{"A typed signal declared with event, sent with emit, and received by every on handler for it."}</p>
-            <p>Explained in <Xref page="book/ch07-01-modules">{"Modules, import and include"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch07-01-modules">{"Modules, import and include"}</Xref>; also used in <Xref page="book/ch11-02-events">{"Events and handlers"}</Xref>.</p>
         </section>
         <section id="exhaustive">
             <h3>{"exhaustive"}</h3>
             <p>{"Said of a match that has an arm for every value its subject can have, which the compiler checks."}</p>
             <p>Explained in <Xref page="book/ch06-02-match">{"Pattern matching with match"}</Xref>.</p>
+        </section>
+        <section id="extern">
+            <h3>{"extern"}</h3>
+            <p>{"A declaration of a function of a C library: its Froglet signature, with no body."}</p>
+            <p>Explained in <Xref page="book/ch19-ffi">{"Calling C"}</Xref>.</p>
         </section>
         <h2 id="letter-F">F</h2>
         <section id="field">
@@ -140,6 +189,11 @@ export fun App(): Node {
             <h3>{"function"}</h3>
             <p>{"A piece of work that has a name, run by calling it."}</p>
             <p>Explained in <Xref page="learn/03-first-program">{"Your first program"}</Xref>; also used in <Xref page="learn/09-functions">{"Functions: naming a piece of work"}</Xref>.</p>
+        </section>
+        <section id="future">
+            <h3>{"future"}</h3>
+            <p>{"A value that is not ready yet: a Future<T> completes once, with a value or an error, and await waits for it."}</p>
+            <p>Explained in <Xref page="book/ch15-01-async">{"async and await"}</Xref>.</p>
         </section>
         <h2 id="letter-G">G</h2>
         <section id="gradual-typing">
@@ -163,10 +217,15 @@ export fun App(): Node {
             <p>{"The type "}<code>{"Int"}</code>{": a whole number, such as "}<code>{"42"}</code>{" or "}<code>{"-7"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>.</p>
         </section>
+        <section id="interface">
+            <h3>{"interface"}</h3>
+            <p>{"A named set of method signatures without bodies, which classes and structs declare that they implement."}</p>
+            <p>Explained in <Xref page="book/ch10-02-interfaces">{"Interfaces"}</Xref>.</p>
+        </section>
         <section id="interpolation">
             <h3>{"interpolation"}</h3>
             <p>{"Putting the value of an expression inside a String, written "}<code>{"\${expression}"}</code>{"."}</p>
-            <p>Explained in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>.</p>
+            <p>Explained in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>; also used in <Xref page="reference/lexical/strings">{"String literals and interpolation"}</Xref>.</p>
         </section>
         <section id="iteration">
             <h3>{"iteration"}</h3>
@@ -179,16 +238,31 @@ export fun App(): Node {
             <p>{"What a map looks a value up by."}</p>
             <p>Explained in <Xref page="learn/10-maps">{"Looking things up: maps"}</Xref>.</p>
         </section>
+        <section id="keyword">
+            <h3>{"keyword"}</h3>
+            <p>{"A word reserved by the language, such as "}<code>{"fun"}</code>{" or "}<code>{"class"}</code>{", which can never be used as a name."}</p>
+            <p>Explained in <Xref page="reference/lexical/tokens">{"Tokens, identifiers and keywords"}</Xref>.</p>
+        </section>
         <h2 id="letter-L">L</h2>
         <section id="list">
             <h3>{"list"}</h3>
             <p>{"A value holding other values in order, written "}<code>{"[1, 2, 3]"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/08-lists">{"Lists of things"}</Xref>.</p>
         </section>
+        <section id="literal">
+            <h3>{"literal"}</h3>
+            <p>{"A value written directly in the source, such as "}<code>{"42"}</code>{", "}<code>{"3.5"}</code>{", "}<code>{"\"text\""}</code>{", "}<code>{"true"}</code>{" or "}<code>{"null"}</code>{"."}</p>
+            <p>Explained in <Xref page="reference/lexical/literals">{"Literals"}</Xref>.</p>
+        </section>
         <section id="local-variable">
             <h3>{"local variable"}</h3>
             <p>{"A variable declared inside a function or a block, which exists only there."}</p>
             <p>Explained in <Xref page="learn/09-functions">{"Functions: naming a piece of work"}</Xref>.</p>
+        </section>
+        <section id="lock-file">
+            <h3>{"lock file"}</h3>
+            <p>{"Frog.lock: the exact version, integrity hash and granted capabilities of every package a project uses, committed with the project."}</p>
+            <p>Explained in <Xref page="book/ch14-frog-and-frogpkg">{"More about frog and frogpkg"}</Xref>.</p>
         </section>
         <section id="loop">
             <h3>{"loop"}</h3>
@@ -216,13 +290,34 @@ export fun App(): Node {
             <p>{"One source file of a program; its declarations are private to it unless marked export."}</p>
             <p>Explained in <Xref page="book/ch07-01-modules">{"Modules, import and include"}</Xref>.</p>
         </section>
+        <h2 id="letter-N">N</h2>
+        <section id="named-constructor">
+            <h3>{"named constructor"}</h3>
+            <p>{"A constructor with its own name, declared "}<code>{"init name(...)"}</code>{" and called as "}<code>{"Type.name(...)"}</code>{"."}</p>
+            <p>Explained in <Xref page="book/ch10-03-overloads">{"Overloads and named constructors"}</Xref>.</p>
+        </section>
+        <section id="newtype">
+            <h3>{"newtype"}</h3>
+            <p>{"A distinct type declared as "}<code>{"type Name = Underlying"}</code>{", holding a value of the underlying type that the checker never mixes with other types."}</p>
+            <p>Explained in <Xref page="book/ch10-01-generics">{"Generic types and functions"}</Xref>.</p>
+        </section>
         <h2 id="letter-O">O</h2>
         <section id="output">
             <h3>{"output"}</h3>
             <p>{"What a program shows or writes when it runs."}</p>
             <p>Explained in <Xref page="learn/01-what-is-a-program">{"What a program is"}</Xref>.</p>
         </section>
+        <section id="overload">
+            <h3>{"overload"}</h3>
+            <p>{"One of several functions, methods or constructors that share a name and differ in parameters so that no call fits two of them."}</p>
+            <p>Explained in <Xref page="book/ch10-03-overloads">{"Overloads and named constructors"}</Xref>; also used in <Xref page="reference/items/functions">{"Functions"}</Xref>.</p>
+        </section>
         <h2 id="letter-P">P</h2>
+        <section id="package">
+            <h3>{"package"}</h3>
+            <p>{"A project published to a registry under a name and a version, which other projects can depend on and import."}</p>
+            <p>Explained in <Xref page="book/ch07-02-projects">{"Projects, packages and visibility"}</Xref>.</p>
+        </section>
         <section id="parameter">
             <h3>{"parameter"}</h3>
             <p>{"A name in a function's declaration that receives an argument when the function is called."}</p>
@@ -257,7 +352,7 @@ export fun App(): Node {
         <section id="record">
             <h3>{"record"}</h3>
             <p>{"A value that groups named fields describing one thing, declared with "}<code>{"record"}</code>{"."}</p>
-            <p>Explained in <Xref page="learn/12-records">{"Grouping data: records"}</Xref>.</p>
+            <p>Explained in <Xref page="learn/12-records">{"Grouping data: records"}</Xref>; also used in <Xref page="reference/items/records">{"Records"}</Xref>.</p>
         </section>
         <section id="runtime-error">
             <h3>{"runtime error"}</h3>
@@ -280,21 +375,41 @@ export fun App(): Node {
             <p>{"A piece of text, written between double quotes."}</p>
             <p>Explained in <Xref page="learn/03-first-program">{"Your first program"}</Xref>; also used in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>.</p>
         </section>
+        <section id="struct">
+            <h3>{"struct"}</h3>
+            <p>{"A type whose values are copied at every assignment, argument and return, with fields, methods and static members like a class."}</p>
+            <p>Explained in <Xref page="reference/items/structs">{"Structs"}</Xref>.</p>
+        </section>
         <h2 id="letter-T">T</h2>
         <section id="terminal">
             <h3>{"terminal"}</h3>
             <p>{"A window where you type commands instead of clicking."}</p>
             <p>Explained in <Xref page="learn/index">{"Learn Froglet: programming from zero"}</Xref>.</p>
         </section>
+        <section id="test">
+            <h3>{"test"}</h3>
+            <p>{"A function whose name starts with test in a file whose name ends in _test.flet; frog test runs it, and it fails when it throws."}</p>
+            <p>Explained in <Xref page="book/ch12-testing">{"Writing tests with frog test"}</Xref>.</p>
+        </section>
         <section id="tier">
             <h3>{"tier"}</h3>
             <p>{"One of the ways a Froglet program can run: the virtual machine, typed IL, native C or the web build, each with its own speed and limits."}</p>
             <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/ch01-01-installation">{"Installation"}</Xref>, <Xref page="book/ch01-02-hello-world">{"Hello, world"}</Xref>, <Xref page="book/ch04-01-values-and-references">{"Values, references and memory"}</Xref>.</p>
         </section>
+        <section id="token">
+            <h3>{"token"}</h3>
+            <p>{"The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break."}</p>
+            <p>Explained in <Xref page="reference/lexical/tokens">{"Tokens, identifiers and keywords"}</Xref>.</p>
+        </section>
         <section id="type">
             <h3>{"type"}</h3>
             <p>{"The kind of a value, such as "}<code>{"Int"}</code>{", "}<code>{"String"}</code>{" or "}<code>{"Bool"}</code>{", which decides what can be done with it."}</p>
             <p>Explained in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>.</p>
+        </section>
+        <section id="type-parameter">
+            <h3>{"type parameter"}</h3>
+            <p>{"A name such as T, declared between angle brackets by a generic function, record or enum, that stands for a type each use supplies."}</p>
+            <p>Explained in <Xref page="book/ch10-01-generics">{"Generic types and functions"}</Xref>.</p>
         </section>
         <h2 id="letter-V">V</h2>
         <section id="value">
@@ -311,6 +426,12 @@ export fun App(): Node {
             <h3>{"variant"}</h3>
             <p>{"One of the named cases of an enum, such as "}<code>{"Direction.North"}</code>{", possibly carrying a payload of values."}</p>
             <p>Explained in <Xref page="book/ch06-01-enums">{"Enums"}</Xref>.</p>
+        </section>
+        <h2 id="letter-W">W</h2>
+        <section id="worker">
+            <h3>{"worker"}</h3>
+            <p>{"A thread running a Froglet runtime of its own, started with Worker.spawn; workers share no mutable memory and pass values to each other."}</p>
+            <p>Explained in <Xref page="book/ch15-02-workers-actors">{"Workers, actors and threads"}</Xref>.</p>
         </section>
     </Page>;
 }

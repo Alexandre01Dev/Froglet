@@ -1,0 +1,20 @@
+record Point { x: Int, y: Int }
+enum Shape { Dot(Point), Line(Point, Point), Circle(Point, Int) }
+
+fun describe(s: Shape): String {
+    return match (s) {
+        .Dot(Point { x: 0, y: 0 }) => "a dot at the origin",
+        .Dot(Point { x, y }) => "a dot at ${x},${y}",
+        .Line(Point { x: 0, y: 0 }, end) => "a line from the origin to ${end}",
+        .Line(_, _) => "a line",
+        .Circle(_, 0) => "a circle of radius 0",
+        .Circle(centre, radius) => "a circle of radius ${radius} around ${centre}"
+    }
+}
+
+print(describe(Shape.Dot(Point(x: 0, y: 0))))
+print(describe(Shape.Dot(Point(x: 2, y: 3))))
+print(describe(Shape.Line(Point(x: 0, y: 0), Point(x: 4, y: 4))))
+print(describe(Shape.Line(Point(x: 1, y: 0), Point(x: 4, y: 4))))
+print(describe(Shape.Circle(Point(x: 1, y: 1), 0)))
+print(describe(Shape.Circle(Point(x: 1, y: 1), 5)))

@@ -1,0 +1,13 @@
+error FLET1217: Function 'divide' returns 'Result<Int, String>', but this expression is 'Result<Any, Int>'.
+  --> main.flet:3:16
+  |
+3 |         return Err(404)
+  |                ^^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'Int' to Result payload 'Err' of type 'String'.
+  --> main.flet:3:20
+  |
+3 |         return Err(404)
+  |                    ^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1217 shows why, with an example and its fix.

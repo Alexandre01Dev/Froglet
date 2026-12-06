@@ -1,0 +1,5 @@
+project weather {
+    version      = "0.1.0"
+    capabilities env
+    include std
+}

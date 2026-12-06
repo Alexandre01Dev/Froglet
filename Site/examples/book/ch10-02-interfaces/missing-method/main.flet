@@ -1,0 +1,7 @@
+interface Named {
+    fun name(): String
+}
+
+class Rock : Named {
+    fun weight(): Int { return 3 }
+}

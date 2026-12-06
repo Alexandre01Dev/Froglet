@@ -1,0 +1,7 @@
+error FLET1412: Readonly field 'owner' can be written only inside class 'Wallet'.
+  --> main.flet:4:7
+  |
+4 | purse.owner = "Mo"
+  |       ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

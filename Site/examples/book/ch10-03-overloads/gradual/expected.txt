@@ -1,0 +1,8 @@
+number
+word
+error FLET2005: Parameter 'value' expects 'String', but received 'Bool'.
+   --> main.flet:11:11
+   |
+11 |     print(describe(item))
+   |           ^^^^^^^^^^^^^^
+error: Runtime error

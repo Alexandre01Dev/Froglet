@@ -1,0 +1,6 @@
+fun applyTwice(f: fun(Number): Number, x: Number): Number {
+    return f(f(x))
+}
+
+var double = fun(x: Int): Int => x * 2
+print(applyTwice(double, 3))

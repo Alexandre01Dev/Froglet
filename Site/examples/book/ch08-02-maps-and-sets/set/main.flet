@@ -1,0 +1,10 @@
+var visited = Set<String>()
+print(visited.add("home"), visited.add("park"), visited.add("home"))
+print(visited.length, visited.contains("park"))
+
+visited.add("shop")
+visited.remove("park")
+for (place in visited) {
+    print(place)
+}
+print(visited)

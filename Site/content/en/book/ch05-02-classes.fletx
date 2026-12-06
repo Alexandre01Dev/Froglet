@@ -87,8 +87,8 @@ export fun App(): Node {
         <Example id="book/ch05-02-classes/interfaces"/>
         <p>
             A class lists all its interfaces after the colon, separated by commas, after its base class if it has one
-            (<code>class C extends Base : A, B</code>); <Xref page="book/ch10-02-interfaces">Interfaces</Xref> goes further. An interface cannot extend another
-            one or take type parameters yet.
+            (<code>class C extends Base : A, B</code>); <Xref page="book/ch10-02-interfaces">Interfaces</Xref> goes further: an interface can extend
+            another one, but cannot take type parameters yet.
         </p>
 
         <h2>Common mistakes</h2>

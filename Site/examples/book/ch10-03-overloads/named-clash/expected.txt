@@ -1,0 +1,7 @@
+error FLET1402: Class member 'origin' is already declared.
+  --> main.flet:8:16
+  |
+8 |     static fun origin(): Point {
+  |                ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,21 @@
+interface Shape {
+    fun area(): Float
+    fun name(): String
+}
+
+abstract class Polygon : Shape {
+    var sides: Int = 0
+    fun name(): String { return "${this.sides}-gon" }
+}
+
+class Square extends Polygon {
+    var side: Float = 1.0
+    init(side: Float) {
+        this.sides = 4
+        this.side = side
+    }
+    fun area(): Float { return this.side * this.side }
+}
+
+Shape s = Square(3.0)
+print(s.name(), s.area())

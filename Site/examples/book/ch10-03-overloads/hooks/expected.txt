@@ -1,0 +1,13 @@
+error FLET1444: Method 'Frog.toString' is a value hook the runtime finds by name, so it cannot be overloaded.
+  --> main.flet:8:9
+  |
+8 |     fun toString(verbose: Bool): String {
+  |         ^^^^^^^^
+
+error FLET1409: Value method 'Frog.toString' must have signature toString(): String.
+  --> main.flet:8:5
+  |
+8 |     fun toString(verbose: Bool): String {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1444 shows why, with an example and its fix.

@@ -1,0 +1,23 @@
+fun attempt(step: Int) {
+    try {
+        if (step == 0) {
+            var scores = [1, 2, 3]
+            print(scores[7])
+        } else if (step == 1) {
+            Map<String, Int> ages = {kat: 7}
+            print(ages["mo"])
+        } else if (step == 2) {
+            print(10 / (step - 2))
+        } else {
+            Any value = "text"
+            Int n = value as Int
+            print(n)
+        }
+    } catch (error: Error) {
+        print(error.code, error.message)
+    }
+}
+
+for (step in 0..4) {
+    attempt(step)
+}

@@ -1,0 +1,17 @@
+fun makeAccount(): List<fun(Int): Int> {
+    var balance = 0
+    var deposit = fun(amount: Int): Int {
+        balance += amount
+        return balance
+    }
+    var withdraw = fun(amount: Int): Int {
+        balance -= amount
+        return balance
+    }
+    return [deposit, withdraw]
+}
+
+var mine = makeAccount()
+var yours = makeAccount()
+mine[0](10)
+print(mine[1](3), yours[1](3))

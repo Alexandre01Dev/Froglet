@@ -1,0 +1,7 @@
+error FLET1433: Constructor 'Tag.short' must initialize field 'name' on every path.
+  --> main.flet:8:30
+  |
+8 |     init short(name: String) {
+  |                              ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

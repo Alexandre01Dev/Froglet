@@ -1,0 +1,34 @@
+interface Rule {
+    fun allows(value: Int): Bool
+}
+
+class AtMost : Rule {
+    var limit: Int = 0
+    init(limit: Int) { this.limit = limit }
+    fun allows(value: Int): Bool { return value <= this.limit }
+}
+
+fun check(values: List<Int>, rule: Rule): Int {
+    var count = 0
+    for (v in values) {
+        if (rule.allows(v)) {
+            count += 1
+        }
+    }
+    return count
+}
+
+fun checkWith(values: List<Int>, allows: fun(Int): Bool): Int {
+    var count = 0
+    for (v in values) {
+        if (allows(v)) {
+            count += 1
+        }
+    }
+    return count
+}
+
+var values = [3, 8, 12, 5]
+print(check(values, AtMost(6)))
+var limit = 10
+print(checkWith(values, fun(v: Int): Bool { return v <= limit }))

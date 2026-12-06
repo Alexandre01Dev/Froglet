@@ -1,0 +1,7 @@
+interface Scored {
+    fun score(): Int
+}
+
+class Player : Scored {
+    fun score(): Float { return 1.5 }
+}

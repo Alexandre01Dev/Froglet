@@ -1,0 +1,15 @@
+record Hit { target: String, amount: Int }
+
+event damaged(hit: Hit)
+event healed(target: String, amount: Int)
+
+on damaged(hit) {
+    print(hit.target, "loses", hit.amount)
+}
+
+on healed(who: String, amount: Int) {
+    print(who, "gains", amount)
+}
+
+emit damaged(Hit(target: "frog", amount: 3))
+emit healed("frog", 2)

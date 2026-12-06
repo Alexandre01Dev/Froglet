@@ -1,0 +1,8 @@
+class QuotaError extends Error {
+    String user;
+    Int limit;
+}
+
+var error = QuotaError("kat", 3)
+print(error.user, error.limit)
+print(error.code, error.message)

@@ -1,0 +1,3 @@
+frog swims 10 m
+duck paddles 10 m
+frog 4

@@ -1,0 +1,18 @@
+event opened(door: String)
+event alarm(reason: String)
+
+on opened(door) {
+    print("opened starts:", door)
+    if (door == "vault") {
+        emit alarm("vault opened")
+    }
+    print("opened ends:", door)
+}
+
+on alarm(reason) {
+    print("ALARM:", reason)
+}
+
+emit opened("kitchen")
+emit opened("vault")
+print("back in the top level")

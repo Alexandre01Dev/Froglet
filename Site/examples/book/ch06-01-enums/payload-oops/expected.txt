@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'String' to enum payload 'Download.Running' of type 'Int'.
+  --> main.flet:3:35
+  |
+3 | Download d = Download.Running(40, "100")
+  |                                   ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

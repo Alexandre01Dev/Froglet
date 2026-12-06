@@ -1,0 +1,10 @@
+fun double(x: Int): Int {
+    return x * 2
+}
+
+var a = fun(x: Int): Int => x * 2
+var b = fun(x: Int): Int => x * 2
+fun(Int): Int c = double
+fun(Int): Int d = double
+var e = a
+print(a == e, a == b, c == d)

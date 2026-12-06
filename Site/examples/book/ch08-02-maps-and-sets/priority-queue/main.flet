@@ -1,0 +1,10 @@
+var todo = PriorityQueue<String>()
+todo.push("write the report", 2)
+todo.push("answer the boss", 1)
+todo.push("water the plants", 3)
+todo.push("book the train", 2)
+
+print(todo.peek(), todo.length)
+while (todo.length > 0) {
+    print(todo.pop())
+}

@@ -1,0 +1,17 @@
+export record Size { width: Int, height: Int }
+
+export enum Kind { Square, Wide, Tall }
+
+export fun kind(size: Size): Kind {
+    if (size.width == size.height) {
+        return .Square
+    }
+    return if (size.width > size.height) Kind.Wide else Kind.Tall
+}
+
+export class Canvas {
+    var drawn: Int = 0
+    fun draw(size: Size) {
+        this.drawn += size.width * size.height
+    }
+}

@@ -1,0 +1,1 @@
+{ "id": "book/ch11-01-closures/arity", "expectCodes": ["FLET2029"], "expectExit": 2 }

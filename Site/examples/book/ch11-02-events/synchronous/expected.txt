@@ -1,0 +1,6 @@
+opened starts: kitchen
+opened ends: kitchen
+opened starts: vault
+ALARM: vault opened
+opened ends: vault
+back in the top level

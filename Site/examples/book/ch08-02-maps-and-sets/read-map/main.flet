@@ -1,0 +1,10 @@
+fun total(prices: ReadMap<String, Number>): Float {
+    var sum = 0.0
+    for (item in prices) {
+        sum += Float(prices[item])
+    }
+    return sum
+}
+
+Map<String, Int> basket = {tea: 3, cake: 4}
+print(total(basket))

@@ -1,0 +1,7 @@
+error FLET1224: Operator '>' requires numeric operands, but found 'T' and 'T'.
+  --> main.flet:2:16
+  |
+2 |     return if (a > b) a else b
+  |                ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

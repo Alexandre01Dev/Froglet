@@ -1,0 +1,14 @@
+event requested(path: String)
+
+async fun load(path: String): Int {
+    return path.length * 100
+}
+
+on requested(path) async {
+    print("handler starts:", path)
+    var size = await load(path)
+    print("loaded", path, size)
+}
+
+emit requested("map.json")
+print("emit returned")

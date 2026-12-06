@@ -1,0 +1,5 @@
+export event saved(name: String, size: Int)
+
+export fun save(name: String, text: String) {
+    emit saved(name, text.length)
+}

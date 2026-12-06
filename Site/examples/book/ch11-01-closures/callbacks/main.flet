@@ -1,0 +1,31 @@
+class Timer {
+    var listeners: List<fun(Int): Void> = []
+
+    fun every(listener: fun(Int): Void) {
+        this.listeners.add(listener)
+    }
+
+    fun fire(tick: Int) {
+        for (listener in this.listeners) {
+            listener(tick)
+        }
+    }
+}
+
+record Button { label: String, onClick: fun(): String }
+
+var timer = Timer()
+var total = 0
+timer.every(fun(tick: Int) { total += tick })
+timer.every(fun(tick: Int) { print("tick", tick) })
+timer.fire(1)
+timer.fire(2)
+print("total", total)
+
+var clicks = 0
+var ok = Button(label: "OK", onClick: fun(): String {
+    clicks += 1
+    return "clicked ${clicks} times"
+})
+ok.onClick()
+print(ok.onClick())

@@ -1,0 +1,4 @@
+Kat scores 3
+Mo scores 7
+big score by Mo
+total 10

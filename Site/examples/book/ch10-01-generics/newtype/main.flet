@@ -1,0 +1,17 @@
+type UserId = Int
+type OrderId = Int
+
+record Order { id: OrderId, buyer: UserId }
+
+fun nextUser(id: UserId): UserId {
+    return UserId(id.value + 1)
+}
+
+UserId kat = UserId(41)
+Order order = Order(id: OrderId(7), buyer: kat)
+print(nextUser(kat), order)
+print(kat == UserId(41), typeOf(kat))
+
+Map<UserId, String> names = {}
+names[kat] = "Kat"
+print(names[UserId(41)])
