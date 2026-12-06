@@ -1843,8 +1843,20 @@ internal sealed class SourceModuleGraphBuilder
             ReferenceEquals(target, owner))
             return true;
 
+        if (target.IsPack)
+        {
+            // A pack has no code: its packages are imported by their own names (Docs/DESIGN-PACKS.md §2).
+            Report(
+                "FLET1748",
+                $"'{target.Name}' is a pack and has no code: import its packages " +
+                $"({string.Join(", ", target.Dependencies)}) by their own names.",
+                module,
+                span);
+            return false;
+        }
+
         IReadOnlyList<string> visible = owner?.Dependencies ?? installed.DirectDependencies;
-        if (!visible.Contains(target.Name, StringComparer.Ordinal))
+        if (!installed.Sees(visible, target.Name))
         {
             string moduleName = string.Join('.', segments);
             Report(

@@ -63,8 +63,16 @@ public sealed record FrogPublishedVersion(
     IReadOnlyList<string>? OptionalCapabilities = null,
     IReadOnlyList<FrogPublishedCommand>? Commands = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? Sandbox = null,
-    IReadOnlyList<FrogPublishedSkill>? Ai = null)
+    IReadOnlyList<FrogPublishedSkill>? Ai = null,
+    string? Kind = null)
 {
+    /// <summary>The <see cref="Kind"/> of a pack: a package with no code whose dependencies are its members.</summary>
+    public const string PackKind = FletLockedLibrary.PackKind;
+
+    /// <summary>Whether this version is a pack's (Docs/DESIGN-PACKS.md).</summary>
+    [JsonIgnore]
+    public bool IsPack => Kind == PackKind;
+
     /// <summary>The declared capabilities, never null, in documented order.</summary>
     [JsonIgnore]
     public IReadOnlyList<string> DeclaredCapabilities => FletCapabilities.Normalize(Capabilities);
@@ -108,7 +116,8 @@ public sealed record FrogSearchHit(
     IReadOnlyList<string>? Keywords,
     int VersionCount,
     IReadOnlyList<string>? Capabilities = null,
-    IReadOnlyList<string>? Commands = null);
+    IReadOnlyList<string>? Commands = null,
+    string? Kind = null);
 
 /// <summary>The registry wire format: the same JSON is served over HTTP and stored on disk.</summary>
 [JsonSourceGenerationOptions(
@@ -189,6 +198,8 @@ internal static class FrogJson
             if (version.Signature is { } signature &&
                 (signature.Algorithm is null || signature.KeyId is null || signature.PublicKey is null || signature.Value is null))
                 throw new FrogPackageException($"{what}: {version.Version} has an incomplete signature.");
+            if (version.Kind is not null && version.Kind != FrogPublishedVersion.PackKind)
+                throw new FrogPackageException($"{what}: {version.Version} is of an unknown kind.");
         }
     }
 

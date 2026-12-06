@@ -191,6 +191,62 @@ dependency whose name has no owner and that the lock does not resolve); `--no-in
 `--recursive` migrates every project below the folder, without installing. `frog add <old>` writes the new name. The sample [Examples/FrogPackages/migrate-names](../Examples/FrogPackages/migrate-names/README.md)
 shows the whole move.
 
+### Packs
+
+A **pack** is a package with no code that brings others: one line in a project instead of five, versions that are
+known to work together, and one place to read what they may reach. Its manifest starts with `pack` instead of
+`project` and lists its packages in `packages { }`:
+
+```text
+pack frogengine.gamekit {
+    version      = "0.3.0"
+    froglet      = "0.1"
+    description  = "Window, input, audio and physics, chosen to work together"
+    license      = "MIT"
+    capabilities ffi                 // a bound on everything it brings
+
+    packages {
+        frogengine.gpu     = "^0.3.0"
+        frogengine.audio   = "^1.2.0"
+        ada.physics2d      = "^2.0.0"
+    }
+}
+```
+
+* **It has no code.** No `.flet` file, no native library, and none of `include`, `startup`, `native`,
+  `upstream`, `feature` or `forbid` in its manifest (`FLET1749`, which also refuses `dependencies { }` in a pack
+  and `packages { }` in a project). It holds what describes it, its `capabilities` line and its packages; a README
+  and `docs/` are welcome. The line format has no packs: a pack is written in the block.
+* **Its packages** are named in full (`owner.name`: an old name is refused, it is an alias that will go away), from
+  any owner, with a version range; a Git source is refused. At least one, at most 64 (`FLET1525`). A pack may bring
+  packs, four deep at most.
+* **A project imports the packages, never the pack**: `frog add frogengine.gamekit` writes one line, and the code
+  says `import frogengine.gpu.{Window}`. `import frogengine.gamekit` is `FLET1748`, which names the packages to
+  import. What the packages depend on in turn is installed with them and imported only by them (`FLET1734`), as for
+  any dependency.
+* **Resolution**: a pack's packages are its dependencies, so an older `frog` installs them too. A pack's ranges are
+  never overridden: when the project's own line for one of them conflicts, the error names the pack (`required by
+  frogengine.gamekit 0.3.0 (pack)`) and says to update it, or to remove the project's line. Two packs that share a
+  package share one version of it.
+* **Capabilities**: the pack's `capabilities` line bounds everything it brings, its packages' own dependencies
+  included. `frog publish` and every registry refuse a pack whose line does not cover what it brings today; at
+  install, a package that has since asked for more than the line is refused before any prompt, with the chain that
+  brings it. Each package is still granted its own capabilities in `frog.lock`; the pack is granted nothing, and its
+  entry carries `"kind": "pack"` (an older `frog` ignores the field). `forbid` lines apply through a pack: a pack
+  whose line needs a forbidden capability, or that brings a forbidden package, is refused like any dependency.
+* **Publishing**: `frog publish` and the registry check that every package is published under the name written,
+  with a version its range takes that is not yanked, and that they resolve together. `frog publish` lists what the
+  pack brings today and warns when its version bumps less than its changes need (a package removed, or a range moved
+  to another line of versions such as `^0.3` → `^0.4`, is a major change; a package added, a minor one). A package
+  stays the kind it was first published as (`froglet-library` or `froglet-pack` on frogpkg).
+* **The commands**: `frog add` prints what an added pack brings (each package's version, owner, capabilities and
+  signer, then what they may use together); `frog list` marks packs, with their packages below them. In a pack's own
+  folder, `frog add` and `frog remove` edit `packages { }`, and `frog update` lists the packages whose newest
+  release falls outside their range, with the line to write.
+
+The sample [Examples/FrogPackages/packs](../Examples/FrogPackages/packs/README.md) publishes a pack and runs an app
+that adds it. The design and its choices: [DESIGN-PACKS.md](DESIGN-PACKS.md).
+
 ### Version ranges
 
 Dependency ranges follow npm semantics (`FletVersionRange`):
@@ -633,6 +689,8 @@ downloads anything:
 | `FLET1739` | code of the project or of a package reaches a capability or a host module the project's `forbid` lines forbid |
 | `FLET1747` | an installed package is forbidden by the project's `forbid` lines (by name, or by a capability it declares or is granted) |
 | `FLET3006` | at run time, an endpoint, a file or a variable that the project's `capability` lines (net, fs, fs-read, env) do not grant |
+| `FLET1748` | a module imports a pack, which has no code: import its packages |
+| `FLET1749` | a pack's manifest holds what a pack cannot (code, native libraries, `forbid`, `dependencies`), or brings no package; a project has `packages { }` |
 
 Each message ends with what to run (`frog install`, `frog add …`). Projects without dependencies and without a
 lock compile exactly as before.
@@ -1625,10 +1683,11 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Run-time grants and optional capabilities | `Froglet/Hosting/FletRuntimeGrants.cs` (FLET3006), `FletHost.Grants`, `FletHostBuilder.UseGrants`; `Froglet/StandardLibrary/Files/StandardFsModule.cs`, `StandardEnvModule.cs`; `HttpFletModule.Listen`; `FletPackageMetadata.OptionalCapabilities`, `FrogPublishedVersion.RequiredCapabilities`, `FrogInstaller.GrantCapabilities`; `Tools/FrogCli/Cli.Run.cs` (`GrantsOf`); tests `Tests/Froglet.Tests/FrogGrantsTests.cs` |
 | Cooldown, escalation, publish rules, tokens, rate limit, extern scan | `FrogResolver.cs` (`FrogCooldown`), `FrogInstaller.cs` (`GrantCapabilities`), `FrogPublishRules.cs` (`FrogNames`), `FrogRegistryTokens.cs` (`FrogRateLimiter`), `FrogSourceScan.cs` |
 | Command-line tools: manifest, store, consent, shadowing, launchers, `frog x` | `Froglet/ProjectSystem/FletPackageCommands.cs`, `FletPackageMetadataBuilder.Commands.cs` (FLET1527-1529); `Froglet/StandardLibrary/Cli/StandardCliModule.cs` (FLET3007); `Froglet.Packages/FrogToolInstaller.cs`, `FrogToolStore.cs`, `FrogCommandShadowing.cs`, `FrogProjectTools.cs`, `FrogNativeTools.cs` (the `process` switch `FrogToolPolicy.ToolsMayStartPrograms`, native consent, project-tool trust), `FrogPublishRules.ValidateCommands`; `Tools/FrogCli/Cli.Tool.cs`, `FrogLaunchers.cs` (and `FrogMulticall`); tests `Tests/Froglet.Tests/FrogToolTests.cs`, `scripts/tool-launchers-check.sh`, `.ps1` |
+| Packs: manifest, visibility, lock, install bound, publish rules, registry | `Froglet/ProjectSystem/FletPackManifest.cs`, `FletProjectManifestLoader.cs` (FLET1749), `FletInstalledPackages.cs` (`Sees`); `Froglet/Compilation/SourceModuleGraph.cs` (FLET1748); `Froglet.Packages/FrogPackRules.cs`, `FrogInstaller.cs` (`CheckPacks`), `FrogResolver.cs` (the pack in a conflict); `Froglet.Registry/RegistryService.cs` (`PackContentsAsync`); tests `Tests/Froglet.Tests/FrogPackTests.cs`, `Tests/Froglet.Registry.Tests/PackTests.cs` |
 | Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
 | The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` and `install.ps1`; `Tools/FrogletCli` forwards to it |
 | Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs`, `FrogSupplyChainTests.cs` (capabilities, cooldown, escalation, publishing rules, tokens, no code at install, seeded random input), `FrogTemplateTests.cs`, `FrogTestRunnerTests.cs`, `FrogDiagnosticCatalogTests.cs`; the real `frog` end to end: `Tests/Froglet.Mcp.Tests/FrogSupplyChainCliTests.cs` |
 | Native libraries: manifest forms, downloads, builds, the index `frog run` reads | `Froglet/ProjectSystem/FletNativeDeclarations.cs`, `FletPackageMetadataBuilder.Natives.cs`; `Froglet.Packages/FrogNativeInstaller.cs`, `FrogNativeFetcher.cs`, `FrogNativeBuild.cs`; the processes in `Froglet.Packages.Native/` (`FrogNativeBuilder.cs`, `FrogNativeTools.cs`); `Tools/FrogCli/Cli.Natives.cs` |
 | Git sources | `Froglet/ProjectSystem/FletGitSource.cs`; `Froglet.Packages/FrogGitSources.cs`; `Froglet.Packages.Native/FrogGitFetcher.cs` |
 | Foreign-library tests | `Tests/Froglet.Tests/FrogForeignLibraryTests.cs` (HTTPS downloads on a loopback server, C, C++, cargo, refusals, three tiers), `FrogGitSourceTests.cs` (local bare repositories), `ForeignLibraryHarness.cs`; the real `frog`: `Tests/Froglet.Mcp.Tests/FrogForeignLibraryCliTests.cs`. `FROG_TEST_NETWORK=1` enables the one test that reaches crates.io |
-| Sample | `Examples/FrogPackages/` (`run-sample.sh` on `frog registry serve`, `run-frogpkg.sh` on frogpkg, `walkthroughs/` one feature each, checked by `PackageWalkthroughTests`), `Examples/FrogForeignLibraries/` |
+| Sample | `Examples/FrogPackages/` (`run-sample.sh` on `frog registry serve`, `run-frogpkg.sh` on frogpkg, `walkthroughs/` one feature each, checked by `PackageWalkthroughTests`, `packs/` a pack, checked by `FrogPackTests`), `Examples/FrogForeignLibraries/` |

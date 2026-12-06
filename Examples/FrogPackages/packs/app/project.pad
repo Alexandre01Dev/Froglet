@@ -1,0 +1,10 @@
+// project.pad — an application that adds the demo.toolkit pack and imports its packages by their own names.
+project demo.app {
+    version = "0.1.0"
+    froglet = "0.1"
+
+    include std
+    startup = "main.flet"
+
+    dependencies { demo.toolkit = "^1.0.0" }
+}

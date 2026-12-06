@@ -24,8 +24,12 @@ internal static class FrogManifestBlockEditor
         return document;
     }
 
+    /// <summary>The block that lists what the project uses: <c>dependencies</c>, or a pack's <c>packages</c> (Docs/DESIGN-PACKS.md).</summary>
+    private static string DependencyKey(FletManifestDocument document) =>
+        document.IsPack ? FletPackManifest.PackagesKey : "dependencies";
+
     private static IEnumerable<FletManifestEntrySyntax> DependencyBlocks(FletManifestDocument document) =>
-        document.Entries.Where(entry => entry.Key.Text == "dependencies" && entry.Shape == FletManifestEntryShape.Block);
+        document.Entries.Where(entry => entry.Key.Text == DependencyKey(document) && entry.Shape == FletManifestEntryShape.Block);
 
     public static string SetDependency(string text, string name, string range) =>
         SetEntry(text, name, null, FletManifestMigration.Quote(range));
@@ -87,7 +91,7 @@ internal static class FrogManifestBlockEditor
         // No dependencies yet: a one-line block at the end of the project.
         int projectClose = document.CloseBrace!.Value.Start;
         int closeLine = LineStart(text, projectClose);
-        string added = $"dependencies {{ {entry} }}";
+        string added = $"{DependencyKey(document)} {{ {entry} }}";
         if (IsBlank(text, closeLine, projectClose) && closeLine > 0)
             return text.Insert(closeLine, Indent + added + newline);
         int end = TrimBackwards(text, projectClose);

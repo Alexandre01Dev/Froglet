@@ -371,7 +371,8 @@ public static partial class RegistryApp
             foreach (PackageSummary hit in hits.Where(hit => hit.Latest is not null && Visible(context, hit.Name)))
             {
                 result.Add(new FrogSearchHit(hit.Name, hit.Latest!, hit.Description,
-                    hit.Keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries), 0));
+                    hit.Keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries), 0,
+                    Kind: hit.Kind == RegistryService.FrogletPack ? FrogPublishedVersion.PackKind : null));
             }
             await Json(context, 200, FrogJson.Serialize(result.ToArray()));
         }
@@ -439,6 +440,10 @@ public static partial class RegistryApp
                 ["aliases"] = await registry.Repository.AliasesOfAsync(name, context.RequestAborted),
                 ["downloads"] = package.Downloads,
                 ["docs"] = package.Latest is null ? null : $"/docs/{name}/{package.Latest}/",
+                // For a pack: what its latest version brings today, resolved as frog add would (cooldown included).
+                ["pack"] = package.Kind == RegistryService.FrogletPack && package.Latest is not null
+                    ? await registry.PackContentsAsync(name, package.Latest, context.RequestAborted)
+                    : null,
                 ["versions"] = versions.Select(v => new Dictionary<string, object?>
                 {
                     ["version"] = v.Version,
@@ -448,6 +453,11 @@ public static partial class RegistryApp
                     ["integrity"] = v.Entry.Integrity,
                     ["signer"] = v.Entry.Signature?.KeyId,
                     ["capabilities"] = v.Entry.DeclaredCapabilities,
+                    // A pack's members as its manifest asks for them (Docs/DESIGN-PACKS.md §5).
+                    ["members"] = v.Entry.IsPack
+                        ? v.Entry.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                            .Select(pair => new Dictionary<string, object?> { ["name"] = pair.Key, ["range"] = pair.Value }).ToArray()
+                        : null,
                     ["docs"] = v.DocStatus,
                     ["downloads"] = v.Downloads,
                 }).ToArray(),
@@ -481,7 +491,8 @@ public static partial class RegistryApp
             List<Dependent> dependents = FletPackageMetadata.IsValidName(name)
                 ? await registry.Repository.DependentsAsync(name, 200, context.RequestAborted)
                 : [];
-            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(dependents.Where(d => Visible(context, d.Package)).Select(d => new { package = d.Package, version = d.Version, range = d.Range })));
+            // Each dependent's kind, so a member's page can list the packs that bring it apart from the libraries.
+            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(dependents.Where(d => Visible(context, d.Package)).Select(d => new { package = d.Package, version = d.Version, range = d.Range, kind = d.Kind })));
         });
 
         async Task Yank(HttpContext context, string name, string version, bool yanked)

@@ -46,6 +46,12 @@ public sealed class FletInstalledPackage
     /// </summary>
     public IReadOnlyList<string> GrantedCapabilities { get; }
 
+    /// <summary>
+    /// Whether the package is a pack: it has no code, and whoever may import it may import its <see cref="Dependencies"/>
+    /// instead (Docs/DESIGN-PACKS.md §2).
+    /// </summary>
+    public bool IsPack => Manifest.Package.IsPack;
+
     /// <summary>The package's native library declarations, with paths made absolute.</summary>
     public IReadOnlyList<FletNativeLibrary> NativeLibraries =>
         Manifest.Package.NativeLibraries
@@ -111,6 +117,36 @@ public sealed class FletInstalledPackageSet
         }
         package = null;
         consumed = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Whether code that declares <paramref name="declared"/> may import <paramref name="name"/>: a package it declares,
+    /// or a package one of the packs it declares brings, through packs that bring packs (at most
+    /// <see cref="FletPackManifest.MaxNesting"/> deep). A package a member itself depends on stays out of reach.
+    /// </summary>
+    public bool Sees(IReadOnlyList<string> declared, string name)
+    {
+        ArgumentNullException.ThrowIfNull(declared);
+        if (declared.Contains(name, StringComparer.Ordinal))
+            return true;
+        HashSet<string> visited = new(StringComparer.Ordinal);
+        IEnumerable<string> level = declared;
+        for (int depth = 0; depth < FletPackManifest.MaxNesting; depth++)
+        {
+            List<string> next = [];
+            foreach (string dependency in level)
+            {
+                if (!visited.Add(dependency) || !TryGet(dependency, out FletInstalledPackage? package) || package is not { IsPack: true })
+                    continue;
+                if (package.Dependencies.Contains(name, StringComparer.Ordinal))
+                    return true;
+                next.AddRange(package.Dependencies);
+            }
+            if (next.Count == 0)
+                return false;
+            level = next;
+        }
         return false;
     }
 
@@ -228,7 +264,8 @@ public sealed class FletInstalledPackageSet
                 continue;
             }
 
-            IReadOnlyList<string> ungranted = FletCapabilities.Missing(metadata.RequiredCapabilities, locked.GrantedCapabilities);
+            // A pack has no code, so it is granted nothing: its capabilities line only bounds its members (Docs/DESIGN-PACKS.md §4).
+            IReadOnlyList<string> ungranted = metadata.IsPack ? [] : FletCapabilities.Missing(metadata.RequiredCapabilities, locked.GrantedCapabilities);
             if (ungranted.Count > 0)
             {
                 string list = string.Join(", ", ungranted.Select(capability => $"'{capability}'"));

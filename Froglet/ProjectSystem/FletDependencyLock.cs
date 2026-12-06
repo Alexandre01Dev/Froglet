@@ -99,6 +99,19 @@ public sealed record FletLockedLibrary(
     public IReadOnlyDictionary<string, string> AiSkills { get; init; } = Empty;
 
     private static readonly IReadOnlyDictionary<string, string> Empty = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// <see cref="PackKind"/> for a pack (a package with no code whose dependencies are the packages it brings,
+    /// Docs/DESIGN-PACKS.md), null for a library. Written only for a pack, so other locks keep their bytes; a frog
+    /// older than packs ignores it.
+    /// </summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The <see cref="Kind"/> of a pack.</summary>
+    public const string PackKind = "pack";
+
+    /// <summary>Whether the entry is a pack's.</summary>
+    public bool IsPack => Kind == PackKind;
 }
 
 /// <summary>One downloaded native file recorded in <c>frog.lock</c>.</summary>
@@ -343,6 +356,8 @@ public sealed class FletDependencyLock
                         writer.WriteString(skill, sha);
                     writer.WriteEndObject();
                 }
+                if (package.Kind is not null)
+                    writer.WriteString("kind", package.Kind);
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -461,7 +476,8 @@ public sealed class FletDependencyLock
                     Signer = ReadSigner(entry, name),
                     Registry = registry,
                     Path = path,
-                    AiSkills = ReadAiSkills(entry, name, formatVersion)
+                    AiSkills = ReadAiSkills(entry, name, formatVersion),
+                    Kind = ReadKind(entry, name)
                 });
             }
 
@@ -595,6 +611,15 @@ public sealed class FletDependencyLock
         }
         Expect(accepted.Count > 0, $"aiSkills of '{name}' is empty");
         return accepted;
+    }
+
+    private static string? ReadKind(JsonElement entry, string name)
+    {
+        if (!entry.TryGetProperty("kind", out JsonElement kind))
+            return null;
+        string? text = kind.ValueKind == JsonValueKind.String ? kind.GetString() : null;
+        Expect(text == FletLockedLibrary.PackKind, $"invalid kind for '{name}'");
+        return text;
     }
 
     private static string? ReadSigner(JsonElement entry, string name)
