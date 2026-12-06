@@ -181,10 +181,15 @@ internal static partial class CValueModel
             anyKeys, anyValues);
     }
 
+    /// <remarks>
+    /// An enum a local holds as a tagged struct is held in a map as its boxed cell, as the virtual machine holds
+    /// it, and read back as a dynamic value, as a class field or a list holds it.
+    /// </remarks>
     private static bool HeldDynamically(BytecodeModule module, string typeName) =>
         typeName == FletTypeFacts.Any ||
         (TypedBytecodeLowerer.TryMapType(typeName, out IlValueType type) && !type.IsString &&
-         TryGetCType(module, type) == "FrogletValue");
+         TryGetCType(module, type) == "FrogletValue") ||
+        (TryGetSumLayout(module, typeName) is not null && TryGetBoxedEnum(module, typeName) >= 0);
 
     /// <summary>The gradual list type: <c>List</c> with no element type.</summary>
     internal const string BareListType = "List";

@@ -244,4 +244,51 @@ public sealed partial class CBackendTests
         Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
+
+    /// <summary>
+    /// A map whose values (and keys) are an enum held as a tagged struct in locals, in a class field, as the
+    /// self-hosted compiler's SourceModuleGraphBuilder.visitStates: FLETC1501 "'Map&lt;String, VisitState&gt;'"
+    /// before.
+    /// </summary>
+    [Fact]
+    public void AMapOfEnumsCompilesAsC()
+    {
+        const string source = """
+            enum VisitState { Visiting, Visited }
+            class Graph {
+                var visitStates: Map<String, VisitState> = {};
+                fun visit(key: String) {
+                    this.visitStates[key] = VisitState.Visiting;
+                    this.visitStates[key + "!"] = VisitState.Visited;
+                }
+                fun cycle(key: String): Bool {
+                    return this.visitStates.get(key) == VisitState.Visiting;
+                }
+            }
+            fun run() {
+                Graph graph = Graph();
+                graph.visit("a");
+                graph.visitStates["a"] = VisitState.Visited;
+                graph.visit("b");
+                Map<VisitState, Int> counts = {};
+                counts[VisitState.Visited] = 0;
+                for (key in ["a", "a!", "b", "b!"]) {
+                    VisitState state = graph.visitStates[key];
+                    Int seen = counts.get(state) ?? 0;
+                    counts[state] = seen + 1;
+                }
+                print(graph.cycle("a"), graph.cycle("b"), graph.cycle("zz"), graph.visitStates.length,
+                    counts[VisitState.Visited], counts.get(VisitState.Visiting) ?? -1);
+            }
+            run();
+            """;
+
+        Assert.Equal("""
+            false true false 4 3 1
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
 }
