@@ -29,7 +29,10 @@ internal static partial class CValueModel
             return null;
         if (!definition.IsStruct)
             return "FrogletValue";
-        return typeName.EndsWith('?') || CObjectModel.TryGetStructFieldTypes(module, definition) is null
+        // A nullable struct is null or the struct boxed (CObjectModel.IsBoxedValue).
+        if (typeName.EndsWith('?'))
+            return CObjectModel.IsBoxedValue(module, typeName[..^1]) ? "FrogletValue" : null;
+        return CObjectModel.TryGetStructFieldTypes(module, definition) is null
             ? null
             : CObjectModel.StructValueName(definition.Id);
     }
@@ -69,7 +72,7 @@ internal static partial class CValueModel
         // having been checked, so an element needs no check of its kind on the way out.
         IlValueType elementType = element == FletTypeFacts.String ? IlValueType.String : IlValueType.FromDynamic(element);
         // An enum a local holds as a tagged struct is kept boxed in a list, as in a class field.
-        bool boxed = TryGetSumLayout(module, element) is not null && TryGetBoxedEnum(module, element) >= 0;
+        bool boxed = CObjectModel.IsBoxedValue(module, element);
         if (!boxed && TryGetCType(module, elementType) != "FrogletValue")
             return null;
         System.Text.StringBuilder name = new("flet_list_value_");

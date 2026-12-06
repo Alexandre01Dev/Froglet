@@ -189,7 +189,7 @@ internal static partial class CValueModel
         typeName == FletTypeFacts.Any ||
         (TypedBytecodeLowerer.TryMapType(typeName, out IlValueType type) && !type.IsString &&
          TryGetCType(module, type) == "FrogletValue") ||
-        (TryGetSumLayout(module, typeName) is not null && TryGetBoxedEnum(module, typeName) >= 0);
+        CObjectModel.IsBoxedValue(module, typeName);
 
     /// <summary>The gradual list type: <c>List</c> with no element type.</summary>
     internal const string BareListType = "List";

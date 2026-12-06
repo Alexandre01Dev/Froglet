@@ -1131,6 +1131,28 @@ internal sealed partial class CFunctionEmitter
         IlValueType leftType = Effective(state, depth - 2);
         IlValueType rightType = Effective(state, depth - 1);
         string? leftC = CValueModel.TryGetCType(module, leftType);
+        // A struct against a dynamic value: the struct is boxed (CObjectModel.IsBoxedValue), and the runtime's
+        // equality decides as FletValue.Equals does — another class, a null or a number is simply not equal.
+        if (IsStructType(leftType) != IsStructType(rightType) &&
+            IsDynamicValue(IsStructType(leftType) ? rightType : leftType))
+        {
+            bool hooked = HasEqualityHooks;
+            if (!TryPeek(state, depth - 2, out string? leftValue, out reason) ||
+                !TryPeek(state, depth - 1, out string? rightValue, out reason) ||
+                !TryConvert(leftValue!, leftType, IlValueType.Dynamic, out string? leftBoxed, out reason) ||
+                !TryConvert(rightValue!, rightType, IlValueType.Dynamic, out string? rightBoxed, out reason) ||
+                (hooked && !TryUseEqualsHooks(out reason)))
+                return false;
+            string boxedFlag = $"e{index}";
+            Declare(boxedFlag, "bool", owned: false);
+            _body.Append("    ").Append(boxedFlag).Append(hooked ? " = froglet_equals_hooked(" : " = froglet_equals(")
+                .Append(leftBoxed).Append(", ").Append(rightBoxed).AppendLine(hooked ? ", status);" : ");");
+            if (hooked)
+                EmitStatusCheck();
+            ForgetObjectSlot(depth - 2);
+            return TryStore(index, depth - 2, instruction.OpCode == OpCode.Equal ? boxedFlag : $"!{boxedFlag}",
+                IlValueType.Boolean, owned: false, out reason);
+        }
         if (leftC != CValueModel.TryGetCType(module, rightType) ||
             CObjectModel.TryResolveClass(module, leftType.DynamicTypeName) is not { } definition)
         {
@@ -1252,11 +1274,17 @@ internal sealed partial class CFunctionEmitter
 
         if (definition is { IsStruct: true })
         {
+            string bare = expected.EndsWith('?') ? expected[..^1] : expected;
             if (IsStructType(source) && CValueModel.TryGetCType(module, source) ==
-                CValueModel.TryGetCType(module, IlValueType.FromDynamic(expected)))
+                CValueModel.TryGetCType(module, IlValueType.FromDynamic(bare)))
                 return true;
-            reason = ObjectsUnsupported($"a runtime check against the struct '{expected}'");
-            return false;
+            // A dynamic value holds a struct as its boxed cell (CObjectModel.IsBoxedValue): checked as an object
+            // of the struct's class, as below.
+            if (!IsDynamicValue(source) || !CObjectModel.IsBoxedValue(module, bare))
+            {
+                reason = ObjectsUnsupported($"a runtime check against the struct '{expected}'");
+                return false;
+            }
         }
 
         if (StaticallySatisfies(source, expected))

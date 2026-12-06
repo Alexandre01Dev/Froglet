@@ -1787,6 +1787,13 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
             }
             return hash;
         }
+        case FROGLET_OBJECT: {
+            /* A boxed struct hashes by its fields, as it compares by them (froglet_equals). */
+            const FrogletClassDef *klass = froglet_as_object(value)->klass;
+            if (klass->value_layout != NULL && klass->equals == NULL)
+                return froglet_hash_members(klass->value_layout, froglet_struct_members(value));
+            return (uint64_t)(uintptr_t)value.payload.reference;
+        }
         default:
             return (uint64_t)(uintptr_t)value.payload.reference;
     }
@@ -2587,6 +2594,12 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
              * the inner display is another rendering: the interpreter's hook guard answers it with the marker. */
             if ((object->hooks & 2u) || !froglet_display_enter(display, object)) {
                 froglet_display_append(display, "<cycle>", 7);
+                return;
+            }
+            /* A boxed struct without a hook: FormatObjectFields, one level deeper as GetObjectDisplayString is. */
+            if (object->klass->to_string == NULL && object->klass->value_layout != NULL) {
+                froglet_display_members(display, object->klass->value_layout, froglet_struct_members(value), depth + 1);
+                froglet_display_leave(display);
                 return;
             }
             if (object->klass->to_string == NULL) {

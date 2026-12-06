@@ -291,4 +291,72 @@ public sealed partial class CBackendTests
         Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
+
+    /// <summary>
+    /// A struct of scalars held where a dynamic value goes — a list, a nullable field, an Any, a map key — as the
+    /// self-hosted compiler holds its TextSpan: boxed into an object cell of its class, compared, hashed and
+    /// displayed by its fields as the virtual machine does. FLETC1501 "no representation for 'List&lt;Span&gt;'"
+    /// before.
+    /// </summary>
+    [Fact]
+    public void AStructHeldAsADynamicValueCompilesAsC()
+    {
+        const string source = """
+            struct Span {
+                Int start;
+                Int end;
+                init(start: Int, end: Int) {
+                    this.start = start;
+                    this.end = end;
+                }
+            }
+            class Token {
+                Span? span;
+                init(span: Span?) {
+                    this.span = span;
+                }
+            }
+            fun widest(spans: List<Span>): Int {
+                Int best = 0;
+                for (s in spans) {
+                    if (s.end - s.start > best) {
+                        best = s.end - s.start;
+                    }
+                }
+                return best;
+            }
+            fun run() {
+                List<Span> spans = [];
+                spans.add(Span(1, 4));
+                spans.add(Span(2, 9));
+                Span first = spans[0];
+                first.end = 40;
+                print(widest(spans), first.end, spans[0].end, spans.length);
+                Token t = Token(Span(3, 5));
+                Span? held = t.span;
+                if (held != null) {
+                    print(held.start);
+                }
+                Any a = Span(1, 4);
+                print(a == spans[0], a != spans[1], a);
+                print(spans);
+                Map<Span, Int> counts = {};
+                counts[Span(1, 4)] = 7;
+                print(counts.get(spans[0]) ?? 0, counts.get(spans[1]) ?? 0);
+            }
+            run();
+            """;
+
+        Assert.Equal("""
+            7 40 4 2
+            3
+            true true Span(1, 4)
+            [Span(1, 4), Span(2, 9)]
+            7 0
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
 }
