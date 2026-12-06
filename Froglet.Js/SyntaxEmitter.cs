@@ -83,7 +83,7 @@ internal sealed class SyntaxEmitter(BoundCalls calls)
         Line($"function {binding}({string.Join(", ", names)}) {{");
         _indent++;
         EmitBlockContents(function.Body!, parameters);
-        if (function.Body!.Statements.LastOrDefault() is not ReturnStatementSyntax)
+        if (function.Body!.Statements is not [.., ReturnStatementSyntax])
         {
             Line("return null;");
         }

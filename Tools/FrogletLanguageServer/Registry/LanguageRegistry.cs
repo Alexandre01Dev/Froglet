@@ -220,7 +220,7 @@ public sealed class LanguageRegistry
         return new LanguageRegistry(ordered, problems);
     }
 
-    private static string? ChainProblem(LanguageManifest entry, IReadOnlyDictionary<string, LanguageManifest> entries)
+    private static string? ChainProblem(LanguageManifest entry, Dictionary<string, LanguageManifest> entries)
     {
         HashSet<string> seen = new(StringComparer.Ordinal) { entry.Id };
         LanguageManifest current = entry;
@@ -239,7 +239,7 @@ public sealed class LanguageRegistry
     /// A package may add variants of a shipped language (options for its analyzer), not swap that analyzer: a variant
     /// that names one of its own would let a package turn off or replace the analysis of files the user wrote.
     /// </summary>
-    private static string? ShippedRootProblem(LanguageManifest entry, IReadOnlyDictionary<string, LanguageManifest> entries)
+    private static string? ShippedRootProblem(LanguageManifest entry, Dictionary<string, LanguageManifest> entries)
     {
         if (entry.Source == LanguageSource.Builtin || entry.Analyzer is null)
             return null;

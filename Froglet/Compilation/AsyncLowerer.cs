@@ -149,7 +149,7 @@ internal sealed class AsyncLowerer
     private sealed class CallNext(AsyncLowerer owner, string name) : Next
     {
         public override List<StatementSyntax> Emit(Context at, TextSpan span) =>
-            [owner.CallStatement(owner.Name(name, span), span), owner.Exit(at, span)];
+            [CallStatement(Name(name, span), span), owner.Exit(at, span)];
     }
 
     /// <summary>A continuation whose statements are small and generated afresh at each use.</summary>
@@ -187,7 +187,12 @@ internal sealed class AsyncLowerer
             _current.Clear();
         }
 
-        public bool Declare(string name) => !_beforeSplit.Contains(name) & _current.Add(name);
+        public bool Declare(string name)
+        {
+            // The name is recorded in any case; it is a new declaration only if the split had not seen it either.
+            bool added = _current.Add(name);
+            return added && !_beforeSplit.Contains(name);
+        }
 
         public bool WasDeclaredBeforeSplit(string name) => _beforeSplit.Contains(name);
     }
@@ -261,8 +266,8 @@ internal sealed class AsyncLowerer
                 continue;
             }
 
-            IReadOnlyList<StatementSyntax> rest = normalized.Skip(index + 1).ToArray();
-            Next statementNext = rest.Count == 0 ? next : new InlineNext(this, rest, next, scope);
+            StatementSyntax[] rest = normalized.Skip(index + 1).ToArray();
+            Next statementNext = rest.Length == 0 ? next : new InlineNext(this, rest, next, scope);
             if (statement is not AwaitBindingStatementSyntax)
                 statementNext = Materialize(statementNext, context, output, statement.Span);
             else
@@ -1058,7 +1063,7 @@ internal sealed class AsyncLowerer
             ? Linearize(receiver, before)
             : LinearizeSpilled(receiver, before, laterAwaits);
 
-    private ExpressionSyntax LinearizeCall(CallExpressionSyntax call, List<StatementSyntax> before)
+    private CallExpressionSyntax LinearizeCall(CallExpressionSyntax call, List<StatementSyntax> before)
     {
         bool argumentsAwait = call.Arguments.Any(ContainsAwait);
         ExpressionSyntax target = call.Target switch
@@ -1073,7 +1078,7 @@ internal sealed class AsyncLowerer
     }
 
     // a && b, a || b, a ?? b, when b awaits: b must only be evaluated, and awaited, when a says so.
-    private ExpressionSyntax LinearizeShortCircuit(BinaryExpressionSyntax binary, List<StatementSyntax> before)
+    private NameExpressionSyntax LinearizeShortCircuit(BinaryExpressionSyntax binary, List<StatementSyntax> before)
     {
         TextSpan span = binary.Span;
         ExpressionSyntax left = Linearize(binary.Left, before);
@@ -1151,7 +1156,7 @@ internal sealed class AsyncLowerer
         return Name(result, span);
     }
 
-    private ExpressionSyntax LinearizeAssignment(AssignmentExpressionSyntax assignment, List<StatementSyntax> before)
+    private AssignmentExpressionSyntax LinearizeAssignment(AssignmentExpressionSyntax assignment, List<StatementSyntax> before)
     {
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
         {
@@ -1167,7 +1172,7 @@ internal sealed class AsyncLowerer
             Token(SyntaxKind.EqualsToken, "=", assignment.OperatorToken.Span), combined);
     }
 
-    private ExpressionSyntax LinearizeMemberAssignment(
+    private MemberAssignmentExpressionSyntax LinearizeMemberAssignment(
         MemberAssignmentExpressionSyntax assignment,
         List<StatementSyntax> before)
     {
@@ -1181,7 +1186,7 @@ internal sealed class AsyncLowerer
             Token(SyntaxKind.EqualsToken, "=", assignment.OperatorToken.Span), value);
     }
 
-    private ExpressionSyntax LinearizeIndexAssignment(
+    private IndexAssignmentExpressionSyntax LinearizeIndexAssignment(
         IndexAssignmentExpressionSyntax assignment,
         List<StatementSyntax> before)
     {
@@ -1197,7 +1202,7 @@ internal sealed class AsyncLowerer
     }
 
     // x += e as x + e, x ??= e as x ?? e: the read of x first, then e.
-    private BinaryExpressionSyntax Compound(ExpressionSyntax current, SyntaxToken compound, ExpressionSyntax value)
+    private static BinaryExpressionSyntax Compound(ExpressionSyntax current, SyntaxToken compound, ExpressionSyntax value)
     {
         (SyntaxKind kind, string text) = compound.Kind switch
         {
@@ -1390,7 +1395,7 @@ internal sealed class AsyncLowerer
         node.GetChildren().Any(ContainsPropagation);
 
     // `x?` in an async function: an Err completes the function's Future with that Err and leaves.
-    private ExpressionSyntax LowerPropagation(
+    private LoweredPropagationExpressionSyntax LowerPropagation(
         ResultPropagationExpressionSyntax propagation,
         ExpressionSyntax operand,
         Context context)
@@ -1438,7 +1443,7 @@ internal sealed class AsyncLowerer
     private static SyntaxToken Identifier(string text, TextSpan span) =>
         new(SyntaxKind.IdentifierToken, span.Start, text);
 
-    private NameExpressionSyntax Name(string text, TextSpan span) => new(Identifier(text, span));
+    private static NameExpressionSyntax Name(string text, TextSpan span) => new(Identifier(text, span));
 
     private static LiteralExpressionSyntax IntLiteral(long value, TextSpan span) =>
         new(Token(SyntaxKind.NumberToken, value.ToString(System.Globalization.CultureInfo.InvariantCulture), span,
@@ -1462,12 +1467,12 @@ internal sealed class AsyncLowerer
         statements,
         Token(SyntaxKind.CloseBraceToken, "}", new TextSpan(span.End, 0)));
 
-    private ExpressionStatementSyntax CallStatement(ExpressionSyntax target, TextSpan span,
+    private static ExpressionStatementSyntax CallStatement(ExpressionSyntax target, TextSpan span,
         params ExpressionSyntax[] arguments) =>
         new(new CallExpressionSyntax(target, Token(SyntaxKind.OpenParenthesisToken, "(", span), arguments,
             Token(SyntaxKind.CloseParenthesisToken, ")", span)));
 
-    private ExpressionStatementSyntax Assign(string name, ExpressionSyntax value, TextSpan span) =>
+    private static ExpressionStatementSyntax Assign(string name, ExpressionSyntax value, TextSpan span) =>
         new(new AssignmentExpressionSyntax(Identifier(name, span), Token(SyntaxKind.EqualsToken, "=", span), value));
 
     private static VariableDeclarationSyntax Var(string name, ExpressionSyntax value, TextSpan span) =>

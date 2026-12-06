@@ -65,7 +65,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         return await Show(context, "Froglet packages", body);
     }
 
-    private static Html Cards(IReadOnlyList<PackageSummary> packages) => packages.Count == 0
+    private static Html Cards(List<PackageSummary> packages) => packages.Count == 0
         ? Layout.Empty("No package yet", "Publish the first one with frog publish.")
         : Html.Of($"<ul class=\"cards\">{Html.Join(packages.Select(package => Html.Of($"""
             <li><a class="card" href="{SafeUrl.Path("packages", package.Name)}">
@@ -327,7 +327,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         ? Layout.Empty("No dependency", "This version needs nothing but Froglet itself.")
         : Html.Of($"<ul class=\"list\">{Html.Join(entry.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => Html.Of($"<li><a class=\"name\" href=\"{SafeUrl.Path("packages", pair.Key)}\">{pair.Key}</a><code>{pair.Value}</code></li>")))}</ul>");
 
-    private static Html Dependents(IReadOnlyList<Dependent> dependents) => dependents.Count == 0
+    private static Html Dependents(List<Dependent> dependents) => dependents.Count == 0
         ? Layout.Empty("No dependent yet", "No published package depends on this one.")
         : Html.Of($"<ul class=\"list\">{Html.Join(dependents.Select(d => Html.Of($"<li><a class=\"name\" href=\"{SafeUrl.Path("packages", d.Package, d.Version)}\">{d.Package}</a><span class=\"muted\">{d.Version} needs <code>{d.Range}</code></span></li>")))}</ul>");
 

@@ -105,7 +105,7 @@ internal sealed partial class Cli
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
         FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http, projectRoot: project?.Directory ?? ProjectRootOf(entry));
-        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
+        FletCompilationResult compilation = FletCompilation.Create(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
             Console.Out.Flush();
@@ -142,7 +142,7 @@ internal sealed partial class Cli
     /// <summary>An event to dispatch after initialization: <c>--invoke name --arg value…</c>.</summary>
     internal sealed record EventInvocation(string EventName, IReadOnlyList<FletValue> Arguments);
 
-    private IReadOnlyList<EventInvocation> ParseInvocations()
+    private EventInvocation[] ParseInvocations()
     {
         List<(string Name, List<FletValue> Arguments)> invocations = [];
         foreach ((string option, string value) in _args.Repeated)

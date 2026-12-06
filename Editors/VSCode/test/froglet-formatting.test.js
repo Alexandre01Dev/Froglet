@@ -77,6 +77,13 @@ test("formatter canonicalizes the accepted ref var alias spelling", () => {
   assert.equal(formatted, "fun move() {\n    ref x = player.x;\n}");
 });
 
+test("formatter canonicalizes ref var with a declared type too", () => {
+  const source = "fun move() {\nref var x: Float = player.x;\nref var y:Float=player.y;\n}";
+  const formatted = applyEdits(source, indentationEdits(source));
+
+  assert.equal(formatted, "fun move() {\n    ref x: Float = player.x;\n    ref y:Float=player.y;\n}");
+});
+
 function applyEdits(source, edits) {
   let result = source;
   for (const edit of [...edits].reverse()) {

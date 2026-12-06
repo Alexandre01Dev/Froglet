@@ -207,12 +207,12 @@ public sealed class FrogFolderRegistry : IFrogRegistry
 
     /// <summary>Publishes from this machine: a folder registry has no tokens, so the publisher is anonymous.</summary>
     public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default) =>
-        PublishAsAsync(archive, publisher: null, cancellationToken);
+        PublishAsAsync(archive, publisher: null, cancellationToken: cancellationToken);
 
     /// <summary>Publishes from this machine with a signature, which is checked before anything is written.</summary>
     public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
         CancellationToken cancellationToken = default) =>
-        PublishAsAsync(archive, publisher: null, cancellationToken, signature);
+        PublishAsAsync(archive, publisher: null, signature, cancellationToken);
 
     /// <summary>
     /// Publishes <paramref name="archive"/> on behalf of <paramref name="publisher"/> — the owner of the token the
@@ -222,7 +222,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     /// owner: on an open registry anyone may publish any version anyway, so neither rule can mean more there.
     /// </summary>
     public async Task<FrogPublishedVersion> PublishAsAsync(byte[] archive, string? publisher,
-        CancellationToken cancellationToken = default, FrogSignature? signature = null)
+        FrogSignature? signature = null, CancellationToken cancellationToken = default)
     {
         FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock() };
         if (signature is not null)

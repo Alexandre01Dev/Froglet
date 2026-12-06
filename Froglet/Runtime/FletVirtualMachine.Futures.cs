@@ -155,7 +155,7 @@ public sealed partial class FletVirtualMachine
 
     // The futures this VM failed that nothing ever observed, each reported as the failure it carries. One that is
     // still observable later is not a failure yet, but the caller asks when its work is done.
-    private IReadOnlyList<FletRuntimeError> TakeUnobservedFailures()
+    private List<FletRuntimeError> TakeUnobservedFailures()
     {
         List<FletRuntimeError> failures = [];
         foreach (FletFuture future in _failedFutures)

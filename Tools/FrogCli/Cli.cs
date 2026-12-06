@@ -310,7 +310,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private bool CanAsk => _out.Interactive && !Console.IsInputRedirected;
 
     /// <summary>The capabilities <c>--allow-capability</c> allows (repeatable, or comma-separated).</summary>
-    private IReadOnlyCollection<string> AllowedCapabilities()
+    private HashSet<string> AllowedCapabilities()
     {
         HashSet<string> allowed = new(StringComparer.Ordinal);
         foreach ((string name, string value) in _args.Repeated)
@@ -374,7 +374,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     string gitName = await GitPackageName(spec);
                     if (gitName == project.Package.Name)
                         throw new FrogPackageException($"Project '{gitName}' cannot depend on itself.");
-                    FletGitSource.TryParse(spec, out FletGitSource? source, out _);
+                    // TryParse sets error whenever it returns false, and source whenever it returns true.
+                    if (!FletGitSource.TryParse(spec, out FletGitSource? source, out string? error))
+                        throw new CliUsageException(error!);
                     text = FrogManifestEditor.SetDependency(text, gitName, source!.Spec);
                     added.Add($"{gitName} {source.Spec}");
                     names.Add(gitName);
@@ -450,7 +452,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         catch
         {
             // The manifest change and the install succeed or fail together.
-            File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
     }
@@ -505,7 +507,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         catch
         {
-            File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
     }
@@ -710,7 +712,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     }
 
     /// <summary>Compiles the package's root module so a broken library is never published.</summary>
-    private void CheckCompiles(FrogProject project)
+    private static void CheckCompiles(FrogProject project)
     {
         string? name = project.Package.Name;
         if (name is null)

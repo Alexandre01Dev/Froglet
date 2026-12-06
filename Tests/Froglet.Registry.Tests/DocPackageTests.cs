@@ -27,6 +27,23 @@ public sealed class DocPackageTests
     }).ToJson());
 
     [Fact]
+    public async Task TheVersionsRoutesListEveryVersionNewestFirst()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
+        string token = await registry.TokenAsync(await registry.UserAsync("alice"));
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(token, registry.Archive("greet", "1.0.0"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(token, registry.Archive("greet", "1.1.0"))).StatusCode);
+
+        string json = await registry.Http.GetStringAsync("/docs/greet/versions.json");
+        Assert.Equal("{\"package\":\"greet\",\"latest\":\"1.1.0\",\"versions\":[\"1.1.0\",\"1.0.0\"]}", json);
+        Assert.Equal("window.__FD_VERSIONS__=" + json + ";", await registry.Http.GetStringAsync("/docs/greet/versions.js"));
+        string page = await registry.Http.GetStringAsync("/docs/greet/versions.html");
+        Assert.Contains("<h1>greet: every version</h1>", page);
+        Assert.Contains("href=\"/docs/greet/1.0.0/\"", page);
+        Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/docs/nothing/versions.json")).StatusCode);
+    }
+
+    [Fact]
     public async Task FrogPublishShipsTheDocPackageAndTheRegistryShowsIt()
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();

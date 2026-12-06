@@ -241,7 +241,7 @@ public static class FletManifestSyntax
     {
         private readonly SourceText _source;
         private readonly DiagnosticBag _diagnostics;
-        private readonly IReadOnlyList<SyntaxToken> _tokens;
+        private readonly List<SyntaxToken> _tokens;
         private int _position;
         private int _entryCount;
         private bool _limitReported;

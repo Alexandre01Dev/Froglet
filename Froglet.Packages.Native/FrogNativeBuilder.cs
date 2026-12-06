@@ -491,7 +491,7 @@ public sealed class FrogNativeBuilder(FrogNativeBuildOptions options) : IFrogNat
     }
 
     /// <summary>The lines of a compiler's or cargo's output that are warnings.</summary>
-    private static IReadOnlyList<string> Warnings(string printed)
+    private static List<string> Warnings(string printed)
     {
         List<string> warnings = [];
         foreach (string line in printed.Split('\n'))

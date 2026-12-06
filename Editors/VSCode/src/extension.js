@@ -234,7 +234,7 @@ function activate(context) {
 
 
 function parseStartupLine(line) {
-  const match = /^\s*startup\s+([^\s;]+)\s+(root|function|event)(?:\s+([^\s;]+))?\s*;?\s*$/u.exec(line);
+  const match = /^\s*startup\s+([^\s;]+)\s+(root|function|event)(?:\s+([^\s;]+))?\s*(?:;\s*)?$/u.exec(line);
   if (!match) return undefined;
   return { path: match[1].replaceAll("\\", "/"), targetKind: match[2], targetName: match[3] ?? "" };
 }

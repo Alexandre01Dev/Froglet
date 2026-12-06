@@ -88,7 +88,7 @@ public static partial class RunOrigins
     /// <summary>The frames' origin as this request reached the registry, or null when none is configured.</summary>
     public static string? For(HttpContext context, RegistryOptions options) =>
         options.RunOrigin is { } origin ? Origin(origin)
-        : options.PublicUrl is null ? $"http://{LocalHost}:{Port(context)}"
+        : options.PublicUrl is null ? $"http://{LocalHost}:{Port(context)}" // NOSONAR: loopback origin of a registry run without a public URL (local development); no TLS there
         : null;
 
     /// <summary>Whether this request came to the run host.</summary>

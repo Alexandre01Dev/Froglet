@@ -393,7 +393,7 @@ internal sealed partial class BytecodeCompiler
         Emit(OpCode.GetEnumPayload, 0, node.Span);
     }
 
-    private string GetIterationItemType(string collectionType)
+    private static string GetIterationItemType(string collectionType)
     {
         if (FletTypeFacts.TryGetListElementType(collectionType, out string listElementType))
             return listElementType;

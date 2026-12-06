@@ -166,7 +166,7 @@ public sealed partial class FletVirtualMachine
     internal FletValue ReadDebugGlobal(int slot) =>
         (uint)slot < (uint)_globals.Length ? LoadGlobal(slot) : FletValue.Null;
 
-    internal void AbortForDebugger() => throw new FletDebugTerminatedException();
+    internal static void AbortForDebugger() => throw new FletDebugTerminatedException();
 }
 
 /// <summary>What the debugger reads of a call frame.</summary>

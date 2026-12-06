@@ -130,7 +130,7 @@ public sealed class HostileProjectTests
         path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
         !Path.HasExtension(path);
 
-    private static IEnumerable<string> Codes(JsonElement diagnostics) =>
+    private static string[] Codes(JsonElement diagnostics) =>
         diagnostics.EnumerateArray()
             .Select(diagnostic => diagnostic.TryGetProperty("code", out JsonElement code) ? code.ToString() : "")
             .ToArray();

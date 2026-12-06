@@ -154,7 +154,7 @@ public sealed record BenchmarkOptions(
             report);
     }
 
-    private static IReadOnlyList<string> ParseSuiteKernels(string value)
+    private static string[] ParseSuiteKernels(string value)
     {
         if (value == "all")
             return Suite.KernelCatalog.All.Select(kernel => kernel.Name).ToArray();

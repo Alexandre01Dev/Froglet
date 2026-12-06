@@ -44,7 +44,7 @@ internal sealed partial class BytecodeCompiler
     private readonly HashSet<(string Code, int Start)> _reportedCastWarnings = [];
 
     /// <summary>The static type of a cast: its target, made nullable for <c>as?</c>.</summary>
-    private string InferCastExpressionType(CastExpressionSyntax cast) =>
+    private static string InferCastExpressionType(CastExpressionSyntax cast) =>
         cast.IsSafe ? MakeNullableTypeName(GetCastTargetValueType(cast)) : cast.Type.Name;
 
     /// <summary>The type a cast tests for: <c>T</c> for <c>as? T</c> and <c>as? T?</c> alike.</summary>

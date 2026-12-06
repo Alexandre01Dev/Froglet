@@ -62,7 +62,7 @@ public sealed class FletNativeLibraryOptions
 /// </remarks>
 public sealed class FletNativeLibraries
 {
-    private readonly IReadOnlyDictionary<string, string> _mappings;
+    private readonly Dictionary<string, string> _mappings;
     private readonly ConcurrentDictionary<string, nint> _handles = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(string Library, string Symbol), nint> _symbols = new();
 

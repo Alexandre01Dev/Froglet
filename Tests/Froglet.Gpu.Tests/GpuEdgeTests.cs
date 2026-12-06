@@ -235,8 +235,8 @@ public sealed class GpuEdgeTests
         using GpuRuntime runtime = new();
         Assert.True(runtime.Kernel("fun k(xs: List<Float32>) { for (i in Int(xs[0])..xs.length) { } }", 64)
             .PrologueReadsElements);
-        Assert.True(runtime.Kernel("fun k(xs: List<Float32>) { for (i in 0..xs.length) { var t = !(i == 5000000000); } }", 64)
-            .GpuCompatible == false);
+        Assert.False(runtime.Kernel("fun k(xs: List<Float32>) { for (i in 0..xs.length) { var t = !(i == 5000000000); } }", 64)
+            .GpuCompatible);
         Assert.True(runtime.Kernel("fun k(xs: List<Int>) { for (i in 0..xs.length) { UInt32 a = 0; } }", 64).GpuCompatible);
     }
 

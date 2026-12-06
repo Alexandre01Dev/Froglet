@@ -470,7 +470,7 @@ internal sealed class CLibraryWriter
         where !ReferenceEquals(sub, @base) && _module.Classes[sub.ClassId].IsAssignableTo(@base.FrogletType)
         select (sub, @base);
 
-    private string UpcastName(HandleType sub, HandleType @base) => $"{sub.CName}_as_{CIdentifier(@base.FrogletType)}";
+    private static string UpcastName(HandleType sub, HandleType @base) => $"{sub.CName}_as_{CIdentifier(@base.FrogletType)}";
 
     private void Refuse(string message) => _diagnostics.Add(new FletCFallbackReason("FLETC1515", message));
 
@@ -1774,7 +1774,7 @@ internal sealed class CLibraryWriter
         }
     }
 
-    private void RenderText(StringBuilder body, string value, Func<string, string> fail)
+    private static void RenderText(StringBuilder body, string value, Func<string, string> fail)
     {
         body.AppendLine("    if (result != NULL) {");
         body.AppendLine("        size_t flet_length = 0;");

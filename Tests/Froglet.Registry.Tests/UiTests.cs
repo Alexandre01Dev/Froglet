@@ -27,7 +27,7 @@ public sealed partial class UiTests
         Assert.Contains("<span class=\"tok-punct\">(</span>", html);
         // Nothing but whitespace is lost or added: the text of the output is the input.
         Assert.Equal("export fun area(side: Float): Float { return side * 2.5; } // area\nvar s = \"hi\"; /* note */",
-            WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", "")));
+            WebUtility.HtmlDecode(AnyTag().Replace(html, "")));
     }
 
     [Theory]
@@ -41,9 +41,9 @@ public sealed partial class UiTests
     public void TheHighlighterNeverLetsMarkupThrough(string code)
     {
         string html = FrogletHighlighter.Highlight(code).ToString();
-        string withoutSpans = Regex.Replace(html, "</?span( class=\"tok-[a-z]+\")?>", "");
+        string withoutSpans = HighlightSpan().Replace(html, "");
         Assert.DoesNotContain("<", withoutSpans);
-        Assert.Equal(code, WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", "")));
+        Assert.Equal(code, WebUtility.HtmlDecode(AnyTag().Replace(html, "")));
     }
 
     [Fact]
@@ -56,8 +56,8 @@ public sealed partial class UiTests
         {
             string code = new(Enumerable.Range(0, random.Next(120)).Select(_ => Alphabet[random.Next(Alphabet.Length)]).ToArray());
             string html = FrogletHighlighter.Highlight(code).ToString();
-            Assert.True(code == WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", "")), $"seed {Seed}, iteration {iteration}: {code}");
-            Assert.DoesNotContain("<", Regex.Replace(html, "</?span( class=\"tok-[a-z]+\")?>", ""));
+            Assert.True(code == WebUtility.HtmlDecode(AnyTag().Replace(html, "")), $"seed {Seed}, iteration {iteration}: {code}");
+            Assert.DoesNotContain("<", HighlightSpan().Replace(html, ""));
         }
     }
 
@@ -117,7 +117,7 @@ public sealed partial class UiTests
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();
         string page = await registry.Http.GetStringAsync("/");
-        Match theme = Regex.Match(page, "href=\"(/static/theme/theme\\.css\\?v=[0-9a-f]{12})\"");
+        Match theme = ThemeLink().Match(page);
         Assert.True(theme.Success);
         HttpResponseMessage css = await registry.Http.GetAsync(theme.Groups[1].Value);
         Assert.Equal("text/css", css.Content.Headers.ContentType!.MediaType);
@@ -126,7 +126,7 @@ public sealed partial class UiTests
         Assert.Contains("--accent:", text);
         Assert.Contains("prefers-color-scheme: dark", text);
         Assert.Contains("prefers-reduced-motion", text);
-        foreach (Match script in Regex.Matches(page, "src=\"(/static/[a-z-]+\\.js\\?v=[0-9a-f]{12})\""))
+        foreach (Match script in ScriptSource().Matches(page))
         {
             HttpResponseMessage js = await registry.Http.GetAsync(script.Groups[1].Value);
             Assert.Equal("text/javascript", js.Content.Headers.ContentType!.MediaType);
@@ -137,7 +137,7 @@ public sealed partial class UiTests
             Assert.DoesNotContain("eval(", code);
             Assert.DoesNotContain("document.write", code);
         }
-        Assert.Equal(2, Regex.Matches(page, "<script ").Count);
+        Assert.Equal(2, ScriptTag().Count(page));
         Assert.DoesNotMatch(" on[a-z]+=\"", page); // no inline handler anywhere in the frame
         Assert.DoesNotContain("style=\"", page);   // no inline style either (the CSP would refuse it)
         Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/static/other.js")).StatusCode);
@@ -157,4 +157,19 @@ public sealed partial class UiTests
         Assert.Contains("<dt>Downloads</dt><dd>3</dd>", home);
         Assert.Contains("3 in all · 3 for 1.0.0", page);
     }
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex AnyTag();
+
+    [GeneratedRegex("</?span( class=\"tok-[a-z]+\")?>")]
+    private static partial Regex HighlightSpan();
+
+    [GeneratedRegex("href=\"(/static/theme/theme\\.css\\?v=[0-9a-f]{12})\"")]
+    private static partial Regex ThemeLink();
+
+    [GeneratedRegex("src=\"(/static/[a-z-]+\\.js\\?v=[0-9a-f]{12})\"")]
+    private static partial Regex ScriptSource();
+
+    [GeneratedRegex("<script ")]
+    private static partial Regex ScriptTag();
 }

@@ -21,7 +21,7 @@ namespace Froglet.Tests;
 /// they hold on; then the program selected for each <c>run</c> platform runs on the virtual machine and prints
 /// exactly the expected lines. The format is the corpus's README.
 /// </summary>
-public sealed class PlatformConformanceTests
+public sealed partial class PlatformConformanceTests
 {
     private static readonly Lazy<string> Root = new(FindRoot);
 
@@ -115,7 +115,7 @@ public sealed class PlatformConformanceTests
                 AssertPlistSubset(PlistOf(wanted), PlistOf(actual), id);
             else
                 AssertXmlSubset(wanted.Root!, actual.Root!, id);
-            foreach (Match absent in Regex.Matches(expectedText, @"must NOT contain\s+([A-Za-z0-9_.]+)"))
+            foreach (Match absent in MustNotContain().Matches(expectedText))
                 Assert.DoesNotContain(absent.Groups[1].Value, generated.Content, StringComparison.Ordinal);
         }
     }
@@ -207,7 +207,7 @@ public sealed class PlatformConformanceTests
         return builder.Build();
     }
 
-    private static IEnumerable<string> CompilePlatforms(JsonObject entry, string directory)
+    private static string[] CompilePlatforms(JsonObject entry, string directory)
     {
         JsonNode compileFor = entry["compileFor"]!;
         if (compileFor is JsonArray list)
@@ -346,4 +346,7 @@ public sealed class PlatformConformanceTests
                 realTimeSafe: false, mayAllocate: false,
                 new FletNativeFunctionInterface("Vibrates.", FletTypeFacts.Void, []));
     }
+
+    [GeneratedRegex(@"must NOT contain\s+([A-Za-z0-9_.]+)")]
+    private static partial Regex MustNotContain();
 }

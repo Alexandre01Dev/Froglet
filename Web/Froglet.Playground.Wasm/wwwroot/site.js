@@ -37,7 +37,7 @@ function encodeSource(text) {
     const bytes = new TextEncoder().encode(text);
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/={1,2}$/, ""); // base64 pads with at most two
 }
 
 function decodeSource(encoded) {

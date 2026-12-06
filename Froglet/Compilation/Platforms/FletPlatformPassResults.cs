@@ -106,7 +106,7 @@ internal sealed class FletPlatformPassResults(FletPlatformSet targeted)
     // ---- when platform values ----------------------------------------------------------------------------------
 
     /// <summary>Where the arms of every value-form <c>when platform</c> start: the expressions whose types are compared.</summary>
-    public IReadOnlySet<(string File, int Start)>? ArmProbes(FletPlatformSelection selection)
+    public static IReadOnlySet<(string File, int Start)>? ArmProbes(FletPlatformSelection selection)
     {
         HashSet<(string, int)> probes = [];
         foreach (FletPlatformFile file in selection.Files)

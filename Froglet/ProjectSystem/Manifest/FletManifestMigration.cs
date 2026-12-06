@@ -36,7 +36,7 @@ public sealed class FletManifestMigrationResult
 /// Converts a manifest from the line format to the project block (Docs/MANIFEST.md §6), keeping every comment and
 /// blank line, and proves the conversion: the new text must give the same manifest as the old one.
 /// </summary>
-public static class FletManifestMigration
+public static partial class FletManifestMigration
 {
     public const string LineFormatCode = "FLET1523";
 
@@ -395,7 +395,7 @@ public static class FletManifestMigration
                 if (words.Count == 4)
                 {
                     string hitch = words[3].Text.EndsWith("ms", StringComparison.Ordinal) ? words[3].Text[..^2] : words[3].Text;
-                    text += ", hitch = " + (SimpleNumber.IsMatch(hitch) ? hitch : Quote(hitch));
+                    text += ", hitch = " + (SimpleNumber().IsMatch(hitch) ? hitch : Quote(hitch));
                 }
                 yield return new OutLine(1, null, text + " }", comment);
                 yield break;
@@ -531,7 +531,7 @@ public static class FletManifestMigration
         FletSettingKey? schema = FletAppSettingsSchema.Find(owner, words[1].Text);
         List<string> values = words.Skip(2).Select(word =>
             !word.Quoted && schema?.Choices is not null && IsBareName(word.Text) ? word.Text
-            : !word.Quoted && Integer.IsMatch(word.Text) ? word.Text
+            : !word.Quoted && Integer().IsMatch(word.Text) ? word.Text
             : Quote(word.Text)).ToList();
         string value = values.Count == 1 ? values[0] : "[" + string.Join(", ", values) + "]";
         return new OutLine(2, Bare(words[1].Text), value, member.Comment);
@@ -569,8 +569,12 @@ public static class FletManifestMigration
 
     // ---------------------------------------------------------------- spelling values
 
-    private static readonly Regex SimpleNumber = new(@"^[0-9]+(\.[0-9]+)?$", RegexOptions.CultureInvariant);
-    private static readonly Regex Integer = new(@"^[0-9]+$", RegexOptions.CultureInvariant);
+    // Linear patterns: the timeout only bounds what a manifest could make them cost.
+    [GeneratedRegex(@"^[0-9]+(\.[0-9]+)?$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex SimpleNumber();
+
+    [GeneratedRegex(@"^[0-9]+$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Integer();
 
     /// <summary>Whether <paramref name="text"/> reads back as one name of the block (Docs/MANIFEST.md §2).</summary>
     public static bool IsBareName(string text)
@@ -594,7 +598,7 @@ public static class FletManifestMigration
     private static string Bare(string text) => IsBareName(text) ? text : Quote(text);
 
     /// <summary>A statement's word: a name, an integer, or a string.</summary>
-    private static string Word(string text) => IsBareName(text) || Integer.IsMatch(text) ? text : Quote(text);
+    private static string Word(string text) => IsBareName(text) || Integer().IsMatch(text) ? text : Quote(text);
 
     /// <summary>A Froglet string literal holding exactly <paramref name="text"/>.</summary>
     public static string Quote(string text)

@@ -734,7 +734,7 @@ public sealed class PackageLimitsTests
                 {
                     string other = corpus[random.Next(corpus.Length)];
                     int from = random.Next(other.Length);
-                    text.Insert(at, other.Substring(from, Math.Min(other.Length - from, random.Next(1, 500))));
+                    text.Insert(at, other.AsSpan(from, Math.Min(other.Length - from, random.Next(1, 500))));
                     break;
                 }
                 case 5:

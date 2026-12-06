@@ -48,10 +48,12 @@ public sealed class ParserTerminationTests
 
     [Theory]
     [MemberData(nameof(Programs))]
-    public void CompilingAnyProgramFinishes(string source)
+    public async Task CompilingAnyProgramFinishes(string source)
     {
         FletHost host = new FletHostBuilder().Build();
         Task compile = Task.Run(() => FletCompilation.Create(source, "termination.flet").Compile(host));
-        Assert.True(compile.Wait(TimeSpan.FromSeconds(10)), $"The compiler did not finish on:\n{source}");
+        bool finished = await Task.WhenAny(compile, Task.Delay(TimeSpan.FromSeconds(10))) == compile;
+        Assert.True(finished, $"The compiler did not finish on:\n{source}");
+        await compile; // a compiler that throws fails the test too
     }
 }

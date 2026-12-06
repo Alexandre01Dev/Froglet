@@ -330,7 +330,7 @@ internal sealed class FletHttpServer
         }
         finally
         {
-            timer.Cancel();
+            await timer.CancelAsync().ConfigureAwait(false);
             _outstanding.TryRemove(request, out _);
             Interlocked.Decrement(ref _pendingRequests);
         }
@@ -421,6 +421,6 @@ internal sealed class FletHttpServer
 
     internal static string Describe(IPEndPoint endpoint) =>
         endpoint.AddressFamily == AddressFamily.InterNetworkV6
-            ? $"http://[{endpoint.Address}]:{endpoint.Port}"
-            : $"http://{endpoint.Address}:{endpoint.Port}";
+            ? $"http://[{endpoint.Address}]:{endpoint.Port}" // NOSONAR: names the address this plain-HTTP server listens on; https would be false
+            : $"http://{endpoint.Address}:{endpoint.Port}"; // NOSONAR: names the address this plain-HTTP server listens on; https would be false
 }

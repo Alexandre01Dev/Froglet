@@ -29,6 +29,7 @@ public sealed class ClassTests
         Assert.Equal("Counter", declaration.Identifier.Text);
         Assert.IsType<VariableDeclarationSyntax>(declaration.Members[0]);
         FunctionDeclarationSyntax method = Assert.IsType<FunctionDeclarationSyntax>(declaration.Members[1]);
+        Assert.NotNull(method.Body);
         ExpressionStatementSyntax statement = Assert.IsType<ExpressionStatementSyntax>(method.Body.Statements[0]);
         Assert.IsType<MemberAssignmentExpressionSyntax>(statement.Expression);
     }
@@ -97,9 +98,7 @@ public sealed class ClassTests
         InterfaceDeclarationSyntax interfaceDeclaration =
             Assert.IsType<InterfaceDeclarationSyntax>(tree.Root.Statements[0]);
         Assert.Equal("Named", interfaceDeclaration.Identifier.Text);
-        Assert.Collection(
-            interfaceDeclaration.BaseInterfaces,
-            type => Assert.Equal("Tagged", type.Name));
+        Assert.Equal("Tagged", Assert.Single(interfaceDeclaration.BaseInterfaces).Name);
 
         ClassDeclarationSyntax classDeclaration = Assert.IsType<ClassDeclarationSyntax>(tree.Root.Statements[1]);
         Assert.True(classDeclaration.IsAbstract);

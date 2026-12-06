@@ -436,7 +436,7 @@ for gid, g in GENERATION.items():
     os.makedirs(os.path.join(d, "expected"))
     with open(os.path.join(d, "expected", fn), "w", newline="\n") as f: f.write(text)
     with open(os.path.join(d, "expected.txt"), "w", newline="\n") as f:
-        f.write(f"# {g['description']}\ngenerate {list(g['files']['project.pad'].split('platforms ')[1].split()[0:1])[0]} expected/{fn}\n")
+        f.write(f"# {g['description']}\ngenerate {g['files']['project.pad'].split('platforms ')[1].split()[0]} expected/{fn}\n")
     manifest["cases"].append({"id": gid, "kind": "generate", "spec": g["spec"], "path": f"cases/{gid}",
                               "compileFor": "targeted", "expected": f"cases/{gid}/expected.txt"})
 with open(os.path.join(base, "cases.json"), "w", newline="\n") as f:

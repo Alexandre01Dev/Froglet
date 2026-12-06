@@ -87,8 +87,8 @@ public sealed class McpToolCall
     internal McpToolCall(
         string toolName,
         JsonObject arguments,
-        CancellationToken cancellationToken,
-        Func<double, double?, string?, Task> reportProgress)
+        Func<double, double?, string?, Task> reportProgress,
+        CancellationToken cancellationToken)
     {
         ToolName = toolName;
         Arguments = new McpArguments(toolName, arguments);

@@ -1035,7 +1035,7 @@ public static class FletPackageJsonReader
         return contexts;
     }
 
-    private static IReadOnlyDictionary<string, string>? ReadMetadata(
+    private static SortedDictionary<string, string>? ReadMetadata(
         JsonElement element,
         Issues errors,
         string path)

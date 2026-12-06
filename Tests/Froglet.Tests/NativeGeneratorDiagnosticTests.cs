@@ -154,7 +154,7 @@ public sealed class NativeGeneratorDiagnosticTests
         Assert.DoesNotContain(output.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
-    private static GeneratorDriver CreateDriver() => CSharpGeneratorDriver.Create(
+    private static CSharpGeneratorDriver CreateDriver() => CSharpGeneratorDriver.Create(
         [new FrogletNativeSourceGenerator().AsSourceGenerator()],
         parseOptions: new CSharpParseOptions(LanguageVersion.Preview));
 

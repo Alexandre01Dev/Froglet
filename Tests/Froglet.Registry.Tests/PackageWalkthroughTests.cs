@@ -110,7 +110,7 @@ public sealed partial class PackageWalkthroughTests
     [GeneratedRegex(@"\s+#\s*exits\s+(\d+)\s*$")]
     private static partial Regex ExitComment();
 
-    private static IReadOnlyList<Step> Parse(string markdown)
+    private static List<Step> Parse(string markdown)
     {
         List<Step> steps = [];
         string[] lines = markdown.ReplaceLineEndings("\n").Split('\n');

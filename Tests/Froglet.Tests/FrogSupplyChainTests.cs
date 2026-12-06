@@ -777,6 +777,16 @@ public sealed class FrogSupplyChainTests : IDisposable
 
     // ───────────────────────────── tokens, rate limit, the server ─────────────────────────────
 
+    [Fact]
+    public void ATokenFileWhoseHashIsNotLowercaseHexIsRefused()
+    {
+        string hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        static byte[] TokenFile(string sha256) => Encoding.UTF8.GetBytes($$"""{"tokens":[{"owner":"alice","sha256":"{{sha256}}"}]}""");
+        Assert.Single(FrogRegistryTokens.Parse(TokenFile(hex)));
+        Assert.Throws<FrogPackageException>(() => FrogRegistryTokens.Parse(TokenFile(hex.ToUpperInvariant())));
+        Assert.Throws<FrogPackageException>(() => FrogRegistryTokens.Parse(TokenFile(hex[..^1] + "g")));
+    }
+
     [Fact(Timeout = Timeout)]
     public Task TokensAreStoredOnlyAsTheirHash() => Run(() =>
     {

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Froglet.Bytecode;
 using Froglet.Compilation;
 using Froglet.Compilation.C;
@@ -13,7 +14,7 @@ namespace Froglet.Tests;
 /// variable, what ends it, what never narrows and why the error says so, and the same answers on the virtual
 /// machine, typed IL and native C (built with ASan and UBSan by CBackendTests.BuildAndRun).
 /// </summary>
-public sealed class NarrowingTests
+public sealed partial class NarrowingTests
 {
     private const int Timeout = 180_000;
 
@@ -149,12 +150,12 @@ public sealed class NarrowingTests
 
     /// <summary>Replaces each <c>{text}</c> of <paramref name="template"/> by the 1-based line where text starts.</summary>
     private static string WithLines(string source, string template) =>
-        System.Text.RegularExpressions.Regex.Replace(template, @"\{(.*?)\}", match =>
+        LineMarker().Replace(template, match =>
         {
             int offset = source.IndexOf(match.Groups[1].Value, StringComparison.Ordinal);
             Assert.True(offset >= 0, $"marker not found: {match.Groups[1].Value}");
             return (source[..offset].Count(character => character == '\n') + 1).ToString();
-        }, System.Text.RegularExpressions.RegexOptions.Singleline);
+        });
 
     [Fact(Timeout = Timeout)]
     public Task AVarFieldNeverNarrowsAndAReadonlyFieldDoes() => Run(() =>
@@ -492,4 +493,7 @@ public sealed class NarrowingTests
         Assert.True(result.IsSuccess, result.Error?.ToString());
         return output.ToString().ReplaceLineEndings("\n");
     }
+
+    [GeneratedRegex(@"\{(.*?)\}", RegexOptions.Singleline)]
+    private static partial Regex LineMarker();
 }

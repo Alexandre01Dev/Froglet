@@ -185,6 +185,10 @@ public static partial class RegistryApp
 
     // ───────────────────────────── protocol v1 and v2 ─────────────────────────────
 
+    // What /.well-known/frogpkg.json announces.
+    private static readonly string[] Protocols = ["v1", "v2"];
+    private static readonly string[] Features = ["signatures-ed25519", "yank", "scoped-tokens", "docs", "llms.txt", "static-mirror"];
+
     private static void MapProtocol(WebApplication app, RegistryService registry)
     {
         Limits limits = app.Services.GetRequiredService<Limits>();
@@ -192,10 +196,10 @@ public static partial class RegistryApp
         app.MapGet("/.well-known/frogpkg.json", (HttpContext context) => Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
         {
             ["name"] = "frogpkg",
-            ["protocols"] = new[] { "v1", "v2" },
+            ["protocols"] = Protocols,
             ["v1"] = "/v1/",
             ["v2"] = "/api/v2/",
-            ["features"] = new[] { "signatures-ed25519", "yank", "scoped-tokens", "docs", "llms.txt", "static-mirror" },
+            ["features"] = Features,
             ["signatureHeader"] = FrogSignatures.Header,
             ["cooldownHours"] = 24,
             ["archiveBase"] = registry.Options.ArchiveBase?.AbsoluteUri,
@@ -698,20 +702,19 @@ public static partial class RegistryApp
             string json = JsonSerializer.Serialize(new { package = name, latest = versions.FirstOrDefault(), versions });
             return (json, versions);
         }
-        app.MapGet("/docs/{name}/versions.json", Run(async context =>
-            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
-                ? Results.Text(found.Json, "application/json; charset=utf-8") : Results.NotFound()));
-        app.MapGet("/docs/{name}/versions.js", Run(async context =>
-            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
-                ? Results.Text("window.__FD_VERSIONS__=" + found.Json + ";", "text/javascript; charset=utf-8") : Results.NotFound()));
-        app.MapGet("/docs/{name}/versions.html", Run(async context =>
+        app.MapGet("/docs/{name}/versions.json", async Task<IResult> (HttpContext context, string name) =>
+            await VersionsOf(context, name) is { } found
+                ? Results.Text(found.Json, "application/json; charset=utf-8") : Results.NotFound());
+        app.MapGet("/docs/{name}/versions.js", async Task<IResult> (HttpContext context, string name) =>
+            await VersionsOf(context, name) is { } found
+                ? Results.Text("window.__FD_VERSIONS__=" + found.Json + ";", "text/javascript; charset=utf-8") : Results.NotFound());
+        app.MapGet("/docs/{name}/versions.html", async Task<IResult> (HttpContext context, string name) =>
         {
-            string name = (string)context.Request.RouteValues["name"]!;
             if (await VersionsOf(context, name) is not { } found)
                 return await pages.NotFound(context, "No such package.");
             return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", "Versions", Html.Empty, Html.Of(
                 $"<h1>{name}: every version</h1><ul>{Html.Join(found.Versions.Select(v => Html.Of($"<li><a href=\"{SafeUrl.Path("docs", name, v)}/\">{v}</a></li>")))}</ul>"));
-        }));
+        });
         app.MapGet("/docs/{name}/{version}/{**path}", async Task<IResult> (HttpContext context, string name, string version, string? path) =>
         {
             if (!FletPackageMetadata.IsValidName(name))

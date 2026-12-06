@@ -2,6 +2,7 @@ using Froglet.ProjectSystem;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Froglet.Compilation;
 using Froglet.Hosting;
 using Froglet.Packages;
@@ -17,7 +18,7 @@ namespace Froglet.Registry.Tests;
 /// their integrity, pure Froglet only), the registry's runnable API and pages, and the sandboxed frame the code runs
 /// in. The run itself happens in the reader's browser; the registry never executes package code.
 /// </summary>
-public sealed class RunnableTests
+public sealed partial class RunnableTests
 {
     [Fact]
     public void ExamplesAreTheFencesMarkedRunWithTheirOutput()
@@ -200,9 +201,9 @@ public sealed class RunnableTests
 
             string page = await registry.Http.GetStringAsync("/packages/greet");
             Assert.Contains("data-froglet-run data-package=\"greet\" data-version=\"1.0.0\" data-surface=\"console\"", page);
-            Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "data-froglet-run ").Count);
+            Assert.Equal(2, RunnableBlock().Count(page));
             // values=off on a fence: that example shows no values after a run; the others do (no attribute).
-            Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "data-values=\"off\""));
+            Assert.Single(ValuesOff().Matches(page));
             Assert.Contains("data-surface=\"console\" data-values=\"off\"><pre><code class=\"language-froglet\"><span class=\"tok-fn\">print</span>", page);
             Assert.Contains("<div class=\"run-bar\" hidden>", page);                 // revealed by the script only
             Assert.Contains("data-run>Run</button>", page);
@@ -478,9 +479,9 @@ public sealed class RunnableTests
         string host = Read("froglet-runnable.js");
         // One frame (the runtime), from the run origin, refused on the page's own; still sandboxed. No editor frame:
         // the block is its own editor, and nothing of Monaco is left.
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, "setAttribute\\(\"sandbox\""));
+        Assert.Single(SandboxAttribute().Matches(host));
         Assert.Contains("frame.setAttribute(\"sandbox\", \"allow-scripts allow-same-origin\");", host);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, "sandboxedFrame\\(\""));
+        Assert.Single(SandboxedFrameCall().Matches(host));
         Assert.Contains("if (origin === location.origin || origin === \"null\")", host);
         Assert.Contains("if (event.source !== this.frame.contentWindow || event.origin !== this.origin) return;", host);
         Assert.DoesNotContain("\"*\")", host);                                           // posts to the frames' origin only
@@ -525,7 +526,7 @@ public sealed class RunnableTests
         Assert.Contains("/^\\/run\\/b\\/[0-9a-f]{16}\\/$/.test(runBase) && framesOrigin && framesOrigin[0] !== location.origin", app);
         int click = app.IndexOf("document.addEventListener(\"click\", function (event) {\n      var target = event.target instanceof Element ? event.target : null;\n      var block", StringComparison.Ordinal);
         Assert.True(click > 0 && app.IndexOf("import(runBase", StringComparison.Ordinal) > click, "the component is imported only in the click handler");
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(app, "import\\("));
+        Assert.Single(DynamicImport().Matches(app));
 
         foreach (string name in new[] { "froglet-runnable.js", "froglet-code.js", "froglet-code.css", "runtime-frame.js", "froglet-embed.js", "runtime.html" })
         {
@@ -552,7 +553,7 @@ public sealed class RunnableTests
         string code = File.ReadAllText(Path.Combine(RepositoryRoot(), "Web", "Froglet.Playground.Wasm", "wwwroot", "froglet-code.js"));
         int start = code.IndexOf("export const KEYWORDS = Object.freeze([", StringComparison.Ordinal);
         int end = code.IndexOf("]);", start, StringComparison.Ordinal);
-        string[] editor = System.Text.RegularExpressions.Regex.Matches(code[start..end], "\"([a-z]+)\"").Select(match => match.Groups[1].Value).ToArray();
+        string[] editor = QuotedWord().Matches(code[start..end]).Select(match => match.Groups[1].Value).ToArray();
         string[] compiler = Enum.GetValues<Froglet.Syntax.SyntaxKind>()
             .Select(kind => kind.ToString())
             .Where(name => name.EndsWith("Keyword", StringComparison.Ordinal))
@@ -728,4 +729,22 @@ public sealed class RunnableTests
             directory = directory.Parent;
         return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
     }
+
+    [GeneratedRegex("data-froglet-run ")]
+    private static partial Regex RunnableBlock();
+
+    [GeneratedRegex("data-values=\"off\"")]
+    private static partial Regex ValuesOff();
+
+    [GeneratedRegex("setAttribute\\(\"sandbox\"")]
+    private static partial Regex SandboxAttribute();
+
+    [GeneratedRegex("sandboxedFrame\\(\"")]
+    private static partial Regex SandboxedFrameCall();
+
+    [GeneratedRegex("import\\(")]
+    private static partial Regex DynamicImport();
+
+    [GeneratedRegex("\"([a-z]+)\"")]
+    private static partial Regex QuotedWord();
 }

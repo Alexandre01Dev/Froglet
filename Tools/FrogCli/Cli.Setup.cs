@@ -71,7 +71,7 @@ internal sealed partial class Cli
         ];
     }
 
-    private HealthCheck CheckFrog()
+    private static HealthCheck CheckFrog()
     {
         string? path = Environment.ProcessPath;
         if (path is null || !Path.GetFileNameWithoutExtension(path).Equals("frog", StringComparison.OrdinalIgnoreCase))
@@ -114,7 +114,7 @@ internal sealed partial class Cli
         return null;
     }
 
-    private async Task<HealthCheck> CheckRegistry()
+    private static async Task<HealthCheck> CheckRegistry()
     {
         string? environment = Environment.GetEnvironmentVariable("FROG_REGISTRY");
         string? configured = FrogUserConfig.Load().Registry;
@@ -168,7 +168,7 @@ internal sealed partial class Cli
         }
     }
 
-    private async Task<HealthCheck> CheckLanguageServer(VsCode? code, string? extensionVersion)
+    private static async Task<HealthCheck> CheckLanguageServer(VsCode? code, string? extensionVersion)
     {
         if (FindLanguageServer() is { } server)
             return new HealthCheck("lsp", "language server", Health.Ok, DisplayPath(server));

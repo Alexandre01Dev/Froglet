@@ -96,6 +96,9 @@ public static partial class FletWebSite
     [GeneratedRegex("""\b(?<name>[\w-]+)\s*=\s*(?:"(?<value>[^"]*)"|'(?<value>[^']*)'|(?<value>[^\s"'>]+))""", RegexOptions.CultureInvariant)]
     private static partial Regex Attribute();
 
+    // The attributes of the page's own script tag that the generated tag keeps.
+    private static readonly string[] KeptScriptAttributes = ["data-channel", "data-origin"];
+
     /// <summary>Builds <paramref name="siteDirectory"/> into <paramref name="outputDirectory"/>.</summary>
     public static FletWebSiteResult Build(string siteDirectory, string outputDirectory, FletHost? host = null)
     {
@@ -194,7 +197,7 @@ public static partial class FletWebSite
                 // The logic is fetched with the runtime, not after it (the runtime imports it once it has run).
                 tag.Append("<link rel=\"modulepreload\" href=\"").Append(logicPath).Append("\">");
                 tag.Append("<script type=\"module\" src=\"").Append(runtimePath).Append("\" data-froglet=\"").Append(logicPath).Append('"');
-                foreach (string keep in new[] { "data-channel", "data-origin" })
+                foreach (string keep in KeptScriptAttributes)
                 {
                     if (attributes.TryGetValue(keep, out string? value))
                         tag.Append(' ').Append(keep).Append("=\"").Append(value.Replace("\"", "&quot;")).Append('"');

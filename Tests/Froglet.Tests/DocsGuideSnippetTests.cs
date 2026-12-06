@@ -131,7 +131,7 @@ public sealed class DocsGuideSnippetTests
     /// as &amp;#10;, not backslash escapes.
     /// Attribute order and either quote style are supported. Nothing is trimmed from the source or expectation.
     /// </summary>
-    private static IReadOnlyList<GuideSnippet> ParseSnippets(string html)
+    private static List<GuideSnippet> ParseSnippets(string html)
     {
         html = HTML_COMMENT.Replace(html, string.Empty);
         List<GuideSnippet> snippets = new();

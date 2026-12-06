@@ -1580,7 +1580,7 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
-    private bool HaveMatchingSignatures(MethodBuilder left, MethodBuilder right)
+    private static bool HaveMatchingSignatures(MethodBuilder left, MethodBuilder right)
     {
         if (left.Parameters.Count != right.Parameters.Count ||
             !HaveMatchingTypeNames(left.DeclaringType.Module, left.ReturnType?.Name ?? FletTypeFacts.Any,
@@ -2018,7 +2018,7 @@ internal sealed partial class BytecodeCompiler
         _functionBuilders.Add(builder);
     }
 
-    private IReadOnlyList<string> ResolveEventHandlerParameterTypes(
+    private List<string> ResolveEventHandlerParameterTypes(
         EventDeclarationSyntax declaration,
         EventContractBuilder? contract)
     {
@@ -2546,7 +2546,7 @@ internal sealed partial class BytecodeCompiler
             PatchJump(catchJump, end);
     }
 
-    private IReadOnlyList<ExpressionSyntax> CompilePromotedTryBody(BlockStatementSyntax tryBody)
+    private ExpressionSyntax[] CompilePromotedTryBody(BlockStatementSyntax tryBody)
     {
         // Direct declarations are intentionally promoted after a terminating catch.
         // Nested blocks still retain their ordinary lexical scope.
@@ -5143,7 +5143,7 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
-    private IReadOnlyList<NativeMemberDescriptor> GetMemberCandidates(string name, NativeMemberKind kind) =>
+    private NativeMemberDescriptor[] GetMemberCandidates(string name, NativeMemberKind kind) =>
         _host.GetMemberCandidates(name).Where(member => member.Kind == kind).ToArray();
 
     private IReadOnlyList<NativeMemberDescriptor> GetMemberCandidatesForReceiver(
@@ -5166,7 +5166,7 @@ internal sealed partial class BytecodeCompiler
     {
         string displayKind = kind == NativeMemberKind.Property ? "property" : "method";
         string receiverType = InferExpressionType(memberAccess.Receiver);
-        bool memberExists = GetMemberCandidates(memberName, kind).Count > 0;
+        bool memberExists = GetMemberCandidates(memberName, kind).Length > 0;
         if (receiverType != FletTypeFacts.Any && memberExists)
         {
             Report(

@@ -83,7 +83,7 @@ internal sealed partial class FrogletToolset
         return new ContractPosition(file, text, offset, locations);
     }
 
-    private JsonObject Hit(Locations locations, string file, TextSpan span) => locations.Place(new JsonObject(), file, span);
+    private static JsonObject Hit(Locations locations, string file, TextSpan span) => locations.Place(new JsonObject(), file, span);
 
     private static JsonObject NativeSchema() => McpSchema.Result(new JsonObject
     {

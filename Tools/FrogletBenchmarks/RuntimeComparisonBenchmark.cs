@@ -240,7 +240,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     /// the native runtime's heap, and one optimised by hand so the records are gone — the honest floor, and
     /// the number to compare the emitted column with before claiming it matches C.
     /// </summary>
-    private IReadOnlyList<BenchmarkResult> RunHandWrittenC()
+    private List<BenchmarkResult> RunHandWrittenC()
     {
         if (NativeCRunner.FindCompiler(options.CCompiler) is not { } compiler)
             return [];

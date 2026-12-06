@@ -166,7 +166,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
                 }
             }
         }
-        Address = new Uri($"http://{(prefixHost == "+" ? "localhost" : host)}:{port}/");
+        Address = new Uri($"http://{(prefixHost == "+" ? "localhost" : host)}:{port}/"); // NOSONAR: HttpListener serves plain HTTP; TLS belongs to the reverse proxy in front (see the class summary)
         // Not _stopping.Token: the loop watches it itself, and DisposeAsync awaits the loop, which must not be cancelled unstarted.
         _loop = Task.Run(AcceptLoop, CancellationToken.None);
     }
@@ -175,7 +175,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     private void Listen(string prefixHost, int port)
     {
         HttpListener listener = new();
-        listener.Prefixes.Add($"http://{prefixHost}:{port}/");
+        listener.Prefixes.Add($"http://{prefixHost}:{port}/"); // NOSONAR: HttpListener serves plain HTTP; TLS belongs to the reverse proxy in front (see the class summary)
         ApplyTimeouts(listener.TimeoutManager);
         // A listener whose Start fails has already closed itself. It is not closed again here: in .NET's managed
         // HttpListener a close unregisters the prefixes, and to do so binds the port — the very one just refused.
@@ -406,7 +406,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             string? signatureHeader = request.Headers[FrogSignatures.Header];
             FrogSignature? signature = signatureHeader is null ? null : FrogSignatures.FromHeader(signatureHeader) ??
                 throw new FrogPackageException($"The {FrogSignatures.Header} header is malformed.");
-            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, cancellation, signature).ConfigureAwait(false);
+            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, signature, cancellation).ConfigureAwait(false);
             return await WriteJson(response, 201, FrogJson.Serialize(published)).ConfigureAwait(false);
         }
 

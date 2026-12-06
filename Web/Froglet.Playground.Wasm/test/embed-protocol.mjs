@@ -138,7 +138,7 @@ function value(depth) {
         case 0: return null;
         case 1: return undefined;
         case 2: return random() < 0.5;
-        case 3: return pick([0, -1, 1.5, NaN, Infinity, 1e308, 2 ** 53, 124]);
+        case 3: return pick([0, -1, 1.5, Number.NaN, Infinity, 1e308, 2 ** 53, 124]);
         case 4: return pick(["", "r1", "main.flet", "console", "2.0", PROTOCOL, "<script>", "x".repeat(Math.floor(random() * 3) * 40000)]);
         case 5: return String.fromCharCode(...Array.from({ length: Math.floor(random() * 12) }, () => Math.floor(random() * 0xffff)));
         case 6: return Array.from({ length: Math.floor(random() * 4) }, () => value(depth + 1));
@@ -149,7 +149,7 @@ function value(depth) {
             if (random() < 0.8) object.type = pick(TYPES);
             if (random() < 0.3) object.kind = pick(KINDS);
             if (random() < 0.2) object.values = Array.from({ length: Math.floor(random() * 4) }, () => random() < 0.5 ? value(depth + 1) :
-                { line: pick([1, 2, 0, -1, 1.5, 1e7]), name: pick([null, "i", "<b>", 3, "_x9"]), count: pick([1, 10, 0, NaN, 2 ** 60]),
+                { line: pick([1, 2, 0, -1, 1.5, 1e7]), name: pick([null, "i", "<b>", 3, "_x9"]), count: pick([1, 10, 0, Number.NaN, 2 ** 60]),
                   last: pick(["1", "", "x".repeat(70), 5]), values: pick([[], ["0"], [1], "x", Array(60).fill("1")]), more: pick([true, "yes"]) });
             return object;
         }

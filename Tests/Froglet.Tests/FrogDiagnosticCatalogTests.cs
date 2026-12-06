@@ -15,7 +15,7 @@ namespace Froglet.Tests;
 /// <c>frog explain</c> must never lie: each failing example really reports its code, each fixed example really
 /// compiles and runs, and the list of codes keeps up with the compiler.
 /// </summary>
-public sealed class FrogDiagnosticCatalogTests : IDisposable
+public sealed partial class FrogDiagnosticCatalogTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "frog-explain-" + Guid.NewGuid().ToString("N"));
 
@@ -86,7 +86,7 @@ public sealed class FrogDiagnosticCatalogTests : IDisposable
             {
                 continue;
             }
-            foreach (Match match in Regex.Matches(File.ReadAllText(file), "\"(FLETC?\\d{4})\""))
+            foreach (Match match in QuotedCode().Matches(File.ReadAllText(file)))
                 emitted.Add(match.Groups[1].Value);
         }
         SortedSet<string> listed = new(FrogDiagnosticCatalog.KnownCodes.Where(code => !code.StartsWith("FLETIL", StringComparison.Ordinal)),
@@ -172,4 +172,7 @@ public sealed class FrogDiagnosticCatalogTests : IDisposable
         }
         throw new InvalidOperationException("The repository root (Froglet.sln) was not found above the test binaries.");
     }
+
+    [GeneratedRegex("\"(FLETC?\\d{4})\"")]
+    private static partial Regex QuotedCode();
 }
