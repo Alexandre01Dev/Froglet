@@ -172,23 +172,52 @@ internal sealed record TypedFunction(
     IlValueType?[] GlobalTypes,
     FlowState?[] States);
 
+/// <remarks>
+/// The globals are shared between a state and its clones until one of them writes one (<see cref="SetGlobal"/>):
+/// a module has hundreds of globals that a function seldom stores, and the inference clones a state at every
+/// instruction it visits. Copying them each time was most of the IL compile of the self-hosted compiler.
+/// </remarks>
 internal sealed class FlowState
 {
+    private IlValueType?[] _globals;
+    private bool _ownsGlobals;
+
     public FlowState(
         IlValueType?[] locals,
         IlValueType?[] globals,
         IReadOnlyList<IlValueType> stack)
     {
         Locals = (IlValueType?[])locals.Clone();
-        Globals = (IlValueType?[])globals.Clone();
+        _globals = (IlValueType?[])globals.Clone();
+        _ownsGlobals = true;
         Stack = [.. stack];
+    }
+
+    private FlowState(FlowState source)
+    {
+        Locals = (IlValueType?[])source.Locals.Clone();
+        _globals = source._globals;
+        Stack = [.. source.Stack];
+        // Neither may write the shared array any more: the first to write copies it.
+        source._ownsGlobals = false;
     }
 
     public IlValueType?[] Locals { get; }
 
-    public IlValueType?[] Globals { get; }
+    /// <summary>The globals' types, to read: write through <see cref="SetGlobal"/>, which may share them.</summary>
+    public IlValueType?[] Globals => _globals;
 
     public List<IlValueType> Stack { get; }
 
-    public FlowState Clone() => new(Locals, Globals, Stack);
+    public void SetGlobal(int slot, IlValueType? type)
+    {
+        if (!_ownsGlobals)
+        {
+            _globals = (IlValueType?[])_globals.Clone();
+            _ownsGlobals = true;
+        }
+        _globals[slot] = type;
+    }
+
+    public FlowState Clone() => new(this);
 }
