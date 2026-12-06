@@ -16,9 +16,16 @@ export record Notice { text: String, error: Bool }
 
 // ───────── home, search, publisher ─────────
 
-export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String }
+/// A package's card; `bundled`: it ships with Froglet (`latest` is the Froglet release), no downloads nor age.
+export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String, bundled: Bool }
 
-export record HomeModel { chrome: Chrome, recent: List<Card>, popular: List<Card>, packages: String, versions: String, downloads: String }
+export record HomeModel {
+    chrome: Chrome, recent: List<Card>, popular: List<Card>, packages: String, versions: String, downloads: String,
+    bundled: List<Card>, bundledCount: String, froglet: String
+}
+
+/// Packages that ship with Froglet: all of them, or one owner's (std, froglet).
+export record BundledListModel { chrome: Chrome, title: String, lead: String, packages: List<Card> }
 
 export record SearchModel { chrome: Chrome, query: String, count: String, hits: List<Card> }
 
@@ -125,6 +132,19 @@ export record AiSkillCard {
 
 export record AiTab { skills: List<AiSkillCard>, reportHref: String, reportBody: String }
 
+// ───────── a package that ships with Froglet ─────────
+
+/// Its side card: nothing about installing, since nothing is installed.
+export record BundledMeta {
+    ships: String, license: String, capabilities: List<Capability>, platforms: String, modules: List<String>,
+    aliases: List<String>, owner: Link, keywords: List<Link>
+}
+
+export record BundledModel {
+    chrome: Chrome, name: String, froglet: String, kind: String, description: String, howToUse: String, includeLine: String,
+    tabs: List<Tab>, tab: String, readme: Md?, files: List<FileLink>, code: CodeView?, meta: BundledMeta
+}
+
 // ───────── sign in, account, settings ─────────
 
 export record FormModel { chrome: Chrome, notice: Notice?, csrf: String, openRegistration: Bool }
@@ -187,6 +207,8 @@ export fun decodeHome(text: String): HomeModel { return json.decode<HomeModel>(t
 export fun decodeSearch(text: String): SearchModel { return json.decode<SearchModel>(text); }
 export fun decodePublisher(text: String): PublisherModel { return json.decode<PublisherModel>(text); }
 export fun decodePackage(text: String): PackageModel { return json.decode<PackageModel>(text); }
+export fun decodeBundled(text: String): BundledModel { return json.decode<BundledModel>(text); }
+export fun decodeBundledList(text: String): BundledListModel { return json.decode<BundledListModel>(text); }
 export fun decodeForm(text: String): FormModel { return json.decode<FormModel>(text); }
 export fun decodeAccount(text: String): AccountModel { return json.decode<AccountModel>(text); }
 export fun decodeSettings(text: String): SettingsModel { return json.decode<SettingsModel>(text); }

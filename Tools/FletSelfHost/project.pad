@@ -5,7 +5,7 @@ project fletselfhost {
     description = "The Froglet front end (lexer, parser, bytecode compiler) ported from C# to Froglet, for comparison"
     license     = "MPL-2.0"
     include std
-    // The C runtime: files (fopen, fread, fwrite) and the bytes of a String (strlen, memcpy, strstr).
-    // Froglet's standard library has neither file access nor access to a String's characters (GAPS.md §1, §2).
+    // The C runtime: files (fopen, fread, fwrite).
+    // Froglet's standard library has no file access (GAPS.md §2).
     native c
 }

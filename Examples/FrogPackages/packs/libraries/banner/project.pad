@@ -1,0 +1,11 @@
+// project.pad — a member of the demo.toolkit pack, with a dependency of its own.
+project demo.banner {
+    version     = "1.0.0"
+    froglet     = "0.1"
+    description = "Banners: a title between two lines"
+    license     = "MIT"
+
+    include std
+
+    dependencies { demo.letters = "^1.0.0" }
+}

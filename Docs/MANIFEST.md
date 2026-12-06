@@ -39,7 +39,7 @@ project ecs {
 
 ```ebnf
 manifest   = { trivia }, project, { trivia } ;
-project    = "project", [ name ], "{", entries, "}" ;
+project    = ( "project", [ name ] | "pack", name ), "{", entries, "}" ;   (* "pack": Docs/PACKAGES.md, "Packs" *)
 entries    = { separator }, [ entry, { separator, { separator }, entry } ], { separator } ;
 separator  = NEWLINE | ";" | "," ;
 entry      = key, ( "=", value                         (* property  *)
@@ -79,6 +79,7 @@ B block, S statement.
 | Line format | Block format | Shape | Notes |
 |---|---|---|---|
 | `name ecs` | `project ecs {` | header | optional: `project {` for an application without a package name |
+| (none) | `pack frogengine.gamekit {` | header | a pack: no code, its packages in `packages { owner.name = "^1.0.0" }`; block format only ([PACKAGES.md](PACKAGES.md#packs)) |
 | `version 1.2.0` | `version = "1.2.0"` | P | |
 | `froglet 0.1` | `froglet = "0.1"` | P | a number (`0.1`) is refused: `0.10` ≠ `0.1` |
 | `description …`, `license …`, `repository …` | `description = "…"` … | P | |
@@ -140,8 +141,9 @@ form (quoted in `project.pad`, bare in `froglet.fletproj`).
 | `FLET1522` | error | malformed block: unexpected token, missing `}` or `=`, interpolation, a value that is not data |
 | `FLET1523` | warning | an old manifest, read until its end of support: the line format, or the name `froglet.fletproj`, or both; the quick fix and `frog migrate` convert and rename it |
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
-| `FLET1525` | error | a limit of §2 exceeded |
+| `FLET1525` | error | a limit of §2 exceeded (also a pack's 64 packages) |
 | `FLET1526` | error | a project folder (`sources`, `site`, `public`) that is not a relative folder inside the project, or one named twice |
+| `FLET1749` | error | a pack holds what a pack cannot (code, native libraries, `forbid`, `dependencies`) or brings no package; a project has `packages { }` |
 
 Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
 the value's span.

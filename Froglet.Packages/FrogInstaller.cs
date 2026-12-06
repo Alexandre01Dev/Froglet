@@ -483,21 +483,37 @@ public static class FrogInstaller
         List<FrogCapabilityRequest> asks = [];
         HashSet<string> broughtByAdd = Reachable(resolved, request.Adding);
         FletProjectForbids forbids = project.Manifest.Forbids;
-        foreach (FletLockedLibrary package in resolved.Packages)
+        Dictionary<string, IReadOnlyList<string>> declaredBy = new(StringComparer.Ordinal);
+        foreach (FletLockedLibrary resolvedPackage in resolved.Packages)
         {
-            FletPackageMetadata metadata = DeclaredMetadata(project, package, archives);
+            FletPackageMetadata metadata = DeclaredMetadata(project, resolvedPackage, archives);
             IReadOnlyList<string> optional = metadata.OptionalCapabilities;
+            declaredBy[resolvedPackage.Name] = metadata.Capabilities;
             // A forbidden optional capability is left out of the grant; a forbidden required one refuses the package.
-            CheckForbids(forbids, resolved, package, metadata.RequiredCapabilities, archives);
-            FrogPublishedVersion? published = resolution?.Packages.FirstOrDefault(entry => entry.Name == package.Name)?.Published;
+            CheckForbids(forbids, resolved, resolvedPackage, metadata.RequiredCapabilities, archives);
+            FrogPublishedVersion? published = resolution?.Packages.FirstOrDefault(entry => entry.Name == resolvedPackage.Name)?.Published;
             if (published is not null && (!published.DeclaredCapabilities.SequenceEqual(metadata.Capabilities) ||
                                           !published.DeclaredOptionalCapabilities.SequenceEqual(optional)))
             {
                 throw new FrogPackageException(
-                    $"The registry index says {package.Name} {package.Version} declares " +
+                    $"The registry index says {resolvedPackage.Name} {resolvedPackage.Version} declares " +
                     $"{Describe(published.DeclaredCapabilities, published.DeclaredOptionalCapabilities)}, but its archive " +
                     $"declares {Describe(metadata.Capabilities, optional)}.",
                     "The registry is inconsistent or has been tampered with; nothing was installed.");
+            }
+            if (published is not null && published.IsPack != metadata.IsPack)
+            {
+                throw new FrogPackageException(
+                    $"The registry index says {resolvedPackage.Name} {resolvedPackage.Version} is a " +
+                    $"{(published.IsPack ? "pack" : "library")}, but its archive is a {(metadata.IsPack ? "pack" : "library")}.",
+                    "The registry is inconsistent or has been tampered with; nothing was installed.");
+            }
+            // The archive says what the package is: a pack brings its members and holds no grant, having no code.
+            FletLockedLibrary package = resolvedPackage with { Kind = metadata.IsPack ? FletLockedLibrary.PackKind : null };
+            if (metadata.IsPack)
+            {
+                packages.Add(package with { Capabilities = null });
+                continue;
             }
             IReadOnlyList<string> leftOut = optional.Where(capability => forbids.Capability(capability) is not null).ToArray();
             foreach (string capability in leftOut)
@@ -519,9 +535,12 @@ public static class FrogInstaller
                 asks.Add(new FrogCapabilityRequest(package.Name, package.Version, before?.Version, added));
         }
 
+        FletDependencyLock granting = resolved.WithPackages(packages);
+        // Before anyone is asked anything: a pack whose member reaches more than the pack declares is refused outright.
+        CheckPacks(granting, declaredBy);
         if (asks.Count > 0 && request.ConfirmCapabilities?.Invoke(asks) != true)
             throw new FrogCapabilityException(asks);
-        return (resolved.WithPackages(packages), granted);
+        return (granting, granted);
     }
 
     /// <summary>
@@ -549,7 +568,7 @@ public static class FrogInstaller
     {
         Dictionary<string, string?> parent = new(StringComparer.Ordinal);
         Queue<string> pending = new();
-        foreach (string root in graph.Requires.Keys.Order(StringComparer.Ordinal))
+        foreach (string root in graph.Requires.Keys.Select(graph.Canonical).Order(StringComparer.Ordinal))
         {
             if (parent.TryAdd(root, null))
                 pending.Enqueue(root);
@@ -603,6 +622,47 @@ public static class FrogInstaller
             ? "no capability"
             : "'capabilities " + string.Join(" ", capabilities.Select(capability =>
                 optional?.Contains(capability, StringComparer.Ordinal) == true ? capability + "?" : capability)) + "'";
+
+    /// <summary>
+    /// The packs of <paramref name="graph"/> against what they bring (Docs/DESIGN-PACKS.md §4): a pack's capabilities
+    /// line bounds its members, so a member that declares more — a new version that wants more, or a pack that lied —
+    /// is refused with the chain that brings it, until the pack publishes a version that declares it. Packs nest
+    /// <see cref="FletPackManifest.MaxNesting"/> deep at most.
+    /// </summary>
+    internal static void CheckPacks(FletDependencyLock graph, IReadOnlyDictionary<string, IReadOnlyList<string>> declaredBy)
+    {
+        foreach (FletLockedLibrary pack in graph.Packages.Where(package => package.IsPack))
+        {
+            IReadOnlyList<string> bound = declaredBy.GetValueOrDefault(pack.Name) ?? [];
+            // The bound covers everything the pack brings, its members' own dependencies included.
+            foreach ((FletLockedLibrary brought, IReadOnlyList<FletLockedLibrary> path) in FrogPackRules.Closure(graph, pack))
+            {
+                IReadOnlyList<string> beyond = FletCapabilities.Missing(declaredBy.GetValueOrDefault(brought.Name) ?? [], bound);
+                if (beyond.Count == 0)
+                    continue;
+                string chain = string.Join(" → ", [.. ChainTo(graph, pack.Name), .. path.Select(step => $"{step.Name} {step.Version}")]);
+                throw new FrogPackageException(
+                    $"{brought.Name} {brought.Version} wants {string.Join(", ", beyond.Select(capability => $"'{capability}' ({FletCapabilities.Describe(capability)})"))}, " +
+                    $"which the pack {pack.Name} {pack.Version} that brings it does not declare: {chain}.",
+                    $"A pack's capabilities line bounds what its packages may reach. Stay on the versions you have " +
+                    $"('frog update' with nothing named keeps them where it can), or wait for a version of {pack.Name} that declares it.");
+            }
+            if (PackDepth(graph, pack.Name, 0) > FletPackManifest.MaxNesting)
+            {
+                throw new FrogPackageException(
+                    $"{pack.Name} {pack.Version} brings packs more than {FletPackManifest.MaxNesting} deep.",
+                    "A chain of packs that bring packs stops at four.");
+            }
+        }
+    }
+
+    /// <summary>How many packs deep the chain of packs that starts at <paramref name="name"/> goes (1 for a pack of libraries).</summary>
+    private static int PackDepth(FletDependencyLock graph, string name, int depth)
+    {
+        if (graph.Find(name) is not { IsPack: true } pack || depth > FletPackManifest.MaxNesting)
+            return 0;
+        return 1 + pack.Dependencies.Keys.Select(member => PackDepth(graph, member, depth + 1)).DefaultIfEmpty(0).Max();
+    }
 
     /// <summary>What a package's manifest declares: from its verified archive, or from its unpacked folder when it is not being replaced.</summary>
     private static FletPackageMetadata DeclaredMetadata(FrogProject project, FletLockedLibrary package,
@@ -787,7 +847,8 @@ public static class FrogPublisher
         string shortName = FletPackageNaming.ShortName(package.Name);
         bool rootModule = File.Exists(Path.Combine(project.Directory, shortName + ".flet"));
         bool rootFolder = Directory.Exists(Path.Combine(project.Directory, shortName));
-        if (!rootModule && !rootFolder)
+        // A pack has no code, so no namespace of its own (Docs/DESIGN-PACKS.md §1).
+        if (!package.IsPack && !rootModule && !rootFolder)
         {
             throw new FrogPackageException(
                 $"A package named '{package.Name}' exposes its modules under its name: it needs {shortName}.flet " +

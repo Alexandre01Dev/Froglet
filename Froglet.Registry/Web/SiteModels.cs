@@ -17,11 +17,36 @@ public static class SiteModels
     /// A package's card. <see cref="Owner"/> is who the package belongs to (empty when nobody does), drawn as a round
     /// avatar: its <see cref="Initial"/> on the colour <see cref="Tone"/> (green, blue, violet, amber or plain).
     /// </summary>
+    /// <remarks><see cref="Bundled"/>: the package ships with Froglet (<see cref="Latest"/> is the Froglet release); the
+    /// card shows a badge in place of downloads and age.</remarks>
     public sealed record Card(string Name, string Href, string Latest, string Description, string Downloads, string Ago,
-        string Owner, string Initial, string Tone);
+        string Owner, string Initial, string Tone, bool Bundled = false);
 
+    /// <summary>
+    /// The home page. <see cref="Bundled"/>: a few of the packages that ship with Froglet <see cref="Froglet"/>, and
+    /// <see cref="BundledCount"/> of them in all (the link to <c>/bundled</c> says it).
+    /// </summary>
     public sealed record HomeModel(Chrome Chrome, IReadOnlyList<Card> Recent, IReadOnlyList<Card> Popular, string Packages,
-        string Versions, string Downloads);
+        string Versions, string Downloads, IReadOnlyList<Card> Bundled, string BundledCount, string Froglet);
+
+    /// <summary>A list of bundled packages: every one (<c>/bundled</c>) or an owner's (<c>/users/std</c>).</summary>
+    public sealed record BundledListModel(Chrome Chrome, string Title, string Lead, IReadOnlyList<Card> Packages);
+
+    /// <summary>
+    /// The side card of a bundled package: no install, size, hash, signature or downloads, since nothing is installed.
+    /// <see cref="Platforms"/> is written out ("every platform" when the package names none).
+    /// </summary>
+    public sealed record BundledMeta(string Ships, string License, IReadOnlyList<Capability> Capabilities, string Platforms,
+        IReadOnlyList<string> Modules, IReadOnlyList<string> Aliases, Link Owner, IReadOnlyList<Link> Keywords);
+
+    /// <summary>
+    /// The page of a package that ships with Froglet (DESIGN-BUNDLED-PACKAGES.md §7.3): what it is, how a program
+    /// gets it (<see cref="HowToUse"/>, and <see cref="IncludeLine"/> when there is a line to write; empty otherwise), its
+    /// README (generated from its manifest when it ships none), its files (manifest, contracts, Froglet sources).
+    /// </summary>
+    public sealed record BundledModel(Chrome Chrome, string Name, string Froglet, string Kind, string Description,
+        string HowToUse, string IncludeLine, IReadOnlyList<Tab> Tabs, string Tab, Md? Readme, IReadOnlyList<FileLink> Files,
+        CodeView? Code, BundledMeta Meta);
 
     public sealed record SearchModel(Chrome Chrome, string Query, string Count, IReadOnlyList<Card> Hits);
 

@@ -233,6 +233,13 @@ decided; nothing here closes that door (a future `version` key in a bundled mani
 
 ### 7.1 How the registry gets them
 
+**Done in phase 4, simpler than planned below.** The registry runs on the same Froglet.dll as the toolchain of its
+build, and that assembly embeds the catalog: `BundledPackages.Shipped` (Froglet.Registry) reads it, at
+`FrogVersion.Text`. No export, no import command, no table: a redeploy shows the new release's packages. What this
+leaves out, for later if wanted: older releases' pages (only the running release is shown) and frogdoc docs built by
+`DocBuilder` (phase 3 writes them; until then a package's page shows its README, or one generated from its manifest,
+and its files: manifest, contracts, Froglet sources). The plan below stays the way to add release history.
+
 The toolchain publishes its bundled index at deploy; no one publishes a bundled package by hand.
 
 1. `frog bundled export --out bundled-0.1.0/` writes `bundled.json` (format `frog-bundled/1`: the Froglet version, the
@@ -261,6 +268,10 @@ signatures, yanks, dependents) ever sees one.
   release's list.
 - Runnable examples: a bundled package with no capability is runnable in the playground (which hosts std), with the
   same rule as other packages (`FrogRunnableWorkspace.WhyNotRunnable`).
+- **As built (phase 4):** v1's 404 body is `{"error": "<a sentence>", "bundled": true|false, "froglet": "0.1.0"}`
+  for every `std.*` / `froglet.*` name, shipped or not (frog shows the sentence; `bundled` says which). v2's entry has
+  no per-release list (one release is shown) and adds `include` (null when there is no line to write) and `page`.
+  `/api/v2/search` lists the matching bundled packages first; `/v1/search` never does. Not done: runnable examples.
 
 ### 7.3 The pages
 
@@ -273,6 +284,12 @@ signatures, yanks, dependents) ever sees one.
 - The UI is the `.fletx` + MOSS site of `feat/frogpkg-ui`, not on main yet. Phase 5 adds the model fields
   (`SiteModels`) and the markup once that branch is on main, after asking its session; until then the API (phase 4)
   is enough to check everything.
+- **As built (phase 5, `feat/std-registry`):** cards carry the badge (pill tone `pre`) and « Ships with Froglet
+  0.1.0 » in place of downloads and age; the home page shows six (std libraries first) and links to `/bundled`
+  (all of them); search and suggestions list them first; `/packages/std.x` (`ui/bundled.fletx`) has the notice, the
+  include line with a copy button, the Readme and Code tabs, and a side card (ships with, capabilities, runs on,
+  modules, « also imported as », licence, owner, keywords); `/users/std` and `/users/froglet` list their packages.
+  Not yet: docs, API and examples tabs (phase 3), versions (one release), the source folder link.
 
 ## 8. Packs, owner names, private dependencies, the workbench
 

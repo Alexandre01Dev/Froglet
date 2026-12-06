@@ -3,37 +3,20 @@
 // Not a port of a C# file: the replacement for the BCL calls the ported files make.
 import Host.UnicodeTables.{UnicodeTables};
 
-extern "c" fun strlen(text: String): Int
-extern "c" fun memcpy(ref destination: List<UInt8>, source: String, count: Int): Pointer
-extern "c" fun strstr(ref haystack: List<UInt8>, needle: String): String?
-
-/// The UTF-8 bytes of `text`, as the C runtime receives a String (a lone surrogate becomes U+FFFD).
+/// The UTF-8 bytes of `text`, as Encoding.UTF8.GetBytes writes them (a lone surrogate becomes U+FFFD).
 export fun utf8Bytes(text: String): List<UInt8> {
-    List<UInt8> bytes = [];
-    if (text.length == 0) {
-        return bytes;
-    }
-    Int count = strlen(text);
-    for (i in 0..count + 1) {
-        bytes.add(0);
-    }
-    memcpy(ref bytes, text, count);
-    bytes.pop();
-    return bytes;
+    return toUtf8(text);
 }
 
 /// The String whose UTF-8 encoding is `bytes[start:end]`; ill-formed bytes become U+FFFD as .NET decodes them.
-/// The bytes must not hold a zero byte (a C string ends there).
 export fun stringFromUtf8(bytes: List<UInt8>, start: Int, end: Int): String {
     if (end <= start) {
         return "";
     }
-    List<UInt8> buffer = [];
-    for (i in start..end) {
-        buffer.add(bytes[i]);
+    if (start == 0 && end == bytes.length) {
+        return fromUtf8(bytes);
     }
-    buffer.add(0);
-    return strstr(ref buffer, "") ?? "";
+    return fromUtf8(bytes[start:end]);
 }
 
 /// The UTF-16 code units of the UTF-8 bytes `bytes[start:end]`, each maximal ill-formed subpart becoming one U+FFFD

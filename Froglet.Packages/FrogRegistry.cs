@@ -183,7 +183,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             {
                 matches.Add((score, new FrogSearchHit(index.Name, latest.Version, latest.Description, latest.Keywords,
                     index.Versions.Count, latest.RequiredCapabilities,
-                    latest.Commands is { Count: > 0 } commands ? commands.Select(command => command.Name).ToArray() : null)));
+                    latest.Commands is { Count: > 0 } commands ? commands.Select(command => command.Name).ToArray() : null, latest.Kind)));
             }
         }
 
@@ -233,6 +233,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         FrogSignature? signature = null, CancellationToken cancellationToken = default)
     {
         FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock() };
+        if (published.IsPack)
+            await FrogPackRules.CheckMembersAsync(name, published, this, cancellationToken).ConfigureAwait(false);
         if (signature is not null)
         {
             if (!FrogSignatures.Verify(signature, name, published.Version, published.Integrity, out string? reason))
@@ -406,7 +408,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             Sandbox: package.Sandbox.IsEmpty
                 ? null
                 : FletCommandSandbox.Keys.Where(key => package.Sandbox.Get(key).Count > 0)
-                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal))
+                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal),
+            Kind: package.IsPack ? FrogPublishedVersion.PackKind : null)
         {
             Ai = skills.Count == 0
                 ? null

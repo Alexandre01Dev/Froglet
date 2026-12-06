@@ -701,6 +701,34 @@ internal sealed partial class CFunctionEmitter
             return true;
         }
 
+        // A struct of scalars reaching a dynamic slot is boxed into an object cell of its class, and read back
+        // out of one, which checks the class (CObjectModel.IsBoxedValue).
+        int fromStruct = CObjectModel.StructIdOfValueName(from);
+        int toStruct = CObjectModel.StructIdOfValueName(to);
+        if ((fromStruct >= 0 && to == "FrogletValue") || (from == "FrogletValue" && toStruct >= 0))
+        {
+            int structId = fromStruct >= 0 ? fromStruct : toStruct;
+            if (objects is null || !CObjectModel.IsBoxedValue(module, module.Classes[structId].Name))
+            {
+                reason = new FletCFallbackReason("FLETC1511",
+                    $"A struct '{module.Classes[structId].Name}' with an `equals`, `hashCode` or `toString` hook held as a dynamic value.");
+                return false;
+            }
+            objects.UseBoxedStruct(structId);
+            if (fromStruct >= 0)
+            {
+                string structBox = $"flet_box{_boxes++}";
+                Declare(structBox, "FrogletValue", owned: true);
+                _body.Append("    froglet_move(&").Append(structBox).Append(", ").Append(from).Append("_box(")
+                    .Append(expression).AppendLine(", status));");
+                EmitStatusCheck();
+                converted = structBox;
+                return true;
+            }
+            converted = $"{to}_unbox({expression}, status)";
+            return true;
+        }
+
         bool fromSum = CValueModel.IsSumCType(from);
         bool toSum = CValueModel.IsSumCType(to);
         if (!fromSum && !toSum)

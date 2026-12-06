@@ -1,0 +1,12 @@
+// Public module of demo.letters: `import demo.letters.{line};`
+
+/// `width` dashes in a row.
+export fun line(width: Int): String {
+    var result = "";
+    var i = 0;
+    while (i < width) {
+        result = result + "-";
+        i = i + 1;
+    }
+    return result;
+}

@@ -206,7 +206,8 @@ public sealed class FrogResolution
             package.Dependencies)
         {
             Registry = package.Origin.Kind == FrogOriginKind.Registry ? package.Origin.Name : null,
-            Path = package.Origin.Kind == FrogOriginKind.Path ? package.Origin.Location : null
+            Path = package.Origin.Kind == FrogOriginKind.Path ? package.Origin.Location : null,
+            Kind = package.Published.IsPack ? FletLockedLibrary.PackKind : null
         }),
         Packages.Where(package => package.Origin.Kind == FrogOriginKind.Registry)
             .GroupBy(package => package.Origin.Name!, StringComparer.Ordinal)
@@ -338,6 +339,9 @@ public static class FrogResolver
             string? hint = conflict?.Kind switch
             {
                 FrogConflictKind.NotFound => "Check the name, or search for it: frog search " + conflict.Package,
+                FrogConflictKind.NoMatchingVersion when PackRequirer(conflict) is { } pack =>
+                    $"Update the pack (frog update {pack}), or remove the project's own {conflict.Package} line: a pack's ranges " +
+                    "are not overridden.",
                 FrogConflictKind.NoMatchingVersion => $"Relax one of the ranges in {FletProjectManifest.DefaultFileName}, or update the package that imposes it.",
                 FrogConflictKind.LanguageTooOld => "Update Froglet, or ask for an older version of the package.",
                 FrogConflictKind.TooNew =>
@@ -546,7 +550,7 @@ public static class FrogResolver
                 Dictionary<string, List<Constraint>> expanded = new(StringComparer.Ordinal);
                 foreach ((string name, List<Constraint> list) in needed)
                     expanded[name] = [.. list];
-                string requirer = $"{next} {candidate.Version}";
+                string requirer = candidate.IsPack ? $"{next} {candidate.Version} (pack)" : $"{next} {candidate.Version}";
                 bool consistent = true;
                 foreach ((string declared, string rangeText) in candidate.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
@@ -730,6 +734,11 @@ public static class FrogResolver
                     "and this resolution reads one registry only.")
                 : from;
     }
+
+    /// <summary>The pack among the requirers of <paramref name="conflict"/>, if one imposed a range (Docs/DESIGN-PACKS.md §3).</summary>
+    private static string? PackRequirer(FrogConflict conflict) =>
+        conflict.Requirements.Select(requirement => requirement.RequiredBy)
+            .FirstOrDefault(origin => origin.EndsWith(" (pack)", StringComparison.Ordinal))?.Split(' ')[0];
 
     private static FrogRequirement[] Origins(IEnumerable<Constraint> constraints) =>
         constraints.Select(constraint => constraint.Origin).ToArray();

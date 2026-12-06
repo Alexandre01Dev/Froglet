@@ -2268,6 +2268,11 @@ internal sealed partial class BytecodeCompiler
                 VariableStorage.Local,
                 function.DeclaringClass.Name,
                 function.DeclaringClass.Name));
+            // `this` captured by a closure is read from its cell as the class, as any typed parameter is
+            // (CellTypeNames): an instance of the class or a subclass, never anything else. A struct's `this`
+            // is its receiver's storage, which a cell does not alias, so it keeps no type.
+            if (!function.DeclaringClass.IsStruct)
+                function.DeclaredLocalTypes[0] = function.DeclaringClass.Name;
         }
 
         for (int index = 0; index < function.Parameters.Count; index++)
