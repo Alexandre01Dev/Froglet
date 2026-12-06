@@ -35,9 +35,9 @@ reason: `newLife()` takes the library's defaults.
 
 ## Systems
 
-Web views run on Windows, with the WebView2 runtime; a view also needs `WebView2Loader.dll` beside the program, which
-this package will carry once views are wrapped. On macOS and Linux, and on a Windows without the runtime,
-`unavailable()` says why no view can start; the life cycle works everywhere.
+Web views run on Windows, with the WebView2 runtime; the library loads `WebView2Loader.dll` at the first view, from its
+own folder, where this package ships it (Microsoft's redistributable, its licence in LICENSE). On macOS and Linux,
+and on a Windows without the runtime, `unavailable()` says why no view can start; the life cycle works everywhere.
 
 ## Threads
 

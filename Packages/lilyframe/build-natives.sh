@@ -44,6 +44,11 @@ if [[ -n "${FROM:-}" ]]; then
         mkdir -p "$HERE/$folder/native/$RID"
         cp "$file" "$HERE/$folder/native/$RID/"
     done
+    # Windows' web view loads Microsoft's WebView2Loader.dll from beside lilyframe_webview.dll: the package ships it.
+    if [[ "$RID" == win-* ]]; then
+        [[ -f "$FROM/WebView2Loader.dll" ]] || { echo "missing: $FROM/WebView2Loader.dll (build-natives.ps1 gathers it)" >&2; exit 1; }
+        cp "$FROM/WebView2Loader.dll" "$HERE/webview/native/$RID/"
+    fi
     if [[ -f "$FROM/${PREFIX}lfnet$SUFFIX" ]]; then
         mkdir -p "$HERE/cronet/.native-test/$RID"
         cp "$FROM/${PREFIX}lfnet$SUFFIX" "$HERE/cronet/.native-test/$RID/"

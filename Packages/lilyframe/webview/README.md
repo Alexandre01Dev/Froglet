@@ -48,8 +48,8 @@ takes the defaults.
 
 ## Threads, systems
 
-A `Life` is used by one thread at a time and freed by `dispose()`. Web views run on Windows (WebView2: a view needs
-`WebView2Loader.dll` beside the program, which this package will carry when views are wrapped); on macOS and Linux
+A `Life` is used by one thread at a time and freed by `dispose()`. Web views run on Windows (WebView2: the library loads
+`WebView2Loader.dll`, Microsoft's redistributable this package ships beside it, at the first view); on macOS and Linux
 `unavailable()` says why not, and the life cycle works everywhere.
 
 ## Native library

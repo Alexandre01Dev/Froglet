@@ -61,12 +61,26 @@ $testDest = Join-Path $here "cronet\.native-test\$rid"
 New-Item -ItemType Directory -Force $testDest | Out-Null
 Copy-Item (Join-Path $target 'release\examples\lfnet_stand_in.dll') (Join-Path $testDest 'lfnet.dll') -Force
 
+# lilyframe_webview.dll loads Microsoft's WebView2Loader.dll from its own folder at the first view: the package ships
+# it beside the library (webview\project.pad, webview\LICENSE). It comes from the WebView2 SDK's NuGet package, the
+# version webview\project.pad's upstream names; $env:WEBVIEW2_LOADER points at another copy.
+$loader = $env:WEBVIEW2_LOADER
+if (-not $loader) {
+    $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
+    $loader = Join-Path $nuget 'microsoft.web.webview2\1.0.4314.35\runtimes\win-x64\native\WebView2Loader.dll'
+}
+if (-not (Test-Path $loader)) {
+    throw "WebView2Loader.dll not found at $($loader): restore NuGet's Microsoft.Web.WebView2 1.0.4314.35, or set `$env:WEBVIEW2_LOADER"
+}
+Copy-Item $loader (Join-Path $here "webview\native\$rid") -Force
+
 # Every DLL in one folder too, to copy as it is to the machine that publishes, where
 # `FROM=<that folder> RID=win-x64 Packages/lilyframe/build-natives.sh` puts each in its package.
 $gathered = Join-Path $here ".natives\$rid"
 New-Item -ItemType Directory -Force $gathered | Out-Null
 foreach ($c in $crates) { Copy-Item (Join-Path $here "$($c[0])\native\$rid\$($c[2]).dll") $gathered -Force }
 Copy-Item (Join-Path $testDest 'lfnet.dll') $gathered -Force
+Copy-Item (Join-Path $here "webview\native\$rid\WebView2Loader.dll") $gathered -Force
 Write-Output "== LilyFrame $(git -C $lilyframe rev-parse HEAD)"
 Write-Output "== gathered in $gathered"
 
