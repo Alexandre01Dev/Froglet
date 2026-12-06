@@ -436,8 +436,9 @@ public sealed partial class CBackendTests
         }
         var none = Graph(name: "b", diagnostics: null, counts: null, tags: null, names: null);
         // Declared first: a map literal typed by its context only is a gradual Map natively (c-abi.md, Not yet).
+        Map<String, Int> tags = {"k": 1};
         Map<String, Diag> names = {"d": Diag(message: "y", line: 4)};
-        var some = Graph(name: "a", diagnostics: [Diag(message: "x", line: 3)], counts: [1, 2], tags: {"k": 1},
+        var some = Graph(name: "a", diagnostics: [Diag(message: "x", line: 3)], counts: [1, 2], tags: tags,
             names: names);
         print(none.name, none.diagnostics == null, counted(none.counts), tagged(none.tags), named(none.names));
         print(some.name, some.diagnostics == null, counted(some.counts), tagged(some.tags), named(some.names));
