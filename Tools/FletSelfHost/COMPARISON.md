@@ -12,7 +12,7 @@ Froglet could not express.
 | Text and diagnostics | Froglet/Text, Froglet/Diagnostics (Diagnostic, DiagnosticBag) | yes | through the lexer and parser dumps |
 | Lexer | Froglet/Lexing | yes | identical tokens and diagnostics on every corpus below |
 | Parser and syntax tree | Froglet/Parsing, Froglet/Syntax, Extensions/FletActiveSyntaxSet, FletPackageModel, FletPackageLimits | yes | identical trees and diagnostics on every corpus below |
-| Bytecode compiler | Froglet/Compilation (BytecodeCompiler*), SourceModuleGraph, FletExternGlueSynthesis, Froglet/Bytecode | in progress on feat/selfhost | — |
+| Bytecode compiler | Froglet/Compilation (BytecodeCompiler*, SourceModuleGraph, FletExternGlueSynthesis, AsyncLowerer, Semantics), Froglet/Bytecode, the parts of Hosting, ProjectSystem and Runtime it calls | yes | identical modules and diagnostics on every file it compiles; a module it emits runs as the C# one does (§Parity) |
 | A native `frog` | Froglet/Cli's check and build | not started | — |
 
 **Next stage, after the bytecode compiler runs end to end with parity:** a `frog` that Froglet's native backend builds
@@ -44,8 +44,8 @@ agree.
 
 | Corpus | Files | Lex | Parse |
 |---|---|---|---|
-| Every .flet file of the repository (examples, corpus programs, the port itself) | 384 | 384 identical | 384 identical |
-| Every string literal of Tests/Froglet.Tests outside SelfHost, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,641 | 6,641 identical | 6,641 identical |
+| Every .flet file of the repository (examples, corpus programs, the port itself) | 423 | 423 identical | 423 identical |
+| Every string literal of Tests/Froglet.Tests outside SelfHost, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,792 | 6,792 identical | 6,792 identical |
 | Edge cases for the lexer, plus one file per line of them | 30 | 30 identical | 30 identical |
 | FletSelfHostParityTests.MalformedSources: an input per error path of the lexer and the parser | 48 | 48 identical | 48 identical |
 
@@ -72,6 +72,38 @@ outside the BMP (a 🐸 in ten of the test literals) into two one-unit BadTokens
 reads a String's code units through UTF-8 (GAPS.md §1), where a lone surrogate is U+FFFD, so its dump cannot hold one.
 The test therefore compares the C# dump as it reads back from a UTF-8 file. The tokens' kinds, positions and lengths
 are compared as they are.
+
+### The bytecode compiler
+
+Both compilers compile each file the way `FletCompilation` compiles a file with no project manifest, on the
+compilation platform's pass, against the host of `frog run` (FletSelfHostBytecodeTests.cs's header lists what that
+covers). Both print a canonical dump of the result: Tests/Froglet.Tests/SelfHost/FletSelfHostModuleDump.cs on the C#
+side, Dump/ModuleDump.flet on the Froglet side. The dump holds every function, with its instructions, constants,
+parameters, captures and debug information, then the classes, enums, records, exports, event handlers, and the
+diagnostics. FletSelfHostModuleDump also reads a dump back into a BytecodeModule. A program the port compiled is then
+run on the C# virtual machine from its dump, and must print what the C# compiler's module prints and fail the same
+way.
+
+| Corpus | Files | Identical | Different | Skipped by the port | Runs that differ |
+|---|---:|---:|---:|---:|---:|
+| Tests/Froglet.Corpus/programs, compiled and run | 95 | 93 | 0 | 2 | 0 of 93 |
+| Every .flet file of the repository, compiled | 423 | 262 | 0 | 161 | — |
+| The test literals, compiled | 6,792 | 6,605 | 0 | 187 | — |
+
+A skipped file is one where the port reports FLETSH01 to FLETSH04 instead of doing what C# does with C# code
+(GAPS.md, Stand-ins). Over the three corpora:
+
+- FLETSH04, 236 files: a module provider the host registers, which runs C# code;
+- FLETSH02, 78 files: platform constructs (`@platform`, `when platform`), whose selection is not ported;
+- FLETSH01, 20 files: extension lowering (`use`-activated syntax);
+- FLETSH03, 16 files: source the compiler writes for json.decode, std.dom or std.trace.
+
+A skipped file is not compared: the port stops before its bytecode compiler runs, and the tests count the file. As
+with the lexer and the parser, every divergence found during the port was a mistake in the port, fixed in the port.
+
+`FletSelfHostBytecodeTests` keeps all three in the test suite (the literals under the SelfHostLiterals trait), with a
+round trip of every module dump. It compiles a call of CompileDriver.flet's `runCompileList` once per test process.
+The whole SelfHost suite, literals included, takes about six and a half minutes on the PC of §Speed.
 
 ## Porting rule
 
@@ -158,6 +190,29 @@ Two things make them shorter:
 
 - Braces open on the same line rather than on their own.
 - There are no `using` lines, though import lines replace some of them.
+
+The bytecode compiler, against the C# files at f33f3455:
+
+| C# | Lines | Froglet | Lines | Ratio |
+|---|---:|---|---:|---:|
+| Compilation/BytecodeCompiler.cs and its 31 partial files | 18,906 | Compilation/BytecodeCompiler.flet | 20,811 | 1.10 |
+| Compilation/SourceModuleGraph.cs | 1,499 | Compilation/SourceModuleGraph.flet | 1,626 | 1.08 |
+| Compilation/AsyncLowerer.cs | 1,530 | Compilation/AsyncLowerer.flet | 1,897 | 1.24 |
+| Compilation/FletExternGlueSynthesis.cs | 399 | Compilation/FletExternGlueSynthesis.flet | 666 | 1.67 |
+| Compilation/Semantics: ControlFlowAnalyzer, FletNarrowingAnalysis, GenericTypeNames, TypeAnalysisFacts | 1,270 | Compilation/Semantics, the same four | 1,613 | 1.27 |
+| Bytecode/*.cs, 14 files | 1,112 | Bytecode/*.flet, 7 files | 933 | 0.84 |
+| Runtime/FletTypeFacts*.cs | 1,158 | Runtime/FletTypeFacts.flet | 1,087 | 0.94 |
+| **Ported files, comparable rows** | **25,874** | | **28,633** | **1.11** |
+
+FletExternGlueSynthesis is the longest relative to C#: C# builds the glue with one chain of `.Append` calls, which the
+port splits into one statement per piece (GAPS.md, Bugs found: checking a chain takes exponential time).
+
+Partly ported, so not compared line for line: Hosting (FletHost, FletConstantModule, FletFeatureRegistry,
+FletModuleProviders: 875 lines), ProjectSystem (FletCapabilities, FletEdition, FletInstalledPackages,
+FletProjectManifest, FletProjectSettings: 346 lines), and Runtime/FletValue and FletNumericType (212 lines). The port
+keeps of them what the compiler calls. FletHost.flet also reads the host's surface, which has no C# counterpart.
+FletSourceSynthesisDetection.flet (197 lines) decides when C# would synthesize source, for FLETSH03. The test harness
+adds Dump/ModuleDump.flet (309 lines), CompileDriver.flet and Bench.flet.
 
 ## Speed
 
