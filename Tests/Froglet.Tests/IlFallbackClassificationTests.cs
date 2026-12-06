@@ -174,7 +174,7 @@ public sealed class IlFallbackClassificationTests
         Assert.False(ilCompilation.IsSuccess);
         Assert.Equal(FletIlFallbackCode.RuntimeTypeCheckUnprovable, ilCompilation.Reason!.Code);
         Assert.Equal(2, FletIlCompiler.LastCompilationPasses);
-        Assert.NotNull(FletIlCompiler.LastRefinementFailure);
+        Assert.StartsWith("[FLETIL1311] ", FletIlCompiler.LastRefinementFailure, StringComparison.Ordinal);
     }
 
     [Fact]
