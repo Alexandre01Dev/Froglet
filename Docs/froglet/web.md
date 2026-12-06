@@ -137,6 +137,18 @@ the window that frames it on one channel and to its server on another:
   `ws:` address), and what any of them receives goes to the logic's `message`.
 - `froglet.channel`, when a page script sets it, still takes every channel.
 
+**A token from the address.** A local server that hands its page a secret puts it in the address's fragment, which no
+request, log or `Referer` carries: `http://127.0.0.1:52811/embed#token=3q2-7w…`. `data-fetch-token="<header>"` on the
+script has every `fetch:` transport (data-channel's and the routes') send that `token` parameter of the fragment in
+the header it names (`data-fetch-token="X-Pond-Token"` for `pond view`). The token is read once, when the transport is
+made, and sent only:
+- when the header's name is a name (a letter, then letters, digits and `-`, 64 at most): anything else is ignored;
+- when the fetch address is on the page's own origin: a `fetch:` to another site never gets it;
+- when the fragment has a `token`: without one no header is added.
+
+FrogLight's native host does the same for a page built with `frog build --lib`, the token coming from the environment
+(LilyFrame's `docs/froglet-page-logic.md`).
+
 A page script can replace the channel: `froglet.channel = (channel, payload) => ...`. It can also call the logic:
 `froglet.message(channel, payload)`.
 

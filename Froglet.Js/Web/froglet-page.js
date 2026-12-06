@@ -2,7 +2,8 @@
 // logic built by frog build --lib (lilyframe-host/src/froglet.rs). The page names the logic with
 //   <script type="module" src="froglet-page.js" data-froglet="logic.js"></script>
 // (data-froglet is read against the page's address, as any address in the page) and optionally data-channel="console|none|post|fetch:<url>|ws:<url>" (where send effects go, console by default)
-// and data-origin="<origin>" (the window a post channel talks to; the page's own origin by default). The build keeps
+// and data-origin="<origin>" (the window a post channel talks to; the page's own origin by default) and data-fetch-token="<header>"
+// (a fetch channel sends the #token= of the page's address in that header, to the page's own origin only). The build keeps
 // the code of the channel the page names only (a channel the build did not keep falls back to the console).
 //
 // A logic that uses std.dom (Docs/froglet/dom.md) is a script beside the page, as JavaScript is: its start() finds
@@ -124,7 +125,8 @@ if(c=="none")return()=>{};
 if(c=="post"){const o=A("origin")||location.origin,p=parent!=window?parent:opener;addEventListener("message",e=>{const d=e.data;e.origin==o&&d&&d.froglet=="message"&&g(d.channel,d.payload)});return(a,b)=>p&&p.postMessage({froglet:"send",channel:a,payload:b},o)}
 //#end
 //#if fetch
-if(c.startsWith("fetch:")){const u=c.slice(6);return(a,b)=>fetch(u,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({channel:a,payload:b})}).then(r=>r.text()).then(j,e=>C.error("froglet: "+e))}
+// data-fetch-token="<header>": the token of the page's address (#token=…) goes in that header, to the page's own origin only.
+if(c.startsWith("fetch:")){const u=c.slice(6),h={"content-type":"application/json"},n=A("fetch-token"),t=n&&/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(n)&&new URL(u,D.baseURI||location.href).origin==location.origin&&new URLSearchParams(location.hash.slice(1)).get("token");t&&(h[n]=t);return(a,b)=>fetch(u,{method:"POST",headers:h,body:JSON.stringify({channel:a,payload:b})}).then(r=>r.text()).then(j,e=>C.error("froglet: "+e))}
 //#end
 //#if ws
 if(/^wss?:/.test(c)){const s=new WebSocket(c),q=[];s.onopen=()=>{for(const m of q.splice(0))s.send(m)};s.onmessage=e=>j(e.data);return(a,b)=>{const m=JSON.stringify({channel:a,payload:b});s.readyState==1?s.send(m):q.push(m)}}

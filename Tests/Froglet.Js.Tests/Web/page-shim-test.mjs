@@ -283,5 +283,33 @@ check("a page's channel and registered effect", JSON.stringify(sent) === JSON.st
         { "data-route-pond": "none", "data-route-api": "none" });
     check("routes: two channels routed to one transport (none)", !logs.some(l => l.includes("message pond") || l.includes("message api")), logs);
 }
+// ───────────── fetch token: the address's #token= in the header the script names, to the page's origin only ─────────────
+{
+    const sent = [];
+    globalThis.fetch = (url, init) => {
+        sent.push([url, init.headers]);
+        return Promise.resolve({ text: () => Promise.resolve("[]") });
+    };
+    const ask = async (attributes, hash) => {
+        sent.length = 0;
+        globalThis.location = { origin: "http://127.0.0.1:4000", href: "http://127.0.0.1:4000/embed" + hash, hash };
+        globalThis.froglet = undefined;
+        await open(element(), "data:text/javascript," + encodeURIComponent(`export const start=()=>"send\\tapi\\tping\\n";`), attributes);
+        return sent[0] ?? ["", {}];
+    };
+    let [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token" }, "#token=3q2-7wAAAAAAAAAAAAAAAA");
+    check("fetch token: the fragment's token goes in the named header",
+        url === "api/message" && headers["X-Pond-Token"] === "3q2-7wAAAAAAAAAAAAAAAA" && headers["content-type"] === "application/json", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token" }, "#view=map&token=a%2Bb");
+    check("fetch token: read among the fragment's parameters, decoded", headers["X-Pond-Token"] === "a+b", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message" }, "#token=secret");
+    check("fetch token: no header unless the script names one", Object.keys(headers).join() === "content-type", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token" }, "");
+    check("fetch token: no token in the address, no header", Object.keys(headers).join() === "content-type", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:https://other.example/api", "data-fetch-token": "X-Pond-Token" }, "#token=secret");
+    check("fetch token: never sent to another origin", url === "https://other.example/api" && Object.keys(headers).join() === "content-type", headers);
+    [url, headers] = await ask({ "data-channel": "fetch:api/message", "data-fetch-token": "X-Pond-Token: x\r\nEvil" }, "#token=secret");
+    check("fetch token: a header name that is not one is ignored", Object.keys(headers).join() === "content-type", headers);
+}
 process.stdout.write("all passed\n");
 process.exit(0);

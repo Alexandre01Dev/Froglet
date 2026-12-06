@@ -203,7 +203,7 @@ public static partial class FletWebSite
                 // The logic is fetched with the runtime, not after it (the runtime imports it once it has run).
                 tag.Append("<link rel=\"modulepreload\" href=\"").Append(logicPath).Append("\">");
                 tag.Append("<script type=\"module\" src=\"").Append(runtimePath).Append("\" data-froglet=\"").Append(logicPath).Append('"');
-                foreach (string keep in new[] { "data-channel", "data-origin" }.Concat(routes))
+                foreach (string keep in new[] { "data-channel", "data-origin", "data-fetch-token" }.Concat(routes))
                 {
                     if (attributes.TryGetValue(keep, out string? value))
                         tag.Append(' ').Append(keep).Append("=\"").Append(value.Replace("\"", "&quot;")).Append('"');

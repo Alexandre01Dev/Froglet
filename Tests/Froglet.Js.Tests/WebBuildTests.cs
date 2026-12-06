@@ -455,12 +455,14 @@ public sealed class WebBuildTests
                 "export fun handle(kind: String, action: String, id: String): String { return \"\"; }\n");
             File.WriteAllText(Path.Combine(site, "index.html"),
                 "<!doctype html><script type=\"application/froglet\" src=\"logic.flet\" data-origin=\"vscode-webview://x\" " +
-                "data-route-pond=\"post\" data-route-api=\"fetch:api/message\" data-route-=\"ws://a\" data-route-a&b=\"ws://b\"></script>");
+                "data-route-pond=\"post\" data-route-api=\"fetch:api/message\" data-route-=\"ws://a\" data-route-a&b=\"ws://b\" " +
+                "data-fetch-token=\"X-Pond-Token\"></script>");
             FletWebSiteResult result = FletWebSite.Build(site, output);
             Assert.True(result.Success, string.Join("\n", result.Diagnostics));
             Assert.Equal(["effects", "fetch", "post", "route", "send"], result.RuntimeParts);
             string html = File.ReadAllText(Path.Combine(output, "index.html"));
-            Assert.Contains(" data-origin=\"vscode-webview://x\" data-route-api=\"fetch:api/message\" data-route-pond=\"post\"></script>", html);
+            Assert.Contains(" data-origin=\"vscode-webview://x\" data-fetch-token=\"X-Pond-Token\" data-route-api=\"fetch:api/message\" data-route-pond=\"post\"></script>", html);
+            Assert.Contains("fetch-token", result.PageRuntime);
             Assert.DoesNotContain("ws://", html);
             Assert.DoesNotContain("WebSocket", result.PageRuntime);
             Assert.Contains("data-route-", result.PageRuntime);
