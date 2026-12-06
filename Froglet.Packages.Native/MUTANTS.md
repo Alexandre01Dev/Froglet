@@ -72,6 +72,9 @@ Found while writing the tests for passes 2 to 4, each now covered by a test:
   error that says to write `ref List<T>`.
 - **A pointer and a size_t limit were merged into a list** (`lfjs_new(void *user, size_t memory_limit)`): a size_t is a
   count only when named like one. **A typedef of size_t (`z_size_t`) was not a size_t.**
+- **A count in bytes after wider elements** (`const float *v, size_t nbytes`) was joined into a `List<Float32>` whose
+  length the library read as bytes: a byte count now joins a list of bytes only, and beside wider elements the function
+  is skipped with the rule that binds it as it is.
 - **`frog bind --check` looked only for `froglet.fletproj`**, and a `native lib { linux-x64 = … }` block did not count as
   the library's line.
 
