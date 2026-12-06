@@ -576,6 +576,273 @@ public sealed class IlTypedRepresentationTests
     }
 
     /// <summary>
+    /// An object of a generated class held as its base class (returned, passed, cast with <c>as</c>), and a base
+    /// class passed where a class deriving from it is expected: the refined compilation keeps them, the upcast
+    /// emitting nothing and the downcast repeating the virtual machine's contract, its error included. Before, one
+    /// such conversion anywhere in a module made the whole module compile unrefined: the self-hosted compiler's
+    /// parser called every method by name.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        abstract class Node {
+            abstract fun describe(): String;
+        }
+        abstract class Expr extends Node { }
+        class Num extends Expr {
+            var value: Int;
+            init(value: Int) { this.value = value; }
+            override fun describe(): String { return "num " + str(this.value); }
+        }
+        class Name extends Expr {
+            var text: String;
+            init(text: String) { this.text = text; }
+            override fun describe(): String { return "name " + this.text; }
+        }
+        class Assign extends Node {
+            var target: Name;
+            var value: Expr;
+            init(target: Name, value: Expr) { this.target = target; this.value = value; }
+            override fun describe(): String { return this.target.describe() + " = " + this.value.describe(); }
+        }
+        class Arm {
+            var value: Expr?;
+            init(value: Expr?) { this.value = value; }
+            fun result(): Node { return this.value as Expr; }
+            fun asExpr(): Expr { return Num(7); }
+        }
+        fun build(left: Expr, right: Expr): Node {
+            if (left is Name name) { return Assign(name, right); }
+            return right;
+        }
+        print(Arm(Num(3)).result().describe());
+        print(Arm(null).asExpr().describe());
+        print(build(Name("x"), Num(1)).describe());
+        print(build(Num(2), Num(1)).describe());
+        """, null)]
+    [InlineData("""
+        abstract class Expr { abstract fun describe(): String; }
+        class Num extends Expr {
+            var value: Int;
+            init(value: Int) { this.value = value; }
+            override fun describe(): String { return "num " + str(this.value); }
+        }
+        class Name extends Expr {
+            var text: String;
+            init(text: String) { this.text = text; }
+            override fun describe(): String { return "name " + this.text; }
+        }
+        class Assign {
+            var target: Name;
+            init(target: Name) { this.target = target; }
+        }
+        fun build(left: Expr): Assign { return Assign(left as Name); }
+        print(build(Name("x")).target.describe());
+        print(build(Num(1)).target.describe());
+        """, "FLET2012")]
+    public void ClassUpcastsAndCheckedDowncasts_StayRefined(string source, string? code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
+    /// <summary>
+    /// A field whose contract is an enum, a class or a Result is checked as the virtual machine checks it, after
+    /// a store of the right type has been accepted (the IL keeps what a contract accepted): a value of another
+    /// enum, another class or a Result carrying the wrong payload is still refused, through Any.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        enum Kind { Dot, Comma }
+        enum Other { Dot }
+        class Token {
+            var kind: Kind;
+            init(kind: Kind) { this.kind = kind; }
+        }
+        fun wrong(): Any { return Other.Dot; }
+        Token token = Token(Kind.Dot);
+        token.kind = Kind.Comma;
+        print(token.kind == Kind.Comma);
+        token.kind = wrong();
+        print("stored");
+        """, "FLET2403")]
+    [InlineData("""
+        class Dog { fun name(): String { return "dog"; } }
+        class Cat { fun name(): String { return "cat"; } }
+        class Owner {
+            var pet: Dog;
+            init(pet: Dog) { this.pet = pet; }
+        }
+        fun wrong(): Any { return Cat(); }
+        Owner owner = Owner(Dog());
+        owner.pet = Dog();
+        print(owner.pet.name());
+        owner.pet = wrong();
+        print("stored");
+        """, "FLET2403")]
+    [InlineData("""
+        class Box {
+            var result: Result<Int, String>;
+            init(result: Result<Int, String>) { this.result = result; }
+        }
+        fun wrong(): Any { return Ok("text"); }
+        Box box = Box(Ok(1));
+        box.result = Ok(2);
+        print("first");
+        box.result = wrong();
+        print("stored");
+        """, "FLET2403")]
+    [InlineData("""
+        enum Kind { Dot, Comma }
+        class Token {
+            var kind: Kind;
+            var value: Any?;
+            init(kind: Kind, value: Any? = null) { this.kind = kind; this.value = value; }
+        }
+        Int index = 0;
+        Int commas = 0;
+        while (index < 50) {
+            Kind kind = Kind.Dot;
+            if (index % 3 == 0) { kind = Kind.Comma; }
+            Token token = Token(kind, index);
+            if (token.kind == Kind.Comma) { commas += 1; }
+            index += 1;
+        }
+        print(commas);
+        """, null)]
+    public void FieldContracts_StillCheckedAfterAnAcceptedStore(string source, string? code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
+    private const string ManyOverrides = """
+        abstract class Shape {
+            fun scale(k: Int): Int { return k; }
+            abstract fun name(): String;
+        }
+        class S0 extends Shape { override fun scale(k: Int): Int { return k * 2; }
+            override fun name(): String { return "s0"; } }
+        class S1 extends Shape { override fun scale(k: Int): Int { return k * 3; }
+            override fun name(): String { return "s1"; } }
+        class S2 extends Shape { override fun scale(k: Int): Int { return k * 4; }
+            override fun name(): String { return "s2"; } }
+        class S3 extends Shape { override fun scale(k: Int): Int { return k * 5; }
+            override fun name(): String { return "s3"; } }
+        class S4 extends Shape { override fun scale(k: Int): Int { return k * 6; }
+            override fun name(): String { return "s4"; } }
+        class S5 extends Shape { override fun scale(k: Int): Int { return k * 7; }
+            override fun name(): String { return "s5"; } }
+        class S6 extends Shape { override fun scale(k: Int): Int { return k * 8; }
+            override fun name(): String { return "s6"; } }
+        class S7 extends Shape { override fun scale(k: Int): Int { return k * 9; }
+            override fun name(): String { return "s7"; } }
+        class S8 extends Shape { override fun scale(k: Int): Int { return k * 10; }
+            override fun name(): String { return "s8"; } }
+        class Plain extends Shape { override fun name(): String { return "plain"; } }
+        class Deeper extends S3 { override fun scale(k: Int): Int { return -k; } }
+        fun shapes(): List<Shape> {
+            List<Shape> all = [];
+            all.add(S0()); all.add(S1()); all.add(S2()); all.add(S3()); all.add(S4()); all.add(S5());
+            all.add(S6()); all.add(S7()); all.add(S8()); all.add(Plain()); all.add(Deeper());
+            return all;
+        }
+        """;
+
+    /// <summary>
+    /// A method more classes implement than a chain of type tests tries: the call jumps through a table indexed by
+    /// the receiver's class id, to each class's own implementation (inherited, overridden, overridden again), as the
+    /// virtual machine finds it — and calls it directly, with nothing allocated, where it used to call it by name.
+    /// </summary>
+    [Fact]
+    public void ManyOverrides_DispatchLikeTheVm() => AssertSameAsVm(ManyOverrides + "\n" + """
+        Int total = 0;
+        String names = "";
+        for (shape in shapes()) {
+            total += shape.scale(10);
+            names += shape.name() + " ";
+        }
+        print(str(total));
+        print(names);
+        """);
+
+    [Fact]
+    public void ManyOverrides_AllocateNothingPerCall() => AssertNoAllocationPerIteration(ManyOverrides + "\n" + """
+        fun kernel(iterations: Int): Int {
+            List<Shape> all = shapes();
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Shape shape = all[index % all.length];
+                total += shape.scale(index);
+                index += 1;
+            }
+            return total;
+        }
+        """);
+
+    private const string CapturedReceiver = """
+        class Counter {
+            var total: Int = 0;
+            var label: String = "c";
+            fun add(k: Int): Int { this.total += k; return this.total; }
+            fun scaled(f: Float, loud: Bool): String {
+                if (loud) { return this.label + str(f * 2.0); }
+                return this.label;
+            }
+            fun reset() { this.total = 0; }
+        }
+        """;
+
+    /// <summary>
+    /// A local a closure captures is a shared cell, so a method called on it goes by name through the runtime
+    /// helper: the arguments and the result converted as the method's wrapper takes and gives them.
+    /// </summary>
+    [Fact]
+    public void CapturedReceiver_CallsByNameLikeTheVm() => AssertSameAsVm(CapturedReceiver + "\n" + """
+        Counter counter = Counter();
+        var peek = fun(): Int { return counter.total; };
+        print(str(counter.add(3)));
+        print(str(counter.add(4)));
+        print(counter.scaled(1.5, true));
+        print(counter.scaled(1.5, false));
+        counter.reset();
+        print(str(peek()));
+        """);
+
+    /// <summary>
+    /// A call by name allocates its argument array, and boxes only what its wrapper takes or gives as a scalar
+    /// (here the Int argument and result): 152 bytes. It used to box every argument, copy the method's parameter
+    /// list for each of them and build an object array too: 448 bytes.
+    /// </summary>
+    [Fact]
+    public void CapturedReceiver_CallByNameAllocatesLittle()
+    {
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create(CapturedReceiver + "\n" + """
+            fun kernel(iterations: Int): Int {
+                Counter counter = Counter();
+                var peek = fun(): Int { return counter.total; };
+                Int index = 0;
+                while (index < iterations) {
+                    counter.add(index % 7);
+                    index += 1;
+                }
+                return peek();
+            }
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileFunction("kernel");
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        Func<long, long> kernel = il.Function!.CreateDelegate<Func<long, long>>();
+        Assert.Equal(RunVmKernel(compilation, host, 1000), kernel(1000));
+        kernel(2000);
+        long perCall = (Allocated(() => kernel(2000)) - Allocated(() => kernel(1000))) / 1000;
+        Assert.True(perCall <= 160, $"A call by name allocated {perCall} bytes.");
+    }
+
+    /// <summary>
     /// A List of Ints is held as longs: building, rewriting and iterating one allocates what a
     /// <c>List&lt;long&gt;</c> does, and storing anything else in it moves it to the general form, invisibly.
     /// </summary>

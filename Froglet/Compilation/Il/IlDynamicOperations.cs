@@ -564,6 +564,10 @@ public static class IlDynamicOperations
     public static FletValue CallFunctionValue(int contextId, FletValue target, FletValue[] arguments) =>
         Contexts[contextId].CallFunctionValue(target, arguments);
 
+    /// <summary>The class id of an object, or -1 for anything else: the index of a class-id dispatch table.</summary>
+    public static int ObjectClassId(object? reference) =>
+        reference is FletObject target ? target.ClassDefinition.Id : -1;
+
     public static FletValue CallObjectMethod(FletValue receiver, string memberName, FletValue[] arguments)
     {
         if (receiver.Kind != FletValueKind.Object)
@@ -1135,14 +1139,43 @@ public static class IlDynamicOperations
             return result;
         }
 
+        // Contract (by reference) to the enum name or class an earlier check accepted for it. The virtual machine's
+        // rule answers an enum value from its enum name alone (Result aside, whose payload is checked), and an object
+        // from its class alone, but an enum or class name is a contract it does not resolve once: each check unwraps
+        // the name, hashes it, scans the records and compares type names. A token kept once a check has said yes
+        // skips all of that: the self-hosted compiler's lexer stores a SyntaxKind into a typed field per token.
+        // Contract strings come from the module's definitions, so they are few; the cap guards against built ones.
+        private const int MaximumAcceptedContracts = 4096;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _acceptedByContract =
+            new(ReferenceEqualityComparer.Instance);
+
         /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
-        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
-            FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
+        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName)
+        {
+            object? token = value.Kind switch
+            {
+                FletValueKind.Enum when value.AsEnum().EnumName is var enumName && enumName != FletTypeFacts.Result =>
+                    enumName,
+                FletValueKind.Object => value.AsObject().ClassDefinition,
+                _ => null
+            };
+            if (token is null)
+                return FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
+            if (_acceptedByContract.TryGetValue(expectedTypeName, out object? accepted) &&
+                ReferenceEquals(accepted, token))
+            {
+                return true;
+            }
+            bool assignable = FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
+            if (assignable && _acceptedByContract.Count < MaximumAcceptedContracts)
+                _acceptedByContract[expectedTypeName] = token;
+            return assignable;
+        }
 
         public void EnsureFieldAssignable(FletValue value, FletField field)
         {
-            if (field.TypeName is not null && !FletVirtualMachine.IsRuntimeValueAssignableTo(
-                    module, value, field.RuntimeTypeName ?? field.TypeName))
+            if (field.TypeName is not null && !IsRuntimeValueAssignableTo(
+                    value, field.RuntimeTypeName ?? field.TypeName))
             {
                 throw new InvalidOperationException(
                     $"FLET2403: Field '{field.Name}' expects '{field.TypeName}', " +
@@ -1796,12 +1829,74 @@ public static class IlDynamicOperations
         {
             if (!TryGetMethod(method.FunctionId, out MethodInfo? target))
                 throw new InvalidOperationException($"FLET2404: Method '{method.Name}' was not generated.");
-            object?[] values = new object?[arguments.Count + 1];
-            values[0] = ConvertArgument(FletValue.FromObject(receiver), target.GetParameters()[0].ParameterType);
-            for (int index = 0; index < arguments.Count; index++)
-                values[index + 1] = ConvertArgument(arguments[index], target.GetParameters()[index + 1].ParameterType);
-            object? result = InvokerFor(method.FunctionId, target)(values);
-            return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
+            return MethodInvokerFor(method.FunctionId, target)(FletValue.FromObject(receiver), arguments);
+        }
+
+        // A method called by name (CallObjectMethod: a receiver the emitter could not type, a captured local): through
+        // a delegate compiled once per method that converts each argument to its parameter's type, where each call
+        // used to read the parameters by reflection (an array copied per argument) and box every argument.
+        private readonly Dictionary<int, Func<FletValue, IReadOnlyList<FletValue>, FletValue>> _methodInvokers = [];
+
+        private static readonly MethodInfo ConvertNamedArgumentMethod =
+            typeof(IlExecutionContext).GetMethod(nameof(ConvertNamedArgument), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+        private static readonly MethodInfo ArgumentAtMethod =
+            typeof(IReadOnlyList<FletValue>).GetProperty("Item")!.GetMethod!;
+
+        private static readonly MethodInfo ToFletValueMethod =
+            typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.ToFletValue))!;
+
+        private Func<FletValue, IReadOnlyList<FletValue>, FletValue> MethodInvokerFor(int functionId, MethodInfo method)
+        {
+            if (_methodInvokers.TryGetValue(functionId, out Func<FletValue, IReadOnlyList<FletValue>, FletValue>? invoker))
+                return invoker;
+            ParameterInfo[] parameters = method.GetParameters();
+            if (parameters.Any(parameter => parameter.ParameterType.IsByRef))
+            {
+                // A reference parameter is written back into an array: the general invoker, as before.
+                Func<object?[], object?> general = InvokerFor(functionId, method);
+                invoker = (receiver, arguments) =>
+                {
+                    object?[] values = new object?[arguments.Count + 1];
+                    values[0] = ConvertArgument(receiver, parameters[0].ParameterType);
+                    for (int index = 0; index < arguments.Count; index++)
+                        values[index + 1] = ConvertArgument(arguments[index], parameters[index + 1].ParameterType);
+                    object? result = general(values);
+                    return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
+                };
+            }
+            else
+            {
+                var receiver = System.Linq.Expressions.Expression.Parameter(typeof(FletValue), "receiver");
+                var arguments = System.Linq.Expressions.Expression.Parameter(typeof(IReadOnlyList<FletValue>), "arguments");
+                System.Linq.Expressions.Expression Argument(int index, Type type)
+                {
+                    System.Linq.Expressions.Expression value = index == 0
+                        ? receiver
+                        : System.Linq.Expressions.Expression.Call(arguments, ArgumentAtMethod,
+                            System.Linq.Expressions.Expression.Constant(index - 1));
+                    if (type == typeof(FletValue))
+                        return value;
+                    return System.Linq.Expressions.Expression.Convert(
+                        System.Linq.Expressions.Expression.Call(ConvertNamedArgumentMethod, value,
+                            System.Linq.Expressions.Expression.Constant(ArgumentTypeName(type))),
+                        type);
+                }
+                var call = System.Linq.Expressions.Expression.Call(method,
+                    parameters.Select((parameter, index) => Argument(index, parameter.ParameterType)));
+                System.Linq.Expressions.Expression body = method.ReturnType == typeof(FletValue)
+                    ? call
+                    : method.ReturnType == typeof(void)
+                        ? System.Linq.Expressions.Expression.Block(call,
+                            System.Linq.Expressions.Expression.Constant(FletValue.Null))
+                        : System.Linq.Expressions.Expression.Call(ToFletValueMethod,
+                            System.Linq.Expressions.Expression.Convert(call, typeof(object)));
+                invoker = System.Linq.Expressions.Expression
+                    .Lambda<Func<FletValue, IReadOnlyList<FletValue>, FletValue>>(body, receiver, arguments)
+                    .Compile();
+            }
+            _methodInvokers[functionId] = invoker;
+            return invoker;
         }
 
         private FletValue InvokeNativeReference(FletValue reference, FletValue? assignedValue)
@@ -1853,8 +1948,16 @@ public static class IlDynamicOperations
         {
             if (type == typeof(FletValue))
                 return value;
-            string typeName = FletTypeFacts.NumericTypes.FirstOrDefault(item => item.ClrType == type)?.CanonicalName ??
-                (type == typeof(bool) ? FletTypeFacts.Bool : FletTypeFacts.String);
+            return ConvertNamedArgument(value, ArgumentTypeName(type));
+        }
+
+        /// <summary>The Froglet type a parameter of this .NET type receives, as ConvertArgument converts it.</summary>
+        private static string ArgumentTypeName(Type type) =>
+            FletTypeFacts.NumericTypes.FirstOrDefault(item => item.ClrType == type)?.CanonicalName ??
+            (type == typeof(bool) ? FletTypeFacts.Bool : FletTypeFacts.String);
+
+        private static object? ConvertNamedArgument(FletValue value, string typeName)
+        {
             return IlNativeCallOperations.ToClrValue(value, typeName);
         }
 
