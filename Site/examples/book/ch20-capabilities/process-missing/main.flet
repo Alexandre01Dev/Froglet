@@ -1,0 +1,11 @@
+include std.process as process;
+
+// No shell: the program is started directly, and each argument reaches it as one argument.
+fun shout(word: String): String {
+    return when platform {
+        windows => process.output("cmd", ["/c", "echo", word]).trim()
+        macos, linux => process.output("echo", [word]).trim()
+    }
+}
+
+print(shout("ribbit"))

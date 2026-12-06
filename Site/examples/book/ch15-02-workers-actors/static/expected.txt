@@ -1,0 +1,7 @@
+error FLET1983: The worker's function 'serve' reads 'served', a variable of the program's statics. A worker has statics of its own and sees none of its parent's mutable ones, so it would read a copy, or write one nobody else sees. Pass the value as an argument, send results back on a WorkerChannel or as the worker's result, or make it a const.
+  --> main.flet:9:31
+  |
+9 |     var worker = Worker.spawn(serve)
+  |                               ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1983 shows why, with an example and its fix.

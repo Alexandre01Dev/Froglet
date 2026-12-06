@@ -1,0 +1,14 @@
+// Counts the words of a text: runs of characters other than a space.
+export fun countWords(text: String): Int {
+    var count = 0
+    var inWord = false
+    for (i in 0..text.length) {
+        if (text.substring(i, 1) == " ") {
+            inWord = false
+        } else if (!inWord) {
+            inWord = true
+            count += 1
+        }
+    }
+    return count
+}

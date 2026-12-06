@@ -1,0 +1,3 @@
+extern "m" fun cbrt(x: Float): Float
+
+print(cbrt(27.0))

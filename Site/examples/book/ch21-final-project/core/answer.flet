@@ -1,0 +1,4 @@
+/// The text the server sends back.
+export fun answer(limit: Int, count: Int, parts: Int): String {
+    return "${count} primes below ${limit}, counted by ${parts} workers\n"
+}

@@ -1,0 +1,30 @@
+import limits.{parseLimit};
+import primes.{countPrimes};
+
+fun refused(text: String): Bool {
+    match (parseLimit(text)) {
+        Ok(n) => { return false }
+        Err(e) => { return e.code == "Usage" }
+    }
+}
+
+fun testReadsDigits() {
+    match (parseLimit("1000")) {
+        Ok(n) => { assert(n == 1000, "got ${n}") }
+        Err(e) => { panic(e.message) }
+    }
+}
+
+fun testRefusesWhatIsNotALimit() {
+    assert(refused(""))
+    assert(refused("-5"))
+    assert(refused("1e6"))
+    assert(refused("1"))
+    assert(refused("99999999"))
+}
+
+fun testCountsSmallRanges() {
+    assert(countPrimes(0, 10) == 4)
+    assert(countPrimes(10, 20) == 4)
+    assert(countPrimes(0, 2) == 0)
+}

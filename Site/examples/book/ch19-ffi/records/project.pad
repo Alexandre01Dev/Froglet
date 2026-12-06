@@ -1,0 +1,4 @@
+project division {
+    include std
+    native c
+}

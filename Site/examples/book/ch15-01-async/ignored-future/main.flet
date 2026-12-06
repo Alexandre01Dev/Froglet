@@ -1,0 +1,12 @@
+strict;
+
+async fun save(name: String) {
+    await sleep(1ms)
+    print("saved", name)
+}
+
+fun main() {
+    save("notes")
+}
+
+main().detach()

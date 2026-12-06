@@ -1,0 +1,1 @@
+{ "id": "book/ch20-capabilities/process-missing", "expectCodes": ["FLET4202"], "expectExit": 1 }

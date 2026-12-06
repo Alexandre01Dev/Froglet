@@ -1,0 +1,4 @@
+project notes {
+    include std
+    capability microphone "Record voice notes."
+}

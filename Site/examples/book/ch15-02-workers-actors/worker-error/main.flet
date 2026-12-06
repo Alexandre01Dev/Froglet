@@ -1,0 +1,19 @@
+fun check(n: Int): Int {
+    if (n < 0) {
+        throw Error("Negative", "cannot take ${n}")
+    }
+    return n * 10
+}
+
+fun main() {
+    var good = Worker.spawn(check, 4)
+    var bad = Worker.spawn(check, -1)
+    print(await good.join())
+    try {
+        print(await bad.join())
+    } catch (e) {
+        print("the worker failed:", e.code, "-", e.message)
+    }
+}
+
+main().detach()

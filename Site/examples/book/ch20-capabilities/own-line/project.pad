@@ -1,0 +1,4 @@
+project tidy {
+    include std
+    capabilities env
+}

@@ -142,7 +142,7 @@ export fun App(): Node {
         <section id="edition">
             <h3>{"edition"}</h3>
             <p>{"The set of rules a file is checked under: gradual, the default, or strict."}</p>
-            <p>Explained in <Xref page="book/ch15-01-async">{"async and await"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch15-01-async">{"async and await"}</Xref>; also used in <Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>.</p>
         </section>
         <section id="element">
             <h3>{"element"}</h3>
