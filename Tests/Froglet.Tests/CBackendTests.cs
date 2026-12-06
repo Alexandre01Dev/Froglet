@@ -1575,25 +1575,11 @@ public sealed partial class CBackendTests
         }
     }
 
+    // Bounded, and read as UTF-8: the native binaries write UTF-8, which the console's code page of a Windows
+    // machine (CP850 on a French one) would otherwise garble.
     private static (int ExitCode, string Output, string Error) Execute(
-        string file, string[] arguments, string workingDirectory)
-    {
-        ProcessStartInfo info = new(file)
-        {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (string argument in arguments)
-            info.ArgumentList.Add(argument);
-
-        using Process process = Process.Start(info)
-            ?? throw new InvalidOperationException($"'{file}' could not be started.");
-        string output = process.StandardOutput.ReadToEnd();
-        string error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output, error);
-    }
+        string file, string[] arguments, string workingDirectory) =>
+        BoundedProcess.Run(file, arguments, workingDirectory);
 
     internal static string? FindCCompiler()
     {

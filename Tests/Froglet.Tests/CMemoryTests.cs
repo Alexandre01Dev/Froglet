@@ -530,13 +530,7 @@ public sealed class CMemoryTests
                 return numbers.length;
             }
             """;
-        const string prologue = """
-            #include <time.h>
-            static long long now_ms(void) {
-                struct timespec now;
-                timespec_get(&now, TIME_UTC);
-                return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-            }
+        const string prologue = Clock + """
             /* Plain C11, on every compiler the tests use: waits by reading the clock. */
             static void pause_ms(long long ms) {
                 long long until = now_ms() + ms;
@@ -1017,13 +1011,22 @@ public sealed class CMemoryTests
         }
     }
 
+    // C11's timespec_get, except on a MinGW whose C library predates it (CLion's gcc on Windows has no
+    // TIME_UTC): there, the system's millisecond tick count, which is what the tests need from a clock.
     private const string Clock = """
         #include <time.h>
+        #if defined(_WIN32) && !defined(TIME_UTC)
+        __declspec(dllimport) unsigned long long __stdcall GetTickCount64(void);
+        static long long now_ms(void) {
+            return (long long)GetTickCount64();
+        }
+        #else
         static long long now_ms(void) {
             struct timespec now;
             timespec_get(&now, TIME_UTC);
             return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
         }
+        #endif
         """;
 
     // ---- the collector's reserve: no room, and still no stop ---------------------------------------------------
