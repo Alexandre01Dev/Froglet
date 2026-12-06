@@ -439,15 +439,17 @@ public static class FrogFacts
     public static string? Relative(string root, string full)
     {
         string relative = Path.GetRelativePath(root, full);
-        // ".." alone or as the first segment is outside; "..notes.flet" is a file of the root.
+        // ".." alone or as the first segment is outside; "..notes.flet" is a file of the root. GetRelativePath
+        // separates with DirectorySeparatorChar.
         if (relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-            relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relative))
+            Path.IsPathRooted(relative))
             return null;
         return relative.Replace('\\', '/');
     }
 
+    // A source the compiler made up (`<entry>`) never ends with ".flet".
     private static bool IsFile(string path) =>
-        !(path.Length >= 2 && path[0] == '<' && path[^1] == '>') && path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && File.Exists(path);
+        path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && File.Exists(path);
 
     private static void Optional(Utf8JsonWriter writer, string name, string? value)
     {
@@ -537,24 +539,15 @@ public static class FrogFacts
                     string kind = function.IsExtern ? "extern" : container is null ? "function" : "method";
                     FrogFactDeclaration declaration = Add(statement, kind, function.Identifier.Text, container, exported,
                         Header(statement.Span.Start, function.Body?.Span.Start ?? statement.Span.End));
+                    // The parser gives the members of `extern "lib" { … }` as extern functions of their own, each with
+                    // its library; the symbol is the `as` literal, else the name.
                     if (function.IsExtern)
                     {
                         declaration.ExternLibrary = function.ExternLibraryName;
-                        declaration.ExternSymbol = function.ExternSymbolName ?? function.Identifier.Text;
+                        declaration.ExternSymbol = function.ExternSymbolName;
                     }
                     break;
                 }
-                case ExternBlockSyntax block:
-                    foreach (StatementSyntax member in block.Members)
-                    {
-                        if (member is not FunctionDeclarationSyntax function)
-                            continue;
-                        FrogFactDeclaration declaration = Add(member, "extern", function.Identifier.Text, container, exported,
-                            Header(member.Span.Start, member.Span.End));
-                        declaration.ExternLibrary = block.LibraryName;
-                        declaration.ExternSymbol = function.ExternSymbolName ?? function.Identifier.Text;
-                    }
-                    break;
                 case ClassDeclarationSyntax type:
                     Add(statement, "class", type.Identifier.Text, container, exported, Header(statement.Span.Start, type.OpenBraceToken.Span.Start));
                     foreach (StatementSyntax member in type.Members)

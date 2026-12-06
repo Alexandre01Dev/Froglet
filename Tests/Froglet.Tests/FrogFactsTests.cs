@@ -253,6 +253,8 @@ public sealed class FrogFactsTests : IDisposable
     [InlineData("add(2)", "add")]
     [InlineData("Cart.add", "add")]
     [InlineData("Cart.add(1)", "add")]
+    [InlineData(".add", "add")]
+    [InlineData("(1)", "")]
     public void Method_names_drop_their_type_and_arity(string runtime, string expected) =>
         Assert.Equal(expected, FrogFacts.MethodName(runtime));
 
@@ -348,6 +350,12 @@ public sealed class FrogFactsTests : IDisposable
         // The end of the file closes a doc as a blank line does.
         Assert.Equal("Only a comment.", facts[1].Doc);
         Assert.Equal("No newline at the end.", facts[2].Doc);
+
+        // 500 characters exactly are kept whole.
+        Write("exact.flet", $"fun {new string('n', 489)}(): Int {{\n    return 0\n}}\n");
+        FrogFactDeclaration exact = FrogFacts.Collect(_root, [Path.Combine(_root, "exact.flet")], Host, compile: false).Single().Declarations.Single();
+        Assert.Equal(500, exact.Signature.Length);
+        Assert.EndsWith("(): Int", exact.Signature, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -376,6 +384,7 @@ public sealed class FrogFactsTests : IDisposable
             include alice.text.extra as extra;
             include near as sibling;
             include bob.nothing as nothing;
+            include alice.textual as textual;
             """);
         FrogFactFile app = FrogFacts.Collect(_root, [Path.Combine(_root, "lib/app.flet")], Host, compile: false).Single();
         Assert.Equal(
@@ -387,6 +396,8 @@ public sealed class FrogFactsTests : IDisposable
             new FrogFactImport("alice.text.extra", "extra", 5, ".frog/packages/alice.text.extra/extra.flet", false),
             new FrogFactImport("near", "sibling", 6, "lib/near.flet", false),
             new FrogFactImport("bob.nothing", "nothing", 7, null, false),
+            // A package's name is a whole prefix: alice.text holds alice.text.x, not alice.textual.
+            new FrogFactImport("alice.textual", "textual", 8, null, false),
         ], app.Imports);
     }
 
@@ -436,5 +447,21 @@ public sealed class FrogFactsTests : IDisposable
         JsonElement external = files[2].GetProperty("declarations")[0].GetProperty("extern");
         Assert.Equal(["library", "symbol"], external.EnumerateObject().Select(property => property.Name));
         Assert.Equal("cos", external.GetProperty("symbol").GetString());
+        // One line, for a reader that reads lines.
+        Assert.DoesNotContain((byte)'\n', stream.ToArray());
+    }
+
+    [Fact]
+    public void Json_writes_an_extern_that_knows_only_its_symbol()
+    {
+        FrogFactFile file = new() { Path = "a.flet", Sha256 = new string('0', 64), Module = "a" };
+        file.Declarations.Add(new FrogFactDeclaration("a.flet#f", "extern", "f", null, 1, 1, "extern fun f()", null, false) { ExternSymbol = "f_c" });
+        file.Declarations.Add(new FrogFactDeclaration("a.flet#g", "function", "g", null, 2, 2, "fun g()", null, false));
+        using MemoryStream stream = new();
+        FrogFacts.Write(stream, _root, "9.9.9", [file]);
+        using JsonDocument json = JsonDocument.Parse(stream.ToArray());
+        JsonElement[] declarations = json.RootElement.GetProperty("files")[0].GetProperty("declarations").EnumerateArray().ToArray();
+        Assert.Equal(["symbol"], declarations[0].GetProperty("extern").EnumerateObject().Select(property => property.Name));
+        Assert.False(declarations[1].TryGetProperty("extern", out _));
     }
 }
