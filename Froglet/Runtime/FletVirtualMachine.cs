@@ -2770,6 +2770,14 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             }
         }
 
+        // Tiered loading (FletVirtualMachine.Tiering.cs): compiled code may take the call, its arguments checked.
+        if (_callRedirect is not null &&
+            TryRedirectCall(instruction.Operand, basePointer, argumentCount, returnInstructionPointer, closure,
+                out entryPoint))
+        {
+            return null;
+        }
+
         EnsureStackCapacity(basePointer + function.LocalCount);
         for (int slot = argumentCount; slot < function.LocalCount; slot++)
             _stack[basePointer + slot] = FletValue.Null;
