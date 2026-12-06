@@ -39,6 +39,7 @@ public sealed class FletTieredModule : IDisposable
     private readonly FletHost _host;
     private readonly FletTieringOptions _options;
     private readonly FletTier _target;
+    private readonly IFletTierCompiler? _compiler;
     private readonly Slot?[] _slots;
     private readonly Dictionary<string, int> _functionIds = new(StringComparer.Ordinal);
     private readonly object _gate = new();
@@ -51,13 +52,18 @@ public sealed class FletTieredModule : IDisposable
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _options = options ?? new FletTieringOptions();
         _options.Validate();
-        _target = _options.Target switch
-        {
-            FletTierTarget.Il => FletTier.Il,
-            FletTierTarget.Native => FletTier.Native,
-            FletTierTarget.None => FletTier.VirtualMachine,
-            _ => FletIlTier.IsAvailable ? FletTier.Il : FletTier.Native
-        };
+        _target = _options.Compiler is { } given
+            ? given.Tier
+            : _options.Target switch
+            {
+                FletTierTarget.Il => FletTier.Il,
+                FletTierTarget.Native => FletTier.Native,
+                FletTierTarget.None => FletTier.VirtualMachine,
+                _ => FletIlTier.IsAvailable ? FletTier.Il : FletTier.Native
+            };
+        if (_target is not (FletTier.Il or FletTier.Native or FletTier.VirtualMachine))
+            throw new ArgumentException($"A tier compiler must compile for IL or native code, not {_target}.", nameof(options));
+        _compiler = _target == FletTier.VirtualMachine ? null : _options.Compiler ?? FletTierCompilers.Bootstrap(_target);
 
         IReadOnlyList<FletTierCandidate> candidates = FletTierEligibility.Analyze(module);
         _slots = new Slot?[candidates.Count];
@@ -218,10 +224,18 @@ public sealed class FletTieredModule : IDisposable
         FletTierCode? code;
         try
         {
-            code = _target == FletTier.Il
-                ? FletIlTier.TryCompile(_module, _host, slot.Candidate, out failure)
-                : FletNativeTier.TryCompile(_module, _host, slot.Candidate, _options.CCompiler,
-                    _options.NativeCacheDirectory ?? FletNativeTier.DefaultCacheDirectory(), out failure);
+            // Compile (whichever compiler the process holds), then load (tiered loading's own, whatever made it).
+            FletTierArtifact? artifact = _compiler!.TryCompile(new FletTierRequest(_module, _host, slot.Candidate),
+                out failure);
+            code = artifact switch
+            {
+                null => null,
+                FletIlTierArtifact il when _target == FletTier.Il => FletIlTier.TryLoad(il, slot.Candidate, out failure),
+                FletNativeTierArtifact native when _target == FletTier.Native => FletNativeTier.TryLoad(native,
+                    slot.Candidate, _options.CCompiler,
+                    _options.NativeCacheDirectory ?? FletNativeTier.DefaultCacheDirectory(), out failure),
+                _ => Mismatch(artifact, out failure)
+            };
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -246,6 +260,12 @@ public sealed class FletTieredModule : IDisposable
             Volatile.Write(ref slot.Code, code);
             Volatile.Write(ref slot.State, Slot.Published);
         }
+    }
+
+    private FletTierCode? Mismatch(FletTierArtifact artifact, out string? failure)
+    {
+        failure = $"The tier compiler made a {artifact.GetType().Name} for the {_target} tier.";
+        return null;
     }
 
     /// <summary>The compiled code of a function, for tests that check what unloading frees.</summary>

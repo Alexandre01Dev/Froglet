@@ -77,33 +77,18 @@ internal static class FletNativeTier
         return Path.Combine(home, "cache", "native-tier");
     }
 
-    public static FletTierCode? TryCompile(
-        BytecodeModule module,
-        FletHost host,
+    /// <summary>
+    /// Builds <paramref name="artifact"/> into a shared library (or finds it in the cache) and loads it, whatever
+    /// compiler wrote the unit.
+    /// </summary>
+    public static FletTierCode? TryLoad(
+        FletNativeTierArtifact artifact,
         FletTierCandidate candidate,
         string? compilerPreference,
         string cacheDirectory,
         out string? failure)
     {
         failure = null;
-        if (!candidate.AllowsNative)
-        {
-            failure = candidate.Reason ?? "The native tier does not take this function.";
-            return null;
-        }
-
-        FletCCompilationResult emitted = new FletCCompiler(module, host).CompileFunction(candidate.FunctionId);
-        if (!emitted.IsSuccess || emitted.EntryPointName is null)
-        {
-            failure = emitted.FailureReason?.ToString() ?? "The C backend declined the function.";
-            return null;
-        }
-        if (emitted.Externs.Count != 0)
-        {
-            failure = "The function's unit calls extern functions.";
-            return null;
-        }
-
         string? compiler = FindCompiler(compilerPreference);
         if (compiler is null)
         {
@@ -111,8 +96,7 @@ internal static class FletNativeTier
             return null;
         }
 
-        string source = BuildTranslationUnit(emitted.Source!, emitted.EntryPointName, candidate);
-        string? library = BuildOrReuse(compiler, source, cacheDirectory, out failure);
+        string? library = BuildOrReuse(compiler, artifact, cacheDirectory, out failure);
         if (library is null)
             return null;
 
@@ -157,8 +141,13 @@ internal static class FletNativeTier
             .AppendLine("        const char **code, const char **message) {");
         c.AppendLine("    FrogletStatus status = FROGLET_OK;");
         c.AppendLine("    (void)args;");
-        c.AppendLine("    froglet_fuel_budget = fuel;");
-        c.AppendLine("    froglet_fuel_left = fuel;");
+        // The entry starts its own tick (froglet_fuel_begin_tick), which takes the budget from the world: the fuel is
+        // set there, and what the tick spent is read back from the world.
+        c.AppendLine("    FrogletWorld *world = froglet_world_current();");
+        c.AppendLine("    if (world == NULL)");
+        c.AppendLine("        return 2;");
+        c.AppendLine("    FrogletWorldConfig config = { .size = sizeof config, .fuel_per_tick = (uint64_t)fuel };");
+        c.AppendLine("    froglet_world_configure(world, &config);");
         StringBuilder call = new();
         call.Append(entryPoint).Append('(');
         for (int index = 0; index < candidate.Parameters.Count; index++)
@@ -190,7 +179,8 @@ internal static class FletNativeTier
             default:
                 throw new InvalidOperationException("Only Int, Float, Bool and Void cross the native tier.");
         }
-        c.AppendLine("    *spent = fuel - froglet_fuel_left;");
+        c.AppendLine("    FrogletMemoryStats stats = { .size = sizeof stats };");
+        c.AppendLine("    *spent = froglet_world_stats(world, &stats) ? (int64_t)stats.fuel_spent : 0;");
         c.AppendLine("    if (status.code != NULL) {");
         c.AppendLine("        *code = status.code;");
         c.AppendLine("        *message = status.message;");
@@ -206,16 +196,17 @@ internal static class FletNativeTier
         c.AppendLine("    return 0;");
         c.AppendLine("}");
         c.AppendLine();
-        c.AppendLine("/* Called before the library is unloaded: the cells its pool keeps go back to the C heap. */");
+        c.AppendLine("/* Called before the library is unloaded: the world closes, its collector runs, its memory goes back. */");
         c.Append("FLET_TIER_EXPORT void ").Append(ReleaseSymbol).AppendLine("(void) {");
-        c.AppendLine("    froglet_pool_drain();");
+        c.AppendLine("    froglet_world_close(froglet_world_current(), NULL, NULL);");
         c.AppendLine("}");
         c.AppendLine();
         c.AppendLine("#include \"froglet-rt.c\"");
         return c.ToString();
     }
 
-    private static string? BuildOrReuse(string compiler, string source, string cacheDirectory, out string? failure)
+    private static string? BuildOrReuse(
+        string compiler, FletNativeTierArtifact artifact, string cacheDirectory, out string? failure)
     {
         failure = null;
         string extension = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
@@ -228,25 +219,33 @@ internal static class FletNativeTier
                 : (string[])["-fPIC"]
         ];
 
-        string key = CacheKey(compiler, flags, source);
+        string key = CacheKey(compiler, flags, artifact);
         string directory = Path.Combine(cacheDirectory, key);
         string library = Path.Combine(directory, "tier" + extension);
         if (File.Exists(library))
             return library;
 
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
-        File.WriteAllText(Path.Combine(directory, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+        foreach ((string name, string text) in artifact.SupportFiles)
+        {
+            if (name != Path.GetFileName(name) || name == "tier.c")
+            {
+                failure = $"The native artifact names a support file '{name}' outside its own folder.";
+                return null;
+            }
+            File.WriteAllText(Path.Combine(directory, name), text);
+        }
         string unit = Path.Combine(directory, "tier.c");
-        File.WriteAllText(unit, source);
+        File.WriteAllText(unit, artifact.TranslationUnit);
         // Built under a name of its own, then moved: a library that exists is a library that is complete, even when
         // two processes load the same mod at once.
         string partial = Path.Combine(directory, $"tier-{Environment.ProcessId}-{Guid.NewGuid():N}{extension}");
-        (int exitCode, string _, string error) = Run(compiler,
+        (int exitCode, string output, string error) = Run(compiler,
             [.. flags, "-I", directory, unit, "-o", partial, "-lm"], directory);
         if (exitCode != 0 || !File.Exists(partial))
         {
-            failure = $"The C compiler rejected the tiered unit ({Path.GetFileName(compiler)}): {error.Trim()}";
+            failure = $"The C compiler rejected the tiered unit ({Path.GetFileName(compiler)}, exit code " +
+                $"{exitCode.ToString(CultureInfo.InvariantCulture)}): {(error + output).Trim()}";
             TryDelete(partial);
             return null;
         }
@@ -262,13 +261,17 @@ internal static class FletNativeTier
         return library;
     }
 
-    private static string CacheKey(string compiler, string[] flags, string source)
+    /// <summary>The cache key: the wrapper ABI, the compiler and flags, the unit and every support file.</summary>
+    private static string CacheKey(string compiler, string[] flags, FletNativeTierArtifact artifact)
     {
         StringBuilder key = new();
         key.Append("abi ").Append(AbiVersion).Append('\0').Append(compiler).Append('\0')
-            .Append(string.Join(' ', flags)).Append('\0').Append(source).Append('\0')
-            .Append(FletCCompiler.RuntimeHeaderSource.Length).Append('\0')
-            .Append(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(FletCCompiler.RuntimeSource))));
+            .Append(string.Join(' ', flags)).Append('\0').Append(artifact.TranslationUnit).Append('\0');
+        foreach ((string name, string text) in artifact.SupportFiles.OrderBy(file => file.Key, StringComparer.Ordinal))
+        {
+            key.Append(name).Append('\0')
+                .Append(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))).Append('\0');
+        }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())))[..32].ToLowerInvariant();
     }
 
@@ -310,6 +313,13 @@ internal static class FletNativeTier
         };
         foreach (string argument in arguments)
             info.ArgumentList.Add(argument);
+        // A compiler named by its path finds its own helpers (cc1, as, ld) and their DLLs beside it, as it would from
+        // its own shell: MinGW's cc1.exe fails to start, silently, when its bin folder is not on PATH.
+        if (Path.IsPathRooted(file) && Path.GetDirectoryName(file) is { Length: > 0 } toolDirectory)
+        {
+            string path = info.Environment.TryGetValue("PATH", out string? current) ? current ?? "" : "";
+            info.Environment["PATH"] = toolDirectory + Path.PathSeparator + path;
+        }
         using Process process = Process.Start(info)
             ?? throw new InvalidOperationException($"'{file}' could not be started.");
         Task<string> error = process.StandardError.ReadToEndAsync();
@@ -407,4 +417,53 @@ internal static class FletNativeTier
             NativeLibrary.Free(handle);
         }
     }
+}
+
+/// <summary>
+/// The C# compiler standing behind the native tier (the bootstrap, until the self-hosted compiler emits C): the C
+/// backend's unit for the function (<see cref="FletCCompiler.CompileFunction(int)"/>), wrapped with the uniform entry
+/// points, with CCMEL as its support files.
+/// </summary>
+internal sealed class FletCSharpNativeTierCompiler : IFletTierCompiler
+{
+    public FletTier Tier => FletTier.Native;
+
+    public FletTierArtifact? TryCompile(FletTierRequest request, out string? failure)
+    {
+        failure = null;
+        FletCCompilationResult emitted = new FletCCompiler(request.Module, request.Host)
+            .CompileFunction(request.Candidate.FunctionId);
+        if (!emitted.IsSuccess || emitted.EntryPointName is null)
+        {
+            failure = emitted.FailureReason?.ToString() ?? "The C backend declined the function.";
+            return null;
+        }
+        if (emitted.Externs.Count != 0)
+        {
+            failure = "The function's unit calls extern functions.";
+            return null;
+        }
+        return new FletNativeTierArtifact(
+            FletNativeTier.BuildTranslationUnit(emitted.Source!, emitted.EntryPointName, request.Candidate),
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["froglet-rt.h"] = FletCCompiler.RuntimeHeaderSource,
+                ["froglet-rt.c"] = FletCCompiler.RuntimeSource
+            });
+    }
+}
+
+/// <summary>The tier compilers a process holds by default.</summary>
+public static class FletTierCompilers
+{
+    /// <summary>
+    /// The C# compiler for <paramref name="tier"/>: the bootstrap. A host that holds the self-hosted compiler passes
+    /// its own <see cref="IFletTierCompiler"/> in <see cref="FletTieringOptions.Compiler"/> instead.
+    /// </summary>
+    public static IFletTierCompiler Bootstrap(FletTier tier) => tier switch
+    {
+        FletTier.Il => new FletCSharpIlTierCompiler(),
+        FletTier.Native => new FletCSharpNativeTierCompiler(),
+        _ => throw new ArgumentOutOfRangeException(nameof(tier), tier, "Only the IL and native tiers are compiled.")
+    };
 }

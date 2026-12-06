@@ -122,7 +122,7 @@ public sealed class TieredLoadingTests
         FletTierState score = module.Describe("score")!;
         Assert.Equal(FletTier.Il, score.Tier);
         Assert.Equal(10, score.CallCount); // counting stops once the compiled code takes the calls
-        Assert.NotNull(FletIlTier.CompiledFunctionOf(module.GetCode("score")));
+        Assert.NotNull(FletIlTier.EntryOf(module.GetCode("score")));
     }
 
     [Fact]
@@ -212,14 +212,86 @@ public sealed class TieredLoadingTests
             Target = FletTierTarget.Il, CallThreshold = 1, CompileInBackground = false
         });
         module.InvokeFunction("tick", [FletValue.FromInteger(20)]);
-        FletIlCompiledFunction compiled = FletIlTier.CompiledFunctionOf(module.GetCode("score"))!;
-        MethodInfo method = (MethodInfo)typeof(FletIlCompiledFunction)
-            .GetField("_method", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(compiled)!;
+        MethodInfo method = FletIlTier.EntryOf(module.GetCode("score"))!;
         Assert.True(method.DeclaringType!.Assembly.IsCollectible);
         WeakReference generatedType = new(method.DeclaringType);
         module.Dispose();
         Assert.Null(module.GetCode("score"));
         return generatedType;
+    }
+
+    /// <summary>
+    /// Tiered loading does not depend on the C# compiler: a tier compiler of another kind — here one that writes the IL
+    /// of <c>score</c> itself with an ILGenerator, as a small loader behind the self-hosted compiler would — is
+    /// counted, swapped in and unloaded the same way.
+    /// </summary>
+    [Fact]
+    public void Il_ACompilerOtherThanTheCSharpOne_IsSwappedAndUnloadedTheSameWay()
+    {
+        WeakReference generatedType = LoadWithHandWrittenCompilerThenUnload();
+
+        for (int attempt = 0; attempt < 20 && generatedType.IsAlive; attempt++)
+            CollectFully();
+
+        Assert.False(generatedType.IsAlive, "The hand-written compiler's assembly outlived the module.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference LoadWithHandWrittenCompilerThenUnload()
+    {
+        HandWrittenScoreCompiler compiler = new();
+        FletTieredModule module = Load(new FletTieringOptions
+        {
+            Compiler = compiler, CallThreshold = 2, CompileInBackground = false
+        });
+
+        string expected = ReferenceResult("tick", FletValue.FromInteger(30));
+        Assert.Equal(expected, Render(module.InvokeFunction("tick", [FletValue.FromInteger(30)])));
+        Assert.Equal(FletTier.Il, module.Describe("score")!.Tier);
+        Assert.Equal(2, module.Describe("score")!.CallCount);
+        Assert.Contains("hand-written", module.Describe("isEven")!.Reason);
+        Assert.True(compiler.Calls >= 1);
+
+        MethodInfo method = FletIlTier.EntryOf(module.GetCode("score"))!;
+        WeakReference generatedType = new(method.DeclaringType);
+        module.Dispose();
+        return generatedType;
+    }
+
+    /// <summary>A tier compiler that knows one function, <c>score</c>, and writes its IL by hand.</summary>
+    private sealed class HandWrittenScoreCompiler : IFletTierCompiler
+    {
+        public int Calls;
+
+        public FletTier Tier => FletTier.Il;
+
+        public FletTierArtifact? TryCompile(FletTierRequest request, out string? failure)
+        {
+            Interlocked.Increment(ref Calls);
+            failure = null;
+            if (request.Candidate.Name != "score")
+            {
+                failure = "The hand-written compiler only knows score.";
+                return null;
+            }
+            System.Reflection.Emit.AssemblyBuilder assembly = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(
+                new AssemblyName("TieredLoadingTests.HandWritten"), System.Reflection.Emit.AssemblyBuilderAccess.RunAndCollect);
+            System.Reflection.Emit.TypeBuilder type = assembly.DefineDynamicModule("HandWritten")
+                .DefineType("Score", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+            System.Reflection.Emit.MethodBuilder method = type.DefineMethod("score",
+                MethodAttributes.Public | MethodAttributes.Static, typeof(long), [typeof(long), typeof(long)]);
+            System.Reflection.Emit.ILGenerator il = method.GetILGenerator();
+            // hits * 10 - misses * 3, with Froglet's overflow checks.
+            il.Emit(System.Reflection.Emit.OpCodes.Ldarg_0);
+            il.Emit(System.Reflection.Emit.OpCodes.Ldc_I8, 10L);
+            il.Emit(System.Reflection.Emit.OpCodes.Mul_Ovf);
+            il.Emit(System.Reflection.Emit.OpCodes.Ldarg_1);
+            il.Emit(System.Reflection.Emit.OpCodes.Ldc_I8, 3L);
+            il.Emit(System.Reflection.Emit.OpCodes.Mul_Ovf);
+            il.Emit(System.Reflection.Emit.OpCodes.Sub_Ovf);
+            il.Emit(System.Reflection.Emit.OpCodes.Ret);
+            return new FletIlTierArtifact(type.CreateType()!.GetMethod("score")!);
+        }
     }
 
     // ───── The native tier ─────
@@ -271,7 +343,7 @@ public sealed class TieredLoadingTests
             string expected = ReferenceResult("spin", [FletValue.FromInteger(0)], budget);
             for (int call = 0; call < 3; call++)
                 Assert.Equal(expected, Render(module.InvokeFunction("spin", [FletValue.FromInteger(0)], budget)));
-            Assert.Equal(FletTier.Native, module.Describe("spin")!.Tier);
+            Assert.True(FletTier.Native == module.Describe("spin")!.Tier, module.Describe("spin")!.ToString());
         }
         finally
         {
@@ -297,7 +369,7 @@ public sealed class TieredLoadingTests
             string[] libraries = [.. ((string[])["tick", "score", "isEven"])
                 .Select(function => FletNativeTier.LibraryPathOf(module.GetCode(function)))
                 .OfType<string>()];
-            Assert.Equal(3, libraries.Length);
+            Assert.True(libraries.Length == 3, string.Join(Environment.NewLine, module.Functions));
             Assert.All(libraries, library => Assert.True(IsLoaded(library), $"{library} is not loaded"));
 
             module.Dispose();

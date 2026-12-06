@@ -37,6 +37,13 @@ public sealed class FletTieringOptions
     /// </summary>
     public bool CompileInBackground { get; init; } = true;
 
+    /// <summary>
+    /// The compiler that turns a hot function into an artifact (<see cref="IFletTierCompiler"/>). Null takes the C#
+    /// bootstrap for <see cref="Target"/> (<see cref="FletTierCompilers.Bootstrap"/>); a compiler given here decides
+    /// the target itself (its <see cref="IFletTierCompiler.Tier"/>).
+    /// </summary>
+    public IFletTierCompiler? Compiler { get; init; }
+
     /// <summary>The native tier's C compiler; otherwise FROGLET_CC, CC, then clang, gcc or cc.</summary>
     public string? CCompiler { get; init; }
 
