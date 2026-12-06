@@ -148,6 +148,15 @@ public sealed class ReferencesRequestHandler(RequestContext context, WorkspaceIn
                 navigator.References(contract.FilePath, declared.ToTarget(module.ModuleName), here)));
         }
 
+        // A workbench language: the uses its binding found in the document.
+        if (context.TryResolveNavigation(request.TextDocument.Uri, request.Position, out TextDocumentState other,
+                out Analysis.IDocumentLanguageNavigation navigation, out Registry.ResolvedLanguage language, out int otherOffset))
+        {
+            return Task.FromResult<LocationContainer?>(new LocationContainer(
+                navigation.References(other, language, otherOffset, includeDeclaration)
+                    .Select(span => new Location { Uri = request.TextDocument.Uri, Range = RequestContext.ToRange(other, span) })));
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -200,6 +209,24 @@ public sealed class RenameRequestHandler(RequestContext context, WorkspaceIndex 
         {
             throw new InvalidOperationException(
                 "A .fleti contract is read-only: a native is renamed in the host that declares it.");
+        }
+
+        // A workbench language: its binding's uses, the new name checked against the language and Froglet.
+        if (context.TryResolveNavigation(request.TextDocument.Uri, request.Position, out TextDocumentState other,
+                out Analysis.IDocumentLanguageNavigation navigation, out Registry.ResolvedLanguage language, out int otherOffset))
+        {
+            (IReadOnlyList<TextSpan> edits, string? problem) = navigation.Rename(other, language, otherOffset, request.NewName);
+            if (problem is not null)
+                throw new InvalidOperationException(problem);
+            return Task.FromResult<WorkspaceEdit?>(new WorkspaceEdit
+            {
+                Changes = new Dictionary<DocumentUri, IEnumerable<TextEdit>>
+                {
+                    [request.TextDocument.Uri] = edits
+                        .Select(span => new TextEdit { Range = RequestContext.ToRange(other, span), NewText = request.NewName })
+                        .ToList(),
+                },
+            });
         }
 
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
@@ -300,5 +327,33 @@ public sealed class SignatureHelpRequestHandler(RequestContext context, Language
                         })),
                 })),
         });
+    }
+}
+
+/// <summary>
+/// Answers <c>textDocument/foldingRange</c> for the languages whose analyzer folds (a workbench language's
+/// <c>@node(fold)</c> nodes and comment runs). For the others it answers nothing, so that an editor keeps its own
+/// folding by indentation.
+/// </summary>
+public sealed class FoldingRangeRequestHandler(RequestContext context) : IFoldingRangeHandler
+{
+    public FoldingRangeRegistrationOptions GetRegistrationOptions(
+        FoldingRangeCapability capability, ClientCapabilities clientCapabilities) =>
+        new() { DocumentSelector = DocumentSyncHandler.Selector };
+
+    public Task<Container<FoldingRange>?> Handle(FoldingRangeRequestParam request, CancellationToken cancellationToken)
+    {
+        if (!context.TryResolveNavigation(request.TextDocument.Uri, position: null, out TextDocumentState document,
+                out Analysis.IDocumentLanguageNavigation navigation, out Registry.ResolvedLanguage language, out _))
+        {
+            return Task.FromResult<Container<FoldingRange>?>(null);
+        }
+
+        return Task.FromResult<Container<FoldingRange>?>(new Container<FoldingRange>(
+            navigation.Folding(document, language).Select(range => new FoldingRange
+            {
+                StartLine = range.StartLine,
+                EndLine = range.EndLine,
+            })));
     }
 }

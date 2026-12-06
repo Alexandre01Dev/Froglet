@@ -104,7 +104,7 @@ internal sealed partial class Cli
         // request to this loop, which Serve drains for as long as a server listens.
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
-        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http);
+        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http, projectRoot: project?.Directory ?? ProjectRootOf(entry));
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
@@ -118,6 +118,8 @@ internal sealed partial class Cli
             PrintDiagnostics(compilation.Diagnostics);
 
         RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent, http, loop, invocations);
+        if (_diagnosing)
+            return await DiagnoseNative(run);
         return tier switch
         {
             RunTier.Il => RunOnIl(run),
@@ -212,6 +214,13 @@ internal sealed partial class Cli
             .ToArray();
         if (chosen.Length > 1)
             throw new CliUsageException("choose a single execution tier: --vm, --il or --native.");
+        // --tracy instruments the native build (Cli.Diagnose.cs): it is the native tier, and no other.
+        if (WantsTracy)
+        {
+            if (chosen.Length == 1 && chosen[0] != RunTier.Native)
+                throw new CliUsageException("--tracy instruments the native build: it goes with --native, not with --vm or --il.");
+            return RunTier.Native;
+        }
         return chosen.Length == 0 ? RunTier.Vm : chosen[0];
     }
 
@@ -366,6 +375,27 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> RunNative(RunContext run)
     {
+        TracyBuild? tracy = null;
+        if (WantsTracy)
+        {
+            tracy = await PrepareTracyBuild();
+            if (tracy is null)
+                return FailureExitCode;
+        }
+        (string? binary, int refused) = await BuildNativeProgram(run, tracy);
+        if (binary is null)
+            return refused;
+        if (tracy is not null)
+            AnnounceTracyRun();
+        return RunBinary(binary, tracy is not null && _args.Flag("tracy-wait") ? TracyWaitEnvironment : null);
+    }
+
+    /// <summary>
+    /// Builds the program natively, or finds it in the cache: its path, or null and the exit code after the reason
+    /// was shown. With <paramref name="tracy"/>, every function is instrumented and Tracy's client is linked in.
+    /// </summary>
+    private async Task<(string? Binary, int ExitCode)> BuildNativeProgram(RunContext run, TracyBuild? tracy)
+    {
         string? function = run.EntryFunction;
         if (function is null && DeclaresMain(run.Module))
             function = "main";
@@ -374,27 +404,28 @@ internal sealed partial class Cli
             Froglet.Bytecode.FletFunction? declared = run.Module.Functions.FirstOrDefault(candidate => candidate.Name == function);
             if (declared is null)
             {
-                return RefusedTier(run, $"There is no function '{function}' to start from",
+                return (null, RefusedTier(run, $"There is no function '{function}' to start from",
                     $"--entry or the manifest's 'startup' function names '{function}', which this program " +
-                    "does not declare.");
+                    "does not declare."));
             }
             if (declared.ParameterCount != 0)
             {
-                return RefusedTier(run, "The entry function takes parameters",
+                return (null, RefusedTier(run, "The entry function takes parameters",
                     $"'{function}' expects {FrogFormat.Count(declared.ParameterCount, "parameter", "parameters")}; " +
-                    "the native program calls it without arguments.");
+                    "the native program calls it without arguments."));
             }
         }
 
-        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host).CompileProgram(function);
+        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host) { InstrumentFunctions = tracy is not null }
+            .CompileProgram(function);
         if (!emitted.IsSuccess)
         {
             // The headline is the backend's own reason: its code and message, where it stopped, and the code to
             // look up — never a guess at what the program contains.
             FletCFallbackReason refused = emitted.FailureReason!;
-            return RefusedTier(run, $"{refused.Code}: {refused.Message}",
+            return (null, RefusedTier(run, $"{refused.Code}: {refused.Message}",
                 $"The native backend does not compile this program yet{NativeRefusalPlace(run, refused)}; the VM " +
-                $"runs it as written. frog explain {refused.Code} says what the code covers.");
+                $"runs it as written. frog explain {refused.Code} says what the code covers."));
         }
 
         string? returnType = null;
@@ -402,14 +433,14 @@ internal sealed partial class Cli
         {
             if (!TryReadFunctionSignature(emitted.Source!, entryName, out string declaredReturn))
             {
-                return RefusedTier(run, "The C backend produced an unexpected entry function",
-                    $"The signature of '{function}' could not be read from the generated C.");
+                return (null, RefusedTier(run, "The C backend produced an unexpected entry function",
+                    $"The signature of '{function}' could not be read from the generated C."));
             }
             if (NativePrint(declaredReturn) is null)
             {
-                return RefusedTier(run, $"'{function}' returns a value the native program cannot print yet",
+                return (null, RefusedTier(run, $"'{function}' returns a value the native program cannot print yet",
                     "Natively, an entry function can return nothing, a number or a Bool; it returns a " +
-                    $"{declaredReturn} here.");
+                    $"{declaredReturn} here."));
             }
             returnType = declaredReturn;
         }
@@ -417,26 +448,40 @@ internal sealed partial class Cli
         string? compiler = FindCCompiler(_args.Value("cc"));
         if (compiler is null)
         {
-            return RefusedTier(run, "No C compiler found",
+            return (null, RefusedTier(run, "No C compiler found",
                 "The native backend builds the program with clang, gcc or cc (--cc, FROGLET_CC or CC choose one).\n" +
                 (OperatingSystem.IsMacOS()
                     ? "On macOS: xcode-select --install"
-                    : OperatingSystem.IsWindows() ? "On Windows: install LLVM (clang)." : "On Linux: install gcc or clang."));
+                    : OperatingSystem.IsWindows() ? "On Windows: install LLVM (clang)." : "On Linux: install gcc or clang.")));
         }
 
         // The program's main is appended to the emitted unit rather than compiled apart: every function but the
         // top-level entry is static, so only code in the same translation unit can call the entry function.
-        string source = emitted.Source! + NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType);
+        string source = emitted.Source! +
+            NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType, tracy is not null);
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
         // A MinGW toolchain's runtime is linked in: the program runs without MinGW on PATH (FrogNativeTools.LinkArguments).
         linkerArguments = FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linkerArguments);
+        // FROGLET_STANDALONE: a program on its own has no page host, so its std.trace has none of the page runtime.
         // The C library's malloc by default (Docs/froglet/memory.md); FROGLET_MIMALLOC=1 builds on mimalloc when its
         // sources are found (FletCMimalloc). Its arguments are part of the cache key, so the two builds are told apart.
-        string[] flags = ["-std=c11", "-O2",
+        string[] flags = ["-std=c11", "-O2", "-DFROGLET_STANDALONE=1",
             .. Environment.GetEnvironmentVariable("FROGLET_MIMALLOC") == "1" ? FletCMimalloc.CompilerArguments() : []];
-        string key = NativeCacheKey(compiler, flags, linkerArguments, source);
+        Dictionary<string, string> extraFiles = [];
+        if (tracy is not null)
+        {
+            // Debug information and frame pointers, for the call stacks of memory events; the profiler's header in
+            // the runtime's unit too, so that its allocations are seen.
+            flags = [.. flags, "-g", "-fno-omit-frame-pointer", .. FrogTracy.ClientDefines,
+                "-DFROGLET_TRACY_STACK_DEPTH=" + tracy.StackDepth.ToString(CultureInfo.InvariantCulture),
+                "-I", Path.Combine(tracy.SourceDirectory, "public"), "-include", TracyHeaderFileName];
+            extraFiles[TracyHeaderFileName] = FletCCompiler.TracyHeaderSource;
+            linkerArguments = [.. linkerArguments, tracy.ClientObject, .. FrogTracy.LinkerArguments(clang: IsClangDriver(compiler))];
+        }
+        string key = NativeCacheKey(compiler, flags, linkerArguments,
+            tracy is null ? source : source + '\0' + FletCCompiler.TracyHeaderSource + '\0' + tracy.ClientKey);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
         string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "program.exe" : "program");
 
@@ -447,7 +492,7 @@ internal sealed partial class Cli
             using (RiverLoader loader = new(_out, "Compiling natively"))
             {
                 loader.Report(0.2, "Compiling natively", Path.GetFileName(compiler));
-                build = await BuildNative(compiler, flags, linkerArguments, directory, binary, source);
+                build = await BuildNative(compiler, flags, linkerArguments, directory, binary, source, extraFiles);
                 loader.Complete(success: build.exitCode == 0);
             }
             if (build.exitCode != 0)
@@ -455,13 +500,13 @@ internal sealed partial class Cli
                 Fail("The C compiler rejected the generated code",
                     Terminal.Truncate(build.error.Trim(), 4000),
                     "That is a C backend defect, not a problem with your program: it runs on the VM (--vm).");
-                return FailureExitCode;
+                return (null, FailureExitCode);
             }
             _out.Error(_out.Dim($"  compiled natively with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}, " +
                 "cached"));
         }
 
-        return RunBinary(binary);
+        return (binary, 0);
     }
 
     /// <summary>Whether the entry file itself declares a parameterless <c>main</c>.</summary>
@@ -534,8 +579,11 @@ internal sealed partial class Cli
     /// The native program's <c>main</c>: run the top-level code, then the entry function and print its result,
     /// report a Froglet error as "CODE: message" on standard error with exit code 2, and release the globals.
     /// </summary>
-    private static string NativeMainSource(string program, string? entryFunction, string? returnType)
+    private static string NativeMainSource(string program, string? entryFunction, string? returnType, bool tracy = false)
     {
+        // An instrumented build (froglet-tracy.h): the tee of standard output.
+        string start = tracy ? "    froglet_tracy_program_start();\n" : "";
+        string end = tracy ? "    froglet_tracy_program_end();\n" : "";
         string call = entryFunction is null
             ? ""
             : returnType == "void"
@@ -568,7 +616,7 @@ internal sealed partial class Cli
             }
 
             int main(void) {
-                FrogletStatus status = FROGLET_OK;
+            {{start}}    FrogletStatus status = FROGLET_OK;
                 {{program}}(&status);
             {{call}}    int exit_code = 0;
                 if (status.code != NULL) {
@@ -577,7 +625,7 @@ internal sealed partial class Cli
                     exit_code = 2;
                 }
                 flet_program_release();
-                return exit_code;
+            {{end}}    return exit_code;
             }
 
             """;
@@ -595,7 +643,8 @@ internal sealed partial class Cli
     }
 
     private static async Task<(int ExitCode, string Error)> BuildNative(string compiler, string[] flags,
-        IReadOnlyList<string> linkerArguments, string directory, string binary, string source)
+        IReadOnlyList<string> linkerArguments, string directory, string binary, string source,
+        IReadOnlyDictionary<string, string>? extraFiles = null)
     {
         // Built in a sibling folder and moved into place, so a failed or interrupted build never leaves a
         // half-written binary in the cache.
@@ -606,6 +655,8 @@ internal sealed partial class Cli
             await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
             await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.c"), FletCCompiler.RuntimeSource);
             await File.WriteAllTextAsync(Path.Combine(staging, "program.c"), source);
+            foreach ((string name, string text) in extraFiles ?? new Dictionary<string, string>())
+                await File.WriteAllTextAsync(Path.Combine(staging, name), text);
             string output = Path.Combine(staging, Path.GetFileName(binary));
             List<string> arguments = [.. flags, "-I", staging, Path.Combine(staging, "program.c"),
                 Path.Combine(staging, "froglet-rt.c"), "-o", output, .. linkerArguments];
@@ -645,10 +696,12 @@ internal sealed partial class Cli
     /// Runs the native program with its output streaming through. Its standard error is read: a Froglet error
     /// arrives there as "CODE: message" with exit code 2, and is reported the way the VM reports one.
     /// </summary>
-    private int RunBinary(string binary)
+    private int RunBinary(string binary, IReadOnlyDictionary<string, string>? environment = null)
     {
         Console.Out.Flush();
         ProcessStartInfo info = new(binary) { UseShellExecute = false, RedirectStandardError = true };
+        foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
+            info.Environment[name] = value;
         using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
         string error = process.StandardError.ReadToEnd();
         process.WaitForExit();

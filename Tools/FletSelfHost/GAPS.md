@@ -591,3 +591,30 @@ is fixed.
   own folder (FLET1302 on `...\Compilation\Semantics\Runtime\FletTypeFacts.flet`), not against the project root where
   project.pad is. Each file of the port was checked through an entry file at the root of a copy of the package. Imports
   should resolve from the folder of project.pad when the checked file sits below it.
+- **The IL tier and the native backend refuse a nullable `if` expression.** `T? t = if (c) next() else null;`, where
+  `next()` returns a class T, is FLETIL1305 "Control-flow paths have incompatible IL stacks"; the same as an `if`
+  statement that assigns `t` compiles. The native backend inherits it (FLETC1503, the typed lowering refused the
+  function). The port has 50 such expressions (in the parser, the bytecode compiler and FletTypeFacts), the first
+  refused being Parser.parseBinaryExpression, so `frog run --il` and `frog run --native` both stop there and only
+  the virtual machine runs the port. The port keeps the C# shape; the fix belongs in the typed lowering. Only the
+  first refusal is known: the tiers report one at a time. The repro:
+
+  ```
+  class T {
+      var v: Int = 1;
+  }
+
+  fun next(): T {
+      return T();
+  }
+
+  fun f(c: Bool): Int {
+      T? t = if (c) next() else null;
+      if (t == null) {
+          return 0;
+      }
+      return 1;
+  }
+
+  print(f(true));
+  ```

@@ -90,7 +90,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             again = again[..again.IndexOf("diagnostics ", StringComparison.Ordinal)] + diagnostics;
             if (again != written)
             {
-                failures.Add(FirstDifference(path, written, again));
+                failures.Add(FletSelfHostParityTests.FirstDifference(path, written, again));
                 continue;
             }
             string? mismatch = CompareRuns(path, module);
@@ -126,6 +126,38 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         AssertParity(files, run: false);
     }
 
+    public static TheoryData<int> LiteralShardIndexes => FletSelfHostParityTests.LiteralShardIndexes;
+
+    /// <summary>
+    /// The test literals of <see cref="FletSelfHostParityTests.EveryTestLiteralLexesAndParsesAsInCSharp"/>, compiled
+    /// (not run: a literal is any text, a program that loops or reads files included). Under the same trait and in the
+    /// same shards: <c>dotnet test --filter "Category=SelfHostLiterals"</c>.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "SelfHostLiterals")]
+    [MemberData(nameof(LiteralShardIndexes))]
+    public void EveryTestLiteralCompilesAsInCSharp(int shard)
+    {
+        List<string> literals = FletSelfHostTestLiterals.Extract(
+            Path.Combine(FletSelfHostPaths.RepositoryRoot(), "Tests", "Froglet.Tests"));
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-bc-literals").FullName;
+        try
+        {
+            List<string> files = [];
+            for (int index = shard; index < literals.Count; index += FletSelfHostParityTests.LiteralShards)
+            {
+                string path = Path.Combine(directory, $"{index:D5}.flet");
+                File.WriteAllText(path, literals[index], new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: false);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
     private void AssertParity(IReadOnlyList<string> files, bool run)
     {
         Assert.NotEmpty(files);
@@ -152,7 +184,8 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             int same = 0;
             for (int index = 0; index < files.Count; index++)
             {
-                string expected = Reference(files[index], host);
+                // As it reads back from UTF-8, as the port's dump does (FletSelfHostParityTests.ThroughUtf8).
+                string expected = FletSelfHostParityTests.ThroughUtf8(Reference(files[index], host));
                 string actual = File.ReadAllText(Path.Combine(directory, $"compile-{index}.txt"), Encoding.UTF8);
                 string? portSkip = actual.Split('\n').FirstOrDefault(line => line.StartsWith("diag FLETSH", StringComparison.Ordinal));
                 if (portSkip is not null)
@@ -162,7 +195,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
                 }
                 if (expected != actual)
                 {
-                    differences.Add(FirstDifference(files[index], expected, actual));
+                    differences.Add(FletSelfHostParityTests.FirstDifference(files[index], expected, actual));
                     continue;
                 }
                 same++;
@@ -209,30 +242,6 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             return null;
         return $"run {path}: C# printed {expected.Output.Length} chars (error {expected.Error ?? "none"}), the port's module " +
                $"{actual.Output.Length} chars (error {actual.Error ?? "none"})" +
-               FirstDifference("", expected.Output, actual.Output);
-    }
-
-    private static string FirstDifference(string path, string expected, string actual)
-    {
-        string[] expectedLines = expected.Split('\n');
-        string[] actualLines = actual.Split('\n');
-        int line = 0;
-        while (line < expectedLines.Length && line < actualLines.Length && expectedLines[line] == actualLines[line])
-            line++;
-        string expectedLine = line < expectedLines.Length ? expectedLines[line] : "<end>";
-        string actualLine = line < actualLines.Length ? actualLines[line] : "<end>";
-        // A source line holds a whole file: show where in it the two part, not its start.
-        int column = 0;
-        while (column < expectedLine.Length && column < actualLine.Length && expectedLine[column] == actualLine[column])
-            column++;
-        return $"{path} line {line + 1}, column {column + 1}:\n  C#:      " + Window(expectedLine, column) +
-               "\n  Froglet: " + Window(actualLine, column);
-    }
-
-    private static string Window(string line, int column)
-    {
-        int start = Math.Max(0, column - 80);
-        int end = Math.Min(line.Length, column + 120);
-        return (start > 0 ? "..." : "") + line[start..end] + (end < line.Length ? "..." : "");
+               FletSelfHostParityTests.FirstDifference("", expected.Output, actual.Output);
     }
 }

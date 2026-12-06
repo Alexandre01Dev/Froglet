@@ -7,7 +7,7 @@ import Text.SourceText.{SourceText};
 import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Hosting.FletHost.{FletHost};
-import CompileDriver.{compileSource};
+import CompileDriver.{compileSource, CompiledSource};
 
 /// Runs `phase` (lex, parse or compile) over the files of `listPath` (one path per line; what follows a tab is
 /// ignored), `warmups` + `runs` times. The compile phase reads the host's native surface from `surfacePath`. Returns 0,

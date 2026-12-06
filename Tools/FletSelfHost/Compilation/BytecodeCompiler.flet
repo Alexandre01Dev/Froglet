@@ -1,7 +1,7 @@
 // Port of Froglet/Compilation/BytecodeCompiler.cs and its partial files (BytecodeCompiler.*.cs), as one class:
 // Froglet has no partial classes and no import cycles (GAPS.md §13). Each C# file is a section marked
 // `// ==== Froglet/<path> ====`; the types C# nests in BytecodeCompiler follow the class.
-// Generated from the parts in C:/lf-build/selfhost-scratch/compiler by assemble.sh; edit the parts.
+// Written one part per C# file and assembled once; this file is now the one to edit (COMPARISON.md, Porting rule).
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
