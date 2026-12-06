@@ -65,7 +65,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             string owner = PackageOwner.Of(package.Name, firstOwners.GetValueOrDefault(package.Name));
             return new Card(package.Name, SafeUrl.Path("packages", package.Name), package.Latest ?? "",
                 package.Description ?? "No description.", Format.Count(package.Downloads), Format.Ago(package.UpdatedAt),
-                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner), Commands: package.Commands ?? "");
+                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner), Commands: package.Commands ?? "",
+                Pack: package.Kind == RegistryService.FrogletPack);
         }).ToList();
     }
 
@@ -167,7 +168,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             TabOf(self, "readme", tab, "book", "Readme", null),
             TabOf(self, "code", tab, "package", "Code", files.Count),
             TabOf(self, "versions", tab, "tag", "Versions", versions.Count),
-            TabOf(self, "dependencies", tab, "package", "Dependencies", entry.Dependencies.Count),
+            // A pack's dependencies are its members: the packages it brings.
+            TabOf(self, "dependencies", tab, "package", entry.IsPack ? "Packages" : "Dependencies", entry.Dependencies.Count),
             TabOf(self, "dependents", tab, "link", "Dependents", dependents.Count),
         ];
         // The AI tab only for a version that carries skills (or when asked by its address).
@@ -186,10 +188,12 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
                     .Select(pair => new Dependency(pair.Key, SafeUrl.Path("packages", pair.Key), pair.Value, "")).ToList()
                 : [],
             tab == "dependents"
-                ? dependents.Select(d => new Dependency(d.Package, SafeUrl.Path("packages", d.Package, d.Version), d.Range, d.Version)).ToList()
+                ? dependents.Select(d => new Dependency(d.Package, SafeUrl.Path("packages", d.Package, d.Version), d.Range, d.Version,
+                    d.Kind == RegistryService.FrogletPack)).ToList()
                 : [],
             meta,
-            tab == "ai" ? await AiTabAsync(name, shown, c) : null);
+            tab == "ai" ? await AiTabAsync(name, shown, c) : null,
+            tab == "dependencies" && entry.IsPack && await registry.PackOfAsync(name, shown, c) is { } contents ? PackViewOf(contents) : null);
         RunPage? run = readme is not null && HasRunnable(readme) && registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames
             ? new RunPage(host, frames + host.Base)
             : null;
@@ -384,9 +388,44 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             coloured ? "" : content, cut ? Format.Bytes(MaxShownFileBytes) : ""));
     }
 
+    /// <summary>
+    /// The Packages tab of a pack (Docs/FROGPKG.md, "Packs"): each member with its range and the version it takes today,
+    /// then what they bring in turn, each with what a reader checks before trusting it.
+    /// </summary>
+    internal static PackView PackViewOf(PackContents contents)
+    {
+        PackRow Row(string name, string range, PackPackage? taken)
+        {
+            List<Pill> pills = [];
+            if (taken is null)
+            {
+                pills.Add(new Pill("nothing fits", "bad", "alert", "No published version in this range resolves with the other packages"));
+                return new PackRow(name, SafeUrl.Path("packages", name), range, "", "", pills, []);
+            }
+            if (taken.Kind == FrogPublishedVersion.PackKind)
+                pills.Add(new Pill("pack", "pre", "package", "A pack: it brings packages of its own"));
+            pills.Add(taken.Signer is null
+                ? new Pill("unsigned", "warn", Title: "Nothing proves who made this version")
+                : new Pill("signed", "ok", "shield", "Signed by " + taken.Signer));
+            if (taken.Yanked)
+                pills.Add(new Pill("yanked", "bad", Title: "Its publisher withdrew it"));
+            if (taken.Young)
+                pills.Add(new Pill("new: 24 h cooldown", "warn", "clock", "Published within the cooldown: frog add asks before taking it"));
+            return new PackRow(name, SafeUrl.Path("packages", name, taken.Version), range, taken.Version, taken.Publisher ?? "", pills,
+                taken.Capabilities.Select(cap => new Capability(cap, FletCapabilities.Describe(cap))).ToList());
+        }
+
+        return new PackView(
+            contents.Members.Select(member => Row(member.Name, member.Range, member.Resolved)).ToList(),
+            contents.Brings?.Select(package => Row(package.Name, "", package)).ToList() ?? [],
+            contents.Error ?? "");
+    }
+
     private static List<Pill> Status(VersionRecord record, FrogPackageIndex index)
     {
         List<Pill> badges = [];
+        if (record.Entry.IsPack)
+            badges.Add(new Pill("pack", "pre", "package", "Brings other packages and has no code of its own"));
         if (record.Entry.Signature is not null)
             badges.Add(new Pill("signed", "ok", "shield"));
         if (record.Yanked)

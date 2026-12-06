@@ -579,6 +579,41 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
     /// </summary>
     public async Task<Dictionary<string, object?>?> PackContentsAsync(string name, string version, CancellationToken cancellation = default)
     {
+        if (await PackOfAsync(name, version, cancellation).ConfigureAwait(false) is not { } pack)
+            return null;
+        Dictionary<string, object?> Describe(PackPackage package) => new()
+        {
+            ["young"] = package.Young,
+            ["name"] = package.Name,
+            ["version"] = package.Version,
+            ["kind"] = package.Kind,
+            ["capabilities"] = package.Capabilities,
+            ["signer"] = package.Signer,
+            ["owner"] = package.Owner,
+            ["publisher"] = package.Publisher,
+            ["yanked"] = package.Yanked,
+        };
+        return new Dictionary<string, object?>
+        {
+            ["version"] = pack.Version,
+            ["capabilities"] = pack.Capabilities,
+            ["members"] = pack.Members.Select(member => new Dictionary<string, object?>
+            {
+                ["name"] = member.Name,
+                ["range"] = member.Range,
+                ["resolved"] = member.Resolved is { } resolved ? Describe(resolved) : null,
+            }).ToArray(),
+            ["brings"] = pack.Brings?.Select(Describe).ToArray(),
+            ["error"] = pack.Error,
+        };
+    }
+
+    /// <summary>
+    /// What the pack <paramref name="name"/> <paramref name="version"/> brings today, as <see cref="PackContentsAsync"/>
+    /// says it (the API) and the package page shows it; null when that version is not a pack's.
+    /// </summary>
+    public async Task<PackContents?> PackOfAsync(string name, string version, CancellationToken cancellation = default)
+    {
         FrogPackageIndex? index = await IndexAsync(name, cancellation).ConfigureAwait(false);
         if (index?.Find(version) is not { IsPack: true } pack)
             return null;
@@ -601,35 +636,18 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
         }
 
         DateTimeOffset now = _time.GetUtcNow();
-        Dictionary<string, object?> Describe(FrogResolvedPackage package) => new()
-        {
-            ["young"] = FrogCooldown.IsTooNew(package.Published, FrogCooldown.Default, now),
-            ["name"] = package.Name,
-            ["version"] = package.Version,
-            ["kind"] = package.Published.Kind,
-            ["capabilities"] = package.Published.DeclaredCapabilities,
-            ["signer"] = package.Published.Signature?.KeyId,
-            ["owner"] = FletPackageNaming.OwnerOf(package.Name),
-            ["publisher"] = package.Published.Publisher,
-            ["yanked"] = package.Published.Yanked,
-        };
-        return new Dictionary<string, object?>
-        {
-            ["version"] = version,
-            ["capabilities"] = pack.DeclaredCapabilities,
-            ["members"] = members.Select(member => new Dictionary<string, object?>
-            {
-                ["name"] = member.Name,
-                ["range"] = member.Range.Text,
-                ["resolved"] = resolution?.Packages.FirstOrDefault(package => package.Name == member.Name) is { } resolved
-                    ? Describe(resolved)
-                    : null,
-            }).ToArray(),
+        PackPackage Describe(FrogResolvedPackage package) => new(
+            package.Name, package.Version, package.Published.Kind, package.Published.DeclaredCapabilities,
+            package.Published.Signature?.KeyId, FletPackageNaming.OwnerOf(package.Name), package.Published.Publisher,
+            package.Published.Yanked, FrogCooldown.IsTooNew(package.Published, FrogCooldown.Default, now));
+        return new PackContents(
+            version,
+            pack.DeclaredCapabilities,
+            members.Select(member => new PackMember(member.Name, member.Range.Text,
+                resolution?.Packages.FirstOrDefault(package => package.Name == member.Name) is { } resolved ? Describe(resolved) : null)).ToArray(),
             // What the members depend on in turn: installed with them, imported only by them.
-            ["brings"] = resolution?.Packages.Where(package => members.All(member => member.Name != package.Name))
-                .Select(Describe).ToArray(),
-            ["error"] = error,
-        };
+            resolution?.Packages.Where(package => members.All(member => member.Name != package.Name)).Select(Describe).ToArray(),
+            error);
     }
 
     /// <summary>The registry's indexes as the resolver reads them.</summary>
@@ -667,3 +685,19 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
         }
     }
 }
+
+/// <summary>What a pack's version brings today (<see cref="RegistryService.PackOfAsync"/>).</summary>
+/// <param name="Brings">What the members depend on in turn; null when they do not resolve together.</param>
+/// <param name="Error">Why the members do not resolve together any more, or null.</param>
+public sealed record PackContents(string Version, IReadOnlyList<string> Capabilities, IReadOnlyList<PackMember> Members,
+    IReadOnlyList<PackPackage>? Brings, string? Error);
+
+/// <summary>A member of a pack: its range, and the newest version that fits (null when nothing resolves).</summary>
+public sealed record PackMember(string Name, string Range, PackPackage? Resolved);
+
+/// <summary>
+/// A package a pack brings, at the version it takes today: <see cref="Young"/> when published within the cooldown
+/// (<c>frog add</c> asks before taking it).
+/// </summary>
+public sealed record PackPackage(string Name, string Version, string? Kind, IReadOnlyList<string> Capabilities, string? Signer,
+    string? Owner, string? Publisher, bool Yanked, bool Young);

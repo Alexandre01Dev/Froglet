@@ -14,7 +14,7 @@ namespace Froglet.Registry.Tests;
 /// </summary>
 public sealed class PackTests
 {
-    private static async Task<(RegistryFixture Registry, string Token, User Alice)> StartAsync()
+    internal static async Task<(RegistryFixture Registry, string Token, User Alice)> StartAsync()
     {
         RegistryFixture registry = await RegistryFixture.StartAsync(options => options.PublishPerMinute = 1000);
         User alice = await registry.UserAsync("alice");
@@ -155,7 +155,7 @@ public sealed class PackTests
 
     // ───────────────────────────── helpers ─────────────────────────────
 
-    private static byte[] Pack(RegistryFixture registry, string name, string version, string? capabilities,
+    internal static byte[] Pack(RegistryFixture registry, string name, string version, string? capabilities,
         params (string Name, string Range)[] members)
     {
         string folder = Path.Combine(registry.Root, "pack-" + Guid.NewGuid().ToString("N"));
@@ -167,7 +167,7 @@ public sealed class PackTests
         return FrogArchive.Pack(folder);
     }
 
-    private static async Task Created(RegistryFixture registry, string token, byte[] archive)
+    internal static async Task Created(RegistryFixture registry, string token, byte[] archive)
     {
         HttpResponseMessage response = await registry.PublishAsync(token, archive);
         Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());

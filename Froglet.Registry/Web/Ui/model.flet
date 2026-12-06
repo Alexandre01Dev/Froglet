@@ -17,7 +17,7 @@ export record Notice { text: String, error: Bool }
 // ───────── home, search, publisher ─────────
 
 /// A package's card; `bundled`: it ships with Froglet (`latest` is the Froglet release), no downloads nor age.
-export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String, bundled: Bool, commands: String }
+export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String, bundled: Bool, commands: String, pack: Bool }
 
 export record HomeModel {
     chrome: Chrome, recent: List<Card>, popular: List<Card>, packages: String, versions: String, downloads: String,
@@ -120,14 +120,20 @@ export record VersionRow {
     version: String, href: String, current: Bool, yanked: Bool, signed: Bool, day: String, downloads: String
 }
 
-export record Dependency { name: String, href: String, range: String, version: String }
+export record Dependency { name: String, href: String, range: String, version: String, pack: Bool }
+
+/// A package a pack brings: the range it asks (empty for what its packages bring in turn), the version taken today.
+export record PackRow { name: String, href: String, range: String, version: String, publisher: String, pills: List<Pill>, capabilities: List<Capability> }
+
+/// A pack's Packages tab: its packages, what they bring in turn, why they no longer resolve together (or empty).
+export record PackView { members: List<PackRow>, brings: List<PackRow>, error: String }
 
 export record PackageModel {
     chrome: Chrome, name: String, shown: String, versions: List<VersionLink>, pills: List<Pill>, description: String,
     install: String, yanked: Bool, tabs: List<Tab>, docsHref: String, settingsHref: String, tab: String,
     changesTitle: String, changes: List<Change>, showChanges: Bool, readme: Md?,
     files: List<FileLink>, code: CodeView?, versionRows: List<VersionRow>, dependencies: List<Dependency>,
-    dependents: List<Dependency>, meta: Meta, ai: AiTab?
+    dependents: List<Dependency>, meta: Meta, ai: AiTab?, pack: PackView?
 }
 
 export record AiFindingRow { code: String, severity: String, line: String, why: String, excerpt: String }

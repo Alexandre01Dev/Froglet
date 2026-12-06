@@ -20,7 +20,7 @@ public static class SiteModels
     /// <remarks><see cref="Bundled"/>: the package ships with Froglet (<see cref="Latest"/> is the Froglet release); the
     /// card shows a badge in place of downloads and age.</remarks>
     public sealed record Card(string Name, string Href, string Latest, string Description, string Downloads, string Ago,
-        string Owner, string Initial, string Tone, bool Bundled = false, string Commands = "");
+        string Owner, string Initial, string Tone, bool Bundled = false, string Commands = "", bool Pack = false);
 
     /// <summary>
     /// The home page. <see cref="Bundled"/>: a few of the packages that ship with Froglet <see cref="Froglet"/>, and
@@ -129,13 +129,29 @@ public static class SiteModels
     public sealed record VersionRow(string Version, string Href, bool Current, bool Yanked, bool Signed, string Day,
         string Downloads);
 
-    public sealed record Dependency(string Name, string Href, string Range, string Version);
+    /// <summary>A dependency or a dependent; <see cref="Pack"/>: a dependent that is a pack bringing this package.</summary>
+    public sealed record Dependency(string Name, string Href, string Range, string Version, bool Pack = false);
+
+    /// <summary>
+    /// A package a pack brings, in its Packages tab: the range the pack asks (empty for what the members bring in turn),
+    /// the version that range takes today (empty when nothing resolves), who published it, and what to know before
+    /// trusting it (signed or not, yanked, within the cooldown, a pack itself) and the capabilities it declares.
+    /// </summary>
+    public sealed record PackRow(string Name, string Href, string Range, string Version, string Publisher, IReadOnlyList<Pill> Pills,
+        IReadOnlyList<Capability> Capabilities);
+
+    /// <summary>
+    /// The Packages tab of a pack's version (<see cref="RegistryService.PackOfAsync"/>): its members, what they bring in
+    /// turn, and why they no longer resolve together (<see cref="Error"/>, empty when they do).
+    /// </summary>
+    public sealed record PackView(IReadOnlyList<PackRow> Members, IReadOnlyList<PackRow> Brings, string Error);
 
     public sealed record PackageModel(Chrome Chrome, string Name, string Shown, IReadOnlyList<VersionLink> Versions,
         IReadOnlyList<Pill> Pills, string Description, string Install, bool Yanked, IReadOnlyList<Tab> Tabs, string DocsHref,
         string SettingsHref, string Tab, string ChangesTitle, IReadOnlyList<Change> Changes, bool ShowChanges, Md? Readme,
         IReadOnlyList<FileLink> Files, CodeView? Code, IReadOnlyList<VersionRow> VersionRows,
-        IReadOnlyList<Dependency> Dependencies, IReadOnlyList<Dependency> Dependents, Meta Meta, AiTab? Ai = null);
+        IReadOnlyList<Dependency> Dependencies, IReadOnlyList<Dependency> Dependents, Meta Meta, AiTab? Ai = null,
+        PackView? Pack = null);
 
     /// <summary>A finding of the AI skill checks, as stored at publication: its code, refused or flagged, where, why.</summary>
     public sealed record AiFindingRow(string Code, string Severity, string Line, string Why, string Excerpt);

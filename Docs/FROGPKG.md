@@ -243,6 +243,14 @@ What the page needs, in `GET /api/v2/packages/{name}`:
 * `GET /api/v2/packages/{name}/dependents` gives each dependent's `kind`, so a member's page can list the packs that
   bring it apart from the libraries that use it; search hits carry `kind: "pack"` for a pack.
 
+The site shows it (`PackPageTests`): a pack's page carries a `pack` pill, and its Dependencies tab becomes Packages,
+for the version chosen in the version menu: what a pack is and the `frog add` line, then each package with the range
+the pack asks, the version that range takes today and who published it, signed or not, yanked, within the cooldown,
+a pack itself, and the capabilities it declares; then, under Also installed, what those packages depend on in turn.
+When they no longer resolve together the tab says why, and the packages have no version. A package's Dependents tab
+lists the packs that bring it (In packs) apart from the packages that use it (Used by); cards in search and on the
+home page mark packs. The tab and the API's `pack` are both written from `RegistryService.PackOfAsync`.
+
 ## Documentation packages
 
 A library's docs travel in its archive under `docs/` (`Froglet.Packages/FrogDocPackage.cs`):

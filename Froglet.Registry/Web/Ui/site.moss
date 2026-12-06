@@ -690,6 +690,22 @@ style sectionTitle {
     justify: space-between
     margin: 0 0 16px
     font-size: 18px
+    // A second section in the same tab.
+    variant below { margin: 32px 0 16px }
+}
+
+// A pack's Packages tab: what it is, then each package's version and tags.
+style packLead {
+    margin: 0 0 16px
+    color: fgMuted
+    font-size: 14px
+}
+
+style packTags {
+    display: flex
+    wrap: wrap
+    gap: 6px
+    align: center
 }
 
 style empty {
