@@ -68,6 +68,7 @@ export fun App(): Node {
 | `<Planned>…</Planned>` | a feature whose status is `planned` |
 | `<Term id="string">string</Term>` | a word defined in the glossary (`glossary#string`): its id must be in `coverage/glossary.tsv`, which `node Site/tools/glossary.mjs --add <file of "id — definition" lines>` extends; that command also writes the glossary page |
 | `<Xref page="learn/11-mistakes">text</Xref>` | a link to another page, checked by the build |
+| `<Diag code="FLET1216"/>` | a diagnostic code, linked to its entry in the diagnostics reference; the build fails on a code the index does not have |
 
 A feature whose status is `partial:<what>` is documented as available, with its limit written in the text.
 `superseded` and `removed` features say what replaced them, and when.
@@ -96,7 +97,8 @@ A feature whose status is `partial:<what>` is documented as available, with its 
 
 An example is a folder `examples/<page id>/<name>/`:
 
-- `main.flet`, the program; other `.flet` files beside it if it has several modules;
+- `main.flet`, the program; other `.flet` files beside it or in subfolders if it has several modules (a file
+  `util/greet.flet` is the module `util.greet`, and the page shows it under that path);
 - `expected.txt`, what it prints (or `"expected"` in `example.json`);
 - `example.json`: `{ "id": "<page id>/<name>" }`, plus as needed `expectExit` (default 0), `expectCodes` (the
   diagnostic codes a wrong program must report, for example `["FLET1004"]`), `stdin`, `caps` (`["fs"]`…), `tiers`
