@@ -152,7 +152,6 @@ internal sealed class SourceModuleGraphResult(
 internal sealed class SourceModuleGraphBuilder
 {
     private readonly Dictionary<string, FletSourceMap> _sourceMaps = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (SourceModule Module, bool IsStyle)> _providerSourceModules = new(StringComparer.Ordinal);
     private readonly FletHost _host;
     private readonly FletProjectSettings _projectSettings;
     private readonly string? _sourceRoot;
