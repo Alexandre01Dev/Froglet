@@ -41,10 +41,12 @@ internal sealed partial class BytecodeCompiler
         PatchJump(jumpToElse, _instructions.Count);
         CompileExpression(conditional.ElseExpression);
         EmitIfNumericWidening(elseType, resultType, conditional.ElseExpression.Span);
-        // Branches of different types (a class and null, an Int and an Int?) leave values the typed tiers hold in
-        // different representations, which they unify by converting on each edge into the join. A fall-through
-        // has no edge of its own to convert on, so the else branch jumps to the join too.
-        if (thenType != elseType && thenType != FletTypeFacts.Never && elseType != FletTypeFacts.Never)
+        // The branches can leave values the typed tiers hold in different representations — a class and null, an
+        // Int and an Int?, or one String read from a String? local behind a null test and one typed String — which
+        // they unify by converting on each edge into the join. A fall-through has no edge of its own to convert on,
+        // so the else branch jumps to the join too. The Froglet types alone cannot tell when the representations
+        // differ (a smart cast gives both branches the type String), so it always does, unless it never ends.
+        if (thenType != FletTypeFacts.Never && elseType != FletTypeFacts.Never)
             PatchJump(EmitJump(OpCode.Jump, conditional.Span), _instructions.Count);
         PatchJump(jumpToEnd, _instructions.Count);
     }
