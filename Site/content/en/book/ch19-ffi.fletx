@@ -59,7 +59,10 @@ export fun App(): Node {
         <p>
             The exact widths (<code>Int8</code> to <code>UInt64</code>, <code>Float32</code>), <code>Bool</code>, the
             platform-width <code>CLong</code> and <code>CULong</code>, and <code>{"List<T>"}</code> as a pointer followed by a count
-            complete the table of <Xref page="ffi/types">types across the boundary</Xref>.
+            complete the table of <Xref page="ffi/types">types across the boundary</Xref>. A list is passed as two
+            C arguments, its pointer and its count; a C function that takes the pointer alone gets a parameter
+            declared <code>ref</code> and the argument <code>ref list</code>, as
+            the page <Xref page="reference/items/extern">extern blocks</Xref> shows with <code>memset</code>.
         </p>
 
         <h2>Who owns what</h2>

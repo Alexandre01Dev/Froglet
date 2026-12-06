@@ -45,6 +45,14 @@ export fun App(): Node {
             F. A C truth value is an <code>int</code> too, compared with 0 to make a Bool.
         </p>
 
+        <h2>A list C writes into</h2>
+        <Example id="by-example/ffi/list-ref"/>
+        <p>
+            A <code>List</code> parameter is passed as two C arguments, a pointer and a count.
+            The C function <code>memset</code> takes the pointer alone, so its parameter is declared <code>ref</code> and the call
+            passes <code>ref bytes</code>; C fills the first three bytes, and the list shows them.
+        </p>
+
         <h2>A library that may be absent</h2>
         <Example id="by-example/ffi/optional-library"/>
         <p>
