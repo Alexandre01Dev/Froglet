@@ -210,6 +210,50 @@ public sealed class VirtualMachineFastPathTests
             """
         },
         {
+            "var assignments copy struct objects and nothing else",
+            """
+            struct Point {
+                Int x = 0;
+                Int y = 0;
+            }
+
+            class Box {
+                var size: Int = 0;
+            }
+
+            fun kernel(iterations: Int): Int {
+                Point origin = Point();
+                Box box = Box();
+                List<Int> items = [];
+                var checksum = 0;
+                var index = 0;
+                while (index < iterations) {
+                    var copy = origin;
+                    copy.x += index;
+                    var same = box;
+                    same.size += 1;
+                    var list = items;
+                    list.add(index);
+                    var text = "t" + str(index);
+                    Any any = box;
+                    if (index % 2 == 0) {
+                        any = copy;
+                    }
+                    var again = any;
+                    checksum += copy.x + origin.x * 100 + box.size + items.length + text.length;
+                    if (again is Point) {
+                        checksum += 1000;
+                    }
+                    origin = copy;
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(9);
+            """
+        },
+        {
             "ref parameters",
             """
             fun bump(ref value: Int, amount: Int): Void {

@@ -131,6 +131,9 @@ public sealed partial class FletVirtualMachine
         /// <summary>GetNativeProperty or CallNativeMethod: a few standard members run here (<see cref="NativeDirect"/>).</summary>
         NativeMember,
 
+        /// <summary>CopyValue: a struct object is copied, any other value is left as it is.</summary>
+        CopyValue,
+
         /// <summary>Runs the reference handler of the instruction without leaving this loop.</summary>
         Handler,
 
@@ -1621,12 +1624,13 @@ public sealed partial class FletVirtualMachine
                 return FastOp.StoreUpvalue;
             case OpCode.FreshLocalCell:
                 return FastOp.FreshLocalCell;
+            case OpCode.CopyValue:
+                return FastOp.CopyValue;
             case OpCode.CreateGlobalReference:
             case OpCode.CreateNativePropertyReference:
             case OpCode.CreateIndexReference:
             case OpCode.TypeIs:
             case OpCode.CastType:
-            case OpCode.CopyValue:
             case OpCode.MakeClosure:
             case OpCode.CreateUpvalueReference:
             case OpCode.FreshGlobalCell:
@@ -1843,6 +1847,18 @@ public sealed partial class FletVirtualMachine
                     if (sp == 0 || !_fastChecks[instruction.B].Accepts(stack[sp - 1]))
                         goto Exit;
                     break;
+
+                case FastOp.CopyValue:
+                {
+                    // Push(CopyValue(Pop())) in place: only a struct object is copied (with the next identity, as
+                    // there); every other value is itself.
+                    if (sp == 0)
+                        goto InvokeHandler;
+                    ref FletValue top = ref stack[sp - 1];
+                    if (top.Kind == FletValueKind.Object)
+                        top = CopyValue(top);
+                    break;
+                }
 
                 case FastOp.GetRecordField:
                 {
