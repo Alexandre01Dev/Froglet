@@ -1,5 +1,6 @@
 using Froglet.Packages;
 using Froglet.ProjectSystem;
+using Froglet.ProjectSystem.Bundled;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
 using Microsoft.AspNetCore.Http;
@@ -49,7 +50,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         long versions = await Store.VersionCountAsync(c);
         long downloads = await Store.DownloadTotalAsync(c);
         HomeModel model = new(await ChromeAsync(context), await CardsAsync(recent, c), await CardsAsync(popular, c), Format.Count(packages), Format.Count(versions),
-            Format.Count(downloads));
+            Format.Count(downloads), BundledCards(Bundled.All.OrderBy(package => package.Kind != FletBundledPackageKind.Library).ThenBy(package => package.Owner != "std").Take(HomeBundledCount)),
+            Bundled.All.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Bundled.FrogletVersion);
         return Show("Froglet packages", "HomePage", model);
     }
 
@@ -71,9 +73,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         string query = context.Request.Query["q"].ToString();
         if (query.Length > 200)
             query = query[..200];
-        List<PackageSummary> hits = await Store.SearchAsync(query, 50, context.RequestAborted);
-        SearchModel model = new(await ChromeAsync(context, query), query, FrogFormat.Count(hits.Count, "package", "packages"),
-            await CardsAsync(hits, context.RequestAborted));
+        // The packages that ship with Froglet first, as /api/v2/search lists them, then the registry's.
+        List<Card> cards = BundledCards(Bundled.Search(query));
+        cards.AddRange(await CardsAsync(await Store.SearchAsync(query, 50, context.RequestAborted), context.RequestAborted));
+        SearchModel model = new(await ChromeAsync(context, query), query, FrogFormat.Count(cards.Count, "package", "packages"), cards);
         return Show("Search " + query, "SearchPage", model);
     }
 
@@ -93,8 +96,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         List<Suggestion> hits = [];
         if (query.Trim().Length > 0)
         {
+            foreach (FletBundledPackage package in Bundled.Search(query).Take(SuggestLimit))
+                hits.Add(new Suggestion(package.Name, Bundled.FrogletVersion, package.Description));
             foreach (PackageSummary hit in await Store.SearchAsync(query, SuggestLimit, context.RequestAborted))
-                if (hit.Latest is not null)
+                if (hit.Latest is not null && hits.Count < SuggestLimit)
                     hits.Add(new Suggestion(hit.Name, hit.Latest, hit.Description ?? ""));
         }
         return Results.Text(SiteUi.ToJson(new Suggestions(query, hits)), "application/json; charset=utf-8");
@@ -107,6 +112,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     public async Task<IResult> Package(HttpContext context, string name, string? version)
     {
         CancellationToken c = context.RequestAborted;
+        if (Bundled.Find(name) is { } bundled)
+            return await BundledPackage(context, bundled, version);
+        if (BundledPackages.IsToolchainName(name))
+            return await NotFound(context, $"No package '{name}' ships with Froglet {Bundled.FrogletVersion}, and no one else may publish under that name.");
         if (!FletPackageMetadata.IsValidName(name) || (version is not null && !FletPackageMetadata.TryParseVersion(version, out _)))
             return await NotFound(context, "No such package.");
         PackageSummary? package = await Store.PackageAsync(name, c);
@@ -333,6 +342,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     public async Task<IResult> Publisher(HttpContext context, string name)
     {
         CancellationToken c = context.RequestAborted;
+        if (FletPackageNaming.IsLanguageOwner(name))
+            return await ToolchainOwner(context, name);
         if (!FrogRegistryTokens.IsValidOwner(name) || await Store.UserAsync(name, c) is not { Disabled: false } user)
             return await NotFound(context, $"There is no publisher '{name}'.");
         List<PackageSummary> packages = await Store.PackagesOfAsync(user.Id, c);

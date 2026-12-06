@@ -1,4 +1,5 @@
-/// The home page, the search results and a publisher's page: lists of package cards.
+/// The home page, the search results, a publisher's page and the packages that ship with Froglet: lists of package
+/// cards.
 include std.dom;
 include std.ui;
 include "site.moss" as s;
@@ -17,11 +18,42 @@ export fun Cards(cards: List<m.Card>): Node {
         return <Empty title="No package yet" text="Publish the first one with frog publish."/>;
     }
     return <ul class={s.cards}>{for (c in cards) <li><a class={s.card(link: true)} href={c.href}>
-        <div class={s.cardTitle}><span class={s.cardName}>{c.name}</span><span class={s.pill}>{c.latest}</span></div>
+        <div class={s.cardTitle}><span class={s.cardName}>{c.name}</span><span class={s.pill}>{c.latest}</span>{if (c.bundled) <span class={s.pill(tone: PillTone.pre)} title="Ships with Froglet: nothing to install">bundled</span>}</div>
         {CardOwner(c)}
         <p class={s.cardDesc}>{c.description}</p>
-        <div class={s.cardMeta}><span class={s.cardMetaItem}><Icon name="download" cls={s.icon}/>{c.downloads}</span><span class={s.cardMetaItem}><Icon name="clock" cls={s.icon}/>{c.ago}</span></div>
+        <CardMeta c={c}/>
     </a></li>}</ul>;
+}
+
+/// A card's last line: downloads and age, or, for a package that ships with Froglet, which release brings it.
+fun CardMeta(c: m.Card): Node {
+    if (c.bundled) {
+        return <div class={s.cardMeta}><span class={s.cardMetaItem}><Icon name="package" cls={s.icon}/>Ships with Froglet {c.latest}</span></div>;
+    }
+    return <div class={s.cardMeta}><span class={s.cardMetaItem}><Icon name="download" cls={s.icon}/>{c.downloads}</span><span class={s.cardMetaItem}><Icon name="clock" cls={s.icon}/>{c.ago}</span></div>;
+}
+
+/// The home page's packages that ship with Froglet: a few, and a link to all of them.
+fun BundledSection(model: m.HomeModel): List<Node> {
+    if (model.bundled.length == 0) {
+        const none: List<Node> = [];
+        return none;
+    }
+    const nodes: List<Node> = [
+        <h2 class={s.sectionTitle}><span>Ships with Froglet {model.froglet}</span><a class={s.muted} href="/bundled">All {model.bundledCount}</a></h2>,
+        Cards(model.bundled)
+    ];
+    return nodes;
+}
+
+/// Every package that ships with Froglet, or one owner's (std, froglet).
+export fun BundledListBody(model: m.BundledListModel): List<Node> {
+    const nodes: List<Node> = [
+        <div class={s.pkgHeader}><h1 class={s.pkgTitle}>{model.title}</h1><span class={s.pill(tone: PillTone.pre)}>bundled</span></div>,
+        <p class={s.pkgLead}>{model.lead}</p>,
+        Cards(model.packages)
+    ];
+    return nodes;
 }
 
 export fun HomeBody(model: m.HomeModel): List<Node> {
@@ -42,7 +74,10 @@ export fun HomeBody(model: m.HomeModel): List<Node> {
         <h2 class={s.sectionTitle}>Most downloaded</h2>,
         Cards(model.popular)
     ];
-    return nodes;
+    var all: List<Node> = [];
+    for (n in nodes) { all.add(n); }
+    for (n in BundledSection(model)) { all.add(n); }
+    return all;
 }
 
 export fun SearchBody(model: m.SearchModel): List<Node> {
