@@ -141,7 +141,7 @@ project std.http {
 - **`kind`**: `library` (the default), `syntax` (a source-module provider, a grammar), `feature` (lowering handlers).
   A library lists at least one module.
 - **`modules`** lists the module paths a program imports or includes; **`internal`** the ones the package uses
-  itself; **`aliases`** older paths of its modules. A module is claimed by one package only.
+  itself; **`aliases`** older paths of its one module (a package with aliases lists exactly one). A module is claimed by one package only.
 - **`implementation`** names the C# types behind the package, by role: `module` (`IFletModule`, the natives the VM
   and typed IL call), `generated` (`IFletGeneratedModuleProvider`, Froglet source served as a module), `provider`
   (`IFletSourceModuleProvider`) and `lowering` (`IFletLoweringHandler`); a role takes one type or a list. These names
@@ -183,6 +183,9 @@ its page says so (`std` is the module every file includes, `std.core` the packag
 **aliases** declared in the manifest (`aliases http`), resolved to the same module, with no warning for now (the
 owner-names migration keeps old package names the same way). `frog migrate` rewrites `include http` to
 `include std.http` when asked. A forbid, a capability error or a docs link names the package (`std.http`).
+Done in phase 2: the host keeps an alias when it registers the module and nothing of the alias's own name
+(`FletHost.CanonicalModuleName`); `alias.f` is the module's own function; a file's `exclude` matches either path;
+FLET1736 names `std.http` and quotes the manifest's `include http` line as written.
 
 ### 4.4 `frog add`, `remove`, `search`, `doc`
 
