@@ -31,22 +31,22 @@ then documents 0.1.0 and marks later work "unreleased" or "upcoming". The user c
 
 **Answer (2026-12-06)**: yes, documented now with an "upcoming" badge naming the branch.
 
-## S6. When the specification document and the compiler disagree — open, deadline 2026-12-09
+## S6. When the specification document and the compiler disagree — answered
 
 `FROGLET_SPEC.md` (the written description of the language) says one thing in about forty places and the compiler
 does another: for example the specification puts `??` below `||` in priority while the compiler gives them the same
-level, and it lists fields of `Error` that the compiler does not have. **Default**: the site describes what the
+level, and it lists fields of `Error` that the compiler does not have. **Answer (2026-12-06)**: yes. The site describes what the
 compiler really does (every example on the site runs, so it cannot describe something that does not work); each
 difference is listed on one page, `reference/spec-differences`, so the specification or the compiler can be fixed
 later.
 
-## S7. Naming Froglet's creator in "How Froglet was made" — open, deadline 2026-12-09
+## S7. Naming Froglet's creator in "How Froglet was made" — answered
 
 The history part tells how Froglet was built, from the commits and the decision log. **Question**: may it name
-you as Froglet's creator, and under which name? **Default**: no person is named ("the author"); no e-mail,
-address or machine name appears.
+you as Froglet's creator, and under which name? **Answer (2026-12-06)**: the history names the creator "Alexandre Taillet", the name only: no e-mail,
+address or other personal detail.
 
-## S8. Licence — open, deadline 2026-12-16
+## S8. Licence — open, deadline 2026-12-16 (still open on 2026-12-06)
 
 A licence is the text that says what others may do with Froglet: use it, modify it, sell programs made with it,
 redistribute it. Examples: MIT or Apache-2.0 (open source, anyone may use and modify it), or "all rights reserved"
@@ -54,9 +54,9 @@ redistribute it. Examples: MIT or Apache-2.0 (open source, anyone may use and mo
 are marked proprietary, and one tool (FletSelfHost) says MIT. **Default**: the site states no licence until the
 user chooses one (this joins the open question Q19).
 
-## S9. Private addresses on a public page — open, deadline 2026-12-09
+## S9. Private addresses on a public page — answered
 
 Some commands and installers are set to the home network's machines: the frogpkg registry at a local-network
 address, the private forge, an SSH address. On a public site these would reveal the home network and would not work
-for a reader anyway. **Default**: the site never prints them; it says "your registry's address" and explains the
+for a reader anyway. **Answer (2026-12-06)**: no home address on the site (registry, forge, SSH); it never prints them; it says "your registry's address" and explains the
 settings that choose it (`FROG_REGISTRY`, `--registry`, the `registry` line of `project.pad`).
