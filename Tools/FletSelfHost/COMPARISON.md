@@ -146,6 +146,7 @@ Announced by branches in flight, not on main yet:
 | feat/caps-forbid, feat/caps-grants, feat/caps-fletmod | The manifest's `forbid` enforced at resolution (FLET1739, FLET1747: SourceModuleGraph.CheckForbidden, FletProjectManifest.Forbids, FletInstalledPackages), `capability net/fs/fs-read/env` lines, FletPackageMetadata. The port's manifest view, FletInstalledPackages and SourceModuleGraph follow; not ported: the runtime grants (FLET3006), std.fs and std.env, the .fletbc file and its verifier, the C backend's HostCalls |
 | feat/std-packages | Phase 1 (e096ed35): Froglet/ProjectSystem/Bundled, a catalog of the packages shipped with Froglet; no compiler change. Phase 2: http, fory and codec become std.http, std.fory and std.codec, the old names silent aliases (FletHost.CanonicalModuleName, ModuleAliases); SourceModuleGraph normalizes `exclude`, FLET1736 names the module as written. The port follows in FletHost (its surface needs the aliases), SourceModuleGraph and the bytecode compiler's `excludedAutoIncludes` check |
 | feat/tool-commands | The manifest's `commands`, `sandbox` and `tools` blocks (FLET1527 to FLET1529), std.cli (FLET3007), FLET3006's messages, frog.lock's tools. Nothing to port: the port does not read manifests, and std.cli reaches it through the host's surface |
+| feat/private-deps | The manifest's `registries` block and `registry`/`path` dependencies, frog.lock format 2, git+ssh, path packages in FletInstalledPackages, FLET1516 to FLET1518, FLET1524 and FLET1732 messages. Nothing to port: the port reads no manifest or lock, and its FletInstalledPackages keeps only the lookups the compiler makes |
 
 ## Size
 
@@ -246,9 +247,10 @@ steadier than the times. The whole run took 118 seconds.
 | literal sample | lex + parse | 300 | 6 ms (6–7 ms) | 281 ms (281–323 ms), ×46 | refused | refused |
 | literal sample | compile | 294 | 66 ms (63–77 ms) | 1.21 s (1.16–1.21 s), ×18 | refused | refused |
 
-- **Outside the timed rounds,** a `frog run --vm` of the port spends 34 s (median of its 2 processes): the C# compiler
-  compiling the port's 28,600 lines to bytecode, the VM's start, reading the inputs, and the compile phase's choice of
-  files. The C# side spends 0.3 s a process.
+- **What a user of the port feels first is not in the table:** before its first round, each `frog run --vm` of the
+  port spends 34 s (median of its 2 processes) outside the timed rounds. That is the C# compiler compiling the port's
+  28,600 lines to bytecode, the VM's start, reading the inputs, and the compile phase's choice of files. The C# side
+  spends 0.3 s a process. Each `frog run` of the port paid it again: both processes compiled the port anew.
 - **IL and native refuse the port** (GAPS.md, Bugs found): `T? t = if (c) next() else null;` stops the IL tier with
   FLETIL1305 and so the native tier with FLETC1503. They are recorded as refused and not run; fix/il-nullable-if-join
   fixes it, and the two tiers are to be timed when it lands (`TIERS="vm il native"`).
