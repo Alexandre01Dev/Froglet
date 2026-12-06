@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.ProjectSystem;
 
 namespace Froglet.Js.Web;
 
@@ -134,9 +135,11 @@ public static partial class FletWebSite
             string page = Path.ChangeExtension(file, ".html");
             if (File.Exists(page) && !FletPage.IsGenerated(File.ReadAllText(page)))
                 continue; // The application has a page of its own, which names it.
-            string name = Path.GetFileNameWithoutExtension(file);
+            // Its title and colours from the project's manifest (app title, app theme-color), else its file's name.
+            FletProjectManifest? manifest = FletProjectManifest.Discover(file).Manifest;
+            string name = FletPage.TitleOf(manifest, Path.GetFileNameWithoutExtension(file));
             generatedPages[page] = FletPage.Generate(name, Path.GetFileName(file), StyleSheetsBeside(file),
-                new Dictionary<string, string>(), FletPage.ManifestBeside(file));
+                new Dictionary<string, string>(), FletPage.ManifestBeside(file), FletPageTheme.Of(manifest));
             generatedLogic[page] = Path.GetFullPath(file);
         }
 

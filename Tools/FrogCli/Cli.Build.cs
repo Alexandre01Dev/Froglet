@@ -215,9 +215,7 @@ internal sealed partial class Cli
         string html = existing is not null && !FletPage.IsGenerated(existing)
             ? FletPage.WithTemplates(existing, templates)
             : FletPage.Generate(
-                manifest?.Platforms.Setting("app", "title") is [_, ..] title
-                    ? string.Join(" ", title)
-                    : Path.GetFileNameWithoutExtension(application ?? entry),
+                FletPage.TitleOf(manifest, Path.GetFileNameWithoutExtension(application ?? entry)),
                 Path.GetFileName(application ?? entry),
                 Froglet.Js.Web.FletWebSite.StyleSheetsBeside(page), templates, FletPage.ManifestBeside(page),
                 FletPageTheme.Of(manifest));

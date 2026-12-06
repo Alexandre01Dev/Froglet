@@ -3180,7 +3180,8 @@ drive or root; `/` or `\` separate segments), named once; anything else is `FLET
 | `public public` | `public = "public"` | its files are copied into the site as they are, sub-folders kept (a web app manifest, icons), before the page is written, so the page links `manifest.json` when it is there |
 
 String includes (`include "../styles/app.moss"`) stay relative to the including file. The page a build writes
-carries the project's data: its title is `app title` (else the application's file name), and `app theme-color` and
+(`frog build --lib`, and `frog build --target web` for an application without a page of its own, from the nearest
+manifest above it) carries the project's data: its title is `app title` (else the application's file name), and `app theme-color` and
 `app theme-color-dark` (§15.4.2) become `<meta name="theme-color">` lines, one per colour scheme
 (`media="(prefers-color-scheme: light)"`, `…dark`) when both are given:
 
