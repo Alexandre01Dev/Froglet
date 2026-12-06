@@ -22,8 +22,24 @@ public sealed class ExamplesCommandTests : IDisposable
         string folder = Path.Combine(_root, "examples", relative);
         Directory.CreateDirectory(folder);
         foreach ((string name, string text) in files)
-            File.WriteAllText(Path.Combine(folder, name), text);
+        {
+            string path = Path.Combine(folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+        }
         return folder;
+    }
+
+    /// <summary>A file of the repository (the dialogue language's example and what it lowers to).</summary>
+    private static string Repository(params string[] parts)
+    {
+        for (DirectoryInfo? folder = new(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            string path = Path.Combine([folder.FullName, .. parts]);
+            if (File.Exists(path))
+                return File.ReadAllText(path);
+        }
+        throw new FileNotFoundException(string.Join('/', parts));
     }
 
     private Task<(int Exit, string Output)> Frog(params string[] arguments) =>
@@ -152,11 +168,14 @@ public sealed class ExamplesCommandTests : IDisposable
         string readme = Path.Combine(package, "README.md");
         Dictionary<string, string> environment = new() { ["FROG_HOME"] = Path.Combine(_root, "home"), ["NO_COLOR"] = "1" };
 
-        // The example gives what its output block says: the package is ready.
-        File.WriteAllText(readme, "# greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhi you\n```\n");
+        // The example gives what its output block says: the package is ready. A frog command on a block (frog=…), whose
+        // output is wrong here, is left to frog examples check: publish runs only what a page runs.
+        File.WriteAllText(readme, "# greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhi you\n```\n\n" +
+                                  "```froglet run frog=check,main.flet\nprint(;\n```\n\n```output\nnot this\n```\n");
         (int exit, string output) = await PackageWalkthroughTests.Frog(["publish", "--dry-run", "--plain"], package, environment);
         Assert.True(exit == 0, output);
         Assert.Matches(@"\d+ runnable examples? checked", output);
+        Assert.Contains("The command example at README.md:12 (frog check main.flet) is not checked by publish", output);
 
         // It gives something else: nothing is published, and the message says which example and why.
         File.WriteAllText(readme, "# greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhello you\n```\n");
@@ -177,6 +196,79 @@ public sealed class ExamplesCommandTests : IDisposable
         Directory.CreateDirectory(_root);
         (int exit, string output) = await Frog([.. arguments, "--plain"]);
         Assert.True(exit == 64, output);
+    }
+
+    /// <summary>The output of frog check on a file with FLET1215, as a terminal shows it (errors and all).</summary>
+    private const string CheckOutput = """
+        error FLET1215: Cannot assign a value of type 'String' to variable 'x' of type 'Int'.
+          --> main.flet:1:14
+          |
+        1 | var x: Int = "a";
+          |              ^^^
+        error: 1 error in 1 file
+          → frog explain FLET1215 shows why, with an example and its fix.
+        """;
+
+    [Fact]
+    public async Task CommandExamplesRunCheckExplainTestAndLowerAsAReaderWould()
+    {
+        Folder("tools/check", ("main.flet", "var x: Int = \"a\";\n"), ("expected.txt", CheckOutput),
+            ("example.json", "{\"command\": \"frog check main.flet\", \"expectExit\": 1, \"expectCodes\": [\"FLET1215\"]}"));
+        Folder("tools/explain", ("example.json", "{\"command\": [\"explain\", \"FLET1215\"]}"));
+        // Durations differ from run to run: any matches any.
+        Folder("tools/test", ("sum_test.flet", "fun testAdds() {\n  if (1 + 1 != 2) { throw \"no\"; }\n}\n"),
+            ("expected.txt", "ok    sum_test.flet › testAdds (5 ms)\n1 test passed\n  1 file · 1.2 s\n"),
+            ("example.json", "{\"command\": \"test sum_test.flet\"}"));
+        // Standard input reaches the command's program.
+        Folder("tools/input", ("echo_test.flet", "import std.cli.{readLine};\nvar line = readLine();\nif (line != \"in\") { throw \"read \" + line; }\n"),
+            ("stdin.txt", "in\n"), ("example.json", "{\"command\": \"test echo_test.flet\"}"));
+        // A file in a folder of its own, in a language of the workbench: frog lower prints what the dialogue becomes.
+        Folder("tools/lower", ("scenes/tavern.dlg", Repository("Examples", "Froglet", "dialogue", "tavern.dlg")),
+            ("example.json", "{\"command\": \"lower scenes/tavern.dlg\"}"),
+            ("expected.txt", Repository("Editors", "Languages", "dialogue", "corpus", "expected", "tavern.flet")));
+        File.WriteAllText(Path.Combine(_root, "examples", "tools.md"),
+            "# Tools\n\n```froglet run frog=check,main.flet exit=1 expect=FLET1215\nvar x: Int = \"a\";\n```\n\n```output\n" + CheckOutput + "\n```\n");
+
+        (int exit, string output) = await Frog("examples", "check", "examples", "--plain");
+        Assert.True(exit == 0, output);
+        foreach (string line in new[] { "✓ tools/check frog", "✓ tools/explain frog", "✓ tools/test frog", "✓ tools/input frog", "✓ tools/lower frog", "✓ tools.md:3 frog" })
+            Assert.Contains(line, output);
+        Assert.Contains("6 example checks passed", output);
+
+        // The report keeps what frog printed, its durations, its scratch folder's path read as '.'.
+        (exit, output) = await Frog("examples", "check", "examples/tools/test", "examples/tools/check", "--json");
+        Assert.True(exit == 0, output);
+        using JsonDocument report = JsonDocument.Parse(output);
+        JsonElement[] examples = report.RootElement.GetProperty("examples").EnumerateArray().ToArray();
+        Assert.Equal(2, examples.Length);
+        Assert.All(examples, example => Assert.Equal("frog", example.GetProperty("tier").GetString()));
+        JsonElement test = examples.Single(example => example.GetProperty("id").GetString() == "test").GetProperty("result");
+        Assert.Matches(@"^ok    sum_test\.flet › testAdds \(\d+ ms\)\n", test.GetProperty("stdout").GetString());
+        JsonElement check = examples.Single(example => example.GetProperty("id").GetString() == "check").GetProperty("result");
+        Assert.Equal(1, check.GetProperty("exitCode").GetInt32());
+        Assert.StartsWith("error FLET1215:", check.GetProperty("stdout").GetString());
+    }
+
+    [Fact]
+    public async Task AWrongOutputExitOrCodeAnotherCommandAPathOutsideAndCapsFail()
+    {
+        Folder("wrong", ("main.flet", "var x: Int = 1;\n"), ("expected.txt", "something else\n"),
+            ("example.json", "{\"command\": \"check main.flet\"}"));
+        Folder("exit", ("main.flet", "var x: Int = \"a\";\n"), ("example.json", "{\"command\": \"check main.flet\"}"));
+        Folder("code", ("main.flet", "var x: Int = \"a\";\n"), ("example.json", "{\"command\": \"check main.flet\", \"expectCodes\": [\"FLET1739\"]}"));
+        Folder("publish", ("example.json", "{\"command\": \"publish\"}"));
+        Folder("outside", ("example.json", "{\"command\": \"check ../../secret.flet\"}"));
+        Folder("caps", ("main.flet", "print(1);\n"), ("example.json", "{\"command\": \"check main.flet\", \"caps\": [\"net\"]}"));
+
+        (int exit, string output) = await Frog("examples", "check", "examples", "--plain");
+        Assert.True(exit == 1, output);
+        Assert.Contains("✗ wrong frog: it prints something else, from line 1.", output);
+        Assert.Contains("✗ exit frog: it exits with 1, not 0", output);
+        Assert.Contains("✗ code frog: it should report FLET1739", output);
+        Assert.Contains("'publish' is not a command an example may run", output);
+        Assert.Contains("names a path outside the example's folder", output);
+        Assert.Contains("takes no caps", output);
+        Assert.Contains("6 example checks failed of 6", output);
     }
 
     [Fact]

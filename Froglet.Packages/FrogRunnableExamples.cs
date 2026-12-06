@@ -39,6 +39,13 @@ public static class FrogRunnableExamples
     public static bool ShowsValues(string arguments) =>
         !arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("values=off", StringComparer.Ordinal);
 
+    /// <summary>
+    /// Whether the fence runs a frog command on the block (<c>frog=check,main.flet</c>: frog examples check runs it, see
+    /// Froglet.CodeRun.CodeRunCommands) rather than the block as a program: a page shows it with its output, without Run.
+    /// </summary>
+    public static bool IsCommand(string arguments) =>
+        arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(word => word.StartsWith("frog=", StringComparison.Ordinal));
+
     public static IReadOnlyList<FrogRunnableExample> Extract(string page, string markdown)
     {
         List<FrogRunnableExample> examples = [];

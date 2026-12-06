@@ -94,8 +94,11 @@ public static partial class SafeMarkdown
                 case FencedCodeBlock fenced when fenced.Info is "froglet" or "flet" &&
                                                  (fenced.Arguments ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("run"):
                     // Marked here, in the tree; turned into a runnable example after the output is checked. The
-                    // surface is a closed choice: only "console" exists, anything else is shown as not runnable here.
+                    // surface is a closed choice: only "console" exists, anything else is shown as not runnable here. A frog
+                    // command run on the block (frog=…) is code with its output, never run by the page.
                     fenced.Info = "froglet";
+                    if (FrogRunnableExamples.IsCommand(fenced.Arguments ?? ""))
+                        break;
                     fenced.GetAttributes().AddClass(FrogRunnableExamples.SurfaceOf(fenced.Arguments ?? "") == "console" ? "runnable" : "runnable-elsewhere");
                     if (!FrogRunnableExamples.ShowsValues(fenced.Arguments ?? ""))
                         fenced.GetAttributes().AddClass("values-off");

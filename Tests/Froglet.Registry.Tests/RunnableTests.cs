@@ -219,7 +219,9 @@ public sealed partial class RunnableTests
             });
             string token = await registry.TokenAsync(await registry.UserAsync("alice"));
             const string Readme = "# Greet\n\n```froglet run\nimport greet.{hello};\nprint(hello(\"you\"));\n```\n\n```output\nhi you\n```\n\n" +
-                                  "```froglet run surface=preview\nprint(2);\n```\n\n```froglet run values=off\nprint(3);\n```\n";
+                                  "```froglet run surface=preview\nprint(2);\n```\n\n```froglet run values=off\nprint(3);\n```\n\n" +
+                                  // A frog command run on its block: code with its output, never a Run (still two runnable blocks).
+                                  "```froglet run frog=check,main.flet\nprint(4);\n```\n";
             await registry.PublishAsync(token, registry.Archive("greet", files: new Dictionary<string, string> { ["README.md"] = Readme }));
             await registry.PublishAsync(token, registry.Archive("netty", source: "include http;\nexport fun f(): Int { return 1; }\n",
                 manifestExtra: "capabilities net\ninclude http", files: new Dictionary<string, string> { ["README.md"] = Readme }));

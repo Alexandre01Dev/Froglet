@@ -69,13 +69,41 @@ diagnostics, timings, values? }`). Numbers out of range are clamped, then refuse
 
 - a folder: `main.flet`, other `.flet` files, `expected.txt`, `stdin.txt`, and `example.json` (`id`, `files`,
   `expected`, `expectExit`, `expectCodes`, `caps`, `tiers`, `stdin`, `values`, `run`, `reason`, `budget`,
-  `packages`; an unknown field is an error);
+  `packages`, `command`; an unknown field is an error);
 - a `coderun-examples/1` manifest, what a site's build writes for the examples it embeds;
 - Markdown: a ```` ```froglet run ```` fence and its ```` ```output ```` block, with the words of
-  Docs/PUBLISHING.md (`exit=`, `expect=`, `caps=`, `budget=`, `norun`, `values=off`).
+  Docs/PUBLISHING.md (`exit=`, `expect=`, `caps=`, `budget=`, `norun`, `values=off`, and `frog=`, `file=`).
 
 `CodeRunExpectation` says what is wrong with a result: not run, a runner failure, a missing expected code, another
 exit code (0 when nothing else is said), another output (line ends and trailing blanks aside).
 
 `frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]` checks them all; its report
 format is `coderun-check/1`.
+
+### Command examples
+
+An example can run a frog command on its files instead of running its program, so that a page about frog's tools
+shows what frog prints, checked: `"command": "check main.flet"` in `example.json` or a manifest entry (or a list of
+words; a leading `frog` is allowed), `frog=check,main.flet` on a Markdown fence (with `file=tavern.dlg` to name the
+block's file). `CodeRunCommands` holds the rules:
+
+- the commands are `check`, `test`, `explain` and `lower`: they read files and print; none installs, publishes,
+  logs in or writes outside its folder;
+- a word is letters, digits and `. _ - / = , @ +`, and names no path outside the example's folder (`..`, a root);
+- the files are every file of the folder, in its subfolders too (a language's `.froglet/languages/…`), its own
+  `example.json`, `expected.txt` and `stdin.txt` aside: at most 64, 1 M characters in all, relative paths of
+  letters, digits and `. _ -`; it needs no `main.flet`;
+- it takes `expected`, `expectExit`, `expectCodes`, `stdin`, `run`, `reason` and `id`, and no `caps`, `packages`,
+  `budget` or `tiers`: frog runs the command as a reader would.
+
+`frog examples check` writes the files in a scratch folder and runs this frog there with the command's words, colours
+off and its errors written to its standard output (`FROG_STDERR_TO_STDOUT=1`), so the output is the terminal's, in
+order; the example's input is its standard input; past 2 minutes it is stopped. The output is compared as a
+program's is, after `CodeRunCommands.Masked`: the scratch folder's path reads `.` (or disappears before a file's
+name), and a duration (`33 ms`, `1.2 s`) matches any other. Each expected code must appear in it as a word; the exit
+code is 0 unless codes alone are given. A failure names the first line that differs. The report's tier is `frog`.
+
+`frog test` runs the example's code with frog's own host, as on a reader's machine, not in a page's sandbox: command
+examples are for a docs site's own pages, run by its CI. A page shows the command and its expected output, without
+Run; frogpkg's package pages show a `frog=` block as code, and `frog publish` warns and leaves it to
+`frog examples check`.
