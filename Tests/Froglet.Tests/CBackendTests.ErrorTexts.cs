@@ -32,4 +32,46 @@ public sealed partial class CBackendTests
         Assert.True(!emitted.IsSuccess || !emitted.Source!.Contains("{ \"E\", \"failure\"", StringComparison.Ordinal),
             "The Error was built with the literal \"E\" as its code.");
     }
+
+    // A code computed at run time, with a literal or a computed message: what a function building the Errors it is
+    // asked for does (an interpreter written in Froglet, a reader reporting a format error).
+    [Theory]
+    [InlineData("""
+        Int index = 3;
+        try { throw Error("E" + str(index), "failure number " + str(index)); }
+        catch (error: Error) { print(error.code, error.message); }
+        """)]
+    [InlineData("""
+        fun formatError(code: String, message: String, offset: Int): Error {
+            if (offset >= 0) {
+                return Error(code, "${message} (at byte ${offset})");
+            }
+            return Error(code, message);
+        }
+        for (offset in [-1, 12]) {
+            try { throw formatError("FLET6001", "the file ends early.", offset); }
+            catch (error: Error) { print(error.code, error.message); }
+        }
+        """)]
+    [InlineData("""
+        fun failWith(code: String): Error {
+            return Error(code, "a literal message");
+        }
+        try { throw failWith("MOD" + str(7)); }
+        catch (error: Error) { print(error.code, error.message); }
+        throw failWith("UNCAUGHT");
+        """)]
+    public void AnErrorCodeComputedAtRunTimeIsTheOneTheVirtualMachineGives(string source) =>
+        AssertProgramMatches(source);
+
+    // A computed code the native runtime keeps for its own uncatchable failures: the virtual machine catches it as any
+    // other; natively it could not be caught, so the program stops with FLET9032 rather than take another path.
+    [Fact]
+    public void AComputedCodeTheRuntimeKeepsStopsTheProgram() => AssertProgramMatches("""
+        fun failWith(code: String): Error {
+            return Error(code, "taken");
+        }
+        try { throw failWith("FLET" + str(9030)); }
+        catch (error: Error) { print("caught", error.code); }
+        """, nativeExpected: "status FLET9032");
 }

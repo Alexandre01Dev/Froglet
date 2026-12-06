@@ -512,7 +512,9 @@ public sealed partial class CBackendTests
     /// Runs a whole program on the virtual machine and natively, and compares what each printed and how each
     /// ended; natively, the program's globals are then released and the collector run, and no cell may be left.
     /// </summary>
-    private static void AssertProgramMatches(string source)
+    /// <remarks><paramref name="nativeExpected"/>, when given, is what the native program prints instead, where the
+    /// backend means it to differ.</remarks>
+    private static void AssertProgramMatches(string source, string? nativeExpected = null)
     {
         StringWriter output = new();
         FletHost host = new FletHostBuilder()
@@ -569,7 +571,7 @@ public sealed partial class CBackendTests
             (int exitCode, string output, string error) run = Execute(binary, [], work);
             Assert.True(run.exitCode == 0 && run.error.Length == 0,
                 $"The native binary failed:{Environment.NewLine}{run.error}");
-            Assert.Equal(expected, run.output.ReplaceLineEndings("\n"));
+            Assert.Equal(nativeExpected ?? expected, run.output.ReplaceLineEndings("\n"));
         }
         finally
         {

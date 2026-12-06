@@ -3143,6 +3143,57 @@ static inline froglet_error_value froglet_error_of_text(const char *code, Frogle
     return error;
 }
 
+/*
+ * `Error(code, message)` whose code is a String computed at run time — a function that builds the Errors it is
+ * asked for, `Error(code, text)` with the code a parameter: the code is kept as froglet_error_of_text keeps a
+ * message, and the message is such a String too or, when `literal_message` is not NULL, that literal.
+ *
+ * The runtime keeps a few codes for failures no handler may catch (froglet_catchable). The emitter refuses one of
+ * them as a literal (FLETC1513); computed, it is known only here. On the virtual machine such an Error is an
+ * ordinary one a handler catches, natively it would not be, so the program stops with FLET9032, as when a message
+ * has no exact native answer, rather than run on with a different outcome.
+ */
+static inline froglet_error_value froglet_error_of_texts(FrogletValue code, FrogletValue message,
+        const char *literal_message, int32_t site, int32_t site_length, int32_t site_source, FrogletStatus *status) {
+    froglet_error_value error = { FROGLET_OUT_OF_MEMORY, "An Error message could not be kept.", -1, 0, 0, false,
+        NULL };
+    FrogletErrorObject *entry = (FrogletErrorObject *)malloc(sizeof *entry);
+    char *code_text = entry != NULL ? froglet_text_to_cstr(froglet_as_text(code)) : NULL;
+    char *text = code_text != NULL && literal_message == NULL ? froglet_text_to_cstr(froglet_as_text(message)) : NULL;
+    if (code_text == NULL || (literal_message == NULL && text == NULL)) {
+        free(code_text);
+        free(entry);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "An Error message could not be kept.");
+        return error;
+    }
+    if (strcmp(code_text, FROGLET_LEAVE_CATCH) == 0 || strcmp(code_text, FROGLET_BARE_THROW) == 0 ||
+            strcmp(code_text, FROGLET_OUT_OF_MEMORY) == 0 || strcmp(code_text, FROGLET_KIND_MISMATCH) == 0 ||
+            strcmp(code_text, FROGLET_MESSAGE_UNAVAILABLE) == 0 || strcmp(code_text, FROGLET_FUEL_EXHAUSTED) == 0 ||
+            strcmp(code_text, "FLET5002") == 0) {
+        free(code_text);
+        free(text);
+        free(entry);
+        froglet_fail(status, FROGLET_MESSAGE_UNAVAILABLE,
+            "An Error was built with a code the native runtime keeps for failures no handler may catch.");
+        error.code = FROGLET_MESSAGE_UNAVAILABLE;
+        return error;
+    }
+    entry->value = froglet_null();
+    entry->code = code_text;
+    entry->message = text != NULL ? text : literal_message;
+    entry->owned_code = code_text;
+    entry->owned_message = text;
+    entry->next = froglet_error_objects;
+    froglet_error_objects = entry;
+    error.code = entry->code;
+    error.message = entry->message;
+    error.site = site;
+    error.site_length = site_length;
+    error.site_source = site_source;
+    error.exact = true;
+    return error;
+}
+
 /* `error.code` or `error.message` of an Error that is an instance: the field itself, as GET_NATIVE_PROPERTY
  * reads it, so a code the program changed after the throw is the code it reads. */
 static inline FrogletValue froglet_error_field(froglet_error_value error, bool code) {

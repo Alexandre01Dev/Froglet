@@ -1338,10 +1338,7 @@ internal sealed partial class CFunctionEmitter
         if (arguments == 2)
         {
             if (!_staticStrings.TryGetValue(depth - 2, out string? codeText))
-            {
-                reason = FletCFallbackReason.UnsupportedType(Effective(state, depth - 2).DisplayName, "an error code");
-                return false;
-            }
+                return TryEmitCreateErrorWithComputedCode(index, state, depth, out reason);
             // Only a literal can be checked here, and a code read from another error is one the runtime made.
             if (IsReservedCode(codeText))
             {
@@ -1383,6 +1380,49 @@ internal sealed partial class CFunctionEmitter
             ForgetSlot(slot);
         }
         return TryStore(index, depth - arguments, ErrorValue(index, code, message), ErrorType, owned: false, out reason);
+    }
+
+    /// <summary>
+    /// `Error(code, message)` whose code is a String computed at run time — `Error(code, text)` in a function handed
+    /// the code: the runtime keeps both texts with the Error (froglet_error_of_texts), the message being a literal
+    /// or computed too. Whether the code is one the runtime keeps for itself is known only then, and checked there.
+    /// </summary>
+    private bool TryEmitCreateErrorWithComputedCode(int index, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!Effective(state, depth - 2).IsString || !TryPeek(state, depth - 2, out string? code, out reason))
+        {
+            reason ??= FletCFallbackReason.UnsupportedType(Effective(state, depth - 2).DisplayName, "an error code");
+            return false;
+        }
+        string messageArguments;
+        if (_staticStrings.TryGetValue(depth - 1, out string? literal))
+        {
+            messageArguments = $"froglet_null(), {literal}";
+        }
+        else if (Effective(state, depth - 1).IsString && TryPeek(state, depth - 1, out string? text, out reason))
+        {
+            messageArguments = $"{text}, NULL";
+        }
+        else
+        {
+            reason ??= FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "an error message");
+            return false;
+        }
+        Instruction made = module.Instructions[index];
+        string variable = $"r{index}_error";
+        Declare(variable, CValueModel.ErrorCType, owned: false);
+        _body.Append("    ").Append(variable).Append(" = froglet_error_of_texts(").Append(code).Append(", ")
+            .Append(messageArguments).Append(", ").Append(made.Span.Start).Append(", ").Append(made.Span.Length)
+            .Append(", ").Append(made.SourceIndex).AppendLine(", status);");
+        EmitStatusCheck();
+        for (int slot = depth - 2; slot < depth; slot++)
+        {
+            _staticStrings.Remove(slot);
+            ForgetSlot(slot);
+        }
+        return TryStore(index, depth - 2, variable, ErrorType, owned: false, out reason);
     }
 
     private bool? _moduleRethrows;
