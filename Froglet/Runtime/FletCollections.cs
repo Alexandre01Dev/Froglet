@@ -128,6 +128,13 @@ internal sealed class FletList : IReadOnlyList<FletValue>
     /// <summary>The elements of the Int form, for a bulk copy; empty in the general form.</summary>
     internal ReadOnlySpan<long> IntegerSpan => _integers is { } integers ? integers.AsSpan(0, _count) : default;
 
+    /// <summary>
+    /// The elements of the Int form, for what a native function wrote back through the pointer it was given:
+    /// like <see cref="SetFromNative"/>, not a Froglet mutation, so the version is unchanged. Empty in the
+    /// general form.
+    /// </summary>
+    internal Span<long> IntegerSpanForNative => _integers is { } integers ? integers.AsSpan(0, _count) : default;
+
     /// <summary>The Int at an index already checked against <see cref="Count"/>, in the Int form only.</summary>
     internal long GetIntegerUnchecked(int index) => _integers![index];
 

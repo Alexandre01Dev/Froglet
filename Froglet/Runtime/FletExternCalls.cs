@@ -217,16 +217,23 @@ internal static unsafe class FletExternCalls
                         ? null
                         : NativeMemory.Alloc((nuint)list.Count, (nuint)parameter.ScalarSize);
                     buffers[index] = elements;
-                    for (int element = 0; element < list.Count; element++)
+                    if (list.HoldsIntegers && IsIntegerScalar(parameter.Scalar))
                     {
-                        FletValue value = list[element];
-                        if (!FitsElement(parameter.Scalar, value))
+                        WriteIntegerElements(declaration, parameter, list.IntegerSpan, elements);
+                    }
+                    else
+                    {
+                        for (int element = 0; element < list.Count; element++)
                         {
-                            throw new FletExternContractException(
-                                $"Extern function '{declaration.Name}' was given a '{parameter.FletTypeName}' whose " +
-                                $"element {element} is {value}, outside its C type.");
+                            FletValue value = list[element];
+                            if (!FitsElement(parameter.Scalar, value))
+                            {
+                                throw new FletExternContractException(
+                                    $"Extern function '{declaration.Name}' was given a '{parameter.FletTypeName}' " +
+                                    $"whose element {element} is {value}, outside its C type.");
+                            }
+                            WriteElement(parameter.Scalar, elements, element, value);
                         }
-                        WriteElement(parameter.Scalar, elements, element, value);
                     }
                     slots[slot++] = (ulong)(nuint)elements;
                     // A ref list is its elements alone: the function takes the count elsewhere.
@@ -265,6 +272,13 @@ internal static unsafe class FletExternCalls
                 if (parameter.IsList)
                 {
                     FletList list = arguments[index].AsList();
+                    // A UInt64 above Int64.MaxValue is an overflow, which the element-by-element path reports.
+                    if (list.HoldsIntegers && IsIntegerScalar(parameter.Scalar) &&
+                        parameter.Scalar != FletExternScalar.UInt64)
+                    {
+                        ReadIntegerElements(parameter.Scalar, buffers[index], list.IntegerSpanForNative);
+                        continue;
+                    }
                     for (int element = 0; element < list.Count; element++)
                         list.SetFromNative(element, ReadElement(parameter.Scalar, buffers[index], element));
                 }
@@ -495,6 +509,95 @@ internal static unsafe class FletExternCalls
             FletExternScalar.UInt64 => integer >= 0,
             _ => true
         };
+    }
+
+    private static bool IsIntegerScalar(FletExternScalar scalar) => scalar is FletExternScalar.Int8
+        or FletExternScalar.Int16 or FletExternScalar.Int32 or FletExternScalar.Int64 or FletExternScalar.UInt8
+        or FletExternScalar.UInt16 or FletExternScalar.UInt32 or FletExternScalar.UInt64;
+
+    /// <summary>
+    /// The elements of an Int-form list at an integer C width, in one loop per width rather than a check and a
+    /// switch per element: the same range as <see cref="FitsElement"/>, and the first element outside it is the
+    /// same FLET2005, with the same index and value.
+    /// </summary>
+    private static void WriteIntegerElements(
+        FletExternFunction declaration, FletExternType parameter, ReadOnlySpan<long> values, void* buffer)
+    {
+        int misfit = -1;
+        switch (parameter.Scalar)
+        {
+            case FletExternScalar.Int8:
+                misfit = Narrow(values, (sbyte*)buffer, sbyte.MinValue, sbyte.MaxValue);
+                break;
+            case FletExternScalar.Int16:
+                misfit = Narrow(values, (short*)buffer, short.MinValue, short.MaxValue);
+                break;
+            case FletExternScalar.Int32:
+                misfit = Narrow(values, (int*)buffer, int.MinValue, int.MaxValue);
+                break;
+            case FletExternScalar.UInt8:
+                misfit = Narrow(values, (byte*)buffer, 0, byte.MaxValue);
+                break;
+            case FletExternScalar.UInt16:
+                misfit = Narrow(values, (ushort*)buffer, 0, ushort.MaxValue);
+                break;
+            case FletExternScalar.UInt32:
+                misfit = Narrow(values, (uint*)buffer, 0, uint.MaxValue);
+                break;
+            case FletExternScalar.UInt64:
+                misfit = Narrow(values, (ulong*)buffer, 0, long.MaxValue);
+                break;
+            case FletExternScalar.Int64:
+                values.CopyTo(new Span<long>(buffer, values.Length));
+                break;
+            default:
+                throw new InvalidOperationException($"'{parameter.Scalar}' is not an integer C type.");
+        }
+        if (misfit >= 0)
+        {
+            throw new FletExternContractException(
+                $"Extern function '{declaration.Name}' was given a '{parameter.FletTypeName}' whose " +
+                $"element {misfit} is {FletValue.FromInteger(values[misfit])}, outside its C type.");
+        }
+
+        static int Narrow<T>(ReadOnlySpan<long> values, T* buffer, long minimum, long maximum)
+            where T : unmanaged, System.Numerics.IBinaryInteger<T>
+        {
+            for (int index = 0; index < values.Length; index++)
+            {
+                long value = values[index];
+                if (value < minimum || value > maximum)
+                    return index;
+                buffer[index] = T.CreateTruncating(value);
+            }
+            return -1;
+        }
+    }
+
+    /// <summary>
+    /// Reads back an integer C array the native code may have written into an Int-form list, widened as
+    /// <see cref="ReadElement"/> widens each element. Not for <c>UInt64</c>, whose elements may overflow.
+    /// </summary>
+    private static void ReadIntegerElements(FletExternScalar scalar, void* buffer, Span<long> values)
+    {
+        switch (scalar)
+        {
+            case FletExternScalar.Int8: Widen(new ReadOnlySpan<sbyte>(buffer, values.Length), values); break;
+            case FletExternScalar.Int16: Widen(new ReadOnlySpan<short>(buffer, values.Length), values); break;
+            case FletExternScalar.Int32: Widen(new ReadOnlySpan<int>(buffer, values.Length), values); break;
+            case FletExternScalar.Int64: new ReadOnlySpan<long>(buffer, values.Length).CopyTo(values); break;
+            case FletExternScalar.UInt8: Widen(new ReadOnlySpan<byte>(buffer, values.Length), values); break;
+            case FletExternScalar.UInt16: Widen(new ReadOnlySpan<ushort>(buffer, values.Length), values); break;
+            case FletExternScalar.UInt32: Widen(new ReadOnlySpan<uint>(buffer, values.Length), values); break;
+            default: throw new InvalidOperationException($"'{scalar}' is not read back in bulk.");
+        }
+
+        static void Widen<T>(ReadOnlySpan<T> source, Span<long> values)
+            where T : unmanaged, System.Numerics.IBinaryInteger<T>
+        {
+            for (int index = 0; index < values.Length; index++)
+                values[index] = long.CreateTruncating(source[index]);
+        }
     }
 
     /// <summary>Writes one element at its C width; <see cref="FitsElement"/> has held, so no cast wraps.</summary>
