@@ -85,6 +85,7 @@ B block, S statement.
 | `author A` (repeated) | `authors = ["A", "B"]` | P | |
 | `keywords a b` | `keywords = ["a", "b"]` | P | |
 | `registry <url>` | `registry = "<url>"` | P | |
+| `sources src`, `site dist`, `public public` | `sources = "src"` … | P | the project's folders (FROGLET_SPEC.md §15.1.3) |
 | `edition strict` | `edition = strict` | P | |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid …` (session froglet-caps-mods) | `forbid net, process` | S | semantics owned by that session; until they land a manifest using it is refused (`FLET1501`, « not enforced »), never read as if it were absent |
@@ -128,6 +129,7 @@ are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one
 | `FLET1523` | warning | an old manifest, read until its end of support: the line format, or the name `froglet.fletproj`, or both; the quick fix and `frog migrate` convert and rename it |
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
 | `FLET1525` | error | a limit of §2 exceeded |
+| `FLET1526` | error | a project folder (`sources`, `site`, `public`) that is not a relative folder inside the project, or one named twice |
 
 Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
 the value's span.
