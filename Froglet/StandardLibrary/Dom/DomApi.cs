@@ -80,7 +80,9 @@ public static class DomApi
         ["Text"] = 9,
         ["DocumentFragment"] = 10,
         ["Node"] = 11,
-        ["DOMStringMap"] = 12
+        ["DOMStringMap"] = 12,
+        // (A DOMRect is its element natively: each of its members asks the host for the element's box as drawn.)
+        ["DOMRect"] = 13
     };
 
     /// <summary>The types whose values a <c>Node</c> parameter takes (natively: their tags).</summary>
@@ -110,6 +112,12 @@ public static class DomApi
 
     /// <summary>More timers at once than a page may have.</summary>
     public const string TimerBoundCode = "FLET3306";
+
+    /// <summary>
+    /// A DOMRect's left (and x); top (and y), width, height, right and bottom are the next five. The host answers each
+    /// from the element's box as drawn when it is read (a browser's DOMRect keeps the box getBoundingClientRect saw).
+    /// </summary>
+    public const int OpRectLeft = 142;
 
     /// <summary>Host operations that are not one member's: a listener's removal is the logic's own bookkeeping.</summary>
     public const int OpLog = 150;
@@ -272,6 +280,20 @@ public static class DomApi
                 "The element's border box's width in CSS pixels (0 where not laid out)."),
             .. Property("Element", "offsetHeight", 94, 0, "Int", "Math.round($0.offsetHeight??0)", null,
                 "The element's border box's height in CSS pixels (0 where not laid out)."),
+            Method("Element", "getBoundingClientRect", 0, "DOMRect", None, "$0.getBoundingClientRect()",
+                "The element's border box as drawn (its transforms applied), in the viewport's CSS pixels."),
+            .. Property("DOMRect", "left", OpRectLeft, 0, "Int", "Math.round($0.left)", null,
+                "The box's left edge from the viewport's, rounded to a CSS pixel (0 where not laid out)."),
+            .. Property("DOMRect", "x", OpRectLeft, 0, "Int", "Math.round($0.x)", null, "The box's left edge: left."),
+            .. Property("DOMRect", "top", OpRectLeft + 1, 0, "Int", "Math.round($0.top)", null,
+                "The box's top edge from the viewport's, rounded to a CSS pixel (0 where not laid out)."),
+            .. Property("DOMRect", "y", OpRectLeft + 1, 0, "Int", "Math.round($0.y)", null, "The box's top edge: top."),
+            .. Property("DOMRect", "width", OpRectLeft + 2, 0, "Int", "Math.round($0.width)", null, "The box's width."),
+            .. Property("DOMRect", "height", OpRectLeft + 3, 0, "Int", "Math.round($0.height)", null, "The box's height."),
+            .. Property("DOMRect", "right", OpRectLeft + 4, 0, "Int", "Math.round($0.right)", null,
+                "The box's right edge from the viewport's left one."),
+            .. Property("DOMRect", "bottom", OpRectLeft + 5, 0, "Int", "Math.round($0.bottom)", null,
+                "The box's bottom edge from the viewport's top one."),
             .. Listeners("Element"),
 
             Method("DOMTokenList", "add", 100, "Void", [P("token", "String")], "$0.add($1)", "Adds the class."),

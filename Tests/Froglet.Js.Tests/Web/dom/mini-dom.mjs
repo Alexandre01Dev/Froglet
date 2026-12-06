@@ -172,6 +172,12 @@ export class Element extends Node {
     get offsetTop() { return 0; }
     get offsetWidth() { return 0; }
     get offsetHeight() { return 0; }
+    // The box as drawn, a browser's DOMRect: zeros as above, unless a test page gives the element one in
+    // data-mini-rect="left,top,width,height" (fractions included, which the logic reads rounded).
+    getBoundingClientRect() {
+        const [x, y, width, height] = (this.getAttribute("data-mini-rect") || "0,0,0,0").split(",").map(Number);
+        return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
+    }
     getAttribute(n) { const a = this.attributes.find(a => a.name === n.toLowerCase()); return a ? a.value : null; }
     setAttribute(n, v) { n = n.toLowerCase(); const a = this.attributes.find(a => a.name === n); if (a) a.value = String(v); else this.attributes.push({ name: n, value: String(v) }); }
     removeAttribute(n) { this.attributes = this.attributes.filter(a => a.name !== n.toLowerCase()); }
