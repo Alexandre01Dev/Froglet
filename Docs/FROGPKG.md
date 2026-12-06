@@ -22,13 +22,23 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 
 ## The site
 
-Rendered on the server, without a framework, a CDN, or any external font or script. Its look is
-`Froglet.Registry/Web/Assets/theme.css`: design tokens first (type, an 8 px space grid, radii, motion, zinc neutrals with
-frog green as the accent only, syntax colours) — the same tokens as frog-docs' theme and frog-site's — then the
-components; light by default, dark by `prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px,
-reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
-Ctrl+K to search); every page works without them, and they build elements without HTML strings. The CSP allows
-scripts, styles and images from the site's own files only (`script-src 'self'`, nothing inline, no `eval`). Froglet
+Written in Froglet: components in `.fletx` and one MOSS style sheet (`Froglet.Registry/Web/Ui/`), rendered on the
+server by LilyFrame's FletServerPage, without a framework, a CDN, or any external font or script. The pages are
+ready HTML at the first byte and work without script, which a site for a package registry needs (search engines,
+`curl`, readers who block scripts) and which keeps the CSP strict. `site.moss` holds the design tokens (type, an 8 px
+space grid, radii, motion, zinc neutrals with frog green as the accent only, syntax colours) — the same tokens as
+frog-docs' theme and frog-site's — then the components; MOSS compiles it once at start-up, served as
+`/static/site.css` with its hash in the URL. The pages read models built in C# (`Web/SiteModels.cs`, `Web/Pages.cs`):
+counts, dates and addresses formatted and checked there, the components only lay them out; a publisher's Markdown
+reaches them as a tree of a closed list of kinds (`SafeMarkdown.Model`), never as HTML. Building the registry needs a
+LilyFrame checkout (`LILYFRAME_ROOT`) for the Froglet web compiler and MOSS. Light by default, dark by
+`prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px, reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
+Ctrl+K to search, suggestions under both search boxes); every page works without them, and they build elements
+without HTML strings. The suggestions are `GET /search/suggest?q=` (JSON: the query as read, cut to 200 characters,
+and the search's first 8 hits in its order, each with its name, latest version and description); the boxes become
+ARIA comboboxes (arrows, Enter opens the package, Escape closes), each option a copy of the list's hidden
+model option, filled as text. The CSP allows scripts, styles and images from the site's own files
+only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`). Froglet
 code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
 tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
@@ -55,7 +65,6 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--blobs` | `file:frogpkg-data/blobs` | or `s3://<bucket>?endpoint=https://…&region=…`, keys in `FROGPKG_S3_ACCESS_KEY_ID` and `FROGPKG_S3_SECRET_ACCESS_KEY` |
 | `--public-url` | — | the address readers use: links in `llms.txt`, the CSRF origin check |
 | `--archive-base` | — | the public address of the bucket (a CDN): archive downloads redirect there |
-| `--theme` | — | frog-docs' theme folder, served under `/static/theme/` |
 | `--backup-every` | — | minutes between SQLite backups to the blob store |
 | `--open-registration` | off | accounts are created by an administrator until moderation exists |
 | `--no-worker`, `--no-mirror` | | a node that serves only; no static copy of v1 in the bucket |

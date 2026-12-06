@@ -1,0 +1,161 @@
+/// Signing in, registering, the account (API tokens, signing keys, password), a package's settings (owners, yank),
+/// and the pages that say something went wrong.
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Icon, Install, Empty, NoticeOf, Csrf};
+import home.{KeyList};
+
+export fun NotFoundBody(model: m.MessageModel): List<Node> {
+    const out: List<Node> = [<div class={s.auth}><Empty title="Not found" text={model.text}/><p><a class={s.btn} href="/">Back to the registry</a></p></div>];
+    return out;
+}
+
+export fun ErrorBody(model: m.MessageModel): List<Node> {
+    const notice = m.Notice(text: model.text, error: true);
+    const out: List<Node> = [<div class={s.auth}><h1>That did not work</h1>{NoticeOf(notice)}</div>];
+    return out;
+}
+
+export fun ClosedBody(model: m.MessageModel): List<Node> {
+    const out: List<Node> = [<div class={s.auth}><Empty title="By invitation" text="Accounts are created by the registry's administrators for now."/></div>];
+    return out;
+}
+
+fun Invitation(open: Bool): Node {
+    if (open) { return <p class={s.muted}>No account? <a href="/register">Create one</a>.</p>; }
+    return <p class={s.muted}>Accounts are created by invitation for now.</p>;
+}
+
+export fun LoginBody(model: m.FormModel): List<Node> {
+    const out: List<Node> = [<div class={s.auth}><div class={s.card(auth: true)}>
+        <h1>Sign in</h1>{NoticeOf(model.notice)}
+        <form class={s.form} method="post" action="/login"><Csrf token={model.csrf}/>
+            <label class={s.field}>Account <input class={s.input(field: true)} name="name" autocomplete="username" required={true} maxlength="64"/></label>
+            <label class={s.field}>Password <input class={s.input(field: true)} name="password" type="password" autocomplete="current-password" required={true} maxlength="1024"/></label>
+            <button class={s.btn(kind: BtnKind.primary)} type="submit">Sign in</button>
+        </form>
+        {Invitation(model.openRegistration)}
+    </div></div>];
+    return out;
+}
+
+export fun RegisterBody(model: m.FormModel): List<Node> {
+    const out: List<Node> = [<div class={s.auth}><div class={s.card(auth: true)}>
+        <h1>Create an account</h1>{NoticeOf(model.notice)}
+        <form class={s.form} method="post" action="/register"><Csrf token={model.csrf}/>
+            <label class={s.field}>Account name <input class={s.input(field: true)} name="name" required={true} maxlength="64" pattern="[a-z][a-z0-9_.\-]*" autocomplete="username"/><span class={s.hint}>Lowercase letters, digits, '_', '-' and '.', starting with a letter.</span></label>
+            <label class={s.field}>Password <input class={s.input(field: true)} name="password" type="password" required={true} minlength="12" maxlength="1024" autocomplete="new-password"/><span class={s.hint}>12 characters or more.</span></label>
+            <button class={s.btn(kind: BtnKind.primary)} type="submit">Create the account</button>
+        </form>
+    </div></div>];
+    return out;
+}
+
+// ───────── the account ─────────
+
+fun Scopes(scopes: List<String>): List<Node> {
+    var out: List<Node> = [];
+    for (scope in scopes) {
+        out.add(<span class={s.pill}>{scope}</span>);
+        out.add(document.createTextNode(" "));
+    }
+    return out;
+}
+
+fun TokenAction(t: m.TokenRow, csrf: String): Node {
+    if (t.active) {
+        return <form class={s.inlineForm} method="post" action="/account/tokens/revoke"><Csrf token={csrf}/><input type="hidden" name="id" value={t.id}/><button class={s.btn(kind: BtnKind.danger, sm: true)}>Revoke</button></form>;
+    }
+    return <span class={s.pill(tone: PillTone.bad)}>inactive</span>;
+}
+
+fun TokenTable(model: m.AccountModel): Node {
+    if (model.tokens.length == 0) {
+        return Empty("No API token yet", "Create one below for frog publish, frog yank or frog key register.");
+    }
+    var rows: List<Node> = [];
+    var i = 0;
+    while (i < model.tokens.length) {
+        const t = model.tokens[i];
+        const last = i == model.tokens.length - 1;
+        const cell = s.cell(last: last);
+        rows.add(<tr><td class={cell}>{t.label}</td><td class={cell}>{Scopes(t.scopes)}</td><td class={cell}>{t.packages}</td><td class={cell}>{t.expires}</td><td class={cell}>{t.lastUsed}</td><td class={cell}>{TokenAction(t, model.csrf)}</td></tr>);
+        i += 1;
+    }
+    return <div class={s.tableWrap}><table><thead><tr><th>Name</th><th>Scopes</th><th>Packages</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>;
+}
+
+export fun AccountBody(model: m.AccountModel): List<Node> {
+    var out: List<Node> = [<div class={s.pkgHeader}><h1 class={s.pkgTitle}>Account</h1><span class={s.pill}>{model.name}</span></div>];
+    const notice = NoticeOf(model.notice);
+    if (notice != null) { out.add(notice); }
+    if (model.newToken != "") { out.add(<div class={s.panel}><Install command={model.newToken} hero={false}/></div>); }
+    out.add(<section class={s.panel}><h2 class={s.panelTitle}>API tokens</h2>
+        <p class={s.muted}>For <code>frog publish</code>, <code>frog yank</code> and <code>frog key register</code>. A token is shown once; the registry keeps only its SHA-256.</p>
+        {TokenTable(model)}
+        <form class={s.form} method="post" action="/account/tokens"><Csrf token={model.csrf}/>
+            <label class={s.field}>Name <input class={s.input(field: true)} name="label" required={true} maxlength="80" placeholder="ci-publish"/></label>
+            <fieldset><legend>Scopes</legend>
+                <label class={s.choice}><input class={s.checkbox} type="checkbox" name="scope" value="publish" checked={true}/> publish</label>{" "}
+                <label class={s.choice}><input class={s.checkbox} type="checkbox" name="scope" value="yank"/> yank</label>{" "}
+                <label class={s.choice}><input class={s.checkbox} type="checkbox" name="scope" value="keys"/> keys</label>{" "}
+                <label class={s.choice}><input class={s.checkbox} type="checkbox" name="scope" value="read"/> read</label>
+            </fieldset>
+            <label class={s.field}>Only these packages <input class={s.input(field: true)} name="packages" maxlength="2000"/><span class={s.hint}>Space-separated; empty for all of yours.</span></label>
+            <label class={s.field}>Lifetime <select class={s.input(field: true)} name="days"><option value="30">30 days</option><option value="90" selected={true}>90 days</option><option value="365">1 year</option></select></label>
+            <div><button class={s.btn(kind: BtnKind.primary)} type="submit">Create a token</button></div>
+        </form>
+    </section>);
+    out.add(<section class={s.panel}><h2 class={s.panelTitle}>Signing keys</h2>
+        <p class={s.muted}>Once you have a key, the registry refuses your unsigned publishes: a stolen token alone publishes nothing.</p>
+        {KeyList(model.keys, Empty("No signing key yet", "Without one your packages are unsigned. Run frog key generate, then add its public key here or with frog key register."), true)}
+        <form class={s.form} method="post" action="/account/keys"><Csrf token={model.csrf}/>
+            <label class={s.field}>Public key <input class={s.input(field: true)} name="key" required={true} maxlength="100" placeholder="base64, from frog key show"/></label>
+            <label class={s.field}>Label <input class={s.input(field: true)} name="label" maxlength="80" placeholder="laptop"/></label>
+            <div><button class={s.btn(kind: BtnKind.primary)} type="submit">Add the key</button></div>
+        </form>
+    </section>);
+    out.add(<section class={s.panel}><h2 class={s.panelTitle}>Password</h2>
+        <form class={s.form} method="post" action="/account/password"><Csrf token={model.csrf}/>
+            <label class={s.field}>Current password <input class={s.input(field: true)} name="current" type="password" required={true} autocomplete="current-password" maxlength="1024"/></label>
+            <label class={s.field}>New password <input class={s.input(field: true)} name="password" type="password" required={true} minlength="12" autocomplete="new-password" maxlength="1024"/><span class={s.hint}>12 characters or more. Every session ends with the change.</span></label>
+            <div><button class={s.btn} type="submit">Change it</button></div>
+        </form>
+    </section>);
+    return out;
+}
+
+// ───────── a package's settings ─────────
+
+fun OwnerAction(model: m.SettingsModel, owner: m.OwnerRow): Node {
+    if (model.owners.length > 1) {
+        return <form class={s.inlineForm} method="post" action={model.removeAction}><Csrf token={model.csrf}/><input type="hidden" name="user" value={owner.name}/><button class={s.btn(kind: BtnKind.danger, sm: true)}>Remove</button></form>;
+    }
+    return <span class={s.muted}>the last owner stays</span>;
+}
+
+fun YankButton(v: m.YankRow): Node {
+    if (v.yanked) { return <button class={s.btn(sm: true)}>Restore</button>; }
+    return <button class={s.btn(kind: BtnKind.danger, sm: true)}>Yank</button>;
+}
+
+export fun SettingsBody(model: m.SettingsModel): List<Node> {
+    var out: List<Node> = [
+        <div class={s.pkgHeader}><h1 class={s.pkgTitle}>{model.name}</h1><span class={s.pill}>settings</span></div>,
+        <p><a href={model.packageHref}>← back to the package</a></p>
+    ];
+    const notice = NoticeOf(model.notice);
+    if (notice != null) { out.add(notice); }
+    out.add(<section class={s.panel}><h2 class={s.panelTitle}>Owners</h2>
+        <ul class={s.list}>{for (owner in model.owners) <li class={s.listItem}><a class={s.listName} href={owner.href}>{owner.name}</a>{OwnerAction(model, owner)}</li>}</ul>
+        <form class={s.form} method="post" action={model.addAction}><Csrf token={model.csrf}/>
+            <label class={s.field}>Add an owner <input class={s.input(field: true)} name="user" required={true} maxlength="64" placeholder="account name"/></label><div><button class={s.btn(kind: BtnKind.primary)}>Add</button></div></form>
+    </section>);
+    out.add(<section class={s.panel}><h2 class={s.panelTitle}>Yank</h2><p class={s.muted}>A yanked version is no longer picked by a range; projects whose lock holds it still install it.</p>
+        <ul class={s.list}>{for (v in model.versions) <li class={s.listItem}><span class={s.listName}>{v.version} {if (v.yanked) <span class={s.pill(tone: PillTone.bad)}>yanked</span>}</span>
+            <form class={s.inlineForm} method="post" action={v.action}><Csrf token={model.csrf}/><input type="hidden" name="version" value={v.version}/>{YankButton(v)}</form></li>}</ul>
+    </section>);
+    return out;
+}

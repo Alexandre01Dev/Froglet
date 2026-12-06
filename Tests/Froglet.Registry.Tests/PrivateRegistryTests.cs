@@ -69,7 +69,7 @@ public sealed class PrivateRegistryTests
     [InlineData("healthz")]
     [InlineData(".well-known/frogpkg.json")]
     [InlineData("login")]
-    [InlineData("static/registry.css")]
+    [InlineData("static/app.js")]
     public async Task HealthDescriptionLoginAndAssetsStayOpen(string path)
     {
         await using RegistryFixture registry = await StartPrivateAsync();

@@ -1,0 +1,183 @@
+/// What the registry hands each page: one record per page, read from the JSON the C# side writes (Web/SiteModels.cs
+/// says the same shapes). Everything a page shows is here already formatted (counts, dates, sizes) and every address
+/// is already built and checked (SafeUrl): the components only lay it out. json.decode reads records declared in its
+/// own file, so the records and their decoders live together here.
+include std.json as json;
+
+// ───────── every page ─────────
+
+export record Session { name: String, href: String, csrf: String }
+
+/// The page's frame: what the header shows (the search box's text, the reader's account).
+export record Chrome { query: String, session: Session? }
+
+/// A notice under a page's title: a message, an error or a success.
+export record Notice { text: String, error: Bool }
+
+// ───────── home, search, publisher ─────────
+
+export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String }
+
+export record HomeModel { chrome: Chrome, recent: List<Card>, popular: List<Card>, packages: String, versions: String, downloads: String }
+
+export record SearchModel { chrome: Chrome, query: String, count: String, hits: List<Card> }
+
+export record KeyRow { keyId: String, short: String, label: String, created: String, revoked: String?, csrf: String }
+
+export record PublisherModel {
+    chrome: Chrome, name: String, verified: Bool, since: String, verifiedOn: String,
+    packages: List<Card>, keys: List<KeyRow>
+}
+
+// ───────── Markdown, highlighted code ─────────
+
+/// A token of highlighted code: its kind (keyword, string, number, comment, type, function, punct; "" for plain
+/// text) and its text.
+export record Token { k: String, t: String }
+
+/// A node of a Markdown document, already made safe by the registry (Web/MarkdownModel.cs): a block (heading, para,
+/// list, item, quote, code, rule, table, row, cell, runnable, output) or an inline (text, em, strong, del, ins, sub,
+/// sup, mark, code, link, image, br). Only these kinds exist; addresses are checked before they get here.
+export record Md {
+    k: String,
+    text: String?,
+    level: Int?,
+    id: String?,
+    href: String?,
+    title: String?,
+    rel: String?,
+    broken: Bool?,
+    ordered: Bool?,
+    start: Int?,
+    tight: Bool?,
+    task: Bool?,
+    checked: Bool?,
+    header: Bool?,
+    align: String?,
+    lang: String?,
+    tokens: List<Token>?,
+    runnable: Runnable?,
+    children: List<Md>?
+}
+
+/// A `froglet run` block: where its examples run, or why they cannot.
+export record Runnable { state: String, package: String, version: String, valuesOff: Bool, reason: String }
+
+// ───────── package page ─────────
+
+export record VersionLink { version: String, href: String, yanked: Bool }
+
+export record Pill { text: String, tone: String, icon: String, title: String }
+
+/// A line of "Since …": what changed that a reader must see before trusting the version.
+export record Change { kind: String, a: String, b: String, c: String }
+
+export record Tab { key: String, label: String, icon: String, count: String, href: String, current: Bool }
+
+export record Signature {
+    signed: Bool, valid: Bool, signer: String, signerHref: String, keyId: String, keyShort: String, keyRevoked: Bool,
+    keyRegistered: Bool
+}
+
+export record Capability { name: String, description: String }
+
+export record Upstream { url: String, href: String, version: String }
+
+export record Link { text: String, href: String }
+
+export record Meta {
+    install: String, signature: Signature, published: String, publisher: String, publisherHref: String,
+    publisherVerified: Bool, downloads: String, license: String, capabilities: List<Capability>,
+    upstreams: List<Upstream>, size: String, integrity: String, integrityShort: String, docs: String, docLinks: List<Link>,
+    owners: List<Link>, keywords: List<Link>
+}
+
+export record FileLink { path: String, size: String, href: String, current: Bool }
+
+export record CodeView {
+    state: String, path: String, lines: String, size: String, numbers: String, froglet: Bool,
+    tokens: List<Token>, text: String, cut: String
+}
+
+export record VersionRow {
+    version: String, href: String, current: Bool, yanked: Bool, signed: Bool, day: String, downloads: String
+}
+
+export record Dependency { name: String, href: String, range: String, version: String }
+
+export record PackageModel {
+    chrome: Chrome, name: String, shown: String, versions: List<VersionLink>, pills: List<Pill>, description: String,
+    install: String, yanked: Bool, tabs: List<Tab>, docsHref: String, settingsHref: String, tab: String,
+    changesTitle: String, changes: List<Change>, showChanges: Bool, readme: Md?,
+    files: List<FileLink>, code: CodeView?, versionRows: List<VersionRow>, dependencies: List<Dependency>,
+    dependents: List<Dependency>, meta: Meta
+}
+
+// ───────── sign in, account, settings ─────────
+
+export record FormModel { chrome: Chrome, notice: Notice?, csrf: String, openRegistration: Bool }
+
+export record TokenRow {
+    label: String, scopes: List<String>, packages: String, expires: String, lastUsed: String, active: Bool, id: String
+}
+
+export record AccountModel {
+    chrome: Chrome, name: String, notice: Notice?, newToken: String, csrf: String, tokens: List<TokenRow>,
+    keys: List<KeyRow>
+}
+
+export record OwnerRow { name: String, href: String }
+
+export record YankRow { version: String, yanked: Bool, action: String }
+
+export record SettingsModel {
+    chrome: Chrome, name: String, packageHref: String, notice: Notice?, csrf: String, owners: List<OwnerRow>,
+    removeAction: String, addAction: String, versions: List<YankRow>
+}
+
+export record MessageModel { chrome: Chrome, title: String, text: String }
+
+// ───────── a version's docs ─────────
+
+export record NavItem { text: String, href: String, current: Bool, code: Bool }
+
+export record DocNav { search: String, guide: List<NavItem>, api: List<NavItem>, more: List<NavItem>, agents: List<Link> }
+
+export record TocEntry { depth: Int, id: String, text: String }
+
+export record ModuleRow { name: String, href: String, summary: String }
+
+export record DocParam { name: String, hasType: Bool, type: List<Token>, doc: Md? }
+
+export record DocSymbol {
+    anchor: String, kind: String, name: String, qualifiedName: String, level: Int, hasSignature: Bool,
+    signature: List<Token>, doc: Md?, params: List<DocParam>, hasReturns: Bool, returns: List<Token>, source: String,
+    children: List<DocSymbol>
+}
+
+export record DocExample { id: String, title: String, href: String, path: String, code: List<Token> }
+
+export record SearchHit { kind: String, title: String, href: String, text: String }
+
+export record DocBody {
+    kind: String, url: String, doc: Md?, name: String, version: String, modules: List<ModuleRow>, symbols: List<DocSymbol>,
+    examples: List<DocExample>, query: String, count: String, hits: List<SearchHit>, versions: List<Link>
+}
+
+export record DocsModel {
+    chrome: Chrome, name: String, version: String, packageHref: String, versionsHref: String, nav: DocNav?, body: DocBody,
+    toc: List<TocEntry>
+}
+
+// ───────── decoders ─────────
+
+export fun decodeHome(text: String): HomeModel { return json.decode<HomeModel>(text); }
+export fun decodeSearch(text: String): SearchModel { return json.decode<SearchModel>(text); }
+export fun decodePublisher(text: String): PublisherModel { return json.decode<PublisherModel>(text); }
+export fun decodePackage(text: String): PackageModel { return json.decode<PackageModel>(text); }
+export fun decodeForm(text: String): FormModel { return json.decode<FormModel>(text); }
+export fun decodeAccount(text: String): AccountModel { return json.decode<AccountModel>(text); }
+export fun decodeSettings(text: String): SettingsModel { return json.decode<SettingsModel>(text); }
+export fun decodeMessage(text: String): MessageModel { return json.decode<MessageModel>(text); }
+export fun decodeMd(text: String): Md { return json.decode<Md>(text); }
+export fun decodeDocs(text: String): DocsModel { return json.decode<DocsModel>(text); }

@@ -217,6 +217,30 @@ public sealed partial class Repository(RegistryDb db)
             "SELECT u.name FROM package_owners o JOIN users u ON u.id = o.user_id WHERE o.package = @n ORDER BY u.name",
             r => r.GetString(0), "@n", name), c);
 
+    /// <summary>
+    /// The first owner account (by name) of each of <paramref name="names"/> that has one: whose avatar a card shows
+    /// for a package without an owner in its name. One query for a list of cards (at most 100 names).
+    /// </summary>
+    public Task<Dictionary<string, string>> FirstOwnersAsync(IReadOnlyList<string> names, CancellationToken c = default)
+    {
+        if (names.Count == 0)
+            return Task.FromResult(new Dictionary<string, string>(StringComparer.Ordinal));
+        if (names.Count > 100)
+            throw new ArgumentOutOfRangeException(nameof(names), "at most 100 packages at once");
+        object?[] parameters = new object?[names.Count * 2];
+        for (int i = 0; i < names.Count; i++)
+        {
+            parameters[2 * i] = "@p" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            parameters[2 * i + 1] = names[i];
+        }
+        string list = string.Join(", ", Enumerable.Range(0, names.Count).Select(i => (string)parameters[2 * i]!));
+        string sql = "SELECT o.package, MIN(u.name) FROM package_owners o JOIN users u ON u.id = o.user_id " +
+                     $"WHERE o.package IN ({list}) GROUP BY o.package";
+        return db.ForReads.ReadAsync(async s =>
+            (await s.QueryAsync(sql, r => (Package: r.GetString(0), Owner: r.GetString(1)), parameters))
+                .ToDictionary(row => row.Package, row => row.Owner, StringComparer.Ordinal), c);
+    }
+
     public Task<List<PackageSummary>> PackagesOfAsync(long userId, CancellationToken c = default) =>
         db.ForReads.ReadAsync(s => s.QueryAsync(
             $"SELECT p.name, p.kind, p.latest, p.description, p.keywords, p.downloads, p.created_at, p.updated_at, p.commands " +

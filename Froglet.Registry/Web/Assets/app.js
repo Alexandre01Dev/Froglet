@@ -1,5 +1,7 @@
 // frogpkg: progressive enhancement only. Every page works without it. No HTML strings, no data turned into markup:
-// elements are created and filled with textContent. Copy buttons, the theme toggle, the "/" and Ctrl+K shortcut.
+// the pages are drawn on the server (ui/*.fletx); this only makes their copy buttons copy, switches the theme, reveals
+// the Run bars of runnable examples, takes "/" and Ctrl+K to the search field, and suggests packages under the search
+// boxes.
 (function () {
   "use strict";
 
@@ -22,6 +24,16 @@
       copy(target.getAttribute("data-copy") || "", target);
       return;
     }
+    // A code block's own button copies the block's code (the button is inside the <pre>, after the <code>).
+    var block = event.target instanceof Element ? event.target.closest("[data-copy-code]") : null;
+    if (block) {
+      event.preventDefault();
+      event.stopPropagation();
+      var pre = block.closest("pre");
+      var code = pre ? pre.querySelector("code") : null;
+      copy(code ? code.textContent || "" : "", block);
+      return;
+    }
     var toggle = event.target instanceof Element ? event.target.closest("[data-theme-toggle]") : null;
     if (toggle) {
       var root = document.documentElement;
@@ -31,23 +43,6 @@
       root.setAttribute("data-theme", next);
       try { localStorage.setItem("frogpkg-theme", next); } catch (e) { /* not kept: fine */ }
     }
-  });
-
-  // A copy button on every code block of the README and the docs.
-  var icon = document.getElementById("icon-copy-template");
-  document.querySelectorAll(".prose pre, .doc-content pre").forEach(function (pre) {
-    var code = pre.querySelector("code") || pre;
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "btn btn-icon copy-code";
-    button.setAttribute("aria-label", "Copy the code");
-    if (icon && icon.content) button.appendChild(icon.content.cloneNode(true));
-    else button.textContent = "Copy";
-    button.addEventListener("click", function (event) {
-      event.stopPropagation();
-      copy(code.textContent || "", button);
-    });
-    pre.appendChild(button);
   });
 
   // Runnable examples: the page names the playground in <meta name="froglet-run"> and nothing of it is fetched until
@@ -60,14 +55,16 @@
   if (/^\/run\/b\/[0-9a-f]{16}\/$/.test(runBase) && framesOrigin && framesOrigin[0] !== location.origin) {
     var size = run.getAttribute("data-size");
     document.querySelectorAll("[data-froglet-run]").forEach(function (block) {
-      var bar = block.querySelector(".run-bar");
+      var bar = block.querySelector("[data-run-bar]");
       if (!bar) return;
       bar.hidden = false;
+      // The block's look follows (the code's lower corners square, a text cursor): data-ready, read by site.moss.
+      block.setAttribute("data-ready", "");
       var button = bar.querySelector("[data-run]");
       // The real weight before the click: Run and Edit download the same thing (Froglet, once for every page of
       // the site); after that, both are free. froglet-runnable.js drops the sizes once it is loaded.
       var edit = bar.querySelector("[data-edit]");
-      var note = bar.querySelector(".muted");
+      var note = bar.querySelector("[data-run-note]");
       if (button && size) {
         button.textContent = "Run \u00b7 " + size;
         button.title = "The first run downloads Froglet (" + size + "), once for every page.";
@@ -84,14 +81,113 @@
     document.addEventListener("click", function (event) {
       var target = event.target instanceof Element ? event.target : null;
       var block = target ? target.closest("[data-froglet-run]") : null;
-      if (!block || !block.querySelector(".run-bar:not([hidden])")) return;
+      if (!block || !block.querySelector("[data-run-bar]:not([hidden])")) return;
       var action = target.closest("[data-run]") ? "run" : target.closest("[data-edit]") ? "edit" :
         target.closest("pre") && !target.closest("button") && String(window.getSelection() || "") === "" ? "edit" : null;
       if (!action) return;
       module = module || import(runBase + "froglet-runnable.js");
       var point = { x: event.clientX, y: event.clientY };
       module.then(function (runnable) { runnable.activate(block, action, { base: runBase, frames: runFrames, point: point }); },
-        function () { block.querySelector(".run-bar").textContent = "The runner could not be loaded."; });
+        function () { block.querySelector("[data-run-bar]").textContent = "The runner could not be loaded."; });
+    });
+  }
+
+  // Suggestions under the search boxes. A box with data-suggest names its list (hidden; parts.fletx's SuggestList).
+  // As the reader types, /search/suggest answers with the first packages the search page would list, and each becomes
+  // a copy of the list's hidden model option (data-suggest-model) whose parts get their text as text and whose link is
+  // built here from the name. The box becomes a combobox (ARIA 1.2): the arrows move through the options, Enter opens
+  // the one reached (or, with none, submits the search as before), Escape closes the list, leaving the box takes it
+  // away. Without this script, or without fetch, the boxes are the plain search forms they are in the page.
+  if (window.fetch && window.AbortController) {
+    document.querySelectorAll("input[data-suggest]").forEach(function (input) {
+      var list = document.getElementById(input.getAttribute("data-suggest") || "");
+      var model = list ? list.querySelector("[data-suggest-model]") : null;
+      if (!model) return;
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-controls", list.id);
+      input.setAttribute("aria-expanded", "false");
+      var timer = 0, pending = null, active = -1, shownFor = null;
+
+      function options() { return list.querySelectorAll('[role="option"]'); }
+      function open(yes) {
+        list.hidden = !yes;
+        input.setAttribute("aria-expanded", yes ? "true" : "false");
+        if (!yes) choose(-1);
+      }
+      function choose(index) {
+        var all = options();
+        for (var i = 0; i < all.length; i++) all[i].setAttribute("aria-selected", i === index ? "true" : "false");
+        active = index;
+        if (index >= 0) {
+          input.setAttribute("aria-activedescendant", all[index].id);
+          all[index].scrollIntoView({ block: "nearest" });
+        } else {
+          input.removeAttribute("aria-activedescendant");
+        }
+      }
+      function show(query, hits) {
+        choose(-1);
+        options().forEach(function (option) { option.remove(); });
+        hits.forEach(function (hit, i) {
+          if (!hit || typeof hit.name !== "string") return;
+          var option = model.cloneNode(true);
+          option.removeAttribute("data-suggest-model");
+          option.hidden = false;
+          option.setAttribute("role", "option");
+          option.setAttribute("aria-selected", "false");
+          option.id = list.id + "-" + i;
+          option.querySelector("a").setAttribute("href", "/packages/" + encodeURIComponent(hit.name));
+          option.querySelector("[data-name]").textContent = hit.name;
+          option.querySelector("[data-version]").textContent = typeof hit.version === "string" ? hit.version : "";
+          option.querySelector("[data-description]").textContent = typeof hit.description === "string" ? hit.description : "";
+          list.appendChild(option);
+        });
+        shownFor = query;
+        open(options().length > 0 && document.activeElement === input);
+      }
+      function ask() {
+        var query = input.value.trim();
+        if (query === shownFor) { open(options().length > 0); return; }
+        if (pending) pending.abort();
+        pending = null;
+        if (query === "") { show(query, []); return; }
+        var controller = pending = new AbortController();
+        fetch("/search/suggest?q=" + encodeURIComponent(query), { signal: controller.signal, headers: { Accept: "application/json" } })
+          .then(function (response) { return response.ok ? response.json() : null; })
+          .then(function (answer) {
+            // Only the answer to what the box holds now: an older one arriving late is dropped.
+            if (pending === controller) pending = null;
+            if (answer && answer.query === query && input.value.trim() === query && Array.isArray(answer.hits)) show(query, answer.hits);
+          }, function () { /* aborted, offline: the form still searches */ });
+      }
+
+      input.addEventListener("input", function () {
+        clearTimeout(timer);
+        timer = setTimeout(ask, 120);
+      });
+      input.addEventListener("focus", function () {
+        if (input.value.trim() === shownFor && options().length > 0) open(true);
+      });
+      input.addEventListener("blur", function () { open(false); });
+      input.addEventListener("keydown", function (event) {
+        var all = options();
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          if (all.length === 0) return;
+          event.preventDefault();
+          if (list.hidden) open(true);
+          var down = event.key === "ArrowDown";
+          choose(down ? (active + 1) % all.length : (active <= 0 ? all.length - 1 : active - 1));
+        } else if (event.key === "Enter" && !list.hidden && active >= 0) {
+          event.preventDefault();
+          window.location.assign(all[active].querySelector("a").getAttribute("href"));
+        } else if (event.key === "Escape" && !list.hidden) {
+          event.preventDefault();
+          open(false);
+        }
+      });
+      // A press on the list keeps the focus in the box (so the list stays up), and the link's own click follows it.
+      list.addEventListener("mousedown", function (event) { event.preventDefault(); });
     });
   }
 

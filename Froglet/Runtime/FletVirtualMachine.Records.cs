@@ -59,6 +59,11 @@ public sealed partial class FletVirtualMachine
         }
         if (value.Kind == FletValueKind.Record)
             return expectedTypeName == FletTypeFacts.Any;
+        // std.dom's Element, Text and DocumentFragment are Nodes (their native types' supertype, which the compiler
+        // knows from the host): a server page's natives hand them out (StandardLibrary.Dom.Server).
+        if (value.Kind == FletValueKind.NativeObject && expectedTypeName == "Node" &&
+            StandardLibrary.Dom.DomApi.NodeTypes.Contains(value.NativeTypeName))
+            return true;
         if (value.Kind == FletValueKind.Function && FletTypeFacts.IsFunctionType(expectedTypeName))
         {
             // A function value only satisfies a function contract of the module that declares it. A closure

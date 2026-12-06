@@ -179,12 +179,69 @@ public sealed class FuzzTests
         for (int iteration = 0; iteration < Iterations * 10; iteration++)
         {
             string markdown = string.Concat(Enumerable.Range(0, random.Next(60)).Select(_ => pieces[random.Next(pieces.Length)]));
-            string html = SafeMarkdown.Render(markdown).ToString();
-            Assert.True(SafeMarkdown.IsWithinAllowedTags(html), $"seed {Seed}, iteration {iteration}: {markdown}");
+            string html = Markup.Markdown(markdown);
+            Assert.True(Markup.IsInert(html), $"seed {Seed}, iteration {iteration}: {markdown}\n{html}");
             Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("href=\"javascript:", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotMatch("<[^>]* href=\"javascript:", html); // in a tag: the text may say it
             Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    /// <summary>
+    /// Markdown nested as deep as the input allows (quotes, lists, emphasis, links) neither overflows the stack (which
+    /// would end the process) nor makes a model past its bounds.
+    /// </summary>
+    [Theory]
+    [InlineData(">", 0)]
+    [InlineData("- ", 0)]
+    [InlineData("1. ", 0)]
+    [InlineData("*a ", 0)]
+    [InlineData("[", 0)]
+    [InlineData("~~", 0)]
+    [InlineData("> - ", 0)]
+    [InlineData(">", 60)]
+    [InlineData("- ", 60)]
+    [InlineData("*a ", 60)]
+    [InlineData("[", 60)]
+    public void DeeplyNestedMarkdownStaysBounded(string level, int levels)
+    {
+        // 0: as deep as the input allows (past Markdig's own limit); else that many levels, under it.
+        string markdown = string.Concat(Enumerable.Repeat(level, levels > 0 ? levels : SafeMarkdown.MaxInputChars / level.Length)) + "x";
+        Web.SiteModels.Md? model = SafeMarkdown.Model(markdown, null);
+        Assert.NotNull(model);
+        // A list counts once, its items a level of the tree more.
+        Assert.True(Depth(model) <= 2 * SafeMarkdown.MaxModelDepth + 4, $"{level}: depth {Depth(model)}");
+        Assert.True(Markup.IsInert(Markup.Article(Markup.Doc(model))));
+    }
+
+    /// <summary>A document as long as the input allows makes a model of at most <see cref="SafeMarkdown.MaxModelNodes"/> nodes.</summary>
+    [Fact]
+    public void ALongDocumentsModelIsBounded()
+    {
+        string markdown = string.Concat(Enumerable.Repeat("a *b* c\n\n", SafeMarkdown.MaxInputChars / 9));
+        Web.SiteModels.Md model = SafeMarkdown.Model(markdown, null)!;
+        int nodes = 0;
+        Stack<Web.SiteModels.Md> pending = new([model]);
+        while (pending.TryPop(out Web.SiteModels.Md? node))
+        {
+            nodes++;
+            foreach (Web.SiteModels.Md child in node.Children ?? [])
+                pending.Push(child);
+        }
+        Assert.InRange(nodes, SafeMarkdown.MaxModelNodes / 2, SafeMarkdown.MaxModelNodes + 10);
+    }
+
+    private static int Depth(Web.SiteModels.Md node)
+    {
+        int deepest = 0;
+        Stack<(Web.SiteModels.Md Node, int Depth)> pending = new([(node, 1)]);
+        while (pending.TryPop(out var next))
+        {
+            deepest = Math.Max(deepest, next.Depth);
+            foreach (Web.SiteModels.Md child in next.Node.Children ?? [])
+                pending.Push((child, next.Depth + 1));
+        }
+        return deepest;
     }
 
     [Fact]
