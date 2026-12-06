@@ -103,6 +103,21 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
     }
 
     [Fact(Timeout = Timeout)]
+    public async Task NewProjectsAreProjectPadAndAnOldNameIsEditedWhereItIs()
+    {
+        ExpectExit(0, await Frog(null, null, "new", "pond"));
+        Assert.Equal("project.pad", Manifest);
+        Assert.True(File.Exists(_folder.Full("pond/project.pad")));
+        Assert.False(File.Exists(_folder.Full($"pond/{FletProjectManifest.LegacyFileName}")));
+        Assert.StartsWith("// project.pad: the manifest of 'pond'.", _folder.Read("pond/project.pad"));
+
+        _folder.Write($"old/{FletProjectManifest.LegacyFileName}", "project old {\n    version = \"0.1.0\"\n}\n");
+        ExpectExit(0, await Frog("old", null, "config", "set", "version", "0.2.0"));
+        Assert.Equal("project old {\n    version = \"0.2.0\"\n}\n", _folder.Read($"old/{FletProjectManifest.LegacyFileName}"));
+        Assert.False(File.Exists(_folder.Full("old/project.pad")));
+    }
+
+    [Fact(Timeout = Timeout)]
     public async Task ARefusedChangeWritesNothingAndSaysWhy()
     {
         ExpectExit(0, await Frog(null, null, "new", "pond"));

@@ -27,7 +27,8 @@ internal sealed partial class Cli
             return 0;
         }
         string root = ProjectRoot();
-        string manifestPath = Path.Combine(root, FletProjectManifest.DefaultFileName);
+        // project.pad, or a froglet.fletproj not renamed yet: edited where it is.
+        string manifestPath = FletProjectManifest.PathIn(root);
         string[] rest = _args.Positionals.Skip(1).ToArray();
         switch (verb)
         {

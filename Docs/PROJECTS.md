@@ -92,11 +92,11 @@ Each change is written atomically: the new manifest goes to a temporary file tha
 
 ## 3. What it looks like in the file
 
-`frog new` starts from an empty project block and writes each setting with the same writer `frog config` uses. A new
-project's manifest is exactly what editing an empty one would give:
+`frog new` starts from an empty project block in `project.pad` and writes each setting with the same writer
+`frog config` uses. A new project's manifest is exactly what editing an empty one would give:
 
 ```froglet
-// froglet.fletproj: the manifest of 'marsh'. Edit it by hand or with frog config;
+// project.pad: the manifest of 'marsh'. Edit it by hand or with frog config;
 // either way your comments stay.
 project marsh {
     version = "0.1.0"
@@ -113,7 +113,8 @@ project marsh {
 
 A new entry goes after the last entry that comes before it in the usual order, at its neighbours' indentation. An
 inline block (`dependencies { json = "^1.2.0" }`) stays inline. A block that a removal empties goes away unless it
-holds a comment. [MANIFEST.md](MANIFEST.md) lists every key.
+holds a comment. [MANIFEST.md](MANIFEST.md) lists every key. A project whose manifest is still `froglet.fletproj`
+is edited in that file, under that name.
 
 ## 4. For tools: the JSON protocol (version 1)
 
