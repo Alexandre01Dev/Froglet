@@ -358,6 +358,12 @@ internal sealed partial class Cli
             "api.json (the symbols, read by the parser: nothing compiled or run), docs/examples/.",
             "Written to .frog/doc (or --output) after the registry's own checks.",
             $"--json prints api.json alone (frog-docs' model, {FrogDocModel.Schema}).",
+            "frog doc std.dom prints a package that ships with Froglet, offline.",
+        ]),
+        ["bundled"] = ("bundled list [--json]",
+        [
+            "The packages that ship with Froglet (std.*, froglet.*): nothing to install, nothing to",
+            "pin but the toolchain. frog add std.x explains one, frog doc std.x prints it.",
         ]),
         ["key"] = ("key generate | show | register [--label text] [--key file]",
         [

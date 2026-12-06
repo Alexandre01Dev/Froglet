@@ -274,6 +274,59 @@ public sealed class BundledCatalogTests
     public void An_alias_leads_to_its_module(string path, string? module) =>
         Assert.Equal(module, Catalog.ModuleOfAlias(path));
 
+    [Theory]
+    [InlineData("http", new[] { "std.http" })]
+    [InlineData("HTTP", new[] { "std.http" })]
+    [InlineData("  http   server ", new[] { "std.http" })]
+    [InlineData("http fory", new string[0])]
+    [InlineData("codec", new[] { "std.codec" })]
+    [InlineData("encoding", new[] { "std.fory" })]
+    [InlineData("froglet.", new[] { "froglet.lowering", "froglet.workbench" })]
+    [InlineData("nothing-matches-this", new string[0])]
+    public void Search_finds_every_word_in_a_name_module_alias_keyword_or_description(string query, string[] expected) =>
+        Assert.Equal(expected, Catalog.Search(query).Select(package => package.Name));
+
+    [Fact]
+    public void Search_reads_modules_aliases_and_keywords_too()
+    {
+        FletBundledCatalog catalog = FletBundledCatalog.Load(
+        [
+            KeyValuePair.Create("std.dom/project.pad", Package("std.dom", " aliases webdom\n keywords markup\n")),
+            KeyValuePair.Create("std.json/project.pad", Package("std.json")),
+        ]);
+
+        Assert.Equal(["std.dom"], catalog.Search("webdom").Select(package => package.Name));
+        Assert.Equal(["std.dom"], catalog.Search("markup").Select(package => package.Name));
+        Assert.Equal(["std.json"], catalog.Search("json").Select(package => package.Name));
+        Assert.Equal(["std.dom", "std.json"], catalog.Search("").Select(package => package.Name));
+        Assert.Equal(["std.dom", "std.json"], catalog.Search("D").Select(package => package.Name));
+    }
+
+    [Theory]
+    [InlineData("std.domm", new[] { "std.dom" })]
+    [InlineData("std.jsn", new[] { "std.json" })]
+    [InlineData("std.dom", new string[0])]
+    [InlineData("std.sync2", new[] { "std.sync" })]
+    [InlineData("std.trac", new[] { "std.trace" })]
+    [InlineData("std.dooom", new[] { "std.dom" })]
+    [InlineData("std.doooom", new string[0])]
+    [InlineData("std.fory0", new[] { "std.fory" })]
+    public void Near_finds_the_packages_two_edits_away(string name, string[] expected) =>
+        Assert.Equal(expected, Catalog.Near(name).Select(package => package.Name));
+
+    [Fact]
+    public void Near_lists_the_nearest_first_then_by_name()
+    {
+        FletBundledCatalog catalog = FletBundledCatalog.Load(
+        [
+            KeyValuePair.Create("std.aaa/project.pad", Package("std.aaa")),
+            KeyValuePair.Create("std.abe/project.pad", Package("std.abe")),
+            KeyValuePair.Create("std.abd/project.pad", Package("std.abd")),
+        ]);
+
+        Assert.Equal(["std.abd", "std.abe", "std.aaa"], catalog.Near("std.abc").Select(package => package.Name));
+    }
+
     [Fact]
     public void Capabilities_follow_the_modules()
     {
@@ -416,6 +469,8 @@ public sealed class BundledCatalogTests
         Assert.Throws<ArgumentNullException>(() => FletBundledCatalog.ReadShippedFile(null!));
         Assert.Throws<ArgumentNullException>(() => Catalog.PackageOfModule(null!));
         Assert.Throws<ArgumentNullException>(() => Catalog.ModuleOfAlias(null!));
+        Assert.Throws<ArgumentNullException>(() => Catalog.Search(null!));
+        Assert.Throws<ArgumentNullException>(() => Catalog.Near(null!));
     }
 
     [Fact]

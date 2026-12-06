@@ -87,6 +87,39 @@ public sealed class FletBundledCatalog
             .SelectMany(package => package.Aliases.Select(alias => new KeyValuePair<string, string>(alias, package.Modules[0])))
             .OrderBy(pair => pair.Key, StringComparer.Ordinal);
 
+    /// <summary>
+    /// The packages a search finds (<c>frog search</c>): every word of the query, ignoring case, is in the package's
+    /// name, a module, an alias, a keyword or its description. An empty query finds every package.
+    /// </summary>
+    public IReadOnlyList<FletBundledPackage> Search(string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        string[] words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return Packages
+            .Where(package => words.All(word =>
+                package.Name.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                package.Description.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                package.Modules.Concat(package.Aliases).Concat(package.Keywords)
+                    .Any(name => name.Contains(word, StringComparison.OrdinalIgnoreCase))))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// The packages whose name is close to one that is not a package (<c>std.uii</c> → <c>std.ui</c>): at most two
+    /// edits away, nearest first.
+    /// </summary>
+    public IReadOnlyList<FletBundledPackage> Near(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Packages
+            .Select(package => (Package: package, Distance: Hosting.FletPlatforms.EditDistance(name, package.Name)))
+            .Where(candidate => candidate.Distance is > 0 and <= 2)
+            .OrderBy(candidate => candidate.Distance)
+            .ThenBy(candidate => candidate.Package.Name, StringComparer.Ordinal)
+            .Select(candidate => candidate.Package)
+            .ToArray();
+    }
+
     /// <summary>A file of a package (<c>README.md</c>, <c>interfaces/dom.fleti</c>), or null.</summary>
     public string? ReadFile(string packageName, string relativePath) =>
         _files.GetValueOrDefault(packageName + "/" + relativePath);

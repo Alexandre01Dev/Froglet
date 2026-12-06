@@ -44,6 +44,8 @@ internal sealed partial class Cli
     /// </summary>
     private int Doc()
     {
+        if (BundledDoc() is { } bundled)
+            return bundled;
         string folder = _args.Positionals.FirstOrDefault() ?? Environment.CurrentDirectory;
         string? root = FrogProject.FindRoot(Path.GetFullPath(folder)) ??
             throw new FrogPackageException($"No {FletProjectManifest.DefaultFileName} in {DisplayPath(folder)} or above it.", "frog doc documents a library project.");

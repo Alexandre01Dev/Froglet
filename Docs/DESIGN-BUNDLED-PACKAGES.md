@@ -200,7 +200,8 @@ std.ui ships with Froglet 0.1.0: nothing to install, `import std.ui` works in ev
   the near names. A project that forbids it gets the forbid message instead (§6).
 - `frog remove std.x`: « std.x ships with Froglet and is not a dependency; forbid it with `forbid package std.x` ».
 - A `dependencies` entry naming `std.*` or `froglet.*` (written by hand) is an error with a quick fix that removes
-  the line: the `froglet = "0.1"` key already says which toolchain the project needs.
+  the line: the `froglet = "0.1"` key already says which toolchain the project needs. feat/owner-names does it
+  (FLET1516 « `std` is reserved for the language itself », FletPackageNaming.LanguageOwners); this lot does not.
 - `frog search ui` lists matching bundled packages first, tagged `[bundled]`, from the local catalog (offline too).
 - `frog doc std.dom` opens the package's docs from the catalog, offline; `frog bundled list` prints the catalog;
   `frog bundled export --out <dir>` writes the frogpkg import (§7).
