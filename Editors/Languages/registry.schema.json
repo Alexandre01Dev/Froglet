@@ -229,15 +229,29 @@
       ]
     },
     "analyzer": {
-      "description": "The analyzer compiled into the server that handles these files (diagnostics, hover, completion, semantic tokens). A variant inherits its base's. froglet-project: froglet.fletproj (Docs/MANIFEST.md). none: editors know the file type, the server does not claim it.",
+      "description": "The analyzer compiled into the server that handles these files (diagnostics, hover, completion, semantic tokens). A variant inherits its base's. froglet-project: froglet.fletproj (Docs/MANIFEST.md). workbench: a language declared in a .fgram file (see workbench). none: editors know the file type, the server does not claim it.",
       "enum": [
         "froglet",
         "froglet-project",
         "moss",
         "declarative",
-        "froglet-project",
+        "workbench",
         "none"
       ]
+    },
+    "workbench": {
+      "description": "For the workbench analyzer: the language's declaration (Docs/DESIGN-LANG-WORKBENCH.md). grammar names a .fgram file beside this manifest; the server and frog derive the parser, the lowering to Froglet and the editor features from it alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grammar"
+      ],
+      "properties": {
+        "grammar": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+\\.fgram$"
+        }
+      }
     },
     "options": {
       "description": "Options handed to the analyzer. froglet: target (web | native: the host, std.platform and per-target modules the file is compiled with), formFactor (mobile | tablet | desktop), markup (a .fletx file; the syntax does not exist yet), contract (a .fleti contract, read, not compiled).",

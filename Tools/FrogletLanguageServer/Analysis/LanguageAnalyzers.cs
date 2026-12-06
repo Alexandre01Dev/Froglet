@@ -58,7 +58,7 @@ public sealed class LanguageAnalyzers
     {
         Froglet = froglet;
         _registry = registry ?? (() => ServedLanguages.Registry);
-        _analyzers = (analyzers ?? DefaultAnalyzers()).ToDictionary(analyzer => analyzer.Id, StringComparer.Ordinal);
+        _analyzers = (analyzers ?? DefaultAnalyzers(froglet)).ToDictionary(analyzer => analyzer.Id, StringComparer.Ordinal);
     }
 
     /// <summary>The Froglet analyzer.</summary>
@@ -68,8 +68,8 @@ public sealed class LanguageAnalyzers
     public LanguageRegistry Registry => _registry();
 
     /// <summary>The analyzers of the server other than Froglet's.</summary>
-    public static IEnumerable<IDocumentLanguageAnalyzer> DefaultAnalyzers() =>
-        [new MossDocumentAnalyzer(), new DeclarativeDocumentAnalyzer(), new ManifestDocumentAnalyzer()];
+    public static IEnumerable<IDocumentLanguageAnalyzer> DefaultAnalyzers(FrogletAnalyzer froglet) =>
+        [new MossDocumentAnalyzer(), new DeclarativeDocumentAnalyzer(), new ManifestDocumentAnalyzer(), new WorkbenchDocumentAnalyzer(froglet)];
 
     /// <summary>What a file is, from the registry; null when the registry does not know it.</summary>
     public ResolvedLanguage? Resolve(string filePath, string? clientLanguageId = null) =>

@@ -1,0 +1,5 @@
+dialogue holetype(gold: Int)
+
+scene intro
+    Barkeep: "You have {gold.coins} coins."
+end
