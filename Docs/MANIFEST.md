@@ -87,7 +87,7 @@ B block, S statement.
 | `registry <url>` | `registry = "<url>"` | P | |
 | `edition strict` | `edition = strict` | P | |
 | `capabilities net fs` | `capabilities net, fs` | S | |
-| `forbid …` (session froglet-caps-mods) | `forbid net, process` | S | semantics owned by that session; until they land a manifest using it is refused (`FLET1501`, « not enforced »), never read as if it were absent |
+| `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
 | `include std` | `include std, core` | S | repeatable |
 | `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only |
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
@@ -117,8 +117,9 @@ spans of the tokens they come from.
 block `web { target = static }` gives one directive per property (`web target static`). `project` becomes a built-in
 word no host may claim.
 
-**Reserved for the session froglet-caps-mods**: `forbid` (S) and the fine grants; they plug into the entry list and
-are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one per grant).
+**`forbid`** is read by `FletProjectForbidsReader.ParseEntry` from the entry's words, in both formats, each wrong
+name underlined on its own word. **Reserved for the session froglet-caps-mods**: the fine grants; they plug into the
+entry list and are written in this syntax (proposal: `grant net "api.example.org:443"` (S), one per grant).
 
 ## 4. Diagnostics
 

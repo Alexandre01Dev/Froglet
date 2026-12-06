@@ -148,21 +148,23 @@ public sealed class ManifestLanguageTests : IDisposable
         });
 
     [Fact]
-    public async Task The_decided_example_is_read_without_FLET1501_except_on_forbid_which_is_not_enforced_yet()
+    public async Task The_decided_example_is_read_without_a_diagnostic_and_a_wrong_forbid_is_underlined_on_its_word()
     {
         // The user's report: FLET1501 « Invalid project manifest declaration » on a valid block. Every entry of the
-        // decided example reads (a dotted dependency key included); only 'forbid' is refused, on its keyword, until
-        // its enforcement lands — never silently skipped.
+        // decided example reads, a dotted dependency key and 'forbid' included.
         const string text = "project ecs {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n" +
                             "    description = \"An entity-component-system in pure Froglet\"\n" +
                             "    dependencies { json = \"^1.2.0\" }\n    forbid net, process\n}\n";
         (LspTestClient client, _, JsonElement[] diagnostics) = await OpenAsync(text);
         await using LspTestClient owned = client;
+        Assert.Empty(diagnostics);
 
-        JsonElement forbid = Assert.Single(diagnostics);
-        Assert.Equal("FLET1501", forbid.GetProperty("code").GetString());
-        Assert.Contains("not enforced", forbid.GetProperty("message").GetString());
-        Assert.Equal((5, 4), Start(forbid));
+        (LspTestClient wrongClient, _, JsonElement[] wrong) = await OpenAsync(text.Replace("process", "gpu"));
+        await using LspTestClient ownedWrong = wrongClient;
+        JsonElement forbid = Assert.Single(wrong);
+        Assert.Equal("FLET1526", forbid.GetProperty("code").GetString());
+        Assert.Contains("Unknown capability 'gpu'", forbid.GetProperty("message").GetString());
+        Assert.Equal((5, 16), Start(forbid));
     }
 
     [Fact]
