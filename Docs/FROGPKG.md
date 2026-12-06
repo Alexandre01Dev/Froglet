@@ -38,8 +38,25 @@ without HTML strings. The suggestions are `GET /search/suggest?q=` (JSON: the qu
 and the search's first 8 hits in its order, each with its name, latest version and description); the boxes become
 ARIA comboboxes (arrows, Enter opens the package, Escape closes), each option a copy of the list's hidden
 model option, filled as text. The CSP allows scripts, styles and images from the site's own files
-only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`). Froglet
-code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
+only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`).
+
+Code is coloured on the server, in a README's code blocks (by the block's info string: an id, an alias or an
+extension) and in the Code tab (by the file's name, then its extension, the language named above the file). Froglet
+and its variants (`.flet`, `.fleti`, `.fletx`, `*.web.flet`...) go through the compiler's own lexer (`Web/Ui.cs`,
+`FrogletHighlighter`). Every other language goes through its TextMate grammar (`Web/Highlight`): Froglet's languages
+of `Editors/Languages/*/language.json` with their grammars from `Editors/VSCode/syntaxes` (MOSS, project.pad; a
+language without a grammar is coloured from the comments and quotes its language.json declares), and those of
+`Web/Grammars/languages.json`: JSON, JSON with comments, TOML (the registry's own grammar), Markdown (with the
+languages of its code blocks), C, Rust, shell, PowerShell, Python, JavaScript, TypeScript, CSS, XML, INI, diff, C#,
+Lua. The third-party grammars are the files Visual Studio Code ships, listed with their upstream commit and licence
+in `Web/Grammars/THIRD-PARTY-NOTICES.txt`; all are built into frogpkg.dll. The grammars run on .NET's `Regex`, not
+Oniguruma: `Oniguruma.Translate` rewrites what the two read differently (`\h`, possessive quantifiers, `{,n}`,
+nested and POSIX classes, `(?m)`), and a pattern .NET cannot read (`\g<>`, `\K`, absent operators, class
+intersections) drops its rule, which colours less, never wrongly. A publisher's file is untrusted: every match has a
+40 ms timeout, a text 400 ms in all, a line past 4,000 characters and a text past 64 KB stay plain, and a rule that
+makes no progress is stepped over; past a limit the rest is plain, and the pieces always put back the text exactly.
+Scopes become a dozen kinds (keyword, string, number, comment, type, function, punctuation, constant, heading,
+strong, emphasis, deleted), coloured by the `syn*` tokens of each theme, light and dark. Package pages have
 tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
 `assets/style.css`, proposed on the `docs-frogpkg` thread.

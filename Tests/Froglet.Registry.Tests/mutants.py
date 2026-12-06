@@ -248,6 +248,14 @@ MUTANTS = [
     ("M183", "Froglet.Registry/Web/WebAuth.cs", "font-src 'self'; connect-src 'self'; form-action", "font-src 'self'; form-action", "a page's requests left to default-src (the suggestions refused)"),
     ("M184", "Froglet.Registry/Web/Pages.cs", "        if (query.Length > 200)\n            query = query[..200];\n        List<Suggestion> hits", "        List<Suggestion> hits", "a suggestion query of any length, echoed whole"),
     ("M185", "Froglet.Registry/Web/Pages.cs", "\"application/json; charset=utf-8\"", "\"text/html; charset=utf-8\"", "the suggestions' answer (the query echoed) served as a document"),
+    ("M186", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "            if (clock.Elapsed > budget)\n            {", "            if (false)\n            {", "a publisher's file coloured for as long as it takes"),
+    ("M187", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (length <= MaxLineLength)", "if (true)", "lines of any length matched against every pattern"),
+    ("M188", "Froglet.Registry/Web/Highlight/Grammar.cs", "Regex = new Regex(translated, RegexOptions.CultureInvariant, MatchTimeout),", "Regex = new Regex(translated, RegexOptions.CultureInvariant),", "a grammar's pattern backtracks without a timeout"),
+    ("M189", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (stuck > 8 || next == position && !bestIsEnd && bestRule?.Begin is null)", "if (false)", "a rule matching nothing loops for ever"),
+    ("M190", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (rule.Patterns.Count == 0 || depth >= MaxCaptureDepth)", "if (rule.Patterns.Count == 0)", "a capture scanning itself recurses without bound"),
+    ("M191", "Froglet.Registry/Web/Highlight/CodeHighlighter.cs", "language.Engine == CodeEngine.None || code.Length > MaxChars)", "language.Engine == CodeEngine.None)", "a text of any size coloured"),
+    ("M192", "Froglet.Registry/Web/Ui.cs", "if (code.Length <= SmallCode)", "if (true)", "Froglet's lexer on a 1 MB stack: nested interpolations end the process"),
+    ("M193", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "!pattern.Anchored || position == anchor ? pattern.Regex : pattern.Unanchored", "pattern.Regex", "\\G matches wherever a search starts (rules never close)"),
 ]
 
 

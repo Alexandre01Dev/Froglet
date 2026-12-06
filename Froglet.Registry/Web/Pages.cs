@@ -210,8 +210,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     }
 
     /// <summary>
-    /// The Code tab: the version's files, and one of them shown (Froglet coloured by the compiler's lexer, the rest as
-    /// text), with line numbers. The file asked for must be one of the archive's entries, by its exact name.
+    /// The Code tab: the version's files, and one of them shown with line numbers, coloured when the site knows its
+    /// language (Froglet by the compiler's lexer, the others by their TextMate grammar: <see cref="Highlight.CodeHighlighter"/>).
+    /// The file asked for must be one of the archive's entries, by its exact name.
     /// </summary>
     private async Task<(List<FileLink> Files, CodeView? Code)> CodeAsync(string self, FrogPublishedVersion entry,
         IReadOnlyList<(string Path, long Size)> files, string asked, CancellationToken c)
@@ -224,8 +225,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         List<FileLink> links = files.Select(file => new FileLink(file.Path, Format.Bytes(file.Size),
             self + "?tab=code&file=" + Uri.EscapeDataString(file.Path), file.Path == chosen)).ToList();
         long size = files.First(file => file.Path == chosen).Size;
-        if (!TextExtensions.Contains(Path.GetExtension(chosen)) && Path.GetFileName(chosen) is not ("LICENSE" or "README" or "NOTICE"))
-            return (links, new CodeView("binary", chosen, "", "", "", false, [], "", ""));
+        Highlight.CodeLanguage? language = Highlight.CodeHighlighter.ForFile(chosen);
+        if (language is null && !TextExtensions.Contains(Path.GetExtension(chosen)) && Path.GetFileName(chosen) is not ("LICENSE" or "README" or "NOTICE"))
+            return (links, new CodeView("binary", chosen, "", "", "", "", false, [], "", ""));
         byte[] archive = (await registry.Blobs.GetAsync(RegistryService.ArchiveKey(entry.Integrity!), c))!;
         IReadOnlyDictionary<string, string> text = FrogArchive.ReadTextEntries(archive, path => path == chosen,
             _ => Math.Max(size, 1), Math.Max(size, 1));
@@ -234,10 +236,11 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         if (cut)
             content = content[..MaxShownFileBytes];
         int lines = content.Split('\n').Length - (content.EndsWith('\n') ? 1 : 0);
-        bool froglet = chosen.EndsWith(".flet", StringComparison.Ordinal) || chosen.EndsWith(".fleti", StringComparison.Ordinal);
+        bool coloured = language is not null && language.Engine != Highlight.CodeEngine.None;
         string numbers = string.Join('\n', Enumerable.Range(1, Math.Max(1, lines)));
-        return (links, new CodeView("text", chosen, lines.ToString(System.Globalization.CultureInfo.InvariantCulture), Format.Bytes(size), numbers,
-            froglet, froglet ? FrogletHighlighter.Tokens(content) : [], froglet ? "" : content, cut ? Format.Bytes(MaxShownFileBytes) : ""));
+        return (links, new CodeView("text", chosen, lines.ToString(System.Globalization.CultureInfo.InvariantCulture), Format.Bytes(size),
+            language?.DisplayName ?? "", numbers, coloured, coloured ? Highlight.CodeHighlighter.Tokens(language, content) : [],
+            coloured ? "" : content, cut ? Format.Bytes(MaxShownFileBytes) : ""));
     }
 
     private static List<Pill> Status(VersionRecord record, FrogPackageIndex index)

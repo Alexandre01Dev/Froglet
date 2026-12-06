@@ -95,7 +95,7 @@ export record Meta {
 export record FileLink { path: String, size: String, href: String, current: Bool }
 
 export record CodeView {
-    state: String, path: String, lines: String, size: String, numbers: String, froglet: Bool,
+    state: String, path: String, lines: String, size: String, language: String, numbers: String, coloured: Bool,
     tokens: List<Token>, text: String, cut: String
 }
 

@@ -89,14 +89,20 @@ fun FileList(model: m.PackageModel): Node {
     return <ul class={s.codeFiles}>{items}</ul>;
 }
 
+/// What the Code tab says of the file shown: its language when the site knows it, its lines and size.
+fun CodeFacts(code: m.CodeView): String {
+    if (code.language == "") { return code.lines + " lines · " + code.size; }
+    return code.language + " · " + code.lines + " lines · " + code.size;
+}
+
 fun Shown(code: m.CodeView): List<Node> {
     var out: List<Node> = [];
     if (code.state == "binary") {
         out.add(Empty("Not shown", "This file is not text; it is in the archive."));
         return out;
     }
-    out.add(<div class={s.codeHead}><span class={s.mono}>{code.path}</span><span class={s.muted}>{code.lines} lines · {code.size}</span></div>);
-    if (code.froglet) {
+    out.add(<div class={s.codeHead}><span class={s.mono}>{code.path}</span><span class={s.muted}>{CodeFacts(code)}</span></div>);
+    if (code.coloured) {
         out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{Tokens(code.tokens)}</code></pre></div>);
     } else {
         out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{code.text}</code></pre></div>);

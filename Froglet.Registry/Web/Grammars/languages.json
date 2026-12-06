@@ -1,0 +1,22 @@
+{
+  "comment": "The languages the registry colours besides Froglet's own (Editors/Languages): each by its TextMate grammar in this folder, found by scope name. A file is matched by its name, then its extension; a Markdown code block by its info string, against id and aliases.",
+  "languages": [
+    { "id": "json", "displayName": "JSON", "aliases": ["json"], "extensions": [".json", ".webmanifest"], "scopeName": "source.json" },
+    { "id": "jsonc", "displayName": "JSON with Comments", "aliases": ["jsonc", "json5"], "extensions": [".jsonc", ".json5"], "filenames": ["tsconfig.json", "jsconfig.json"], "scopeName": "source.json.comments" },
+    { "id": "toml", "displayName": "TOML", "aliases": ["toml"], "extensions": [".toml"], "filenames": ["Cargo.lock"], "scopeName": "source.toml" },
+    { "id": "markdown", "displayName": "Markdown", "aliases": ["markdown", "md"], "extensions": [".md", ".markdown"], "scopeName": "text.html.markdown" },
+    { "id": "c", "displayName": "C", "aliases": ["c", "h"], "extensions": [".c", ".h"], "scopeName": "source.c" },
+    { "id": "rust", "displayName": "Rust", "aliases": ["rust", "rs"], "extensions": [".rs"], "scopeName": "source.rust" },
+    { "id": "shell", "displayName": "Shell", "aliases": ["shell", "sh", "bash", "zsh", "shellscript"], "extensions": [".sh", ".bash", ".zsh"], "filenames": [".bashrc", ".profile"], "scopeName": "source.shell" },
+    { "id": "powershell", "displayName": "PowerShell", "aliases": ["powershell", "ps1", "pwsh"], "extensions": [".ps1", ".psm1", ".psd1"], "scopeName": "source.powershell" },
+    { "id": "python", "displayName": "Python", "aliases": ["python", "py"], "extensions": [".py", ".pyi"], "scopeName": "source.python" },
+    { "id": "javascript", "displayName": "JavaScript", "aliases": ["javascript", "js", "mjs", "cjs"], "extensions": [".js", ".mjs", ".cjs"], "scopeName": "source.js" },
+    { "id": "typescript", "displayName": "TypeScript", "aliases": ["typescript", "ts"], "extensions": [".ts", ".mts", ".cts"], "scopeName": "source.ts" },
+    { "id": "css", "displayName": "CSS", "aliases": ["css"], "extensions": [".css"], "scopeName": "source.css" },
+    { "id": "xml", "displayName": "XML", "aliases": ["xml", "svg"], "extensions": [".xml", ".svg", ".xsd", ".csproj", ".props", ".targets"], "scopeName": "text.xml" },
+    { "id": "ini", "displayName": "INI", "aliases": ["ini", "cfg"], "extensions": [".ini", ".cfg"], "filenames": [".editorconfig", ".gitconfig"], "scopeName": "source.ini" },
+    { "id": "diff", "displayName": "Diff", "aliases": ["diff", "patch"], "extensions": [".diff", ".patch"], "scopeName": "source.diff" },
+    { "id": "csharp", "displayName": "C#", "aliases": ["csharp", "cs", "c#"], "extensions": [".cs", ".csx"], "scopeName": "source.cs" },
+    { "id": "lua", "displayName": "Lua", "aliases": ["lua"], "extensions": [".lua"], "scopeName": "source.lua" }
+  ]
+}

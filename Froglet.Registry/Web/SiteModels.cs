@@ -87,7 +87,7 @@ public static class SiteModels
 
     public sealed record FileLink(string Path, string Size, string Href, bool Current);
 
-    public sealed record CodeView(string State, string Path, string Lines, string Size, string Numbers, bool Froglet,
+    public sealed record CodeView(string State, string Path, string Lines, string Size, string Language, string Numbers, bool Coloured,
         IReadOnlyList<Token> Tokens, string Text, string Cut);
 
     public sealed record VersionRow(string Version, string Href, bool Current, bool Yanked, bool Signed, string Day,

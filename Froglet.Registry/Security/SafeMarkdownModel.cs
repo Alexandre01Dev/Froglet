@@ -176,7 +176,9 @@ public static partial class SafeMarkdown
             string info = code is FencedCodeBlock fenced ? fenced.Info ?? "" : "";
             string[] classes = code.TryGetAttributes()?.Classes?.ToArray() ?? [];
             bool froglet = info is "froglet" or "flet";
-            IReadOnlyList<SiteModels.Token> tokens = froglet ? FrogletHighlighter.Tokens(text) : [new SiteModels.Token("", text)];
+            // Any language the site knows is coloured (Froglet by the compiler's lexer, the others by TextMate grammars).
+            IReadOnlyList<SiteModels.Token> tokens = froglet ? FrogletHighlighter.Tokens(text)
+                : Web.Highlight.CodeHighlighter.Tokens(Web.Highlight.CodeHighlighter.ForFence(info), text);
             if (info == "output")
                 return Node("output") with { Tokens = tokens };
             bool runnable = classes.Contains("runnable");

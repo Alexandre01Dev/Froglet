@@ -52,6 +52,9 @@ tokens {
     synType: #0e7490
     synFunction: #1d4ed8
     synPunct: #52525b
+    synConstant: #be185d
+    synHeading: #1e3a8a
+    synDeleted: #b91c1c
 }
 
 tokens @dark {
@@ -89,6 +92,9 @@ tokens @dark {
     synType: #67e8f9
     synFunction: #93c5fd
     synPunct: #b4b4bd
+    synConstant: #f9a8d4
+    synHeading: #bfdbfe
+    synDeleted: #fca5a5
 }
 
 // ───────── the page: elements by their tag ─────────
@@ -1297,7 +1303,7 @@ style preCode {
 
 // The colours of code, by the kind of token.
 style tok {
-    variant kind: plain | keyword | string | number | comment | type | function | punct {
+    variant kind: plain | keyword | string | number | comment | type | function | punct | constant | heading | strong | emphasis | deleted {
         keyword {
             color: synKeyword
             font-weight: 500
@@ -1311,6 +1317,14 @@ style tok {
         type { color: synType }
         function { color: synFunction }
         punct { color: synPunct }
+        constant { color: synConstant }
+        heading {
+            color: synHeading
+            font-weight: 700
+        }
+        strong { font-weight: 700 }
+        emphasis { font-style: italic }
+        deleted { color: synDeleted }
     }
 }
 
