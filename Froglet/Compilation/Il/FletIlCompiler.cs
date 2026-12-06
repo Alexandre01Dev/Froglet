@@ -334,9 +334,15 @@ public sealed class FletIlCompiler
             Message = $"Called function '{callee.Name}' is not IL-compatible: {reason.Message}"
         };
 
+    /// <summary>
+    /// Adds every method of an exported class, and what it reaches, to <paramref name="reachableFunctions"/>,
+    /// and returns those methods' function ids. One incremental walk extends the set from all of them in
+    /// declaration order: a program that exports thousands of methods is no longer walked once per method.
+    /// </summary>
     private HashSet<int> AddHostExportFunctions(HashSet<int> reachableFunctions)
     {
         HashSet<int> hostFunctionIds = [];
+        List<int> hostRoots = [];
         HashSet<string> exportedObjectTypes = _module.ExportedGlobals
             .Select(global => global.TypeName)
             .Where(typeName => typeName is not null)
@@ -352,10 +358,11 @@ public sealed class FletIlCompiler
                 if (method.IsAbstract || method.FunctionId < 0)
                     continue;
                 hostFunctionIds.Add(method.FunctionId);
-                reachableFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(method.FunctionId));
+                hostRoots.Add(method.FunctionId);
             }
         }
 
+        _loweredModule.AddReachableFunctionIds(reachableFunctions, hostRoots);
         return hostFunctionIds;
     }
 }
