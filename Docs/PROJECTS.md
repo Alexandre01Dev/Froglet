@@ -145,3 +145,20 @@ The project window, and any other tool, talks to the same model through `frog` r
 
 Both readers refuse unknown fields, take at most 64 KiB and 256 changes, and exit with 1 and a message on stderr
 when they refuse. A tool should show `available: false` settings greyed out.
+
+## 5. The project window
+
+`frog new --gui` and `frog config --gui` open the project window: a FLETX and MOSS app (`Tools/ProjectWindow`, no
+JavaScript) that FrogLight runs natively as a trusted app. frog looks for FrogLight in `FROG_FROGLIGHT`, on the PATH,
+then in `~/.frog/bin`, and for the window in `FROG_PROJECT_WINDOW`, then in a `project-window/` folder beside frog,
+beside FrogLight, in `~/.frog/bin` or `~/.frog/share`. FrogLight's release archive carries that folder
+(`build-release.sh --project-window <rid>=<site>`), so `frog setup --only froglight` installs it; `frog doctor` says
+whether it is there. Without FrogLight or the window, frog says so and the terminal wizard asks the same questions.
+
+The window changes nothing itself. FrogLight grants it, and only it, the native module `std.project` (`--grant
+project`, which a web page never gets) bound to the frog executable that started it and the folder it started in. That
+module runs that frog with a fixed list of invocations — the JSON protocol above (`config schema|list|apply --json`,
+`new --from-json --json`) — never a shell, never arguments the window writes. The grant limits what the bridge does,
+not what the window's native code could do: like any native app, the window runs with the user's rights, and is
+trusted because it ships with frog. When it closes, frog prints what the terminal would have (the files created, or
+the settings changed) and exits with 0, or with 1 when FrogLight failed.

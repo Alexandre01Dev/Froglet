@@ -30,6 +30,9 @@
 #                                 engine (Engine.dll, Engine.dylib, libEngine.so) beside its executable first, and a
 #                                 machine without FrogEngine has it nowhere else: give the engine FrogLight was tested
 #                                 with and what that engine links (a MinGW build: libwinpthread-1.dll)
+#   --project-window <rid>=<dir>  the built project window (Tools/ProjectWindow/build.ps1's site folder) for that
+#                                 platform, shipped as project-window/ in FrogLight's archive: frog new --gui and
+#                                 frog config --gui open it, and frog setup installs it beside FrogLight
 #   --vsix <file>                 an already packaged extension instead of `npm run package`
 #   --no-vsix, --no-setup         leave the extension or the Windows setup out
 #   --iscc <path>                 Inno Setup's compiler (default: ISCC on the PATH, then its per-user and system folders)
@@ -47,6 +50,7 @@ TAG="frog-v$VERSION"
 OUT=""
 RIDS="win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64"
 declare -A FROGLIGHT=()
+declare -A PROJECT_WINDOW=()   # <rid> → the window's site folder
 declare -A FROGLIGHT_LIBS=()   # <rid> → the libraries' paths, one per line
 VSIX=""
 WANT_VSIX=yes
@@ -63,6 +67,10 @@ while [[ $# -gt 0 ]]; do
             [[ "$2" == *=* ]] || { echo "error: --froglight-lib <rid>=<file>" >&2; exit 64; }
             [[ -f "${2#*=}" ]] || { echo "error: --froglight-lib: ${2#*=} does not exist" >&2; exit 66; }
             FROGLIGHT_LIBS["${2%%=*}"]+="${2#*=}"$'\n'; shift ;;
+        --project-window)
+            [[ "$2" == *=* ]] || { echo "error: --project-window <rid>=<dir>" >&2; exit 64; }
+            [[ -f "${2#*=}/project.native.html" ]] || { echo "error: --project-window: ${2#*=} holds no project.native.html (build it with Tools/ProjectWindow/build.ps1)" >&2; exit 66; }
+            PROJECT_WINDOW["${2%%=*}"]="${2#*=}"; shift ;;
         --vsix) VSIX="$2"; shift ;;
         --no-vsix) WANT_VSIX=no ;;
         --no-setup) WANT_SETUP=no ;;
@@ -161,9 +169,16 @@ for rid in $RIDS; do
             cp "$library" "$STAGE/froglight/"
             files+=("$(basename "$library")")
         done <<< "${FROGLIGHT_LIBS[$rid]:-}"
+        if [[ -n "${PROJECT_WINDOW[$rid]:-}" ]]; then
+            echo "    with project-window/ (${PROJECT_WINDOW[$rid]})"
+            mkdir -p "$STAGE/froglight/project-window"
+            # The site build.ps1 writes holds only what the window loads: the page, its styles, images and page library.
+            cp -R "${PROJECT_WINDOW[$rid]}/." "$STAGE/froglight/project-window/"
+            files+=("project-window")
+        fi
         package froglight "$rid" "$STAGE/froglight" "${files[@]}" >/dev/null
-    elif [[ -n "${FROGLIGHT_LIBS[$rid]:-}" ]]; then
-        echo "error: --froglight-lib $rid=… without --froglight $rid=…" >&2; exit 64
+    elif [[ -n "${FROGLIGHT_LIBS[$rid]:-}" || -n "${PROJECT_WINDOW[$rid]:-}" ]]; then
+        echo "error: --froglight-lib or --project-window $rid=… without --froglight $rid=…" >&2; exit 64
     fi
 done
 rm -rf "$STAGE"
@@ -220,6 +235,7 @@ if [[ $WANT_SETUP == yes && " $RIDS " == *" win-x64 "* ]]; then
             mkdir -p "$payload/froglight-libs"
             (cd "$payload/froglight-libs" && /c/Windows/System32/tar.exe -x -f "$(native_path "$OUT/froglight-win-x64.zip")")
             rm -f "$payload/froglight-libs/froglight.exe"
+            # project-window/ stays in froglight-libs: the setup copies that folder into bin as it is.
             rmdir "$payload/froglight-libs" 2>/dev/null || true
         fi
         ls "$OUT"/froglet-language-*.vsix >/dev/null 2>&1 && cp "$OUT"/froglet-language-*.vsix "$payload/"

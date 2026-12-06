@@ -130,7 +130,7 @@ Source: "{#Payload}\froglight-win-x64.zip"; DestDir: "{app}\share"; Flags: ignor
 #if HasFrogLight && HasFrogLightLibs
 ; FrogLight loads the engine from beside its executable first; a machine without FrogEngine has it nowhere else.
 ; Copied here, not left to `frog setup`: frog 0.1.0's setup installs FrogLight's executable alone.
-Source: "{#Payload}\froglight-libs\*"; DestDir: "{app}\bin"; Flags: ignoreversion; Components: froglight
+Source: "{#Payload}\froglight-libs\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: froglight
 #endif
 
 [Icons]
@@ -152,6 +152,8 @@ Type: files; Name: "{app}\bin\*.dll"
 Type: files; Name: "{app}\bin\*.old"
 Type: files; Name: "{app}\bin\*.new"
 Type: files; Name: "{app}\bin\.installed"
+; The project window frog new --gui opens (FrogLight's archive carries it).
+Type: filesandordirs; Name: "{app}\bin\project-window"
 Type: files; Name: "{app}\setup.log"
 Type: dirifempty; Name: "{app}\bin"
 Type: dirifempty; Name: "{app}\share"
