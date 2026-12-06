@@ -168,7 +168,7 @@ export fun App(): Node {
         <section id="environment-variable">
             <h3>{"environment variable"}</h3>
             <p>{"A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option."}</p>
-            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
+            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>; also used in <Xref page="tools/frog/env">{"Environment variables"}</Xref>.</p>
         </section>
         <section id="escape">
             <h3>{"escape"}</h3>
@@ -188,7 +188,7 @@ export fun App(): Node {
         <section id="exit-code">
             <h3>{"exit code"}</h3>
             <p>{"The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as \$? (or \$LASTEXITCODE in PowerShell)."}</p>
-            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
+            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>; also used in <Xref page="tools/frog/exit-codes">{"Exit codes"}</Xref>.</p>
         </section>
         <section id="extern">
             <h3>{"extern"}</h3>

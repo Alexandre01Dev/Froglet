@@ -1,0 +1,134 @@
+// covers: installers.frog-setup-doctor-update toolchain-cli.doctor toolchain-cli.setup toolchain-cli.update-self
+// covers: tools.frog-setup-editors
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Three commands look after what goes around frog: <code>frog doctor</code> says what is installed and what
+            is missing, <code>frog setup</code> installs the parts, and <code>frog update --self</code> updates frog
+            and the parts it installed. <Xref page="tools/installers">Installing Froglet</Xref> covers the installers
+            that put frog itself on a machine.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog doctor\nfrog setup [--only registry,lsp,vscode,froglight] [--yes] [--from <folder | https URL>] [--force]\nfrog update --self [--yes] [--from <folder | https URL>] [--force]"}/>
+
+        <h2>frog doctor</h2>
+        <p>
+            Lists each part with its state and, when something is missing, the command that fixes it:
+        </p>
+        <Code text={"frog doctor\nfrog doctor · frog 0.1.0 · win-x64\n\n  missing  frog                0.1.0, …\\frog.exe, not on the PATH\n                               → add … to the PATH (the installers do: install.ps1, install.sh, the Windows setup)\n  missing  registry            none configured (packages come from the folder …\\registry)\n                               → frog setup --only registry\n  ok       language server     ~\\.frog\\bin\\froglet-lsp.exe\n  ok       VS Code extension   frogengine.froglet-language 0.9.0\n  ok       FrogLight           ~\\.frog\\bin\\froglight.exe\n  optional C compiler          none found (needed only by --native and native libraries)\n                               → install clang or gcc for MinGW, e.g. winget install -e --id MartinStorsjo.LLVM-MinGW.UCRT, then open a new terminal\n\n2 missing. frog setup installs what it can, asking first."}/>
+        <table>
+            <thead><tr><th>Part</th><th>What is checked</th></tr></thead>
+            <tbody>
+                <tr><td>frog</td><td>its version and path; missing when its folder is not on the <code>PATH</code>, and a warning when another frog comes first on it</td></tr>
+                <tr><td>registry</td><td>which one is configured, by <code>FROG_REGISTRY</code> or <code>~/.frog/config</code>, and which wins; an HTTP registry is asked for, within 4 seconds, and one that does not answer is only a warning, since <code>run</code>, <code>build</code> and <code>test</code> work without it</td></tr>
+                <tr><td>language server</td><td><code>froglet-lsp</code> on the <code>PATH</code> or in <code>~/.frog/bin</code>, or the one the VS Code extension carries when the .NET 10 runtime is there</td></tr>
+                <tr><td>VS Code extension</td><td><code>frogengine.froglet-language</code> and its version, from <code>code --list-extensions --show-versions</code></td></tr>
+                <tr><td>FrogLight</td><td>optional: the window that shows LilyFrame pages</td></tr>
+                <tr><td>C compiler</td><td>optional: needed by <code>--native</code> and native libraries; the fix depends on the system (<code>xcode-select --install</code>, a winget package, <code>sudo apt install gcc</code>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            In a terminal the states are marks (<code>✓</code>, <code>✗</code>, <code>–</code>); in plain output,
+            words (<code>ok</code>, <code>missing</code>, <code>optional</code>), as above. Exit code 1 when a part
+            that is not optional is missing.
+        </p>
+
+        <h2>frog setup</h2>
+        <p>
+            Installs the parts, asking before each one: <code>[Y/n]</code>, yes by default. Without a terminal, parts
+            are skipped unless <code>--yes</code>.
+        </p>
+        <table>
+            <thead><tr><th>Part</th><th>What it installs</th></tr></thead>
+            <tbody>
+                <tr><td><code>registry</code></td><td>writes the toolchain's default registry as the <code>registry</code> line of <code>~/.frog/config</code>; a registry already chosen, by <code>FROG_REGISTRY</code> or the file, is kept unless <code>--force</code>, and frog warns that <code>FROG_REGISTRY</code> still wins</td></tr>
+                <tr><td><code>lsp</code></td><td>the language server <code>froglet-lsp</code> into <code>~/.frog/bin</code>; it needs no .NET (aliases: <code>server</code>, <code>language-server</code>, <code>froglet-lsp</code>)</td></tr>
+                <tr><td><code>vscode</code></td><td>the VS Code extension, through <code>code --install-extension … --force</code> (aliases: <code>code</code>, <code>extension</code>)</td></tr>
+                <tr><td><code>froglight</code></td><td>FrogLight, into <code>~/.frog/bin</code></td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>--only parts</code></td><td>a comma-separated list of the parts above</td><td>all</td></tr>
+                <tr><td><code>--yes</code>, <code>-y</code></td><td>answers yes to every question</td><td>asks</td></tr>
+                <tr><td><code>--from source</code></td><td>a release in a folder or at an <code>https</code> URL</td><td>see below</td></tr>
+                <tr><td><code>--force</code></td><td>installs a part again even when it is there, and replaces a chosen registry</td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A part already there is left alone, unless the release has a newer version of one
+            that <code>frog setup</code> itself installed. The files come from the first of: the copy the Windows
+            setup left
+            in <code>~/.frog/share</code>, when it is of this frog's version; <code>--from</code>;
+            <code>FROG_DOWNLOAD_BASE</code>; the newest frog release of the forge. Each file is checked against the
+            SHA-256 listed in the release's <code>release.json</code>. On macOS, downloaded programs are signed ad
+            hoc. Then the C compiler is checked, never installed, and frog warns when <code>~/.frog/bin</code> is not
+            on the <code>PATH</code>. Exit code 1 when a part failed.
+        </p>
+        <p>
+            To use your own registry instead of the toolchain's, write it yourself, with any of the ways
+            of <Xref page="tools/frog/registry">choosing a registry</Xref>:
+        </p>
+        <Code text={"# ~/.frog/config\nregistry = https://your-registry/"}/>
+
+        <h2>frog update --self</h2>
+        <p>
+            Updates frog, then the language server and FrogLight that <code>frog setup</code> installed (they are
+            listed in <code>~/.frog/bin/.installed</code>), and the VS Code extension, from the newest frog release.
+            It asks before each: <code>Update frog a → b? [Y/n]</code>. <code>frog update</code> outside a project
+            does the same.
+        </p>
+        <ul>
+            <li>The release comes from <code>--from</code>, else <code>FROG_DOWNLOAD_BASE</code>, else the
+                newest <code>frog-v…</code> release of the forge. Only <code>https</code> addresses are accepted.</li>
+            <li>Every file is checked against <code>release.json</code>. The new frog is run (<code>frog --version
+                --plain</code>) before it replaces the current one. On Windows the running program is renamed aside
+                and removed at the next start.</li>
+            <li><code>--yes</code> does not ask; <code>--force</code> installs again even when nothing is newer.</li>
+            <li>A frog run from a build is refused (<code>Pull and build the checkout instead</code>), and so is one
+                installed by Homebrew (<code>brew upgrade frog</code>).</li>
+        </ul>
+        <Warning>
+            <code>FROG_DOWNLOAD_TOKEN</code> is sent only to the forge's host, never to an address given
+            by <code>--from</code> or <code>FROG_DOWNLOAD_BASE</code>. A 401 or 403 answer suggests setting it, or
+            using <code>--from</code>.
+        </Warning>
+
+        <h2>Files</h2>
+        <table>
+            <thead><tr><th>File</th><th>Written by</th></tr></thead>
+            <tbody>
+                <tr><td><code>~/.frog/config</code></td><td><code>frog setup</code> (the <code>registry</code> part)</td></tr>
+                <tr><td><code>~/.frog/bin/</code></td><td><code>frog setup</code>, <code>frog update --self</code>: <code>froglet-lsp</code>, <code>froglight</code>, frog itself</td></tr>
+                <tr><td><code>~/.frog/bin/.installed</code></td><td>which parts frog installed, in the format of <code>~/.frog/config</code></td></tr>
+                <tr><td><code>~/.frog/share/</code></td><td>the Windows setup: the release's parts, read by <code>frog setup</code></td></tr>
+                <tr><td><code>~/.frog/setup.log</code></td><td>the installers</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Command</th><th>0</th><th>1</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog doctor</code></td><td>nothing needed is missing</td><td>a needed part is missing</td></tr>
+                <tr><td><code>frog setup</code></td><td>every part chosen is in place, or was skipped</td><td>a part failed</td></tr>
+                <tr><td><code>frog update --self</code></td><td>updated, or already current</td><td>a download, a check or a replacement failed; a build or Homebrew frog</td></tr>
+            </tbody>
+        </table>
+        <p>
+            An unknown part in <code>--only</code> is a usage error, exit code 64. A plain <code>http</code> address
+            for a release is refused with exit code 1: <code>Refused: … is not
+            encrypted.</code> <code>frog setup</code> and <code>frog update --self</code> download and install
+            programs, so they were not run for this page: their behaviour is described from the sources.
+        </p>
+        <Note>
+            <Xref page="tools/editors/overview">Editors</Xref> describes what the language server and the extension
+            give once installed.
+        </Note>
+    </Page>;
+}

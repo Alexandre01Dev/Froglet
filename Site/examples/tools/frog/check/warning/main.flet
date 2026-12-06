@@ -1,0 +1,6 @@
+async fun save(text: String): Int {
+    return text.length
+}
+
+save("score: 12")
+print("saved")

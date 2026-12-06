@@ -1,0 +1,111 @@
+// covers:
+include std.dom;
+import site.{Page, Note, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet's toolchain is one command-line tool, <code>frog</code>, and what goes around it: the project
+            manifest, packages and their registry, editors, and tools that show a program from other angles. This page
+            lists every part, with the pages that describe it.
+        </p>
+
+        <h2>frog, the command</h2>
+        <p>
+            <code>frog</code> creates, runs, checks, tests and publishes Froglet programs. Start
+            with <Xref page="tools/frog/overview">the overview</Xref>: its arguments, output and help.
+        </p>
+        <table>
+            <thead><tr><th>Page</th><th>Commands</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="tools/frog/new">frog new and init</Xref></td><td>create a project, from a template, or a workbench language</td></tr>
+                <tr><td><Xref page="tools/frog/run">frog run</Xref></td><td>compile and run a program on the VM, the IL tier or natively</td></tr>
+                <tr><td><Xref page="tools/frog/build">frog build</Xref></td><td>the three kinds of build, the targets, the files an operating system wants</td></tr>
+                <tr><td><Xref page="tools/frog/build-lib">frog build --lib</Xref></td><td>a C library and its header</td></tr>
+                <tr><td><Xref page="tools/frog/build-web">frog build --target web</Xref></td><td>a site or a module in plain HTML, CSS and JavaScript</td></tr>
+                <tr><td><Xref page="tools/frog/check">frog check</Xref></td><td>compile without running, and show every problem</td></tr>
+                <tr><td><Xref page="tools/frog/test">frog test</Xref></td><td>run the <code>*_test.flet</code> files</td></tr>
+                <tr><td><Xref page="tools/frog/fmt">frog fmt</Xref></td><td>reserved for the formatter to come</td></tr>
+                <tr><td><Xref page="tools/frog/explain">frog explain</Xref></td><td>what a diagnostic code means, with an example and its fix</td></tr>
+                <tr><td><Xref page="tools/frog/debug">frog debug</Xref></td><td>the debug adapter an editor starts</td></tr>
+                <tr><td><Xref page="tools/frog/trace">frog trace and diagnose</Xref></td><td>the black box reports, and a run measured with Tracy</td></tr>
+                <tr><td><Xref page="tools/frog/lower">frog lower</Xref></td><td>the Froglet a file of a workbench language becomes</td></tr>
+                <tr><td><Xref page="tools/frog/migrate">frog migrate</Xref></td><td>the old manifest to the project block</td></tr>
+                <tr><td><Xref page="tools/frog/packages">frog add, remove, install, update, list, search</Xref></td><td>a project's dependencies</td></tr>
+                <tr><td><Xref page="tools/frog/publish">frog publish, doc, key, yank</Xref></td><td>publishing a library</td></tr>
+                <tr><td><Xref page="tools/frog/registry">frog registry</Xref></td><td>which registry is used; serving one, and its tokens</td></tr>
+                <tr><td><Xref page="tools/frog/tool">frog tool and frog x</Xref></td><td>commands that packages ship (on a branch)</td></tr>
+                <tr><td><Xref page="tools/frog/bind">frog bind</Xref></td><td>a package from a C or C++ library's headers (on a branch)</td></tr>
+                <tr><td><Xref page="tools/frog/setup">frog setup, doctor, update --self</Xref></td><td>what goes around frog</td></tr>
+                <tr><td><Xref page="tools/frog/mcp">frog mcp and ai skills</Xref></td><td>tools and a skill for AI agents</td></tr>
+                <tr><td><Xref page="tools/frog/env">Environment variables</Xref></td><td>every variable frog and its programs read</td></tr>
+                <tr><td><Xref page="tools/frog/files">Files and folders</Xref></td><td>every file frog reads and writes</td></tr>
+                <tr><td><Xref page="tools/frog/exit-codes">Exit codes</Xref></td><td>what each command returns</td></tr>
+            </tbody>
+        </table>
+
+        <h2>The manifest</h2>
+        <ul>
+            <li><Xref page="tools/manifest/project-pad">project.pad</Xref>: the file that makes a folder a
+                project.</li>
+            <li><Xref page="tools/manifest/directives">Every directive</Xref> it may hold.</li>
+            <li><Xref page="tools/manifest/dependencies">Dependencies and version ranges</Xref>.</li>
+            <li><Xref page="tools/manifest/legacy">The old froglet.fletproj format</Xref>, read until 2027-03-31.</li>
+        </ul>
+
+        <h2>Packages</h2>
+        <ul>
+            <li><Xref page="tools/packages/overview">Packages</Xref>: what a package is, and how frog installs it.</li>
+            <li><Xref page="tools/packages/names">Package names</Xref>, <code>owner.name</code>.</li>
+            <li><Xref page="tools/packages/lock">frog.lock, installation and the cache</Xref>.</li>
+            <li><Xref page="tools/packages/native">Packages with native libraries</Xref>.</li>
+            <li><Xref page="tools/packages/git">Git sources and folder dependencies</Xref>.</li>
+            <li><Xref page="tools/packages/packs">Packs</Xref>.</li>
+            <li><Xref page="tools/packages/bundled">Bundled packages</Xref>: the standard library.</li>
+            <li><Xref page="tools/packages/docs">Documenting a package</Xref>.</li>
+        </ul>
+
+        <h2>frogpkg, the registry</h2>
+        <ul>
+            <li><Xref page="tools/frogpkg/overview">frogpkg</Xref>, and <Xref page="tools/frogpkg/using">finding and
+                reading packages</Xref> on it.</li>
+            <li><Xref page="tools/frogpkg/publishing">Publishing</Xref>, <Xref page="tools/frogpkg/signing">signatures and
+                keys</Xref>, <Xref page="tools/frogpkg/runnable">runnable examples</Xref>.</li>
+            <li><Xref page="tools/frogpkg/rules">Names, reservations, look-alikes, yanks and cooldown</Xref>.</li>
+            <li><Xref page="tools/frogpkg/private">Private registries and read tokens</Xref>.</li>
+            <li><Xref page="tools/frogpkg/server">Running a
+                registry</Xref>, <Xref page="tools/frogpkg/operating">operating frogpkg</Xref>, and <Xref page="tools/frogpkg/api">the registry
+                API</Xref>.</li>
+        </ul>
+
+        <h2>Editors</h2>
+        <ul>
+            <li><Xref page="tools/editors/overview">Editors</Xref>: what each one gets.</li>
+            <li><Xref page="tools/editors/vscode">VS Code</Xref>, <Xref page="tools/editors/jetbrains">JetBrains IDEs</Xref>, <Xref page="tools/editors/neovim">Neovim</Xref>.</li>
+            <li><Xref page="tools/editors/lsp">The language
+                server</Xref> and <Xref page="tools/editors/debugger">the debugger</Xref>, which every editor
+                shares.</li>
+        </ul>
+
+        <h2>Installing</h2>
+        <p>
+            <Xref page="tools/installers">Installing and updating</Xref>: the installers for Windows, macOS and Linux,
+            and how frog updates itself.
+        </p>
+
+        <h2>Other tools</h2>
+        <ul>
+            <li><Xref page="tools/frog-docs">frog-docs</Xref>: the documentation of packages, and doc packages.</li>
+            <li><Xref page="tools/tadpole">Tadpole</Xref>: your code as a graph, and the graph as code.</li>
+            <li><Xref page="tools/scalpel">Scalpel</Xref>: where a program's memory goes.</li>
+            <li><Xref page="tools/benchmarks">Benchmarks</Xref>: the benchmark suite and how to run it.</li>
+            <li><Xref page="tools/froglight">FrogLight</Xref>: LilyFrame pages in a window, its options, captures and
+                variables.</li>
+            <li><Xref page="tools/inspector">The inspector</Xref> (F12 in FrogLight),
+                and <Xref page="tools/inspector-agents">the inspector for agents</Xref>.</li>
+        </ul>
+        <Note>
+            A command that is not on main yet is marked as upcoming on its page, with the branch that has it.
+        </Note>
+    </Page>;
+}

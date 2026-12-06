@@ -1,0 +1,13 @@
+error FLET1216: Argument for parameter 'width' expects 'Int', but received 'String'.
+  --> main.flet:4:12
+  |
+4 | print(area("3", 4))
+  |            ^^^
+
+error FLET1202: Undefined name 'perimeter'.
+  --> main.flet:5:7
+  |
+5 | print(perimeter)
+  |       ^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1216 shows why, with an example and its fix.

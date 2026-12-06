@@ -1,0 +1,4 @@
+import prices.{total, discount};
+
+print(total([3, 4, 5]))
+print(discount(200, 10))

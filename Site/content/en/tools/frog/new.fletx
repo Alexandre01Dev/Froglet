@@ -1,0 +1,143 @@
+// covers: toolchain-cli.new toolchain-cli.init toolchain-cli.new-templates toolchain-cli.frog-new-templates
+// covers: toolchain-cli.new-language tools.frog-new-language toolchain-cli.frog-new-wizard toolchain-cli.project-creator
+// covers: toolchain-cli.project-window
+include std.dom;
+import site.{Page, Example, Code, Note, Upcoming, Planned, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Three commands make projects: <code>frog new</code> creates one in a new folder, <code>frog init</code> makes
+            one of a folder that exists, and <code>frog new language</code> adds a language package that editors
+            serve. The book's <Xref page="book/ch01-03-hello-project">Hello, project</Xref> walks through the first.
+        </p>
+
+        <h2>frog new</h2>
+        <Code text={"frog new <name> [--template app|lib|game|web] [--lib]"}/>
+        <p>
+            Creates the folder <code>name</code> and writes a project in it: the manifest <code>project.pad</code>, the
+            template's files, a <code>README.md</code> and a <code>.gitignore</code> that ignores <code>.frog/</code> (the
+            installed packages). Every template runs with <code>frog run</code> and passes <code>frog test</code> as
+            written. It prints what it wrote and what to type next:
+        </p>
+        <Code text={"frog new hello\nProject 'hello' created in …/hello (template app)\n  project.pad           the manifest: name, version, dependencies\n  main.flet             the entry point, started by frog run\n  greeting.flet         a reusable function\n  greeting_test.flet    its test, run by frog test\n  README.md             how to use the project\n  .gitignore            ignores .frog/ (installed packages)\n\nNext\n  cd hello                  enter the project\n  frog run                  run it\n  frog test                 run its tests\n  frog add <package>        add a dependency"}/>
+        <p>
+            The three Froglet files of the app template, as written (<code>main.flet</code> first):
+        </p>
+        <Example id="tools/frog/new/app-template"/>
+        <p>
+            Then <code>frog test</code> in the folder finds <code>greeting_test.flet</code>:
+        </p>
+        <Code text={"frog test\nok    greeting_test.flet › testGreet (35 ms)\n1 test passed\n  1 file · 438 ms"}/>
+        <p>
+            The test file defines its own <code>expect</code>, because the standard library has no assertion
+            function yet: a test fails by throwing (<Xref page="tools/frog/test">frog test</Xref>).
+        </p>
+
+        <h3>Options</h3>
+        <table>
+            <thead><tr><th>Option</th><th>Meaning</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>--template app|lib|game|web</code></td><td>which project to write (below)</td><td><code>app</code></td></tr>
+                <tr><td><code>--lib</code></td><td>the same as <code>--template lib</code>; with another template, a usage error</td><td></td></tr>
+            </tbody>
+        </table>
+
+        <h3>The templates</h3>
+        <table>
+            <thead><tr><th>Template</th><th>What it is</th><th>Files</th></tr></thead>
+            <tbody>
+                <tr><td><code>app</code></td><td>a program, a reusable module and its test</td><td><code>main.flet</code>, <code>greeting.flet</code>, <code>greeting_test.flet</code></td></tr>
+                <tr><td><code>lib</code></td><td>a library to publish, with a try-out and a test; its README has a Publishing section</td><td><code>name.flet</code> (exports <code>greet</code>), <code>main.flet</code>, <code>name_test.flet</code></td></tr>
+                <tr><td><code>game</code></td><td>a game loop in the terminal, its rules kept apart and tested: a frog crosses a pond</td><td><code>main.flet</code>, <code>game.flet</code>, <code>game_test.flet</code></td></tr>
+                <tr><td><code>web</code></td><td>a web site served by the <code>http</code> module; <code>frog run</code> serves it on <code>http://127.0.0.1:8080</code></td><td><code>main.flet</code>, <code>pages.flet</code>, <code>pages_test.flet</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            The project's name comes from the folder's: letters folded to ASCII and lower case, every other
+            character turned into <code>_</code>, runs of <code>_</code> joined, a <code>project_</code> prefix when it does
+            not start with a letter, 64 characters at most. <code>frog new "My lib-2" --lib</code> writes the
+            library <code>my_lib_2</code>, whose module is <code>my_lib_2.flet</code>, in the folder <code>My lib-2</code>.
+        </p>
+        <p>
+            The manifest it writes is a project block (<Xref page="tools/manifest/project-pad">project.pad</Xref>):
+        </p>
+        <Code text={"// project.pad — the manifest of 'hello' (Docs/MANIFEST.md).\nproject hello {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = \"A Froglet program\"\n    license     = \"MIT\"\n\n    // Native modules available in every file.\n    include std\n\n    // What 'frog run' starts.\n    startup = \"main.flet\"\n\n    // Dependencies, added by 'frog add <package>':\n    dependencies { }\n}"}/>
+
+        <h3>When it refuses</h3>
+        <Code text={"frog new hello\nerror: Failed\n  The folder '…/hello' already exists and is not empty.\n  → It already holds a Froglet project: cd hello && frog run\n\nfrog new x --template foo\nerror: Invalid command\n  unknown template 'foo'. Templates: app, lib, game, web.\n  → Help: frog help new\n\nfrog new\nerror: Invalid command\n  give the project a name: frog new hello  (or frog new hello --template web)\n  → Help: frog help new"}/>
+        <p>
+            A name that is a file, or a folder that is not empty, is refused with exit code 1; the hint
+            says <code>{"cd x && frog run"}</code> when the folder already holds a project, else <code>frog init</code>.
+            Usage errors exit with 64.
+        </p>
+
+        <h2>frog init</h2>
+        <Code text={"frog init [folder] [--template app|lib|game|web]"}/>
+        <p>
+            Makes a project of the current folder, or of the folder named (created when it does not exist).
+            What it writes depends on what is there:
+        </p>
+        <ul>
+            <li>A folder that already holds <code>.flet</code> files gains only a manifest and
+                a <code>.gitignore</code> (or a <code>.frog/</code> line added to the <code>.gitignore</code> it has). The manifest
+                names <code>main.flet</code> as the startup file when there is one.</li>
+            <li>An empty folder gets the whole template, as <code>frog new</code> writes it.</li>
+            <li>A file that is already there is kept, and the list says so (<code>already there, kept</code>).</li>
+            <li>A folder that already has a manifest is refused, with exit code 1.</li>
+        </ul>
+        <Code text={"mkdir loose && cd loose        # a folder holding tool.flet only\nfrog init\nProject 'loose' created in …/loose (template app)\n  project.pad           the manifest: name, version, dependencies\n  .gitignore            ignores .frog/ (installed packages)\n\nNext\n  frog run tool.flet        run it\n  frog add <package>        add a dependency\n\nfrog init\nerror: Failed\n  There is already a Froglet project in '…/loose'.\n  → Add dependencies to it with frog add <package>."}/>
+        <p>
+            Without a <code>main.flet</code>, the next steps name the first file that is not a test.
+        </p>
+
+        <h2>frog new language</h2>
+        <Code text={"frog new language <id> [--extension .ext]"}/>
+        <p>
+            Writes a language package for editors in the current folder, at <code>.froglet/languages/id/</code>: a
+            manifest, <code>language.json</code>, that says which files it claims and which analyzer reads them (the
+            declarative one, with empty rules), and a corpus, <code>corpus/example.ext</code> with
+            its <code>corpus/expect.json</code> (the example and the diagnostics it should give). The extension
+            is <code>.id</code> unless <code>--extension</code> gives another.
+        </p>
+        <Code text={"frog new language toy\nLanguage 'toy' created in …/.froglet/languages/toy\n  language.json             the manifest: which files, which analyzer\n  corpus/example.toy        an example file\n  corpus/expect.json        what the example is and its diagnostics\n\nfroglet-lsp serves *.toy the next time this folder is opened in an editor.\nFill in \"lexical\" (keywords, types, comments, strings) to colour it and complete its words."}/>
+        <p>
+            The language server serves the new files the next time the folder is opened, in every editor, with no
+            new extension to install (VS Code restarts its client once). Filling in <code>"lexical"</code> gives
+            colours and completion. A language that already exists is refused (<code>Edit its language.json, or pick
+            another id.</code>, exit code 1). To make a project named <code>language</code>, write <code>frog new
+            ./language</code>. Languages whose files compile to Froglet are declared with a <code>.fgram</code> grammar
+            instead (<Xref page="workbench/editor">editor support for new languages</Xref>,
+            and <Xref page="tools/frog/lower">frog lower</Xref>).
+        </p>
+
+        <Upcoming branch="feat/project-creator">
+            <p>
+                <code>frog new</code> asks its questions when it has no name and runs in a terminal: the name, the
+                kind (<code>app</code>, <code>lib</code>, <code>game</code>, <code>site</code>, <code>language</code>), where it runs,
+                a window, the platforms, what it forbids, its licence and its first packages. Enter takes each
+                default, and at the end it prints the command line that makes the same project. Every question is
+                also an option, for scripts:
+            </p>
+            <Code text={"frog new [<name>] [--kind app|lib|game|site|language] [options…]\n  --targets vm,il,native,web   where it runs (vm by default; web for a site)\n  --ui                         a window: ui/app.fletx and its MOSS styles\n  --platforms desktop,mobile   the platforms it ships on (this machine's by default)\n  --forbid net,process         what neither it nor its dependencies may use\n  --license <spdx> | none      MIT by default\n  --description \"…\"            one sentence\n  --dep <package>[@range]      a package to add with frog add (repeatable)\n  --extension .ext             a language package's file extension\n  --wizard                     ask the questions even with a name or no terminal\n  --json                       print what was made as JSON\n  --from-json                  read the answers as JSON on stdin (the project window's form)\n  --gui                        ask them in the project window instead"}/>
+            <p>
+                <code>frog config</code> (also <code>frog project</code>) then reads and changes the settings of the
+                project, advanced ones included, keeping the comments and layout written by hand:
+            </p>
+            <Code text={"frog config list [--advanced] [--json]\nfrog config set license Apache-2.0\nfrog config set targets vm,native\nfrog config add forbid net        frog config remove forbid net\nfrog config add dependencies json@^1.2.0   (runs frog add: its checks apply)\nfrog config add languages toy     (runs frog new language's template)\nfrog config unset platforms\nfrog config apply < changes.json  (the window's changes, applied together)\nfrog config schema --json         every setting, its choices and its help\nfrog config --gui                 the project window"}/>
+            <p>
+                A setting this frog does not know is hidden, shown with <code>"available": false</code> in JSON, and
+                refused on write. The manifest gains a <code>targets</code> line that the compiler reads.
+            </p>
+        </Upcoming>
+        <Planned>
+            The project window (<code>frog config --gui</code>, <code>frog new --gui</code>) is to be written
+            in <code>.fletx</code> and MOSS and shown by FrogLight, with a new grant that lets it run only the frog it was
+            started with, with fixed arguments (<code>config list|apply --json</code>, <code>new --from-json</code>).
+        </Planned>
+        <Note>
+            Exit codes: 0 when the project was written, 1 when it was refused (the folder, the manifest already
+            there), 64 for a wrong command line.
+        </Note>
+    </Page>;
+}

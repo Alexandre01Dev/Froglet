@@ -1,0 +1,102 @@
+// covers: toolchain-cli.frog-build toolchain-cli.build-native-files toolchain-cli.target-option
+// covers: toolchain-cli.target-platform-and-print-native-files
+include std.dom;
+import site.{Page, Code, Note, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog build</code> turns a project into something other than a running program. It has three forms,
+            chosen by its options; to run a program natively, use <code>frog run --native</code> instead.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>]\n                 [--malloc mimalloc|system] [--target <platform>]\nfrog build --target web [site-folder | file.flet] [-o <folder>]\nfrog build --target <platform> --print-native-files"}/>
+        <table>
+            <thead><tr><th>Form</th><th>What it makes</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td><code>--lib</code></td><td>a C library of the module's exported functions, its header, and the C sources</td><td><Xref page="tools/frog/build-lib">frog build --lib</Xref></td></tr>
+                <tr><td><code>--target web</code></td><td>plain HTML, CSS and JavaScript for a browser: a site, or one module</td><td><Xref page="tools/frog/build-web">frog build --target web</Xref></td></tr>
+                <tr><td><code>--print-native-files</code></td><td>the files an operating system wants beside an application, without building it</td><td>below</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Without one of them, <code>frog build</code> says what it can do and exits with 64:
+        </p>
+        <Code text={"frog build\nerror: Invalid command\n  frog build makes C libraries and web builds: frog build --lib [file.flet], frog build --target web [site | file.flet]. To run a program natively, use frog run --native.\n  → Help: frog help build"}/>
+        <p>
+            In a project, <code>frog build</code> installs the dependencies first, as <code>frog run</code> does, and
+            takes the install options of <Xref page="tools/frog/packages">frog install</Xref>.
+        </p>
+
+        <h2>--target</h2>
+        <p>
+            <code>--target platform</code> names the platform code is generated for. It is taken
+            by <code>frog build</code> and <code>frog check</code>.
+        </p>
+        <table>
+            <thead><tr><th>Value</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td><code>native</code></td><td>the machine frog runs on (the default)</td></tr>
+                <tr><td><code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code></td><td>that operating system</td></tr>
+                <tr><td><code>web</code></td><td>a browser: <code>frog build</code> switches to the web builder</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Families such as <code>desktop</code> or <code>mobile</code> are not targets. A misspelt platform is a
+            usage error with the closest name:
+        </p>
+        <Code text={"frog check --target andriod\nerror: Invalid command\n  --target 'andriod' is not a target: native, web, windows, macos, linux, android or ios (did you mean 'android'?).\n  → Help: frog help check"}/>
+        <p>
+            The target selects which source variants are used (a
+            module <code>logic.android.flet</code> replaces <code>logic.flet</code> in an Android build) and
+            what <code>std.platform</code> answers. Every compilation still checks every platform the
+            manifest's <code>platforms</code> line lists, whatever the
+            target: <Xref page="platforms/manifest">the platforms line</Xref> describes it, and a target the line does
+            not list is <code>FLET4103</code>.
+        </p>
+
+        <h2>--print-native-files</h2>
+        <p>
+            <code>frog build --target platform --print-native-files</code> writes the files the operating system needs
+            beside an application, and prints each one, without compiling anything: <code>Info.plist</code> and the
+            entitlements (iOS, macOS), <code>AndroidManifest.xml</code>, a Windows application manifest, a Linux
+            desktop entry and its AppStream metadata. They are made
+            from <code>project.pad</code> (the <code>app</code> settings, the <code>capability</code> lines, the
+            platform settings) and from the fragments in <code>platforms/platform/</code>, and written
+            to <code>.frog/build/platform/</code>. It needs a project; the platform defaults to the machine's.
+        </p>
+        <Code text={"frog build --target linux --print-native-files\n── …/.frog/build/linux/com.example.hello.desktop\n[Desktop Entry]\nType=Application\nName=hello\nComment=A Froglet program\nExec=hello\nIcon=com.example.hello\nTerminal=false\n── …/.frog/build/linux/com.example.hello.metainfo.xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<component type=\"desktop-application\">\n  <id>com.example.hello</id>\n  <name>hello</name>\n  <summary>A Froglet program</summary>\n  <metadata_license>CC0-1.0</metadata_license>\n  <launchable type=\"desktop-id\">com.example.hello.desktop</launchable>\n  <releases>\n    <release version=\"0.1.0\" />\n  </releases>\n</component>\nMade the linux files\n  …/.frog/build/linux"}/>
+        <p>
+            That project is the one <code>frog new hello</code> writes,
+            with <code>{"app { id = \"com.example.hello\" }"}</code> added to its manifest. Without an identifier the
+            files cannot be made, and the error says what to add:
+        </p>
+        <Code text={"error FLET4214: Packaging for linux needs the application's identifier: add 'app id com.example.hello' to project.pad.\n  --> project.pad:1:1\nerror: The linux files cannot be made: 1 error\n  → frog explain <code> says why."}/>
+        <p>
+            Errors of the manifest and of the fragments are the <code>FLET42xx</code> family
+            (<Xref page="reference/diagnostics/platforms">platform diagnostics</Xref>). Outside a project the command
+            fails with exit code 1.
+        </p>
+
+        <h2>--malloc</h2>
+        <p>
+            <code>--malloc system</code> (the default) builds the native runtime on the C library's
+            allocator; <code>--malloc mimalloc</code> on mimalloc, one heap per world, when its sources are found
+            (beside frog in <code>mimalloc/</code>, or in <code>FROGLET_MIMALLOC_DIR</code>). Any other value is a
+            usage error. <Xref page="perf/allocators">Allocators</Xref> compares them.
+        </p>
+
+        <Upcoming branch="feat/caps-fletmod">
+            <code>frog build --mod [--strip] [--no-sign] [--key file] [-o folder]</code> packs the project as a game
+            mod, <code>build/name-version.fletmod</code>: its code compiled against the game's API description,
+            verified as the game will verify it and written as bytecode, with its assets folder, signed with your key
+            unless <code>--no-sign</code>. <code>--strip</code> leaves out the sources and debug
+            information. <Xref page="security/mods">Mods</Xref> explains the format.
+        </Upcoming>
+        <Note>
+            Exit codes: 0 when everything was written, 1 when the module does not compile, cannot cross the C ABI, no
+            C compiler is found or the compiler fails, 64 for a wrong command line.
+        </Note>
+    </Page>;
+}

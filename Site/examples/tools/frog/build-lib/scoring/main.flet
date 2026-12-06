@@ -1,0 +1,3 @@
+import scoring.{score};
+
+print(score(7, 2))

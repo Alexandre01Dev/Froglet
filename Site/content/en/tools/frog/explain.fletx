@@ -1,0 +1,106 @@
+// covers: toolchain-cli.explain toolchain-cli.frog-explain
+include std.dom;
+import site.{Page, Example, Code, Note, Upcoming, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/check"]}>
+        <p>
+            <code>frog explain</code> says what a diagnostic code means and how to fix it. Every error and warning
+            Froglet prints carries a code, and the line under the errors names the one to explain first.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog explain [<code>] [--json]"}/>
+
+        <h2>Explaining a code</h2>
+        <Example id="tools/frog/explain/fails"/>
+        <p>
+            The last line points at the command:
+        </p>
+        <Code text={"frog explain FLET1202\n\nFLET1202  Names and types · reported while compiling\n\n  A name is used but nothing visible declares it: a typo, a variable\n  declared in another block, or a symbol from another module that was not\n  imported.\n\n  How to fix\n    Correct the spelling, declare the name before using it, or import it.\n\n  Fails\n    1 | var score = 3;\n    2 | print(scor);\n\n  Works\n    1 | var score = 3;\n    2 | print(score);"}/>
+        <p>
+            An explanation gives the code, its family, when it is reported (<code>reported while
+            compiling</code> or <code>reported while the program runs</code>), the reason, and how to fix it. The
+            codes explained by hand also show a program that reports the code and the same program fixed; an example
+            of several files is shown file by file. The other codes get their family's explanation:
+        </p>
+        <Code text={"frog explain FLET1299\n\nFLET1299  Names and types · reported while compiling\n\n  A name or a type does not fit: it is unknown, declared twice, used where\n  it is not allowed, or holds a value of the wrong type.\n\n  How to fix\n    The message names both sides; change the value, the declaration or the\n    call so they agree.\n\n  No worked example for this code yet: the compiler's message describes the case."}/>
+
+        <h2>How a code may be written</h2>
+        <table>
+            <thead><tr><th>Written</th><th>Read as</th></tr></thead>
+            <tbody>
+                <tr><td><code>FLET1202</code>, <code>flet1202</code></td><td><code>FLET1202</code></td></tr>
+                <tr><td><code>1202</code></td><td><code>FLET1202</code>: digits alone get <code>FLET</code></td></tr>
+                <tr><td><code>IL1401</code>, <code>il1401</code></td><td><code>FLETIL1401</code>, a code of the IL tier</td></tr>
+                <tr><td><code>C1513</code></td><td><code>FLETC1513</code>, a code of the C backend</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A code that looks like a code but that Froglet does not emit exits with 1, and names up to four codes one
+            character away from it:
+        </p>
+        <Code text={"frog explain FLET12O2\nerror: FLET12O2 is not a code Froglet emits\n  Did you mean FLET1202, FLET1212, FLET1222, FLET1232?\n  → frog explain lists the codes that come with examples."}/>
+        <p>
+            Anything else is a usage error, exit code 64:
+        </p>
+        <Code text={"frog explain ZZ12\nerror: Invalid command\n  'ZZ12' is not a diagnostic code. Codes look like FLET1202 (or just 1202).\n  → Help: frog help explain"}/>
+
+        <h2>The list</h2>
+        <p>
+            Without a code, <code>frog explain</code> lists the codes explained by hand, by family, each with the
+            start of its reason, and ends with the counts:
+        </p>
+        <Code text={"frog explain\n\nCodes explained by hand · frog explain <code> for one of them\n\n  Characters, numbers and strings\n    FLET1001  The file contains a character Froglet does not use, such as a b…\n    FLET1004  A string was opened with \" but never closed on the same line.\n    FLET1005  A /* comment was opened but never closed, so the rest of the fi…\n\n  Syntax\n    FLET1101  Two statements, members or fields follow each other without a s…\n…\n  Budgets and real-time rules\n    FLET5001  The program ran more instructions than its budget allows. frog …\n    FLET5002  The program nested its calls until the thread's stack was nearl…\n\n  53 codes explained by hand, 51 with examples; every one of the 501 codes Froglet emits has an explanation."}/>
+        <p>
+            The counts are those of the frog this site is built with, on <code>feat/fletx-moss</code>. On main, frog
+            emits 483 codes. They cover the compiler (<code>FLET</code>), the runtime, the C backend
+            (<code>FLETC</code>) and the IL tier (<code>FLETIL</code>). The web backend's <code>FLETJS</code> codes
+            are not in the list yet: <Xref page="reference/diagnostics/web">web diagnostics</Xref> lists them.
+        </p>
+        <p>
+            <Xref page="reference/diagnostics/index">The diagnostics reference</Xref> has a page per range of
+            codes; <Diag code="FLET1202"/> and <Diag code="FLET5001"/> are two of its entries.
+        </p>
+
+        <h2>--json</h2>
+        <p>
+            <code>--json</code> prints the same as JSON, for an editor or a script. One code gives one object; the
+            program fields are <code>null</code> when the code has no example:
+        </p>
+        <Code text={"frog explain 1202 --json\n{\n  \"code\": \"FLET1202\",\n  \"family\": \"Names and types\",\n  \"stage\": \"compile\",\n  \"reason\": \"A name is used but nothing visible declares it: a typo, a variable declared in another block, or a symbol from another module that was not imported.\",\n  \"help\": \"Correct the spelling, declare the name before using it, or import it.\",\n  \"failing\": \"var score = 3;\\nprint(scor);\\n\",\n  \"fixed\": \"var score = 3;\\nprint(score);\\n\"\n}"}/>
+        <table>
+            <thead><tr><th>Field</th><th>Value</th></tr></thead>
+            <tbody>
+                <tr><td><code>code</code></td><td>the code, written in full</td></tr>
+                <tr><td><code>family</code></td><td>the family's name, as in the list</td></tr>
+                <tr><td><code>stage</code></td><td><code>compile</code> or <code>runtime</code></td></tr>
+                <tr><td><code>reason</code>, <code>help</code></td><td>what it means, how to fix it</td></tr>
+                <tr><td><code>failing</code>, <code>fixed</code></td><td>the two programs, or <code>null</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Without a code, <code>--json</code> prints an array of every code Froglet emits, not only those explained
+            by hand. An unknown code prints an object with its near codes, and exits with 1:
+        </p>
+        <Code text={"frog explain FLET12O2 --json\n{\n  \"code\": \"FLET12O2\",\n  \"error\": \"unknown code\",\n  \"near\": [\n    \"FLET1202\",\n    \"FLET1212\",\n    \"FLET1222\",\n    \"FLET1232\"\n  ]\n}"}/>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>the code is explained, or the list is printed</td></tr>
+                <tr><td>1</td><td>the code is not one Froglet emits</td></tr>
+                <tr><td>64</td><td>what was given does not look like a code, or more than one code</td></tr>
+            </tbody>
+        </table>
+        <Upcoming branch="feat/caps-fletmod">
+            The codes of game mods, <code>FLET6001</code> to <code>FLET6028</code>, come with that branch and are
+            explained the same way.
+        </Upcoming>
+        <Note>
+            The MCP server's <code>frog_explain</code> tool returns it to an AI agent
+            (<Xref page="tools/frog/mcp">frog mcp</Xref>).
+        </Note>
+    </Page>;
+}
