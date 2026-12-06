@@ -49,6 +49,61 @@ public sealed class ModuleTests
         Assert.NotNull(wildcard.StarToken);
     }
 
+    [Theory]
+    [InlineData("import game.math.{\n    isOdd,\n    isEven\n};", 1)]
+    [InlineData("import game.math.{\n    isOdd,\n    isEven,\n};", 2)]
+    [InlineData("import game.math.{isOdd\n    , isEven};", 1)]
+    [InlineData("import game.math.{\r\n\r\n    isOdd,\r\n\r\n    isEven\r\n\r\n}", 1)]
+    public void Parse_AGroupedImportListMaySpanLines(string source, int commas)
+    {
+        // As in a list literal, a line break may follow '{', each name and each ','; a trailing ',' is accepted.
+        SyntaxTree tree = SyntaxTree.Parse(source + "\nvar after = 1;");
+
+        Assert.Empty(tree.Diagnostics);
+        ImportDeclarationSyntax grouped = Assert.IsType<ImportDeclarationSyntax>(tree.Root.Statements[0]);
+        Assert.Equal(["isOdd", "isEven"], grouped.ImportedNames.Select(name => name.Text));
+        Assert.Equal(commas, grouped.CommaTokens.Count);
+        Assert.Equal(2, tree.Root.Statements.Count);
+    }
+
+    [Theory]
+    [InlineData("import game.math.{\n\n};", "FLET1105")]
+    [InlineData("import game.math.{\n    isOdd\n    isEven\n};", "FLET1103")]
+    [InlineData("import game.math.{\n    isOdd,\n", "FLET1103")]
+    public void Parse_AGroupedImportListOverLinesStillReportsItsErrors(string source, string code)
+    {
+        SyntaxTree tree = SyntaxTree.Parse(source);
+
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsAGroupedImportOverSeveralLines()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.math.{
+                add,
+                subtract,
+            };
+
+            var result = add(20, 5) + subtract(20, 5);
+            """);
+        project.Write("game/math.flet", """
+            export fun add(left: Int, right: Int): Int { return left + right; }
+            export fun subtract(left: Int, right: Int): Int { return left - right; }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(40), result);
+    }
+
     [Fact]
     public void Compile_ImportsAndUsesExportedImmutableRecords()
     {

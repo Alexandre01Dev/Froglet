@@ -275,6 +275,8 @@ internal sealed partial class Parser
         SyntaxToken openBraceToken = MatchToken(SyntaxKind.OpenBraceToken);
         List<SyntaxToken> importedNames = [];
         List<SyntaxToken> commaTokens = [];
+        // Like a list literal: a line break may follow '{', each name and each ',', so a long list takes one name per line.
+        SkipLineBreaks();
         if (Current.Kind == SyntaxKind.CloseBraceToken)
         {
             Diagnostics.Report(
@@ -288,9 +290,11 @@ internal sealed partial class Parser
             while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
             {
                 importedNames.Add(MatchToken(SyntaxKind.IdentifierToken));
+                SkipLineBreaks();
                 if (Current.Kind != SyntaxKind.CommaToken)
                     break;
                 commaTokens.Add(NextToken());
+                SkipLineBreaks();
             }
         }
 
