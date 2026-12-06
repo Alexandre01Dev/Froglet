@@ -65,6 +65,9 @@ export class FletExternGlueSynthesis {
 
     static var ownerMarker: String = "// @froglet-glue-owner ";
 
+    /// The prefix of every name the glue declares, which a program cannot name (FLET1860).
+    static var reservedPrefix: String = "__ffi_";
+
     /// The private field holding a handle's pointer.
     static var pointerField: String = "__ffi_pointer";
 
@@ -435,6 +438,11 @@ export class FletExternGlueSynthesis {
                 } else {
                     glue.append(text.getText(parameterType.span()));
                 }
+                TypeReferenceSyntax? count = parameter.countType;
+                if (count != null) {
+                    glue.append(" count ");
+                    glue.append(text.getText(count.span()));
+                }
             }
             glue.append(")");
             if (result != null) {
@@ -580,11 +588,17 @@ export class FletExternGlueSynthesis {
     }
 
     /// Where a module's glue starts (its header, appended after the program's own text), or -1 when the module has
-    /// none. Only a module that declares a handle has glue, and its glue is the last text appended to it, so the
-    /// header found last is the compiler's, whatever the program's comments say.
+    /// none. Only a module that declares a handle has glue; the text records where the compiler's appended text
+    /// starts, so the header is the compiler's, whatever the program's comments or strings say.
     static fun glueStart(tree: SyntaxTree): Int {
         if (FletExternGlueSynthesis.planOf(tree.root) == null) {
             return -1;
+        }
+        // The first header after the program's own text: the glue copies the program's literals after its header,
+        // and the program's text may hold the header's words too.
+        Int? appended = tree.text.appendedAt;
+        if (appended != null) {
+            return FletExternGlueSynthesis.indexOfCodes(tree.text, FletExternGlueSynthesis.header, appended);
         }
         return FletExternGlueSynthesis.lastIndexOfCodes(tree.text, FletExternGlueSynthesis.header, tree.text.length() - 1);
     }
@@ -597,7 +611,12 @@ export class FletExternGlueSynthesis {
         }
         Int length = text.length();
         Int from = if (position < length - 1) position else length - 1;
-        Int marker = FletExternGlueSynthesis.lastIndexOfCodes(text, FletExternGlueSynthesis.ownerMarker, from);
+        // The owner is the last marker the glue wrote before the position: a marker begins a line, and a program
+        // literal the glue copied (a default value) may hold the marker's words mid-line.
+        var marker = FletExternGlueSynthesis.lastIndexOfCodes(text, FletExternGlueSynthesis.ownerMarker, from);
+        while (marker > glueStart && text.charAt(marker - 1) != 10) {
+            marker = FletExternGlueSynthesis.lastIndexOfCodes(text, FletExternGlueSynthesis.ownerMarker, marker - 1);
+        }
         if (marker < glueStart) {
             return null;
         }
@@ -618,10 +637,10 @@ export class FletExternGlueSynthesis {
         }
         Int? start = FletExternGlueSynthesis.parseDigits(first);
         Int? spanLength = FletExternGlueSynthesis.parseDigits(second);
-        if (start == null || spanLength == null) {
+        if (start == null || spanLength == null || start + spanLength > glueStart) {
             return null;
         }
-        return TextSpan(start as Int, spanLength as Int);
+        return TextSpan(start, spanLength);
     }
 
     /// int.TryParse with NumberStyles.None: decimal digits only, within Int32.
@@ -645,6 +664,27 @@ export class FletExternGlueSynthesis {
 
     /// string.LastIndexOf(value, startIndex, StringComparison.Ordinal) over the text's UTF-16 code units: the last
     /// occurrence of the ASCII `value` that ends at or before `startIndex`, or -1.
+    /// string.IndexOf(value, startIndex, Ordinal) over the text's UTF-16 code units.
+    static fun indexOfCodes(text: SourceText, value: String, startIndex: Int): Int {
+        List<Int> wanted = codeUnitsOf(value);
+        var index = startIndex;
+        Int last = text.length() - wanted.length;
+        while (index <= last) {
+            var matched = true;
+            for (offset in 0..wanted.length) {
+                if (text.charAt(index + offset) != wanted[offset]) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) {
+                return index;
+            }
+            index += 1;
+        }
+        return -1;
+    }
+
     static fun lastIndexOfCodes(text: SourceText, value: String, startIndex: Int): Int {
         List<Int> wanted = codeUnitsOf(value);
         var index = startIndex - wanted.length + 1;

@@ -35,7 +35,10 @@
 // entry before it is enumerated, except the visiting set of Footprint, which is never enumerated.
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Runtime.FletTypeFacts.{FletTypeFacts};
+import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, EventContractDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, NewtypeDeclarationSyntax, EnumDeclarationSyntax, VariableDeclarationSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ExpressionSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, UseDeclarationSyntax, ExcludeDeclarationSyntax, EventDeclarationSyntax, ExtensionDeclarationSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ConstructorDeclarationSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, TypeReferenceSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -89,8 +92,13 @@ export class SourceModule {
     var moduleAliases: Set<String>;
     var excludedAutoIncludes: Set<String>;
     var activeFeatures: Map<String, FletFeatureManifest> = {};
-    /// Constant modules included by string path, by alias.
+    /// Constants by the name the module reads them under: constant modules included by string path, by alias; a
+    /// source module's exported constants, by its alias (ConstantModuleBinding.isSourceModuleAlias) or, included or
+    /// imported without one, each by its own name, and the module's own constants by theirs.
     var constantModules: Map<String, ConstantModuleBinding> = {};
+    /// The constants this imported module exports (`export const NAME: Type = literal;`), by name. They are not in
+    /// `exports`: each use is the literal itself, not a reference to a declaration.
+    var constantExports: Map<String, FletConstantExport> = {};
 
     init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
         this.syntaxTree = syntaxTree;
@@ -110,18 +118,37 @@ export class ConstantModuleBinding {
     var includeSpan: TextSpan;
     /// The module itself as an export whose members are the module exports.
     var root: FletConstantExport;
+    /// Whether the alias names a source module, whose constants are only some of its members: the alias alone is no
+    /// value, and a member that is not a constant (a function) is resolved as the module's.
+    var isSourceModuleAlias: Bool = false;
 
-    init(alias: String, module: FletConstantModule, filePath: String, includeSpan: TextSpan) {
+    init(alias: String, module: FletConstantModule, filePath: String, includeSpan: TextSpan, isSourceModuleAlias: Bool = false, root: FletConstantExport? = null) {
         this.alias = alias;
         this.module = module;
         this.filePath = filePath;
         this.includeSpan = includeSpan;
-        FletConstantValue? value = null;
-        if (module.exports.length == 0) {
-            List<FletConstantEntry> none = [];
-            value = FletConstantValue.fromMap(none);
+        this.isSourceModuleAlias = isSourceModuleAlias;
+        if (root != null) {
+            this.root = root;
+        } else {
+            FletConstantValue? value = null;
+            if (module.exports.length == 0) {
+                List<FletConstantEntry> none = [];
+                value = FletConstantValue.fromMap(none);
+            }
+            this.root = FletConstantExport(alias, value, module.typeName, includeSpan, module.exports);
         }
-        this.root = FletConstantExport(alias, value, module.typeName, includeSpan, module.exports);
+    }
+
+    /// The exported constants of a source module included as `alias`.
+    static fun forSourceModule(alias: String, constants: List<FletConstantExport>, filePath: String, includeSpan: TextSpan): ConstantModuleBinding {
+        return ConstantModuleBinding(alias, FletConstantModule(constants), filePath, includeSpan, true);
+    }
+
+    /// One exported constant, read by its own name.
+    static fun forConstant(constant: FletConstantExport, filePath: String): ConstantModuleBinding {
+        List<FletConstantExport> single = [constant];
+        return ConstantModuleBinding(constant.name, FletConstantModule(single), filePath, constant.span, false, constant);
     }
 }
 
@@ -508,6 +535,10 @@ export class SourceModuleGraphBuilder {
         if (declaration is EnumDeclarationSyntax enumDeclaration) {
             return enumDeclaration.identifier.text;
         }
+        if (declaration is ExternConstantDeclarationSyntax constant) {
+            // An exported extern constant is imported as a literal (BytecodeCompiler.linkExternConstantImport).
+            return constant.identifier.text;
+        }
         return null;
     }
 
@@ -558,9 +589,8 @@ export class SourceModuleGraphBuilder {
     fun scanDeclarations(module: SourceModule) {
         for (statement in module.syntaxTree.root.statements) {
             if (statement is ExportDeclarationSyntax exportedExtern) {
-                if (exportedExtern.declaration is ExternHandleDeclarationSyntax || exportedExtern.declaration is ExternConstantDeclarationSyntax) {
-                    // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis); an
-                    // exported constant is refused by the compiler (FLET1861).
+                if (exportedExtern.declaration is ExternHandleDeclarationSyntax) {
+                    // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis).
                     continue;
                 }
             }
@@ -580,7 +610,9 @@ export class SourceModuleGraphBuilder {
                             }
                         }
                     }
-                    if (!overload) {
+                    if (module.constantExports.containsKey(exportName)) {
+                        this.report("FLET1304", "Export '${exportName}' is already declared.", module, declaration.span());
+                    } else if (!overload) {
                         if (module.exports.containsKey(exportName)) {
                             this.report("FLET1304", "Export '${exportName}' is already declared.", module, declaration.span());
                         } else {
@@ -596,7 +628,24 @@ export class SourceModuleGraphBuilder {
                     }
                 }
 
-                this.report("FLET1305", "Only functions, event contracts, classes, structs, records, enums, newtypes, and interfaces " + "can be exported between source modules; variables can be exported from the entry module for " + "C# interop.", module, exportValue.span());
+                // `export const NAME: Type = literal;` in an imported module is a compile-time constant: each use is
+                // the literal itself (FROGLET_SPEC.md §15, "Exported constants").
+                if (declaration is VariableDeclarationSyntax variable) {
+                    FletConstantExport? read = SourceModuleGraphBuilder.tryReadExportedConstant(variable);
+                    if (read != null) {
+                        FletConstantExport constant = read;
+                        if (module.exports.containsKey(constant.name) || module.constantExports.containsKey(constant.name)) {
+                            this.report("FLET1304", "Export '${constant.name}' is already declared.", module, variable.span());
+                            continue;
+                        }
+                        module.constantExports[constant.name] = constant;
+                        // The module's own code reads it by its name, as an includer without an alias does.
+                        module.constantModules[constant.name] = ConstantModuleBinding.forConstant(constant, module.syntaxTree.text.filePath);
+                        continue;
+                    }
+                }
+
+                this.report("FLET1305", "Only functions, event contracts, classes, structs, records, enums, newtypes, interfaces, and " + "constants (`export const NAME: Type = literal;`, an Int, Float, String or Bool literal) can be " + "exported between source modules; variables can be exported from the entry module for C# interop.", module, exportValue.span());
                 continue;
             }
 
@@ -616,7 +665,7 @@ export class SourceModuleGraphBuilder {
 
         for (statement in module.syntaxTree.root.statements) {
             if (statement is ExcludeDeclarationSyntax excludeValue) {
-                module.excludedAutoIncludes.add(excludeValue.moduleQualifiedName());
+                module.excludedAutoIncludes.add(this.host.canonicalModuleName(excludeValue.moduleQualifiedName()));
             }
         }
 
@@ -678,11 +727,23 @@ export class SourceModuleGraphBuilder {
 
         List<String> symbols = [];
         if (importValue.isWildcard()) {
-            symbols = SourceModuleGraphBuilder.orderedKeys(target.exports);
+            List<String> names = [];
+            for (name in target.exports) {
+                names.add(name);
+            }
+            for (name in target.constantExports) {
+                names.add(name);
+            }
+            symbols = orderByOrdinal(names, fun(name: String): String => name);
         } else {
             symbols = SourceModuleGraphBuilder.getRequestedSymbols(importValue);
         }
         for (symbolName in symbols) {
+            FletConstantExport? constant = target.constantExports.get(symbolName);
+            if (constant != null) {
+                this.addConstantImport(module, importValue.span(), constant, target, importedNames);
+                continue;
+            }
             if (!target.exports.containsKey(symbolName)) {
                 this.report("FLET1306", "Module '${moduleName}' does not export '${symbolName}'.", module, importValue.span());
                 continue;
@@ -762,6 +823,104 @@ export class SourceModuleGraphBuilder {
         for (symbolName in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
             this.addIncludedImport(module, includeValue.span(), alias, symbolName, target, symbolName, null, null, importedNames);
         }
+
+        if (target.constantExports.length == 0) {
+            return;
+        }
+        if (alias != null) {
+            // `alias.NAME` is the constant; the alias's other members are the module's functions and types.
+            List<FletConstantExport> constants = [];
+            for (constantName in target.constantExports) {
+                constants.add(target.constantExports[constantName]);
+            }
+            module.constantModules[alias] = ConstantModuleBinding.forSourceModule(alias, constants, target.syntaxTree.text.filePath, includeValue.span());
+            return;
+        }
+        for (name in SourceModuleGraphBuilder.orderedConstantKeys(target.constantExports)) {
+            this.addConstantImport(module, includeValue.span(), target.constantExports[name], target, importedNames);
+        }
+    }
+
+    /// An exported constant read by its own name: imported, or included without an alias.
+    fun addConstantImport(module: SourceModule, span: TextSpan, constant: FletConstantExport, target: SourceModule, importedNames: Set<String>) {
+        if (!SourceModuleGraphBuilder.setAdd(importedNames, constant.name) || module.constantModules.containsKey(constant.name)) {
+            this.report("FLET1308", "Import name '${constant.name}' is already declared.", module, span);
+            return;
+        }
+        module.constantModules[constant.name] = ConstantModuleBinding.forConstant(constant, target.syntaxTree.text.filePath);
+    }
+
+    /// An exported constant of an imported module: `const`, a type of Int, Float, String or Bool (written, or the
+    /// literal's own), and a literal of that type, a number possibly negated. An Int literal is a Float constant's
+    /// exact value when the Float can hold it, as `Float x = 3;` converts it.
+    static fun tryReadExportedConstant(variable: VariableDeclarationSyntax): FletConstantExport? {
+        SyntaxToken? keyword = variable.keyword;
+        if (keyword == null || (keyword as SyntaxToken).kind != SyntaxKind.ConstKeyword || variable.isReference() || variable.isStatic() || variable.isPrivate() || variable.isReadonly()) {
+            return null;
+        }
+
+        Any? literal = null;
+        ExpressionSyntax? initializer = variable.initializer;
+        if (initializer is LiteralExpressionSyntax value) {
+            Any? raw = value.value();
+            if (raw != null) {
+                String kind = typeOf(raw);
+                if (kind == "Int" || kind == "Float" || kind == "String" || kind == "Bool") {
+                    literal = raw;
+                }
+            }
+        } else if (initializer is UnaryExpressionSyntax unary) {
+            if (unary.operatorToken.kind == SyntaxKind.MinusToken) {
+                if (unary.operand is LiteralExpressionSyntax operand) {
+                    Any? raw = operand.value();
+                    if (raw != null) {
+                        String kind = typeOf(raw);
+                        if (kind == "Int") {
+                            Int integer = raw as Int;
+                            // long.MinValue has no positive counterpart to negate.
+                            if (integer != -9223372036854775807 - 1) {
+                                literal = -integer;
+                            }
+                        } else if (kind == "Float") {
+                            literal = -(raw as Float);
+                        }
+                    }
+                }
+            }
+        }
+        if (literal == null) {
+            return null;
+        }
+
+        String? declared = null;
+        TypeReferenceSyntax? written = variable.type;
+        if (written != null) {
+            TypeReferenceSyntax type = written as TypeReferenceSyntax;
+            if (type.typeArguments.length != 0 || type.isNullable() || type.pathSegments.length != 1) {
+                return null;
+            }
+            declared = type.nameToken.text;
+        }
+
+        String typeName = declared ?? TypeAnalysisFacts.inferLiteralType(literal);
+        String literalKind = typeOf(literal);
+        FletConstantValue? constantValue = null;
+        if (typeName == FletTypeFacts.int && literalKind == "Int") {
+            constantValue = FletConstantValue.fromInteger(literal as Int);
+        } else if (typeName == FletTypeFacts.float && literalKind == "Float") {
+            constantValue = FletConstantValue.fromFloat(literal as Float);
+        } else if (typeName == FletTypeFacts.float && literalKind == "Int") {
+            constantValue = FletConstantValue.fromFloat(Float(literal as Int));
+        } else if (typeName == FletTypeFacts.string && literalKind == "String") {
+            constantValue = FletConstantValue.fromString(literal as String);
+        } else if (typeName == FletTypeFacts.bool && literalKind == "Bool") {
+            constantValue = FletConstantValue.fromBoolean(literal as Bool);
+        }
+        if (constantValue == null) {
+            return null;
+        }
+        FletConstantValue resolved = constantValue as FletConstantValue;
+        return FletConstantExport(variable.identifier.text, resolved, resolved.inferTypeName(), variable.span());
     }
 
     /// Resolves `include "relative/path.ext" [as alias]`, relative to the including file.
@@ -873,7 +1032,15 @@ export class SourceModuleGraphBuilder {
                             if (SourceModuleGraphBuilder.setAdd(reported, capability + "|" + nativeModule)) {
                                 var what = "module '${nativeModule}'";
                                 if (importValue.isAutomatic) {
-                                    what = "module '${nativeModule}' (the 'include ${nativeModule}' line of its manifest)";
+                                    // The manifest line is quoted as written: 'include http' reaches module 'std.http'.
+                                    var written = nativeModule;
+                                    for (autoInclude in this.autoIncludesOf(module)) {
+                                        if (this.host.canonicalModuleName(autoInclude) == nativeModule) {
+                                            written = autoInclude;
+                                            break;
+                                        }
+                                    }
+                                    what = "module '${nativeModule}' (the 'include ${written}' line of its manifest)";
                                 }
                                 this.reportCapability(module, capability, what, importValue.span);
                             }
@@ -1349,7 +1516,7 @@ export class SourceModuleGraphBuilder {
         }
         Set<String> automaticNames = Set<String>();
         for (includeName in this.autoIncludesOf(module)) {
-            if (module.excludedAutoIncludes.contains(includeName)) {
+            if (module.excludedAutoIncludes.contains(this.host.canonicalModuleName(includeName))) {
                 continue;
             }
 
@@ -1413,7 +1580,7 @@ export class SourceModuleGraphBuilder {
             }
         }
         for (includeName in this.autoIncludesOf(module)) {
-            if (!module.excludedAutoIncludes.contains(includeName)) {
+            if (!module.excludedAutoIncludes.contains(this.host.canonicalModuleName(includeName))) {
                 availableModules.add(includeName);
             }
         }
@@ -1755,7 +1922,16 @@ export class SourceModuleGraphBuilder {
     }
 
     fun report(code: String, message: String, module: SourceModule, span: TextSpan) {
-        this.diagnostics.report(code, message, module.syntaxTree.text, span);
+        // A diagnostic about the handle code the compiler appended lands on the handle it was written for.
+        var at = span;
+        Int glue = FletExternGlueSynthesis.glueStart(module.syntaxTree);
+        if (glue >= 0 && span.start >= glue) {
+            TextSpan? owner = FletExternGlueSynthesis.ownerSpan(module.syntaxTree.text, glue, span.start);
+            if (owner != null) {
+                at = owner as TextSpan;
+            }
+        }
+        this.diagnostics.report(code, message, module.syntaxTree.text, at);
     }
 
     static fun isMemoryPath(path: String): Bool {
@@ -1791,6 +1967,15 @@ export class SourceModuleGraphBuilder {
 
     /// map.Keys.OrderBy(name => name, StringComparer.Ordinal).
     static fun orderedKeys(map: Map<String, StatementSyntax>): List<String> {
+        List<String> keys = [];
+        for (key in map) {
+            keys.add(key);
+        }
+        return orderByOrdinal(keys, fun(name: String): String => name);
+    }
+
+    /// constantExports.Keys.OrderBy(name => name, StringComparer.Ordinal).
+    static fun orderedConstantKeys(map: Map<String, FletConstantExport>): List<String> {
         List<String> keys = [];
         for (key in map) {
             keys.add(key);

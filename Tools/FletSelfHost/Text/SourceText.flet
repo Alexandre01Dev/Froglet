@@ -48,8 +48,14 @@ export class SourceText {
         for (code in codeUnitsOf(suffix)) {
             joined.add(code);
         }
-        return SourceText.withLinesOf(this.text + suffix, joined, this.filePath, this);
+        SourceText appended = SourceText.withLinesOf(this.text + suffix, joined, this.filePath, this);
+        appended.appendedAt = this.appendedAt ?? this.length();
+        return appended;
     }
+
+    /// Where the text the compiler appended (append) starts, or null for a text as read: what lies before it is the
+    /// program's, whatever it contains.
+    var appendedAt: Int? = null;
 
     fun length(): Int {
         return this.codes.length;

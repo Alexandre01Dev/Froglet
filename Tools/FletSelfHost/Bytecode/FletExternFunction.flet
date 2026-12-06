@@ -16,10 +16,16 @@ export class FletExternType {
     var recordSlot: Int = 0;
     var recordFields: List<FletExternScalar>? = null;
     var recordName: String? = null;
+    /// The C integer a list's element count crosses as, written `bytes: List<UInt8> count UInt32`; Void for the
+    /// default, size_t. A list longer than the count's type can hold is refused before the call (FLET2005).
+    var countScalar: FletExternScalar;
+    // Null for the default count, so that the default type is the same type as one spelled out.
+    var writtenCountCName: String? = null;
 
     init(scalar: FletExternScalar, isList: Bool) {
         this.scalar = scalar;
         this.isList = isList;
+        this.countScalar = FletExternScalar.Void;
     }
 
     static fun record(recordId: Int, recordName: String, fields: List<FletExternScalar>): FletExternType {
@@ -45,6 +51,22 @@ export class FletExternType {
         result.recordSlot = this.recordSlot;
         result.recordFields = this.recordFields;
         result.recordName = this.recordName;
+        result.countScalar = this.countScalar;
+        result.writtenCountCName = this.writtenCountCName;
+        return result;
+    }
+
+    /// The C spelling of the count: the header's own type, so `count CULong` is `unsigned long` and not the
+    /// fixed-width integer it has the size of; size_t by default.
+    fun countCName(): String {
+        return this.writtenCountCName ?? "size_t";
+    }
+
+    /// This list with its count crossing as `scalar`, spelled `cName` in C.
+    fun withCount(scalar: FletExternScalar, cName: String): FletExternType {
+        FletExternType result = this.copy();
+        result.countScalar = scalar;
+        result.writtenCountCName = cName;
         return result;
     }
 
@@ -72,7 +94,8 @@ export class FletExternType {
     /// Equals(FletExternType): the record's fields and name do not take part.
     fun sameType(other: FletExternType): Bool {
         return this.scalar == other.scalar && this.isList == other.isList && this.recordSlot == other.recordSlot &&
-            this.isNullable == other.isNullable && this.isReference == other.isReference;
+            this.isNullable == other.isNullable && this.isReference == other.isReference && this.countScalar == other.countScalar &&
+            this.countCName() == other.countCName();
     }
 
     fun fletTypeName(): String {
@@ -220,7 +243,7 @@ export class FletExternType {
             return FletExternType.pointerTo(this.cScalarName());
         }
         if (this.isList) {
-            return "${this.cScalarName()} *, size_t";
+            return "${this.cScalarName()} *, ${this.countCName()}";
         }
         return this.cScalarName();
     }

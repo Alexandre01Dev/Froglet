@@ -54,7 +54,7 @@ public sealed class FrogTemplateTests : IDisposable
     public void TheEntryFileRunsOnTheVm(FrogTemplateKind kind, string expectedEnd)
     {
         string project = Scaffold(kind);
-        StringWriter output = new();
+        StringWriter output = new() { NewLine = "\n" };
         using HttpFletModule http = new(new FletEventLoop());
         FletHost host = CreateHost(output, http);
         string entry = Path.Combine(project, "main.flet");
@@ -73,7 +73,7 @@ public sealed class FrogTemplateTests : IDisposable
     public void TheGameDrawsOneLinePerFrame()
     {
         string project = Scaffold(FrogTemplateKind.Game);
-        StringWriter output = new();
+        StringWriter output = new() { NewLine = "\n" };
         using HttpFletModule http = new(new FletEventLoop());
         FletHost host = CreateHost(output, http);
         string entry = Path.Combine(project, "main.flet");
@@ -91,7 +91,7 @@ public sealed class FrogTemplateTests : IDisposable
     public async Task TheWebTemplateServesItsPagesAndItsApi()
     {
         string project = Scaffold(FrogTemplateKind.Web);
-        StringWriter output = new();
+        StringWriter output = new() { NewLine = "\n" };
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop) { PortOverride = 0 };
         FletHost host = CreateHost(output, http);

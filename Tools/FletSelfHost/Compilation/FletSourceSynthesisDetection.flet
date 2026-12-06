@@ -14,6 +14,9 @@ export class FletSourceSynthesisDetection {
         if (FletSourceSynthesisDetection.jsonDecodeNeeded(tree)) {
             return true;
         }
+        if (FletSourceSynthesisDetection.jsonEncodeNeeded(tree)) {
+            return true;
+        }
         if (FletSourceSynthesisDetection.domNeeded(tree)) {
             return true;
         }
@@ -115,7 +118,49 @@ export class FletSourceSynthesisDetection {
         return false;
     }
 
-    /// Generator.CanDecode.
+    /// FletJsonEncodeSynthesis.Generate(tree) != null: the module includes std.json and asks for json.encode<T> of a
+    /// type every type it reaches can be written (FletJsonDecodeSynthesis.CanConvert), or calls json.encode(value)
+    /// without its type, which asks for the scalars' entries whatever else the file holds.
+    static fun jsonEncodeNeeded(tree: SyntaxTree): Bool {
+        if (!tree.text.toString().contains(".encode")) {
+            return false;
+        }
+        Set<String> aliases = FletSourceSynthesisDetection.includeAliases(tree, "std.json", true);
+        if (aliases.length == 0) {
+            return false;
+        }
+        Map<String, RecordDeclarationSyntax> records = {};
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = FletSourceSynthesisDetection.declarationOf(statement);
+            if (declaration is RecordDeclarationSyntax record) {
+                if (record.typeParameters == null && !records.containsKey(record.identifier.text)) {
+                    records[record.identifier.text] = record;
+                }
+            }
+        }
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is GenericConstructionExpressionSyntax construction) {
+                TypeReferenceSyntax type = construction.type;
+                if (type.pathSegments.length == 2 && aliases.contains(type.pathSegments[0].text) && type.pathSegments[1].text == "encode" && type.typeArguments.length == 1 && !type.isNullable()) {
+                    Set<String> visiting = Set<String>();
+                    if (FletSourceSynthesisDetection.canDecode(type.typeArguments[0], records, visiting)) {
+                        return true;
+                    }
+                }
+            } else if (node is CallExpressionSyntax call) {
+                if (call.target is MemberAccessExpressionSyntax member) {
+                    if (member.receiver is NameExpressionSyntax receiver) {
+                        if (aliases.contains(receiver.identifierToken.text) && member.nameToken.text == "encode") {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Generator.CanDecode, which C# now shares with the encoder as FletJsonDecodeSynthesis.CanConvert.
     static fun canDecode(type: TypeReferenceSyntax, records: Map<String, RecordDeclarationSyntax>, visiting: Set<String>): Bool {
         if (type.isFunction()) {
             return false;
