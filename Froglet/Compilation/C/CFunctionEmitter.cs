@@ -658,8 +658,14 @@ internal sealed partial class CFunctionEmitter(
             // A slot above the current stack top is dead; what it last held must not leak into a later push.
             PruneAbove(state.Stack.Count);
 
+            // An instruction emitted with the one before it consumes its operands all the same: a C literal the
+            // sum-types emitter kept for one of them would otherwise describe the slot that now holds the result
+            // (`"E" + str(n)` fused into one concatenation left "E" as the Error code built from it).
             if (_fused.Contains(index))
+            {
+                ForgetConsumedStaticStrings(index, module.Instructions[index], state.Stack.Count);
                 continue;
+            }
             // An instrumented build: the C that follows is this Froglet statement's, so a debugger and a profiler's
             // call stacks show the Froglet file and line instead of the generated C.
             if (Zone is not null && module.DebugInfo.TryGetSequencePointAt(index, out FletSequencePoint point) &&
