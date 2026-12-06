@@ -137,7 +137,8 @@ internal readonly partial record struct FletWorkerAffinity(FletWorkerAffinityKin
         if (Kind == FletWorkerAffinityKind.Efficiency)
         {
             // No tier to pin to: lower the thread's priority instead (Linux keeps a nice value per thread).
-            Linux.setpriority(0, Linux.gettid(), 10);
+            if (Linux.setpriority(0, Linux.gettid(), 10) != 0)
+                throw new InvalidOperationException($"setpriority failed with errno {Marshal.GetLastPInvokeError()}.");
             return "any core, nice 10 (this CPU has one kind of core)";
         }
         return "any core (this CPU has one kind of core)";
@@ -231,7 +232,8 @@ internal readonly partial record struct FletWorkerAffinity(FletWorkerAffinityKin
             }
             finally
             {
-                pthread_attr_destroy(attributes);
+                // Destroying an initialised attribute object cannot fail on Darwin; there is nothing to do if it did.
+                _ = pthread_attr_destroy(attributes);
             }
         }
 
