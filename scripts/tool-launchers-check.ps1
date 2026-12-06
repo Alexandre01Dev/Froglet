@@ -132,6 +132,7 @@ project alice.pond {
     license = "MIT"
     include std
     commands { pond = main }
+    json-errors { pond = 1 }
 }
 '@, $utf8)
     [IO.File]::WriteAllText((Join-Path $work 'pond\pond.flet'), @'
@@ -195,6 +196,27 @@ project bob.app {
     if ($output -ne '<again>') { Fail "frog install did not put the project tool back: $output" }
     Pop-Location
     Write-Host 'ok: a changed project tool is refused until frog install'
+
+    # A tool that declares json-errors gets frog's refusals as one JSON line when its command line holds --json.
+    $planted = Get-ChildItem (Join-Path $app '.frog\tools\alice.pond\commands') -Recurse -File | Select-Object -First 1
+    Add-Content -LiteralPath $planted.FullName -Value '// planted'
+    $proc = Start-Process -FilePath $pond -ArgumentList 'view', '--serve', '--json' -NoNewWindow -Wait -PassThru -WorkingDirectory $app `
+        -RedirectStandardOutput (Join-Path $work 'json.out') -RedirectStandardError (Join-Path $work 'json.err')
+    $lines = @([IO.File]::ReadAllLines((Join-Path $work 'json.out')))
+    if ($proc.ExitCode -ne 1) { Fail "json refusal: exit code $($proc.ExitCode)" }
+    if ($lines.Count -ne 1) { Fail "json refusal: $($lines.Count) lines on stdout" }
+    elseif (-not $lines[0].StartsWith('{"pond":1,"error":"untrusted","message":')) { Fail "json refusal: $($lines[0])" }
+    elseif (($lines[0] | ConvertFrom-Json).command -ne 'pond view') { Fail "json refusal: command $(($lines[0] | ConvertFrom-Json).command)" }
+    if ([IO.File]::ReadAllText((Join-Path $work 'json.err')).Length -ne 0) { Fail 'json refusal: it wrote to stderr' }
+    # Without --json: text, as before.
+    $proc = Start-Process -FilePath $pond -ArgumentList 'view' -NoNewWindow -Wait -PassThru -WorkingDirectory $app `
+        -RedirectStandardOutput (Join-Path $work 'text.out') -RedirectStandardError (Join-Path $work 'text.err')
+    if ([IO.File]::ReadAllText((Join-Path $work 'text.out')).Length -ne 0 -or
+        [IO.File]::ReadAllText((Join-Path $work 'text.err')) -notmatch 'frog install') { Fail 'a refusal without --json is not text' }
+    Push-Location $app
+    & $frog install --registry $registry --plain | Out-Null
+    Pop-Location
+    Write-Host 'ok: json-errors: one JSON line with --json, text without'
 
     # The installed tool goes, the name stays for the project; --shim removes it.
     & $frog tool uninstall alice.argv --plain | Out-Null

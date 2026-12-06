@@ -335,12 +335,13 @@ internal sealed partial class Cli
         FrogNativeConsent consent = FrogNativeConsent.Load(ToolPaths);
         if (consent.Holds(tool, fingerprint))
             return true;
-        IReadOnlyList<(string Path, long Size, string Sha256)> files = FrogToolPolicy.NativeFiles(folder);
-        _out.Error("  " + _out.Yellow($"{tool} {version} runs native code with your rights") +
+        IReadOnlyList<(string Path, long Size, string Sha256)> files = _jsonRefusal is not null && !CanAsk ? [] : FrogToolPolicy.NativeFiles(folder);
+        if (_jsonRefusal is null || CanAsk)
+            _out.Error("  " + _out.Yellow($"{tool} {version} runs native code with your rights") +
             ": it can read, write and start anything you can, and frog cannot sandbox it.");
         foreach ((string path, long size, string sha256) in files)
             _out.Error(_out.Dim($"    {path}  {FrogFormat.Bytes(size)}  sha256 {sha256[..8]}"));
-        if (files.Count == 0)
+        if (files.Count == 0 && (_jsonRefusal is null || CanAsk))
             _out.Error(_out.Dim("    (no native file of its own: it calls the system's libraries)"));
         bool accepted;
         if (_args.Repeated.Any(option => option.Name == "allow-native-tool" &&
@@ -381,11 +382,18 @@ internal sealed partial class Cli
     {
         if (!FrogToolPolicy.ToolsMayStartPrograms && receipt.Capabilities.Contains(FletCapabilities.Process, StringComparer.Ordinal))
         {
+            if (_jsonRefusal is not null)
+                _jsonRefusal.Error = "process";
             throw new FrogPackageException($"{receipt.Package} {receipt.Version} holds 'process', which no tool may have in this version of frog.",
                 $"Remove it: frog tool uninstall {receipt.Package}, or take it out of tools {{ }}.");
         }
-        return !FrogToolPolicy.IsNative(receipt.Capabilities) ||
-               ConsentToNative(receipt.Package, receipt.Version, folder, FrogToolPolicy.Fingerprint(folder), retry);
+        if (_jsonRefusal is not null)
+            _jsonRefusal.Error = "native-consent";
+        bool may = !FrogToolPolicy.IsNative(receipt.Capabilities) ||
+                   ConsentToNative(receipt.Package, receipt.Version, folder, FrogToolPolicy.Fingerprint(folder), retry);
+        if (_jsonRefusal is not null)
+            _jsonRefusal.Error = "refused";
+        return may;
     }
 
     /// <summary>The package <paramref name="name"/> pins and every package it depends on, transitively.</summary>
@@ -596,7 +604,69 @@ internal sealed partial class Cli
 
     /// <summary>What typing <c>name</c> here runs, and why, step by step.</summary>
     private sealed record ShimResolution(ShimKind Kind, IReadOnlyList<string> Steps, string? Message = null, string? Hint = null,
-        string? Project = null, string? Tool = null, string? Command = null, string? Version = null);
+        string? Project = null, string? Tool = null, string? Command = null, string? Version = null, string Error = "not-found");
+
+    /// <summary>
+    /// The refusals of a command whose tool declares <c>json-errors</c> and whose arguments hold <c>--json</c>: one
+    /// JSON line on standard output, the envelope then <c>error</c>, <c>message</c>, <c>command</c> (<see cref="Fail"/>).
+    /// </summary>
+    private sealed class JsonRefusal(IReadOnlyList<FletJsonErrorField> envelope, string command)
+    {
+        public IReadOnlyList<FletJsonErrorField> Envelope { get; } = envelope;
+        public string Command { get; } = command;
+        public string Error { get; set; } = "refused";
+    }
+
+    private JsonRefusal? _jsonRefusal;
+
+    /// <summary>
+    /// From here on, frog's refusals are JSON when the tool of <paramref name="packageFolder"/> declares
+    /// <c>json-errors</c> and the command's arguments hold <c>--json</c>; <paramref name="label"/> is how it was called.
+    /// </summary>
+    private void ExpectJsonRefusals(string packageFolder, string label)
+    {
+        if (_jsonRefusal is not null || !_args.Passthrough.Contains("--json", StringComparer.Ordinal))
+            return;
+        IReadOnlyList<FletJsonErrorField> envelope;
+        try
+        {
+            envelope = FletProjectManifest.FindIn(packageFolder) is null ? [] : FrogToolInstaller.ReadPackage(packageFolder).JsonErrors;
+        }
+        catch (Exception exception) when (exception is FrogPackageException or IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        if (envelope.Count == 0)
+            return;
+        string command = string.Join(" ", [label, .. _args.Passthrough.TakeWhile(argument => !argument.StartsWith('-'))]);
+        _jsonRefusal = new JsonRefusal(envelope, command);
+    }
+
+    /// <summary>Writes a refusal as the tool's JSON; false when the command did not ask for it.</summary>
+    private bool TryWriteJsonRefusal(string title, string? hint)
+    {
+        if (_jsonRefusal is not { } refusal)
+            return false;
+        using MemoryStream stream = new();
+        using (System.Text.Json.Utf8JsonWriter writer = new(stream))
+        {
+            writer.WriteStartObject();
+            foreach (FletJsonErrorField field in refusal.Envelope)
+            {
+                if (field.IsNumber)
+                    writer.WriteNumber(field.Name, long.Parse(field.Value, System.Globalization.CultureInfo.InvariantCulture));
+                else
+                    writer.WriteString(field.Name, field.Value);
+            }
+            writer.WriteString("error", refusal.Error);
+            writer.WriteString("message", hint is null ? title : title.TrimEnd('.') + ". " + hint);
+            writer.WriteString("command", refusal.Command);
+            writer.WriteEndObject();
+        }
+        Console.Out.WriteLine(Encoding.UTF8.GetString(stream.ToArray()));
+        Console.Out.Flush();
+        return true;
+    }
 
     /// <summary>
     /// The project around the current folder decides first: if it declares a tool with the command, that tool runs at
@@ -620,7 +690,7 @@ internal sealed partial class Cli
             catch (FrogPackageException exception)
             {
                 return new ShimResolution(ShimKind.Blocked, steps, $"{FletProjectManifest.DefaultFileName} of {root} does not read: {exception.Message}",
-                    "Fix it, or run the command from another folder.");
+                    "Fix it, or run the command from another folder.", Error: "manifest");
             }
             FrogProjectToolTrust trust = FrogProjectToolTrust.Load(ToolPaths);
             FletDependencyLock? lockFile = project.ReadLock();
@@ -637,20 +707,20 @@ internal sealed partial class Cli
                     !locked.Requires.TryGetValue(tool.Name, out string? range) || range != tool.Requirement)
                 {
                     return new ShimResolution(ShimKind.Blocked, steps, $"{tool.Name} is declared by this project but not in its frog.lock.",
-                        "Run frog install: it resolves it and asks about what it may reach.", root, tool.Name);
+                        "Run frog install: it resolves it and asks about what it may reach.", root, tool.Name, Error: "not-locked");
                 }
                 string version = locked.Find(tool.Name)?.Version ?? "?";
                 steps.Add($"frog.lock pins {tool.Name} {version}");
                 if (receipt is null || !FrogProjectTools.IsReady(root, tool.Name, locked))
                 {
                     return new ShimResolution(ShimKind.Blocked, steps, $"{tool.Name} {version} is declared by this project but not installed.",
-                        "Run frog install (the command never downloads anything itself).", root, tool.Name, Version: version);
+                        "Run frog install (the command never downloads anything itself).", root, tool.Name, Version: version, Error: "not-installed");
                 }
                 if (!FrogProjectTools.IsTrusted(trust, root, tool.Name, locked))
                 {
                     return new ShimResolution(ShimKind.Blocked, steps,
                         $"{tool.Name} {version} in .frog/tools is not what frog installed for you here, or its files changed since.",
-                        "Run frog install: it installs it again from frog.lock, checked against its checksums.", root, tool.Name, Version: version);
+                        "Run frog install: it installs it again from frog.lock, checked against its checksums.", root, tool.Name, Version: version, Error: "untrusted");
                 }
                 steps.Add("installed here by this frog, files unchanged");
                 string command = receipt.Commands.First(candidate => candidate.Name == name).Command;
@@ -682,6 +752,13 @@ internal sealed partial class Cli
             throw new CliUsageException("frog tool shim <name> -- <arguments>: what a command of ~/.frog/bin runs.");
         string name = words[0];
         ShimResolution resolution = ResolveShim(name);
+        if (resolution.Tool is { } shimTool)
+        {
+            string toolFolder = resolution.Project is { } project ? FrogProjectTools.Folder(project, shimTool) : ToolPaths.Tool(shimTool);
+            ExpectJsonRefusals(FletPackageLayout.PackageDirectory(toolFolder, shimTool), name);
+        }
+        if (_jsonRefusal is not null && resolution.Kind is ShimKind.Blocked or ShimKind.None)
+            _jsonRefusal.Error = resolution.Error;
         switch (resolution.Kind)
         {
             case ShimKind.Project:
@@ -770,6 +847,7 @@ internal sealed partial class Cli
         if (words.Length != 2)
             throw new CliUsageException("frog tool exec <package> <command> -- <arguments>: what a tool's launcher runs.");
         (string name, _) = ParseSpec(words[0]);
+        ExpectJsonRefusals(FletPackageLayout.PackageDirectory(ToolPaths.Tool(name), name), words[1]);
         FrogToolReceipt receipt = FrogToolInstaller.ReadReceipt(ToolPaths, name) ??
             throw new FrogPackageException($"{name} is not installed.", $"Install it again: frog tool install {name}");
         FrogToolCommand command = receipt.Commands.FirstOrDefault(candidate => candidate.Command == words[1]) ??
@@ -865,6 +943,9 @@ internal sealed partial class Cli
                 "Name one: " + string.Join("  ", matches.Select(match => $"frog x {match.Package}:{commandName}")));
         }
         (string chosen, FletPackageCommand chosenCommand, bool isTool) = matches[0];
+        ExpectJsonRefusals(isTool
+            ? FletPackageLayout.PackageDirectory(FrogProjectTools.Folder(project.Directory, chosen), chosen)
+            : FletPackageLayout.PackageDirectory(project.Directory, chosen), "frog x " + wanted);
 
         if (isTool)
         {

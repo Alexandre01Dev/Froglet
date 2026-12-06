@@ -130,6 +130,9 @@ public sealed class FletPackageMetadata
     /// <summary>What the commands receive when they run (<c>sandbox { fs = [cwd] }</c>), and nothing else.</summary>
     public FletCommandSandbox Sandbox { get; internal init; } = FletCommandSandbox.Empty;
 
+    /// <summary>The envelope of frog's own refusals as JSON (<c>json-errors { pond = 1 }</c>), empty when not declared.</summary>
+    public IReadOnlyList<FletJsonErrorField> JsonErrors { get; internal init; } = [];
+
     /// <summary>
     /// The tools of the project (<c>tools { alice.fmt = "^1.4" }</c>): packages whose commands <c>frog x</c> runs, each
     /// resolved in its own graph and locked in <c>frog.lock</c>; ignored when the package is someone's dependency.

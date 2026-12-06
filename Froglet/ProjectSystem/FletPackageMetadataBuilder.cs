@@ -19,7 +19,7 @@ internal sealed partial class FletPackageMetadataBuilder
     public static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream", "command", "sandbox", "tool"
+        "dependency", "native", "registry", "capabilities", "upstream", "command", "sandbox", "tool", "json-errors"
     };
 
     private string? _name;
@@ -58,6 +58,7 @@ internal sealed partial class FletPackageMetadataBuilder
                 NativeSources = _sources.ToArray(),
                 Commands = _commands.ToArray(),
                 Sandbox = BuildSandbox(),
+                JsonErrors = _jsonErrors.ToArray(),
                 Tools = _tools.ToArray()
             };
 
@@ -96,7 +97,7 @@ internal sealed partial class FletPackageMetadataBuilder
         IReadOnlyList<FletManifestWord>? words = null)
     {
         string keyword = parts[0];
-        bool repeatable = keyword is "author" or "dependency" or "native" or "upstream" or "command" or "sandbox" or "tool";
+        bool repeatable = keyword is "author" or "dependency" or "native" or "upstream" or "command" or "sandbox" or "tool" or "json-errors";
         if (!repeatable && !_seen.Add(keyword))
         {
             diagnostics.Report("FLET1517", $"The manifest already declares '{keyword}'.", source, span);
@@ -118,6 +119,7 @@ internal sealed partial class FletPackageMetadataBuilder
                 "command" => CommandCode,
                 "sandbox" => SandboxCode,
                 "tool" => ToolCode,
+                "json-errors" => CommandCode,
                 _ => "FLET1517"
             }, keyword == "capabilities"
                 ? $"'capabilities' needs at least one of {string.Join(", ", FletCapabilities.All)}; a package that " +
@@ -223,6 +225,10 @@ internal sealed partial class FletPackageMetadataBuilder
 
             case "tool":
                 ParseTool(parts, line, source, span, nameSpan ?? span, diagnostics);
+                return;
+
+            case "json-errors":
+                ParseJsonError(words ?? Plain(parts, span), source, span, diagnostics);
                 return;
         }
     }

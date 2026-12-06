@@ -700,6 +700,26 @@ list places — `cwd` (the folder the command runs in), `project` (the project a
 `env` lists variables (`NAME`, or a prefix `PREFIX_*`). A path is refused: it would name a folder of the publisher's
 machine. A capability the sandbox gives nothing reaches nothing; a refusal at run time is FLET3006, naming the tool.
 
+**Refusals as JSON.** A tool whose output a program reads as JSON declares the envelope its JSON starts with:
+
+```
+json-errors { pond = 1 }
+```
+
+When frog refuses to run one of its commands — native code not accepted, `process`, a project tool not installed,
+not locked or changed since `frog install` — and the command's arguments hold `--json`, frog writes its refusal as
+one line on standard output, those fields then `error`, `message` and `command`, and exits with 1:
+
+```
+{"pond":1,"error":"native-consent","message":"frogengine.pond 0.1.0 runs native code and needs your approval. Accept it …","command":"frog x pond view"}
+```
+
+`error` is `native-consent`, `process`, `not-installed`, `not-locked`, `untrusted`, `manifest` or `refused`
+(anything else frog refuses once it knows the tool); `command` is how it was called, up to the first option. This
+holds for a bare name, `frog x` and an installed tool's command. Without the declaration, or without `--json`,
+refusals stay text on standard error. Names are a letter then letters, digits, `_` or `-` (not `error`,
+`message`, `command`); values are integers or strings; at most 8 fields (FLET1527).
+
 **`process` and `ffi`.** Neither can be narrowed by a sandbox. `process` is refused to every tool — installed, declared
 in `tools { }`, or a dependency's command under `frog x` — whichever package of its graph holds it: a tool that starts
 programs could do anything you can, and its sandbox would promise nothing. This is a deliberate limit of this version;

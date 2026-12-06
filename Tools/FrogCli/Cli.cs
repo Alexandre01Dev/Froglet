@@ -156,6 +156,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// <summary>The sad frog, the reason, and what to try next. Written to standard error.</summary>
     public void Fail(string title, string? details, string? hint)
     {
+        if (TryWriteJsonRefusal(title, hint))
+            return;
         if (!_out.Interactive)
         {
             _out.Error("error: " + title + (details is null ? "" : "\n" + Indent(details, "  ")));

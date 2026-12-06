@@ -179,7 +179,7 @@ internal static class FletProjectManifestLoader
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword,
         // Docs/PACKAGES.md, "Command-line tools": the block's words and the lines they lower to.
-        "commands", "sandbox", "tools", "command", "tool",
+        "commands", "sandbox", "tools", "command", "tool", "json-errors",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };

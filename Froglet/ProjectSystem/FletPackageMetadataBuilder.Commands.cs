@@ -19,6 +19,43 @@ internal sealed partial class FletPackageMetadataBuilder
     private readonly Dictionary<string, (List<string> Values, TextSpan Span)> _sandbox = new(StringComparer.Ordinal);
     private readonly List<FletProjectDependency> _tools = [];
     private readonly List<TextSpan> _toolSpans = [];
+    private readonly List<FletJsonErrorField> _jsonErrors = [];
+    private TextSpan? _jsonErrorsSpan;
+
+    /// <summary><c>json-errors pond 1</c>, from <c>json-errors { pond = 1 }</c>.</summary>
+    private void ParseJsonError(IReadOnlyList<FletManifestWord> words, SourceText source, TextSpan span, DiagnosticBag diagnostics)
+    {
+        _jsonErrorsSpan ??= span;
+        if (words.Count != 3)
+        {
+            diagnostics.Report(CommandCode,
+                "Expected the envelope of the tool's JSON errors as fields, for example json-errors { pond = 1 }.", source, span);
+            return;
+        }
+        FletManifestWord name = words[1];
+        FletManifestWord value = words[2];
+        if (FletJsonErrorField.NameRefusal(name.Text) is { } nameRefusal)
+        {
+            diagnostics.Report(CommandCode, $"Invalid field of json-errors: {nameRefusal}.", source, name.Span);
+            return;
+        }
+        if (_jsonErrors.Any(existing => existing.Name == name.Text))
+        {
+            diagnostics.Report(CommandCode, $"json-errors already has the field '{name.Text}'.", source, name.Span);
+            return;
+        }
+        if (FletJsonErrorField.ValueRefusal(value.Text, value.Quoted) is { } valueRefusal)
+        {
+            diagnostics.Report(CommandCode, $"Invalid value of json-errors' '{name.Text}': {valueRefusal}.", source, value.Span);
+            return;
+        }
+        if (_jsonErrors.Count == FletJsonErrorField.MaxFields)
+        {
+            diagnostics.Report(CommandCode, $"json-errors has at most {FletJsonErrorField.MaxFields} fields.", source, name.Span);
+            return;
+        }
+        _jsonErrors.Add(new FletJsonErrorField(name.Text, value.Text, !value.Quoted));
+    }
 
     /// <summary><c>command fmt check.main "Formats files"</c>.</summary>
     private void ParseCommand(IReadOnlyList<FletManifestWord> words, int line, SourceText source, TextSpan span,
@@ -151,6 +188,8 @@ internal sealed partial class FletPackageMetadataBuilder
             diagnostics.Report(SandboxCode, "'sandbox' says what commands receive, and the package declares no commands.",
                 source, _sandbox.Values.MinBy(entry => entry.Span.Start).Span);
         }
+        if (_jsonErrorsSpan is { } jsonErrors && _commands.Count == 0)
+            diagnostics.Report(CommandCode, "'json-errors' shapes the refusals of commands, and the package declares no commands.", source, jsonErrors);
         for (int index = 0; index < _tools.Count; index++)
         {
             if (_dependencies.Any(dependency => dependency.Name == _tools[index].Name))

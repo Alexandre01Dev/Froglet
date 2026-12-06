@@ -802,6 +802,37 @@ public sealed class FrogToolTests : IDisposable
         Assert.Equal(["say"], hit.Commands);
     }
 
+    [Fact]
+    public void AToolDeclaresTheEnvelopeOfItsJsonErrors()
+    {
+        FletPackageMetadata metadata = Package(
+            "project alice.pond {\n    commands { pond = main }\n    json-errors { pond = 1, kind = \"pond-error\", negative = -2 }\n}\n");
+        Assert.Equal([new FletJsonErrorField("pond", "1", true), new FletJsonErrorField("kind", "pond-error", false),
+            new FletJsonErrorField("negative", "-2", true)], metadata.JsonErrors);
+        Assert.Empty(Package("project alice.fmt {\n    commands { fmt = main }\n}\n").JsonErrors);
+
+        foreach (string bad in new[]
+                 {
+                     "json-errors { error = 1 }", "json-errors { message = 1 }", "json-errors { command = 1 }",
+                     "json-errors { pond = 1.5 }", "json-errors { pond = yes }",
+                     "json-errors { pond = 1, pond = 2 }", "json-errors { pond = \"" + new string('x', 101) + "\" }",
+                     "json-errors { a = 1, b = 1, c = 1, d = 1, e = 1, f = 1, g = 1, h = 1, i = 1 }",
+                 })
+        {
+            FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(
+                "project alice.pond {\n    commands { pond = main }\n    " + bad + "\n}\n");
+            Assert.True(result.Diagnostics.Any(diagnostic => diagnostic.Code == "FLET1527"), bad + " => " + string.Join("; ", result.Diagnostics.Select(d => d.Code + " " + d.Message)));
+        }
+        FletProjectManifestResult noCommands = FletProjectManifest.ParsePackageManifest("project alice.pond {\n    json-errors { pond = 1 }\n}\n");
+        Assert.Contains(noCommands.Diagnostics, diagnostic => diagnostic.Code == "FLET1527");
+        Assert.Null(FletJsonErrorField.NameRefusal("pond_v-2"));
+        Assert.NotNull(FletJsonErrorField.NameRefusal("1x"));
+        Assert.NotNull(FletJsonErrorField.NameRefusal("_x"));
+        Assert.NotNull(FletJsonErrorField.NameRefusal(new string('a', 33)));
+        Assert.NotNull(FletJsonErrorField.ValueRefusal("12345678901234567890", quoted: false));
+        Assert.NotNull(FletJsonErrorField.ValueRefusal("a\nb", quoted: true));
+    }
+
     [Fact(Timeout = Timeout)]
     public async Task EachWayAnUpdateReachesFurtherAsksAgainOnItsOwn()
     {

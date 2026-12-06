@@ -22,6 +22,44 @@ public sealed record FletPackageCommand(string Name, string Function, string? De
 }
 
 /// <summary>
+/// One field of the envelope a tool's JSON output starts with (<c>json-errors { pond = 1 }</c>): when frog refuses
+/// to run one of its commands and the command line holds <c>--json</c>, frog writes its refusal as one JSON line,
+/// these fields then <c>error</c>, <c>message</c> and <c>command</c>, so that a program reading the tool's JSON
+/// reads frog's refusals the same way (Docs/PACKAGES.md, "Command-line tools").
+/// </summary>
+/// <param name="Name">The field's name: a letter, then letters, digits, <c>_</c> or <c>-</c>, at most 32.</param>
+/// <param name="Value">Its value as written: an integer, or a string.</param>
+/// <param name="IsNumber">Whether <paramref name="Value"/> is an integer (written unquoted).</param>
+public sealed record FletJsonErrorField(string Name, string Value, bool IsNumber)
+{
+    /// <summary>The names frog writes itself after the envelope.</summary>
+    public static IReadOnlyList<string> Reserved { get; } = ["error", "message", "command"];
+
+    /// <summary>At most this many fields.</summary>
+    public const int MaxFields = 8;
+
+    /// <summary>Why <paramref name="name"/> cannot name a field, or null.</summary>
+    public static string? NameRefusal(string name)
+    {
+        if (name.Length is 0 or > 32 || !char.IsAsciiLetter(name[0]) ||
+            name.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '_' and not '-'))
+            return $"'{name}' is not a field name: a letter, then letters, digits, '_' or '-', at most 32";
+        return Reserved.Contains(name, StringComparer.Ordinal) ? $"'{name}' is written by frog itself" : null;
+    }
+
+    /// <summary>Why <paramref name="value"/> cannot be a field's value, or null.</summary>
+    public static string? ValueRefusal(string value, bool quoted)
+    {
+        if (quoted)
+            return value.Length > 100 || value.Any(char.IsControl) ? "a string value is one line of at most 100 characters" : null;
+        return long.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _) &&
+               value.Length <= 19
+            ? null
+            : $"'{value}' is neither an integer nor a string";
+    }
+}
+
+/// <summary>
 /// What a package's commands receive when they run (<c>sandbox { fs = [cwd], env = ["NO_COLOR"] }</c>), and nothing
 /// else: the run-time half of a command's capabilities, after the compile-time ceiling of <c>capabilities</c>. A
 /// capability the package declares without a sandbox entry reaches nothing when a command runs.
