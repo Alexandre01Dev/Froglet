@@ -67,7 +67,7 @@ and fails at run time with FLET3304 when the receiver is null. A listener is a f
 removes what `addEventListener` added with the same function value (a lambda kept in a `const`). A failure inside a
 listener is reported on the console and does not stop the page, as a browser reports a listener's exception.
 
-std.json (`include std.json as json;`) reads the JSON a message carries: `json.parse(text): Json`, then `get(name)`,
+std.json (`include std.json as json;`) reads the JSON a message carries: `json.parse(text): Json` (or `json.tryParse(text): Json?`, null when the text is not JSON), then `get(name)`,
 `has(name)`, `at(index)`, `keys()`, `items()`, `length`, `text`, `int`, `bool`, the `isNull`/`isObject`/`isArray`/
 `isString`/`isNumber` tests, and `json.quote(text)` to write a String as JSON. See [json.md](json.md).
 

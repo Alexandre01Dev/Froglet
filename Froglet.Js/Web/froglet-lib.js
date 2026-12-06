@@ -294,7 +294,7 @@ const r=/-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?/y;r.lastIndex=i;const x=
 const v=val(1);ws();if(i!==s.length)bad("text after the value",i);return new $J(v)};
 const obj=v=>v instanceof Map,J=v=>new $J(v);
 const int=t=>{if(/^-?[0-9]+$/.test(t)){const b=BigInt(t);return b< -9223372036854775808n||b>9223372036854775807n?0:$B(b)}const f=Math.trunc(Number(t));return Number.isFinite(f)&&Math.abs(f)<9223372036854775808?(Number.isSafeInteger(f)?f+0:$B(BigInt(f))):0};
-return{parse,
+return{parse,tryParse:s=>{try{return parse(s)}catch(x){if(x&&x.code==="FLET3303")return null;throw x}},
 get(j,k){return obj(j.j)&&j.j.has(k)?J(j.j.get(k)):null},
 at(j,x){x=Number(x);return Array.isArray(j.j)&&x>=0&&x<j.j.length?J(j.j[x]):null},
 has(j,k){return obj(j.j)&&j.j.has(k)},
