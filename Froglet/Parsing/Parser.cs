@@ -53,7 +53,9 @@ internal sealed partial class Parser
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
             int start = Current.Position;
-            AddModuleStatement(statements, ParseStatement());
+            StatementSyntax statement = ParseStatement();
+            RefuseAnnotatedExternBlock(statements, statement);
+            AddModuleStatement(statements, statement);
 
             if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
             {
@@ -868,6 +870,27 @@ internal sealed partial class Parser
     /// <summary><c>extern "library" {</c>: a block of the library's declarations.</summary>
     private bool IsExternBlockStart() =>
         IsExternDeclarationStart() && Peek(2).Kind == SyntaxKind.OpenBraceToken;
+
+    /// <summary>
+    /// An annotation before an extern block would reach only its first member once the block is replaced by its
+    /// members (<see cref="AddModuleStatement"/>): <c>@platform</c> would remove that member alone and leave the rest
+    /// of the block as broken text. A block takes no annotation; each function written <c>extern "library" fun</c>
+    /// takes its own.
+    /// </summary>
+    private void RefuseAnnotatedExternBlock(List<StatementSyntax> statements, StatementSyntax statement)
+    {
+        if (statement is not ExternBlockSyntax and not ExportDeclarationSyntax { Declaration: ExternBlockSyntax })
+            return;
+        for (int index = statements.Count - 1; index >= 0 && statements[index] is AnnotationStatementSyntax; index--)
+        {
+            AnnotationStatementSyntax annotation = (AnnotationStatementSyntax)statements[index];
+            Diagnostics.Report("FLET1114",
+                $"An extern block takes no annotation: '@{string.Join(".", annotation.PathSegments.Select(segment => segment.Text))}' " +
+                "would apply to its first member only. Write the declarations it is for as 'extern \"library\" fun ...', " +
+                "each with its own annotation, or move them to a file of the platform.",
+                _source, annotation.Span);
+        }
+    }
 
     /// <summary>
     /// A module-scope statement, with an extern block replaced by its members (an exported block exports each of

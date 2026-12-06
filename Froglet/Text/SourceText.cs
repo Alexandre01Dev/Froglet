@@ -41,7 +41,18 @@ public sealed class SourceText
     }
 
     /// <summary>The same characters followed by <paramref name="suffix"/>, the lines of this text kept.</summary>
-    internal SourceText Append(string suffix) => WithLinesOf(_text + suffix, FilePath, this);
+    internal SourceText Append(string suffix)
+    {
+        SourceText appended = WithLinesOf(_text + suffix, FilePath, this);
+        appended.AppendedAt = AppendedAt ?? Length;
+        return appended;
+    }
+
+    /// <summary>
+    /// Where the text the compiler appended (<see cref="Append"/>) starts, or null for a text as read: what lies before
+    /// it is the program's, whatever it contains.
+    /// </summary>
+    internal int? AppendedAt { get; private set; }
 
     public int Length => _text.Length;
 

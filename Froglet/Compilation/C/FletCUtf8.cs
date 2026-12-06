@@ -67,6 +67,10 @@ internal static class FletCUtf8
         FROGLET_MAYBE_UNUSED static FrogletValue froglet_std_to_utf8(FrogletValue value, FrogletStatus *status) {
             const FrogletString *text = froglet_as_text(value);
             int64_t length = froglet_text_utf8_length(value);
+            if (length > INT64_C(2147483591)) {
+                froglet_fail(status, FROGLET_OUT_OF_MEMORY, "toUtf8: the String's UTF-8 is longer than a List can hold.");
+                return froglet_null();
+            }
             FrogletValue result = froglet_list_new(&flet_list_uint8, length, status);
             if (result.kind != FROGLET_LIST)
                 return froglet_null();

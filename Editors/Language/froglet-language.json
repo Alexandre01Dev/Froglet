@@ -2644,6 +2644,10 @@
       "summary": "A C-style cast (Enemy) thing: write thing as Enemy, or Int(x) for a number."
     },
     {
+      "code": "FLET1114",
+      "summary": "An extern block takes no annotation: annotate one-line externs instead."
+    },
+    {
       "code": "FLET1202",
       "summary": "Undefined value name."
     },

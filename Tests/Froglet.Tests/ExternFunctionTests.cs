@@ -773,13 +773,15 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
         DirectoryInfo second = Directory.CreateTempSubdirectory("froglet-dlls");
         try
         {
-            foreach (string name in (string[])["libcurl-4.dll", "libcurl-3.dll", "libcurlx-1.dll", "libcurl-.dll",
-                         "libcurl-4a.dll", "curl.dll", "libsqlite3-0.dll"])
+            foreach (string name in (string[])["libcurl-4.dll", "libcurl-3.dll", "libcurl-10.dll", "libcurl-09.dll",
+                         "libcurlx-1.dll", "libcurl-.dll", "libcurl-4a.dll", "curl.dll", "libsqlite3-0.dll"])
                 File.WriteAllText(Path.Combine(first.FullName, name), "");
             File.WriteAllText(Path.Combine(second.FullName, "libcurl-5.dll"), "");
 
+            // Each directory's newest version first, numerically; the directories in their order.
             Assert.Equal(
-                [Path.Combine(first.FullName, "libcurl-3.dll"), Path.Combine(first.FullName, "libcurl-4.dll"),
+                [Path.Combine(first.FullName, "libcurl-10.dll"), Path.Combine(first.FullName, "libcurl-09.dll"),
+                    Path.Combine(first.FullName, "libcurl-4.dll"), Path.Combine(first.FullName, "libcurl-3.dll"),
                     Path.Combine(second.FullName, "libcurl-5.dll")],
                 FletNativeLibraries.WindowsAbiNamedFiles("curl",
                     [first.FullName, Path.Combine(first.FullName, "missing"), second.FullName, first.FullName]));
@@ -788,7 +790,12 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             Assert.Equal("zlib1.dll", FletNativeLibraries.WindowsOwnName("z"));
             // The C runtime's POSIX names, as a linked program sees them through its import library.
             Assert.Equal("_strdup", FletNativeLibraries.WindowsCrtName("c", "strdup"));
+            Assert.Equal("_j0", FletNativeLibraries.WindowsCrtName("m", "j0"));
             Assert.Null(FletNativeLibraries.WindowsCrtName("c", "_strdup"));
+            // Underscored functions whose signature differs from POSIX's are not aliased.
+            Assert.Null(FletNativeLibraries.WindowsCrtName("c", "read"));
+            Assert.Null(FletNativeLibraries.WindowsCrtName("c", "mkdir"));
+            Assert.Null(FletNativeLibraries.WindowsCrtName("c", "puts"));
             Assert.Null(FletNativeLibraries.WindowsCrtName("sqlite3", "sqlite3_open"));
             Assert.Null(FletNativeLibraries.WindowsOwnName("curl"));
         }

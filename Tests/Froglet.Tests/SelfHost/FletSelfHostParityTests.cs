@@ -43,6 +43,7 @@ public sealed class FletSelfHostParityTests
         { "using-without-initializer", "using (var r) { }" },
         { "missing-block", "if (x) y = 1;\nwhile (true) break;\nfor (i in 0..10 step 2) continue;" },
         { "assignment-target", "f() = 3; a.b = 4; a[1] = 5; (x) = 6;" },
+        { "annotated-extern-block", "@platform(linux)\n@deprecated\nextern \"m\" {\n    fun cos(x: Float): Float\n}\n@platform(windows)\nexport extern \"m\" { fun sin(x: Float): Float }\n@platform(linux)\nextern \"m\" fun tan(x: Float): Float" },
         { "c-style-casts", "var a = (Int) x; var b = (Enemy) thing; var c = (List<Int>) items; var d = (a) - b;" },
         { "nullable-twice", "var x: Int?? = null;" },
         { "if-expression-errors", "var a = if (x) 1; var b = if (x) else 2; var c = if (x)\n  1\nelse\n  2;" },

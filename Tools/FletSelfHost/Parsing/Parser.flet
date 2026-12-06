@@ -131,7 +131,9 @@ export class Parser {
 
         while (this.current().kind != SyntaxKind.EndOfFileToken) {
             Int start = this.current().position;
-            Parser.addModuleStatement(statements, this.parseStatement());
+            StatementSyntax statement = this.parseStatement();
+            this.refuseAnnotatedExternBlock(statements, statement);
+            Parser.addModuleStatement(statements, statement);
 
             if (this.current().kind == SyntaxKind.NewLineToken || this.current().kind == SyntaxKind.SemicolonToken) {
                 this.skipSeparators();
@@ -942,6 +944,38 @@ export class Parser {
     /// `extern "library" {`: a block of the library's declarations.
     fun isExternBlockStart(): Bool {
         return this.isExternDeclarationStart() && this.peek(2).kind == SyntaxKind.OpenBraceToken;
+    }
+
+    /// An annotation before an extern block would reach only its first member once the block is replaced by its
+    /// members (`addModuleStatement`): `@platform` would remove that member alone and leave the rest of the block as
+    /// broken text. A block takes no annotation; each function written `extern "library" fun` takes its own.
+    fun refuseAnnotatedExternBlock(statements: List<StatementSyntax>, statement: StatementSyntax) {
+        Bool isBlock = statement is ExternBlockSyntax;
+        if (statement is ExportDeclarationSyntax exportDeclaration) {
+            if (exportDeclaration.declaration is ExternBlockSyntax) {
+                isBlock = true;
+            }
+        }
+        if (!isBlock) {
+            return;
+        }
+        Int index = statements.length - 1;
+        while (index >= 0) {
+            if (statements[index] is AnnotationStatementSyntax annotation) {
+                List<String> path = [];
+                for (segment in annotation.pathSegments) {
+                    path.add(segment.text);
+                }
+                this.diagnostics.report("FLET1114",
+                    "An extern block takes no annotation: '@" + join(".", path) + "' " +
+                    "would apply to its first member only. Write the declarations it is for as 'extern \"library\" fun ...', " +
+                    "each with its own annotation, or move them to a file of the platform.",
+                    this.source, annotation.span());
+                index = index - 1;
+            } else {
+                break;
+            }
+        }
     }
 
     /// A module-scope statement, with an extern block replaced by its members (an exported block exports each of

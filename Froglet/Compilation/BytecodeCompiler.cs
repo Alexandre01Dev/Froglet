@@ -45,6 +45,7 @@ internal sealed partial class BytecodeCompiler
         foreach (SourceModule sourceModule in sourceGraph.Modules)
             _modules.Add(sourceModule, new ModuleState(sourceModule, _recordsBySignatureName));
         _currentModule = _modules[sourceGraph.Entry];
+        _currentGlueStart = GlueStartOf(_currentModule);
     }
 
     public FletCompilationResult Compile()
@@ -91,6 +92,7 @@ internal sealed partial class BytecodeCompiler
         foreach (SourceModule sourceModule in _sourceGraph.Modules)
         {
             SetCurrentModule(_modules[sourceModule]);
+            RefuseGlueNames(sourceModule);
             foreach (StatementSyntax statement in sourceModule.SyntaxTree.Root.Statements)
             {
                 StatementSyntax declaration = UnwrapExport(statement);
@@ -6376,11 +6378,16 @@ internal sealed partial class BytecodeCompiler
         return false;
     }
 
+    // An instruction of the handle glue reports where the program declared what it was written for: an error
+    // it raises (FLET3107, a contract error) would otherwise point past the end of the program's file.
     private void Emit(OpCode opCode, TextSpan span) =>
-        _instructions.Add(new Instruction(opCode, span, _currentModule.Source.SourceIndex));
+        _instructions.Add(new Instruction(opCode, InstructionSpan(span), _currentModule.Source.SourceIndex));
 
     private void Emit(OpCode opCode, int operand, TextSpan span) =>
-        _instructions.Add(new Instruction(opCode, operand, span, _currentModule.Source.SourceIndex));
+        _instructions.Add(new Instruction(opCode, operand, InstructionSpan(span), _currentModule.Source.SourceIndex));
+
+    private TextSpan InstructionSpan(TextSpan span) =>
+        _currentGlueStart >= 0 && span.Start >= _currentGlueStart ? MapGlueSpan(span) : span;
 
     private int EmitJump(OpCode opCode, TextSpan span)
     {
@@ -6717,6 +6724,7 @@ internal sealed partial class BytecodeCompiler
     private void SetCurrentModule(ModuleState module)
     {
         _currentModule = module;
+        _currentGlueStart = GlueStartOf(module);
     }
 
     private static StatementSyntax UnwrapExport(StatementSyntax statement) =>
