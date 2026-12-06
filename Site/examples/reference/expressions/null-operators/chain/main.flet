@@ -1,0 +1,4 @@
+record Inner { v: Int }
+record Outer { inner: Inner }
+Outer? o = null
+print(o?.inner?.v ?? -1)

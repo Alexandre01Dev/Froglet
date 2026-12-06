@@ -1,0 +1,10 @@
+var s = "  Froglet language  "
+var t = s.trim()
+print("[" + t + "]")
+print(t.toUpper(), t.toLower())
+print(t.contains("let"), t.startsWith("Frog"), t.endsWith("age"))
+print(t.indexOf("o"), t.indexOf("z"))           // -1 when absent
+print(t.substring(8), t.substring(0, 4))        // from a position; with a length
+print(t.replace("a", "4"))                      // every occurrence
+print(t.isEmpty, "".isEmpty)
+print(s)                                        // the original never changes

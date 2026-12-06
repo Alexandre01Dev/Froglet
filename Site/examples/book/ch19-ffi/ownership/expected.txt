@@ -1,0 +1,4 @@
+48 = 0.75 * 2^6
+copied by C
+filled 15 bytes
+FLET3107: This Block was used after dispose(), which released it.

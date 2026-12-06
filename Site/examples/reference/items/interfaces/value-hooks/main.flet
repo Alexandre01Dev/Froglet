@@ -1,0 +1,4 @@
+interface Keyed {
+    fun equals(other: Any): Bool
+}
+print("never")

@@ -1,0 +1,30 @@
+fun lines(text: String): List<String> {
+    List<String> result = []
+    var rest = text
+    while (true) {
+        var end = rest.indexOf("\n")
+        if (end < 0) {
+            result.add(rest)
+            return result
+        }
+        result.add(rest.substring(0, end))
+        rest = rest.substring(end + 1)
+    }
+    return result
+}
+
+// The first version: the lines that contain the query, exactly as written.
+fun search(query: String, text: String): List<String> {
+    List<String> found = []
+    for (line in lines(text)) {
+        if (line.contains(query)) {
+            found.add(line)
+        }
+    }
+    return found
+}
+
+const poem = "Who rides the lily pad?\nA frog with nothing to do.\nThe pond is wide and green,\nand Frogs are never blue."
+print(search("frog", poem))
+print(search("the", poem))
+print(search("toad", poem))

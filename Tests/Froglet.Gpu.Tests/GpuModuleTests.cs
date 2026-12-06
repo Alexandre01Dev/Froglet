@@ -140,10 +140,10 @@ public sealed class GpuModuleTests
     private const string Fill = "fun k(xs: List<Float32>) { for (i in 0..xs.length) { xs[i] = 1.0; } }";
 
     [Theory]
-    [InlineData("frogGpuRun(\"mode=cpu\", \"not a function\");", "FLET1930",
+    [InlineData("frogGpuRun(\"mode=cpu\", \"not a function\");", "FLET1950",
         "frog.gpu: the kernel source cannot be re-parsed.")]
-    [InlineData("frogGpuRun(\"mode=cpu\", \"fun k(s: String) { for (i in 0..1) { } }\");", "FLET1930",
-        "frog.gpu: FLET1923 Parameter 's' is a string")]
+    [InlineData("frogGpuRun(\"mode=cpu\", \"fun k(s: String) { for (i in 0..1) { } }\");", "FLET1950",
+        "frog.gpu: FLET1943 Parameter 's' is a string")]
     [InlineData("frogGpuRun(\"mode=cpu\", \"" + Fill + "\");", "FLET2001", "@gpu 'k': 1 arguments expected.")]
     [InlineData("frogGpuRun(\"mode=cpu\", \"" + Fill + "\", 3);", "FLET2001", "'xs' expects a list.")]
     [InlineData("List<Any> l = [1.0, \"a\"];\nfrogGpuRun(\"mode=cpu\", \"" + Fill + "\", l);", "FLET2001",

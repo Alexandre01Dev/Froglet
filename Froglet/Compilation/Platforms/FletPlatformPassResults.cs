@@ -51,24 +51,71 @@ internal sealed class FletPlatformPassResults(FletPlatformSet targeted)
     public IEnumerable<Diagnostic> Merged() =>
         _merged.Select(entry => FletPlatformDiagnostics.WithPlatforms(entry.Diagnostic, entry.Platforms, targeted));
 
-    /// <summary>Records what one platform's program uses: device-capability modules and <c>std.permissions</c> calls.</summary>
+    /// <summary>
+    /// Records what one platform's program uses: device-capability modules and <c>std.permissions</c> calls. A module
+    /// the compiler generates (<c>std.system</c> over its natives) is the program's own text no one wrote: what it
+    /// reaches counts at the include of it, in the module that includes it.
+    /// </summary>
     public void RecordUses(string platform, SourceModuleGraph graph, FletHost host)
     {
+        Dictionary<SourceModule, IReadOnlyList<(string Module, string Capability)>> reached = new(ReferenceEqualityComparer.Instance);
         foreach (SourceModule module in graph.Modules)
         {
+            if (module.GeneratedName is not null)
+                continue;
             HashSet<string> seen = new(StringComparer.Ordinal);
+            SourceText text = module.SyntaxTree.Text;
             foreach (ResolvedModuleImport import in module.Imports)
             {
-                string? moduleName = import.NativeFunction?.ModuleName ?? import.NativeEvent?.ModuleName;
-                if (moduleName is null || import.IsAutomatic || !seen.Add(moduleName) ||
-                    !host.TryGetModuleInfo(moduleName, out FletModuleInfo? info) ||
-                    info!.Capability is not { } capability || !FletDeviceCapabilities.IsDeviceCapability(capability))
+                if (import.IsAutomatic)
                     continue;
-                SourceText text = module.SyntaxTree.Text;
-                Uses.Add(new FletCapabilityUse(moduleName, capability, text, AnchorOf(text, import.Span, moduleName), platform));
+                if (import.SourceModule is { GeneratedName: { } name } source)
+                {
+                    // (Said as the module the program wrote, std.system, not the host module the compiler's reaches.)
+                    foreach ((_, string capability) in Reached(source, host, reached))
+                    {
+                        if (seen.Add(name + "\n" + capability))
+                            Uses.Add(new FletCapabilityUse(name, capability, text,
+                                AnchorOf(text, import.Span, name), platform));
+                    }
+                    continue;
+                }
+                if (Capability(import, host) is not { } direct || !seen.Add(direct.Module))
+                    continue;
+                Uses.Add(new FletCapabilityUse(direct.Module, direct.Capability, text,
+                    AnchorOf(text, import.Span, direct.Module), platform));
             }
             CollectPermissionCalls(module.SyntaxTree, platform);
         }
+    }
+
+    /// <summary>The device-capability module an import reaches, or null.</summary>
+    private static (string Module, string Capability)? Capability(ResolvedModuleImport import, FletHost host)
+    {
+        string? moduleName = import.NativeFunction?.ModuleName ?? import.NativeEvent?.ModuleName;
+        if (moduleName is null || !host.TryGetModuleInfo(moduleName, out FletModuleInfo? info) ||
+            info!.Capability is not { } capability || !FletDeviceCapabilities.IsDeviceCapability(capability))
+            return null;
+        return (moduleName, capability);
+    }
+
+    /// <summary>The device-capability modules a generated module reaches, through the generated modules it includes too.</summary>
+    private static IReadOnlyList<(string Module, string Capability)> Reached(SourceModule generated, FletHost host, Dictionary<SourceModule, IReadOnlyList<(string Module, string Capability)>> reached)
+    {
+        if (reached.TryGetValue(generated, out IReadOnlyList<(string Module, string Capability)>? known))
+            return known;
+        reached[generated] = [];
+        List<(string Module, string Capability)> found = [];
+        foreach (ResolvedModuleImport import in generated.Imports)
+        {
+            if (import.SourceModule is { GeneratedName: not null } source)
+                found.AddRange(Reached(source, host, reached));
+            else if (Capability(import, host) is { } direct)
+                found.Add(direct);
+        }
+        IReadOnlyList<(string Module, string Capability)> distinct = found.Distinct().ToArray();
+        reached[generated] = distinct;
+        return distinct;
     }
 
     /// <summary>The module path inside an include or import: where FLET4202 points.</summary>
@@ -106,7 +153,7 @@ internal sealed class FletPlatformPassResults(FletPlatformSet targeted)
     // ---- when platform values ----------------------------------------------------------------------------------
 
     /// <summary>Where the arms of every value-form <c>when platform</c> start: the expressions whose types are compared.</summary>
-    public IReadOnlySet<(string File, int Start)>? ArmProbes(FletPlatformSelection selection)
+    public static IReadOnlySet<(string File, int Start)>? ArmProbes(FletPlatformSelection selection)
     {
         HashSet<(string, int)> probes = [];
         foreach (FletPlatformFile file in selection.Files)
@@ -180,11 +227,14 @@ internal static class FletCapabilityChecks
         DiagnosticBag diagnostics = new();
         foreach (FletCapabilityRequest request in platforms.Capabilities)
         {
-            if (request.IsDevice || host.HostCapabilities.Contains(request.Name, StringComparer.Ordinal))
+            // net, fs, fs-read and env are Froglet's own run-time grants (FletRuntimeGrants), whatever the host registers.
+            if (request.IsDevice || host.HostCapabilities.Contains(request.Name, StringComparer.Ordinal) ||
+                FletRuntimeGrants.Names.Contains(request.Name, StringComparer.Ordinal))
                 continue;
             string? nearest = FletPlatforms.Nearest(
                 request.Name,
-                FletDeviceCapabilities.All.Select(capability => capability.Name).Concat(host.HostCapabilities),
+                FletDeviceCapabilities.All.Select(capability => capability.Name).Concat(host.HostCapabilities)
+                    .Concat(FletRuntimeGrants.Names),
                 maximumDistance: Math.Max(2, request.Name.Length / 3));
             diagnostics.Report(
                 "FLET4201",

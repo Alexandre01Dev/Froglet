@@ -1,0 +1,6 @@
+on runtime.error(error: Error) {
+    print("observed:", error.message)
+}
+
+print("start")
+throw Error("broken save file")

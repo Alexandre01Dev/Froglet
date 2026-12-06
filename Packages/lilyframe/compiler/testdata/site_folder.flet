@@ -1,0 +1,6 @@
+// The absolute path of testdata/site, which Froglet code cannot work out by itself (no current folder in std).
+// Packages/lilyframe/run-tests.sh writes it into the copy it tests; empty here, the tests that compile a page say so
+// and check only what needs no site.
+export fun siteFolder(): String {
+    return "";
+}

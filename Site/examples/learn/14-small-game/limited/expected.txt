@@ -1,0 +1,6 @@
+50 is too high.
+25 is too low.
+30 is too low.
+32 is too low.
+34 is too low.
+Out of tries: the number was 37

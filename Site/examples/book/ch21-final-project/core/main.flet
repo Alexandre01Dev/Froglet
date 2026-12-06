@@ -1,0 +1,25 @@
+import primes.{parallelCount};
+import limits.{parseLimit};
+import answer.{answer};
+
+// What the server does for each request, without the network.
+async fun handle(limitText: String): String {
+    match (parseLimit(limitText)) {
+        Ok(limit) => {
+            const count = await parallelCount(limit, 4)
+            return answer(limit, count, 4)
+        }
+        Err(e) => {
+            return "400: ${e.message}\n"
+        }
+    }
+}
+
+async fun main() {
+    for (text in ["30000", "12x", "", "99999999"]) {
+        const reply = await handle(text)
+        print("limit=${text} -> ${reply.trim()}")
+    }
+}
+
+main().detach()

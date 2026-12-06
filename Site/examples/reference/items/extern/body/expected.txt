@@ -1,0 +1,7 @@
+error FLET1854: Extern function 'cos' cannot have a body: its implementation is the native symbol.
+  --> main.flet:1:37
+  |
+1 | extern "m" fun cos(x: Float): Float { return 1.0 }
+  |                                     ^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

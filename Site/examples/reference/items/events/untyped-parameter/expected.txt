@@ -1,0 +1,7 @@
+error FLET1261: Event parameter 'points' requires a type.
+  --> main.flet:1:14
+  |
+1 | event scored(points)
+  |              ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

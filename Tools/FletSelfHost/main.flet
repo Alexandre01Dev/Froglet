@@ -1,8 +1,14 @@
 // The entry point of the self-hosted compiler: reads the list file named by FLETSH_LIST (one "input<TAB>output"
-// per line), runs the stage named by FLETSH_MODE (lex, parse) on each input and writes its dump to the output.
-// Froglet programs receive no command-line arguments (GAPS.md §2), hence the environment.
+// per line), runs the stage named by FLETSH_MODE (lex, parse, compile) on each input and writes its dump to the
+// output. The compile stage reads the host's native surface from the file named by FLETSH_SURFACE (written by
+// FletSelfHostHostSurface.Write). FLETSH_MODE=bench times the phases named by FLETSH_PHASES instead (lex parse compile,
+// separated by spaces), FLETSH_WARMUPS and FLETSH_RUNS times each (Bench.flet). Froglet programs receive no command-line arguments (GAPS.md §2), hence the
+// environment.
 import Host.Files.{environmentVariable};
+import Host.Numbers.{tryParseInt};
 import Driver.{runList};
+import CompileDriver.{runCompileList};
+import Bench.{benchList};
 
 fun run(): Int {
     String mode = environmentVariable("FLETSH_MODE") ?? "lex";
@@ -10,6 +16,20 @@ fun run(): Int {
     if (listPath == null) {
         print("FLETSH_LIST is not set.");
         return 2;
+    }
+    String surface = environmentVariable("FLETSH_SURFACE") ?? "";
+    if (mode == "bench") {
+        String phases = environmentVariable("FLETSH_PHASES") ?? "lex";
+        Int warmups = tryParseInt(environmentVariable("FLETSH_WARMUPS") ?? "2") ?? 2;
+        Int runs = tryParseInt(environmentVariable("FLETSH_RUNS") ?? "5") ?? 5;
+        return benchList(listPath, phases, warmups, runs, surface);
+    }
+    if (mode == "compile") {
+        if (surface.length == 0) {
+            print("FLETSH_SURFACE is not set.");
+            return 2;
+        }
+        return runCompileList(listPath, surface);
     }
     return runList(listPath, mode);
 }

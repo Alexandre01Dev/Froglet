@@ -1,0 +1,4 @@
+List<Int> stack = []
+stack.add(1)
+print(stack.pop())
+print(stack.pop())

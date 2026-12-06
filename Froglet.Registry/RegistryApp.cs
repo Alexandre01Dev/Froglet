@@ -1,9 +1,11 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Froglet.Packages;
 using Froglet.ProjectSystem;
+using Froglet.ProjectSystem.Bundled;
 using Froglet.Registry.Docs;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
@@ -61,6 +63,7 @@ public static partial class RegistryApp
             logging(builder.Logging);
 
         RunOrigins.Validate(options);
+        options.ValidatePrivate();
         RegistryDb db = RegistryDb.Open(options.Database, options.ReadReplica);
         blobs ??= options.OpenBlobs();
         Repository repository = new(db);
@@ -112,12 +115,99 @@ public static partial class RegistryApp
             }
         });
 
+        if (options.Private)
+            app.Use(PrivateGate(app, registry));
         MapProtocol(app, registry);
         MapRun(app, registry);
         MapSite(app, registry);
         MapDocs(app, registry);
         return app;
     }
+
+    private const string PrivateCallerKey = "frogpkg.private-caller";
+
+    /// <summary>
+    /// The door of a private registry (<see cref="RegistryOptions.Private"/>): every read of the API needs a token with
+    /// the read or publish scope, and a package outside its list answers 404 as if it did not exist (a 403 would confirm
+    /// the name); every page needs a signed-in account. Writes keep their own checks.
+    /// </summary>
+    private static Func<HttpContext, RequestDelegate, Task> PrivateGate(WebApplication app, RegistryService registry)
+    {
+        WebAuth auth = app.Services.GetRequiredService<WebAuth>();
+        return async (context, next) =>
+        {
+            PathString path = context.Request.Path;
+            if (OpenWhenPrivate(path))
+            {
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+            if (!IsApi(context))
+            {
+                if (await auth.CurrentAsync(context).ConfigureAwait(false) is null)
+                {
+                    context.Response.Redirect("/login");
+                    return;
+                }
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+            Caller? caller = await registry.AuthenticateAsync(context.Request.Headers.Authorization, context.RequestAborted)
+                .ConfigureAwait(false);
+            if (caller is null)
+            {
+                await ApiError(context, 401, "This registry is private: reading it needs a token. Run: frog login <registry-url>")
+                    .ConfigureAwait(false);
+                return;
+            }
+            if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            {
+                if (!caller.MayReadAny)
+                {
+                    await ApiError(context, 403, "This token may not read here: it needs the read or publish scope.").ConfigureAwait(false);
+                    return;
+                }
+                string? package = PackageOf(path);
+                if (package is not null && !caller.MayRead(package))
+                {
+                    await ApiError(context, 404, $"Package '{package}' does not exist in this registry.").ConfigureAwait(false);
+                    return;
+                }
+                if (package is null && caller.Token?.Packages is not null && !IsSearch(path) && path != "/api/v2")
+                {
+                    await ApiError(context, 403, "This token reads only the packages it lists.").ConfigureAwait(false);
+                    return;
+                }
+            }
+            context.Items[PrivateCallerKey] = caller;
+            await next(context).ConfigureAwait(false);
+        };
+    }
+
+    /// <summary>What a private registry still answers to anyone: health, its description, signing in, static assets.</summary>
+    internal static bool OpenWhenPrivate(PathString path) =>
+        path == "/healthz" || path == "/readyz" || path == "/.well-known/frogpkg.json" ||
+        path == "/login" || path == "/logout" || path == "/register" || path.StartsWithSegments("/static");
+
+    private static bool IsSearch(PathString path) => path == "/v1/search" || path == "/api/v2/search";
+
+    /// <summary>The package an API path is about (<c>/v1/packages/{name}…</c>, <c>/api/v2/packages/{name}…</c>), or null.</summary>
+    internal static string? PackageOf(PathString path)
+    {
+        string text = path.Value ?? "";
+        string? rest = text.StartsWith("/v1/packages/", StringComparison.OrdinalIgnoreCase) ? text["/v1/packages/".Length..]
+            : text.StartsWith("/api/v2/packages/", StringComparison.OrdinalIgnoreCase) ? text["/api/v2/packages/".Length..]
+            : null;
+        if (rest is null)
+            return null;
+        int slash = rest.IndexOf('/');
+        // As routing sees it: the path is decoded once already, so a second decoding would check another name than the one served.
+        return slash < 0 ? rest : rest[..slash];
+    }
+
+    /// <summary>On a private registry, whether the caller the gate let in may see <paramref name="package"/> (search hits).</summary>
+    private static bool Visible(HttpContext context, string package) =>
+        context.Items[PrivateCallerKey] is not Caller caller || caller.MayRead(package);
 
     /// <summary>The address to bind: loopback unless the operator said otherwise, on purpose (F13).</summary>
     internal static IPAddress ListenAddress(RegistryOptions options)
@@ -180,10 +270,26 @@ public static partial class RegistryApp
     private static Task ApiError(HttpContext context, int status, string message) =>
         Json(context, status, FrogJson.Serialize(new FrogRegistryError(message)));
 
+    /// <summary>A bundled package as a v2 search hit: a v1 hit's members, and <c>bundled</c>.</summary>
+    private static JsonObject BundledHit(FletBundledPackage package) => new()
+    {
+        ["name"] = package.Name,
+        ["version"] = BundledPackages.Shipped.FrogletVersion,
+        ["description"] = package.Description,
+        ["keywords"] = new JsonArray(package.Keywords.Select(keyword => (JsonNode?)keyword).ToArray()),
+        ["versionCount"] = 1,
+        ["capabilities"] = new JsonArray(package.Capabilities.Select(capability => (JsonNode?)capability).ToArray()),
+        ["bundled"] = true,
+    };
+
     private static string Ip(HttpContext context, RegistryService registry) =>
         WebAuth.ClientAddress(context, registry.Options.TrustedProxy);
 
     // ───────────────────────────── protocol v1 and v2 ─────────────────────────────
+
+    // What /.well-known/frogpkg.json announces.
+    private static readonly string[] Protocols = ["v1", "v2"];
+    private static readonly string[] Features = ["signatures-ed25519", "yank", "scoped-tokens", "docs", "llms.txt", "static-mirror"];
 
     private static void MapProtocol(WebApplication app, RegistryService registry)
     {
@@ -192,14 +298,15 @@ public static partial class RegistryApp
         app.MapGet("/.well-known/frogpkg.json", (HttpContext context) => Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
         {
             ["name"] = "frogpkg",
-            ["protocols"] = new[] { "v1", "v2" },
+            ["protocols"] = Protocols,
             ["v1"] = "/v1/",
             ["v2"] = "/api/v2/",
-            ["features"] = new[] { "signatures-ed25519", "yank", "scoped-tokens", "docs", "llms.txt", "static-mirror" },
+            ["features"] = Features,
             ["signatureHeader"] = FrogSignatures.Header,
             ["cooldownHours"] = 24,
             ["archiveBase"] = registry.Options.ArchiveBase?.AbsoluteUri,
             ["kinds"] = RegistryService.Kinds,
+            ["private"] = registry.Options.Private,
         })));
 
         app.MapGet("/healthz", () => Results.Text("ok"));
@@ -213,6 +320,12 @@ public static partial class RegistryApp
         // v1: what frog speaks today (Docs/PACKAGES.md), byte for byte.
         app.MapGet("/v1/packages/{name}", async (HttpContext context, string name) =>
         {
+            // What ships with Froglet is never installed: frog explains, an older frog fails as for any unknown name.
+            if (BundledPackages.IsToolchainName(name))
+            {
+                await Json(context, 404, BundledPackages.Shipped.V1Refusal(name));
+                return;
+            }
             if (!FletPackageMetadata.IsValidName(name))
             {
                 await ApiError(context, 404, $"Package '{name}' does not exist in this registry.");
@@ -224,8 +337,9 @@ public static partial class RegistryApp
                 return;
             }
             context.Response.Headers.ETag = index.ETag;
-            context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Short);
-            context.Response.Headers.AccessControlAllowOrigin = "*"; // public data, read anonymously (runnable examples)
+            context.Response.Headers.CacheControl = BlobKeys.CacheControl(registry.Options.Private ? BlobCache.Private : BlobCache.Short);
+            if (!registry.Options.Private)
+                context.Response.Headers.AccessControlAllowOrigin = "*"; // public data, read anonymously (runnable examples)
             if (context.Request.Headers.IfNoneMatch == index.ETag)
             {
                 context.Response.StatusCode = 304;
@@ -236,6 +350,11 @@ public static partial class RegistryApp
 
         app.MapGet("/v1/packages/{name}/{file}", async (HttpContext context, string name, string file) =>
         {
+            if (BundledPackages.IsToolchainName(name))
+            {
+                await Json(context, 404, BundledPackages.Shipped.V1Refusal(name));
+                return;
+            }
             string version = file.EndsWith(".zip", StringComparison.Ordinal) ? file[..^4] : "";
             if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _))
             {
@@ -261,27 +380,54 @@ public static partial class RegistryApp
                 return;
             }
             context.Response.ContentType = "application/zip";
-            context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Immutable);
-            context.Response.Headers.AccessControlAllowOrigin = "*";
+            context.Response.Headers.CacheControl = BlobKeys.CacheControl(registry.Options.Private ? BlobCache.Private : BlobCache.Immutable);
+            if (!registry.Options.Private)
+                context.Response.Headers.AccessControlAllowOrigin = "*";
             context.Response.Headers.ETag = "\"" + record.Entry.Integrity[7..] + "\"";
             context.Response.ContentLength = archive.Length;
             await context.Response.Body.WriteAsync(archive, context.RequestAborted);
         });
 
-        async Task Search(HttpContext context)
+        async Task<FrogSearchHit[]> SearchHits(HttpContext context, string query)
         {
-            string query = context.Request.Query["q"].ToString();
-            List<PackageSummary> hits = await registry.Repository.SearchAsync(query.Length > 200 ? query[..200] : query, 50, context.RequestAborted);
+            List<PackageSummary> hits = await registry.Repository.SearchAsync(query, 50, context.RequestAborted);
             List<FrogSearchHit> result = [];
-            foreach (PackageSummary hit in hits.Where(hit => hit.Latest is not null))
+            foreach (PackageSummary hit in hits.Where(hit => hit.Latest is not null && Visible(context, hit.Name)))
             {
                 result.Add(new FrogSearchHit(hit.Name, hit.Latest!, hit.Description,
-                    hit.Keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries), 0));
+                    hit.Keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries), 0,
+                    Kind: hit.Kind == RegistryService.FrogletPack ? FrogPublishedVersion.PackKind : null));
             }
-            await Json(context, 200, FrogJson.Serialize(result.ToArray()));
+            return result.ToArray();
         }
-        app.MapGet("/v1/search", Search);
-        app.MapGet("/api/v2/search", Search);
+        static string QueryOf(HttpContext context)
+        {
+            string query = context.Request.Query["q"].ToString();
+            return query.Length > 200 ? query[..200] : query;
+        }
+
+        // v1 lists what frog can install, so never a bundled package.
+        app.MapGet("/v1/search", async (HttpContext context) =>
+            await Json(context, 200, FrogJson.Serialize(await SearchHits(context, QueryOf(context)))));
+
+        // v2 shows the bundled packages that match first, marked "bundled", then the registry's.
+        app.MapGet("/api/v2/search", async (HttpContext context) =>
+        {
+            string query = QueryOf(context);
+            JsonArray result = [];
+            foreach (FletBundledPackage package in BundledPackages.Shipped.Search(query))
+                result.Add(BundledHit(package));
+            foreach (JsonNode? hit in JsonNode.Parse(FrogJson.Serialize(await SearchHits(context, query)))!.AsArray())
+                result.Add(hit?.DeepClone());
+            await Json(context, 200, Encoding.UTF8.GetBytes(result.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));
+        });
+
+        // The packages that ship with this build's Froglet (Docs/DESIGN-BUNDLED-PACKAGES.md §7.2).
+        app.MapGet("/api/v2/bundled", (HttpContext context) => Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
+        {
+            ["froglet"] = BundledPackages.Shipped.FrogletVersion,
+            ["packages"] = BundledPackages.Shipped.All.Select(BundledPackages.Shipped.Entry).ToArray(),
+        })));
 
         async Task Publish(HttpContext context)
         {
@@ -324,6 +470,11 @@ public static partial class RegistryApp
 
         app.MapGet("/api/v2/packages/{name}", async (HttpContext context, string name) =>
         {
+            if (BundledPackages.Shipped.Find(name) is { } shipped)
+            {
+                await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(BundledPackages.Shipped.Entry(shipped)));
+                return;
+            }
             if (!FletPackageMetadata.IsValidName(name) || await registry.Repository.PackageAsync(name, context.RequestAborted) is not { } package)
             {
                 await ApiError(context, 404, $"Package '{name}' does not exist in this registry.");
@@ -338,8 +489,16 @@ public static partial class RegistryApp
                 ["latest"] = package.Latest,
                 ["description"] = package.Description,
                 ["owners"] = owners,
+                // The owner a name carries (owner.name), the new name an old one moved to, and the old names of this one.
+                ["owner"] = FletPackageNaming.OwnerOf(package.Name),
+                ["movedTo"] = (await registry.Repository.AliasAsync(name, context.RequestAborted))?.Target,
+                ["aliases"] = await registry.Repository.AliasesOfAsync(name, context.RequestAborted),
                 ["downloads"] = package.Downloads,
                 ["docs"] = package.Latest is null ? null : $"/docs/{name}/{package.Latest}/",
+                // For a pack: what its latest version brings today, resolved as frog add would (cooldown included).
+                ["pack"] = package.Kind == RegistryService.FrogletPack && package.Latest is not null
+                    ? await registry.PackContentsAsync(name, package.Latest, context.RequestAborted)
+                    : null,
                 ["versions"] = versions.Select(v => new Dictionary<string, object?>
                 {
                     ["version"] = v.Version,
@@ -349,6 +508,11 @@ public static partial class RegistryApp
                     ["integrity"] = v.Entry.Integrity,
                     ["signer"] = v.Entry.Signature?.KeyId,
                     ["capabilities"] = v.Entry.DeclaredCapabilities,
+                    // A pack's members as its manifest asks for them (Docs/DESIGN-PACKS.md §5).
+                    ["members"] = v.Entry.IsPack
+                        ? v.Entry.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                            .Select(pair => new Dictionary<string, object?> { ["name"] = pair.Key, ["range"] = pair.Value }).ToArray()
+                        : null,
                     ["docs"] = v.DocStatus,
                     ["downloads"] = v.Downloads,
                 }).ToArray(),
@@ -382,7 +546,8 @@ public static partial class RegistryApp
             List<Dependent> dependents = FletPackageMetadata.IsValidName(name)
                 ? await registry.Repository.DependentsAsync(name, 200, context.RequestAborted)
                 : [];
-            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(dependents.Select(d => new { package = d.Package, version = d.Version, range = d.Range })));
+            // Each dependent's kind, so a member's page can list the packs that bring it apart from the libraries.
+            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(dependents.Where(d => Visible(context, d.Package)).Select(d => new { package = d.Package, version = d.Version, range = d.Range, kind = d.Kind })));
         });
 
         async Task Yank(HttpContext context, string name, string version, bool yanked)
@@ -428,6 +593,45 @@ public static partial class RegistryApp
             }));
         });
 
+        // An owner: an account or an organisation, its members, its verified domain (a badge, never part of a name), and
+        // the packages published under it (owner.*).
+        app.MapGet("/api/v2/owners/{name}", async (HttpContext context, string name) =>
+        {
+            // std and froglet: the toolchain, whose packages ship with Froglet.
+            if (FletPackageNaming.IsLanguageOwner(name))
+            {
+                await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
+                {
+                    ["name"] = name,
+                    ["kind"] = "toolchain",
+                    ["displayName"] = "Froglet toolchain",
+                    ["froglet"] = BundledPackages.Shipped.FrogletVersion,
+                    ["packages"] = BundledPackages.Shipped.OfOwner(name).Select(package => new
+                    {
+                        name = package.Name, latest = BundledPackages.Shipped.FrogletVersion, description = package.Description, bundled = true,
+                    }).ToArray(),
+                }));
+                return;
+            }
+            if (!FrogRegistryTokens.IsValidOwner(name) || await registry.OwnerAsync(name, context.RequestAborted) is not { } owner)
+            {
+                await ApiError(context, 404, $"There is no account or organisation '{name}'.");
+                return;
+            }
+            await Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
+            {
+                ["name"] = owner.Name,
+                ["kind"] = owner.Kind,
+                ["displayName"] = owner.DisplayName,
+                ["verified"] = owner.Verified,
+                ["domain"] = owner.Domain is { } domain
+                    ? new { name = domain.Domain, verifiedAt = DateTimeOffset.FromUnixTimeMilliseconds(domain.VerifiedAt!.Value), by = domain.VerifiedBy }
+                    : null,
+                ["members"] = owner.Members.Select(member => new { name = member.User, role = member.Role }).ToArray(),
+                ["packages"] = owner.Packages.Select(package => new { name = package.Name, latest = package.Latest, description = package.Description }).ToArray(),
+            }));
+        });
+
         app.MapPost("/api/v2/me/keys", async (HttpContext context) =>
         {
             string ip = Ip(context, registry);
@@ -461,6 +665,8 @@ public static partial class RegistryApp
                 context.RequestAborted);
             await Json(context, 201, JsonSerializer.SerializeToUtf8Bytes(new { keyId }));
         });
+
+        MapAiSkills(app, registry, limits);
     }
 
     private static async Task<byte[]> ReadBounded(Stream body, long limit, CancellationToken cancellation)
@@ -481,14 +687,20 @@ public static partial class RegistryApp
         {
           "protocol": "frogpkg v2",
           "routes": {
-            "GET /api/v2/search?q=": "search hits (same shape as v1)",
-            "GET /api/v2/packages/{name}": "package, owners, versions (yanked, signer, capabilities, docs status)",
+            "GET /api/v2/search?q=": "search hits (as v1), the packages that ship with Froglet first, marked bundled",
+            "GET /api/v2/bundled": "the packages that ship with this Froglet release: never installed, never published",
+            "GET /api/v2/packages/{name}": "package, owners, versions (yanked, signer, capabilities, docs status); bundled: true for std.* and froglet.*",
             "GET /api/v2/packages/{name}/dependents": "packages that depend on it",
             "PUT /api/v2/packages": "publish (as PUT /v1/packages); Frog-Signature header when signed; token scope 'publish'",
             "POST /api/v2/packages/{name}/{version}/yank": "token scope 'yank', owner",
             "POST /api/v2/packages/{name}/{version}/unyank": "token scope 'yank', owner",
             "GET /api/v2/users/{name}": "publisher, verified, signing keys, packages",
-            "POST /api/v2/me/keys": "{\"publicKey\": base64, \"label\": text}; token scope 'keys'"
+            "GET /api/v2/owners/{name}": "account or organisation: kind, members, verified domain, its owner.* packages",
+            "POST /api/v2/me/keys": "{\"publicKey\": base64, \"label\": text}; token scope 'keys'",
+            "GET /api/v2/packages/{name}/{version}/ai": "the version's AI skills: origin, sha256, review, quarantine, reports, diff from the previous version",
+            "GET /api/v2/packages/{name}/{version}/ai/{skill}": "a skill's text, text/plain",
+            "POST /api/v2/packages/{name}/{version}/ai/{skill}/report": "{\"reason\": text}; any token; one report per account and skill",
+            "GET /api/v2/me/notifications": "notices sent to the token's account (a skill held back or released)"
           },
           "v1": "GET /v1/packages/{name}, GET /v1/packages/{name}/{version}.zip, GET /v1/search?q=, PUT /v1/packages (Docs/PACKAGES.md)"
         }
@@ -591,14 +803,13 @@ public static partial class RegistryApp
 
     // ───────────────────────────── site ─────────────────────────────
 
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")]
-    private static partial Regex ThemeFileName();
-
     private static void MapSite(WebApplication app, RegistryService registry)
     {
         Pages pages = app.Services.GetRequiredService<Pages>();
         app.MapGet("/", Run(pages.Home));
         app.MapGet("/search", Run(pages.Search));
+        app.MapGet("/search/suggest", Run(pages.Suggest));
+        app.MapGet("/bundled", Run(pages.BundledList));
         app.MapGet("/packages/{name}", (HttpContext context, string name) => pages.Package(context, name, null));
         app.MapGet("/packages/{name}/settings", (HttpContext context, string name) => pages.Settings(context, name));
         app.MapGet("/packages/{name}/{version}", (HttpContext context, string name, string version) => pages.Package(context, name, version));
@@ -619,33 +830,19 @@ public static partial class RegistryApp
         app.MapPost("/account/keys/revoke", Run(pages.RevokeKey));
         app.MapPost("/account/password", Run(pages.ChangePassword));
 
-        // The site's own theme and scripts (embedded; versioned URLs, cached a year). /static/theme/theme.css is the
-        // theme frog-docs ships when --theme names its folder, else this one.
+        // The site's scripts (embedded; versioned URLs, cached a year).
         foreach (string asset in new[] { "theme-init.js", "app.js" })
         {
             string name = asset;
             app.MapGet("/static/" + name, (HttpContext context) => Asset(context, name));
         }
-        app.MapGet("/static/registry.css", (HttpContext context) => Asset(context, "theme.css"));
-        app.MapGet("/static/theme/{file}", (HttpContext context, string file) =>
+        // The pages' style sheet, compiled by MOSS from ui/site.moss when the registry starts.
+        app.MapGet("/static/site.css", (HttpContext context) =>
         {
-            if (registry.Options.ThemeDirectory is not { } directory)
-                return file == "theme.css" ? Asset(context, "theme.css") : Results.NotFound();
-            if (!ThemeFileName().IsMatch(file))
-                return Results.NotFound();
-            string? type = Path.GetExtension(file) switch
-            {
-                ".css" => "text/css; charset=utf-8",
-                ".woff2" => "font/woff2",
-                ".png" => "image/png",
-                _ => null
-            };
-            string root = Path.GetFullPath(directory);
-            string path = Path.GetFullPath(Path.Combine(root, file));
-            if (type is null || !path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(path) ||
-                new FileInfo(path).LinkTarget is not null)
-                return Results.NotFound();
-            return Results.File(path, type);
+            context.Response.Headers.CacheControl = context.Request.Query["v"] == SiteUi.Default.CssVersion
+                ? BlobKeys.CacheControl(BlobCache.Immutable)
+                : "public, max-age=300";
+            return Results.Bytes(SiteUi.Default.CssBytes, "text/css; charset=utf-8");
         });
 
         app.MapFallback(async (HttpContext context) =>
@@ -665,6 +862,8 @@ public static partial class RegistryApp
     private static void MapDocs(WebApplication app, RegistryService registry)
     {
         Pages pages = app.Services.GetRequiredService<Pages>();
+        // One build of old docs at a time (see below): a reader cannot start many.
+        SemaphoreSlim docBuilds = new(1, 1);
 
         app.MapGet("/llms.txt", Run(async context =>
         {
@@ -698,20 +897,23 @@ public static partial class RegistryApp
             string json = JsonSerializer.Serialize(new { package = name, latest = versions.FirstOrDefault(), versions });
             return (json, versions);
         }
-        app.MapGet("/docs/{name}/versions.json", Run(async context =>
-            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
-                ? Results.Text(found.Json, "application/json; charset=utf-8") : Results.NotFound()));
-        app.MapGet("/docs/{name}/versions.js", Run(async context =>
-            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
-                ? Results.Text("window.__FD_VERSIONS__=" + found.Json + ";", "text/javascript; charset=utf-8") : Results.NotFound()));
-        app.MapGet("/docs/{name}/versions.html", Run(async context =>
+        app.MapGet("/docs/{name}/versions.json", async Task<IResult> (HttpContext context, string name) =>
+            await VersionsOf(context, name) is { } found
+                ? Results.Text(found.Json, "application/json; charset=utf-8") : Results.NotFound());
+        app.MapGet("/docs/{name}/versions.js", async Task<IResult> (HttpContext context, string name) =>
+            await VersionsOf(context, name) is { } found
+                ? Results.Text("window.__FD_VERSIONS__=" + found.Json + ";", "text/javascript; charset=utf-8") : Results.NotFound());
+        app.MapGet("/docs/{name}/versions.html", async Task<IResult> (HttpContext context, string name) =>
         {
-            string name = (string)context.Request.RouteValues["name"]!;
             if (await VersionsOf(context, name) is not { } found)
                 return await pages.NotFound(context, "No such package.");
-            return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", "Versions", Html.Empty, Html.Of(
-                $"<h1>{name}: every version</h1><ul>{Html.Join(found.Versions.Select(v => Html.Of($"<li><a href=\"{SafeUrl.Path("docs", name, v)}/\">{v}</a></li>")))}</ul>"));
-        }));
+            return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", "Versions", null,
+                new SiteModels.DocBody("versions", "")
+                {
+                    Name = name,
+                    Versions = found.Versions.Select(v => new SiteModels.Link(v, SafeUrl.Path("docs", name, v) + "/")).ToList(),
+                });
+        });
         app.MapGet("/docs/{name}/{version}/{**path}", async Task<IResult> (HttpContext context, string name, string version, string? path) =>
         {
             if (!FletPackageMetadata.IsValidName(name))
@@ -738,36 +940,57 @@ public static partial class RegistryApp
                     : await pages.NotFound(context, $"{name} has no version {version}.");
             }
             DocListing listing = DocListing.Read(listingBytes);
+            if (listing.Format < DocListing.CurrentFormat)
+            {
+                // Built by a registry that stored HTML: built again, once, as models.
+                await docBuilds.WaitAsync(context.RequestAborted);
+                try
+                {
+                    listingBytes = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
+                    if (listingBytes is null || DocListing.Read(listingBytes).Format < DocListing.CurrentFormat)
+                    {
+                        await app.Services.GetRequiredService<DocBuilder>().BuildAsync(name, version, context.RequestAborted);
+                        listingBytes = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_files.json"), context.RequestAborted);
+                    }
+                }
+                finally
+                {
+                    docBuilds.Release();
+                }
+                listing = DocListing.Read(listingBytes!);
+            }
             path = (path ?? "").TrimEnd('/');
+
+            async Task<SiteModels.DocNav?> NavigationAsync()
+            {
+                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.json"), context.RequestAborted);
+                return nav is null ? null : JsonSerializer.Deserialize<SiteModels.DocNav>(nav, DocBuilder.ModelJson);
+            }
 
             async Task<IResult> Framed(string key, string title)
             {
-                byte[]? body = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted);
-                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav/" + key[1..]), context.RequestAborted) ??
-                              await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
-                if (body is null)
+                byte[]? stored = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, key), context.RequestAborted);
+                if (stored is null || JsonSerializer.Deserialize<SiteModels.DocBody>(stored, DocBuilder.ModelJson) is not { } body)
                     return await pages.NotFound(context, "No such page.");
-                // Both are the registry's own rendering (Html.Of and SafeMarkdown), stored by DocBuilder.
-                return await pages.DocsPage(context, name, version, title, Html.Raw(Encoding.UTF8.GetString(nav ?? [])),
-                    Html.Raw(Encoding.UTF8.GetString(body)));
+                // The registry's own models (SafeMarkdown.Model for the Markdown), stored by DocBuilder.
+                return await pages.DocsPage(context, name, version, title, (await NavigationAsync())?.Marking(body.Url), body);
             }
 
             if (path.Length == 0)
-                return listing.First is { } first ? await Framed("_page/" + first + ".html", name) : await Framed("_api/index.html", "API");
+                return listing.First is { } first ? await Framed("_page/" + first + ".json", name) : await Framed("_api/index.json", "API");
             if (path == "api")
-                return await Framed("_api/index.html", "API");
+                return await Framed("_api/index.json", "API");
             if (path.StartsWith("api/", StringComparison.Ordinal) && listing.Modules.Contains(path[4..]))
-                return await Framed("_api/" + path[4..] + ".html", path[4..]);
+                return await Framed("_api/" + path[4..] + ".json", path[4..]);
             if (path == "examples")
-                return await Framed("_examples.html", "Examples");
+                return await Framed("_examples.json", "Examples");
             if (path == "search")
             {
                 string query = context.Request.Query["q"].ToString();
                 byte[]? index = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_search.json"), context.RequestAborted);
                 List<SearchEntry> entries = index is null ? [] : JsonSerializer.Deserialize<List<SearchEntry>>(index) ?? [];
-                byte[]? nav = await registry.Blobs.GetAsync(BlobKeys.Doc(name, version, "_nav.html"), context.RequestAborted);
-                return await pages.DocsPage(context, name, version, "Search", Html.Raw(Encoding.UTF8.GetString(nav ?? [])),
-                    DocSearch.Render(entries, query.Length > 100 ? query[..100] : query));
+                return await pages.DocsPage(context, name, version, "Search", await NavigationAsync(),
+                    DocSearch.Model(entries, query.Length > 100 ? query[..100] : query));
             }
             if (listing.Files.Contains(path) && DocBuilder.ContentTypeOf(path) is { } type)
             {
@@ -778,7 +1001,7 @@ public static partial class RegistryApp
                 return Results.Bytes(content, type);
             }
             if (listing.Files.Contains(path + ".md"))
-                return await Framed("_page/" + path + ".md.html", path);
+                return await Framed("_page/" + path + ".md.json", path);
             return await pages.NotFound(context, "No such page.");
         });
     }

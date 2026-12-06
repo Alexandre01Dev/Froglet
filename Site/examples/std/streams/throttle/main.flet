@@ -1,0 +1,16 @@
+import std.streams.{ Stream, Sink, generate, push, throttle, collect }
+
+fun main() {
+    // Two bursts of moves, 300 ms apart.
+    var moves = generate(fun(sink: Sink<Int>) {
+        await push(sink, 0)
+        await push(sink, 1)
+        await push(sink, 2)
+        await sleep(300ms)
+        await push(sink, 3)
+        await push(sink, 4)
+    })
+    print(await collect(throttle(moves, 100ms)))
+}
+
+main().detach()

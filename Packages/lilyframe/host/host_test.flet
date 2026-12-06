@@ -1,0 +1,76 @@
+// Tests of lilyframe.host against the library in native/<platform>/. Run: frog test (after frog install).
+// The settings are the process's own: each test leaves them as the library starts them where it can.
+import lilyframe.host.{View, ColorScheme, openBundle, setColorScheme, setSafeArea, setMemoryBudget, setDevice, abiVersion, statusText};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun ok(result: Result<Bool, String>, what: String) {
+    match (result) {
+        Ok(value) => { check(value, what); },
+        Err(message) => { check(false, what + ": " + message); }
+    }
+}
+
+fun refused(result: Result<Bool, String>, what: String): String {
+    match (result) {
+        Ok(value) => { check(false, what + " was taken"); },
+        Err(message) => { return message; }
+    }
+    return "";
+}
+
+fun testTheLibraryIsThisPackagesAbi() {
+    check(abiVersion() == 3, "abi ${abiVersion()}");
+}
+
+fun testEachColorSchemeIsTaken() {
+    ok(setColorScheme(ColorScheme.Dark), "dark");
+    ok(setColorScheme(ColorScheme.Light), "light");
+    ok(setColorScheme(ColorScheme.System), "system");
+}
+
+fun testASafeAreaPastTenThousandIsRefused() {
+    String message = refused(setSafeArea(0.0, 0.0, 0.0, 20000.0), "a left inset of 20000");
+    check(message == "invalid argument", "message: " + message);
+    ok(setSafeArea(44.0, -3.0, 34.0, 0.0), "a phone's insets (a negative one is 0)");
+    ok(setSafeArea(0.0, 0.0, 0.0, 0.0), "no insets");
+}
+
+fun testAnUnknownPlatformIsRefusedAndAKnownOneTaken() {
+    String message = refused(setDevice("toaster", null, false, false), "platform toaster");
+    check(message == "invalid argument", "message: " + message);
+    refused(setDevice(null, "wristwatch", false, false), "form factor wristwatch");
+    ok(setDevice("linux", "desktop", false, false), "linux desktop");
+}
+
+fun testANegativeBudgetIsRefusedBeforeTheLibrary() {
+    String message = refused(setMemoryBudget(-1), "a budget of -1 MB");
+    check(message.contains("0 or more"), "message: " + message);
+}
+
+fun testAMissingBundleIsAnErrNamingIt() {
+    match (openBundle("/no/such/folder/page.lfb")) {
+        Ok(view) => { view.dispose(); check(false, "a missing bundle opened"); },
+        Err(message) => {
+            check(message.contains("could not be read"), "message: " + message);
+            check(message.endsWith("/no/such/folder/page.lfb"), "message: " + message);
+        }
+    }
+}
+
+fun testAFileThatIsNoBundleIsAnErr() {
+    match (openBundle("testdata/not-a-bundle.lfb")) {
+        Ok(view) => { view.dispose(); check(false, "a text file opened as a bundle"); },
+        Err(message) => { check(message.contains("could not be read"), "message: " + message); }
+    }
+}
+
+fun testEveryStatusHasItsOwnText() {
+    check(statusText(1) == "invalid argument", "1: " + statusText(1));
+    check(statusText(40) == "the bundle could not be read, or the core refused its page", "40: " + statusText(40));
+    check(statusText(4242) == "the host answered 4242", "4242: " + statusText(4242));
+}

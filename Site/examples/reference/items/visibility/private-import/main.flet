@@ -1,0 +1,2 @@
+import shapes.{helper};
+print(helper())

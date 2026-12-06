@@ -1,0 +1,15 @@
+enum Direction { North, East, South, West }
+
+fun turnRight(d: Direction): Direction {
+    return match (d) {
+        .North => .East,
+        .East => .South,
+        .South => .West,
+        .West => .North
+    }
+}
+
+Direction heading = .North
+heading = turnRight(heading)
+print(heading)
+print(turnRight(.West))

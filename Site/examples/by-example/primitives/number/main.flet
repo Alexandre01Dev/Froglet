@@ -1,0 +1,4 @@
+Number value = 3
+print(value, typeOf(value))
+value = 2.5
+print(value, typeOf(value))

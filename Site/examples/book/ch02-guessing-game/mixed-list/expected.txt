@@ -1,0 +1,7 @@
+50 is too big
+error FLET2001: Operator '<' requires numeric operands, found String and Integer.
+  --> main.flet:4:9
+  |
+4 |     if (guess < secret) {
+  |         ^^^^^^^^^^^^^^
+error: Runtime error

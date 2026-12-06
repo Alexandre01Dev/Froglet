@@ -1,0 +1,18 @@
+print(factorial(6))          // a call may come before the declaration
+
+fun factorial(n: Int): Int {
+    if (n <= 1) {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+fun greet(name: String) {    // no result type: the result is whatever it returns
+    print("hello", name)
+}
+
+fun twice(x) {               // untyped parameter and result
+    return x + x
+}
+
+print(typeOf(greet("frog")), twice(4), twice("ab"))

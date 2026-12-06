@@ -168,6 +168,10 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Same-dimension arithmetic, scalar scaling, Length-unit checks, and FLET1246/FLET1247 diagnostics
 - [x] Mutable typed and gradual Lists and Maps
 - [x] List as a stack: `pop()` and `last`, both real-time safe, FLET2507 on an empty List
+- [x] `List.sort()` and `List.sort(compare)`: in place, stable, the same bottom-up merge sort (and comparator calls) on
+  the VM, typed IL, native C and the web; numbers exactly and Strings by UTF-16 code unit; FLET1249/FLET1216 at compile
+  time, FLET2508, FLET2504 and FLET3002 at run time, a failing comparator's failure propagated
+- [x] `now()` natively (C and `frog build --lib`: the platform monotonic clock) and on the web (`performance.now()`)
 - [x] Map removal in amortised constant time: entries in insertion order with tombstones, compacted in place, so
   iteration order and the FLET2504 version rules are unchanged
 - [x] `Set<T>`: insertion-ordered hash set whose members compare as Map keys do (identity for objects and mutable

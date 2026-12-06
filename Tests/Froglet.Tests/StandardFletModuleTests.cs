@@ -101,7 +101,7 @@ public sealed class StandardFletModuleTests
         // than a partial parser comparison and catches extras, omissions, flags and documentation.
         // Optional markers carry arity, not explicit default values: neither native descriptor nor
         // InterfaceModel represents default values. See the language-server reader coverage too.
-        string physical = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Froglet", "Interfaces", "std.fleti"));
+        string physical = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Bundled", "std.core", "interfaces", "std.fleti"));
         Assert.Equal(FletLibraryInterfaceRenderer.Render(model), NormalizeLineEndings(physical));
     }
 

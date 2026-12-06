@@ -1,0 +1,4 @@
+project weather {
+    include std
+    capability location "Shows the weather where you are."
+}

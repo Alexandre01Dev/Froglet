@@ -1,0 +1,5 @@
+class Enemy { var damage: Int = 3 }
+fun f(thing: Any, x: Float) {
+    print((Enemy) thing)
+    print((Int) x)
+}

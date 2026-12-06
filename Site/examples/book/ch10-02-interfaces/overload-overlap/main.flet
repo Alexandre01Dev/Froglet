@@ -1,0 +1,10 @@
+interface Named {
+    fun name(): String
+}
+
+interface Scored {
+    fun score(): Int
+}
+
+fun show(value: Named): String { return value.name() }
+fun show(value: Scored): String { return "${value.score()}" }

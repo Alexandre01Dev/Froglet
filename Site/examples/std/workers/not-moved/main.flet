@@ -1,0 +1,10 @@
+fun total(values: List<Int>): Int {
+    return values.length
+}
+
+fun main() {
+    List<Int> numbers = [1, 2, 3]
+    var worker = Worker.spawn(total, numbers)
+}
+
+main().detach()

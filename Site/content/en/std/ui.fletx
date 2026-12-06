@@ -1,0 +1,76 @@
+// covers: std.ui.module
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/dom"]}>
+        <Upcoming branch="feat/fletx-moss">
+            <code>std.ui</code>, <code>.fletx</code> components and MOSS styles are on that branch only; the release
+            has none of them, and <code>include std.ui</code> does not compile there.
+        </Upcoming>
+        <p>
+            <code>std.ui</code> is the module a <code>.fletx</code> file's markup compiles to, and the home of the <code>Style</code> type that MOSS styles are. It is ordinary Froglet written over <Xref page="std/dom">std.dom</Xref>, carried by the compiler, so the web build and the native C backend run the
+            same code. A program rarely calls more of it than the four functions below: components, state and styles
+            are written in markup and the compiler writes the calls. How to write them is <Xref page="ui/fletx">fletx</Xref>, <Xref page="ui/signals">state and effects</Xref> and <Xref page="ui/moss">MOSS</Xref>.
+        </p>
+        <Code text={"include std.ui;"}/>
+
+        <h2>What a program calls</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>type Style = String</code></td><td>a style of a MOSS module: the class names it is, as a type of its own</td></tr>
+                <tr><td><code>className(style: Style): String</code></td><td>the class attribute's value for the style</td></tr>
+                <tr><td><code>addStyle(element: Element, style: Style)</code></td><td>adds each of the style's classes to the element</td></tr>
+                <tr><td><code>removeStyle(element: Element, style: Style)</code></td><td>removes them</td></tr>
+                <tr><td><code>flush()</code></td><td>runs now the effects whose state changed, until none is left</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>Style</code> is a type of its own over a String: a style comes from a MOSS module
+            (<code>s.card</code>, <code>s.item(selected: true)</code>), and a String given where a Style is expected
+            does not compile. <code>Style("…")</code> makes one by hand. <code>addStyle</code> exists
+            because <code>classList.add</code> takes one name at a time and a style may be several.
+        </p>
+        <Example id="std/ui/style"/>
+        <Example id="std/ui/string-not-style"/>
+
+        <h2>flush</h2>
+        <p>
+            Writing a state queues the effects and holes that read it; they run together at the next flush, a timer of
+            0 ms the first write sets, so several writes in one listener rewrite the page once. <code>flush()</code> runs
+            them at once, for a listener that must read the page as changed. Effects that keep writing a state they read
+            are stopped after 1,000 rounds of one flush with <code>FLET3308</code>, and the queue is emptied. How
+            state, derived values and effects decide what to run is in <Xref page="ui/signals">state and effects</Xref>.
+        </p>
+        <Code text={"include std.ui;\ninclude std.dom;\n\nexport fun Counter(): Node {\n    state count = 0;\n    return <button onClick={fun(e: Event) {\n        count += 1;\n        flush();                // the button's text is rewritten now\n        console.log(document.activeElement?.textContent ?? \"\");\n    }}>Clicks: {count}</button>;\n}"}/>
+        <p>
+            A <code>.fletx</code> file includes std.dom as well when it names <code>document</code> or <code>console</code> itself (<code>FLET1202</code> otherwise).
+        </p>
+
+        <h2>Where it runs</h2>
+        <p>
+            Since std.ui is std.dom underneath, it runs where a page is: a browser (<code>--target web</code>) and
+            LilyFrame's native host (<code>frog build --lib</code>). On the virtual machine an effect runs once, and the
+            first write of a state fails with <code>FLET3301</code>, because the flush it schedules is a page timer.
+            The failure is reported inside the module (<code>{"<std.ui>"}</code>), not at the line that wrote:
+        </p>
+        <Example id="std/ui/state-needs-page"/>
+
+        <h2>What the compiler writes</h2>
+        <p>
+            The rest of the module is not for programs. The lexer turns markup into calls of functions
+            named <code>fx_…</code> (clone a template, fill one hole, add a listener, keep a keyed list) and state
+            into calls of <code>sg_…</code> (a signal, an effect, a derived value); the compiler picks each by the
+            value's type (<code>fx_cS</code> for a String, <code>fx_cN</code> for a node, <code>fx_cOS</code> for
+            a <code>String?</code>), because Froglet's overloads are disjoint and the C backend takes no generic function.
+            The fixed part of each element is a <code>{"<template>"}</code> of the page, cloned once and filled; a
+            template missing at run time fails with <code>FLET3307</code>, as does an empty one: build the page with
+            its <code>.fletx</code> files. How markup is lowered and how LilyFrame hosts the result
+            is <Xref page="internals/16-ui-hosting">how LilyFrame hosts fletx and MOSS</Xref>.
+        </p>
+        <p>
+            Two items of a keyed <code>for</code> with the same key fail with <code>FLET3305</code>, as <Xref page="std/dom">std.dom</Xref>'s <code>list</code> does.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,10 @@
+// The prelude: the module `std`, included by every file unless the manifest's include lines say otherwise.
+project std.core {
+    bundled
+    description = "The prelude: print, str, conversions, collections, text, futures, the clock and workers"
+    license     = "Froglet"
+    modules       std
+    implementation {
+        module = "Froglet.StandardLibrary.StandardFletModule"
+    }
+}

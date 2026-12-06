@@ -1,0 +1,7 @@
+error FLET1987: 'values' cannot move: 'values' was stored, passed or returned on line 8, so another reference to its value may exist. A value moves only from a local this function created (a literal, a constructor, a slice, a value received from a worker) and has not stored, passed or captured since: move such a value, or move a copy ('var copy = values[:];', then 'move copy').
+  --> main.flet:9:37
+  |
+9 |     print(await Worker.spawn(total, move values).join(), kept.length);
+  |                                     ^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1987 shows why, with an example and its fix.

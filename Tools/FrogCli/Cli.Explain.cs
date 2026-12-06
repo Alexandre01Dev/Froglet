@@ -130,7 +130,7 @@ internal sealed partial class Cli
         return 0;
     }
 
-    private int ExplainAllJson()
+    private static int ExplainAllJson()
     {
         WriteJson(writer =>
         {

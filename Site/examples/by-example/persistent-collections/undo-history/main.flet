@@ -1,0 +1,12 @@
+List<PersistentList<String>> history = []
+PersistentList<String> page = PersistentList()
+history.add(page)
+page = page.add("title")
+history.add(page)
+page = page.add("first line")
+history.add(page)
+page = page.set(0, "Title")
+print("now:", page)
+for (i in 0..history.length) {
+    print("version", i, history[i])
+}

@@ -1,0 +1,10 @@
+fun after(d: Duration, name: String) {
+    await sleep(d)
+    print(name)
+}
+
+after(300ms, "third").detach()
+after(100ms, "first").detach()
+after(200ms, "second").detach()
+after(100ms, "first too, created after").detach()
+print("now")

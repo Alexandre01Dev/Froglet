@@ -1,0 +1,6 @@
+include std.json as json;
+
+record Point { x: Int, y: Float, label: String? }
+
+print(json.encode<Point>(Point(x: 1, y: 2.5, label: null)))
+print(json.encode<List<Point>>([Point(x: 0, y: 0.0, label: "origin")]))

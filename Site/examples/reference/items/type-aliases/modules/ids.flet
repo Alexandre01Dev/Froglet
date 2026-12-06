@@ -1,0 +1,5 @@
+export type UserId = Int
+
+export fun admin(): UserId {
+    return UserId(1)
+}

@@ -1,0 +1,4 @@
+[key, potion, coin] 3 true 2
+key [potion, coin]
+coin coin [potion]
+0

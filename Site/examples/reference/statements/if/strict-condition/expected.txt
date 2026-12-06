@@ -1,0 +1,7 @@
+error FLET1801: An if expression condition must be Bool in strict code, but found 'Int'.
+  --> main.flet:4:17
+  |
+4 | var state = if (lives) "alive" else "out"    // an if expression needs a Bool
+  |                 ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

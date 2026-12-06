@@ -1,0 +1,97 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            An expression computes a value. It may also have an effect: a call, an assignment and
+            a <code>throw</code> are expressions. Any expression can stand alone as a statement, and its value is then
+            dropped (<Xref page="reference/statements/overview">Statements and blocks</Xref>). This page gives the
+            grammar of every expression and the rules they share; each form has its own page.
+        </p>
+
+        <h2>Grammar</h2>
+        <Code text={"expression  = assignment ;\nassignment  = binary [ assignOp expression ] ;          (* right to left *)\nassignOp    = \"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" | \"??=\" ;\nbinary      = prefix { binaryOp { NL } prefix | \"is\" typeRef [ IDENT ] | \"as\" [ \"?\" ] typeRef } ;\nbinaryOp    = \"*\" | \"/\" | \"%\" | \"+\" | \"-\" | \"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"!=\" | \"&&\" | \"||\" | \"??\" ;\nprefix      = ( \"!\" | \"-\" | \"+\" ) prefix\n            | \"throw\" binary\n            | \"ref\" prefix\n            | 'await' ( 'await' prefix | postfix )\n            | 'move' IDENT\n            | postfix ;\npostfix     = primary { \".\" IDENT | \"?.\" IDENT | call | \"[\" expression \"]\" | slice | \"?\" | 'with' updates } ;\nprimary     = literal | STRING | IDENT | \"this\" | \"super\"\n            | \"(\" expression \")\"\n            | listLiteral | mapLiteral\n            | anonymousFunction\n            | ifExpression | matchExpression\n            | \".\" IDENT                                (* a variant named by the expected type *)\n            | IDENT typeArguments \"(\" [ arguments ] \")\"  (* List<Int>(), first<Float>(xs) *)\n            | whenPlatform\n            | markup ;                                (* .fletx files only *)"}/>
+        <p>
+            The order in which <code>binary</code> groups its
+            operators is the precedence table of <Xref page="reference/expressions/operators">Operators and
+            precedence</Xref>. Each form is described on its page:
+        </p>
+        <table>
+            <thead><tr><th>Form</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td>literals, interpolated strings</td><td><Xref page="reference/lexical/literals">Literals</Xref>, <Xref page="reference/lexical/strings">String literals</Xref></td></tr>
+                <tr><td>names, <code>this</code>, <code>super</code></td><td><Xref page="reference/names/scopes">Names and scopes</Xref>, <Xref page="reference/items/classes">Classes</Xref></td></tr>
+                <tr><td>arithmetic, comparison, logic, assignment</td><td><Xref page="reference/expressions/operators">Operators and precedence</Xref></td></tr>
+                <tr><td>calls, named arguments, child blocks</td><td><Xref page="reference/expressions/calls">Calls</Xref></td></tr>
+                <tr><td><code>fun(…) {"{ … }"}</code>, <code>fun(…) =&gt; …</code></td><td><Xref page="reference/expressions/lambdas">Lambdas and closures</Xref></td></tr>
+                <tr><td><code>?.</code>, <code>??</code>, <code>??=</code></td><td><Xref page="reference/expressions/null-operators">Null operators</Xref></td></tr>
+                <tr><td>list and map literals, indexing, slices</td><td><Xref page="reference/expressions/collections">Collection literals and indexing</Xref></td></tr>
+                <tr><td><code>record with {"{ … }"}</code></td><td><Xref page="reference/expressions/with">with expressions</Xref></td></tr>
+                <tr><td><code>as</code>, <code>as?</code>, <code>is</code></td><td><Xref page="reference/expressions/casts">Casts and is</Xref></td></tr>
+                <tr><td><code>await</code></td><td><Xref page="reference/expressions/await">await</Xref></td></tr>
+                <tr><td>postfix <code>?</code> on a Result</td><td><Xref page="reference/types/optional-result">Optional and Result</Xref></td></tr>
+                <tr><td><code>if</code> as a value</td><td><Xref page="reference/statements/if">if and else</Xref></td></tr>
+                <tr><td><code>match</code> as a value</td><td><Xref page="reference/statements/match">match</Xref></td></tr>
+                <tr><td><code>throw</code> as a value</td><td><Xref page="reference/statements/try">try, catch, finally and throw</Xref></td></tr>
+                <tr><td><code>ref</code> arguments</td><td><Xref page="reference/memory/safety">Reference safety</Xref></td></tr>
+                <tr><td><code>move</code></td><td><Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
+                <tr><td><code>when platform</code></td><td><Xref page="reference/platforms">Platform conditions</Xref></td></tr>
+                <tr><td>markup</td><td><Xref page="reference/expressions/markup">Markup expressions</Xref></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/expressions/overview/forms"/>
+
+        <h2>Order of evaluation</h2>
+        <ul>
+            <li>Operands are evaluated from left to right, each exactly once, then the operator applies. Precedence
+                decides how operators group, not when operands run.</li>
+            <li>The arguments of a call are evaluated in the order they are written, named ones included, then passed
+                in parameter order (<Xref page="reference/expressions/calls">Calls</Xref>).</li>
+            <li>An assignment evaluates its place (the object, the list and the index) before the value.</li>
+            <li><code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>?.</code>, <code>if</code> and <code>match</code> evaluate only the operand or branch they need.</li>
+        </ul>
+        <Example id="reference/expressions/overview/order"/>
+
+        <h2>Types</h2>
+        <p>
+            In typed code every expression has a static type, and an operand that cannot fit is refused when the
+            program compiles. A value whose type is not known (an untyped variable or parameter, an <code>Any</code>)
+            is checked when the line runs, and the same mistake is a runtime error instead. Both cases are listed with
+            each operator. <Xref page="reference/types/overview">The type system</Xref> gives the rules.
+        </p>
+
+        <h2>Line breaks</h2>
+        <p>
+            An expression goes on to the next line where it is unfinished: after a binary operator,
+            after <code>as</code> or <code>as?</code>, after the <code>(</code> of a call and around the commas between
+            arguments, and inside <code>[ ]</code> and <code>{"{ }"}</code> literals. Anywhere else a line break ends
+            the statement, so a line that starts with an operator is a statement of its own: <code>+ 2</code> alone is
+            the unary plus. <Xref page="reference/statements/overview">Statements and blocks</Xref> gives the complete
+            rule.
+        </p>
+        <Example id="reference/expressions/overview/continuation"/>
+
+        <h2>Expression statements</h2>
+        <p>
+            Any expression may be a statement; its value is dropped without a warning, except a Future, which
+            is <Diag code="FLET1961"/> (<Xref page="reference/expressions/await">await</Xref>). A statement that starts
+            with <code>{"{"}</code> is a block, so a map literal there must be put in parentheses; without them the
+            braces open a block and the entry inside it is a syntax error.
+        </p>
+        <Example id="reference/expressions/overview/statements"/>
+        <Example id="reference/expressions/overview/map-statement"/>
+
+        <h2>Tiers</h2>
+        <p>
+            Every expression form runs on the VM. Each page lists what typed IL runs through the VM instead, and what the
+            native C backend and the web build refuse; <Xref page="reference/tiers">Behaviour per tier</Xref> gathers
+            them. Evaluation order is the same on every tier.
+        </p>
+        <Note>
+            Markup expressions exist only in <code>.fletx</code> files, and their full form is on the
+            branch <code>feat/fletx-moss</code> (<Xref page="reference/expressions/markup">Markup expressions</Xref>).
+        </Note>
+    </Page>;
+}

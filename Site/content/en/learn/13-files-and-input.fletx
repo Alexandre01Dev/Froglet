@@ -1,0 +1,130 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Upcoming, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/12-records"]}>
+        <p>
+            Until now, every value a program used was written in the program itself. Real programs also work on data
+            from outside: what a person types, the contents of a file, the words given after the command that
+            starts the program. Data that comes into a program is its <Term id="input">input</Term>, as what it
+            shows or writes is its output. This page says what Froglet can read today, and shows how to write
+            programs that will be easy to connect to real input.
+        </p>
+
+        <h2>What Froglet can read today</h2>
+        <p>
+            Here is the honest state of things for a program run with <code>frog run</code>:
+        </p>
+        <ul>
+            <li><strong>The keyboard.</strong> Reading what a person types while the program runs is not available
+                in Froglet yet.</li>
+            <li><strong>The command line.</strong> Reading the words written after <code>frog run main.flet</code> is
+                not available yet either.</li>
+            <li><strong>Files.</strong> Reading and writing text files is done; it is waiting on a branch, and is
+                described below.</li>
+        </ul>
+        <p>
+            Froglet is a young language, and it adds these carefully, for a reason the files part explains. In the
+            meantime, the data a program works on is written in the program, and the rest of this page shows how to
+            do that so that only one small function changes when real input arrives.
+        </p>
+
+        <h2>Data as text in the program</h2>
+        <p>
+            A file of text is a long String with line breaks in it. Inside a String, the two
+            characters <code>\n</code> stand for one line break: the backslash announces a special character, and
+            this is called an <Term id="escape">escape</Term>. A short text file can therefore be written as one
+            String:
+        </p>
+        <Example id="learn/13-files-and-input/text-data"/>
+        <p>
+            The text has 15 characters: the 13 letters and the two line breaks.
+        </p>
+
+        <h2>Cutting text into lines</h2>
+        <p>
+            Text read from outside usually holds one item per line. This function cuts a text into a list of its
+            lines. It looks for the next line break with <code>indexOf</code>, keeps what is before it, and goes on
+            with what is after it. <code>substring(start, count)</code> takes <code>count</code> characters from
+            position <code>start</code> (positions start at 0, as in lists),
+            and <code>substring(start)</code> takes everything from <code>start</code> to the end.
+        </p>
+        <Example id="learn/13-files-and-input/lines"/>
+
+        <h2>From text to numbers</h2>
+        <p>
+            Text from outside is always text, even when it holds digits: <code>"42"</code> is a String of two
+            characters, not the number 42. Froglet's <code>Int(…)</code> turns a Float into an Int, but it does not
+            read digits from a String:
+        </p>
+        <Example id="learn/13-files-and-input/no-convert-oops"/>
+        <p>
+            Writing that conversion yourself is a good exercise in everything you know. Take the digits one by one;
+            the position of a digit in the String <code>"0123456789"</code> is its value; and each new digit
+            multiplies what came before by ten: <code>"152"</code> is ((1 × 10) + 5) × 10 + 2.
+        </p>
+
+        <h2>Reading apart from working</h2>
+        <p>
+            This program reads a list of players and scores, one per line, and finds the best. Look at how it is
+            organised: <code>readScoresText</code> is the only function that knows where the data comes from. The
+            others turn text into records, and the end of the program works on records without knowing that they
+            were ever text.
+        </p>
+        <Example id="learn/13-files-and-input/scores"/>
+        <p>
+            Cutting the work this way, reading, then turning text into values, then working on the values, is how
+            most programs that handle data are built. When files are available, <code>readScoresText</code> becomes
+            one line that reads a file, and nothing else changes.
+        </p>
+
+        <h2>Files, and why they need permission</h2>
+        <Upcoming branch="feat/caps-grants">
+            The module <code>std.fs</code> reads and writes text files: <code>readText(path)</code> gives the
+            contents of a file as a String, <code>writeText(path, text)</code> replaces a file's
+            contents, <code>exists(path)</code> says whether it is there and <code>list(folder)</code> gives the names in a
+            folder.
+        </Upcoming>
+        <p>
+            A program that can read files could read any file of yours, including private ones, and one that can
+            write files could damage them. So Froglet does not let a program touch any file unless its project
+            says which folders it may use. That permission is a <Term id="capability">capability</Term>. A project
+            is a folder with a file named <code>project.pad</code> that describes it; on that branch, the line
+            below lets the program read and write the folder <code>data</code> and nothing else:
+        </p>
+        <Code text={"project scores {\n    capability fs \"data\"\n}"}/>
+        <p>
+            With it, the reading function of the program above becomes:
+        </p>
+        <Code text={"include std.fs as fs;\n\nfun readScoresText(): String {\n    return fs.readText(\"data/scores.txt\")\n}"}/>
+        <p>
+            A file outside the folders granted is refused while the program runs, with a message that names the
+            line to add to <code>project.pad</code>. A file run on its own, outside any project, may touch no
+            file at all. The page <Xref page="cookbook/files">Read, write and walk files</Xref> and the
+            page <Xref page="security/capabilities">Capabilities</Xref> go further.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> A step counter wrote one number per day, in the
+            text <code>"4021\n7350\n12008\n980"</code>. Using the functions <code>lines</code> and <code>number</code> of this page, print the total number of
+            steps.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/13-files-and-input/sum-numbers"/>
+            </details>
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>Input is data from outside the program: the keyboard, the command line, files.</li>
+            <li>Today, <code>frog run</code> reads none of them; files are coming with <code>std.fs</code>.</li>
+            <li><code>\n</code> in a String is a line break; <code>indexOf</code> and <code>substring</code> cut
+                text.</li>
+            <li>Digits in a String are text; turning them into a number is a small function of your own.</li>
+            <li>Keep reading apart from working, so that a new source of data changes one function.</li>
+            <li>A program may only touch the files its project grants it: that is a capability.</li>
+        </ul>
+        <p>Next: <Xref page="learn/14-small-game">Project: a guessing game</Xref>.</p>
+    </Page>;
+}

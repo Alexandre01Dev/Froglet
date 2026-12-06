@@ -1,0 +1,8 @@
+var tasks = PriorityQueue()
+tasks.push("water the lilies", 5)
+tasks.push("feed the frogs", 1)
+tasks.push("fix the pump", 1)
+print(tasks.length, tasks.peek())
+while (tasks.length > 0) {
+    print(tasks.pop())
+}

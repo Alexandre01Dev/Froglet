@@ -1,0 +1,4 @@
+one	tab
+two
+lines
+a "quoted" word and a \ backslash

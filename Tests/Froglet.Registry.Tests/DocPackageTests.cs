@@ -27,6 +27,23 @@ public sealed class DocPackageTests
     }).ToJson());
 
     [Fact]
+    public async Task TheVersionsRoutesListEveryVersionNewestFirst()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
+        string token = await registry.TokenAsync(await registry.UserAsync("alice"));
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(token, registry.Archive("greet", "1.0.0"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await registry.PublishAsync(token, registry.Archive("greet", "1.1.0"))).StatusCode);
+
+        string json = await registry.Http.GetStringAsync("/docs/greet/versions.json");
+        Assert.Equal("{\"package\":\"greet\",\"latest\":\"1.1.0\",\"versions\":[\"1.1.0\",\"1.0.0\"]}", json);
+        Assert.Equal("window.__FD_VERSIONS__=" + json + ";", await registry.Http.GetStringAsync("/docs/greet/versions.js"));
+        string page = await registry.Http.GetStringAsync("/docs/greet/versions.html");
+        Assert.Contains("<h1>greet: every version</h1>", page);
+        Assert.Contains("href=\"/docs/greet/1.0.0/\"", page);
+        Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/docs/nothing/versions.json")).StatusCode);
+    }
+
+    [Fact]
     public async Task FrogPublishShipsTheDocPackageAndTheRegistryShowsIt()
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();
@@ -48,26 +65,30 @@ public sealed class DocPackageTests
         Assert.Contains(">Greet</h1>", index);
         Assert.Contains("href=\"/docs/greet/1.0.0/api/greet#sym-greet.hello\"", index);       // [`greet.hello`]
         Assert.Equal(2, CountOf(index, "/docs/greet/1.0.0/api/greet#sym-greet.hello"));        // and sym:froglet:greet.hello
-        Assert.Contains("<aside class=\"doc-nav\">", index);
+        Assert.Contains("<aside><nav aria-label=\"Documentation\">", Markup.Bare(index));
         Assert.Contains("aria-current=\"page\"", index);                                     // the page read, marked
         Assert.DoesNotContain("<img", index);                                                  // logo.png is not in the package
         Assert.Contains("href=\"/docs/greet/1.0.0/guide/usage\"", index);                    // the README's docs/guide/usage.md
 
         string guide = await registry.Http.GetStringAsync("/docs/greet/1.0.0/guide/usage");
         Assert.Contains("href=\"/docs/greet/1.0.0/index\"", guide);                            // ../index.md, resolved
-        Assert.Contains("class=\"broken\"", guide);                                            // sym:greet.nothing
-        Assert.Contains("<img src=\"/docs/greet/1.0.0/img/flow.png\"", guide);                 // an image the package ships
+        // sym:greet.nothing: a link to nowhere, drawn apart from the others.
+        System.Text.RegularExpressions.Match broken = System.Text.RegularExpressions.Regex.Match(guide, "<a class=\"([^\"]+)\" href=\"#\">missing</a>");
+        System.Text.RegularExpressions.Match start = System.Text.RegularExpressions.Regex.Match(guide, "<a class=\"([^\"]+)\" href=\"/docs/greet/1.0.0/index\"[^>]*>the start</a>");
+        Assert.True(broken.Success && start.Success, Markup.Around(guide, "missing"));
+        Assert.NotEqual(start.Groups[1].Value, broken.Groups[1].Value);
+        Assert.Contains("<img src=\"/docs/greet/1.0.0/img/flow.png\"", Markup.Bare(guide));                 // an image the package ships
         Assert.Equal("image/png", (await registry.Http.GetAsync("/docs/greet/1.0.0/img/flow.png")).Content.Headers.ContentType!.MediaType);
         Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("/docs/greet/1.0.0/evil.svg")).StatusCode);
 
         string api = await registry.Http.GetStringAsync("/docs/greet/1.0.0/api/");
-        Assert.Contains("<code>greet.extra</code>", api);
+        Assert.Contains("<code>greet.extra</code>", Markup.Bare(api));
         string module = await registry.Http.GetStringAsync("/docs/greet/1.0.0/api/greet.extra");
         Assert.Contains("id=\"sym-greet.extra.Point\"", module);
         Assert.Contains("id=\"sym-greet.extra.Point.x\"", module);
-        string examples = await registry.Http.GetStringAsync("/docs/greet/1.0.0/examples");
+        string examples = Markup.Readable(await registry.Http.GetStringAsync("/docs/greet/1.0.0/examples"));
         Assert.Contains("<span class=\"tok-kw\">import</span>", examples);                    // coloured
-        Assert.Contains("<span class=\"tok-str\">&quot;you&quot;</span>", examples);
+        Assert.Contains("<span class=\"tok-str\">\"you\"</span>", examples);
 
         string search = await registry.Http.GetStringAsync("/docs/greet/1.0.0/search?q=point");
         Assert.Contains("greet.extra.Point", search);
@@ -227,11 +248,19 @@ public sealed class DocPackageTests
     public void ImagesAreOnlyTheRegistrysOwnPaths()
     {
         MarkdownLinks links = new(null, null, url => url == "a.png" ? "/docs/p/1.0.0/a.png" : null, "/docs/p/1.0.0/");
-        Assert.Contains("<img src=\"/docs/p/1.0.0/a.png\"", SafeMarkdown.Render("![a](a.png)", links).ToString());
-        Assert.DoesNotContain("<img", SafeMarkdown.Render("![a](https://tracker.example/a.png)", links).ToString());
-        Assert.False(SafeMarkdown.IsWithinAllowedTags("<img src=\"https://evil.example/x.png\" alt=\"\" />", "/docs/p/1.0.0/"));
-        Assert.False(SafeMarkdown.IsWithinAllowedTags("<img src=\"/docs/p/1.0.0/a.png\" onerror=\"x\" />", "/docs/p/1.0.0/"));
-        Assert.False(SafeMarkdown.IsWithinAllowedTags("<img src=\"/docs/p/1.0.0/a.png\" />", null));
+        string shown = Markup.Markdown("![a](a.png)", links);
+        Assert.Contains("<img src=\"/docs/p/1.0.0/a.png\"", shown);
+        Assert.True(Markup.IsInert(shown, "/docs/p/1.0.0/"), shown);
+        Assert.DoesNotContain("<img", Markup.Markdown("![a](https://tracker.example/a.png)", links));
+        // The model checks the resolver's answer once more: an image outside the version's docs stays a link.
+        MarkdownLinks wrong = new(null, null, _ => "https://evil.example/x.png", "/docs/p/1.0.0/");
+        Assert.DoesNotContain("<img", Markup.Markdown("![a](a.png)", wrong));
+        MarkdownLinks noPrefix = new(null, null, url => url == "a.png" ? "/docs/p/1.0.0/a.png" : null, null);
+        Assert.DoesNotContain("<img", Markup.Markdown("![a](a.png)", noPrefix));
+        // And the test's own check refuses what a defect could write.
+        Assert.False(Markup.IsInert("<img src=\"https://evil.example/x.png\" alt=\"\" />", "/docs/p/1.0.0/"));
+        Assert.False(Markup.IsInert("<img src=\"/docs/p/1.0.0/a.png\" onerror=\"x\" />", "/docs/p/1.0.0/"));
+        Assert.False(Markup.IsInert("<img src=\"/docs/p/1.0.0/a.png\" />"));
     }
 
     [Fact]
@@ -286,9 +315,9 @@ public sealed class DocPackageTests
                 FrogDocPackage package = FrogDocPackage.Parse(files);
                 // Whatever passed renders without throwing.
                 DocSite site = new(package, "/docs/greet/1.0.0/");
-                _ = site.Navigation(null).ToString() + site.ApiIndex() + site.SearchIndex().Length + site.ApiMarkdown();
+                _ = Markup.Docs(site.ApiIndex(), site.Navigation()) + site.SearchIndex().Length + site.ApiMarkdown() + Markup.Docs(site.Examples());
                 foreach (FrogDocApiModule module in package.Modules)
-                    _ = site.Module(module).ToString();
+                    _ = Markup.Docs(site.Module(module), site.Navigation());
             }
             catch (FrogDocPackageException)
             {

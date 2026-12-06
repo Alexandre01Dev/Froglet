@@ -1,0 +1,1 @@
+{ "id": "book/ch03-01-variables/redeclare", "expectCodes": ["FLET1201"], "expectExit": 1 }

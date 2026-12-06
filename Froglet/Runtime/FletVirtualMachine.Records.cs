@@ -59,6 +59,11 @@ public sealed partial class FletVirtualMachine
         }
         if (value.Kind == FletValueKind.Record)
             return expectedTypeName == FletTypeFacts.Any;
+        // std.dom's Element, Text and DocumentFragment are Nodes (their native types' supertype, which the compiler
+        // knows from the host): a server page's natives hand them out (StandardLibrary.Dom.Server).
+        if (value.Kind == FletValueKind.NativeObject && expectedTypeName == "Node" &&
+            StandardLibrary.Dom.DomApi.NodeTypes.Contains(value.NativeTypeName))
+            return true;
         if (value.Kind == FletValueKind.Function && FletTypeFacts.IsFunctionType(expectedTypeName))
         {
             // A function value only satisfies a function contract of the module that declares it. A closure
@@ -85,7 +90,7 @@ public sealed partial class FletVirtualMachine
             return Error("FLET9016", "Record bytecode contains an invalid field count.", instruction.Span);
 
         int start = _stackPointer - count;
-        FletValue[] fields = _stack.AsSpan(start, count).ToArray();
+        ReadOnlySpan<FletValue> fields = _stack.AsSpan(start, count);
         for (int index = 0; index < count; index++)
         {
             if (!IsRuntimeValueAssignableTo(
@@ -97,11 +102,11 @@ public sealed partial class FletVirtualMachine
                     instruction.Span);
             }
         }
+        // Copied off the stack once: into the record itself up to four fields, into its one array beyond.
+        FletRecordValue record = FletInlineRecordValue.Create(definition, fields);
         Array.Clear(_stack, start, count);
         _stackPointer = start;
-        // `fields` was copied off the stack a moment ago and is reachable from nowhere else, so the record
-        // takes it rather than copying it a second time.
-        Push(FletValue.FromRecordOwning(definition, fields));
+        Push(FletValue.FromRecordValue(record));
         return null;
     }
 

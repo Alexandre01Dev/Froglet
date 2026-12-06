@@ -1,0 +1,7 @@
+error FLET1255: This match arm is unreachable after a type pattern that matches every value.
+  --> main.flet:3:43
+  |
+3 | print(match (found) { Entity e => e.name, null => "none" })   // refused: put null first
+  |                                           ^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

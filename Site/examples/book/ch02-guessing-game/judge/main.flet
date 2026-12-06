@@ -1,0 +1,13 @@
+fun judge(guess: Int, secret: Int): String {
+    if (guess < secret) {
+        return "too small"
+    } else if (guess > secret) {
+        return "too big"
+    }
+    return "correct"
+}
+
+const secret = 42
+print(30, judge(30, secret))
+print(60, judge(60, secret))
+print(42, judge(42, secret))

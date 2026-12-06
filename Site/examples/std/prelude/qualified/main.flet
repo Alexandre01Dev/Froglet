@@ -1,0 +1,7 @@
+include std as standard;
+
+fun min(a: Int, b: Int): Int {
+    return 0
+}
+
+print(min(4, 2), standard.min(4, 2))

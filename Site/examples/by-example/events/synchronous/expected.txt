@@ -1,0 +1,3 @@
+before emit
+handler sees 2
+after emit

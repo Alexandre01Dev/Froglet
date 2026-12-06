@@ -94,7 +94,7 @@ public static class FletPackageSourceResolver
         {
             foreach ((string id, FletPackage package) in chosen)
             {
-                FletSemanticVersion.TryParse(package.SemanticVersion, out FletSemanticVersion version);
+                FletSemanticVersion version = CandidateVersion(package);
                 if (needed.TryGetValue(id, out List<FletVersionConstraint>? constraints) &&
                     constraints.Any(c => !c.Matches(version)))
                 {
@@ -121,7 +121,7 @@ public static class FletPackageSourceResolver
             bool compatible = false;
             foreach (FletPackage candidate in candidates)
             {
-                FletSemanticVersion.TryParse(candidate.SemanticVersion, out FletSemanticVersion version);
+                FletSemanticVersion version = CandidateVersion(candidate);
                 if (needed[next].Any(c => !c.Matches(version))) continue;
                 matched = true;
                 if (!FletLanguageVersion.Supports(candidate.MinimumFrogletVersion)) continue;
@@ -200,7 +200,14 @@ public static class FletPackageSourceResolver
             if (group.Select(p => p.ContentHash).Distinct(StringComparer.Ordinal).Skip(1).Any())
                 diagnostics.Report("FLET1705", $"Locator '{group.Key}' refers to different package contents.", source, span);
         }
-        return packages.OrderByDescending(p => { FletSemanticVersion.TryParse(p.SemanticVersion, out FletSemanticVersion v); return v; })
+        return packages.OrderByDescending(CandidateVersion)
             .ThenBy(p => p.SourcePath, StringComparer.Ordinal).ThenBy(p => p.ContentHash, StringComparer.Ordinal).ToArray();
     }
+
+    // ReadCandidates keeps only the candidates whose version is SemVer, so every package the search sees parses.
+    private static FletSemanticVersion CandidateVersion(FletPackage package) =>
+        FletSemanticVersion.TryParse(package.SemanticVersion, out FletSemanticVersion version)
+            ? version
+            : throw new InvalidOperationException(
+                $"Candidate '{package.Id}' reached the search with the non-SemVer version '{package.SemanticVersion}'.");
 }

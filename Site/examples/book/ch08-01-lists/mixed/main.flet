@@ -1,0 +1,11 @@
+var prices = [3, 4.5]
+prices.add(2)
+print(prices)
+
+List<Any> anything = [1, "two", 3.0]
+anything.add(true)
+print(anything)
+
+List<Number> numbers = [1, 2]
+numbers.add(0.5)
+print(numbers)

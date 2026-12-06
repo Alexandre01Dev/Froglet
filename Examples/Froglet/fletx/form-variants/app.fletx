@@ -1,0 +1,7 @@
+// Uses Badge without knowing its variants: the module picks by the device's form when it is called.
+include std.dom;
+import Badge.{Badge};
+
+export fun App(): Node {
+    return <p><Badge text="Inbox" count={3}/></p>;
+}

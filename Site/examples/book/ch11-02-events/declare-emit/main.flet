@@ -1,0 +1,18 @@
+event scored(player: String, points: Int)
+
+var total = 0
+
+on scored(player, points) {
+    total += points
+    print(player, "scores", points)
+}
+
+on scored(player, points) {
+    if (points >= 5) {
+        print("big score by", player)
+    }
+}
+
+emit scored("Kat", 3)
+emit scored("Mo", 7)
+print("total", total)

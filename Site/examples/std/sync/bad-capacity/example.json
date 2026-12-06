@@ -1,0 +1,5 @@
+{
+  "id": "std/sync/bad-capacity",
+  "expectExit": 2,
+  "expectCodes": []
+}

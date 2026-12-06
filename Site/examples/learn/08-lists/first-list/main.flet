@@ -1,0 +1,6 @@
+var pets: List<String> = ["cat", "dog", "frog"]
+print(pets)
+print("How many:", pets.length)
+print("First:", pets[0])
+print("Second:", pets[1])
+print("Last:", pets[-1])

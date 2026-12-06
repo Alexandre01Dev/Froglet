@@ -1,0 +1,7 @@
+error FLET1204: Undefined function 'math.isEven'.
+  --> main.flet:3:7
+  |
+3 | print(math.isEven(4))
+  |       ^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1204 shows why, with an example and its fix.

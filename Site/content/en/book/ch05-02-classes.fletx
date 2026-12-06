@@ -1,0 +1,136 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch05-01-records"]}>
+        <p>
+            A class defines objects: values with an identity, a state that changes, and methods that act on it. Two
+            variables can hold the same object, and a change made through one is seen through the other. Froglet's
+            classes are close to those of C#, Java, Kotlin or TypeScript: fields, constructors, methods, static
+            members, single inheritance, abstract classes and interfaces. This chapter goes through each, then the
+            rules the checker enforces.
+        </p>
+
+        <h2>Fields, constructors and methods</h2>
+        <Example id="book/ch05-02-classes/declare"/>
+        <ul>
+            <li>A field is declared <code>var name: Type</code> (assignable) or <code>readonly name: Type</code> (written
+                only by the class's own code), with an optional initial value.</li>
+            <li><code>init(...)</code> is the constructor. Its parameters take defaults and named arguments like a
+                function's, and it must give every field without a default a value on every path.</li>
+            <li>An object is made by calling the class like a function: <code>Counter("clicks")</code>. There
+                is no <code>new</code>.</li>
+            <li>Inside the class, a field or a method is always reached through <code>this.</code>: a bare name is a
+                local variable, a parameter or a global, never a member.</li>
+        </ul>
+        <p>
+            A field of type <code>Int</code>, <code>Float</code> or <code>Bool</code> that the constructor leaves alone
+            starts at <code>0</code>, <code>0.0</code> or <code>false</code>, and a <code>List</code> or
+            a <code>Map</code> starts empty; a <code>String</code> or an object has no default and must be assigned.
+        </p>
+
+        <h2>Objects are shared</h2>
+        <p>
+            Assigning an object, passing it or storing it in a list shares it; nothing is copied. <code>==</code> on
+            two objects asks whether they are the same object
+            (<Xref page="book/ch04-01-values-and-references">Values and references</Xref>).
+        </p>
+        <Example id="book/ch05-02-classes/identity"/>
+        <p>
+            A class can define its own equality with two methods declared together, <code>equals(other: Self): Bool</code> and <code>hashCode(): Int</code>, with exactly these signatures. Equality, list searches
+            and map keys then use them. <code>toString(): String</code> changes how <code>print</code> and
+            interpolation show the object.
+        </p>
+        <Example id="book/ch05-02-classes/equals"/>
+        <Warning>
+            Changing a field that <code>equals</code> or <code>hashCode</code> reads while the object is a map key
+            loses the entry, as in Java or C#. Build such keys from <code>readonly</code> fields, or use a record.
+        </Warning>
+
+        <h2>Static members and named constructors</h2>
+        <p>
+            <code>static var</code> and <code>static fun</code> belong to the class, not to an instance, and are reached
+            through its name (<code>Temperature.created</code>), inside the class too. A named
+            constructor, <code>init name(...)</code>, is a second way to build an object, called
+            as <code>Type.name(...)</code>; a class may have any number of them.
+        </p>
+        <Example id="book/ch05-02-classes/statics-and-named-init"/>
+        <p>
+            Constructors and methods can also be overloaded when their parameter types are disjoint,
+            which <Xref page="book/ch10-03-overloads">Overloads and named constructors</Xref> covers.
+        </p>
+
+        <h2>Inheritance</h2>
+        <p>
+            <code>class B extends A</code> makes <code>B</code> a subclass of one class <code>A</code>. The subclass
+            inherits fields and methods, its constructor starts with <code>super(...)</code> to run the base's,
+            and <code>super.method()</code> calls the base version of a method. An <code>abstract class</code> cannot
+            be instantiated and may declare <code>abstract fun</code> methods without a body, which every concrete
+            subclass defines. <code>is</code> tests the class of an object at run time.
+        </p>
+        <Example id="book/ch05-02-classes/inheritance"/>
+        <p>
+            A method with the same name and parameter types as an inherited one overrides it, and calls through the
+            base type reach the override. The <code>override</code> keyword is optional but checked: written on a
+            method that overrides nothing, it is an error. A class extends one class only; to belong to several
+            families, it implements interfaces.
+        </p>
+
+        <h2>Interfaces</h2>
+        <p>
+            An <code>interface</code> lists methods without bodies. <code>{"class Frog : Named"}</code> declares that
+            Frog implements Named, and the checker verifies that every method is there with the right signature. A
+            parameter typed with an interface accepts any class that implements it, and structs can implement
+            interfaces too.
+        </p>
+        <Example id="book/ch05-02-classes/interfaces"/>
+        <p>
+            A class lists all its interfaces after the colon, separated by commas, after its base class if it has one
+            (<code>class C extends Base : A, B</code>); <Xref page="book/ch10-02-interfaces">Interfaces</Xref> goes further: an interface can extend
+            another one, but cannot take type parameters yet.
+        </p>
+
+        <h2>Common mistakes</h2>
+        <p>
+            Each of these is reported when the program is compiled, before anything runs. Forgetting <code>this.</code> reads as an undefined name:
+        </p>
+        <Example id="book/ch05-02-classes/missing-this"/>
+        <Example id="book/ch05-02-classes/readonly-assign"/>
+        <Example id="book/ch05-02-classes/private-member"/>
+        <Example id="book/ch05-02-classes/uninitialized"/>
+        <Example id="book/ch05-02-classes/abstract-instance"/>
+        <Example id="book/ch05-02-classes/bad-override"/>
+        <Example id="book/ch05-02-classes/no-new"/>
+        <Note>
+            <code>private</code> hides a field from code outside the class; methods cannot be private
+            yet, and there is no <code>protected</code> and no <code>public</code> keyword (members are public by default). The
+            compiler lets any method of the class write a <code>readonly</code> field, not only a constructor; treat
+            such fields as set once all the same, since narrowing and a future compiler rely on it.
+        </Note>
+
+        <h2>Limits and tiers</h2>
+        <ul>
+            <li>Classes and interfaces cannot take type parameters yet; use a generic record, or a class per element type.</li>
+            <li>Creating an object allocates, so it is refused in a game's real-time callbacks; existing objects can
+                be used there.</li>
+            <li>The virtual machine, typed IL and native tiers run classes. The web build does not translate them
+                yet and refuses the program (<code>FLETJS002</code>); a page uses records and functions.</li>
+        </ul>
+        <p>
+            Classes, structs and interfaces are also part of the guide's tour of collections, objects and errors,
+            which starts with <Xref page="book/ch08-01-lists">Lists</Xref>.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A class has <code>var</code> and <code>readonly</code> fields, an <code>init</code>, methods, static members and named constructors.</li>
+            <li>Members are reached through <code>this.</code>; objects are built without <code>new</code>.</li>
+            <li>Objects are shared and compared by identity, unless the class declares <code>equals</code> and <code>hashCode</code>.</li>
+            <li>One base class with <code>extends</code>, any number of interfaces; <code>abstract</code> and <code>override</code> are checked.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/items/classes">Classes</Xref>, <Xref page="reference/items/interfaces">Interfaces</Xref>. Next: <Xref page="book/ch05-03-structs">Structs and value types</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,7 @@
+declared
+error FLET3103: Extern function 'no_such_function': Native library 'm' does not export a symbol named 'no_such_function'.
+  --> main.flet:1:1
+  |
+1 | extern "m" fun no_such_function(x: Float): Float
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

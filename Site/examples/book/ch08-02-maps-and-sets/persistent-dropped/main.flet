@@ -1,0 +1,3 @@
+var steps = PersistentList<String>()
+steps.add("first")
+print(steps)

@@ -759,7 +759,7 @@ internal sealed partial class BytecodeCompiler
             $"'{compiler.SourceTextOf(name)}' was stored, passed or returned on line {compiler.LineOf(name)}, so " +
             "another reference to its value may exist";
 
-        private MoveState Share(ExpressionSyntax target, MoveScope scope, MoveState state, string why)
+        private static MoveState Share(ExpressionSyntax target, MoveScope scope, MoveState state, string why)
         {
             if (target is not NameExpressionSyntax name ||
                 scope.Lookup(name.IdentifierToken.Text) is not { Kind: not MoveBindingKind.Free } binding)

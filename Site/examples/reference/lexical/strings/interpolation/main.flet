@@ -1,0 +1,12 @@
+record Frog { name: String, legs: Int }
+class Pond {
+    fun toString(): String { return "the pond" }
+}
+var name = "frog"
+var n = 3
+Int? missing = null
+var kiki = Frog(name: "Kiki", legs: 4)
+Map<String, Int> ages = {"Kiki": 2}
+print("${name} has ${n * 2} legs, ${if (n > 2) "many" else "few"}")
+print("nested: ${"inner ${n + 1}"}, braces: ${ages["Kiki"]}, null: ${missing}")
+print("record: ${kiki}, object: ${Pond()}, float: ${1.5 * 2}, list: ${[1, 2]}")

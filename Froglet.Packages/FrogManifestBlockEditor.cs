@@ -24,24 +24,50 @@ internal static class FrogManifestBlockEditor
         return document;
     }
 
-    private static IEnumerable<FletManifestEntrySyntax> DependencyBlocks(FletManifestDocument document) =>
-        document.Entries.Where(entry => entry.Key.Text == "dependencies" && entry.Shape == FletManifestEntryShape.Block);
+    /// <summary>The block that lists what the project uses: <c>dependencies</c>, or a pack's <c>packages</c> (Docs/DESIGN-PACKS.md).</summary>
+    private static string DependencyKey(FletManifestDocument document) =>
+        document.IsPack ? FletPackManifest.PackagesKey : "dependencies";
 
-    public static string SetDependency(string text, string name, string range)
+    private static IEnumerable<FletManifestEntrySyntax> DependencyBlocks(FletManifestDocument document) =>
+        document.Entries.Where(entry => entry.Key.Text == DependencyKey(document) && entry.Shape == FletManifestEntryShape.Block);
+
+    public static string SetDependency(string text, string name, string range) =>
+        SetEntry(text, name, null, FletManifestMigration.Quote(range));
+
+    /// <summary>
+    /// Writes <c>name { version = "…", registry = work }</c>, or <c>name { path = "…" }</c> when <paramref name="path"/>
+    /// is given, replacing whatever entry the name had.
+    /// </summary>
+    public static string SetDependencyBlock(string text, string name, string? range, string? registry, string? path)
+    {
+        List<string> keys = [];
+        if (path is not null)
+            keys.Add($"path = {FletManifestMigration.Quote(path)}");
+        if (range is not null)
+            keys.Add($"version = {FletManifestMigration.Quote(range)}");
+        if (registry is not null)
+            keys.Add($"registry = {registry}");
+        return SetEntry(text, name, "{ " + string.Join(", ", keys) + " }", null);
+    }
+
+    private static string SetEntry(string text, string name, string? block, string? value)
     {
         FletManifestDocument document = Parse(text);
-        string value = FletManifestMigration.Quote(range);
-        foreach (FletManifestEntrySyntax block in DependencyBlocks(document))
+        string entry = block is not null ? $"{Key(name)} {block}" : $"{Key(name)} = {value}";
+        foreach (FletManifestEntrySyntax dependencies in DependencyBlocks(document))
         {
-            foreach (FletManifestEntrySyntax child in block.Entries)
+            foreach (FletManifestEntrySyntax child in dependencies.Entries)
             {
-                if (child.Key.Text == name && child.Value is not null)
-                    return Replace(text, child.Value.Span, value);
+                if (child.Key.Text != name)
+                    continue;
+                // A scalar keeps its key and comments: only the value changes. Any other change rewrites the entry.
+                if (block is null && child.Value is not null)
+                    return Replace(text, child.Value.Span, value!);
+                return Replace(text, child.Span, entry);
             }
         }
 
         string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        string entry = $"{Key(name)} = {value}";
         FletManifestEntrySyntax? last = DependencyBlocks(document).LastOrDefault();
         if (last is { CloseBrace: { } close })
         {
@@ -65,7 +91,7 @@ internal static class FrogManifestBlockEditor
         // No dependencies yet: a one-line block at the end of the project.
         int projectClose = document.CloseBrace!.Value.Start;
         int closeLine = LineStart(text, projectClose);
-        string added = $"dependencies {{ {entry} }}";
+        string added = $"{DependencyKey(document)} {{ {entry} }}";
         if (IsBlank(text, closeLine, projectClose) && closeLine > 0)
             return text.Insert(closeLine, Indent + added + newline);
         int end = TrimBackwards(text, projectClose);
@@ -94,6 +120,34 @@ internal static class FrogManifestBlockEditor
             }
         }
         return text;
+    }
+
+    /// <summary>
+    /// Renames a dependency in every <c>dependencies</c> block (<c>paged_map = "^0.1"</c> →
+    /// <c>frogengine.paged_map = "^0.1"</c>): only the key's span changes, so its value, comment and place stay.
+    /// </summary>
+    public static string RenameDependency(string text, string from, string to, out bool renamed)
+    {
+        renamed = false;
+        FletManifestDocument document = Parse(text);
+        List<TextSpan> keys = [];
+        foreach (FletManifestEntrySyntax block in DependencyBlocks(document))
+            keys.AddRange(block.Entries.Where(child => child.Key.Text == from).Select(child => child.Key.Span));
+        // From the end, so that each span is still where the parse found it.
+        foreach (TextSpan span in keys.OrderByDescending(span => span.Start))
+        {
+            text = Replace(text, span, Key(to));
+            renamed = true;
+        }
+        return text;
+    }
+
+    /// <summary>The project's name (<c>project paged_list {</c> → <c>project frogengine.paged_list {</c>).</summary>
+    public static string SetName(string text, string name, out bool changed)
+    {
+        FletManifestDocument document = Parse(text);
+        changed = document.Name is { } current && current.Text != name;
+        return changed ? Replace(text, document.Name!.Span, Key(name)) : text;
     }
 
     /// <summary>Removes an entry: its whole line (with its trailing comment) when it is alone on it, else the entry

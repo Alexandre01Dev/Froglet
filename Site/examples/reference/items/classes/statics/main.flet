@@ -1,0 +1,14 @@
+class Temperature {
+    static var created: Int = 0
+    static const FREEZING: Float = 0.0
+    var celsius: Float
+    init(celsius: Float) {
+        this.celsius = celsius
+        Temperature.created += 1    // through the class name, inside the class too
+    }
+    static fun fromFahrenheit(f: Float): Temperature {
+        return Temperature((f - 32.0) * 5.0 / 9.0)
+    }
+}
+var t = Temperature.fromFahrenheit(212.0)
+print(t.celsius, Temperature.created, Temperature.FREEZING)

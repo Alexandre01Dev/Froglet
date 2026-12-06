@@ -1,0 +1,9 @@
+// Public module of demo.count: `import demo.count.{count};`
+
+/// `n` followed by `one` or `many`: count(1, "pack", "packs") is "1 pack".
+export fun count(n: Int, one: String, many: String): String {
+    if (n == 1) {
+        return String(n) + " " + one;
+    }
+    return String(n) + " " + many;
+}

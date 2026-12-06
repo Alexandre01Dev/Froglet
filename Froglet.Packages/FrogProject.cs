@@ -89,10 +89,13 @@ public sealed class FrogProject
     {
         if (!File.Exists(LockPath))
             return null;
-        FletDependencyLock? packageLock = FletDependencyLock.Read(File.ReadAllBytes(LockPath), out string? error);
+        byte[] bytes = File.ReadAllBytes(LockPath);
+        FletDependencyLock? packageLock = FletDependencyLock.Read(bytes, out string? error);
         return packageLock ?? throw new FrogPackageException(
             $"{FletPackageLayout.LockFileName} is unreadable: {error}.",
-            $"Delete {FletPackageLayout.LockFileName}, then run: frog install");
+            FletDependencyLock.WrittenByNewerFrog(bytes)
+                ? FletDependencyLock.UpdateFrogHint
+                : $"Delete {FletPackageLayout.LockFileName}, then run: frog install");
     }
 
     /// <summary>Rewrites the manifest with <paramref name="text"/> and returns the reloaded project.</summary>
@@ -242,6 +245,26 @@ public static class FrogManifestEditor
         return Join(lines, newline, text, forceFinalNewline: true);
     }
 
+    /// <summary>
+    /// Adds or replaces a dependency on a named registry (<paramref name="registry"/>) or a folder (<paramref name="path"/>):
+    /// <c>name { version = "^1.2", registry = work }</c>, <c>name { path = "../mylib" }</c>, or the line forms
+    /// <c>dependency name ^1.2 registry work</c> and <c>dependency name path ../mylib</c>.
+    /// </summary>
+    public static string SetDependency(string text, string name, string? range, string? registry, string? path)
+    {
+        if (registry is null && path is null)
+            return SetDependency(text, name, range ?? throw new ArgumentNullException(nameof(range)));
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.SetDependencyBlock(text, name, path is null ? range : null, path is null ? registry : null, path);
+        if (path is not null && path.Any(char.IsWhiteSpace))
+        {
+            throw new FrogPackageException(
+                $"The folder '{path}' has spaces, which the line format of {FletProjectManifest.DefaultFileName} cannot hold.",
+                "Write the manifest as a project block (see frog help manifest), then add it again.");
+        }
+        return SetDependency(text, name, path is not null ? "path " + path : range + " registry " + registry);
+    }
+
     /// <summary>Removes the <c>dependency name …</c> line; <paramref name="removed"/> says whether one existed.</summary>
     public static string RemoveDependency(string text, string name, out bool removed)
     {
@@ -253,6 +276,65 @@ public static class FrogManifestEditor
         lines.RemoveAll(line => IsDependencyLine(line, out string? existing) && existing == name);
         removed = lines.Count != before;
         return removed ? Join(lines, newline, text) : text;
+    }
+
+    /// <summary>
+    /// Renames a dependency in place (<c>dependency paged_map ^0.1</c> → <c>dependency frogengine.paged_map ^0.1</c>),
+    /// keeping its range, position, indentation and comment.
+    /// </summary>
+    public static string RenameDependency(string text, string from, string to, out bool renamed)
+    {
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.RenameDependency(text, from, to, out renamed);
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        List<string> lines = SplitLines(text);
+        renamed = false;
+        for (int index = 0; index < lines.Count; index++)
+        {
+            if (!IsDependencyLine(lines[index], out string? existing) || existing != from)
+                continue;
+            lines[index] = ReplaceSecondWord(lines[index], to);
+            renamed = true;
+        }
+        return renamed ? Join(lines, newline, text) : text;
+    }
+
+    /// <summary>Changes the <c>name</c> line's value (<c>name paged_map</c> → <c>name frogengine.paged_map</c>).</summary>
+    public static string SetName(string text, string name, out bool changed)
+    {
+        if (FletManifestSyntax.IsBlock(text))
+            return FrogManifestBlockEditor.SetName(text, name, out changed);
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        List<string> lines = SplitLines(text);
+        changed = false;
+        for (int index = 0; index < lines.Count; index++)
+        {
+            string content = lines[index];
+            int comment = content.IndexOf('#');
+            string[] parts = (comment >= 0 ? content[..comment] : content).Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2 || parts[0] != "name" || parts[1] == name)
+                continue;
+            lines[index] = ReplaceSecondWord(lines[index], name);
+            changed = true;
+            break;
+        }
+        return changed ? Join(lines, newline, text) : text;
+    }
+
+    /// <summary>The line with its second word replaced, everything around it kept.</summary>
+    private static string ReplaceSecondWord(string line, string word)
+    {
+        int index = 0;
+        while (index < line.Length && char.IsWhiteSpace(line[index]))
+            index++;
+        while (index < line.Length && !char.IsWhiteSpace(line[index]))
+            index++;
+        while (index < line.Length && char.IsWhiteSpace(line[index]))
+            index++;
+        int end = index;
+        while (end < line.Length && !char.IsWhiteSpace(line[end]) && line[end] != '#' && line[end] != ';')
+            end++;
+        return line[..index] + word + line[end..];
     }
 
     private static bool IsDependencyLine(string line, out string? name)

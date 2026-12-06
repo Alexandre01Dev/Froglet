@@ -1,0 +1,74 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/02-install"]}>
+        <p>
+            A program is a list of instructions written in a file. In this page you write one, run it, change it, and
+            break it on purpose to see what the computer says when it does not understand.
+        </p>
+
+        <h2>One line</h2>
+        <p>
+            Make a folder for your programs, for example <code>frog-programs</code>, and in it a file named <code>main.flet</code> (every
+            Froglet file ends with <code>.flet</code>). Write this line in it:
+        </p>
+        <Example id="learn/03-first-program/hello"/>
+        <p>
+            Then open a terminal in that folder and run it with <code>frog run</code>, the command you installed in
+            the previous page:
+        </p>
+        <Code text={"frog run main.flet"}/>
+        <p>
+            The terminal shows <code>Hello, frog!</code>. Under each example this site shows what the program prints,
+            which the site checks by running it every time it is built; where the site is served with its code runner,
+            a <strong>Run</strong> button runs it in your browser too.
+        </p>
+
+        <h2>What the line says</h2>
+        <ul>
+            <li><code>print</code> is a <Term id="function">function</Term>: a piece of work that has a name. Its work is
+                to show text.</li>
+            <li>The parentheses <code>( )</code> hold what you give it.</li>
+            <li><code>"Hello, frog!"</code> is a <Term id="string">string</Term>: text, between double quotes. The quotes
+                say where the text starts and ends; they are not shown.</li>
+        </ul>
+
+        <h2>More lines</h2>
+        <p>
+            The computer runs the lines one after the other, from the top. <code>print</code> can show several things
+            separated by commas (it puts a space between them), it can show the result of a calculation, and
+            a <code>+</code> between two strings joins them. A line that starts with <code>//</code> is
+            a <Term id="comment">comment</Term>, a note for people, which the computer skips.
+        </p>
+        <Example id="learn/03-first-program/more"/>
+        <Note>
+            <strong>Try it.</strong> Change the text between the quotes, add a line that prints your name, or print <code>7 * 6</code>. Run
+            it again after each change.
+        </Note>
+
+        <h2>Breaking it on purpose</h2>
+        <p>
+            Remove the closing quote. The program can no longer be understood, so it does not run at all: Froglet reads
+            the whole file first, and stops with a message before the first line runs.
+        </p>
+        <Example id="learn/03-first-program/oops"/>
+        <p>
+            Each message has a code (<code>FLET1004</code>), what is wrong, and where: the file, the line (1) and the
+            column (7), with the place underlined. The first message is usually the real mistake; the ones after it
+            often follow from it, as here, where the missing quote also hides the closing parenthesis. The
+            command <code>frog explain FLET1004</code> shows a longer explanation with an example and its fix. The
+            page <Xref page="learn/11-mistakes">When things go wrong</Xref> teaches how to read these messages.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A program is a file of instructions, run from top to bottom: <code>frog run main.flet</code>.</li>
+            <li><code>print(…)</code> shows values; text goes between double quotes.</li>
+            <li><code>//</code> starts a comment.</li>
+            <li>A mistake gives a message with a code and a place, before anything runs.</li>
+        </ul>
+        <p>Next: <Xref page="learn/04-values">Values: numbers, text, true and false</Xref>.</p>
+    </Page>;
+}

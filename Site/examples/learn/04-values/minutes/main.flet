@@ -1,0 +1,2 @@
+print("Minutes in a week:", 7 * 24 * 60)
+print("Is that more than 10000?", 7 * 24 * 60 > 10000)

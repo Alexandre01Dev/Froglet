@@ -1,0 +1,26 @@
+import std.actors.{ ActorRef, spawn, send, lookup, registered, stop }
+
+async fun echo(seen: Int, message: String): Int {
+    print("echo:", message)
+    return seen + 1
+}
+
+fun main() {
+    var first = spawn(name: "echo", initial: 0, handle: echo)
+    var anonymous = spawn(name: "", initial: 0, handle: echo)
+    print(registered())
+    ActorRef<String>? found = lookup("echo")
+    if (found != null) {
+        await send(found, "found by name")
+    }
+    try {
+        var again = spawn(name: "echo", initial: 0, handle: echo)
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+    await stop(first)
+    await stop(anonymous)
+    print(registered().length)
+}
+
+main().detach()

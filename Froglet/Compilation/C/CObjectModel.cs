@@ -954,7 +954,7 @@ internal sealed partial class CObjectModel
                 {
                     work.Push((node, edge + 1));
                     string target = outgoing[edge].Target;
-                    if (!indexOf.ContainsKey(target))
+                    if (!indexOf.TryGetValue(target, out int targetIndex))
                     {
                         indexOf[target] = low[target] = counter++;
                         stack.Push(target);
@@ -963,7 +963,7 @@ internal sealed partial class CObjectModel
                     }
                     else if (onStack.Contains(target))
                     {
-                        low[node] = Math.Min(low[node], indexOf[target]);
+                        low[node] = Math.Min(low[node], targetIndex);
                     }
                     continue;
                 }
@@ -1288,6 +1288,20 @@ internal sealed partial class CObjectModel
                     .AppendLine("'.\");");
                 body.AppendLine("        return froglet_null();");
                 body.AppendLine("    }");
+            }
+
+            // A record of scalars crosses into the function by value: its value struct, read out of the cell the
+            // contract check above has just accepted. (A comparator over List<Point> is called this way by
+            // froglet_list_sort; until then a function value taking such a record had no unknown call to compile.)
+            int byValueRecord = CValueModel.TryGetByValueRecord(_module, typed.ParameterTypes[parameter]);
+            if (byValueRecord >= 0 && contract is not null)
+            {
+                string cell = $"(({CValueModel.RecordCellName(byValueRecord)} *)froglet_as_record({argument}))";
+                IEnumerable<string> members = Enumerable.Range(0, _module.Records[byValueRecord].Fields.Count)
+                    .Select(field => $".{CValueModel.RecordFieldName(field)} = {cell}->{CValueModel.RecordFieldName(field)}");
+                call.Append('(').Append(CValueModel.RecordValueName(byValueRecord)).Append("){ ")
+                    .Append(string.Join(", ", members)).Append(" }, ");
+                continue;
             }
 
             string? cType = CValueModel.TryGetCType(_module, typed.ParameterTypes[parameter]);

@@ -1,0 +1,8 @@
+fun sayHello() {
+    print("Hello!")
+    print("Welcome to the pond.")
+}
+
+sayHello()
+print("...")
+sayHello()

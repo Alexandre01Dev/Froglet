@@ -1,0 +1,7 @@
+error FLET1288: Newtype 'Loop' is defined in terms of itself.
+  --> main.flet:1:13
+  |
+1 | type Loop = Loop
+  |             ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

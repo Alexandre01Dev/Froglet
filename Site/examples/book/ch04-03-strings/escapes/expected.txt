@@ -1,0 +1,7 @@
+a tab[	] a quote["] a backslash[\]
+two
+lines
+a dollar sign: $5, and a $ alone needs no escape
+frog has 6 legs
+nested: <frog> and frogs
+a literal ${who}

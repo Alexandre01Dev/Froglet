@@ -1,0 +1,10 @@
+class Counter {
+    var count: Int = 0
+
+    fun increment() {
+        this.count += 1
+    }
+}
+
+var counter = Counter()
+var press = counter.increment

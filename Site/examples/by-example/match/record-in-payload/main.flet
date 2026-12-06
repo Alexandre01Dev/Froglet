@@ -1,0 +1,12 @@
+record Point { x: Int, y: Int }
+enum Move { Stay, Jump(Point) }
+
+fun where(move: Move): String {
+    return match (move) {
+        Move.Stay => "stays",
+        Move.Jump(Point { x: 0, y }) => "jumps straight to ${y}",
+        Move.Jump(Point { x, y }) => "jumps to ${x}, ${y}"
+    }
+}
+
+print(where(Move.Stay), "/", where(Move.Jump(Point(x: 0, y: 3))), "/", where(Move.Jump(Point(x: 2, y: 1))))

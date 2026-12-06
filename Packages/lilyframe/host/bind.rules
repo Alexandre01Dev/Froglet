@@ -1,0 +1,39 @@
+# bind.rules — what frog bind reads to write this package, and the author's overrides of its defaults.
+# Run 'frog bind --out .' after a change; 'frog bind --check --out .' fails when the files are out of date.
+# Rules: handle <C type> <Name> close <fn> | free <fn> <release> | borrowed <fn> | owned <fn> | skip <name>
+#        rename <C name> <name> | param <fn> <parameter> <Froglet type> | implementation <MACRO>
+#        macro NAME(<name>: <C type>, ...): <C type> | instantiate <template<args>> as <name> | overload <signature> <suffix>
+lang c
+lib lilyframe_host
+header include/lilyframe_host.h
+
+# Froglet cannot pass a struct of function pointers yet: the host's engine calls (glyphs, textures, the clipboard)
+# are NULL, which the library takes as a host that draws no glyph and uploads no picture (src/ffi.rs).
+param lfh_view_frame host Pointer?
+param lfh_view_pointer host Pointer?
+param lfh_view_key host Pointer?
+param lfh_view_text host Pointer?
+param lfh_view_set_color_scheme host Pointer?
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle lf_ui_document LfUiDocument close <function>  # not applied: no function named like a release takes a lf_ui_document *, so it stays a Pointer
+# handle lfh_inspector LfhInspector close <function>  # not applied: no function named like a release takes a lfh_inspector *, so it stays a Pointer
+# handle lfh_view LfhView close lfh_view_destroy  # default: the one function that takes a lfh_view * and is named like a release
+# param lfh_inspect_info_file buffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# param lfh_inspect_info_file length ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_inspect_pointer taken ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_inspect_url buffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# param lfh_inspect_url length ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_inspect_window_url buffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# param lfh_inspect_window_url length ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_view_animating wake ref Float  # default: a double * is an out-parameter
+# param lfh_view_frame item_count ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_view_frame clip_count ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_view_key taken ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_view_pinch out ref Float32  # default: a float * is an out-parameter
+# param lfh_view_take_navigation buffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# param lfh_view_take_navigation length ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_view_take_opened buffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# param lfh_view_take_opened length ref UInt32  # default: a uint32_t * is an out-parameter
+# param lfh_view_title buffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# param lfh_view_title length ref UInt32  # default: a uint32_t * is an out-parameter

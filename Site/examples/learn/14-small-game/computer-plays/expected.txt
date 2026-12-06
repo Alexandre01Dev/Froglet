@@ -1,0 +1,22 @@
+Secret 37
+  50 is too high.
+  25 is too low.
+  37 is right!
+  found in 3 tries
+Secret 100
+  50 is too low.
+  75 is too low.
+  88 is too low.
+  94 is too low.
+  97 is too low.
+  99 is too low.
+  100 is right!
+  found in 7 tries
+Secret 1
+  50 is too high.
+  25 is too high.
+  12 is too high.
+  6 is too high.
+  3 is too high.
+  1 is right!
+  found in 6 tries

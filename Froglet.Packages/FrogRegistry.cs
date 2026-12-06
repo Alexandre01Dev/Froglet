@@ -40,13 +40,20 @@ public interface IFrogRegistry : IFrogIndexSource
 
 public static class FrogRegistries
 {
-    /// <summary>Opens a registry from a URL (<c>http://</c>, <c>https://</c>) or a folder path.</summary>
-    public static IFrogRegistry Open(string location, string? baseDirectory = null)
+    /// <summary>
+    /// Opens a registry from a URL (<c>http://</c>, <c>https://</c>) or a folder path. An HTTP registry presents the token
+    /// <paramref name="tokens"/> binds to its exact address, if any (<see cref="FrogTokenSource"/>); a URL with user
+    /// information, a query or a fragment is refused, so no secret travels inside an address.
+    /// </summary>
+    public static IFrogRegistry Open(string location, string? baseDirectory = null, FrogTokenSource? tokens = null,
+        Action<string>? warn = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(location);
-        if (location.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            location.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            return new FrogHttpRegistry(new Uri(location));
+        if (FrogRegistryAddress.IsHttp(location))
+        {
+            string address = FrogRegistryAddress.NormalizeOrThrow(location);
+            return new FrogHttpRegistry(new Uri(address), token: tokens?.TokenFor(address), warn: warn);
+        }
         string path = location.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
             ? new Uri(location).LocalPath
             : location;
@@ -175,7 +182,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             if (score > 0)
             {
                 matches.Add((score, new FrogSearchHit(index.Name, latest.Version, latest.Description, latest.Keywords,
-                    index.Versions.Count, latest.DeclaredCapabilities)));
+                    index.Versions.Count, latest.RequiredCapabilities,
+                    latest.Commands is { Count: > 0 } commands ? commands.Select(command => command.Name).ToArray() : null, latest.Kind)));
             }
         }
 
@@ -207,12 +215,12 @@ public sealed class FrogFolderRegistry : IFrogRegistry
 
     /// <summary>Publishes from this machine: a folder registry has no tokens, so the publisher is anonymous.</summary>
     public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default) =>
-        PublishAsAsync(archive, publisher: null, cancellationToken);
+        PublishAsAsync(archive, publisher: null, cancellationToken: cancellationToken);
 
     /// <summary>Publishes from this machine with a signature, which is checked before anything is written.</summary>
     public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
         CancellationToken cancellationToken = default) =>
-        PublishAsAsync(archive, publisher: null, cancellationToken, signature);
+        PublishAsAsync(archive, publisher: null, signature, cancellationToken);
 
     /// <summary>
     /// Publishes <paramref name="archive"/> on behalf of <paramref name="publisher"/> — the owner of the token the
@@ -222,9 +230,11 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     /// owner: on an open registry anyone may publish any version anyway, so neither rule can mean more there.
     /// </summary>
     public async Task<FrogPublishedVersion> PublishAsAsync(byte[] archive, string? publisher,
-        CancellationToken cancellationToken = default, FrogSignature? signature = null)
+        FrogSignature? signature = null, CancellationToken cancellationToken = default)
     {
         FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock() };
+        if (published.IsPack)
+            await FrogPackRules.CheckMembersAsync(name, published, this, cancellationToken).ConfigureAwait(false);
         if (signature is not null)
         {
             if (!FrogSignatures.Verify(signature, name, published.Version, published.Integrity, out string? reason))
@@ -242,11 +252,26 @@ public sealed class FrogFolderRegistry : IFrogRegistry
                     $"Raise the version in {FletProjectManifest.DefaultFileName}, then publish again.");
             }
 
+            if (index?.MovedTo is { } moved)
+            {
+                throw new FrogPublishForbiddenException($"'{name}' moved to '{moved}': publish its new versions there.",
+                    $"Write 'name {moved}' in the manifest (frog migrate --owner does it).");
+            }
+
             if (index is { Owners.Count: > 0 } && (publisher is null || !index.Owners.Contains(publisher, StringComparer.Ordinal)))
             {
                 throw new FrogPublishForbiddenException(
                     $"'{name}' belongs to {string.Join(", ", index.Owners)}: only its owners publish new versions.",
                     "Publish under another name, or ask an owner of the package.");
+            }
+
+            // With tokens, an owner.name package is published by its owner only (a self-hosted registry has accounts,
+            // not organisations): 'alice' publishes alice.*.
+            if (publisher is not null && FletPackageNaming.OwnerOf(name) is { } owner && owner != publisher)
+            {
+                throw new FrogPublishForbiddenException(
+                    $"'{name}' is published under '{owner}', and this token belongs to '{publisher}'.",
+                    $"Name the package {publisher}.{FletPackageNaming.ShortName(name)}, or publish with a token of '{owner}'.");
             }
 
             if (index is null)
@@ -269,6 +294,32 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             IReadOnlyList<string>? owners = index?.Owners ?? (publisher is null ? null : [publisher]);
             WriteAtomically(IndexPath(name), FrogJson.Serialize(new FrogPackageIndex(name, versions, owners)));
             return published;
+        }
+        finally
+        {
+            WriteGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="name"/> an old name of <paramref name="target"/> (an existing <c>owner.name</c> package that
+    /// has not moved itself): its index gains <see cref="FrogPackageIndex.MovedTo"/>, its versions stay for frogs from
+    /// before owners, and nothing more is published under it.
+    /// </summary>
+    public async Task MoveAsync(string name, string target, CancellationToken cancellationToken = default)
+    {
+        if (!FletPackageMetadata.IsValidName(name) || !FletPackageNaming.IsQualified(target) || name == target)
+            throw new FrogPackageException($"'{name}' can only move to a different owner.name package.");
+        await WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            FrogPackageIndex moved = await GetIndexAsync(target, cancellationToken).ConfigureAwait(false) ??
+                throw new FrogPackageException($"'{target}' is not in {Root}: publish it before moving '{name}' to it.");
+            if (moved.MovedTo is not null)
+                throw new FrogPackageException($"'{target}' itself moved to '{moved.MovedTo}'.");
+            FrogPackageIndex index = await GetIndexAsync(name, cancellationToken).ConfigureAwait(false) ?? new FrogPackageIndex(name, []);
+            Directory.CreateDirectory(PackageFolder(name));
+            WriteAtomically(IndexPath(name), FrogJson.Serialize(index with { MovedTo = target }));
         }
         finally
         {
@@ -306,9 +357,12 @@ public sealed class FrogFolderRegistry : IFrogRegistry
 
     /// <summary>
     /// Reads and validates the manifest inside an archive and describes the version it publishes.
-    /// Shared by every registry so a folder and a server accept exactly the same archives.
+    /// Shared by every registry so a folder and a server accept exactly the same archives. The AI skills are reviewed
+    /// here too (<see cref="FrogAiSkills.Review"/>): a refused one refuses the archive, and the version lists each skill
+    /// with its hash and how many findings were flagged. <paramref name="registryUrls"/> are hosts a skill may link to
+    /// besides the package's own (the registry's public address).
     /// </summary>
-    public static FrogPublishedVersion Describe(byte[] archive, out string name)
+    public static FrogPublishedVersion Describe(byte[] archive, out string name, IEnumerable<string?>? registryUrls = null)
     {
         string text = FrogArchive.ReadManifestText(archive);
         IReadOnlyList<string> entries = FrogArchive.ListEntries(archive);
@@ -324,6 +378,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             throw new FrogPackageException($"A published package must declare 'name' and 'version' in {FletProjectManifest.DefaultFileName}.");
         name = package.Name;
         FrogPublishRules.Validate(package, entries);
+        FrogPublishRules.ValidateCommands(package, archive);
+        IReadOnlyList<FrogAiReviewedSkill> skills = FrogAiSkills.Review(archive, package, registryUrls);
         return new FrogPublishedVersion(
             package.Version.ToString(),
             FrogArchive.Integrity(archive),
@@ -341,9 +397,24 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             // Stamped here, never read from the archive: the cooldown trusts the registry's clock, not the publisher.
             DateTimeOffset.UtcNow,
             Capabilities: package.Capabilities.Count == 0 ? null : package.Capabilities,
+            OptionalCapabilities: package.OptionalCapabilities.Count == 0 ? null : package.OptionalCapabilities,
             Upstream: package.Upstreams.Count == 0
                 ? null
-                : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray());
+                : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray(),
+            Registries: FrogPublishRules.DependencyRegistries(package),
+            Commands: package.Commands.Count == 0
+                ? null
+                : package.Commands.Select(command => new FrogPublishedCommand(command.Name, command.Description)).ToArray(),
+            Sandbox: package.Sandbox.IsEmpty
+                ? null
+                : FletCommandSandbox.Keys.Where(key => package.Sandbox.Get(key).Count > 0)
+                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal),
+            Kind: package.IsPack ? FrogPublishedVersion.PackKind : null)
+        {
+            Ai = skills.Count == 0
+                ? null
+                : skills.Select(skill => new FrogPublishedSkill(skill.Skill.Name, skill.Skill.Origin, skill.Skill.Sha256, skill.Review.FlaggedCount)).ToArray(),
+        };
     }
 
     private static void WriteAtomically(string path, byte[] bytes)

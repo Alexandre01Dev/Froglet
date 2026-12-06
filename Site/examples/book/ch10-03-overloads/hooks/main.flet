@@ -1,0 +1,11 @@
+class Frog {
+    var name: String = "Mo"
+
+    fun toString(): String {
+        return "frog ${this.name}"
+    }
+
+    fun toString(verbose: Bool): String {
+        return "a frog called ${this.name}"
+    }
+}

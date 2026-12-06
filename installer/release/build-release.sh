@@ -5,12 +5,14 @@
 #
 #   installer/release/build-release.sh                         # every platform, into artifacts/release/<version>
 #   installer/release/build-release.sh --rids "win-x64 linux-x64" --out /tmp/rel
-#   installer/release/build-release.sh --froglight win-x64=C:/lf-build/.../froglight.exe --vsix path/to.vsix
+#   installer/release/build-release.sh --froglight win-x64=C:/lf-build/.../froglight.exe \
+#       --froglight-lib win-x64=C:/.../Engine.dll --froglight-lib win-x64=C:/.../libwinpthread-1.dll --vsix path/to.vsix
 #
 # The folder then holds, for each runtime identifier (win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64 by default):
 #   frog-<rid>.zip|.tar.gz          the standalone frog (it embeds the .NET runtime)
 #   froglet-lsp-<rid>.zip|.tar.gz   the standalone language server (no .NET needed either)
-#   froglight-<rid>.zip|.tar.gz     FrogLight, for the platforms given with --froglight (built from lilyframe)
+#   froglight-<rid>.zip|.tar.gz     FrogLight, for the platforms given with --froglight (built from lilyframe), and
+#                                   the libraries it loads beside it (--froglight-lib: FrogEngine's Engine.dll…)
 # and once:
 #   froglet-language-<version>.vsix the VS Code extension (it also carries a portable server for .NET 10 machines)
 #   frog-setup-<version>-win-x64.exe the Windows setup (Inno Setup 6, when ISCC is found and win-x64 is built)
@@ -24,6 +26,10 @@
 #   --out <dir>                   where to write (emptied first; default artifacts/release/<version>)
 #   --rids "<rid> <rid>…"         the platforms to build
 #   --froglight <rid>=<file>      a built froglight binary to ship for that platform (repeatable)
+#   --froglight-lib <rid>=<file>  a library FrogLight loads, shipped beside it (repeatable). FrogLight looks for the
+#                                 engine (Engine.dll, Engine.dylib, libEngine.so) beside its executable first, and a
+#                                 machine without FrogEngine has it nowhere else: give the engine FrogLight was tested
+#                                 with and what that engine links (a MinGW build: libwinpthread-1.dll)
 #   --vsix <file>                 an already packaged extension instead of `npm run package`
 #   --no-vsix, --no-setup         leave the extension or the Windows setup out
 #   --iscc <path>                 Inno Setup's compiler (default: ISCC on the PATH, then its per-user and system folders)
@@ -41,6 +47,7 @@ TAG="frog-v$VERSION"
 OUT=""
 RIDS="win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64"
 declare -A FROGLIGHT=()
+declare -A FROGLIGHT_LIBS=()   # <rid> → the libraries' paths, one per line
 VSIX=""
 WANT_VSIX=yes
 WANT_SETUP=yes
@@ -52,11 +59,15 @@ while [[ $# -gt 0 ]]; do
         --froglight)
             [[ "$2" == *=* ]] || { echo "error: --froglight <rid>=<file>" >&2; exit 64; }
             FROGLIGHT["${2%%=*}"]="${2#*=}"; shift ;;
+        --froglight-lib)
+            [[ "$2" == *=* ]] || { echo "error: --froglight-lib <rid>=<file>" >&2; exit 64; }
+            [[ -f "${2#*=}" ]] || { echo "error: --froglight-lib: ${2#*=} does not exist" >&2; exit 66; }
+            FROGLIGHT_LIBS["${2%%=*}"]+="${2#*=}"$'\n'; shift ;;
         --vsix) VSIX="$2"; shift ;;
         --no-vsix) WANT_VSIX=no ;;
         --no-setup) WANT_SETUP=no ;;
         --iscc) ISCC="$2"; shift ;;
-        -h|--help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,/^set -euo/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "error: unknown option $1" >&2; exit 64 ;;
     esac
     shift
@@ -143,7 +154,16 @@ for rid in $RIDS; do
         echo "  froglight → $rid (${FROGLIGHT[$rid]})"
         rm -rf "$STAGE"; mkdir -p "$STAGE/froglight"
         cp "${FROGLIGHT[$rid]}" "$STAGE/froglight/froglight$exe"
-        package froglight "$rid" "$STAGE/froglight" "froglight$exe" >/dev/null
+        files=("froglight$exe")
+        while IFS= read -r library; do
+            [[ -n "$library" ]] || continue
+            echo "    with $(basename "$library") ($library)"
+            cp "$library" "$STAGE/froglight/"
+            files+=("$(basename "$library")")
+        done <<< "${FROGLIGHT_LIBS[$rid]:-}"
+        package froglight "$rid" "$STAGE/froglight" "${files[@]}" >/dev/null
+    elif [[ -n "${FROGLIGHT_LIBS[$rid]:-}" ]]; then
+        echo "error: --froglight-lib $rid=… without --froglight $rid=…" >&2; exit 64
     fi
 done
 rm -rf "$STAGE"
@@ -193,7 +213,15 @@ if [[ $WANT_SETUP == yes && " $RIDS " == *" win-x64 "* ]]; then
         rm -rf "$payload"; mkdir -p "$payload"
         (cd "$payload" && /c/Windows/System32/tar.exe -x -f "$(native_path "$OUT/frog-win-x64.zip")")
         cp "$OUT/release.json" "$OUT/froglet-lsp-win-x64.zip" "$payload/"
-        [[ -f "$OUT/froglight-win-x64.zip" ]] && cp "$OUT/froglight-win-x64.zip" "$payload/"
+        if [[ -f "$OUT/froglight-win-x64.zip" ]]; then
+            cp "$OUT/froglight-win-x64.zip" "$payload/"
+            # The libraries beside froglight.exe in its archive: the setup puts them in bin itself, since the frog it
+            # carries may be one whose `frog setup` installs FrogLight's executable alone (frog 0.1.0).
+            mkdir -p "$payload/froglight-libs"
+            (cd "$payload/froglight-libs" && /c/Windows/System32/tar.exe -x -f "$(native_path "$OUT/froglight-win-x64.zip")")
+            rm -f "$payload/froglight-libs/froglight.exe"
+            rmdir "$payload/froglight-libs" 2>/dev/null || true
+        fi
         ls "$OUT"/froglet-language-*.vsix >/dev/null 2>&1 && cp "$OUT"/froglet-language-*.vsix "$payload/"
         # Git Bash would turn /Q and /D… into paths.
         MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q "/DFrogVersion=$VERSION" "/DPayload=$(native_path "$payload")" "/DOutputDir=$(native_path "$OUT")" \

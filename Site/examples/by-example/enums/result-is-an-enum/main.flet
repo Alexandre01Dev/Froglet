@@ -1,0 +1,3 @@
+Result<Int, String> good = Ok(3)
+Result<Int, String> bad = Err("no water")
+print(good, bad, typeOf(good))

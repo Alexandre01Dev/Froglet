@@ -1,0 +1,90 @@
+// covers: std.clock std.clock-now-sleep std.clock~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            Two global functions of <code>std</code> read and wait on time: <code>now()</code> and <code>sleep(duration)</code>. Both use the clock the host chose, which is real time unless a test
+            asks for a virtual clock. Durations are written with units: <code>250ms</code>, <code>2s</code>, <code>1min</code> (<Xref page="reference/types/units">units</Xref>). Waiting is part of async code,
+            described in <Xref page="reference/concurrency/async">async functions</Xref>.
+        </p>
+
+        <h2>now</h2>
+        <p>
+            <code>{"now(): Duration"}</code> returns the host clock's monotonic time: the time since an arbitrary start,
+            never earlier than a previous reading, unaffected by changes to the wall clock. Subtract two readings to
+            measure. It is real-time safe and allocates nothing. It runs on the virtual machine, typed IL and the web
+            build (from the browser's <code>performance.now</code>).
+        </p>
+        <Upcoming branch="feat/fletx-moss">
+            The native C backend reads <code>now()</code> from <code>clock_gettime</code>, or
+            from <code>QueryPerformanceCounter</code> on Windows. In the release it has no <code>now</code>.
+        </Upcoming>
+        <Example id="std/clock/measure"/>
+        <p>
+            A Duration's run-time type is Float, its seconds: <code>typeOf</code> says <code>Float</code>,
+            and <code>print</code> shows the number.
+        </p>
+
+        <h2>sleep</h2>
+        <p>
+            <code>{"sleep(duration: Duration): Future<Void>"}</code> returns a Future that completes once the duration
+            has passed. An async function awaits it and is suspended meanwhile; the rest of the program goes on. A zero
+            or negative duration completes at the next turn of the timers, not at once. A NaN or infinite duration
+            is <code>FLET3002</code>.
+        </p>
+        <p>
+            <code>sleep</code> needs a scheduler, which the virtual machine has: from typed IL it
+            is <code>FLET2028</code>, and the native C backend does not have it. It allocates, so it is not
+            real-time safe.
+        </p>
+        <Example id="std/clock/zero"/>
+
+        <h2>The order of timers</h2>
+        <p>
+            Timers belong to the runtime that created them and fire by deadline; two with the same deadline fire in
+            the order they were created. A timer completes its Future on the scheduler like any other continuation,
+            never inside another piece of code.
+        </p>
+        <Example id="std/clock/order"/>
+
+        <h2>Cancelling a sleep</h2>
+        <p>
+            <code>{"Future.cancel(): Bool"}</code> stops the host operation behind a pending Future, which then never
+            completes, and answers whether it stopped one. A sleep is the only operation that can be stopped today. A
+            cancelled sleep no longer holds the program open.
+        </p>
+        <Example id="std/clock/cancel"/>
+        <p>
+            <code>Future.then(callback)</code> calls the callback with the Future's <code>Result</code> once it
+            completes, always from the scheduler, even for a Future already complete; <code>Future.detach()</code> lets
+            a Future run without awaiting it, its failure still reported.
+        </p>
+        <Example id="std/clock/then"/>
+
+        <h2>When the program ends</h2>
+        <p>
+            An entry point returns only after the sleeps it started have finished: the top-level code of a script,
+            a <code>frog test</code> test. This is what a script or a test wants. A game that calls Froglet once per
+            frame does not: it should not start sleeps it cannot wait for, or should run a host scheduler
+            (below).
+        </p>
+
+        <h2>Clocks for a host</h2>
+        <p>
+            A .NET host chooses the clock with <code>FletHostBuilder.UseClock</code>. <code>FletClock.System</code>, the default, is real time from a monotonic stopwatch.
+            A <code>FletTestClock</code> starts at <code>0s</code> (or the start given) and moves only forward: when a
+            runtime has run everything it can, it jumps the clock to its earliest timer and fires it.
+            So <code>await sleep(10min)</code> returns at once, and a timed program runs in the same order every time. A
+            source function named <code>now</code> or <code>sleep</code> takes precedence over the global.
+        </p>
+        <Code text={"var host = new FletHostBuilder()\n    .UseClock(new FletTestClock())     // or FletClock.System, the default\n    .Build();"}/>
+        <p>
+            With a host scheduler, a real timer arms a system timer that posts its firing to that scheduler. A host
+            that drains its own scheduler with a test clock moves the clock with <code>FletTestClock.Advance</code>,
+            then calls <code>FletVirtualMachine.RunDueTimers()</code>, which fires what became due and returns how
+            many; <code>PendingTimerCount</code> says how many are left.
+        </p>
+    </Page>;
+}

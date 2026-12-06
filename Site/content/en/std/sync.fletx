@@ -1,0 +1,85 @@
+// covers: std.sync std.sync~b std.sync~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/clock"]}>
+        <p>
+            <code>std.sync</code> coordinates async functions that share one thread: a <code>Semaphore</code> limits
+            how many run a section at once, a <code>Channel</code> passes values from one to another in order. Nothing
+            in it blocks a thread or takes a lock: a task that has to wait suspends on a Future, and whoever frees
+            what it waits for completes that Future. Waiters are served first in, first out. The language side
+            (<code>async</code>, <code>await</code>, <code>for await</code>) is
+            in <Xref page="reference/concurrency/sync">the reference</Xref>; threads are <Xref page="std/workers">workers</Xref>.
+        </p>
+        <Code text={"import std.sync.{ Semaphore, Permit, Channel, Received }"}/>
+        <p>
+            The module is written in Froglet (<code>Froglet/StandardLibrary/Sync/sync.flet</code>) and served
+            with <code>std</code> on every host. It runs on the virtual machine only: typed IL refuses async code
+            (<code>FLETIL1407</code>), and the native C backend refuses Futures (<code>FLETC1502</code>, <code>FLETC1503</code>). Its own failures carry the codes <code>SyncError</code> and <code>ChannelClosed</code>, reported at a line of the module, which the compiler
+            calls <code>{"<generated:std.sync>"}</code>.
+        </p>
+
+        <h2>Semaphore and Permit</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Semaphore(permits: Int)</code></td><td>a counter of permits; fewer than 0 is <code>SyncError</code></td></tr>
+                <tr><td><code>{"acquire(): Future<Permit>"}</code></td><td>a permit now if one is free, else once a holder releases one</td></tr>
+                <tr><td><code>tryAcquire(): Permit?</code></td><td>a permit if one is free right now, else null; never waits</td></tr>
+                <tr><td><code>release()</code></td><td>hands a permit to the longest waiter, or frees it</td></tr>
+                <tr><td><code>permits(): Int</code>, <code>waiting(): Int</code></td><td>how many are free; how many tasks wait</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A <code>Permit</code> is <code>Disposable</code>: <code>release()</code> gives it back,
+            and <code>dispose()</code> does the same, so <code>using</code> releases it on every way out of the
+            block, an exception or an <code>await</code> included. Releasing a permit twice releases it once.
+            A <code>using</code> declaration takes the block it guards right after it.
+        </p>
+        <Example id="std/sync/semaphore"/>
+        <Example id="std/sync/try-acquire"/>
+
+        <h2>Channel</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Channel()</code>, <code>Channel(capacity: n)</code></td><td>unbounded, or holding at most n values; a negative capacity is <code>SyncError</code></td></tr>
+                <tr><td><code>{"send(value): Future<Void>"}</code></td><td>puts the value in: at once while there is room (or straight to a waiting receiver), else once a receiver makes room</td></tr>
+                <tr><td><code>trySend(value): Bool</code></td><td>puts it in only if that needs no wait</td></tr>
+                <tr><td><code>receive()</code></td><td>the next value, waiting while empty; <code>ChannelClosed</code> once closed and empty</td></tr>
+                <tr><td><code>{"next(): Future<Received>"}</code></td><td>the next step: a value, or the end; what <code>for await</code> reads</td></tr>
+                <tr><td><code>close()</code></td><td>ends the channel (below)</td></tr>
+                <tr><td><code>size(): Int</code>, <code>isClosed(): Bool</code></td><td>how many values are buffered; whether it is closed</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A bounded channel gives backpressure: a producer faster than its consumer waits in <code>send</code> instead of filling memory. <code>for await (value in channel)</code> reads until the channel is closed and
+            empty; it is valid only inside a function (<code>FLET1962</code> at the top level).
+        </p>
+        <Example id="std/sync/channel"/>
+        <Example id="std/sync/for-await-top"/>
+        <p>
+            <code>close()</code> wakes the waiting receivers with the end, fails the waiting senders
+            with <code>ChannelClosed</code>, and leaves the buffered values readable. After it, <code>send</code> fails, <code>trySend</code> answers false, and <code>receive</code> drains what is left, then fails.
+            Closing twice does nothing.
+        </p>
+        <Example id="std/sync/channel-close"/>
+        <Example id="std/sync/try-send"/>
+        <Example id="std/sync/bad-capacity"/>
+
+        <h2>Received</h2>
+        <p>
+            <code>{"record Received { value: Any?, done: Bool }"}</code> is one step of an asynchronous source: a value
+            with <code>done</code> false, or the end with <code>done</code> true. Anything whose <code>next()</code> returns a Future of a Received can be read by <code>for await</code>: a Channel,
+            a <Xref page="std/streams">Stream</Xref>, a WorkerChannel. Import <code>Received</code> beside what you
+            read.
+        </p>
+        <Note>
+            A Channel carries <code>Any</code>: classes cannot be generic yet, so the type of the values is checked
+            where they are used, not where they are sent. <code>{"Channel<T>"}</code> will follow generic
+            classes. <code>receive</code> is left without a return type so that a value of any type, null included, comes back
+            as it was sent.
+        </Note>
+    </Page>;
+}

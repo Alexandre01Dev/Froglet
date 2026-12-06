@@ -1,0 +1,7 @@
+error FLET1259: 'PersistentList<Int>' is immutable: an indexed write cannot change it. Keep the new value instead: list = list.set(index, value).
+  --> main.flet:2:1
+  |
+2 | scores[0] = 5
+  | ^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

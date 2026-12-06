@@ -1,0 +1,98 @@
+// covers: lang.collections.slicing lang.literals.list-map language.grammar.list-map-literals language.studio.list-slicing
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview"]}>
+        <p>
+            Froglet writes two collections as literals, the List and the Map, and reads any List or Map with an
+            index or a slice. The other collections (Set, Deque, the sorted and persistent ones) are built by calls;
+            their members are in <Xref page="reference/types/collections">List, Map, Set and the other
+            collections</Xref>.
+        </p>
+        <Code text={"listLiteral = \"[\" { NL } [ expression { { NL } \",\" { NL } expression } [ \",\" ] ] { NL } \"]\" ;\nmapLiteral  = \"{\" { NL } [ mapEntry { { NL } \",\" { NL } mapEntry } [ \",\" ] ] { NL } \"}\" ;\nmapEntry    = ( IDENT | expression ) \":\" expression ;\nindex       = postfix \"[\" expression \"]\" ;\nslice       = postfix \"[\" [ expression ] \":\" [ expression ] [ \":\" [ expression ] ] \"]\" ;"}/>
+
+        <h2>List and Map literals</h2>
+        <ul>
+            <li><code>[a, b, c]</code> builds a new mutable List; <code>{"{k: v}"}</code> builds a new mutable Map, which
+                keeps its keys in the order they were written. Line breaks are allowed between the elements and
+                after a last comma.</li>
+            <li>A key that is an identifier followed by <code>:</code> is a String: <code>{"{name: \"Kat\"}"}</code> has the key <code>"name"</code>. Any other expression is a key by its value: a number, a string
+                literal, a record. To use a variable's value, put it in parentheses: <code>{"{(key): 1}"}</code>.</li>
+            <li><code>{"{}"}</code> is the empty Map. Set, Deque and the other collections have no literal.</li>
+            <li>At the start of a statement <code>{"{"}</code> opens a block: a map literal there needs parentheses
+                (<Xref page="reference/expressions/overview">Expressions</Xref>).</li>
+            <li>An element cannot be a <code>ref</code> (<Diag code="FLET1211"/>).</li>
+            <li>A literal allocates, so it may not appear in a real-time callback
+                (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/collections/literals"/>
+        <Example id="reference/expressions/collections/no-ref-element"/>
+
+        <h2>Element types</h2>
+        <ul>
+            <li>A List literal whose elements have one type is a List of that type: <code>[1, 2]</code> is
+                a <code>{"List<Int>"}</code>. Numbers of different types promote (<code>[1, 2.5]</code> is
+                a <code>{"List<Float>"}</code>); other mixes give a <code>{"List<Any>"}</code>.</li>
+            <li>A typed List refuses an element of another type, statically (<Diag code="FLET1226"/>) and when the program
+                runs.</li>
+            <li><code>[]</code> is a <code>{"List<Any>"}</code>. A declaration gives it its type
+                (<code>{"List<String> names = []"}</code>), but an argument does not: passing <code>[]</code> where
+                a <code>{"List<Int>"}</code> is expected is <Diag code="FLET1216"/>. Declare a typed variable first.</li>
+            <li>A Map literal's keys and values follow the same rules; <code>{"Map<K, V>"}</code> checks both.</li>
+        </ul>
+        <Example id="reference/expressions/collections/element-types"/>
+        <Example id="reference/expressions/collections/element-types-wrong"/>
+
+        <h2>Indexing</h2>
+        <ul>
+            <li><code>list[i]</code> reads the element at <code>i</code>, counted from 0. A negative index counts from the
+                end: <code>-1</code> is the last element. An index outside the List
+                is <Diag code="FLET2501"/>; an index that is not an Int is <Diag code="FLET1227"/>.</li>
+            <li><code>map[key]</code> reads the value of <code>key</code>; a missing key is <Diag code="FLET2502"/>. <code>map.get(key)</code> gives <code>null</code> instead, and <code>map.get(key, fallback)</code> the
+                fallback.</li>
+            <li>An index is also a place to assign: <code>list[i] = v</code> replaces an element (the index must
+                exist), <code>map[key] = v</code> adds or replaces the key, and the compound
+                operators read and write it (<Xref page="reference/expressions/operators">Operators</Xref>).</li>
+            <li>A String has no index or slice: <code>word[1]</code> compiles and stops the program
+                with <Diag code="FLET2503"/>. Use its methods, such as <code>substring(start, count)</code> (<Xref page="reference/types/text">String and Char</Xref>).</li>
+            <li>A <code>ReadList</code> or <code>ReadMap</code> view is read the same way and refuses writes
+                (<Diag code="FLET1289"/>).</li>
+        </ul>
+        <Example id="reference/expressions/collections/indexing"/>
+        <Example id="reference/expressions/collections/index-out-of-range"/>
+        <Example id="reference/expressions/collections/missing-key"/>
+        <Example id="reference/expressions/collections/index-type"/>
+        <Example id="reference/expressions/collections/string-index"/>
+
+        <h2>Slices</h2>
+        <p>
+            <code>list[start:end:step]</code> is a new List of the elements from <code>start</code>, included,
+            to <code>end</code>, excluded, taking one in <code>step</code>.
+        </p>
+        <ul>
+            <li>Every part is optional. Without a step, the step is 1. Without bounds, a positive step goes from the
+                first element to the last, and a negative step from the last to the first: <code>[::-1]</code> is
+                the List reversed.</li>
+            <li>A negative bound counts from the end, as an index does. A bound past either end is clamped, so a
+                slice never fails on its bounds; an empty range gives <code>[]</code>.</li>
+            <li>A step of zero is <Diag code="FLET2506"/> when the slice runs, written as a literal or not.</li>
+            <li>The result is a new <code>{"List<T>"}</code> its caller owns: <code>list[:]</code> is a copy,
+                and <code>view[:]</code> the way to get a mutable List from a <code>ReadList</code>. A copy is also how
+                a List is handed to a worker (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+            <li>A slice allocates, so a real-time callback may not take one.</li>
+            <li>Only Lists and their views have slices; a String or a Map is <Diag code="FLET2503"/> when the line runs.</li>
+        </ul>
+        <Example id="reference/expressions/collections/slices"/>
+        <Example id="reference/expressions/collections/slice-zero-step"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL share one implementation of slices.</li>
+            <li>native C: List and Map literals, indexing and slices compile; a slice that is only read is a view
+                into the List instead of a copy.</li>
+            <li>web: List and Map literals and indexing compile; slices are refused
+                (<Diag code="FLETJS002"/>).</li>
+        </ul>
+    </Page>;
+}

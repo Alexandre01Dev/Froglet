@@ -1,0 +1,19 @@
+error FLET1006: Unterminated string interpolation; expected '}'.
+  --> main.flet:2:15
+  |
+2 | print("value: ${n")
+  |               ^^
+
+error FLET1109: A string interpolation requires an expression between '${' and '}'.
+  --> main.flet:2:15
+  |
+2 | print("value: ${n")
+  |               ^^
+
+error FLET1103: Expected CloseParenthesisToken, found EndOfFileToken.
+  --> main.flet:3:1
+  |
+3 | 
+  | ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

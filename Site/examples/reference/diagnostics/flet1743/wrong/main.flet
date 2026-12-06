@@ -1,0 +1,2 @@
+use Acme.Twice;
+print(twice 21);

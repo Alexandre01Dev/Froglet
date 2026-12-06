@@ -1,0 +1,2 @@
+// Froglet has no bitwise operators.
+print(6 & 3)

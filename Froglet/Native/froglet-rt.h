@@ -38,6 +38,27 @@
 #endif
 
 /*
+ * The state a unit keeps between calls: the errors caught and thrown, the error objects, the empty and Boolean
+ * strings. A generated program is one translation unit, where this state is static. frog run --native may cut
+ * the unit into parts compiled in parallel (FletCUnitSplitter): every part then defines FROGLET_SPLIT_UNIT and
+ * the state is external, defined by the one part that also defines FROGLET_SPLIT_OWNER, so the parts share it
+ * as one unit would. FROGLET_UNIT_STATE_INIT(...) is an initialiser, written only where the state is defined.
+ * Every variable of the unit's state is declared with these: a static one would be one copy per part.
+ */
+#if !defined(FROGLET_SPLIT_UNIT) || defined(FROGLET_SPLIT_OWNER)
+#define FROGLET_UNIT_STATE_INIT(...) = __VA_ARGS__
+#else
+#define FROGLET_UNIT_STATE_INIT(...)
+#endif
+#if !defined(FROGLET_SPLIT_UNIT)
+#define FROGLET_UNIT_STATE static
+#elif defined(FROGLET_SPLIT_OWNER)
+#define FROGLET_UNIT_STATE
+#else
+#define FROGLET_UNIT_STATE extern
+#endif
+
+/*
  * The linkage of the few symbols froglet-rt.c defines: the cell pool, the cycle collector's root buffer and the
  * allocation counters. External by default, so a program and the generated unit it links share one of each. A
  * library built by `frog build --lib` compiles the runtime into its own translation unit with FROGLET_RT_PRIVATE
@@ -155,10 +176,14 @@ static inline void froglet_fail(FrogletStatus *status, const char *code, const c
             froglet_fail(status, FROGLET_DIVIDE_BY_ZERO, "Division by zero.");                    \
             return 0;                                                                            \
         }                                                                                         \
-        /* Remainder is not `checked` on the virtual machine, so MIN % -1 is 0 there rather than   \
-         * an error. C leaves it undefined, so the answer is stated rather than computed. */       \
-        if (left == (MIN) && right == -1)                                                         \
+        /* MIN % -1 is undefined in C. The virtual machine and the IL tier compute in 64 bits, where   \
+         * .NET's long.MinValue % -1 throws, and report FLET2003; a narrower MIN is an ordinary        \
+         * value in 64 bits there, whose remainder by -1 is 0. */                                      \
+        if (left == (MIN) && right == -1) {                                                       \
+            if ((int64_t)(MIN) == INT64_MIN)                                                      \
+                froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");           \
             return 0;                                                                             \
+        }                                                                                         \
         return left % right;                                                                      \
     }                                                                                             \
     static inline TYPE froglet_neg_##SUFFIX(TYPE value, FrogletStatus *status) {                  \
@@ -229,6 +254,44 @@ FROGLET_DEFINE_CHECKED_UNSIGNED(u8, uint8_t)
 FROGLET_DEFINE_CHECKED_UNSIGNED(u16, uint16_t)
 FROGLET_DEFINE_CHECKED_UNSIGNED(u32, uint32_t)
 FROGLET_DEFINE_CHECKED_UNSIGNED(u64, uint64_t)
+
+/*
+ * The same checked +, - and *, answering whether they succeeded rather than leaving the caller to read the
+ * status back. Generated code branches on the returned flag, which after inlining is the processor's overflow
+ * flag itself: `status->code` is memory a store through any pointer may alias, so reloading it after every
+ * operation costs a load and a compare in the hottest loops, where this costs one never-taken jump.
+ */
+#define FROGLET_DEFINE_CHECKED_TRY(SUFFIX, TYPE)                                                 \
+    static inline bool froglet_try_add_##SUFFIX(TYPE left, TYPE right, TYPE *out, FrogletStatus *status) { \
+        if (FROGLET_UNLIKELY(__builtin_add_overflow(left, right, out))) {                       \
+            froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");              \
+            return false;                                                                       \
+        }                                                                                       \
+        return true;                                                                            \
+    }                                                                                           \
+    static inline bool froglet_try_sub_##SUFFIX(TYPE left, TYPE right, TYPE *out, FrogletStatus *status) { \
+        if (FROGLET_UNLIKELY(__builtin_sub_overflow(left, right, out))) {                       \
+            froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");              \
+            return false;                                                                       \
+        }                                                                                       \
+        return true;                                                                            \
+    }                                                                                           \
+    static inline bool froglet_try_mul_##SUFFIX(TYPE left, TYPE right, TYPE *out, FrogletStatus *status) { \
+        if (FROGLET_UNLIKELY(__builtin_mul_overflow(left, right, out))) {                       \
+            froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");              \
+            return false;                                                                       \
+        }                                                                                       \
+        return true;                                                                            \
+    }
+
+FROGLET_DEFINE_CHECKED_TRY(i8, int8_t)
+FROGLET_DEFINE_CHECKED_TRY(i16, int16_t)
+FROGLET_DEFINE_CHECKED_TRY(i32, int32_t)
+FROGLET_DEFINE_CHECKED_TRY(i64, int64_t)
+FROGLET_DEFINE_CHECKED_TRY(u8, uint8_t)
+FROGLET_DEFINE_CHECKED_TRY(u16, uint16_t)
+FROGLET_DEFINE_CHECKED_TRY(u32, uint32_t)
+FROGLET_DEFINE_CHECKED_TRY(u64, uint64_t)
 
 /*
  * Floating point. Division by zero is an error in Froglet rather than an infinity, on both backends, which
@@ -696,6 +759,10 @@ FROGLET_RT_API void froglet_release_dead(FrogletValue value);
 FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
 FROGLET_RT_DATA FROGLET_RT_TLS size_t froglet_cycle_root_count;
 
+/* std.now(): seconds of a monotonic clock since this runtime first read it, as the virtual machine's FletClock.System
+ * counts from its first use. Defined in froglet-rt.c. */
+FROGLET_RT_API double froglet_clock_now(void);
+
 #ifdef FROGLET_TRACK_ALLOCATIONS
 /* Cells remembered as possible cycle roots, and collections run: zero for code that cannot form a cycle. */
 FROGLET_RT_DATA FROGLET_RT_TLS uint64_t froglet_cycle_candidates;
@@ -972,20 +1039,19 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
             froglet_cycle_candidate(child.payload.reference, child.kind);
         return;
     }
-    if (child.kind == FROGLET_LIST)
-        froglet_release_list(froglet_as_list(child));
-    else if (child.kind == FROGLET_RECORD || child.kind == FROGLET_ENUM || child.kind == FROGLET_ERROR)
-        froglet_release_cell(froglet_as_record(child));
-    else if (child.kind == FROGLET_STRING || child.kind == FROGLET_MAP)
+    /* A dying child that can hold references goes through the world's queue (froglet_release_dead), not by
+     * recursion: a chain nested through a list or a record's field would otherwise take one frame per link. */
+    if (child.kind == FROGLET_STRING || child.kind == FROGLET_MAP)
         froglet_release_text_or_map(child);
     else
         froglet_release_dead(child);
 }
 
 /*
- * Frees a cell whose count has reached zero, and whatever that frees in turn. A chain is walked
- * iteratively through its last field, so freeing a long one does not recurse once per link and overflow
- * the stack in the one place a program has already finished with the data.
+ * Frees a cell whose count has reached zero, and whatever that frees in turn. A chain through the last field is
+ * walked here, in a loop; any other field whose record dies is queued on the world (froglet_release_dead) and freed
+ * after, so no chain, through whichever field, recurses once per link and overflows the stack in the one place a
+ * program has already finished with the data.
  */
 FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
     while (record != NULL) {
@@ -1012,12 +1078,11 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                         froglet_cycle_candidate(field.payload.reference, field.kind);
                     continue;
                 }
-                FrogletRecord *child = froglet_as_record(field);
-                /* The last field continues the loop instead of recursing, so a chain is walked flat. */
+                /* The last field continues the loop; another is queued. */
                 if (index + 1 == field_count)
-                    next = child;
+                    next = froglet_as_record(field);
                 else
-                    froglet_release_cell(child);
+                    froglet_release_dead(field);
             }
         }
 
@@ -1911,6 +1976,8 @@ static inline FrogletValue froglet_dyn_neg(FrogletValue value, FrogletStatus *st
             FrogletValue left, FrogletValue right, FrogletStatus *status) {                        \
         if (!froglet_require_numbers(left, right, status))                                         \
             return false;                                                                          \
+        if (left.kind == FROGLET_INTEGER && right.kind == FROGLET_INTEGER)                         \
+            return froglet_as_i64(left) OPERATOR froglet_as_i64(right);                            \
         return froglet_to_f64(left) OPERATOR froglet_to_f64(right);                                \
     }
 
@@ -2534,9 +2601,9 @@ static inline bool froglet_cstr_equals(const char *left, const char *right) {
  *
  * Static per unit, like everything else in this header, because a unit is one thread's code.
  */
-FROGLET_MAYBE_UNUSED static froglet_error_value *froglet_caught_errors;
-FROGLET_MAYBE_UNUSED static int64_t froglet_caught_count;
-FROGLET_MAYBE_UNUSED static int64_t froglet_caught_capacity;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE froglet_error_value *froglet_caught_errors;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE int64_t froglet_caught_count;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE int64_t froglet_caught_capacity;
 
 /*
  * The runtime failures whose message the native runtime writes exactly as the interpreter does. Every other
@@ -2574,8 +2641,8 @@ static inline bool froglet_message_is_exact(const char *code, const char *messag
  * clean status, nothing else can write until it is caught, and the pointers are compared, so a runtime failure
  * is never mistaken for it.
  */
-FROGLET_MAYBE_UNUSED static froglet_error_value froglet_thrown_error;
-FROGLET_MAYBE_UNUSED static bool froglet_thrown_pending;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE froglet_error_value froglet_thrown_error;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE bool froglet_thrown_pending;
 
 static inline void froglet_throw(FrogletStatus *status, froglet_error_value error) {
     froglet_fail(status, error.code, error.message);
@@ -2799,13 +2866,43 @@ static inline FrogletValue froglet_error_message(froglet_error_value error, Frog
 
 /* ==== native-objects, part 2: error-class instances as Errors ========================================== */
 
-FROGLET_MAYBE_UNUSED static FrogletErrorObject *froglet_error_objects;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletErrorObject *froglet_error_objects;
 /* Entries whose instances were released when an entry point returned: their strings may still be what the
  * status the host reads names, so they are freed when the next entry point returns. */
-FROGLET_MAYBE_UNUSED static FrogletErrorObject *froglet_error_objects_retired;
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletErrorObject *froglet_error_objects_retired;
 
 /* A String as a C string in UTF-8, as .NET encodes one (see froglet_print_units); NULL when out of memory. */
 static inline char *froglet_text_to_cstr(const FrogletString *text) {
+    /* A narrow string's units are Latin-1: ASCII copies as it is, a unit above 0x7F takes two bytes. Taken
+     * before the general loop, which reads every unit through froglet_text_unit twice: writing a 2 MB dump
+     * through fopen/fwrite spent more time here than in the dump. */
+    if (!text->wide) {
+        const uint8_t *units = froglet_text_bytes(text);
+        size_t length = (size_t)text->length;
+        size_t high = 0;
+        for (size_t index = 0; index < length; index++)
+            high += units[index] >> 7;
+        char *out = (char *)malloc(length + high + 1);
+        if (out == NULL)
+            return NULL;
+        if (high == 0) {
+            memcpy(out, units, length);
+            out[length] = '\0';
+            return out;
+        }
+        size_t at = 0;
+        for (size_t index = 0; index < length; index++) {
+            uint8_t unit = units[index];
+            if (unit < 0x80u) {
+                out[at++] = (char)unit;
+            } else {
+                out[at++] = (char)(0xC0u | (unit >> 6));
+                out[at++] = (char)(0x80u | (unit & 0x3Fu));
+            }
+        }
+        out[at] = '\0';
+        return out;
+    }
     size_t bytes = 1;
     for (int pass = 0; pass < 2; pass++) {
         char *out = NULL;
@@ -2968,12 +3065,17 @@ static inline char *froglet_extern_text_arg(FrogletValue value, bool nullable, F
     if (status->code != NULL || (nullable && value.kind == FROGLET_NULL))
         return NULL;
     const FrogletString *text = froglet_as_text(value);
-    for (int64_t index = 0; index < text->length; index++) {
-        if (froglet_text_unit(text, index) == 0) {
-            froglet_fail(status, FROGLET_EXTERN_CONTRACT,
-                "A String passed to a native function contains U+0000, which a C string cannot hold.");
-            return NULL;
-        }
+    bool has_zero = false;
+    if (!text->wide) {
+        has_zero = text->length > 0 && memchr(froglet_text_bytes(text), 0, (size_t)text->length) != NULL;
+    } else {
+        for (int64_t index = 0; index < text->length && !has_zero; index++)
+            has_zero = froglet_text_unit(text, index) == 0;
+    }
+    if (has_zero) {
+        froglet_fail(status, FROGLET_EXTERN_CONTRACT,
+            "A String passed to a native function contains U+0000, which a C string cannot hold.");
+        return NULL;
     }
     char *bytes = froglet_text_to_cstr(text);
     if (bytes == NULL)

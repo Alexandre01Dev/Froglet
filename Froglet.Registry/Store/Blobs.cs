@@ -128,7 +128,10 @@ public sealed class FileBlobStore(string root) : IBlobStore
 /// <c>https://&lt;account&gt;.r2.cloudflarestorage.com</c> for R2, <c>https://s3.&lt;region&gt;.amazonaws.com</c>,
 /// <c>http://127.0.0.1:9000</c> for a local MinIO.
 /// </param>
+/// <param name="Bucket">The bucket the blobs are kept in.</param>
 /// <param name="Region"><c>auto</c> for R2.</param>
+/// <param name="AccessKeyId">The access key's id, read from the environment.</param>
+/// <param name="SecretAccessKey">The access key's secret, read from the environment.</param>
 public sealed record S3Options(Uri Endpoint, string Bucket, string Region, string AccessKeyId, string SecretAccessKey)
 {
     /// <summary>

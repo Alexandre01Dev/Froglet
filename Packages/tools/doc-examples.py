@@ -98,7 +98,7 @@ def examples_of(path):
         while after < len(lines) and DOC.match(lines[after]):
             after += 1
         declaration = lines[after].strip() if after < len(lines) else ""
-        title = re.sub(r"\s*[{;]\s*$", "", declaration)
+        title = declaration[:-1].rstrip() if declaration.endswith(("{", ";")) else declaration  # declaration is stripped
         title = re.sub(r"^export ", "", title)
         found.append((start + 1, code, title))
     return found

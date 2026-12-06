@@ -1,0 +1,4 @@
+// A comment: the computer skips it.
+print("Hello, frog!")
+print("I can count:", 1 + 2)
+print("And join text: " + "lily" + "pad")

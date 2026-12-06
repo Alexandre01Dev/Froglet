@@ -1,0 +1,1 @@
+{ "id": "reference/diagnostics/reading/one", "expectCodes": ["FLET1102"], "expectExit": 1 }

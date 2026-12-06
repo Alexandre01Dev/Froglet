@@ -1,0 +1,4 @@
+class Stack {
+    fun push<T>(value: T) {
+    }
+}

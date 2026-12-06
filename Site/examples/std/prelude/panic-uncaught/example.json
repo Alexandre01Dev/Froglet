@@ -1,0 +1,7 @@
+{
+  "id": "std/prelude/panic-uncaught",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2010"
+  ]
+}

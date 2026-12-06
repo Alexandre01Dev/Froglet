@@ -1,0 +1,2 @@
+const Int lives = 3;
+lives = 2;

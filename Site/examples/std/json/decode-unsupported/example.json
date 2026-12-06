@@ -1,0 +1,7 @@
+{
+  "id": "std/json/decode-unsupported",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET3306"
+  ]
+}

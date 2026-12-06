@@ -1,0 +1,224 @@
+/// A version's docs in three columns, as Starlight and docs.rs: the version's navigation, the content (at most 75
+/// characters wide), and "On this page". The content is a guide page, the API (its modules, a module and its symbols),
+/// the examples, the search's results, or every version of the package.
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Icon, Empty};
+import markdown.{Prose, MdNode, Tokens, CopyCode};
+
+// ───────── the navigation and "On this page" ─────────
+
+fun NavLink(item: m.NavItem): Node {
+    const current: String? = if (item.current) "page" else null;
+    if (item.code) {
+        return <li><a class={s.navLink(current: item.current)} href={item.href} aria-current={current}><code>{item.text}</code></a></li>;
+    }
+    return <li><a class={s.navLink(current: item.current)} href={item.href} aria-current={current}>{item.text}</a></li>;
+}
+
+fun NavList(items: List<m.NavItem>): Node {
+    return <ul class={s.navList}>{for (item in items) NavLink(item)}</ul>;
+}
+
+fun Navigation(nav: m.DocNav): Node {
+    var out: List<Node> = [
+        <form action={nav.search} method="get" role="search"><label class={s.srOnly} for="doc-search">Search the docs</label><input id="doc-search" class={s.input(site: true)} type="search" name="q" placeholder="Search the docs" maxlength="100"/></form>
+    ];
+    if (nav.guide.length > 0) {
+        out.add(<h2 class={s.navTitle}>Guide</h2>);
+        out.add(NavList(nav.guide));
+    }
+    out.add(<h2 class={s.navTitle}>API</h2>);
+    out.add(NavList(nav.api));
+    if (nav.more.length > 0) {
+        out.add(<h2 class={s.navTitle}>More</h2>);
+        out.add(NavList(nav.more));
+    }
+    out.add(<h2 class={s.navTitle}>For AI agents</h2>);
+    out.add(<ul class={s.navList}>{for (l in nav.agents) <li><a class={s.navLink} href={l.href}>{l.text}</a></li>}</ul>);
+    return <nav aria-label="Documentation">{out}</nav>;
+}
+
+fun NavOf(model: m.DocsModel): List<Node> {
+    var out: List<Node> = [];
+    const nav = model.nav;
+    if (nav != null) { out.add(Navigation(nav)); }
+    return out;
+}
+
+fun OnThisPage(toc: List<m.TocEntry>): List<Node> {
+    var out: List<Node> = [];
+    if (toc.length == 0) { return out; }
+    out.add(<h2 class={s.navTitle}>On this page</h2>);
+    out.add(<ul class={s.navList}>{for (t in toc) <li><a class={s.tocLink(deep: t.depth == 3)} href={"#" + t.id}>{t.text}</a></li>}</ul>);
+    return out;
+}
+
+// ───────── the kinds of symbols ─────────
+
+/// The colour of a symbol's kind, as frog-docs names kinds.
+export fun kindTone(kind: String): KindTone {
+    if (kind == "function" || kind == "method" || kind == "constructor") { return KindTone.info; }
+    if (kind == "class" || kind == "struct" || kind == "record" || kind == "interface" || kind == "trait" || kind == "typedef" || kind == "union") { return KindTone.violet; }
+    if (kind == "enum" || kind == "variant" || kind == "constant" || kind == "static") { return KindTone.warn; }
+    if (kind == "module") { return KindTone.accent; }
+    return KindTone.plain;
+}
+
+fun Kind(kind: String): Node {
+    return <span class={s.kind(tone: kindTone(kind))}>{kind}</span>;
+}
+
+// ───────── Markdown outside an article ─────────
+
+fun bareChildren(n: m.Md): List<Node> {
+    var out: List<Node> = [];
+    const none: List<m.Md> = [];
+    for (c in n.children ?? none) { out.add(Bare(c)); }
+    return out;
+}
+
+/// A parameter's description: Markdown in the page's own look, not an article's (no prose styles), its paragraphs
+/// without space around them.
+fun Bare(n: m.Md): Node {
+    const k = n.k;
+    if (k == "para") { return <p class={s.bareBlock}>{bareChildren(n)}</p>; }
+    if (k == "code-inline") { return <code>{n.text ?? ""}</code>; }
+    if (k == "link") { return <a href={n.href ?? "#"}>{bareChildren(n)}</a>; }
+    if (k == "em") { return <em>{bareChildren(n)}</em>; }
+    if (k == "strong") { return <strong>{bareChildren(n)}</strong>; }
+    return MdNode(n, false);
+}
+
+fun BareDoc(doc: m.Md?): List<Node> {
+    var out: List<Node> = [];
+    if (doc == null) { return out; }
+    const none: List<m.Md> = [];
+    for (c in doc.children ?? none) { out.add(Bare(c)); }
+    return out;
+}
+
+// ───────── a symbol ─────────
+
+fun SymbolName(sym: m.DocSymbol): Node {
+    if (sym.level == 2) { return <h2 class={s.symbolName}>{sym.name}</h2>; }
+    if (sym.level == 3) { return <h3 class={s.symbolName}>{sym.name}</h3>; }
+    if (sym.level == 4) { return <h4 class={s.symbolName}>{sym.name}</h4>; }
+    if (sym.level == 5) { return <h5 class={s.symbolName}>{sym.name}</h5>; }
+    return <h6 class={s.symbolName}>{sym.name}</h6>;
+}
+
+fun Params(sym: m.DocSymbol): List<Node> {
+    var out: List<Node> = [];
+    if (sym.params.length == 0) { return out; }
+    var rows: List<Node> = [];
+    var i = 0;
+    while (i < sym.params.length) {
+        const p = sym.params[i];
+        const last = i == sym.params.length - 1;
+        var type: List<Node> = [];
+        if (p.hasType) { type.add(<code>{Tokens(p.type)}</code>); }
+        rows.add(<tr><td class={s.paramName(last: last)}>{p.name}</td><td class={s.cell(last: last)}>{type}</td><td class={s.cell(last: last)}>{BareDoc(p.doc)}</td></tr>);
+        i += 1;
+    }
+    out.add(<div class={s.tableWrap}><table><thead><tr><th>Parameter</th><th>Type</th><th>Description</th></tr></thead><tbody>{rows}</tbody></table></div>);
+    return out;
+}
+
+fun Symbol(sym: m.DocSymbol, nested: Bool): Node {
+    var out: List<Node> = [
+        <div class={s.symbolHead}>{Kind(sym.kind)}{SymbolName(sym)}<a class={s.anchor} href={"#" + sym.anchor} aria-label={"Link to " + sym.qualifiedName}><Icon name="link" cls={s.icon}/></a></div>
+    ];
+    if (sym.hasSignature) {
+        out.add(<pre class={s.signature}><code class={s.preCode}>{Tokens(sym.signature)}</code><CopyCode/></pre>);
+    }
+    out.add(Article(sym.doc));
+    for (p in Params(sym)) { out.add(p); }
+    if (sym.hasReturns) {
+        out.add(<p><strong>Returns</strong> <code>{Tokens(sym.returns)}</code></p>);
+    }
+    if (sym.source != "") {
+        out.add(<p class={s.source}>{sym.source}</p>);
+    }
+    for (child in sym.children) { out.add(Symbol(child, true)); }
+    return <article class={s.symbol(nested: nested)} id={sym.anchor}>{out}</article>;
+}
+
+// ───────── the content, by kind ─────────
+
+/// An article of Markdown (none: an empty one, as the page always has it).
+fun Article(doc: m.Md?): Node {
+    const d = doc;
+    if (d != null) { return <div class={s.prose}>{Prose(d)}</div>; }
+    return <div class={s.prose}></div>;
+}
+
+fun PageBody(body: m.DocBody): List<Node> {
+    const out: List<Node> = [Article(body.doc)];
+    return out;
+}
+
+fun ApiBody(body: m.DocBody): List<Node> {
+    var out: List<Node> = [<h1>API of <span class={s.mono}>{body.name}</span> <span class={s.pill}>{body.version}</span></h1>];
+    if (body.modules.length == 0) {
+        out.add(Empty("No symbol", "This package documents no module."));
+    } else {
+        out.add(<ul class={s.list}>{for (mod in body.modules) <li class={s.listItem}><span>{Kind("module")} <a class={s.listName} href={mod.href}>{mod.name}</a></span><span class={s.muted}>{mod.summary}</span></li>}</ul>);
+    }
+    return out;
+}
+
+fun ModuleBody(body: m.DocBody): List<Node> {
+    var out: List<Node> = [<h1>{Kind("module")} <span class={s.mono}>{body.name}</span></h1>];
+    out.add(Article(body.doc));
+    if (body.symbols.length == 0) {
+        out.add(Empty("Nothing exported", "This module exports no symbol."));
+    }
+    for (sym in body.symbols) { out.add(Symbol(sym, false)); }
+    return out;
+}
+
+fun ExamplesBody(body: m.DocBody): List<Node> {
+    var out: List<Node> = [<h1>Examples</h1>];
+    for (e in body.examples) {
+        out.add(<section class={s.prose}><h2 class={s.proseH2(first: true)} id={e.id}>{e.title}</h2><p class={s.source}><a href={e.href}>{e.path}</a></p><pre class={s.codeBlock}><code class={s.preCode}>{Tokens(e.code)}</code><CopyCode/></pre></section>);
+    }
+    return out;
+}
+
+fun SearchBody(body: m.DocBody): List<Node> {
+    var out: List<Node> = [<h1>Results for “{body.query}”</h1>, <p class={s.muted}>{body.count}</p>];
+    if (body.hits.length == 0) {
+        out.add(Empty("Nothing matches", "Try a symbol's name or a word of a page."));
+    }
+    out.add(<ul class={s.searchResults}>{for (hit in body.hits) <li class={s.searchHit}>{Kind(hit.kind)} <a class={s.mono} href={hit.href}>{hit.title}</a><span class={s.snippet}>{hit.text}</span></li>}</ul>);
+    return out;
+}
+
+fun VersionsBody(body: m.DocBody): List<Node> {
+    const out: List<Node> = [<h1>{body.name}: every version</h1>, <ul>{for (v in body.versions) <li><a href={v.href}>{v.text}</a></li>}</ul>];
+    return out;
+}
+
+fun Content(body: m.DocBody): List<Node> {
+    if (body.kind == "api") { return ApiBody(body); }
+    if (body.kind == "module") { return ModuleBody(body); }
+    if (body.kind == "examples") { return ExamplesBody(body); }
+    if (body.kind == "search") { return SearchBody(body); }
+    if (body.kind == "versions") { return VersionsBody(body); }
+    return PageBody(body);
+}
+
+export fun DocsBody(model: m.DocsModel): List<Node> {
+    const out: List<Node> = [<div class={s.docsLayout}>
+        <aside class={s.docNav}>{NavOf(model)}</aside>
+        <article class={s.docContent}>
+            <div class={s.docCrumbs}><a href={model.packageHref}>{model.name}</a><span>/</span><span class={s.mono}>{model.version}</span><span>/</span><a href={model.versionsHref}>other versions</a></div>
+            {Content(model.body)}
+        </article>
+        <aside class={s.toc} aria-label="On this page">{OnThisPage(model.toc)}</aside>
+    </div>];
+    return out;
+}

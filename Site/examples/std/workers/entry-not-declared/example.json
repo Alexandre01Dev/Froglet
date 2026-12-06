@@ -1,0 +1,7 @@
+{
+  "id": "std/workers/entry-not-declared",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1981"
+  ]
+}

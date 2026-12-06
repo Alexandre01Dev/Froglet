@@ -1,0 +1,7 @@
+var scores = [12, 7, 30]
+print(scores, scores.length, typeOf(scores))
+print(scores[0], scores[2])
+
+scores.add(18)
+scores[1] = 9
+print(scores)

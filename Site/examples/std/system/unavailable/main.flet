@@ -1,0 +1,8 @@
+include std.system as system;
+
+print("available:", system.available())
+try {
+    print(system.pid())
+} catch (e: Error) {
+    print(e.code, e.message)
+}

@@ -1,0 +1,7 @@
+error FLET1206: Cannot assign to constant 'TWO'.
+  --> main.flet:4:1
+  |
+4 | TWO = 3
+  | ^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1206 shows why, with an example and its fix.

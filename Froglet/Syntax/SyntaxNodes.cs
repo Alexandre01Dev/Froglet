@@ -671,7 +671,9 @@ public sealed class ParameterSyntax(
     TypeReferenceSyntax? type = null,
     SyntaxToken? refKeyword = null,
     SyntaxToken? equalsToken = null,
-    ExpressionSyntax? defaultValue = null) : SyntaxNode
+    ExpressionSyntax? defaultValue = null,
+    SyntaxToken? countKeyword = null,
+    TypeReferenceSyntax? countType = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.Parameter;
 
@@ -685,6 +687,15 @@ public sealed class ParameterSyntax(
 
     public TypeReferenceSyntax? Type { get; } = type;
 
+    /// <summary>
+    /// The contextual <c>count</c> after an extern list parameter's type (<c>bytes: List&lt;UInt8&gt; count
+    /// UInt32</c>), naming the C integer its element count crosses as; null for any other parameter.
+    /// </summary>
+    public SyntaxToken? CountKeyword { get; } = countKeyword;
+
+    /// <summary>The integer type after <c>count</c>, or null.</summary>
+    public TypeReferenceSyntax? CountType { get; } = countType;
+
     /// <summary>The <c>=</c> introducing a default value, when the parameter declares one.</summary>
     public SyntaxToken? EqualsToken { get; } = equalsToken;
 
@@ -695,7 +706,7 @@ public sealed class ParameterSyntax(
 
     public override TextSpan Span => TextSpan.FromBounds(
         RefKeyword?.Span.Start ?? Identifier.Span.Start,
-        DefaultValue?.Span.End ?? Type?.Span.End ?? Identifier.Span.End);
+        DefaultValue?.Span.End ?? CountType?.Span.End ?? Type?.Span.End ?? Identifier.Span.End);
 }
 
 public sealed class FunctionDeclarationSyntax(

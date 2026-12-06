@@ -1,0 +1,6 @@
+var empty = PersistentList()
+var one = empty.add("lily")
+var two = one.add("reed")
+var changed = two.set(0, "lotus")
+print(empty.length, one, two, changed)
+print(two.removeLast(), two.last, two.contains("reed"), changed[-1])

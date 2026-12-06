@@ -1,0 +1,3 @@
+class Enemy { var hp: Int = 1; }
+Any thing = Enemy();
+var e = (Enemy) thing;

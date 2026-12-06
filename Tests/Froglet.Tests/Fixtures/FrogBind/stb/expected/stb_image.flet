@@ -1,0 +1,6 @@
+// stb_image.flet — the package's API. frog bind wrote it once and never overwrites it: it is yours.
+// The C API is in stb_image_raw.flet, regenerated from the headers; users import this file.
+import stb_image_raw.*;
+
+// Wrap the raw API here: return Result<T, String> where the library returns error codes, keep each
+// handle inside a class that is Disposable so callers can write `using`, and export only what users need.

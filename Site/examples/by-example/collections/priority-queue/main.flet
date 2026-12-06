@@ -1,0 +1,9 @@
+PriorityQueue<String> jobs = PriorityQueue()
+jobs.push("water plants", 3)
+jobs.push("feed frog", 1)
+jobs.push("clean pond", 3)
+jobs.push("buy flies", 2)
+print(jobs.peek(), jobs.length)
+while (jobs.length > 0) {
+    print(jobs.pop())
+}

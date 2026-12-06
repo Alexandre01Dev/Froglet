@@ -1,0 +1,16 @@
+class Entity { var name = "thing" }
+class Enemy extends Entity { var damage = 3 }
+class Boss extends Enemy { var phase = 2 }
+fun describe(thing: Entity): String {
+    return match (thing) {
+        Boss boss => "boss in phase " + str(boss.phase)    // most specific first
+        Enemy enemy => "enemy dealing " + str(enemy.damage)
+        _ => "harmless " + thing.name
+    }
+}
+print(describe(Boss()), describe(Enemy()), describe(Entity()))
+Any document = ["a", "b"]
+print(match (document) { List tags => tags.length, String one => 1, _ => 0 })
+print(match (document) { String _ => "text", _ => "not text" })   // T _ tests without binding
+enum Slot { Empty, Full(Entity) }
+print(match (Slot.Full(Boss())) { .Full(Boss b) => b.phase, .Full(_) => 0, .Empty => -1 })

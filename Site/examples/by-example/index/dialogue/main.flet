@@ -1,0 +1,12 @@
+// A dialogue written in the dialogue language (Editors/Languages/dialogue), included as a typed Froglet module: its
+// lowering exports the class Tavern, built from the header's parameters, and the enum TavernScene of its scenes.
+// Run it with `frog run main.flet`; `frog lower tavern.dlg` prints the Froglet it becomes.
+include "tavern.dlg" as tavern;
+
+var rich = tavern.Tavern("Ada", 7);
+print("lines said", rich.run(TavernScene.intro, [0, 0]));
+
+// With 2 gold the drink is not offered: the only option is the door.
+List<Int> none = [];
+var poor = tavern.Tavern("Bo", 2);
+print("lines said", poor.run(TavernScene.intro, none));

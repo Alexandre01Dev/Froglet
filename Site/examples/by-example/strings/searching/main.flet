@@ -1,0 +1,3 @@
+var text = "frog and toad"
+print(text.contains("and"), text.startsWith("frog"), text.endsWith("toad"))
+print(text.indexOf("and"), text.indexOf("newt"))

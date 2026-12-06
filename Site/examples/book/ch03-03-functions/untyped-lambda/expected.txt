@@ -1,0 +1,6 @@
+error FLET2005: Parameter 'f' expects 'fun(Int): Int', but received 'Function'.
+  --> main.flet:4:7
+  |
+4 | print(twice(fun(x) => x * 2, 3))   // the lambda's types are not inferred from fun(Int): Int
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

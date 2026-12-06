@@ -1,0 +1,4 @@
+include std.dom;
+export fun Tag(): Node {
+    return <p class="a" class="b">text</p>;
+}

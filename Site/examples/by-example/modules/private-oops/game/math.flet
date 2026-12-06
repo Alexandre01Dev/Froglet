@@ -1,0 +1,7 @@
+export fun isOdd(value: Int): Bool {
+    return value % 2 != 0
+}
+
+fun isEven(value: Int): Bool {
+    return value % 2 == 0
+}

@@ -1,0 +1,10 @@
+class Tag {
+    readonly name: String
+    init(name: String) { this.name = name }
+    fun equals(other: Tag): Bool { return this.name == other.name }
+    fun hashCode(): Int { return this.name.length }
+    fun toString(): String { return "#" + this.name }
+}
+Map<Tag, Int> uses = {}
+uses[Tag("frog")] = 3
+print(Tag("frog") == Tag("frog"), uses[Tag("frog")], Tag("pond"), [Tag("a")].contains(Tag("a")))

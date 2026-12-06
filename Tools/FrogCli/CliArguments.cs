@@ -11,20 +11,26 @@ internal sealed class CliArguments
 {
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
-        "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
+        "registry", "token", "read-token", "scope", "packages", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "key", "label",
-        "from", "only"
+        "page",
+        "from", "only", "owner", "tiers",
+        "kind", "targets", "platforms", "forbid", "license", "description", "to"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
-    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg", "allow-capability" };
+    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal)
+    {
+        "invoke", "arg", "allow-capability", "dep", "as", "allow-native-tool", "accept"
+    };
 
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
-        "no-sign", "undo", "allow-signer-change", "print-native-files", "all",
-        "yes", "self", "recursive", "check", "map"
+        "no-sign", "undo", "allow-signer-change", "print-native-files", "all", "mod", "strip",
+        "yes", "self", "recursive", "check", "map", "no-install", "offline", "shim", "prune", "no-packages", "syntax-only",
+        "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev", "accept-findings"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -44,9 +50,25 @@ internal sealed class CliArguments
 
     public string? Value(string name) => _values.GetValueOrDefault(name);
 
+    /// <summary>
+    /// The words after <c>bind</c>, untouched: <c>frog bind</c> takes compiler-style options (<c>-I</c>, <c>-D</c>) and
+    /// a <c>--lib</c> with a value, so it reads its own command line (Cli.Bind).
+    /// </summary>
+    public List<string> BindArguments { get; } = [];
+
     public static CliArguments Parse(string[] args)
     {
         CliArguments result = new();
+        if (args.Length > 0 && args[0] == "bind")
+        {
+            result.Command = "bind";
+            result.BindArguments.AddRange(args[1..]);
+            if (args.Skip(1).Any(argument => argument is "--help" or "-h"))
+                result._flags.Add("help");
+            if (args.Skip(1).Any(argument => argument is "--plain" or "--no-color"))
+                result._flags.Add("plain");
+            return result;
+        }
         for (int index = 0; index < args.Length; index++)
         {
             string argument = args[index];
@@ -120,6 +142,12 @@ internal sealed class CliArguments
                 result.Command = argument;
             else
                 result.Positionals.Add(argument);
+            // frog x <command> [args…]: what follows the command is the tool's, word for word, never frog's options.
+            if (result.Command == "x" && result.Positionals.Count == 1)
+            {
+                result.Passthrough.AddRange(args[(index + 1)..]);
+                break;
+            }
         }
         return result;
     }

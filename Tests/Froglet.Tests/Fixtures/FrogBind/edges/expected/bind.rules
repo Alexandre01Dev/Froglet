@@ -1,0 +1,28 @@
+lang c
+lib edges
+header vendor/edges.h
+includedir vendor/include
+define EDGES_FEATURE=1
+handle edges_ruled Ruled close edges_ruled_finish
+owned edges_db_root
+borrowed edges_db_new
+free edges_db_title edges_string_free
+borrowed edges_db_name
+param edges_read buffer ref List<UInt8>
+skip edges_skipped_by_rule
+rename edges_renamed edges_better
+macro EDGES_MAX(a: int, b: int): int
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle edges_ctx EdgesCtx close <function>  # not applied: no function named like a release takes a edges_ctx *, so it stays a Pointer
+# handle edges_db EdgesDb close edges_close  # default: the one function that takes a edges_db * and is named like a release
+# handle edges_two EdgesTwo close edges_two_destroy  # not applied: 2 candidates (edges_two_destroy, edges_two_free), so it stays a Pointer until a rule picks one
+# param edges_bytes data List<UInt8>  # default: a const void * followed by its size_t count is one byte list
+# param edges_ctx_fill out ref Pointer?  # default: a edges_ctx ** is an out-pointer the library fills
+# owned edges_db_dup  # default: named like an owner ('dup'), so its edges_db is a new EdgesDb
+# free edges_db_label <release function>  # not applied: a char * result is copied and left to the library unless a rule names its release
+# borrowed edges_db_parent  # default: not named like an owner, so its edges_db * stays a Pointer (a handle would release it)
+# param edges_fill buffer List<UInt8>  # default: a uint8_t * followed by its size_t count is one list
+# param edges_names names ref Pointer?  # default: a char ** is an out-pointer the library fills
+# borrowed edges_ruled_make  # default: not named like an owner, so its edges_ruled * stays a Pointer (a handle would release it)
+# param edges_string_free text Pointer?  # default: edges_string_free is the release a free rule names; Froglet calls it on the text itself

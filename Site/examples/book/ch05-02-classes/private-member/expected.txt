@@ -1,0 +1,7 @@
+error FLET1411: Field 'balance' is private to class 'Account'.
+  --> main.flet:9:7
+  |
+9 | print(a.balance)
+  |       ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

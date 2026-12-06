@@ -1,0 +1,55 @@
+error FLET1910: A fragment (<>…</>) is not supported: give the markup one root element.
+  --> view.fletx:3:12
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |            ^^
+
+error FLET1102: Expected an expression, found '/'.
+  --> view.fletx:3:21
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                     ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> view.fletx:3:22
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                      ^
+
+error FLET1102: Expected an expression, found '<'.
+  --> view.fletx:3:24
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                        ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> view.fletx:3:25
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                         ^
+
+error FLET1102: Expected an expression, found '/'.
+  --> view.fletx:3:31
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                               ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> view.fletx:3:32
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                                ^
+
+error FLET1102: Expected an expression, found '<'.
+  --> view.fletx:3:34
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                                  ^
+
+error FLET1102: Expected an expression, found '>'.
+  --> view.fletx:3:36
+  |
+3 |     return <><p>one</p><p>two</p></>;
+  |                                    ^
+error: Compilation failed: 9 errors
+  → frog explain FLET1102 shows why, with an example and its fix.

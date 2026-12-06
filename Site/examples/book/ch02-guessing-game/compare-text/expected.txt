@@ -1,0 +1,7 @@
+error FLET1224: Operator '<' requires numeric operands, but found 'String' and 'Int'.
+  --> main.flet:3:5
+  |
+3 | if (guess < secret) {
+  |     ^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

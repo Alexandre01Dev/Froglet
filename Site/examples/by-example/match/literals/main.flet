@@ -1,0 +1,12 @@
+fun describe(n: Int): String {
+    return match (n) {
+        0 => "zero",
+        -1 => "minus one",
+        1 => "one",
+        _ => "many"
+    }
+}
+
+print(describe(0), describe(-1), describe(1), describe(42))
+var word = "toad"
+print(match (word) { "frog" => 1, "toad" => 2, _ => 0 })

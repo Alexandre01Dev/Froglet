@@ -1,0 +1,3 @@
+handler starts level1
+after emit
+handler resumes with level1 data

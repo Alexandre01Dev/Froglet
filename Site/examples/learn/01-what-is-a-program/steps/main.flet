@@ -1,0 +1,4 @@
+print("Fill the kettle.")
+print("Switch it on.")
+print("Wait for the water to boil.")
+print("Pour the water on the tea.")

@@ -1,0 +1,13 @@
+error FLET1001: Unexpected character '''.
+  --> main.flet:1:14
+  |
+1 | var letter = 'a'        // strings use double quotes only
+  |              ^
+
+error FLET1001: Unexpected character '''.
+  --> main.flet:1:16
+  |
+1 | var letter = 'a'        // strings use double quotes only
+  |                ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1001 shows why, with an example and its fix.

@@ -1,0 +1,13 @@
+class Entity { var name: String = "entity" }
+class Enemy extends Entity { var damage: Int = 3 }
+class Turret {
+    var target: Entity
+    init(t: Entity) { this.target = t }
+    fun fire(): Int {
+        if (this.target is Enemy enemy) {        // bind a name instead
+            return enemy.damage
+        }
+        return 0
+    }
+}
+print(Turret(Enemy()).fire(), Turret(Entity()).fire())

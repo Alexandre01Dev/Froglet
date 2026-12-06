@@ -1,0 +1,16 @@
+import std.sync.{Channel}
+fun produce(ch: Channel) {
+    for (i in 0..3) {
+        ch.send(i).detach()
+    }
+    ch.close()
+}
+fun consume(ch: Channel) {
+    for await (item in ch) {
+        print("got", item)
+    }
+    print("closed")
+}
+var ch = Channel()
+consume(ch).detach()
+produce(ch)

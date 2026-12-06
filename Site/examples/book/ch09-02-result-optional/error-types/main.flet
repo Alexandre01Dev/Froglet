@@ -1,0 +1,35 @@
+enum ConfigError { Missing(String), OutOfRange(String, Int) }
+
+fun setting(values: Map<String, Int>, name: String, low: Int, high: Int): Result<Int, ConfigError> {
+    Int? value = values.get(name)
+    if (value == null) {
+        return Err(ConfigError.Missing(name))
+    }
+    if (value < low || value > high) {
+        return Err(ConfigError.OutOfRange(name, value))
+    }
+    return Ok(value)
+}
+
+fun load(values: Map<String, Int>): Result<String, ConfigError> {
+    var width = setting(values, "width", 1, 4000)?
+    var height = setting(values, "height", 1, 4000)?
+    return Ok("${width} x ${height}")
+}
+
+fun explain(error: ConfigError): String {
+    return match (error) {
+        .Missing(name) => "missing ${name}",
+        .OutOfRange(name, value) => "${name} ${value} is out of range"
+    }
+}
+
+Map<String, Int> good = {width: 800, height: 600}
+Map<String, Int> tall = {width: 800, height: 9000}
+Map<String, Int> empty = {}
+for (values in [good, tall, empty]) {
+    match (load(values)) {
+        Ok(size) => print("window", size),
+        Err(error) => print(explain(error))
+    }
+}

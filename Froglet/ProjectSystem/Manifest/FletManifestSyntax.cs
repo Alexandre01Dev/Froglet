@@ -124,9 +124,11 @@ public sealed class FletManifestDocument
         FletManifestValue? name,
         TextSpan openBrace,
         TextSpan? closeBrace,
-        IReadOnlyList<FletManifestEntrySyntax> entries)
+        IReadOnlyList<FletManifestEntrySyntax> entries,
+        bool isPack = false)
     {
         Source = source;
+        IsPack = isPack;
         ProjectKeyword = projectKeyword;
         Name = name;
         OpenBrace = openBrace;
@@ -136,6 +138,13 @@ public sealed class FletManifestDocument
 
     public SourceText Source { get; }
 
+    /// <summary>
+    /// Whether the header is <c>pack</c>: a package with no code that brings the packages of its <c>packages { }</c>
+    /// block (Docs/DESIGN-PACKS.md).
+    /// </summary>
+    public bool IsPack { get; }
+
+    /// <summary>The header word, <c>project</c> or <c>pack</c>.</summary>
     public TextSpan ProjectKeyword { get; }
 
     /// <summary>The package name after <c>project</c>, or null for <c>project { … }</c>.</summary>
@@ -178,13 +187,24 @@ public static class FletManifestSyntax
     /// <summary>
     /// Whether <paramref name="text"/> is a project block: after blank lines and comments (<c>#</c>, <c>//</c>,
     /// <c>/* */</c>), its first word is <c>project</c> followed by a name or <c>{</c>. <c>project</c> was never a
-    /// valid first word of the line format.
+    /// valid first word of the line format. A pack's manifest starts with <c>pack</c> instead, which was never one
+    /// either (Docs/DESIGN-PACKS.md).
     /// </summary>
     public static bool IsBlock(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         int index = SkipBlanksAndComments(text, 0);
-        const string keyword = "project";
+        return StartsWithHeader(text, index, ProjectHeader) || StartsWithHeader(text, index, PackHeader);
+    }
+
+    /// <summary>The header word of a project's block.</summary>
+    public const string ProjectHeader = "project";
+
+    /// <summary>The header word of a pack's block.</summary>
+    public const string PackHeader = "pack";
+
+    private static bool StartsWithHeader(string text, int index, string keyword)
+    {
         if (string.CompareOrdinal(text, index, keyword, 0, keyword.Length) != 0)
             return false;
         int after = index + keyword.Length;
@@ -194,8 +214,22 @@ public static class FletManifestSyntax
         return next is ' ' or '\t' or '{' or '\r' or '\n' or '/';
     }
 
-    internal static int SkipBlanksAndComments(string text, int index)
+    /// <summary>
+    /// Whether <paramref name="text"/> holds nothing but blanks and comments (<c>#</c>, <c>//</c>, closed
+    /// <c>/* */</c>): a manifest not written yet, which says nothing in either format. A <c>/*</c> never closed is not
+    /// empty: it would hide what follows it.
+    /// </summary>
+    public static bool IsEmpty(string text)
     {
+        ArgumentNullException.ThrowIfNull(text);
+        return SkipBlanksAndComments(text, 0, out bool unclosed) == text.Length && !unclosed;
+    }
+
+    internal static int SkipBlanksAndComments(string text, int index) => SkipBlanksAndComments(text, index, out _);
+
+    private static int SkipBlanksAndComments(string text, int index, out bool unclosedComment)
+    {
+        unclosedComment = false;
         while (index < text.Length)
         {
             char current = text[index];
@@ -213,6 +247,7 @@ public static class FletManifestSyntax
             if (current == '/' && index + 1 < text.Length && text[index + 1] == '*')
             {
                 int end = text.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                unclosedComment = end < 0;
                 index = end < 0 ? text.Length : end + 2;
                 continue;
             }
@@ -241,7 +276,7 @@ public static class FletManifestSyntax
     {
         private readonly SourceText _source;
         private readonly DiagnosticBag _diagnostics;
-        private readonly IReadOnlyList<SyntaxToken> _tokens;
+        private readonly List<SyntaxToken> _tokens;
         private int _position;
         private int _entryCount;
         private bool _limitReported;
@@ -312,12 +347,13 @@ public static class FletManifestSyntax
         {
             SkipNewLines();
             SyntaxToken keyword = Current;
-            if (!IsWord(keyword) || keyword.Text != "project")
+            if (!IsWord(keyword) || keyword.Text is not (ProjectHeader or PackHeader))
             {
                 Report(keyword.Span.Length == 0 ? new TextSpan(keyword.Position, 0) : keyword.Span,
                     "Expected 'project <name> {' at the start of the manifest.");
                 return null;
             }
+            bool isPack = keyword.Text == PackHeader;
             Next();
 
             FletManifestValue? name = null;
@@ -326,13 +362,20 @@ public static class FletManifestSyntax
             else if (Current.Kind == SyntaxKind.StringToken)
             {
                 // Reported once: the string is skipped, so the '{' that follows is not reported missing too.
-                Report(Next().Span, "The project's name is written without quotes: project weather { … }.");
+                Report(Next().Span, isPack
+                    ? "The pack's name is written without quotes: pack frogengine.gamekit { … }."
+                    : "The project's name is written without quotes: project weather { … }.");
+            }
+            else if (isPack)
+            {
+                // A pack exists to be published and added by name: it always has one.
+                Report(Current.Span, "A pack is named: pack owner.name { … }.");
             }
 
             SkipNewLines();
             if (Current.Kind != SyntaxKind.OpenBraceToken)
             {
-                Report(Current.Span, "Expected '{' after 'project" + (name is null ? "" : " " + name.Text) + "'.");
+                Report(Current.Span, $"Expected '{{' after '{keyword.Text}" + (name is null ? "" : " " + name.Text) + "'.");
                 return null;
             }
             TextSpan open = Next().Span;
@@ -343,7 +386,7 @@ public static class FletManifestSyntax
             {
                 Report(Current.Span, "Only comments may follow the project's closing '}'.");
             }
-            return new FletManifestDocument(_source, keyword.Span, name, open, close, entries);
+            return new FletManifestDocument(_source, keyword.Span, name, open, close, entries, isPack);
         }
 
         /// <summary>Entries up to the closing brace, which is consumed; null when the file ends first.</summary>

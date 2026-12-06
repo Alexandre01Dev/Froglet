@@ -1,0 +1,11 @@
+class Res : Disposable {
+    var name: String = ""
+    init(name: String) { this.name = name }
+    fun dispose() { print("dispose", this.name) }
+}
+
+using var outer = Res("outer") {
+    using var inner = Res("inner") {
+        print("using", outer.name, "and", inner.name)
+    }
+}

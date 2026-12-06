@@ -1,0 +1,8 @@
+fun parsePercent(n: Int): Result<Int, String> {
+    return Ok(n)
+}
+
+fun show(n: Int) {
+    var p = parsePercent(n)?
+    print(p)
+}

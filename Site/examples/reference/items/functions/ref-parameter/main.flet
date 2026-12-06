@@ -1,0 +1,6 @@
+fun addTen(ref value: Int) {
+    value += 10
+}
+var score = 5
+addTen(ref score)               // 'ref' again at the call
+print(score)

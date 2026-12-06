@@ -1,0 +1,13 @@
+var served = 0
+
+fun serve(): Int {
+    served += 1
+    return served
+}
+
+fun main() {
+    var worker = Worker.spawn(serve)
+    print(await worker.join())
+}
+
+main().detach()

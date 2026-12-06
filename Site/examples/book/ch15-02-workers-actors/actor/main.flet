@@ -1,0 +1,32 @@
+import std.actors.{ Reply, Supervisor, Strategy, spawn, send, call, answer, restartCount };
+
+// The messages a counter understands.
+enum Counter { Add(Int), Get(Reply<Int>), Fail }
+
+// The actor's handler: the state it had and one message in, the next state out.
+async fun count(total: Int, message: Counter): Int {
+    match (message) {
+        Counter.Add(n) => { return total + n }
+        Counter.Get(reply) => {
+            answer(reply, total)
+            return total
+        }
+        Counter.Fail => { throw Error("Boom", "asked to fail") }
+    }
+}
+
+fun main() {
+    var counters = Supervisor("counters", Strategy.OneForOne, maxRestarts: 3, period: 5s)
+    var counter = spawn(name: "counter", initial: 0, handle: count, supervisor: counters)
+    await send(counter, Counter.Add(2))
+    await send(counter, Counter.Add(3))
+    Int total = await call<Counter, Int>(counter, fun(reply) => Counter.Get(reply), timeout: 1s)
+    print("total:", total)
+
+    await send(counter, Counter.Fail)
+    Int after = await call<Counter, Int>(counter, fun(reply) => Counter.Get(reply), timeout: 1s)
+    print("after the failure:", after, "- restarts:", restartCount(counter))
+    await counters.stop()
+}
+
+main().detach()

@@ -1,0 +1,7 @@
+{
+  "id": "std/streams/bad-settings",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2032"
+  ]
+}

@@ -1,0 +1,5 @@
+exclude std
+import std.{print, str}
+
+print("only", str(2), "names from std")
+print(max(1, 2))

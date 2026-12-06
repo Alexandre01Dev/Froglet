@@ -1,0 +1,25 @@
+fun orElse<T, E>(result: Result<T, E>, fallback: T): T {
+    return match (result) {
+        Ok(value) => value,
+        Err(_) => fallback
+    }
+}
+
+fun orThrow<T>(result: Result<T, String>): T {
+    return match (result) {
+        Ok(value) => value,
+        Err(message) => throw Error("RESULT", message)
+    }
+}
+
+fun divide(a: Int, b: Int): Result<Int, String> {
+    return if (b == 0) Err("division by zero") else Ok(a / b)
+}
+
+print(orElse(divide(10, 2), -1), orElse(divide(10, 0), -1))
+print(orThrow(divide(9, 3)))
+try {
+    print(orThrow(divide(1, 0)))
+} catch (error: Error) {
+    print(error.code, error.message)
+}

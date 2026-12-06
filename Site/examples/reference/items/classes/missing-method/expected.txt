@@ -1,0 +1,7 @@
+error FLET1426: Class 'Circle' must implement abstract method 'area'.
+  --> main.flet:4:7
+  |
+4 | class Circle extends Shape { }
+  |       ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

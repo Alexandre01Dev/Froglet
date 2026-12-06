@@ -1,0 +1,3 @@
+Int n = 3
+print("n = " + n)                     // + takes two numbers or two Strings
+print("a" < "b")                      // < takes numbers only

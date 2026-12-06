@@ -69,7 +69,7 @@ public sealed class DiagnosticsPublisher : IAsyncDisposable
         lock (_queueGate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_operations.Writer.TryWrite(new PublicationOperation(operation, cancellationToken, completion)))
+            if (!_operations.Writer.TryWrite(new PublicationOperation(operation, completion, cancellationToken)))
                 throw new InvalidOperationException("The diagnostics publication queue is closed.");
         }
 
@@ -236,6 +236,6 @@ public sealed class DiagnosticsPublisher : IAsyncDisposable
 
     private sealed record PublicationOperation(
         Func<CancellationToken, Task> Execute,
-        CancellationToken CancellationToken,
-        TaskCompletionSource Completion);
+        TaskCompletionSource Completion,
+        CancellationToken CancellationToken);
 }

@@ -1,0 +1,5 @@
+Int secret = 42
+String guess = "50"     // text, as a line typed by a player would be
+if (guess < secret) {
+    print("too small")
+}

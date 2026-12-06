@@ -1,0 +1,14 @@
+import std.actors.{ spawn, send }
+
+enum Light { On, Off }
+
+async fun switchLight(lit: Bool, message: Light): Bool {
+    return message == Light.On
+}
+
+fun main() {
+    var lamp = spawn(name: "lamp", initial: false, handle: switchLight)
+    await send(lamp, "on")
+}
+
+main().detach()

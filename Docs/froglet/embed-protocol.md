@@ -1,4 +1,4 @@
-# froglet-embed/1 — running Froglet in a page
+# froglet-embed/2 — running Froglet in a page
 
 The contract between a **host page** and the **runtime frame** that runs Froglet code for it, and the code block the
 host turns into its own editor. frogpkg's runnable examples use it; another site (a docs site such as frog-docs, a
@@ -43,21 +43,30 @@ for sites that cannot follow the build id.
 
 ## Messages
 
-Every message is a plain object `{ protocol: "froglet-embed/1", type, … }`, sent with `postMessage`. A receiver checks
+Every message is a plain object `{ protocol: "froglet-embed/2", type, … }`, sent with `postMessage`. A receiver checks
 `event.source` (the host: its frame's `contentWindow`, and the run origin; the frame: `window.parent`) and drops
 whatever does not parse, without answering. The host posts to the run origin only. The frame learns the host's origin
 from its first `init` and posts everything else to that origin only.
+
+/2 is /1 with several files, an input, declared capabilities and a budget on `run`, the file and phase of a
+diagnostic, and the exit reasons `invalid` and `not-runnable`. Every /1 message is a /2 message: both sides read
+`froglet-embed/1` and `froglet-embed/2`, and the frame answers in the protocol of its host's `init`, so a host page
+still on /1 (a cached copy) keeps working.
 
 ### Host → runtime frame
 
 | Type | Fields | Meaning |
 |---|---|---|
 | `init` | `package?: { name, version }`, `surfaces?: ["console"]` | Load the runtime and the package's closure. Once per frame; a frame serves one package version. |
-| `run` | `runId` (`[A-Za-z0-9_-]{1,64}`), `files: { "main.flet": source }`, `stdin?`, `trace?: true` | Run. A new `run` while one is running cancels it (run-on-edit). With `trace`, the run also reports the values its lines computed (a `values` event); it runs a little slower (the instructions the trace watches leave the VM's fast path), never differently. |
+| `run` | `runId` (`[A-Za-z0-9_-]{1,64}`), `files: { "main.flet": source, "util.flet": source, … }`, `stdin?`, `caps?: [name]`, `budget?`, `trace?: true` | Run `main.flet`; the other files are modules it imports (`import util.{twice};`). `stdin` is what `readLine()` reads. `caps` are the capabilities the example declares: a run that needs one the runtime does not give (none today) is not run and exits 69, `not-runnable`, so the host shows the example's expected output instead. `budget` is its instruction budget. A new `run` while one is running cancels it (run-on-edit). With `trace`, the run also reports the values its lines computed (a `values` event); it runs a little slower (the instructions the trace watches leave the VM's fast path), never differently. |
 | `stop` | `runId?` | Stop the run in progress (all runs when no id). |
 | `lsp` | `requestId`, `message` (JSON-RPC 2.0 object) | One request or notification for the language server. |
 
-Limits: 64 KiB of source, one file (`main.flet`) in this version, 256 KiB per LSP message.
+Limits, the same as Froglet.CodeRun's (`Froglet.CodeRun/README.md`), so what a page sends is what CI checked: at most
+16 files named `[a-z_][a-z0-9_]{0,63}.flet` (no Windows device name), one of them `main.flet`, 64 KiB each and 256 KiB
+in all; 64 KiB of input; 16 capabilities, each `[a-z][a-z0-9-]{0,31}` (which ones exist is the runner's to say: an
+unknown one makes the example invalid, exit 65); a budget of at most 100 million instructions; 256 KiB per LSP
+message.
 
 ### Runtime frame → host
 
@@ -69,10 +78,12 @@ Limits: 64 KiB of source, one file (`main.flet`) in this version, 256 KiB per LS
 | `lsp` | `requestId`, `messages` or `error` | The language server's answer: the response, then its notifications (`publishDiagnostics`). |
 
 Run events, in order: `started`; `stdout` (`text`, `truncated`); `stderr` (`text`); `values` (traced runs only:
-`values`, `truncated`); `diagnostics` (`diagnostics`: `{ code, message, severity, line, column, endLine, endColumn }`,
-1-based); `exit` (`code`, `wallMs`, `reason?`: `timeout`, `stopped`, `cancelled`, `failed`). Exit codes are the
-playground's: 0 success, 1 compile error, 2 runtime error (budget: FLET5001), 70 playground failure, 124 time limit,
-130 stopped. Budgets: 10 million instructions, 5 s, 64 KiB of output.
+`values`, `truncated`); `diagnostics` (`diagnostics`: `{ code, message, severity, file, phase, line, column, endLine,
+endColumn }`, 1-based; `file` is `main.flet`, another file of the example or a package's, `phase` is `compile`,
+`runtime` or `host`; the code block shows those of `main.flet` on its lines); `exit` (`code`, `wallMs`, `reason?`:
+`timeout`, `stopped`, `cancelled`, `failed`, `invalid`, `not-runnable`). Exit codes are Froglet.CodeRun's: 0 success,
+1 compile error, 2 runtime error (budget: FLET5001), 65 invalid example (FLETPG07), 69 not run (FLETPG08), 70 runner
+failure, 124 time limit, 130 stopped. Budgets: 10 million instructions unless the run says, 5 s, 64 KiB of output.
 
 ### Values
 

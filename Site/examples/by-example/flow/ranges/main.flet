@@ -1,0 +1,9 @@
+for (i in 0..3) {
+    print("up", i)
+}
+for (i in 10..0 step -4) {
+    print("down", i)
+}
+for (i in 5..5) {
+    print("never printed")
+}

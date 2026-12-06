@@ -37,6 +37,24 @@ public static class FrogSignatures
     public static byte[] Message(string name, string version, string integrity) =>
         Encoding.UTF8.GetBytes(MessagePrefix + name + "\n" + version + "\n" + integrity + "\n");
 
+    private const string ModMessagePrefix = "fletmod-sig-v1\n";
+
+    /// <summary>
+    /// The exact bytes a mod's author signs: its name, its version and the digest of its manifest, which lists the
+    /// digest of every other file. Another prefix than a package's, so neither signature passes for the other.
+    /// </summary>
+    public static byte[] ModMessage(string name, string version, string manifestDigest) =>
+        Encoding.UTF8.GetBytes(ModMessagePrefix + name + "\n" + version + "\n" + manifestDigest + "\n");
+
+    /// <summary>Signs a mod (<see cref="ModMessage"/>) with its author's private seed.</summary>
+    public static FrogSignature SignMod(byte[] privateSeed, string name, string version, string manifestDigest) =>
+        SignBytes(privateSeed, ModMessage(name, version, manifestDigest));
+
+    /// <summary>Whether <paramref name="signature"/> signs this mod. Untrusted input: never an exception.</summary>
+    public static bool VerifyMod(
+        FrogSignature? signature, string name, string version, string manifestDigest, out string? reason) =>
+        VerifyBytes(signature, ModMessage(name, version, manifestDigest), "the mod", out reason);
+
     /// <summary>The key id of a public key: <c>ed25519:</c> + the first 20 bytes of its SHA-256, in hex.</summary>
     public static string Fingerprint(ReadOnlySpan<byte> publicKey) =>
         Algorithm + ":" + Convert.ToHexString(SHA256.HashData(publicKey)[..20]).ToLowerInvariant();
@@ -56,12 +74,14 @@ public static class FrogSignatures
     }
 
     /// <summary>Signs a version with the publisher's private seed.</summary>
-    public static FrogSignature Sign(byte[] privateSeed, string name, string version, string integrity)
+    public static FrogSignature Sign(byte[] privateSeed, string name, string version, string integrity) =>
+        SignBytes(privateSeed, Message(name, version, integrity));
+
+    private static FrogSignature SignBytes(byte[] privateSeed, byte[] message)
     {
         byte[] publicKey = PublicKeyOf(privateSeed);
         Ed25519Signer signer = new();
         signer.Init(true, new Ed25519PrivateKeyParameters(privateSeed, 0));
-        byte[] message = Message(name, version, integrity);
         signer.BlockUpdate(message, 0, message.Length);
         byte[] value = signer.GenerateSignature();
         return new FrogSignature(Algorithm, Fingerprint(publicKey), Convert.ToBase64String(publicKey), Convert.ToBase64String(value));
@@ -75,7 +95,10 @@ public static class FrogSignatures
         Verify(signature, name, version, integrity, out _);
 
     /// <summary>As <see cref="Verify(FrogSignature?, string, string, string)"/>, with the reason of a refusal.</summary>
-    public static bool Verify(FrogSignature? signature, string name, string version, string integrity, out string? reason)
+    public static bool Verify(FrogSignature? signature, string name, string version, string integrity, out string? reason) =>
+        VerifyBytes(signature, Message(name, version, integrity), "the package", out reason);
+
+    private static bool VerifyBytes(FrogSignature? signature, byte[] message, string what, out string? reason)
     {
         reason = null;
         if (signature is null)
@@ -107,7 +130,6 @@ public static class FrogSignatures
         {
             Ed25519Signer verifier = new();
             verifier.Init(false, new Ed25519PublicKeyParameters(publicKey, 0));
-            byte[] message = Message(name, version, integrity);
             verifier.BlockUpdate(message, 0, message.Length);
             if (verifier.VerifySignature(value))
                 return true;
@@ -116,7 +138,7 @@ public static class FrogSignatures
         {
             // A public key that is not a curve point: invalid, like any other forgery.
         }
-        reason = "the signature does not match the package";
+        reason = $"the signature does not match {what}";
         return false;
     }
 

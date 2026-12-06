@@ -56,6 +56,13 @@ public sealed class FrogPackageResolverTests
     [InlineData(">=1.3.0-beta.1 <2.0.0", "1.4.0-beta.1", false)]
     [InlineData("^1.3.0-beta.1", "1.3.0", true)]
     [InlineData("1.2.3+build.5", "1.2.3", true)]
+    // Only an upper bound past the largest number is refused: these need none.
+    [InlineData("=2147483647.0.0", "2147483647.0.0", true)]
+    [InlineData(">=2147483647", "2147483647.1.0", true)]
+    [InlineData("<2147483647", "2147483646.9.9", true)]
+    [InlineData("^1.2147483647.0", "1.2147483647.5", true)]
+    [InlineData("1.2147483647.0", "1.2147483647.0", true)]
+    [InlineData(">1.2147483647.0", "1.2147483647.1", true)]
     public void RangesFollowNpmSemantics(string range, string version, bool expected)
     {
         Assert.True(FletVersionRange.TryParse(range, out FletVersionRange? parsed, out string? error), error);
@@ -74,6 +81,13 @@ public sealed class FrogPackageResolverTests
     [InlineData("1.0.0 ||")]
     [InlineData("1.0.0 - ")]
     [InlineData("abc")]
+    [InlineData("^2147483647")]
+    [InlineData(">2147483647")]
+    [InlineData("~1.2147483647")]
+    [InlineData("^0.0.2147483647")]
+    [InlineData("2147483647.x")]
+    [InlineData("1.0.0 - 2147483647")]
+    [InlineData("<=1.2147483647")]
     public void InvalidRangesAreRejectedWithAReason(string range)
     {
         Assert.False(FletVersionRange.TryParse(range, out _, out string? error));
@@ -311,6 +325,17 @@ public sealed class FrogPackageResolverTests
     }
 
     [Fact]
+    public void AnIntegrityIsSha256AndSixtyFourLowercaseHexDigits()
+    {
+        string hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        Assert.True(FletDependencyLock.IsIntegrity("sha256:" + hex));
+        Assert.False(FletDependencyLock.IsIntegrity("sha256:" + hex.ToUpperInvariant()));
+        Assert.False(FletDependencyLock.IsIntegrity("sha256:" + hex[..^1] + "g"));
+        Assert.False(FletDependencyLock.IsIntegrity("sha256:" + hex[1..]));
+        Assert.False(FletDependencyLock.IsIntegrity("sha512:" + hex));
+    }
+
+    [Fact]
     public async Task LockRoundTripsByteForByte()
     {
         MemoryRegistry registry = new MemoryRegistry().Add("a", "1.0.0", ("b", "^2")).Add("b", "2.3.4+meta", froglet: "0.1");
@@ -329,7 +354,8 @@ public sealed class FrogPackageResolverTests
     }
 
     [Theory]
-    [InlineData("""{"formatVersion": 2, "packages": {}}""")]
+    [InlineData("""{"formatVersion": 3, "packages": {}}""")]
+    [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0.0", "integrity": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "aiSkills": {"usage": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}}}""")]
     [InlineData("""{"packages": {}}""")]
     [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0.0", "integrity": "md5:abc"}}}""")]
     [InlineData("""{"formatVersion": 1, "packages": {"a": {"version": "1.0", "integrity": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}}}""")]
@@ -402,7 +428,14 @@ public sealed class FrogPackageResolverTests
     [InlineData("native sqlite3 linux-x64 /abs/lib.so", "FLET1512")]
     [InlineData("native sqlite3 linux-x64", "FLET1512")]
     [InlineData("license MIT\nlicense GPL", "FLET1517")]
-    [InlineData("registry a b", "FLET1518")]
+    [InlineData("registry a b c", "FLET1518")]
+    [InlineData("registry Work https://work.example", "FLET1518")]
+    [InlineData("registry work https://work.example\nregistry work https://other.example", "FLET1518")]
+    [InlineData("registry work https://work.example\nregistry other https://WORK.example/", "FLET1518")]
+    [InlineData("registry work https://user:secret@work.example", "FLET1518")]
+    [InlineData("registry https://user:secret@work.example", "FLET1518")]
+    [InlineData("dependency json ^1 registry work", "FLET1516")]
+    [InlineData("dependency json path", "FLET1516")]
     public void InvalidPackageLinesAreDiagnosed(string manifest, string code)
     {
         FletProjectManifestResult result = FletProjectManifest.Parse(manifest);
@@ -509,9 +542,22 @@ public sealed class FrogPackageResolverTests
             return this;
         }
 
-        public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_packages.TryGetValue(name, out List<FrogPublishedVersion>? versions)
-                ? new FrogPackageIndex(name, versions)
+        private readonly Dictionary<string, string> _moved = new(StringComparer.Ordinal);
+
+        /// <summary>Marks <paramref name="name"/> as moved to <paramref name="target"/>, as a registry alias does.</summary>
+        public MemoryRegistry Move(string name, string target)
+        {
+            _moved[name] = target;
+            return this;
+        }
+
+        public Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default)
+        {
+            bool known = _packages.TryGetValue(name, out List<FrogPublishedVersion>? versions);
+            string? moved = _moved.GetValueOrDefault(name);
+            return Task.FromResult(known || moved is not null
+                ? new FrogPackageIndex(name, versions ?? [], MovedTo: moved)
                 : null);
+        }
     }
 }

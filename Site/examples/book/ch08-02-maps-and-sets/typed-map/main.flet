@@ -1,0 +1,2 @@
+Map<String, Int> stock = {apples: 12}
+stock["pears"] = "four"

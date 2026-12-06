@@ -1,0 +1,5 @@
+Int big = 9223372036854775807          // Int is a signed 64-bit integer
+print(big, -big - 1)
+print(7 / 2, -7 / 2, 7 % 3, -7 % 3)     // division truncates toward zero; % takes the dividend's sign
+print(1 + 2 * 3, (1 + 2) * 3)
+print(typeOf(42), 3 is Int, 3 is Float) // an Int is also a Float at run time

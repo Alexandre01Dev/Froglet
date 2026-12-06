@@ -1,0 +1,2 @@
+frog loses 3
+frog gains 2

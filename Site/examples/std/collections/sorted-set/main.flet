@@ -1,0 +1,8 @@
+var scores = SortedSet()
+scores.add(40)
+scores.add(10)
+scores.add(30)
+print(scores.add(10), scores, scores.first, scores.last)
+print(scores.floor(35), scores.ceiling(35), scores.floor(5) == null)
+print(scores.range(10, 40))
+print(scores.remove(30), scores.contains(30), scores.length)

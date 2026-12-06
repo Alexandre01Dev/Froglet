@@ -1,0 +1,1 @@
+var flags = 6 & 3       // Froglet has no bitwise operators

@@ -1,4 +1,4 @@
-// Runnable examples, the host side of froglet-embed/1 (Docs/froglet/embed-protocol.md). frogpkg's pages load this
+// Runnable examples, the host side of froglet-embed/2 (Docs/froglet/embed-protocol.md). frogpkg's pages load this
 // module on the reader's first click on Run or Edit, never before (app.js); another site can import it and call
 // enhance(). Nothing here runs Froglet: the code runs in the page's runtime frame, served from the run origin
 // (another host than the page's: its cookies, storage and DOM are out of reach), and comes back as run events that an
@@ -15,7 +15,7 @@
 //               worker, the frame stays
 //
 // Blocks: an element with data-froglet-run, data-package and data-version (optional: data-surface, default
-// "console"; data-run-on-edit; data-values="off" to show no values) holding a <pre><code> and a .run-bar with
+// "console"; data-run-on-edit; data-values="off" to show no values) holding a <pre><code> and a .run-bar (or [data-run-bar]) with
 // [data-run] and [data-edit] buttons. After a run, each line shows the values it computed (the runtime's trace).
 // Elements are created and filled with textContent: nothing a frame sends becomes markup.
 
@@ -103,7 +103,10 @@ function consoleSurface(block) {
                 write(event.text, "stderr");
             } else if (event.kind === "exit") {
                 if (!wrote) write(event.reason === "cancelled" ? "(replaced by a newer run)" : "(no output)", "note");
-                const how = { timeout: "time limit reached", stopped: "stopped", cancelled: "replaced", failed: "could not run" }[event.reason];
+                const how = {
+                    timeout: "time limit reached", stopped: "stopped", cancelled: "replaced", failed: "could not run",
+                    invalid: "not a valid example", "not-runnable": "not run in a page",
+                }[event.reason];
                 state.textContent = `Exit ${event.code}${how ? ` · ${how}` : ""}${event.wallMs != null ? ` · ${Math.round(event.wallMs)} ms` : ""}`;
             }
         },
@@ -188,10 +191,15 @@ class RuntimeFrame {
         this.frame.contentWindow?.postMessage(message(type, fields), this.origin);
     }
 
-    async run(runId, source, onEvent, { trace = false } = {}) {
+    /**
+     * Runs source as main.flet. files adds the example's other modules (util.flet…), stdin is what readLine() reads,
+     * caps the capabilities it declares (a run the runtime cannot give exits 69, "not-runnable"), budget its
+     * instructions.
+     */
+    async run(runId, source, onEvent, { trace = false, files = {}, stdin = null, caps = [], budget = undefined } = {}) {
         await this.ready;
         this.listeners.set(runId, onEvent);
-        this.post("run", { runId, files: { "main.flet": source }, trace });
+        this.post("run", { runId, files: { ...files, "main.flet": source }, stdin, caps, budget, trace });
     }
 
     async stop(runId) {
@@ -330,9 +338,12 @@ async function stateOf(block, frames) {
                 },
             });
         }
-        const bar = block.querySelector(".run-bar");
-        state.stopButton = button("Stop", "data-stop");
-        state.resetButton = button("Reset", "data-reset");
+        // The bar is [data-run-bar] (frogpkg's pages, whose classes are MOSS's) or .run-bar; Stop and Reset take the
+        // look of the bar's own buttons.
+        const bar = block.querySelector("[data-run-bar], .run-bar");
+        const like = state.editButton ?? state.runButton;
+        state.stopButton = button("Stop", "data-stop", like);
+        state.resetButton = button("Reset", "data-reset", like);
         state.stopButton.hidden = true;
         state.resetButton.hidden = true;
         if (state.editButton) state.editButton.after(state.stopButton, state.resetButton);
@@ -350,10 +361,10 @@ async function stateOf(block, frames) {
     return state.ready;
 }
 
-function button(text, attribute) {
+function button(text, attribute, like) {
     const element = document.createElement("button");
     element.type = "button";
-    element.className = "btn btn-sm";
+    element.className = like?.className || "btn btn-sm";
     element.setAttribute(attribute, "");
     element.textContent = text;
     return element;
@@ -393,7 +404,8 @@ function run(state) {
         if (state.runId !== runId && event.kind !== "exit") return;
         surface.event(event);
         if (event.kind === "values") surface.values?.(event.values, state.code?.showValues(event.values) ?? 0);
-        if (event.kind === "diagnostics") state.code?.showDiagnostics(event.diagnostics);
+        // The block is main.flet: another file's diagnostics are in the output, not on its lines.
+        if (event.kind === "diagnostics") state.code?.showDiagnostics(event.diagnostics.filter(item => item.file === "main.flet"));
         if (event.kind === "exit" && state.runId === runId) {
             state.runId = null;
             state.stopButton.hidden = true;
@@ -478,7 +490,7 @@ export async function activate(block, action, options = {}) {
  */
 export function enhance(root = document, options = {}) {
     for (const block of root.querySelectorAll("[data-froglet-run]")) {
-        const bar = block.querySelector(".run-bar");
+        const bar = block.querySelector("[data-run-bar], .run-bar");
         if (!bar || !block.dataset.package || !block.dataset.version) continue;
         bar.hidden = false;
         block.querySelector("[data-run]")?.addEventListener("click", () => activate(block, "run", options));

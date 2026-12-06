@@ -1,0 +1,1 @@
+{ "id": "reference/items/visibility/duplicate-export", "expectCodes": ["FLET1304"], "expectExit": 1 }

@@ -1,0 +1,4 @@
+include std.dom;
+export fun Box(): Node {
+    return <div className="box">text</div>;
+}

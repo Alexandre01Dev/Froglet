@@ -1,0 +1,24 @@
+class Connection : Disposable {
+    var name: String = ""
+
+    init(name: String) {
+        this.name = name
+        print("connect", name)
+    }
+
+    fun dispose() {
+        print("disconnect", this.name)
+    }
+}
+
+using Connection db = Connection("db") {
+    print("query on", db.name)
+}
+
+try {
+    using Connection cache = Connection("cache") {
+        throw Error("TIMEOUT", "cache too slow")
+    }
+} catch (error: Error) {
+    print("caught", error.code)
+}

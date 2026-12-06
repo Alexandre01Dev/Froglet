@@ -1,0 +1,13 @@
+error FLET1861: Int32 constant 'TWO' needs an integer literal.
+  --> main.flet:2:24
+  |
+2 |     const TWO: Int32 = 1 + 1
+  |                        ^^^^^
+
+error FLET1202: Undefined name 'TWO'.
+  --> main.flet:4:7
+  |
+4 | print(TWO)
+  |       ^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1202 shows why, with an example and its fix.

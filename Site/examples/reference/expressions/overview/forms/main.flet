@@ -1,0 +1,14 @@
+enum Dir { North, South }
+record Point { x: Int, y: Int }
+
+var n = 3                                   // a literal
+var label = "n is ${n * 2}"                 // an interpolated string
+var p = Point(x: 1, y: 2)                   // a call (here a record's constructor)
+var moved = p with { x: 5 }                 // a copy with one field changed
+var xs = [n, n + 1]                         // a list literal
+var ints = List<Int>()                      // a construction with type arguments
+Dir d = .South                              // a variant named by the expected type
+var twice = fun(v: Int): Int => v * 2       // a lambda
+var sign = if (n > 0) "positive" else "not positive"
+var word = match (n) { 1 => "one", 3 => "three", _ => "many" }
+print(label, moved, xs, ints, d, twice(n), sign, word)

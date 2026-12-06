@@ -1,0 +1,13 @@
+error FLET1292: A positional argument cannot follow a named argument.
+  --> main.flet:2:24
+  |
+2 | print(area(width: 2.0, 3.0))
+  |                        ^^^
+
+error FLET1293: Function 'area' is missing an argument for parameter 'height'.
+  --> main.flet:2:7
+  |
+2 | print(area(width: 2.0, 3.0))
+  |       ^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

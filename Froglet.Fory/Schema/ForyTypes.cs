@@ -476,10 +476,7 @@ internal sealed class ForyBinary : ForyType
     private static FletValue ReadBytes(ref ForyReader reader, ForyDecoder decoder, ReadOnlySpan<byte> bytes)
     {
         decoder.Spend(ref reader, bytes.Length / 8);
-        long[] items = new long[bytes.Length];
-        for (int index = 0; index < items.Length; index++)
-            items[index] = bytes[index];
-        return decoder.NewIntegerList(items);
+        return decoder.NewByteList(bytes.ToArray());
     }
 
     public override string Fingerprint(HashSet<ForyType> visiting) => ((int)TypeId).ToString();
@@ -490,6 +487,12 @@ internal static class ForyBytes
 {
     public static void CopyToBytes(FletList list, Span<byte> target)
     {
+        if (list.Form == FletListForm.UInt8)
+        {
+            // Already bytes, every one in range.
+            list.ByteSpan.CopyTo(target);
+            return;
+        }
         if (list.HoldsIntegers)
         {
             ReadOnlySpan<long> integers = list.IntegerSpan;

@@ -230,7 +230,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>Arity check that accounts for defaults: between the required count and the parameter count.</summary>
-    private bool IsArityValid(CallExpressionSyntax boundCall, IReadOnlyList<ParameterSyntax> parameters) =>
+    private static bool IsArityValid(CallExpressionSyntax boundCall, IReadOnlyList<ParameterSyntax> parameters) =>
         boundCall.Arguments.Count >= CountRequiredParameters(parameters) &&
         boundCall.Arguments.Count <= parameters.Count;
 

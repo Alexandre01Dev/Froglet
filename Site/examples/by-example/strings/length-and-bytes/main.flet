@@ -1,0 +1,3 @@
+print("frog".length, "été".length, "🐸".length)
+print("été".utf8Length, "🐸".utf8Length)
+print(toUtf8("é"), fromUtf8(toUtf8("ok")))

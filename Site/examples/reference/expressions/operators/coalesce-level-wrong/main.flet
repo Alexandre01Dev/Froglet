@@ -1,0 +1,2 @@
+Bool ready = true
+print(ready || false ?? true)     // (ready || false) ?? true: the left side is a Bool

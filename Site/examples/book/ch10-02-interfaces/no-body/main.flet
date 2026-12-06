@@ -1,0 +1,4 @@
+interface Named {
+    fun name(): String
+    fun greet(): String { return "hello " + this.name() }
+}

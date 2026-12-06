@@ -1,0 +1,6 @@
+@allow(FLET2801)
+fun adapt(value: Any): String {
+    return str(value)
+}
+
+print(adapt(42))

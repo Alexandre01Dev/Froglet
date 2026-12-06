@@ -240,6 +240,8 @@ internal sealed partial class CFunctionEmitter
             default:
                 if (name is not null && CNativeFunctions.TryGet(name, arguments, out CNativeFunctions.Native? native))
                     return TryEmitTableNative(index, state, depth, arguments, native!, out reason);
+                if (name is not null && HostCalls)
+                    return TryEmitHostCall(index, name, state, depth, arguments, out reason);
                 reason = new FletCFallbackReason(
                     "FLETC1502",
                     $"The C backend has no C implementation of the host function '{name ?? "(unknown)"}' with " +
@@ -274,7 +276,11 @@ internal sealed partial class CFunctionEmitter
         {
             IlValueType source = Effective(state, first + argument);
             IlValueType target = native.Parameters[argument];
-            if (ConversionCanFail(source, target))
+            // A typed list shares FrogletValue with Any and with every other list layout, so no conversion would
+            // check it: the C implementation reads its items as that layout, and only that list may reach it.
+            bool uncheckedList = CValueModel.TryGetListElement(module, target.DynamicTypeName) is not null &&
+                                 source.DynamicTypeName != target.DynamicTypeName;
+            if (uncheckedList || ConversionCanFail(source, target))
             {
                 reason = UnsupportedText($"'{native.CFunction}' given a '{source.DisplayName}' it would have to check");
                 return false;
@@ -411,6 +417,7 @@ internal sealed partial class CFunctionEmitter
     private bool TryEmitPrint(int index, FlowState state, int depth, int arguments, out FletCFallbackReason? reason)
     {
         reason = null;
+        EmitHostFlushBeforePrint();
         int first = depth - arguments;
         for (int argument = 0; argument < arguments; argument++)
         {

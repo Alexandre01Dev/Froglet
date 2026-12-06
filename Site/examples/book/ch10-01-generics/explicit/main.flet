@@ -1,0 +1,9 @@
+fun wrap<T>(value: T): List<T> {
+    return [value]
+}
+
+List<Float> a = wrap<Float>(1)
+var b = wrap(1)
+print(a, b, typeOf(a))
+a.add(0.5)
+print(a)

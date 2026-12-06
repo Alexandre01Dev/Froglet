@@ -1,0 +1,1 @@
+{"id":"reference/expressions/null-operators/assign-if-null-wrong","expectExit":1,"expectCodes":["FLET1236"]}

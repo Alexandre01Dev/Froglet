@@ -1,0 +1,12 @@
+class Entity { var name: String = "entity" }
+class Enemy extends Entity { var damage: Int = 3 }
+class Turret {
+    var target: Entity
+    init(t: Entity) { this.target = t }
+    fun fire(): Int {
+        if (this.target is Enemy) {
+            return this.target.damage            // a var field can change: it is not narrowed
+        }
+        return 0
+    }
+}

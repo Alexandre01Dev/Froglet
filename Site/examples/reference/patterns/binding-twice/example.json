@@ -1,0 +1,1 @@
+{"id":"reference/patterns/binding-twice","expectExit":1,"expectCodes":["FLET1201"]}

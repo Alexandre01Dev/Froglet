@@ -290,10 +290,10 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         }
         """));
 
-    private async Task PublishText(IFrogRegistry registry, string version) =>
+    private async Task PublishText(FrogFolderRegistry registry, string version) =>
         await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(TextProject(version))).Archive, null);
 
-    private async Task PublishJson(IFrogRegistry registry, string version, string textRange) =>
+    private async Task PublishJson(FrogFolderRegistry registry, string version, string textRange) =>
         await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(JsonProject(version, textRange))).Archive, null);
 
     private string Project(string name, string manifest, params (string Path, string Content)[] files)

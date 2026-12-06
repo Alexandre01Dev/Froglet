@@ -1,0 +1,25 @@
+fun keep<T>(items: List<T>, test: fun(T): Bool): List<T> {
+    List<T> kept = []
+    for (item in items) {
+        if (test(item)) {
+            kept.add(item)
+        }
+    }
+    return kept
+}
+
+fun largest<T>(items: List<T>, before: fun(T, T): Bool): T? {
+    T? best = null
+    for (item in items) {
+        if (best == null || before(best, item)) {
+            best = item
+        }
+    }
+    return best
+}
+
+var evens = keep([1, 2, 3, 4], fun(n: Int): Bool { return n % 2 == 0 })
+var short = keep(["frog", "toad", "newt", "axolotl"], fun(s: String): Bool { return s.length <= 4 })
+print(evens, short)
+String? longest = largest(["frog", "axolotl", "newt"], fun(a: String, b: String): Bool { return a.length < b.length })
+print("${longest}")

@@ -35,10 +35,10 @@ web pages (home, package, publisher, account), a README rendered safely, docs pe
 | F4 | Compatibility | **protocol v1 unchanged** (byte for byte on the index) + **v2** under `/api/v2/`; discovery at `GET /.well-known/frogpkg.json` | no existing client breaks; the index's new fields (`signature`) are optional and ignored by older clients |
 | F5 | Signatures | **Ed25519** (BouncyCastle, MIT, managed); the publisher signs `frogpkg-sig-v1\n<name>\n<version>\n<sha256>\n`; header `Frog-Signature` on `PUT v1/packages` | binds the signature to the name and version (no replay on another package). .NET 10 has no standalone Ed25519; no home-made cryptography |
 | F6 | What a signature guarantees | once a publisher has a key, **the server refuses their unsigned publishes** (a stolen token alone publishes nothing); the client checks the signature, **pins the key in `frog.lock`** (`signer`) and refuses a key change, or a return to unsigned, without `--allow-signer-change` | a compromised registry can change the index and the archive, but not the key pinned in existing projects (trust on first use, as with SSH) |
-| F7 | Verified publisher | a badge set by an administrator (`frogpkg admin verify <publisher>`), dated and logged; domain verification (`/.well-known/frogpkg-keys.json`) later | the server makes no outgoing request (it listens on 127.0.0.1 only) |
+| F7 | Verified publisher | a badge set by an administrator (`frogpkg admin verify <publisher>`), dated and logged; a verified domain is a second badge, on the owner (F10: a DNS TXT record, recorded by an administrator on the local network) | the server makes no outgoing request (it listens on 127.0.0.1 only) |
 | F8 | Tokens | `frogpkg_` + 256 bits, stored as SHA-256, **scopes** (`publish`, `yank`, `keys`), an optional list of packages, an **expiry** (90 days by default), revocable, last use recorded | least privilege; a CI token does not manage keys |
 | F9 | Accounts | PBKDF2-SHA256 passwords with 600,000 iterations; a random `__Host-` session cookie (stored hashed), `HttpOnly`, `SameSite=Strict`, 14 days; CSRF by a synchronizer token plus `Origin` / `Sec-Fetch-Site` checks | OWASP practice, no dependency |
-| F10 | Reserved names | `std http froglet frog frogpkg frogengine lilyframe lily` and any name starting with `lilyframe_`, `frog_`, `froglet_` (Froglet names have no dot: `lilyframe.*` becomes `lilyframe_*`); granted by an administrator | D21 |
+| F10 | Names and owners (**the user's decision, 2026-12-05**: « propriétaire.nom ») | A package is **`owner.name`**, exactly two parts, and that is its import path. The owner is an account or an **organisation** (members publish under it; it always keeps an admin); accounts and organisations share one namespace. `std` and `froglet` belong to the language (nobody, administrators included); `ReservedOwners` (`frog frogpkg frogengine lilyframe lily` and route names) go to administrators only; a new owner that looks like an existing, reserved or language owner (`FrogNames.AreConfusable`) is refused. A **verified domain** is a badge on the owner (TXT `_frogpkg.<domain>` = `frogpkg-owner=<owner> <challenge>`), never part of a name; on the local network an administrator records it. The packages without an owner move by **alias** (`frogpkg admin alias`, `movedTo` in the v1 index): the old name resolves, installs with a deprecation note and is locked under the new one; `frog migrate` rewrites projects. The reserved names and prefixes from before (`lilyframe_`, `frog_`, `froglet_`) hold names without an owner only, and are retired once the migration is done | owners make a name's authority visible (npm scopes, JSR, Go modules) without a deeper hierarchy; look-alikes are checked once per owner, not per package; D21 |
 | F11 | README and docs | Markdig with **raw HTML disabled**, URLs filtered in the syntax tree (http, https, mailto, safe relative paths), external images not loaded, `rel="nofollow noopener noreferrer ugc"`; a strict CSP without inline script | XSS impossible by construction, not by a blacklist |
 | F12 | Docs per version (**the user's decision, relayed on 2026-12-02**: frog-docs need not generate a site; "a file format that frogpkg can understand and display properly") | A **documentation package** in the archive, under `docs/`: `frogdoc.json`, Markdown pages (symbol links ``[`sym`]``), `api.json` (frog-docs' model, format 1), examples. `frog publish` builds it; the registry **validates it at publish time** (codes FD001-FD009, a clear refusal) and **shows it with its own theme**: pages, the API by module, cross-links, a server-side search, examples. The AI mode comes from the package. The format is frog-docs' `FORMAT.md` (v0 awaited); the registry follows the shape proposed on the `docs-frogpkg` thread | one rendering, safe (no script, sanitized Markdown), and docs readable without the registry |
 | F13 | Exposure | listens on **127.0.0.1 only**; any other address needs `--allow-remote`; no service installed | the agents' rules; deployment is a question (Q4) |
@@ -133,9 +133,41 @@ What is missing:
 - **Third-party sites.** `frame-ancestors` stays the registry's own origin. Opening it, public hosting of the
   playground and a licence for embedding are the user's decisions; then a site needs only the module and the frames.
 
+## 4c. AI skills in packages (2026-12-06)
+
+The user asked for packages to carry skills an AI coding agent loads, defended against hostile ones, in six layers:
+text only; checked at publish; everything visible on frogpkg; off by default and enabled per project after reading
+(the lock pins each accepted skill by hash); provenance (signature, cooldown, yank, reports, quarantine); generated
+from the API docs by default. Built on `feat/ai-skills`; the user-facing account is PACKAGES.md and FROGPKG.md,
+"AI skills".
+
+Decisions:
+- **One rule set, two places.** frog and frogpkg run the same checks (`FrogAiSkills`, `FrogAiRules`, rules version
+  1), at pack, publish, install, enable and export. A registry therefore cannot exempt one archive: a contested
+  refusal goes to the administrators (`frogpkg admin ai refusals`), and a false positive is fixed in the rules.
+- **Two families refused, the rest flagged** (the user, 2026-12-06): downloading and running code or turning
+  confirmations off (FAI011), and reading or sending credential stores (FAI012), plus everything that hides text
+  from a reader. Other findings are published, shown, and accepted with `--accept-findings` when enabling.
+- **Normalise, then match.** Patterns run on the raw text, on a folded copy (confusables, width, leet, letters
+  spelled one at a time, split words) and on decoded copies (percent, entities, escapes, base64, hex, ROT13, nested
+  to depth 4, also in place within a line). Fuzzed with the bypasses a publisher would try.
+- **Generated skill checked, not declared.** `ai-skills/generated/api.md` (`frog-api/1`) is a pure function of
+  `docs/api.json` and the manifest; the registry makes it again and refuses a copy that differs (FAI030).
+- **The guard.** frog, never the package, wraps each package's exported skills in fixed English text between
+  `BEGIN/END THIRD-PARTY SKILL <nonce>` (48 random bits per export that changes a skill); look-alikes refused.
+  Only in the body an agent loads on use, once per package; header about 90 tokens, footer about 11, held by a test.
+  It lowers the risk and is no guarantee.
+- **Lock format 2** (shared with the other lots that add fields): `aiSkills` per package; a lock without the new
+  fields is written as format 1, byte for byte as before.
+- **Auto-quarantine** (the user, 2026-12-06): three reports since the last release, from three distinct accounts
+  at least 7 days old, not owners, from three distinct addresses; reports limited to 10 a day per account; the
+  owners notified (`/api/v2/me/notifications`; frogpkg has no mail); administrators hold and release directly.
+- **Later:** the AI tab of the package page (with the new site), notifications shown on the site, a review by a
+  model at publish (needs the user's approval to call an external service).
+
 ## 5. Security (class A): what is tested before the merge
 
 Extraction (zip slip, bombs, sizes, duplicates, links), package JSON (seeded fuzzing), XSS (README, docs, manifest
 fields), authentication (tokens, scopes, expiry, sessions), CSRF, path traversal (`/docs`, archives), rate limits,
-typosquatting, reserved names, signatures (forged, replayed, another key, missing once a key exists). Mutants on the
+typosquatting, reserved names, signatures (forged, replayed, another key, missing once a key exists), AI skills (the checks fuzzed for bypasses, the guard, reports and quarantine). Mutants on the
 security files. An independent review after the merge, on master (the agents' rules, §5).

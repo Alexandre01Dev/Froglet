@@ -1,0 +1,4 @@
+class Tag {
+    var name: String = ""
+    fun equals(other: Tag): Bool { return this.name == other.name }
+}

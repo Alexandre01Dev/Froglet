@@ -1,0 +1,1 @@
+{"id":"reference/statements/using/defer-block","expectExit":1,"expectCodes":["FLET1103"]}

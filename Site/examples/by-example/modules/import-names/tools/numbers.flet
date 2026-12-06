@@ -1,0 +1,2 @@
+export fun double(n: Int): Int { return n * 2 }
+export fun half(n: Int): Int { return n / 2 }

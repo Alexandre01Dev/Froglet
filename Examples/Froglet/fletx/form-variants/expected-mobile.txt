@@ -1,0 +1,6 @@
+dump:
+<html data-form-factor="mobile">
+  <body>
+    <p>
+      <b data-fx="" class="badge small">
+        "Inbox"

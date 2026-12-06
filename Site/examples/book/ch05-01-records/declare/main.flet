@@ -1,0 +1,9 @@
+record Point { x: Int, y: Int }
+
+const a = Point(x: 1, y: 2)            // every field, by name
+const b = Point(y: 4, x: 3)            // in any order
+print(a, b)
+print(a.x + b.y)
+
+const moved = a with { x: 10 }         // a copy with some fields changed
+print(moved, a)                        // a is unchanged

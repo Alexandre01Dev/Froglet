@@ -12,7 +12,7 @@ Froglet could not express.
 | Text and diagnostics | Froglet/Text, Froglet/Diagnostics (Diagnostic, DiagnosticBag) | yes | through the lexer and parser dumps |
 | Lexer | Froglet/Lexing | yes | identical tokens and diagnostics on every corpus below |
 | Parser and syntax tree | Froglet/Parsing, Froglet/Syntax, Extensions/FletActiveSyntaxSet, FletPackageModel, FletPackageLimits | yes | identical trees and diagnostics on every corpus below |
-| Bytecode compiler | Froglet/Compilation (BytecodeCompiler*), SourceModuleGraph, FletExternGlueSynthesis, Froglet/Bytecode | in progress on feat/selfhost | — |
+| Bytecode compiler | Froglet/Compilation (BytecodeCompiler*, SourceModuleGraph, FletExternGlueSynthesis, AsyncLowerer, Semantics), Froglet/Bytecode, the parts of Hosting, ProjectSystem and Runtime it calls | yes | identical modules and diagnostics on every file it compiles; a module it emits runs as the C# one does (§Parity) |
 | A native `frog` | Froglet/Cli's check and build | the front end only: `frog run --native main.flet` builds the lexer and parser with gcc (233 s on the PC, cached after) | lex: identical to C# on 5 files; parse: identical to the port on the VM on 6 files, Parser.flet included (2026-12-06, fix/selfhost-native) |
 
 **Next stage, after the bytecode compiler runs end to end with parity:** a `frog` that Froglet's native backend builds
@@ -44,8 +44,8 @@ agree.
 
 | Corpus | Files | Lex | Parse |
 |---|---|---|---|
-| Every .flet file of the repository (examples, corpus programs, the port itself) | 384 | 384 identical | 384 identical |
-| Every string literal of Tests/Froglet.Tests outside SelfHost, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,641 | 6,641 identical | 6,641 identical |
+| Every .flet file of the repository (examples, corpus programs, the port itself) | 423 | 423 identical | 423 identical |
+| Every string literal of Tests/Froglet.Tests outside SelfHost, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,792 | 6,792 identical | 6,792 identical |
 | Edge cases for the lexer, plus one file per line of them | 30 | 30 identical | 30 identical |
 | FletSelfHostParityTests.MalformedSources: an input per error path of the lexer and the parser | 48 | 48 identical | 48 identical |
 
@@ -73,6 +73,38 @@ reads a String's code units through UTF-8 (GAPS.md §1), where a lone surrogate 
 The test therefore compares the C# dump as it reads back from a UTF-8 file. The tokens' kinds, positions and lengths
 are compared as they are.
 
+### The bytecode compiler
+
+Both compilers compile each file the way `FletCompilation` compiles a file with no project manifest, on the
+compilation platform's pass, against the host of `frog run` (FletSelfHostBytecodeTests.cs's header lists what that
+covers). Both print a canonical dump of the result: Tests/Froglet.Tests/SelfHost/FletSelfHostModuleDump.cs on the C#
+side, Dump/ModuleDump.flet on the Froglet side. The dump holds every function, with its instructions, constants,
+parameters, captures and debug information, then the classes, enums, records, exports, event handlers, and the
+diagnostics. FletSelfHostModuleDump also reads a dump back into a BytecodeModule. A program the port compiled is then
+run on the C# virtual machine from its dump, and must print what the C# compiler's module prints and fail the same
+way.
+
+| Corpus | Files | Identical | Different | Skipped by the port | Runs that differ |
+|---|---:|---:|---:|---:|---:|
+| Tests/Froglet.Corpus/programs, compiled and run | 95 | 93 | 0 | 2 | 0 of 93 |
+| Every .flet file of the repository, compiled | 423 | 262 | 0 | 161 | — |
+| The test literals, compiled | 6,792 | 6,605 | 0 | 187 | — |
+
+A skipped file is one where the port reports FLETSH01 to FLETSH04 instead of doing what C# does with C# code
+(GAPS.md, Stand-ins). Over the three corpora:
+
+- FLETSH04, 236 files: a module provider the host registers, which runs C# code;
+- FLETSH02, 78 files: platform constructs (`@platform`, `when platform`), whose selection is not ported;
+- FLETSH01, 20 files: extension lowering (`use`-activated syntax);
+- FLETSH03, 16 files: source the compiler writes for json.decode, std.dom or std.trace.
+
+A skipped file is not compared: the port stops before its bytecode compiler runs, and the tests count the file. As
+with the lexer and the parser, every divergence found during the port was a mistake in the port, fixed in the port.
+
+`FletSelfHostBytecodeTests` keeps all three in the test suite (the literals under the SelfHostLiterals trait), with a
+round trip of every module dump. It compiles a call of CompileDriver.flet's `runCompileList` once per test process.
+The whole SelfHost suite, literals included, takes about six and a half minutes on the PC of §Speed.
+
 ## Porting rule
 
 The port follows the C# compiler; the C# compiler does not wait for the port.
@@ -98,6 +130,7 @@ Changes on main since then, in a part ported or to be ported:
 |---|---|---|
 | 4e4cc2d3 | Language workbench: FletSourceMap (new); SourceModuleGraph compiles a provider's Froglet source as a module of its own; FletCompilation moves its diagnostics back into the user's file | no: the port refuses module providers (FLETSH04, GAPS.md) |
 | b9c6c498 | feat/froglet-tracy merged: std.trace's plot and frame natives (StandardTraceModule); the C backend's Tracy instrumentation (CFunctionEmitter, FletCCompiler, FletCDom, froglet-tracy.h) | nothing to port: the port reads native functions from the host's surface, and the C backend is not part of it |
+| 69b83b22 | feat/caps-forbid merged: the manifest's `forbid` lines (FletProjectForbids, FletProjectForbidsReader, FletProjectManifest.Forbids); SourceModuleGraph.CheckForbidden (FLET1739); FletInstalledPackageSet.Load refuses a forbidden package (FLET1747) | yes: FletProjectForbids's lookups and FletProjectManifest.forbids (ProjectSystem/FletProjectManifest.flet), checkForbidden and its helpers (SourceModuleGraph.flet). Not exercised by the parity tests: neither side reads a manifest there, and the port has no manifest reader. Not ported: the reader, the installer's side, FLET1747 (FletInstalledPackageSet.Load is not ported) |
 
 Announced by branches in flight, not on main yet:
 
@@ -108,7 +141,14 @@ Announced by branches in flight, not on main yet:
 | perf/vm-il-memory | BytecodeCompiler gives CreateList's Operand2 an element-form hint from List&lt;T&gt; (changes the bytecode dump); BytecodeModule and FletClass cache metadata; the VM, IL, externs, std |
 | fix/vm-int-compare | Ints compared as Ints in the VM (removes a workaround of §What was hard) |
 | feat/owner-names | FletPackageNaming (new); SourceModuleGraph and FletInstalledPackages: owner.name imports, short-name file layout, lock aliases; FletDependencyLock aliases; FLET1513 and FLET1516 messages and spans |
+| feat/private-deps | FletManifestLowering and Migration: a `registries { }` block, dependency blocks with `version`, `registry`, `path`; FletPackageMetadata(Builder): Registries, a dependency's Registry and Path; FletRegistryAddress (new); FletDependencyLock format 2 (registries, registry, path; a newer format asks to update frog); FletGitSource git+ssh; FletInstalledPackages path packages; FLET1516 to FLET1518 variants, FLET1524 wording, FLET1732 |
 | fix/lang-workbench-review | SourceModuleGraph and FletModuleProviders: OwnerDirectory, a synthetic "language:&lt;folder&gt;" package, FLET1738 and FLET1736 variants; the Lexer's range constructor made public; FletSourceMap's lookups half-open |
+| fix/il-nullable-if-join | BytecodeCompiler.IfExpressions: an if expression whose branch types differ (a class and null, Int and null) ends its else branch with a Jump to the join, so that the IL and C tiers convert on both edges; this fixes the IL and native refusal of the port (GAPS.md, Bugs found) and changes the bytecode dump: the port's `compileIfExpression` follows it |
+| claude/frog-bind-96f1ad | FLET1861 for an exported extern constant is removed: such a constant is imported like a function (`import raw.{X}`, `raw.*`, `include raw`; FLET1308 on a name clash). BytecodeCompiler.ExternBlocks (DeclareExternConstant, LinkExternConstantImport), the import loop, SourceModuleGraph's exported names. The port reports FLET1861 today (BytecodeCompiler.flet) and follows it |
+| feat/caps-grants, feat/caps-fletmod | Runtime grants (FLET3006), std.fs and std.env, the .fletbc file and its verifier (FLET6001 to FLET6004), the C backend's HostCalls. Not ported parts; caps-forbid, their first part, landed (above) |
+| feat/std-packages | Phase 1 (e096ed35): Froglet/ProjectSystem/Bundled, a catalog of the packages shipped with Froglet; no compiler change. Phase 2: http, fory and codec become std.http, std.fory and std.codec, the old names silent aliases (FletHost.CanonicalModuleName, ModuleAliases); SourceModuleGraph normalizes `exclude`, FLET1736 names the module as written. The port follows in FletHost (its surface needs the aliases), SourceModuleGraph and the bytecode compiler's `excludedAutoIncludes` check |
+| feat/tool-commands | The manifest's `commands`, `sandbox` and `tools` blocks (FLET1527 to FLET1529), std.cli (FLET3007), FLET3006's messages, frog.lock's tools. Nothing to port: the port does not read manifests, and std.cli reaches it through the host's surface |
+| feat/private-deps | The manifest's `registries` block and `registry`/`path` dependencies, frog.lock format 2, git+ssh, path packages in FletInstalledPackages, FLET1516 to FLET1518, FLET1524 and FLET1732 messages. Nothing to port: the port reads no manifest or lock, and its FletInstalledPackages keeps only the lookups the compiler makes |
 
 ## Size
 
@@ -159,18 +199,93 @@ Two things make them shorter:
 - Braces open on the same line rather than on their own.
 - There are no `using` lines, though import lines replace some of them.
 
+The bytecode compiler, against the C# files at f33f3455:
+
+| C# | Lines | Froglet | Lines | Ratio |
+|---|---:|---|---:|---:|
+| Compilation/BytecodeCompiler.cs and its 31 partial files | 18,906 | Compilation/BytecodeCompiler.flet | 20,811 | 1.10 |
+| Compilation/SourceModuleGraph.cs | 1,499 | Compilation/SourceModuleGraph.flet | 1,626 | 1.08 |
+| Compilation/AsyncLowerer.cs | 1,530 | Compilation/AsyncLowerer.flet | 1,897 | 1.24 |
+| Compilation/FletExternGlueSynthesis.cs | 399 | Compilation/FletExternGlueSynthesis.flet | 666 | 1.67 |
+| Compilation/Semantics: ControlFlowAnalyzer, FletNarrowingAnalysis, GenericTypeNames, TypeAnalysisFacts | 1,270 | Compilation/Semantics, the same four | 1,613 | 1.27 |
+| Bytecode/*.cs, 14 files | 1,112 | Bytecode/*.flet, 7 files | 933 | 0.84 |
+| Runtime/FletTypeFacts*.cs | 1,158 | Runtime/FletTypeFacts.flet | 1,087 | 0.94 |
+| **Ported files, comparable rows** | **25,874** | | **28,633** | **1.11** |
+
+FletExternGlueSynthesis is the longest relative to C#: C# builds the glue with one chain of `.Append` calls, which the
+port splits into one statement per piece (GAPS.md, Bugs found: checking a chain takes exponential time).
+
+Partly ported, so not compared line for line: Hosting (FletHost, FletConstantModule, FletFeatureRegistry,
+FletModuleProviders: 875 lines), ProjectSystem (FletCapabilities, FletEdition, FletInstalledPackages,
+FletProjectManifest, FletProjectSettings: 346 lines), and Runtime/FletValue and FletNumericType (212 lines). The port
+keeps of them what the compiler calls. FletHost.flet also reads the host's surface, which has no C# counterpart.
+FletSourceSynthesisDetection.flet (197 lines) decides when C# would synthesize source, for FLETSH03. The test harness
+adds Dump/ModuleDump.flet (309 lines), CompileDriver.flet and Bench.flet.
+
 ## Speed
 
-Machine: AMD Ryzen 7 5700X3D (8 cores), 32 GB, Windows 11, .NET 10.0.102. These are first measurements, one run each,
-taken from the parity harness. They are not medians. The timing pass, with medians on the VM, IL and native tiers,
-will be run as one block once the bytecode compiler is ported.
+`Tools/FrogletBenchmarks/CompileTimes/selfhost-times.sh` (one command, Git Bash or Linux) times both compilers phase by
+phase on the same files: the C# compiler in process (`FrogletBenchmarks selfhost-phases`), the port under `frog run`,
+timing itself with `now()` (Bench.flet). Each side reads its inputs once, then runs one warm-up round and 3 timed
+rounds over all of them; the table gives the median of the timed rounds, their range, and how many times the C# median
+it is. The compile phase takes the files the port compiles whole (a FLETSH diagnostic leaves a file out, on both
+sides). By default a run stays under 5 minutes, builds included: a fixed sample of each corpus, drawn with seed 1 (40
+of the 423 repository files, 300 of the 6,792 test literals), the VM tier only, and a hard limit of 300 seconds after
+which it summarizes what it has, marked partial. `--full` takes the whole corpora, 2 + 5 rounds and every tier, and is
+long (about an hour on this PC): it is run only when asked.
 
-| Work | C# compiler (in process) | Froglet compiler on the VM (`frog run`, compile included) |
-|---|---:|---:|
-| Lex the 383 repository files | 0.4 s | 8.7 s |
-| Lex and parse the 383 repository files | 1.2 s | 40 s |
-| Lex the 6,152 test literals | 2.8 s | 69 s |
-| Lex and parse the 6,152 test literals | 3.7 s | 91 s |
+Run on 6 December 2026, 02:15: AMD Ryzen 7 5700X3D (8 cores, 16 threads), 32 GB, Windows 11 (10.0.26300), .NET
+10.0.2, frog published Release from the same tree. Commit b81a0a97 with the harness changes of the commit that adds
+this section (Bench.flet, the script; the port's compiler itself unchanged). The machine was shared: CPU 91 % busy at
+the start, 61 % at the end (other sessions' test runs), so both sides ran under the same load, and the ratios are
+steadier than the times. The whole run took 118 seconds.
+
+| Corpus | Phase | Files | C# in process | Froglet, VM | Froglet, IL | Froglet, native |
+|---|---|---:|---:|---:|---:|---:|
+| repository sample | lex | 40 | 12 ms (11–14 ms) | 1.05 s (0.84–1.12 s), ×91 | refused | refused |
+| repository sample | lex + parse | 40 | 25 ms (24–26 ms) | 1.17 s (1.04–1.18 s), ×48 | refused | refused |
+| repository sample | compile | 25 | 18 ms (18–19 ms) | 432 ms (407–449 ms), ×24 | refused | refused |
+| literal sample | lex | 300 | 3 ms (3–3 ms) | 103 ms (94–276 ms), ×38 | refused | refused |
+| literal sample | lex + parse | 300 | 6 ms (6–7 ms) | 281 ms (281–323 ms), ×46 | refused | refused |
+| literal sample | compile | 294 | 66 ms (63–77 ms) | 1.21 s (1.16–1.21 s), ×18 | refused | refused |
+
+- **What a user of the port feels first is not in the table:** before its first round, each `frog run --vm` of the
+  port spends 34 s (median of its 2 processes) outside the timed rounds. That is the C# compiler compiling the port's
+  28,600 lines to bytecode, the VM's start, reading the inputs, and the compile phase's choice of files. The C# side
+  spends 0.3 s a process. Each `frog run` of the port paid it again: both processes compiled the port anew.
+- **IL and native refused the port** in that run (GAPS.md, Bugs found): `T? t = if (c) next() else null;` stopped the
+  IL tier with FLETIL1305 and so the native tier with FLETC1503. fix/il-nullable-if-join fixes it (below).
+
+### The IL tier, with fix/il-nullable-if-join
+
+Run on 6 December 2026, 02:58, on the same PC, sample and rounds, with a frog published from fix/il-nullable-if-join
+at 0e3d15f3 (not on main yet; it ends an `if` expression's else branch with a jump to the join, which the IL tier
+needs) and the port at 9aede572 with this section's harness change (one process a tier for both corpora). CPU 100 %
+busy at the start, 87 % at the end; 287 seconds in all. The VM column is measured again in the same run.
+
+| Corpus | Phase | Files | C# in process | Froglet, VM | Froglet, IL | Froglet, native |
+|---|---|---:|---:|---:|---:|---:|
+| repository sample | lex | 40 | 22 ms (16–25 ms) | 551 ms (549–598 ms), ×25 | 817 ms (815–880 ms), ×37 | refused |
+| repository sample | lex + parse | 40 | 32 ms (31–33 ms) | 1.77 s (1.27–2.74 s), ×55 | 1.61 s (1.50–1.70 s), ×50 | refused |
+| repository sample | compile | 25 | 24 ms (22–27 ms) | 498 ms (498–571 ms), ×21 | 588 ms (527–610 ms), ×24 | refused |
+| literal sample | lex | 300 | 4 ms (4–4 ms) | 118 ms (110–125 ms), ×30 | 189 ms (188–191 ms), ×48 | refused |
+| literal sample | lex + parse | 300 | 8 ms (8–9 ms) | 452 ms (403–481 ms), ×56 | 544 ms (433–837 ms), ×68 | refused |
+| literal sample | compile | 294 | 75 ms (64–80 ms) | 1.41 s (1.41–1.59 s), ×19 | 1.73 s (1.58–1.96 s), ×23 | refused |
+
+- **The IL tier compiles and runs the whole port.** It is not faster than the VM here: slower on five rows of six, by
+  15 to 60 %. Why has not been profiled; the IL tier keeps a value dynamic where two paths join with different types,
+  and the port has many such joins, but that is a lead, not a measurement.
+- **Compiling the port** takes 158 s on the IL tier before the first round (40 s on the VM, 0.4 s for the C# side's
+  start-up), on a machine at 87 to 100 % busy.
+- **Native refuses the port** (FLETC1510): the C backend does not index a `List<UInt8>?` narrowed by a null test, in
+  the port's own file reading (Host/Files.flet, readAllText). GAPS.md, Bugs found.
+- The C# medians are about 1.5 to 2 times those of the first run: the machine was busier. Compare the ratios within
+  one run.
+
+- **Read with care:** these are the VM's interpreter against a JIT-compiled C# compiler. Why lexing is the furthest
+  behind (×38 to ×91) and compiling the closest (×18 to ×24) has not been profiled.
+- Not run: `--full`, and CT 211 (the agents VM was loaded when this was measured; the script is written for Linux too,
+  where it reads the load average, and has not been run there yet).
 
 ## What was hard to express
 
@@ -185,3 +300,24 @@ will be run as one block once the bytecode compiler is ported.
 - **Line breaks inside parameter lists** are an error, so every signature sits on one line (§21).
 - **A bug in the Froglet VM.** Int `>` compares through `double`, so the 19-digit overflow check of `long.TryParse` had
   to compare digits.
+
+The bytecode compiler added these:
+
+- **One class of 20,811 lines.** BytecodeCompiler is 32 partial C# files. Froglet has no partial classes (§13), so the
+  port was written one part per C# file, assembled into Compilation/BytecodeCompiler.flet (each C# file a section),
+  which is checked as a whole. Each check takes about a minute.
+- **The C# idioms the compiler leans on.** Its 18,906 lines use out parameters (§15), tuples (§18), generic methods
+  (§43), local functions (§44), `?:` (§50), `is` bindings inside `&&` (§51) and maps keyed by object identity (§48).
+  Each became a result class, a nested `if`, a copied function or a map keyed by an index. GAPS.md lists them one by
+  one, with where they occur.
+- **The host is C#.** The compiler asks its host for the signatures of native functions, types and events, and the
+  host's modules are C# classes. The port does not reimplement them. It reads the C# host's tables from a text file
+  (FletSelfHostHostSurface.cs writes it, Hosting/FletHost.flet reads it), so the native ids it emits are the C# ones.
+- **What C# writes for the compiler.** Source providers, extension lowering, platform selection and most of
+  FletSourceSynthesis run C# code. The port says so with FLETSH01 to FLETSH04 instead of guessing, and the tests count
+  those files as skipped. The one synthesis it does write is the extern handles' glue (FletExternGlueSynthesis.flet).
+- **Three more bugs in the C# implementation** (GAPS.md, Bugs found):
+  - a user type named like a built-in (LengthUnit) passes `frog check` and fails at run time with a message that
+    names the same type twice;
+  - `str` and interpolation cut a String at 16,370 characters, so the dumps concatenate instead;
+  - checking a chain of calls takes exponential time, so the glue writer appends piece by piece.

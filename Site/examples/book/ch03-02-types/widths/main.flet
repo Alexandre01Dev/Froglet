@@ -1,0 +1,7 @@
+Int8 small = -128                       // exact-width integers check their range
+UInt8 alpha = 255                       // Byte is another name for UInt8
+Int32 mask = 2147483647
+print(small, alpha, mask, typeOf(alpha))
+
+var sum = alpha + alpha                 // arithmetic promotes: the result is an Int
+print(sum, typeOf(sum))

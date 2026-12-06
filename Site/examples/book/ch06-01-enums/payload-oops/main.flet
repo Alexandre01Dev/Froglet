@@ -1,0 +1,4 @@
+enum Download { Waiting, Running(Int, Int), Done(String) }
+
+Download d = Download.Running(40, "100")
+print(d)

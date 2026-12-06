@@ -1,0 +1,7 @@
+record Frog { name: String, legs: Int, wet: Bool }
+
+var kat = Frog(name: "Kat", legs: 4, wet: true)
+print(kat)
+print(kat.name, kat.legs)
+var mo = Frog(wet: false, legs: 4, name: "Mo")
+print(mo)

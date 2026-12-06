@@ -1,0 +1,15 @@
+interface Named {
+    fun name(): String
+}
+
+class Frog : Named {
+    fun name(): String { return "frog" }
+}
+
+fun describe(value: Any): String {
+    return match (value) {
+        Named n => n.name(),
+        Frog f => "a frog",
+        _ => "?"
+    }
+}

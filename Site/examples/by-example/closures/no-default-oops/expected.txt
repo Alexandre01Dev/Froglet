@@ -1,0 +1,7 @@
+error FLET1298: Event handler parameters cannot declare default values.
+  --> main.flet:1:32
+  |
+1 | var greet = fun(name: String = "you"): String => "hi ${name}"
+  |                                ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

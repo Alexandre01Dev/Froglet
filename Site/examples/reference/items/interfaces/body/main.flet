@@ -1,0 +1,4 @@
+interface Named {
+    fun label(): String { return "?" }
+}
+print("never")

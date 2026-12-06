@@ -1,0 +1,7 @@
+supervisor: Started(tank)
+level: 5
+supervisor: Restarted(tank, Error(Spilled): the tank overflowed)
+level after the restart: 0 restarts: 1
+[tank] 1 true
+supervisor: Stopped(tank)
+supervisor running: false

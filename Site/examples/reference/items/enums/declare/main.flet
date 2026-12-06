@@ -1,0 +1,17 @@
+enum Direction { North, East, South, West }
+
+enum Load {
+    Idle
+    Ready(Int)
+    Failed(String, Int)
+}
+
+Direction heading = Direction.East
+Load current = Load.Ready(3)
+print(heading, current, Load.Failed("disk", 2), str(Load.Idle))
+print(current == Load.Ready(3), current == Load.Ready(4), heading == Direction.West)
+
+Map<Direction, Int> steps = {}
+steps[Direction.North] = 2
+steps[Direction.North] = steps[Direction.North] + 1
+print(steps[Direction.North])

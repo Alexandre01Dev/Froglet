@@ -52,9 +52,9 @@
        symbols never turn into a wall of false "undefined" diagnostics. The engine's two contracts are a
        snapshot of FrogEngine's (EngineContracts/README.md). -->
   <ItemGroup>
-    <Content Include="../../Froglet/Interfaces/std.fleti" Link="interfaces/std.fleti"
+    <Content Include="../../Bundled/std.core/interfaces/std.fleti" Link="interfaces/std.fleti"
              CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../Froglet/Interfaces/http.fleti" Link="interfaces/http.fleti"
+    <Content Include="../../Bundled/std.http/interfaces/http.fleti" Link="interfaces/http.fleti"
              CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../EngineContracts/core.fleti" Link="interfaces/core.fleti"
              CopyToOutputDirectory="PreserveNewest" />

@@ -1,0 +1,3 @@
+include game.math as math
+
+print(math.isEven(4))

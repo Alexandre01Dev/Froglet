@@ -1,0 +1,4 @@
+include std.dom;
+export fun Link(): Node {
+    return <a href="javascript:alert(1)">click</a>;
+}

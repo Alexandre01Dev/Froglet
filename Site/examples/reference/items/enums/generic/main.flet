@@ -1,0 +1,12 @@
+enum Tree<T> { Leaf(T), Node(Tree<T>, Tree<T>), Empty }
+
+fun sum(t: Tree<Int>): Int {
+    return match (t) {
+        Tree.Leaf(v) => v,
+        Tree.Node(l, r) => sum(l) + sum(r),
+        Tree.Empty => 0
+    }
+}
+
+Tree<Int> t = Tree.Node(Tree.Leaf(4), Tree.Node(Tree.Leaf(5), Tree.Empty))
+print(sum(t), t)

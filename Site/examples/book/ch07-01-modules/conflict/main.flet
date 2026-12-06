@@ -1,0 +1,7 @@
+import geometry.area
+
+fun area(side: Int): Int {
+    return side * side
+}
+
+print(area(3))

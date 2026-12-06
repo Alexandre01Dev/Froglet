@@ -1,0 +1,7 @@
+error FLET1106: An interface body can contain only methods.
+  --> main.flet:2:5
+  |
+2 |     var label: String
+  |     ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

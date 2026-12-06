@@ -1,0 +1,15 @@
+interface Shape {
+    fun area(): Float
+}
+struct Square : Shape {
+    var side: Float = 1.0
+    fun area(): Float { return this.side * this.side }
+}
+struct Circle : Shape {
+    var radius: Float = 1.0
+    fun area(): Float { return 3.0 * this.radius * this.radius }
+}
+List<Shape> shapes = [Square(), Circle()]
+for (s in shapes) {
+    print(s.area())
+}

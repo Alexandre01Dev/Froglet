@@ -45,7 +45,9 @@ internal sealed class FletManifestLowering
     /// <summary>Top-level keys whose value is one string.</summary>
     private static readonly HashSet<string> StringProperties = new(StringComparer.Ordinal)
     {
-        "version", "froglet", "description", "license", "repository", "registry"
+        "version", "froglet", "description", "license", "repository", "registry",
+        // FROGLET_SPEC.md §15.1.3: the project's folders.
+        "sources", "site", "public"
     };
 
     /// <summary>Top-level keys written as a statement of names.</summary>
@@ -62,7 +64,10 @@ internal sealed class FletManifestLowering
 
     public static IReadOnlyList<FletManifestEntry> Lower(FletManifestDocument document, DiagnosticBag diagnostics)
     {
-        FletManifestLowering lowering = new(document.Source, diagnostics);
+        FletManifestLowering lowering = new(document.Source, diagnostics) { _isPack = document.IsPack };
+        // A pack's header comes first, so every entry after it is checked as a pack's (Docs/DESIGN-PACKS.md §1).
+        if (document.IsPack)
+            lowering.Add([new FletManifestWord(FletManifestSyntax.PackHeader, document.ProjectKeyword, false)], document.ProjectKeyword);
         if (document.Name is { } name)
             lowering.Add([new FletManifestWord("name", document.ProjectKeyword, false), name.ToWord()], name.Span);
         foreach (FletManifestEntrySyntax entry in document.Entries)
@@ -70,10 +75,14 @@ internal sealed class FletManifestLowering
         return lowering._entries;
     }
 
+    private bool _isPack;
+
+    private const string PackagesKey = FletPackManifest.PackagesKey;
+
     private void Report(TextSpan span, string message) =>
         _diagnostics.Report(FletManifestSyntax.ShapeCode, message, _source, span);
 
-    private void Add(IReadOnlyList<FletManifestWord> words, TextSpan span, string? rest = null)
+    private void Add(List<FletManifestWord> words, TextSpan span, string? rest = null)
     {
         int line = _source.GetPosition(words[0].Span.Start).Line;
         _entries.Add(new FletManifestEntry(words, rest ?? string.Join(' ', words.Skip(1).Select(word => word.Text)),
@@ -110,6 +119,11 @@ internal sealed class FletManifestLowering
                 if (RequireProperty(entry, "edition = strict") is { } edition && RequireWord(edition, "edition") is { } word)
                     Add([KeyWord(entry), word], edition.Span);
                 return;
+            case FletProjectManifestLoader.AllocatorKeyword:
+                if (RequireProperty(entry, "allocator = mimalloc") is { } allocator &&
+                    RequireWord(allocator, "allocator") is { } name)
+                    Add([KeyWord(entry), name], allocator.Span);
+                return;
             case "authors":
                 foreach (FletManifestValue author in RequireStringList(entry, "authors = [\"Ada Lovelace\"]"))
                     Add([KeyWord(entry, "author"), author.ToWord()], author.Span, author.Text);
@@ -142,10 +156,40 @@ internal sealed class FletManifestLowering
                 LowerFeatures(entry);
                 return;
             case "dependencies":
+                if (_isPack)
+                {
+                    _diagnostics.Report(FletPackManifest.Code,
+                        "A pack lists what it brings in 'packages { owner.name = \"^1.0.0\" }', not in 'dependencies'.",
+                        _source, entry.Key.Span);
+                    return;
+                }
                 LowerDependencies(entry);
+                return;
+            case "registries":
+                LowerRegistries(entry);
+                return;
+            case PackagesKey:
+                if (!_isPack)
+                {
+                    _diagnostics.Report(FletPackManifest.Code,
+                        "Only a pack has 'packages { }' (its manifest starts with 'pack owner.name {'); a project lists " +
+                        "what it uses in 'dependencies { }'.",
+                        _source, entry.Key.Span);
+                    return;
+                }
+                LowerDependencies(entry, PackagesKey + " { frogengine.gpu = \"^0.3.0\" }");
                 return;
             case "upstream":
                 LowerUpstream(entry);
+                return;
+            case "commands":
+                LowerCommands(entry);
+                return;
+            case "sandbox":
+                LowerSandbox(entry);
+                return;
+            case "tools":
+                LowerTools(entry);
                 return;
             case "blackbox":
                 LowerBlackbox(entry);
@@ -444,20 +488,210 @@ internal sealed class FletManifestLowering
         }
     }
 
-    /// <summary><c>dependencies { json = "^1.2.0" }</c>.</summary>
-    private void LowerDependencies(FletManifestEntrySyntax entry)
+    /// <summary>
+    /// <c>dependencies { json = "^1.2.0" }</c>, and the block form of a dependency with options:
+    /// <c>acme.tools { version = "^1.2", registry = work }</c> lowers to <c>dependency acme.tools ^1.2 registry work</c>,
+    /// <c>mylib { path = "../mylib" }</c> to <c>dependency mylib path ../mylib</c>.
+    /// </summary>
+    private void LowerDependencies(FletManifestEntrySyntax entry, string form = "dependencies { json = \"^1.2.0\" }")
     {
-        if (!RequireBlock(entry, "dependencies { json = \"^1.2.0\" }"))
+        if (!RequireBlock(entry, form))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            if (child.Shape == FletManifestEntryShape.Block && child.Arguments.Count == 0)
+            {
+                LowerDependencyBlock(entry, child);
+                continue;
+            }
+            if (child.Shape != FletManifestEntryShape.Property)
+            {
+                Report(child.Key.Span, $"Write '{child.Key.Text} = \"^1.2.0\"': a dependency's name and its version range " +
+                    $"(or '{child.Key.Text} {{ version = \"^1.2.0\", registry = work }}', '{child.Key.Text} {{ path = \"../{child.Key.Text}\" }}').");
+                continue;
+            }
+            if (RequireString(child.Value!, "a version range") is { } range)
+                Add([KeyWord(entry, "dependency"), child.Key.ToWord(), range], child.Value!.Span);
+        }
+    }
+
+
+    /// <summary>The keys a dependency block takes.</summary>
+    internal static readonly IReadOnlyList<string> DependencyKeys = ["version", "registry", "path"];
+
+    private void LowerDependencyBlock(FletManifestEntrySyntax entry, FletManifestEntrySyntax child)
+    {
+        FletManifestValue? version = null;
+        FletManifestValue? registry = null;
+        FletManifestValue? path = null;
+        bool valid = true;
+        foreach (FletManifestEntrySyntax option in child.Entries)
+        {
+            if (option.Shape != FletManifestEntryShape.Property || !DependencyKeys.Contains(option.Key.Text))
+            {
+                Report(option.Key.Span, $"A dependency block takes {string.Join(", ", DependencyKeys.Select(key => key + " = …"))}: " +
+                    $"'{option.Key.Text}' is none of them.");
+                valid = false;
+                continue;
+            }
+            ref FletManifestValue? slot = ref option.Key.Text == "version" ? ref version : ref option.Key.Text == "registry" ? ref registry : ref path;
+            if (slot is not null)
+            {
+                Report(option.Key.Span, $"'{option.Key.Text}' is given twice.");
+                valid = false;
+                continue;
+            }
+            slot = option.Value;
+        }
+        if (!valid)
+            return;
+        FletManifestWord name = child.Key.ToWord();
+        if (path is not null)
+        {
+            if (version is not null || registry is not null)
+            {
+                Report((version ?? registry)!.Span, "A path dependency takes only 'path': the folder's own manifest gives its " +
+                    "version, and it comes from no registry.");
+                return;
+            }
+            if (RequireString(path, "a folder path") is { } folder)
+                Add([KeyWord(entry, "dependency"), name, new FletManifestWord("path", child.Key.Span, false), folder], path.Span);
+            return;
+        }
+        if (version is null)
+        {
+            Report(child.Key.Span, $"Give '{child.Key.Text}' a version range: {child.Key.Text} {{ version = \"^1.0.0\"" +
+                (registry is null ? "" : $", registry = {registry.Text}") + " }.");
+            return;
+        }
+        if (RequireString(version, "a version range") is not { } range)
+            return;
+        if (registry is null)
+        {
+            Add([KeyWord(entry, "dependency"), name, range], version.Span);
+            return;
+        }
+        if (registry.Kind != FletManifestValueKind.Name)
+        {
+            Report(registry.Span, $"Name the registry as a word declared in registries {{ }}: registry = {(registry.Kind == FletManifestValueKind.String ? registry.Text : "work")}.");
+            return;
+        }
+        Add([KeyWord(entry, "dependency"), name, range, new FletManifestWord("registry", registry.Span, false), registry.ToWord()],
+            child.Key.Span);
+    }
+
+    /// <summary><c>registries { work = "https://pkg.example" }</c>: each lowers to <c>registry work https://pkg.example</c>.</summary>
+    private void LowerRegistries(FletManifestEntrySyntax entry)
+    {
+        if (!RequireBlock(entry, "registries { work = \"https://pkg.example\" }"))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            if (child.Shape != FletManifestEntryShape.Property || child.Key.Kind == FletManifestValueKind.String)
+            {
+                Report(child.Key.Span, $"Write '{child.Key.Text} = \"https://…\"': a registry's name and its address.");
+                continue;
+            }
+            if (RequireString(child.Value!, "a registry address") is { } address)
+                Add([KeyWord(entry, "registry"), child.Key.ToWord() with { Quoted = false }, address], child.Value!.Span);
+        }
+    }
+
+    /// <summary>
+    /// <c>commands { fmt = main; lint { function = lint.main, description = "…" } }</c>, lowered to
+    /// <c>command fmt main</c> and <c>command lint lint.main "…"</c>.
+    /// </summary>
+    private void LowerCommands(FletManifestEntrySyntax entry)
+    {
+        const string form = "commands { fmt = main }";
+        if (!RequireBlock(entry, form))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            FletManifestWord command = KeyWord(child, "command");
+            if (child.Key.Kind == FletManifestValueKind.String)
+            {
+                Report(child.Key.Span, $"A command's name is a name, not a string: {child.Key.Text}.");
+                continue;
+            }
+            if (child.Shape == FletManifestEntryShape.Property)
+            {
+                if (RequireWord(child.Value!, "the command's function") is { } function)
+                    Add([command, child.Key.ToWord(), function], child.Key.Span);
+                continue;
+            }
+            if (child.Shape != FletManifestEntryShape.Block || child.Arguments.Count > 0)
+            {
+                Report(child.Key.Span,
+                    $"Write '{child.Key.Text} = main', or '{child.Key.Text} {{ function = main, description = \"…\" }}'.");
+                continue;
+            }
+            FletManifestValue? functionValue = null;
+            FletManifestValue? description = null;
+            bool valid = true;
+            foreach (FletManifestEntrySyntax part in child.Entries)
+            {
+                if (part.Shape != FletManifestEntryShape.Property || part.Key.Text is not ("function" or "description"))
+                {
+                    Report(part.Key.Span, "A command block has 'function = <name>' and, optionally, 'description = \"…\"'.");
+                    valid = false;
+                    continue;
+                }
+                if (part.Key.Text == "function")
+                    functionValue = part.Value;
+                else
+                    description = part.Value;
+            }
+            if (!valid)
+                continue;
+            if (functionValue is null)
+            {
+                Report(child.Key.Span, $"The command '{child.Key.Text}' needs 'function = <name>'.");
+                continue;
+            }
+            if (RequireWord(functionValue, "the command's function") is not { } name)
+                continue;
+            List<FletManifestWord> words = [command, child.Key.ToWord(), name];
+            if (description is not null)
+            {
+                if (RequireString(description, "the description") is not { } text)
+                    continue;
+                words.Add(text);
+            }
+            Add(words, child.Key.Span, string.Join(' ', words.Skip(1).Select(word => word.Text)));
+        }
+    }
+
+    /// <summary><c>sandbox { fs = [cwd], env = ["NO_COLOR"] }</c>, lowered to <c>sandbox fs cwd</c>, ….</summary>
+    private void LowerSandbox(FletManifestEntrySyntax entry)
+    {
+        if (!RequireBlock(entry, "sandbox { fs = [cwd], env = [\"NO_COLOR\"] }"))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            if (child.Shape != FletManifestEntryShape.Property || child.Key.Kind == FletManifestValueKind.String)
+            {
+                Report(child.Key.Span, $"Write '{child.Key.Text} = [values]': each sandbox key takes a list.");
+                continue;
+            }
+            Add([KeyWord(entry), KeyWord(child), .. Spread(child.Value!)], child.Value!.Span);
+        }
+    }
+
+    /// <summary><c>tools { alice.fmt = "^1.4" }</c>, lowered to <c>tool alice.fmt ^1.4</c>.</summary>
+    private void LowerTools(FletManifestEntrySyntax entry)
+    {
+        if (!RequireBlock(entry, "tools { alice.fmt = \"^1.4\" }"))
             return;
         foreach (FletManifestEntrySyntax child in entry.Entries)
         {
             if (child.Shape != FletManifestEntryShape.Property)
             {
-                Report(child.Key.Span, $"Write '{child.Key.Text} = \"^1.2.0\"': a dependency's name and its version range.");
+                Report(child.Key.Span, $"Write '{child.Key.Text} = \"^1.2.0\"': a tool's package and its version range.");
                 continue;
             }
             if (RequireString(child.Value!, "a version range") is { } range)
-                Add([KeyWord(entry, "dependency"), child.Key.ToWord(), range], child.Value!.Span);
+                Add([KeyWord(entry, "tool"), child.Key.ToWord(), range], child.Value!.Span);
         }
     }
 

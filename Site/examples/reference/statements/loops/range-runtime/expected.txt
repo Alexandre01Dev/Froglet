@@ -1,0 +1,6 @@
+error FLET2505: A range step cannot be zero.
+  --> main.flet:2:21
+  |
+2 | for (i in 0..4 step s) { print(i) }
+  |                     ^
+error: Runtime error

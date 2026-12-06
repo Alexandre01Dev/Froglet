@@ -74,6 +74,7 @@ public sealed class WorkbenchSourceModuleProvider : IFletSourceModuleProvider
                 diagnostics.Add(new FletProviderDiagnostic(WorkbenchCodes.Output, "The file could not be lowered.", new TextSpan(0, 0)));
             return FletSourceModuleResult.Failure(diagnostics);
         }
-        return FletSourceModuleResult.SuccessSource(lowered.Froglet!).WithSourceMap(lowered.Map!);
+        // The lowered module and its runtime are the language's code: they stay in its folder, under its package's grant.
+        return FletSourceModuleResult.SuccessSource(lowered.Froglet!).WithSourceMap(lowered.Map!, entry.Folder);
     }
 }

@@ -1,0 +1,81 @@
+// covers: lang.lexical.comments
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/tokens"]}>
+        <p>
+            A comment is text for people. The compiler skips it like white space: it may stand between any two tokens,
+            and it never changes what a program does.
+        </p>
+        <Code text={"lineComment  = \"//\" { any character but a line break } ;\nblockComment = \"/*\" { any character } \"*/\" ;   (* ends at the first */ *)\ndocComment   = \"///\" { any character but a line break } ;   (* a line comment, read by tools *)"}/>
+
+        <h2>Line comments</h2>
+        <ul>
+            <li><code>//</code> starts a comment that ends before the next line break (<code>LF</code>, <code>CR LF</code> or <code>CR</code>).</li>
+            <li>The line break itself is kept, so it still ends a statement, or does not when the expression is
+                unfinished.</li>
+            <li>Inside a string literal, <code>//</code> and <code>/*</code> are ordinary text.</li>
+        </ul>
+
+        <h2>Block comments</h2>
+        <ul>
+            <li><code>/*</code> starts a comment that ends at the first <code>*/</code>, on the same line or a later one.</li>
+            <li>Block comments do not nest: a <code>/*</code> inside one is text, and the first <code>*/</code> closes it.</li>
+            <li>A block comment never closed is {diag("FLET1005")}, reported where it starts.</li>
+            <li>The line breaks inside a block comment are skipped with it: a block comment that spans lines does not
+                end the statement before it.</li>
+        </ul>
+        <Example id="reference/lexical/comments/kinds"/>
+        <Example id="reference/lexical/comments/not-nested"/>
+        <Example id="reference/lexical/comments/unterminated"/>
+        <Example id="reference/lexical/comments/block-not-line-break"/>
+
+        <h2>Documentation comments</h2>
+        <p>
+            Lines that start with <code>///</code>, directly before a declaration, document it. For the compiler they are
+            line comments. Tools read them: the language server shows them on hover and in completion,
+            and <code>frog doc</code> puts them in a library's documentation package: the first line is the summary,
+            and after an empty <code>///</code> line comes the description. <code>@param name</code> and <code>@returns</code> lines are conventions
+            kept as written. <code>/** … */</code> is an ordinary block comment, not documentation.
+        </p>
+        <Example id="reference/lexical/comments/doc-comment"/>
+        <p>
+            Interface files (<code>.fleti</code>) use the same comments, with <code>Real-time:</code>, <code>Allocation:</code> and <code>Emitter:</code> lines
+            that state what a native function or event may do. How documentation comments become a package's
+            pages: <Xref page="tools/packages/docs">Documenting a package</Xref>; an introduction with
+            examples: <Xref page="book/ch03-04-comments">Comments and doc comments</Xref>.
+        </p>
+
+        <h2>Tiers</h2>
+        <p>
+            Comments are dropped by the lexer, before any backend sees the program, so they behave the same on every
+            tier.
+        </p>
+    </Page>;
+}

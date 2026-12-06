@@ -1,0 +1,5 @@
+fun square(n: Int): Int { return n * n }
+fun apply(f: fun(Int): Int, x: Int): Int { return f(x) }
+
+fun(Int): Int op = square
+print(op(4), apply(square, 5), typeOf(square))

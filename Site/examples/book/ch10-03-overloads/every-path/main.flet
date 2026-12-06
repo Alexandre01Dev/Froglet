@@ -1,0 +1,13 @@
+class Tag {
+    readonly name: String
+
+    init(name: String) {
+        this.name = name
+    }
+
+    init short(name: String) {
+        if (name.length > 3) {
+            this.name = name.substring(0, 3)
+        }
+    }
+}

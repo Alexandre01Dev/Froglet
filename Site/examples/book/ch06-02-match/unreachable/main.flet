@@ -1,0 +1,11 @@
+enum Download { Waiting, Running(Int, Int), Done(String) }
+
+fun label(d: Download): String {
+    return match (d) {
+        .Running(done, total) => "${done}/${total}",
+        .Running(0, _) => "starting",
+        _ => "other"
+    }
+}
+
+print(label(Download.Running(0, 10)))

@@ -1,0 +1,7 @@
+{
+  "id": "std/collections/priority-not-iterable",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1219"
+  ]
+}

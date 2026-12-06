@@ -48,10 +48,11 @@ the standard output), `onMessage(listener: fun(channel: String, payload: String)
 | Type | Members |
 |---|---|
 | Document | `getElementById`, `querySelector`, `querySelectorAll` (List<Element>), `createElement`, `createTextNode(data): Text`, `createDocumentFragment(): DocumentFragment`, `body`, `documentElement`, `title` (read and write), `activeElement`, `addEventListener`, `removeEventListener` |
-| Element | `textContent`, `id`, `className`, `tagName`, `getAttribute` (String?), `setAttribute`, `removeAttribute`, `hasAttribute`, `toggleAttribute(name, force?)`, `classList`, `style`, `dataset`, `append(node or String)`, `appendChild`, `prepend(node or String)`, `remove`, `replaceChildren()`, `insertBefore(node, child?)`, `replaceWith`, `before`, `after`, `querySelector`, `querySelectorAll`, `closest`, `matches`, `parentElement`, `children`, `firstElementChild`, `lastElementChild`, `nextElementSibling`, `previousElementSibling`, `childElementCount`, `cloneNode(deep)`, `content` (a template's, a DocumentFragment), `value`, `checked`, `disabled`, `hidden`, `focus`, `blur`, `scrollIntoView`, `scrollTop`, `scrollLeft`, `clientWidth`, `clientHeight`, `offsetLeft`, `offsetTop`, `offsetWidth`, `offsetHeight`, `addEventListener`, `removeEventListener` |
+| Element | `textContent`, `id`, `className`, `tagName`, `getAttribute` (String?), `setAttribute`, `removeAttribute`, `hasAttribute`, `toggleAttribute(name, force?)`, `classList`, `style`, `dataset`, `append(node or String)`, `appendChild`, `prepend(node or String)`, `remove`, `replaceChildren()`, `insertBefore(node, child?)`, `replaceWith`, `before`, `after`, `querySelector`, `querySelectorAll`, `closest`, `matches`, `parentElement`, `children`, `firstElementChild`, `lastElementChild`, `nextElementSibling`, `previousElementSibling`, `childElementCount`, `cloneNode(deep)`, `content` (a template's, a DocumentFragment), `value`, `checked`, `disabled`, `hidden`, `focus`, `blur`, `scrollIntoView`, `scrollTop`, `scrollLeft`, `clientWidth`, `clientHeight`, `offsetLeft`, `offsetTop`, `offsetWidth`, `offsetHeight`, `getBoundingClientRect()` (DOMRect), `addEventListener`, `removeEventListener` |
 | Text | `data` (read and write), `textContent`, `remove()`, `parentElement` |
 | DocumentFragment | `append(node or String)`, `prepend(node or String)`, `replaceChildren()`, `querySelector`, `querySelectorAll`, `children`, `firstElementChild`, `lastElementChild`, `childElementCount`, `textContent`, `cloneNode(deep)` |
 | DOMStringMap | `get(name): String?`, `set(name, value)`, `delete(name)`, `has(name)`: `dataset.set("rowId", "7")` is `data-row-id="7"`; a name with a hyphen before a lower-case letter is refused (FLET3305), as the web refuses it |
+| DOMRect | `left`, `top`, `x`, `y`, `width`, `height`, `right`, `bottom` (Int, CSS pixels rounded as `clientX` is): the element's border box as drawn, its transforms applied, in the viewport. The web keeps the box `getBoundingClientRect()` saw; the native host reads the box again at each member, so read it in the listener that needs it. 0 where nothing is laid out |
 | DOMTokenList | `add`, `remove`, `toggle(token, force?)`, `contains`, `replace` |
 | CSSStyleDeclaration | `setProperty`, `removeProperty`, `getPropertyValue` |
 | Event | `type`, `target`, `currentTarget`, `key`, `code`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `clientX`, `clientY`, `button`, `deltaX`, `deltaY`, `data`, `detail`, `repeat`, `preventDefault()`, `stopPropagation()` |
@@ -67,7 +68,7 @@ and fails at run time with FLET3304 when the receiver is null. A listener is a f
 removes what `addEventListener` added with the same function value (a lambda kept in a `const`). A failure inside a
 listener is reported on the console and does not stop the page, as a browser reports a listener's exception.
 
-std.json (`include std.json as json;`) reads the JSON a message carries: `json.parse(text): Json`, then `get(name)`,
+std.json (`include std.json as json;`) reads the JSON a message carries: `json.parse(text): Json` (or `json.tryParse(text): Json?`, null when the text is not JSON), then `get(name)`,
 `has(name)`, `at(index)`, `keys()`, `items()`, `length`, `text`, `int`, `bool`, the `isNull`/`isObject`/`isArray`/
 `isString`/`isNumber` tests, and `json.quote(text)` to write a String as JSON. See [json.md](json.md).
 

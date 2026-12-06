@@ -1,0 +1,3 @@
+using outer and inner
+dispose inner
+dispose outer

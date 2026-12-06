@@ -57,6 +57,85 @@ public sealed partial class FletVirtualMachine : IFletCallbackInvoker
         }
     }
 
+    /// <summary>The failure of a function a native called (List.sort's comparator), on its way to ExecuteNativeMember.</summary>
+    private FletThrownError? _callbackFailure;
+
+    /// <summary>
+    /// A function value called from inside a native member, while this machine is executing the call to that native
+    /// (IFletObjectRuntime.CallFunction): List.sort's comparator. It runs on this machine's stack, above the native's
+    /// arguments, the way a value method (InvokeObjectHook) runs.
+    /// </summary>
+    /// <remarks>
+    /// The handlers of the code around the native are set aside while the function runs: a failure inside it may be
+    /// caught by a <c>try</c> of its own, and otherwise ends the nested run, so that it comes back through the native
+    /// call — which gives up — and is thrown again at the native's call site, where the program's own <c>try</c> sees
+    /// the very value that was thrown (<see cref="NativeCallbackException"/>, <see cref="TryHandleThrownError(FletRuntimeError, out int)"/>).
+    /// </remarks>
+    FletValue IFletObjectRuntime.CallFunction(FletValue function, ReadOnlySpan<FletValue> arguments)
+    {
+        if (Volatile.Read(ref _executionState) == 0 ||
+            Volatile.Read(ref _executionThreadId) != Environment.CurrentManagedThreadId)
+        {
+            throw new InvalidOperationException("A native calls Froglet functions only while the VM runs it.");
+        }
+        if (function.Kind != FletValueKind.Function || !ReferenceEquals(function.AsClosure().Owner, this))
+            throw new NativeCallbackException(Thrown(Error(
+                "FLET2028", "The called value is not a function belonging to this runtime.")));
+        FletClosure closure = function.AsClosure();
+        FletFunction definition = _module.Functions[closure.FunctionId];
+        if (arguments.Length != definition.ParameterCount)
+        {
+            throw new NativeCallbackException(Thrown(Error("FLET2029",
+                $"Function expects {definition.ParameterCount} argument(s), but received {arguments.Length}.")));
+        }
+
+        int stackBase = _stackPointer;
+        int callFrameBase = _callFramePointer;
+        int sourceIndex = _currentSourceIndex;
+        FletValue? unhandled = _unhandledErrorValue;
+        ExceptionHandler[] outerHandlers = _exceptionHandlers.ToArray();
+        _exceptionHandlers.Clear();
+        _unhandledErrorValue = null;
+        try
+        {
+            for (int index = 0; index < arguments.Length; index++)
+                Push(arguments[index]);
+            Instruction call = new(OpCode.CallFlet, closure.FunctionId, arguments.Length, new TextSpan(0, 0), sourceIndex);
+            FletRuntimeError? error = EnterFunction(call, -1, out int entryPoint, closure);
+            if (error is not null)
+                throw new NativeCallbackException(Thrown(error));
+            FletExecutionResult result = ExecuteInstructions(
+                entryPoint, FletExecutionOptions.Default, stopOnRootReturn: true, callFrameBase);
+            if (!result.IsSuccess)
+            {
+                FletThrownError thrown = _unhandledErrorValue is { } value
+                    ? new FletThrownError(value, result.Error!)
+                    : Thrown(result.Error!);
+                throw new NativeCallbackException(thrown);
+            }
+            return result.Value;
+        }
+        finally
+        {
+            if (_stackPointer > stackBase)
+                Array.Clear(_stack, stackBase, _stackPointer - stackBase);
+            _stackPointer = stackBase;
+            _callFramePointer = callFrameBase;
+            _currentSourceIndex = sourceIndex;
+            _unhandledErrorValue = unhandled;
+            _exceptionHandlers.Clear();
+            _exceptionHandlers.AddRange(outerHandlers);
+        }
+    }
+
+    private static FletThrownError Thrown(FletRuntimeError error) => new(FletValue.FromError(error), error);
+
+    /// <summary>A function a native called failed; ExecuteNativeMember throws the failure again at the native's call.</summary>
+    private sealed class NativeCallbackException(FletThrownError thrown) : Exception(thrown.RuntimeError.Message)
+    {
+        public FletThrownError Thrown { get; } = thrown;
+    }
+
     private FletRuntimeError? ExecuteMakeClosure(Instruction instruction)
     {
         if ((uint)instruction.Operand >= (uint)_module.Functions.Count)

@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'String' to variable 'counter' of type 'Int'.
+  --> main.flet:2:11
+  |
+2 | counter = "two"
+  |           ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

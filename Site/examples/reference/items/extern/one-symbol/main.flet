@@ -1,0 +1,3 @@
+extern "m" fun cos(x: Float): Float
+extern "m" fun cosine(x: Int): Float as "cos"
+print(cos(0.0))

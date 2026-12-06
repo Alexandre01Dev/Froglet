@@ -1,0 +1,7 @@
+error FLET1433: Constructor 'Player.init' must initialize field 'name' on every path.
+  --> main.flet:4:12
+  |
+4 |     init() { }               // score starts at 0, but a String has no default
+  |            ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

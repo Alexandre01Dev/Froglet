@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'Size' to variable 'p' of type 'Point'.
+  --> main.flet:4:11
+  |
+4 | Point p = Size(x: 1, y: 2)
+  |           ^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

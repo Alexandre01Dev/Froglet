@@ -121,8 +121,6 @@ Each of these is a precise follow-up, not a workaround waiting to happen:
 - **`char **` out-parameters** (`sqlite3_exec`'s error message): a string written back has an owner a declaration
   cannot name yet. Receive it as a `Pointer?` and release it with the library's function — reading it as text is
   the gap.
-- **Exported constants.** An extern block's `const` is private to its module (`export const` is `FLET1861`); a
-  facade exports the functions that use them.
 - **Borrowed handles.** A handle result always owns its pointer; a function returning a pointer it keeps is declared
   returning `Pointer`, which loses the handle's type. A `borrowed` marker for such results is the follow-up.
 
@@ -137,8 +135,13 @@ Since the extern blocks (FROGLET_SPEC.md §14.6.1–14.6.2), these are expressib
   `Pointer` constant is a non-zero integer literal and nothing computes one, so `Pointer` still has no arithmetic.
 - **Named numbers.** `const SQLITE_ROW: Int32 = 100`, `const Z_BUF_ERROR: Int32 = -5`: the facades have no magic
   numbers left.
+- **Exported constants.** `export const`, or any constant of an `export extern` block, is imported like a function
+  (`import sqlite_raw.*`): the generated raw module and the hand-written facade are two files.
 
 ## What a package author does
+
+`frog bind` (FROGLET_SPEC.md §14.6.8) does steps 1, 2, 4 and 5 from the headers, and writes each choice it made into
+`bind.rules` so the author can review and override it; the author writes step 3, the facade. By hand:
 
 1. Declare the C API word for word in an `extern "lib" { ... }` block, in one module that nothing else imports from
    directly, with the library's constants under their C names.
@@ -154,13 +157,12 @@ these steps.
 
 Not started; each is its own piece of work.
 
-- **`frog bindgen`, run once, offline.** It reads a C header through `clang -Xclang -ast-dump=json` and writes a raw
-  `.flet`: one `extern "lib" { ... }` block with the functions, the `#define`d and `enum` constants, and `Pointer` for
-  every pointer type. Its output is committed and reviewed like any source; ownership stays written in Froglet — the
-  author turns the owned pointer types into `handle`s, marks owned strings with `free`, and writes the facade. A
-  compile-time `import c "x.h"` is deliberately not on the list: it would make every build depend on a header and a
-  clang on the building machine, change a program when a system header changes, and run a C preprocessor on
-  untrusted package input.
+- **`frog bind` for Rust.** C and header-only C++ libraries are bound from their headers; a Rust crate still needs
+  its `extern "C"` wrapper crate written by hand. Reading the crate's public API (rustdoc JSON) and generating that
+  wrapper — `catch_unwind` around every body, `Box` handles, `CString` results — is the follow-up. A compile-time
+  `import c "x.h"` stays deliberately off the list: it would make every build depend on a header and a clang on the
+  building machine, change a program when a system header changes, and run a C preprocessor on untrusted package
+  input. `frog bind` runs once, on the author's machine, and its output is reviewed like any source.
 - **Callbacks**, **structs by pointer** and **variadic functions**, as described above, in that order: callbacks
   unlock `sqlite3_exec`, `qsort` and curl's write function; structs by pointer unlock `z_stream`; variadics are last
   because the VM's `calli` cannot express them.

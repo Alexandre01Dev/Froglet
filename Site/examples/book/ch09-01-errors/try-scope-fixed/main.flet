@@ -1,0 +1,19 @@
+fun parse(text: String): Int {
+    if (text == "") {
+        throw Error("EMPTY", "nothing to read")
+    }
+    return text.length
+}
+
+fun report(text: String) {
+    try {
+        Int size = parse(text)
+    } catch (error: Error) {
+        print("failed:", error.code)
+        return
+    }
+    print("size", size)
+}
+
+report("frog")
+report("")

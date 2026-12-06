@@ -1,0 +1,31 @@
+interface Named {
+    fun label(): String
+}
+
+interface Scored {
+    fun score(): Int
+    fun bonus(times: Int): Int
+}
+
+class Player : Named, Scored {
+    var name: String
+    var points: Int = 0
+    init(name: String) { this.name = name }
+    fun label(): String { return "player " + this.name }
+    fun score(): Int { return this.points }
+    fun bonus(times: Int): Int { return this.points * times }
+}
+
+struct Flag : Named {
+    var colour: String = "red"
+    fun label(): String { return this.colour + " flag" }
+}
+
+var p = Player("Ada")
+p.points = 4
+List<Named> things = [p, Flag()]
+for (t in things) {
+    print(t.label())
+}
+Scored s = p
+print(s.bonus(3), p is Named, Flag() is Scored)

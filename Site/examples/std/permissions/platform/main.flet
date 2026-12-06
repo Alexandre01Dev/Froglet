@@ -1,0 +1,6 @@
+include std.platform as platform;
+
+print(platform.target(), platform.isNative(), platform.isWeb())
+print(platform.form(), platform.isDesktop(), platform.isMobile(), platform.isTablet())
+var known = ["windows", "macos", "linux", "android", "ios", "web"]
+print(known.contains(platform.name()))

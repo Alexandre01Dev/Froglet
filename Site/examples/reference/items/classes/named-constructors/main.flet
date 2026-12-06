@@ -1,0 +1,25 @@
+class Point {
+    var x: Float
+    var y: Float
+    init(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+    init origin() {
+        this.x = 0.0
+        this.y = 0.0
+    }
+    init onAxis(distance: Float, vertical: Bool = false) {
+        if (vertical) {
+            this.x = 0.0
+            this.y = distance
+            return                  // a bare return ends a constructor early
+        }
+        this.x = distance
+        this.y = 0.0
+    }
+    fun toString(): String { return "(${this.x}, ${this.y})" }
+}
+print(Point(3.0, 4.0), Point.origin(), Point.onAxis(2.0, vertical: true))
+var make = Point.onAxis             // a named constructor is a function value
+print(make(5.0, false), typeOf(make))

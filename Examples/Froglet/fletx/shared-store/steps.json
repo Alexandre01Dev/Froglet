@@ -1,0 +1,1 @@
+[{"message": ["rows", "a,b,c"]}, {"advance": 0}, {"dump": true}, {"message": ["rows", "c,a,d"]}, {"advance": 0}, {"message": ["select", "a"]}, {"advance": 0}, {"dump": true}]

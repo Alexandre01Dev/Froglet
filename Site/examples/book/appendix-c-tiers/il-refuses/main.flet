@@ -1,0 +1,9 @@
+async fun later(): Int {
+    return 42
+}
+
+async fun main() {
+    print(await later())
+}
+
+main().detach()

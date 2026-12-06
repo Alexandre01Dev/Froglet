@@ -1,0 +1,5 @@
+event reset()
+on reset {
+    print("reset")
+}
+emit reset()

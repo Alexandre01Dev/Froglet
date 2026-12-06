@@ -1,0 +1,13 @@
+record Order { item: String, quantity: Int, express: Bool }
+
+fun plan(order: Order): String {
+    return match (order) {
+        Order { quantity: 0 } => "nothing to send",
+        Order { item, express: true } => "send ${item} today",
+        Order { item, quantity } => "send ${quantity} x ${item} this week"
+    }
+}
+
+print(plan(Order(item: "lamp", quantity: 0, express: true)))
+print(plan(Order(item: "lamp", quantity: 1, express: true)))
+print(plan(Order(item: "chair", quantity: 4, express: false)))

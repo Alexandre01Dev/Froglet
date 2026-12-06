@@ -1,0 +1,7 @@
+error FLET3306: json.decode cannot read a 'Any': it reads Int, Float, Bool, String, Json, List<…>, Map<String, …>, optional types and the non-generic records declared in the same file.
+  --> main.flet:3:28
+  |
+3 | var anything = json.decode<Any>("[1, 2]")
+  |                            ^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

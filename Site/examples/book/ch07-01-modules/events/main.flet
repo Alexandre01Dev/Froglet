@@ -1,0 +1,8 @@
+import store.{saved, save}
+
+on saved(name, size) {
+    print("saved", name, "-", size, "characters")
+}
+
+save("notes.txt", "Buy flies")
+save("todo.txt", "Hop")

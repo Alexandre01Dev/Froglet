@@ -1,0 +1,19 @@
+class Animal { var name: String = "animal" }
+class Frog extends Animal { var jump: Int = 3 }
+class TreeFrog extends Frog { var grip: Int = 9 }
+
+fun describe(value: Any): String {
+    return match (value) {
+        TreeFrog t => "tree frog gripping ${t.grip}",
+        Frog f => "frog jumping ${f.jump}",
+        Animal a => "some ${a.name}",
+        String s => "the text '${s}'",
+        Int n => "the number ${n}",
+        _ => "something else"
+    }
+}
+
+List<Any> things = [TreeFrog(), Frog(), Animal(), "lily", 7, 2.5]
+for (thing in things) {
+    print(describe(thing))
+}

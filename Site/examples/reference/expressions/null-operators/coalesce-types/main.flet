@@ -1,0 +1,6 @@
+Int? missing = null
+Int n = missing ?? 0                  // a non-null fallback gives an Int
+Int? m = missing ?? null              // a nullable fallback gives an Int?
+var d = null ?? 4                     // a null left side takes the fallback type
+var untyped = 3
+print(n, "${m}", d + 1, untyped ?? 0)  // an untyped left side is accepted

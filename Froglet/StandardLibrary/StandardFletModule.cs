@@ -463,6 +463,14 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Any));
         module.NativeProperty(FletTypeFacts.List, "last", ListLast, true, false,
             Property("Returns the last value without removing it. Fails on an empty List.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.List, "sort", 0, 1, ListSort, false, true,
+            Method(
+                "Sorts this List in place, ascending and stable: numbers or Strings in their natural order, or by a " +
+                "comparator that answers negative, zero or positive.",
+                FletTypeFacts.Void,
+                Parameter("compare", FletTypeFacts.Any,
+                    "A fun(a, b): Int, negative when a goes first, positive when b does, zero for a tie.",
+                    isOptional: true)));
         module.NativeMethod(FletTypeFacts.List, "resize", 2, 2, ListResize, false, true,
             Method("Makes this List length values long: appends fill until it is, or removes the values past it.",
                 FletTypeFacts.Void,
@@ -472,6 +480,37 @@ public sealed class StandardFletModule : IFletModule
             Method("Removes the values from position length on; a List no longer than length is left as it is.",
                 FletTypeFacts.Void,
                 Parameter("length", FletTypeFacts.Int, "The length to keep, 0 or more.")));
+        module.NativeMethod(FletTypeFacts.List, "join", 0, 1, ListJoin, false, true,
+            Method("Returns the Strings of this List end to end, with separator between each two. " +
+                "Builds the result once, so it is how a String is assembled from many pieces.",
+                FletTypeFacts.String,
+                Parameter("separator", FletTypeFacts.String, "Put between each two values; \"\" when omitted.",
+                    isOptional: true)));
+    }
+
+    /// <summary>
+    /// <c>list.join(separator)</c>: string.Join over the elements, each of which must be a String (FLET3002
+    /// otherwise), as the separator must. froglet_text_join is the native runtime's.
+    /// </summary>
+    private static FletCallResult ListJoin(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        string separator = string.Empty;
+        if (arguments.Length > 1)
+        {
+            if (arguments[1].Kind != FletValueKind.String)
+                return FletCallResult.Failure(FletStandardFunctions.InvalidArgumentCode, "join expects a String separator.");
+            separator = arguments[1].AsString();
+        }
+        FletList list = arguments[0].AsList();
+        string[] parts = new string[list.Count];
+        for (int index = 0; index < parts.Length; index++)
+        {
+            FletValue item = list[index];
+            if (item.Kind != FletValueKind.String)
+                return FletCallResult.Failure(FletStandardFunctions.InvalidArgumentCode, "join expects a List of Strings.");
+            parts[index] = item.AsString();
+        }
+        return FletCallResult.Success(FletValue.FromString(string.Join(separator, parts)));
     }
 
     /// <summary>A List length argument: an Int from 0 to the largest List, else FLET3002 naming the member.</summary>
@@ -855,6 +894,11 @@ public sealed class StandardFletModule : IFletModule
         arguments[0].AsList().Clear();
         return FletCallResult.Success(FletValue.Null);
     }
+
+    private static FletCallResult ListSort(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletListSort.Sort(context.Runtime, arguments[0].AsList(), arguments.Length > 1 ? arguments[1] : null);
 
     private static FletCallResult ListPop(
         ref FletCallContext context,

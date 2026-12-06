@@ -1,0 +1,12 @@
+enum Tree { Leaf(Int), Node(Tree, Tree) }
+
+fun total(tree: Tree): Int {
+    return match (tree) {
+        Tree.Leaf(value) => value,
+        Tree.Node(left, right) => total(left) + total(right)
+    }
+}
+
+var tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)))
+print(tree)
+print(total(tree))

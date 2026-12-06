@@ -1,0 +1,184 @@
+/// Markdown a publisher wrote (a README, a guide page), drawn from the tree the registry made of it
+/// (Web/MarkdownModel.cs): only the kinds below exist, every address was checked, and every piece of text is a text
+/// node. Nothing a publisher writes can become markup: there is no way to put HTML in this tree.
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Icon};
+
+/// The colour of a token of code, by its kind.
+export fun tokKind(k: String): TokKind {
+    if (k == "keyword") { return TokKind.keyword; }
+    if (k == "string") { return TokKind.string; }
+    if (k == "number") { return TokKind.number; }
+    if (k == "comment") { return TokKind.comment; }
+    if (k == "type") { return TokKind.type; }
+    if (k == "function") { return TokKind.function; }
+    if (k == "punct") { return TokKind.punct; }
+    return TokKind.plain;
+}
+
+/// A token of highlighted code: a span with its colour, or plain text.
+export fun Tok(t: m.Token): Node {
+    if (t.k == "") { return document.createTextNode(t.t); }
+    return <span class={s.tok(kind: tokKind(t.k))}>{t.t}</span>;
+}
+
+/// Highlighted code, token by token.
+export fun Tokens(tokens: List<m.Token>): List<Node> {
+    var out: List<Node> = [];
+    for (t in tokens) { out.add(Tok(t)); }
+    return out;
+}
+
+/// The button that copies a code block (app.js copies the text of the block's <code>).
+export fun CopyCode(): Node {
+    return <button type="button" class={s.btn(kind: BtnKind.icon, code: true)} aria-label="Copy the code" data-copy-code=""><Icon name="copy" cls={s.icon(face: IconFace.copy)}/><Icon name="done" cls={s.icon(face: IconFace.done)}/></button>;
+}
+
+fun noMd(): List<m.Md> {
+    const none: List<m.Md> = [];
+    return none;
+}
+
+fun noTokens(): List<m.Token> {
+    const none: List<m.Token> = [];
+    return none;
+}
+
+fun children(n: m.Md): List<Node> {
+    var out: List<Node> = [];
+    for (c in n.children ?? noMd()) { out.add(MdNode(c, false)); }
+    return out;
+}
+
+fun textOf(n: m.Md): String {
+    var text = n.text ?? "";
+    for (c in n.children ?? noMd()) { text = text + textOf(c); }
+    return text;
+}
+
+fun optional(value: String?): String? {
+    if ((value ?? "") == "") { return null; }
+    return value;
+}
+
+fun Heading(n: m.Md, first: Bool): Node {
+    const level = n.level ?? 1;
+    const id: String? = optional(n.id);
+    if (level == 1) { return <h1 class={s.proseH1(first: first)} id={id}>{children(n)}</h1>; }
+    if (level == 2) { return <h2 class={s.proseH2(first: first)} id={id}>{children(n)}</h2>; }
+    if (level == 3) { return <h3 class={s.proseH3(first: first)} id={id}>{children(n)}</h3>; }
+    if (level == 4) { return <h4 class={s.proseBlock(first: first)} id={id}>{children(n)}</h4>; }
+    if (level == 5) { return <h5 class={s.proseBlock(first: first)} id={id}>{children(n)}</h5>; }
+    return <h6 class={s.proseBlock(first: first)} id={id}>{children(n)}</h6>;
+}
+
+fun ListBlock(n: m.Md, first: Bool): Node {
+    if (n.ordered ?? false) {
+        const start = n.start ?? 1;
+        if (start != 1) {
+            return <ol class={s.proseList(first: first)} start={start}>{children(n)}</ol>;
+        }
+        return <ol class={s.proseList(first: first)}>{children(n)}</ol>;
+    }
+    return <ul class={s.proseList(first: first)}>{children(n)}</ul>;
+}
+
+fun Cell(n: m.Md, last: Bool): Node {
+    const align = n.align ?? "";
+    var style: Map<String, String> = {};
+    if (align != "") { style["text-align"] = align; }
+    if (n.header ?? false) {
+        return <th style={style}>{children(n)}</th>;
+    }
+    return <td class={s.cell(last: last)} style={style}>{children(n)}</td>;
+}
+
+fun Row(n: m.Md, last: Bool): Node {
+    var cells: List<Node> = [];
+    for (c in n.children ?? noMd()) { cells.add(Cell(c, last)); }
+    return <tr>{cells}</tr>;
+}
+
+fun Table(n: m.Md, first: Bool): Node {
+    var head: List<Node> = [];
+    var body: List<m.Md> = [];
+    for (r in n.children ?? noMd()) {
+        if (r.header ?? false) { head.add(Row(r, false)); } else { body.add(r); }
+    }
+    var rows: List<Node> = [];
+    var i = 0;
+    while (i < body.length) {
+        rows.add(Row(body[i], i == body.length - 1));
+        i += 1;
+    }
+    if (rows.length == 0) {
+        return <table class={s.proseTable(first: first)}><thead>{head}</thead></table>;
+    }
+    return <table class={s.proseTable(first: first)}><thead>{head}</thead><tbody>{rows}</tbody></table>;
+}
+
+/// A code block: its tokens (coloured when the registry knows the language), and the button that copies it.
+fun Code(n: m.Md, first: Bool): Node {
+    return <pre class={s.codeBlock(first: first)}><code class={s.preCode}>{Tokens(n.tokens ?? noTokens())}</code><CopyCode/></pre>;
+}
+
+/// A `froglet run` example: the code, then the bar the page's script reveals (Run, Edit), or why it cannot run.
+fun RunnableBlock(n: m.Md, first: Bool): Node {
+    const run = n.runnable ?? m.Runnable(state: "", package: "", version: "", valuesOff: false, reason: "");
+    if (run.state == "runnable") {
+        return <div class={s.runnable(first: first)} data-froglet-run="" data-package={run.package} data-version={run.version} data-surface="console" data-values={if (run.valuesOff) "off" else null}><pre class={s.codeBlock(runnable: true)}><code class={s.preCode}>{Tokens(n.tokens ?? noTokens())}</code><CopyCode/></pre><div class={s.runBar} data-run-bar="" hidden={true}><button type="button" class={s.btn(kind: BtnKind.primary, sm: true)} data-run="">Run</button><button type="button" class={s.btn(sm: true)} data-edit="">Edit</button><span class={s.muted} data-run-note="">Runs in your browser, isolated from this site. Nothing is downloaded until you run or edit.</span></div></div>;
+    }
+    return <div class={s.runnable(first: first)}><pre class={s.codeBlock(note: true)}><code class={s.preCode}>{Tokens(n.tokens ?? noTokens())}</code><CopyCode/></pre><p class={s.runNote}>{run.reason}</p></div>;
+}
+
+/// An `output` block: the output an example is expected to print (checked by frog publish).
+fun Output(n: m.Md, first: Bool): Node {
+    return <div class={s.expectedOutput(first: first)}><div class={s.expectedLabel}>Expected output</div><pre class={s.codeBlock(output: true)}><code class={s.preCode}>{Tokens(n.tokens ?? noTokens())}</code><CopyCode/></pre></div>;
+}
+
+fun LinkInline(n: m.Md): Node {
+    return <a class={s.proseLink(broken: n.broken ?? false)} href={n.href ?? "#"} title={optional(n.title)} rel={optional(n.rel)}>{children(n)}</a>;
+}
+
+/// One node of the tree, block or inline. `first` says the block is the first of the article.
+export fun MdNode(n: m.Md, first: Bool): Node {
+    const k = n.k;
+    if (k == "text") { return document.createTextNode(n.text ?? ""); }
+    if (k == "para") { return <p class={s.proseBlock(first: first)}>{children(n)}</p>; }
+    if (k == "heading") { return Heading(n, first); }
+    if (k == "list") { return ListBlock(n, first); }
+    if (k == "item") { return <li class={s.proseItem}>{children(n)}</li>; }
+    if (k == "task") { return <input type="checkbox" class={s.checkbox} disabled={true} checked={n.checked ?? false}/>; }
+    if (k == "quote") { return <blockquote class={s.quote(first: first)}>{children(n)}</blockquote>; }
+    if (k == "code") { return Code(n, first); }
+    if (k == "runnable") { return RunnableBlock(n, first); }
+    if (k == "output") { return Output(n, first); }
+    if (k == "rule") { return <hr class={s.rule(first: first)}/>; }
+    if (k == "table") { return Table(n, first); }
+    if (k == "em") { return <em>{children(n)}</em>; }
+    if (k == "strong") { return <strong>{children(n)}</strong>; }
+    if (k == "del") { return <del>{children(n)}</del>; }
+    if (k == "ins") { return <ins>{children(n)}</ins>; }
+    if (k == "sub") { return <sub>{children(n)}</sub>; }
+    if (k == "sup") { return <sup>{children(n)}</sup>; }
+    if (k == "mark") { return <mark>{children(n)}</mark>; }
+    if (k == "code-inline") { return <code class={s.inlineCode}>{n.text ?? ""}</code>; }
+    if (k == "link") { return LinkInline(n); }
+    if (k == "image") { return <img class={s.proseImage} src={n.href ?? ""} alt={textOf(n)}/>; }
+    if (k == "br") { return <br/>; }
+    return document.createTextNode(textOf(n));
+}
+
+/// A document's blocks, the first one marked (it has no space above it).
+export fun Prose(doc: m.Md): List<Node> {
+    var out: List<Node> = [];
+    var first = true;
+    for (c in doc.children ?? noMd()) {
+        out.add(MdNode(c, first));
+        first = false;
+    }
+    return out;
+}

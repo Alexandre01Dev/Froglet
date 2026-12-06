@@ -37,8 +37,9 @@ for package_id, entries in packages.items():
     path = package_path(feed, package_id, version)
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-        require(entries | {"LICENSE", f"{package_id}.nuspec"} <= names, f"Missing assets in {path}")
-        require(archive.read("LICENSE") == (root / "LICENSE").read_bytes(), f"License mismatch in {path}")
+        require(entries | {"LICENSE-MIT", "LICENSE-APACHE", f"{package_id}.nuspec"} <= names, f"Missing assets in {path}")
+        for license_file in ("LICENSE-MIT", "LICENSE-APACHE"):
+            require(archive.read(license_file) == (root / license_file).read_bytes(), f"License mismatch in {path}")
         xml = ET.fromstring(archive.read(f"{package_id}.nuspec"))
         ns = {"n": xml.tag[1:].split("}")[0]}
         meta = xml.find("n:metadata", ns)
@@ -51,10 +52,10 @@ for package_id, entries in packages.items():
                 commit.lower() == expected_commit,
                 f"Wrong or missing repository commit in {path}: expected {expected_commit}, got {commit or '<missing>'}")
         license_node = meta.find("n:license", ns)
-        require(license_node is not None and license_node.get("type") == "file" and
-                license_node.text == "LICENSE", f"Wrong license metadata: {path}")
-        require(meta.findtext("n:requireLicenseAcceptance", namespaces=ns) == "true",
-                f"License acceptance not required: {path}")
+        require(license_node is not None and license_node.get("type") == "expression" and
+                license_node.text == "MIT OR Apache-2.0", f"Wrong license metadata: {path}")
+        require(meta.findtext("n:requireLicenseAcceptance", namespaces=ns) in (None, "false"),
+                f"License acceptance required: {path}")
         dependencies = meta.findall(".//n:dependency", ns)
         if package_id == "Froglet":
             group = meta.find("n:dependencies/n:group", ns)

@@ -1,0 +1,4 @@
+fun move(speed: Int, steps: Int = 1) {
+    print(steps * speed);
+}
+move(2);

@@ -1,0 +1,7 @@
+error FLET1296: Required parameter 'speed' cannot follow a parameter with a default value.
+  --> main.flet:1:26
+  |
+1 | fun move(steps: Int = 1, speed: Int) {
+  |                          ^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1296 shows why, with an example and its fix.

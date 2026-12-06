@@ -1,0 +1,7 @@
+var energy = 10
+var hops = 0
+while (energy >= 3) {
+    energy -= 3
+    hops += 1
+}
+print(hops, "hops,", energy, "energy left")

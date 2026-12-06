@@ -6,14 +6,16 @@
 ;   registry    writes the frogpkg registry to ~\.frog\config
 ;   lsp         the standalone language server, ~\.frog\bin\froglet-lsp.exe (no .NET needed)
 ;   vscode      the VS Code extension (shown only when VS Code is found)
-;   froglight   FrogLight, ~\.frog\bin\froglight.exe (when the release carries it)
+;   froglight   FrogLight, ~\.frog\bin\froglight.exe (when the release carries it), and the libraries its archive
+;               carries beside it (Engine.dll, libwinpthread-1.dll), which the setup copies to ~\.frog\bin itself
 ;
 ; Running a newer setup upgrades in place (same AppId); Settings > Apps uninstalls. The uninstaller removes what it
 ; installed and the extension, and leaves the user's data: ~\.frog\cache, ~\.frog\registry, ~\.frog\config.
 ;
 ;   ISCC /DFrogVersion=0.1.0 /DPayload=<folder> /DOutputDir=<folder> installer\windows\frog.iss
 ;
-; <Payload> holds frog.exe, release.json and the release's files for the optional parts.
+; <Payload> holds frog.exe, release.json and the release's files for the optional parts, and froglight-libs\ with
+; the libraries of froglight-win-x64.zip other than froglight.exe.
 ; Unattended: frog-setup-….exe /VERYSILENT /COMPONENTS="lsp,vscode" (frog itself is always installed).
 
 #ifndef FrogVersion
@@ -28,6 +30,7 @@
 ; Keep it equal to FrogToolchain.RegistryUrl (Froglet.Packages/FrogToolchain.cs).
 #define RegistryUrl "http://192.168.0.81:8790"
 #define HasFrogLight FileExists(AddBackslash(Payload) + "froglight-win-x64.zip")
+#define HasFrogLightLibs DirExists(AddBackslash(Payload) + "froglight-libs")
 #define VsixFile FindFirst(AddBackslash(Payload) + "froglet-language-*.vsix", 0)
 #if VsixFile
   #define Vsix FindGetFileName(VsixFile)
@@ -124,6 +127,11 @@ Source: "{#Payload}\{#Vsix}"; DestDir: "{app}\share"; Flags: ignoreversion; Comp
 #if HasFrogLight
 Source: "{#Payload}\froglight-win-x64.zip"; DestDir: "{app}\share"; Flags: ignoreversion; Components: froglight
 #endif
+#if HasFrogLight && HasFrogLightLibs
+; FrogLight loads the engine from beside its executable first; a machine without FrogEngine has it nowhere else.
+; Copied here, not left to `frog setup`: frog 0.1.0's setup installs FrogLight's executable alone.
+Source: "{#Payload}\froglight-libs\*"; DestDir: "{app}\bin"; Flags: ignoreversion; Components: froglight
+#endif
 
 [Icons]
 Name: "{group}\{cm:IconDoctor}"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
@@ -140,6 +148,7 @@ Filename: "{cmd}"; Parameters: "/c """"{code:VsCodeLauncher}"" --uninstall-exten
 ; What frog setup and frog update --self put beside frog.
 Type: files; Name: "{app}\bin\froglet-lsp.exe"
 Type: files; Name: "{app}\bin\froglight.exe"
+Type: files; Name: "{app}\bin\*.dll"
 Type: files; Name: "{app}\bin\*.old"
 Type: files; Name: "{app}\bin\*.new"
 Type: files; Name: "{app}\bin\.installed"

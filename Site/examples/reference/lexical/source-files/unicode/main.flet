@@ -1,0 +1,5 @@
+// Identifiers and strings may use any Unicode letter.
+var café = "crème brûlée"
+var 名前 = "蛙"
+var größe = 3
+print(café, 名前, größe)

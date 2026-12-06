@@ -1,0 +1,10 @@
+var sum = 0
+var made = 0
+
+export fun add(points: Int) {
+    sum += points
+    made += 1
+}
+
+export fun total(): Int { return sum }
+export fun count(): Int { return made }

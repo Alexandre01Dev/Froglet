@@ -1,0 +1,13 @@
+error FLET1102: Expected an expression, found 'emit'.
+  --> main.flet:3:14
+  |
+3 | var result = emit scored(1)
+  |              ^^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:3:19
+  |
+3 | var result = emit scored(1)
+  |                   ^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1102 shows why, with an example and its fix.

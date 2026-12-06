@@ -1,0 +1,7 @@
+error FLET1103: Expected CloseParenthesisToken, found SemicolonToken.
+  --> main.flet:1:14
+  |
+1 | print((1 + 2);
+  |              ^
+error: Compilation failed: 1 error
+  → frog explain FLET1103 shows why, with an example and its fix.

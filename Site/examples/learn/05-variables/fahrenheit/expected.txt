@@ -1,0 +1,2 @@
+20 degrees Celsius is 68 degrees Fahrenheit.
+25 degrees Celsius is 77 degrees Fahrenheit.

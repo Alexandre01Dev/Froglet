@@ -1,0 +1,13 @@
+var score = 10           // a variable: it can be assigned again
+score = score + 5
+const limit = 100        // a constant: assigned once, here
+print(score, limit)
+
+// A type may be written after the name...
+var name: String = "frog"
+const ratio: Float = 0.5
+// ...or before it, as in Java or C#; 'var' is then optional, 'const' is not.
+Int lives = 3
+var Float speed = 2.5
+const Int maxLives = 9
+print(name, ratio, lives, speed, maxLives)

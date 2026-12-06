@@ -1,0 +1,6 @@
+connect db
+query on db
+disconnect db
+connect cache
+disconnect cache
+caught TIMEOUT

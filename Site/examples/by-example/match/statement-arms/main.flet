@@ -1,0 +1,9 @@
+var hour = 14
+match (hour) {
+    12 => print("noon")
+    0 => {
+        print("midnight")
+        print("sleep")
+    }
+    _ => print("hour", hour)
+}

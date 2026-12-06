@@ -122,17 +122,25 @@ public sealed record FrogDocModel(
             package.Keywords.ToArray(), modules, readme);
     }
 
-    /// <summary><c>json</c> for <c>json.flet</c>, <c>json.format</c> for <c>json/format.flet</c>; null for other files.</summary>
+    /// <summary>
+    /// The module a file is, named as an import names it: for <c>alice.json</c>, <c>alice.json</c> for <c>json.flet</c>
+    /// and <c>alice.json.format</c> for <c>json/format.flet</c> (a legacy package <c>json</c>: <c>json</c>,
+    /// <c>json.format</c>); null for other files. A package's files are laid out under its short name.
+    /// </summary>
     internal static string? ModuleName(string package, string path)
     {
         if (!path.EndsWith(".flet", StringComparison.Ordinal) || path.EndsWith("_test.flet", StringComparison.Ordinal))
             return null;
-        if (path == package + ".flet")
+        string shortName = FletPackageNaming.ShortName(package);
+        if (path == shortName + ".flet")
             return package;
-        if (!path.StartsWith(package + "/", StringComparison.Ordinal))
+        if (!path.StartsWith(shortName + "/", StringComparison.Ordinal))
             return null;
         string[] segments = path[..^5].Split('/');
-        return segments.All(FletPackageMetadata.IsValidName) ? string.Join('.', segments) : null;
+        if (!segments.All(segment => FletPackageNaming.IsSegment(segment)))
+            return null;
+        string? owner = FletPackageNaming.OwnerOf(package);
+        return (owner is null ? "" : owner + ".") + string.Join('.', segments);
     }
 
     private static FrogDocModule ReadModule(string module, string path, string source)
@@ -183,7 +191,7 @@ public sealed record FrogDocModel(
         }
     }
 
-    private static IReadOnlyList<FrogDocItem> Members(SourceText text, IReadOnlyList<StatementSyntax> members)
+    private static List<FrogDocItem> Members(SourceText text, IReadOnlyList<StatementSyntax> members)
     {
         List<FrogDocItem> items = [];
         foreach (StatementSyntax member in members)

@@ -1,0 +1,5 @@
+fun lookup(): Any { return 1 }
+fun name(): String {
+    return lookup()                          // an Any: checked when it returns
+}
+print(name())

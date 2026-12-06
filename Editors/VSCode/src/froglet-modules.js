@@ -1871,7 +1871,8 @@ function collectRequiredFieldInitializationDiagnostics(module, classDefinition, 
 
 function isDefaultableFieldType(typeName, module, visiting) {
   if (!typeName || typeName.endsWith("?")) return true;
-  const base = typeName.replace(/<.*>$/u, "");
+  const open = typeName.indexOf("<");
+  const base = open >= 0 && typeName.endsWith(">") ? typeName.slice(0, open) : typeName;
   if (["Bool", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet",
     "SortedMap", "SlotMap"].includes(base) ||
     isNumericTypeName(base)) {

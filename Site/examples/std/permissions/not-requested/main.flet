@@ -1,0 +1,3 @@
+include std.permissions as permissions;
+
+print(permissions.status("camera"))

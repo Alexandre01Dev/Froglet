@@ -1,0 +1,5 @@
+fun describe(n: Int): String { return "int" }
+fun describe(s: String): String { return "text" }
+fun(Int): String forInts = describe     // the expected type picks one
+print(forInts(3))
+var either = describe                   // which one?

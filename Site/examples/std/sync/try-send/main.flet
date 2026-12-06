@@ -1,0 +1,6 @@
+import std.sync.{ Channel, Received }
+
+var pipe = Channel(capacity: 1)
+print(pipe.trySend("a"), pipe.trySend("b"), pipe.size())
+pipe.close()
+print(pipe.trySend("c"))

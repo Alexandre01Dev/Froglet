@@ -1,0 +1,5 @@
+// A number followed by a unit suffix is one token.
+var delay = 150ms
+var turn = 90deg
+var width = 50%
+print(delay, turn, width, 5%2, -3s)

@@ -1,0 +1,9 @@
+record Frog { name: String, speed: Int }
+
+fun hop(frog: Frog): Int {
+    var steps: List<Int> = [1, 2, 3]
+    return steps[frog.speed]
+}
+
+print(hop(Frog(name: "Lily", speed: 2)))
+print(hop(Frog(name: "Max", speed: 7)))

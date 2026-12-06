@@ -1,0 +1,43 @@
+// What frog test does, written by hand: call each test, and count it failed if it throws.
+record Test { name: String, body: fun(): Void }
+
+// A helper for tests that expect an error: it fails unless `action` throws `code`.
+fun expectError(code: String, action: fun(): Void) {
+    try {
+        action()
+    } catch (e) {
+        assert(e.code == code, "expected ${code}, got ${e.code}")
+        return
+    }
+    panic("expected ${code}, nothing was thrown")
+}
+
+fun testIntegerDivision() {
+    assert(10 / 4 == 2)
+}
+
+fun testDivisionByZero() {
+    var zero = 0
+    expectError("FLET2002", fun() { print(1 / zero) })
+}
+
+fun testUpperCase() {
+    assert("frog".toUpper() == "Frog", "got ${"frog".toUpper()}")
+}
+
+List<Test> tests = [
+    Test(name: "testIntegerDivision", body: testIntegerDivision),
+    Test(name: "testDivisionByZero", body: testDivisionByZero),
+    Test(name: "testUpperCase", body: testUpperCase)
+]
+var failed = 0
+for (t in tests) {
+    try {
+        t.body()
+        print("ok  ", t.name)
+    } catch (e) {
+        failed += 1
+        print("FAIL", t.name, "-", e.code, e.message)
+    }
+}
+print("${failed} of ${tests.length} tests failed")

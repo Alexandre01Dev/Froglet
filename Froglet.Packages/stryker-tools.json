@@ -1,0 +1,17 @@
+{
+  "stryker-config": {
+    "project": "Froglet.Packages.csproj",
+    "test-projects": ["../Tests/Froglet.Tests/Froglet.Tests.csproj"],
+    "test-case-filter": "FullyQualifiedName~FrogToolTests",
+    "mutate": [
+      "**/FrogNativeTools.cs",
+      "**/FrogProjectTools.cs",
+      "**/FrogToolInstaller.cs{95..130}"
+    ],
+    "concurrency": 3,
+    "coverage-analysis": "perTest",
+    "reporters": ["cleartext", "progress"],
+    "additional-timeout": 20000,
+    "thresholds": { "high": 85, "low": 70, "break": 0 }
+  }
+}

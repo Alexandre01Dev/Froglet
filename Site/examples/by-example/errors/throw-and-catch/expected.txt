@@ -1,0 +1,2 @@
+5
+DIV_ZERO - cannot divide 1 by zero

@@ -1,0 +1,7 @@
+error FLET1219: Cannot iterate over 'Int'. A for-in collection must be a List, Map, Set or Deque.
+  --> main.flet:1:11
+  |
+1 | for (x in 42) {
+  |           ^^
+error: Compilation failed: 1 error
+  → frog explain FLET1219 shows why, with an example and its fix.

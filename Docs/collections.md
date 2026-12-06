@@ -80,8 +80,12 @@ A growable array. Also the stack.
 | `contains(value)`, `indexOf(value)` | O(n) | no |
 | `list[a:b:s]` (a new List) | O(k) | no |
 | `clear()` | O(n) | no |
+| `sort()`, `sort(fun(a, b): Int)`: in place, stable | O(n log n), O(n) extra | no |
 | `length` | O(1) | yes |
 | `for (item in list)` | O(n), O(1) per item | yes |
+
+`sort()` orders numbers or Strings (Strings by UTF-16 code unit, as SortedSet keys); anything else takes a comparator
+that answers negative, zero or positive. See [§5](../FROGLET_SPEC.md#5-values-and-types).
 
 **Memory:** 25 bytes per element (24 plus growth slack; up to 48 just after a doubling).
 **Choose it** for any sequence you index or iterate, and as the stack: `add` to push, `pop()` to pop, `last` to peek.

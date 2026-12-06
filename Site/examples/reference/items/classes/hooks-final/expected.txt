@@ -1,0 +1,13 @@
+error FLET1410: Class 'ColorTag' must declare equals and hashCode together.
+  --> main.flet:7:5
+  |
+7 |     fun hashCode(): Int { return 0 }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1439: Class 'ColorTag' cannot redeclare value method 'hashCode'; equals and hashCode are final once declared by base class 'Tag'.
+  --> main.flet:7:5
+  |
+7 |     fun hashCode(): Int { return 0 }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

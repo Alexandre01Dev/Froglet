@@ -1,0 +1,7 @@
+error FLET1501: Unknown setting 'colour' in the project block (Docs/MANIFEST.md lists every setting).
+  --> project.pad:4:5
+  |
+4 |     colour = "green"
+  |     ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,1 @@
+{ "id": "book/appendix-b-operators/no-bitwise", "expectCodes": ["FLET1001"], "expectExit": 1 }

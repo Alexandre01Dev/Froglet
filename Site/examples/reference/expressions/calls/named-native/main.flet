@@ -1,0 +1,3 @@
+print(max(a: 1, b: 2))                // a native function: positional only
+var xs = [1]
+xs.add(value: 2)                      // a collection method cannot bind names

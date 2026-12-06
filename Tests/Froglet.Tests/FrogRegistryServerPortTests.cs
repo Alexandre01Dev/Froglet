@@ -137,7 +137,7 @@ public sealed class FrogRegistryServerPortTests : IDisposable
             });
             try
             {
-                await server.DisposeAsync();
+                Assert.Null(await Record.ExceptionAsync(() => server.DisposeAsync().AsTask()));
             }
             finally
             {

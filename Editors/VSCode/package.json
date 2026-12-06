@@ -39,11 +39,12 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, Froglet never starts a program the folder chose: workspace values of froglet.lsp.path, froglet.debug.adapterPath and froglet.cli.path are ignored, a server or CLI built inside the folder is not used, and Run and Debug are disabled. The language server you installed still runs: it only reads files.",
+      "description": "In Restricted Mode, Froglet never starts a program the folder chose: workspace values of froglet.lsp.path, froglet.debug.adapterPath, froglet.cli.path and froglet.pond.path are ignored, a server or CLI built inside the folder is not used, Run and Debug are disabled, and pond's graph does not start. The language server you installed still runs: it only reads files.",
       "restrictedConfigurations": [
         "froglet.lsp.path",
         "froglet.debug.adapterPath",
-        "froglet.cli.path"
+        "froglet.cli.path",
+        "froglet.pond.path"
       ]
     }
   },
@@ -114,6 +115,12 @@
           "default": "",
           "scope": "machine-overridable",
           "description": "Path to the Froglet CLI (`frog`) that Run uses when no Core/Core.csproj (the FrogEngine-Csharp engine) is above the file. A path ending in .dll runs with `dotnet`. Empty: in a froglet checkout, its build of Tools/FrogCli (else `dotnet run --project Tools/FrogCli`), in a trusted folder after you agree; then `frog` on the PATH. A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
+        },
+        "froglet.pond.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to pond (the tool frogengine.pond), which Pond: Open Graph to the Side runs as `pond view --serve`. Empty: pond on the PATH (installed by `frog tool install frogengine.pond`), then `frog x pond` when the project declares the tool. pond starts only in a trusted folder. A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
         },
         "froglet.runner.defaultMode": {
           "type": "string",
@@ -241,6 +248,12 @@
         "title": "Run Froglet File or Project...",
         "category": "Froglet",
         "icon": "$(run)"
+      },
+      {
+        "command": "froglet.pond.openGraphToTheSide",
+        "title": "Open Graph to the Side",
+        "category": "Pond",
+        "icon": "$(type-hierarchy-sub)"
       }
     ],
     "menus": {
@@ -248,6 +261,11 @@
         {
           "command": "froglet.runFile",
           "when": "editorLangId == froglet || editorLangId == froglet-project",
+          "group": "navigation"
+        },
+        {
+          "command": "froglet.pond.openGraphToTheSide",
+          "when": "editorLangId == froglet || editorLangId == froglet-interface || editorLangId == froglet-project",
           "group": "navigation"
         }
       ],

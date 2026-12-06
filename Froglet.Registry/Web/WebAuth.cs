@@ -32,7 +32,7 @@ public sealed class WebAuth(RegistryService registry)
     internal static bool IsServedOverHttps(HttpContext context, Uri? publicUrl) =>
         context.Request.IsHttps || string.Equals(publicUrl?.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
 
-    private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new()
+    private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new() // NOSONAR: Secure is set below whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it
     {
         HttpOnly = true,
         Secure = IsServedOverHttps(context, registry.Options.PublicUrl), // NOSONAR: Secure whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it or its session cookie is never sent back
@@ -154,11 +154,23 @@ public static class SecurityHeaders
 {
     /// <summary>
     /// The policy of every page: scripts, styles and images from the site's own files only — never inline, never from
-    /// elsewhere. The two scripts (theme-init.js, app.js) only enrich pages: copy buttons, the theme toggle, a shortcut.
+    /// elsewhere. The two scripts (theme-init.js, app.js) only enrich pages: copy buttons, the theme toggle, a shortcut,
+    /// the search boxes' suggestions, which app.js asks the site itself for (connect-src 'self', nowhere else).
     /// </summary>
     public const string PagePolicy =
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; " +
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; " +
         "frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
+    /// <summary>
+    /// The policy of third-party text served as is (an AI skill's raw text): nothing loads, nothing runs, and a browser
+    /// that rendered it anyway would show it in a sandbox. A route asks for it with <see cref="UseInertPolicy"/>.
+    /// </summary>
+    public const string InertPolicy = "default-src 'none'; sandbox";
+
+    private const string InertKey = "frogpkg.inert-policy";
+
+    /// <summary>Marks the answer as third-party text: <see cref="Apply"/> gives it <see cref="InertPolicy"/>.</summary>
+    public static void UseInertPolicy(HttpContext context) => context.Items[InertKey] = true;
 
     /// <summary>A page's policy, framing only the run origin (runnable examples' frames), if there is one.</summary>
     public static string PagePolicyFor(string? runOrigin) =>
@@ -194,7 +206,8 @@ public static class SecurityHeaders
         bool runFrame = runHost || path.StartsWith("/run/", StringComparison.Ordinal);
         headers.ContentSecurityPolicy = runHost
             ? RunHostPolicy(RunOrigins.Ancestors(context, options), options.ArchiveBase is { } cdn ? RunOrigins.Origin(cdn) : null)
-            : runFrame ? RunFramePolicy : PagePolicyFor(RunOrigins.For(context, options));
+            : runFrame ? RunFramePolicy
+            : context.Items.ContainsKey(InertKey) ? InertPolicy : PagePolicyFor(RunOrigins.For(context, options));
         headers.XContentTypeOptions = "nosniff";
         if (!runHost)
             headers.XFrameOptions = runFrame ? "SAMEORIGIN" : "DENY";   // the run host is framed cross-origin: frame-ancestors says by whom

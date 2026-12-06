@@ -1,0 +1,4 @@
+var bytes = toUtf8("é!")
+print(bytes, bytes.length, typeOf(bytes))
+print(fromUtf8(bytes), "é!".utf8Length, "é!".length)
+print(toUtf8("🐸"), "🐸".utf8Length)

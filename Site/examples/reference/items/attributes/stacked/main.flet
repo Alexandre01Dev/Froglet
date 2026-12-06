@@ -1,0 +1,11 @@
+@allow(FLET2801, reason: "Broad on purpose.")
+@platform(web)
+fun describe(value: Any): String {
+    return "web: " + str(value)
+}
+
+fun describe(value: Any): String {
+    return str(value)
+}
+
+print(describe(3))

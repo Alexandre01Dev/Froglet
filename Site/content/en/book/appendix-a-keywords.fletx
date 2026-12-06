@@ -1,0 +1,81 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch21-final-project"]}>
+        <p>
+            Froglet has 44 keywords, which can never name anything, and a set of contextual words, which are keywords
+            only where their construct starts and ordinary names everywhere else. Each list below was checked by
+            compiling <code>var word = 1</code> for every word: the keywords are refused, every other word compiles.
+        </p>
+
+        <h2>Keywords</h2>
+        <table>
+            <thead><tr><th>Group</th><th>Keywords</th></tr></thead>
+            <tbody>
+                <tr><td>Bindings</td><td><code>var</code> <code>const</code> <code>ref</code></td></tr>
+                <tr><td>Control flow</td><td><code>if</code> <code>else</code> <code>while</code> <code>for</code> <code>in</code> <code>break</code> <code>continue</code> <code>return</code></td></tr>
+                <tr><td>Types and tests</td><td><code>is</code> <code>as</code></td></tr>
+                <tr><td>Errors and cleanup</td><td><code>try</code> <code>catch</code> <code>finally</code> <code>throw</code> <code>defer</code> <code>using</code></td></tr>
+                <tr><td>Functions and events</td><td><code>fun</code> <code>on</code> <code>event</code> <code>emit</code></td></tr>
+                <tr><td>Modules</td><td><code>import</code> <code>include</code> <code>use</code> <code>exclude</code> <code>export</code></td></tr>
+                <tr><td>Declarations</td><td><code>class</code> <code>struct</code> <code>interface</code> <code>enum</code> <code>extends</code> <code>init</code></td></tr>
+                <tr><td>Modifiers</td><td><code>abstract</code> <code>static</code> <code>override</code> <code>private</code> <code>readonly</code></td></tr>
+                <tr><td>Values</td><td><code>this</code> <code>super</code> <code>true</code> <code>false</code> <code>null</code></td></tr>
+            </tbody>
+        </table>
+        <p>A keyword used as a name stops the compilation at that word:</p>
+        <Example id="book/appendix-a-keywords/refused"/>
+        <p>
+            The first error names the keyword (<code>InKeyword</code>); the others follow from it. The language
+            reference lists the same words with their tokens in <Xref page="reference/lexical/tokens">tokens</Xref>.
+        </p>
+
+        <h2>Contextual words</h2>
+        <p>
+            These words start a construct only in one place, and stay ordinary names elsewhere, so a program that
+            used one as a name before the construct existed keeps compiling:
+        </p>
+        <Example id="book/appendix-a-keywords/contextual"/>
+        <table>
+            <thead><tr><th>Word</th><th>A keyword where</th></tr></thead>
+            <tbody>
+                <tr><td><code>async</code></td><td>directly before <code>fun</code>, or before an event handler's body</td></tr>
+                <tr><td><code>await</code></td><td>when an operand follows it on the same line</td></tr>
+                <tr><td><code>match</code></td><td>a parenthesized subject followed by a brace of arms</td></tr>
+                <tr><td><code>record</code></td><td>at the start of a record declaration (<code>{"record Point { … }"}</code>)</td></tr>
+                <tr><td><code>type</code></td><td><code>type Name = …</code>, a newtype declaration</td></tr>
+                <tr><td><code>with</code></td><td>after a value and before a brace: <code>{"p with { x: 1 }"}</code></td></tr>
+                <tr><td><code>move</code></td><td>before a variable given to a worker (<code>move items</code>)</td></tr>
+                <tr><td><code>step</code></td><td>after a range in a <code>for</code> header (<code>0..10 step 2</code>)</td></tr>
+                <tr><td><code>when</code>, <code>platform</code></td><td><code>{"when platform { … }"}</code>, and <code>platform</code> in <code>@platform(…)</code></td></tr>
+                <tr><td><code>extern</code></td><td>before a library name in quotes</td></tr>
+                <tr><td><code>handle</code>, <code>close</code></td><td>inside an <code>extern</code> block: <code>handle Block close free</code></td></tr>
+                <tr><td><code>free</code></td><td>after an extern function's result type: <code>free "free"</code></td></tr>
+                <tr><td><code>strict</code></td><td><code>strict;</code> as the first statement of a file</td></tr>
+                <tr><td><code>state</code>, <code>derived</code>, <code>effect</code>, <code>store</code></td><td>at the start of a statement in a <code>.fletx</code> file</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Words reserved for later</h2>
+        <p>
+            The specification reserves <code>yield</code>, <code>task</code>, <code>wait</code>, <code>after</code>, <code>every</code>,
+            and <code>at</code>, <code>budget</code>, <code>persist</code>, <code>state</code>, <code>goto</code> and <code>public</code> for
+            future constructs. The compiler of Froglet 0.1 accepts all of them as names. Avoid them in new code: a
+            later version may take them.
+        </p>
+        <p>
+            A package that adds syntax to the language may not start it with a keyword, nor with <code>async</code>, <code>await</code>, <code>extern</code>, <code>match</code>, <code>record</code>, <code>step</code>, <code>strict</code>, <code>type</code>, <code>with</code>,
+            or the words <code>native</code>, <code>module</code>, <code>package</code>, <code>feature</code>, <code>new</code>, <code>let</code>, <code>yield</code>, <code>case</code>, <code>default</code>, <code>switch</code> and <code>do</code> (<code>FLET1744</code>).
+        </p>
+
+        <h2>Not keywords</h2>
+        <p>
+            Some words that are keywords elsewhere are ordinary names in Froglet: <code>new</code> (an object is
+            made by calling its class, <code>Point(1, 2)</code>), <code>let</code>, <code>switch</code>, <code>case</code>, <code>default</code>,
+            and <code>public</code> (what is not <code>private</code> is public), <code>protected</code>, <code>self</code>,
+            and <code>print</code>, <code>assert</code> and <code>panic</code>, which are functions of <code>std</code>.
+        </p>
+    </Page>;
+}

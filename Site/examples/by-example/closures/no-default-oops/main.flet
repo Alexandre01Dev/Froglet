@@ -1,0 +1,1 @@
+var greet = fun(name: String = "you"): String => "hi ${name}"

@@ -1,0 +1,6 @@
+project wallet {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A purse that never goes negative"
+    include std
+}

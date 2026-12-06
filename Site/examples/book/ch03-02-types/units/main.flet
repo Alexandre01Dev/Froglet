@@ -1,0 +1,5 @@
+Duration wait = 250ms + 1.5s            // durations are stored in seconds
+Angle turn = 90deg + 0.25turn           // angles in radians
+var width = 12px + 4px                  // lengths keep their unit
+print(wait, turn, width, width.value, width.unit)
+print(5 % 2, 50%)                       // % after a number is a length unit, between two numbers the remainder

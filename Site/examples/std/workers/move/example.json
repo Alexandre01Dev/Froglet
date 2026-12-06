@@ -1,0 +1,5 @@
+{
+  "id": "std/workers/move",
+  "run": false,
+  "reason": "starts operating-system threads, which the page's runner does not offer; the output shown is a run of frog run"
+}

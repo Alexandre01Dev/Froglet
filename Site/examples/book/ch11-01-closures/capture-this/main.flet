@@ -1,0 +1,15 @@
+class Counter {
+    var count: Int = 0
+
+    fun incrementer(step: Int): fun(): Void {
+        return fun() { this.count += step }
+    }
+}
+
+var counter = Counter()
+var byOne = counter.incrementer(1)
+var byTen = counter.incrementer(10)
+byOne()
+byTen()
+byOne()
+print(counter.count)

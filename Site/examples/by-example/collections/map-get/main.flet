@@ -1,0 +1,6 @@
+Map<String, Int> stock = {apples: 3}
+Int? pears = stock.get("pears")
+print("${pears}", stock.get("pears", 0), stock.get("apples", 0))
+var computed = "ap" + "ples"
+var counts = {(computed): 1}
+print(counts["apples"])

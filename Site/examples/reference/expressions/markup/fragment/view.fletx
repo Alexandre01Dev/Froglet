@@ -1,0 +1,4 @@
+include std.dom;
+export fun Pair(): Node {
+    return <><p>one</p><p>two</p></>;
+}

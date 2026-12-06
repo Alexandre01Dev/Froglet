@@ -1,0 +1,9 @@
+include std.ui;
+
+// A MOSS module's styles are Style values; Style(...) makes one by hand.
+Style card = Style("card raised")
+print(className(card))
+
+// className gives the String a class attribute takes.
+String text = className(card)
+print(text.contains("raised"))

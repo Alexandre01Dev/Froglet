@@ -1,0 +1,16 @@
+record Cell { row: Int, col: Int }
+class Player {
+    var name: String = ""
+}
+
+Map<Cell, String> board = {}
+board[Cell(row: 0, col: 1)] = "X"
+print(board[Cell(row: 0, col: 1)])
+
+Map<Int, String> rooms = {1: "hall", 2: "kitchen"}
+print(rooms[2])
+
+var kat = Player()
+Map<Player, Int> scores = {}
+scores[kat] = 10
+print(scores.containsKey(kat), scores.containsKey(Player()))

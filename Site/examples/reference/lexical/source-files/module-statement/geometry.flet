@@ -1,0 +1,2 @@
+export fun area(width: Float, height: Float): Float { return width * height }
+print("loading geometry")   // an imported module only declares

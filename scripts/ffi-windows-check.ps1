@@ -58,5 +58,8 @@ foreach ($test in $tests | Where-Object { $_.outcome -ne 'Passed' }) {
 }
 
 Write-Host '== totals'
-$counters = $run.TestRun.ResultSummary.Counters
-Write-Host "total $($counters.total), passed $($counters.passed), failed $($counters.failed), not executed (skipped) $($counters.notExecuted)"
+# Counted from the results themselves: the trx summary leaves a skipped xUnit test out of notExecuted.
+$byOutcome = $tests | Group-Object outcome
+$count = { param($name) ($byOutcome | Where-Object Name -eq $name | Select-Object -ExpandProperty Count) + 0 }
+Write-Host ("total {0}, passed {1}, failed {2}, skipped (NotExecuted) {3}" -f $tests.Count, (& $count 'Passed'),
+    (& $count 'Failed'), (& $count 'NotExecuted'))

@@ -13,7 +13,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </summary>
 public sealed class LanguageRegistryTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("froglet-registry-").FullName;
+    private readonly string _folder = TempPaths.CreateDirectory("froglet-registry-");
 
     public void Dispose()
     {

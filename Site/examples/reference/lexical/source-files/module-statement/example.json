@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/source-files/module-statement", "expectCodes": ["FLET1307"], "expectExit": 1 }

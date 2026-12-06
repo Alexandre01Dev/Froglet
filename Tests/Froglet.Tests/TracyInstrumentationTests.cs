@@ -294,7 +294,7 @@ public sealed class TracyInstrumentationTests
                 """);
             string binary = Path.Combine(work, "program");
             (int exitCode, string _, string error) build = Execute(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined),
                     "-DTRACY_ENABLE", "-DFROGLET_STANDALONE=1", "-DFROGLET_TRACY_STACK_DEPTH=" + stackDepth.ToString(CultureInfo.InvariantCulture),
                     "-I", work, "-include", "froglet-tracy.h",
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"), "-o", binary, "-lm"],
@@ -544,7 +544,7 @@ public sealed class TracyInstrumentationTests
                 """);
             string binary = Path.Combine(work, "program");
             (int exitCode, string _, string error) build = Execute(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined),
                     "-DTRACY_ENABLE", "-DFROGLET_TRACY_STACK_DEPTH=2", "-I", work,
                     Path.Combine(work, "program.c"), "-o", binary],
                 work);
@@ -633,7 +633,7 @@ public sealed class TracyInstrumentationTests
                 """);
             string binary = Path.Combine(work, "program");
             (int exitCode, string _, string error) build = Execute(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined", "-DFROGLET_STANDALONE=1",
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_STANDALONE=1",
                     "-I", work, Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"), "-o", binary, "-lm"],
                 work);
             Assert.True(build.exitCode == 0, build.error);

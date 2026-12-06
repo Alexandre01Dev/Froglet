@@ -85,6 +85,23 @@ public sealed class FrogToolchainTests : IDisposable
     public void IsLocalNetworkHostRecognisesPrivateAddressesAndNames(string url, bool expected) =>
         Assert.Equal(expected, FrogToolchain.IsLocalNetworkHost(new Uri(url)));
 
+    [Theory]
+    [InlineData("Engine.dll", true)]
+    [InlineData("libwinpthread-1.dll", true)]
+    [InlineData("ENGINE.DLL", true)]
+    [InlineData("Engine.dylib", true)]
+    [InlineData("libEngine.so", true)]
+    [InlineData("libharfbuzz.so.0", true)]
+    [InlineData("frog.exe", false)]
+    [InlineData("frog", false)]
+    [InlineData("froglet-lsp", false)]
+    [InlineData("readme.txt", false)]
+    [InlineData("sub/Engine.dll", false)]
+    [InlineData("..\\Engine.dll", false)]
+    [InlineData("Engine.dll.exe", false)]
+    public void CompanionLibrariesAreLibrariesWithPlainNames(string name, bool expected) =>
+        Assert.Equal(expected, FrogToolchain.IsCompanionLibrary(name));
+
     [Fact]
     public void ArchiveNamesFollowThePlatform()
     {

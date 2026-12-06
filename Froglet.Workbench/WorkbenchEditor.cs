@@ -218,9 +218,12 @@ public static class WorkbenchEditor
         WorkbenchToken token = document.Tokens.First(candidate => candidate.Span == definition.Span);
         if (document.Language.TokensByName.TryGetValue(token.Name, out TokenDeclaration? declaration))
         {
-            bool whole = declaration.Literal is { } literal
-                ? literal == newName
-                : declaration.Pattern!.Match(newName) is { Success: true } match && match.Length == newName.Length;
+            // Read as the lexer reads it, in the modes that hold the token: a keyword that the pattern also matches
+            // ("if" for an identifier) wins there, and the renamed text would no longer be a name.
+            bool whole = newName.Length > 0 && document.Language.Modes.Values
+                .Where(mode => mode.Tokens.Contains(declaration))
+                .All(mode => WorkbenchLexer.Longest(mode, newName, 0) is var (winner, length) &&
+                             winner == declaration && length == newName.Length);
             if (!whole)
                 return ([], $"'{newName}' is not a {token.Name} of this language");
         }

@@ -1,0 +1,5 @@
+class Session : Disposable {
+    fun dispose() { }
+}
+using Session s = Session() { print("inside") }
+print(s)                                     // the name belongs to the body

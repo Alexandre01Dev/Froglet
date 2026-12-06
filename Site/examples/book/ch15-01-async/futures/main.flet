@@ -1,0 +1,22 @@
+// A Future made by hand: already complete, with a value or with an error.
+fun load(name: String): Future<String> {
+    if (name == "") {
+        return Future.failed(Error("Load", "no file name"))
+    }
+    return Future.resolved("contents of ${name}")
+}
+
+fun main() {
+    print(await load("notes.txt"))
+    try {
+        print(await load(""))
+    } catch (e) {
+        print("caught", e.code, "-", e.message)
+    }
+}
+
+main().detach()
+
+// then: a callback that receives the Result, Ok or Err.
+load("todo.txt").then(fun(result) { print("then:", result) })
+load("").then(fun(result) { print("then:", result) })

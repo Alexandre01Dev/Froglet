@@ -1,0 +1,14 @@
+// A counter: one component, one state, a derived value and an effect. The page is written by `frog build`:
+// there is no HTML file. Build it with `frog build --target web Examples/Froglet/fletx/counter -o out`.
+include std.dom;
+
+export fun App(): Node {
+    state count = 0;                  // count is 0, then 1 after a click, 2 after two
+    derived double = count * 2;       // 0, then 2, then 4: computed again only when count changed
+    effect { console.log("count is " + str(count)); }   // logs "count is 0", then once per flush
+    return <div class="counter">
+        <button id="more" onClick={fun(e: Event) { count += 1; }}>One more</button>
+        <p>Clicked {count} times (double: {double})</p>
+        {if (count >= 2) <p class="note">Two or more</p>}
+    </div>;
+}

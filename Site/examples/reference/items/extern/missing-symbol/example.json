@@ -1,0 +1,1 @@
+{ "id": "reference/items/extern/missing-symbol", "expectCodes": ["FLET3103"], "expectExit": 2 }

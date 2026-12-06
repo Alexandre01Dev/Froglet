@@ -1,0 +1,4 @@
+import shapes.*
+
+Size door = Size(width: 1, height: 2)
+print(door, kind(door), Kind.Square)

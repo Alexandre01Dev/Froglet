@@ -1,0 +1,10 @@
+List<String> pond = ["lily", "reed"]
+pond.add("frog")
+print(pond, pond.length, pond.last)
+print(pond.contains("reed"), pond.indexOf("frog"), pond.indexOf("newt"))
+var removed = pond.removeAt(0)
+print(removed, pond)
+var top = pond.pop()
+print(top, pond)
+pond.clear()
+print(pond.length)

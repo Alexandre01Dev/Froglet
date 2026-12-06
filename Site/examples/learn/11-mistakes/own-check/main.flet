@@ -1,0 +1,7 @@
+fun pay(balance: Int, price: Int): Int {
+    assert(price >= 0, "a price cannot be negative")
+    return balance - price
+}
+
+print(pay(20, 5))
+print(pay(20, -5))

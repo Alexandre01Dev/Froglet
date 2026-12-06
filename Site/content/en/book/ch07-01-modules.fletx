@@ -1,0 +1,193 @@
+// covers: docs-tooling.guide.modules-projects
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch06-02-match"]}>
+        <p>
+            A program grows past one file quickly. In Froglet every <code>.flet</code> file is
+            a <Term id="module">module</Term>: its declarations are private to it unless it marks them
+            with <code>export</code>, and another file uses them by naming them in an <code>import</code> or
+            an <code>include</code>. The compiler reads the whole graph of modules before running anything, refuses
+            cycles and missing names, and links everything into one program, so a call across files costs the same as
+            a call inside one.
+        </p>
+
+        <h2>Two files</h2>
+        <p>
+            The example below has three files: the program, <code>main.flet</code>; a module, <code>geometry.flet</code>,
+            beside it; and the project's manifest, <code>project.pad</code>, which marks the folder as a project
+            (<Xref page="book/ch01-03-hello-project">Hello, project</Xref> introduced it).
+        </p>
+        <Example id="book/ch07-01-modules/two-files"/>
+        <p>
+            <code>area</code> and <code>perimeter</code> are exported; <code>sum</code> is not, so it stays a private
+            helper of <code>geometry.flet</code>, which its own exported functions may call. Importing it from another
+            file is <code>FLET1306</code>, "Module 'geometry' does not export 'sum'".
+        </p>
+
+        <h2>Module paths</h2>
+        <p>
+            The path of a module is its file's path with dots instead of slashes and without the extension,
+            counted from the project's source folder: the folder of the entry file, or the one the
+            manifest's <code>sources</code> setting names. In a file, every path is counted from that same folder,
+            not from the importing file.
+        </p>
+        <Code text={"project.pad\nmain.flet          import game.math.four\ngame/math.flet     import game.util.two      (not util.two: paths start at the root)\ngame/util.flet     export fun two(): Int"}/>
+        <p>
+            The last segment of an import is the name taken; the segments before it are folders and a file name
+            below the source folder. <code>game/math.flet</code> imports its neighbour as <code>game.util</code>,
+            exactly as <code>main.flet</code> would: a module is called by one name everywhere in a project, and a test
+            or a tool beside the program imports it by that name too. A path that leads to no file
+            is <code>FLET1302</code>.
+        </p>
+
+        <h2>What can be exported</h2>
+        <p>
+            Functions, records, enums, classes, structs, interfaces, newtypes and event contracts can
+            be <code>export</code>ed. Variables cannot:
+        </p>
+        <Example id="book/ch07-01-modules/export-var-oops"/>
+        <p>
+            A module may still have variables of its own. They are set once, before the entry file's first line runs,
+            and they keep their values between calls: other modules reach them through the module's functions. This is
+            how a module keeps state without exposing it:
+        </p>
+        <Example id="book/ch07-01-modules/module-state"/>
+        <p>
+            An imported module holds declarations and the initializers of its variables, nothing else. Statements that
+            do something (a call, a loop, a print) and event handlers belong to the entry file:
+        </p>
+        <Example id="book/ch07-01-modules/statement-oops"/>
+
+        <h2>Four ways to bring names in</h2>
+        <table>
+            <thead><tr><th>Form</th><th>Brings in</th></tr></thead>
+            <tbody>
+                <tr><td><code>import geometry.area</code></td><td>one exported name</td></tr>
+                <tr><td><code>import geometry.{"{area, perimeter}"}</code></td><td>the names listed</td></tr>
+                <tr><td><code>import geometry.*</code></td><td>every exported name</td></tr>
+                <tr><td><code>include geometry</code></td><td>every exported name, as <code>*</code> does</td></tr>
+                <tr><td><code>include geometry as geo</code></td><td>nothing directly: every exported name, behind <code>geo.</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            An alias keeps a module's names in their own namespace. Types are named through it too: a variable
+            typed <code>sh.Size</code>, a construction <code>sh.Size(…)</code>, a variant <code>sh.Kind.Tall</code>. The
+            alias and the imported name are two spellings of the same type.
+        </p>
+        <Example id="book/ch07-01-modules/alias"/>
+        <p>The same module, imported with a wildcard:</p>
+        <Example id="book/ch07-01-modules/wildcard"/>
+        <p>
+            Imports and includes are allowed only at module scope (<code>FLET1309</code> inside a function), and an
+            import list stays on one line: a line break inside the braces is a syntax error today. An include may also
+            name a file by its path, relative to the including file. For a <code>.flet</code> file this is the same as
+            the dotted form; hosts use it for other kinds of files, such as MOSS style sheets
+            (<code>{"include \"styles/main.moss\" as s"}</code>).
+        </p>
+        <Example id="book/ch07-01-modules/path-include"/>
+
+        <h2>Names that collide</h2>
+        <p>
+            A name brought in may not clash with a declaration of the file, or with another import. The compiler refuses
+            rather than letting one silently hide the other:
+        </p>
+        <Example id="book/ch07-01-modules/conflict"/>
+        <p>
+            Import under an alias, or rename your own function. Two different records, classes or enums with the same
+            declared name cannot both be visible in one file, even under different aliases (<code>FLET1310</code>): a
+            value keeps its declared name at run time, and the two would be confused.
+        </p>
+
+        <h2>The standard library is a module too</h2>
+        <p>
+            <code>print</code>, <code>str</code>, <code>max</code> and the other global functions come
+            from <code>std</code>, a native module that the manifest's <code>include std</code> line includes in every
+            file of the project (a file run outside any project gets <code>std</code> alone). A file can opt out of an
+            automatic include with <code>exclude</code>, and then import only the names it wants:
+        </p>
+        <Example id="book/ch07-01-modules/exclude"/>
+        <p>
+            The other modules of the standard library are included by name where they are
+            needed: <code>include std.json</code>, <code>include std.dom</code>. Explicit imports and local
+            declarations take priority over automatic names, and two automatic includes offering the same name are an
+            error. All of this is resolved when the program is compiled: an import adds no lookup at run time.
+        </p>
+
+        <h2>Events between modules</h2>
+        <p>
+            A module can declare an <Term id="event">event</Term>, a typed signal that
+            other code reacts to: <code>event</code> declares it, <code>emit</code> sends it, and an <code>on</code> handler
+            receives it. An exported event is imported like a function. Handlers live in the entry file, run
+            synchronously when the event is emitted, in the order they are declared:
+        </p>
+        <Example id="book/ch07-01-modules/events"/>
+        <p>
+            <Xref page="book/ch11-02-events">Events and handlers</Xref> covers events fully.
+        </p>
+
+        <h2>Cycles</h2>
+        <p>
+            Two modules may not import each other, directly or through others: the compiler
+            reports <code>FLET1303</code>, "Import cycle detected", at the import that closes the cycle. Functions inside one
+            module can call each other in any order; move the code both modules need into a third module that both
+            import.
+        </p>
+
+        <h2>The manifest's part</h2>
+        <p>
+            The project's <code>project.pad</code> decides what every module sees and how the program starts. The
+            settings that touch modules:
+        </p>
+        <Code text={"project tally {\n    include std, core                 // native modules every file sees\n    sources = \"src\"                   // module paths count from src/\n    edition = strict                  // if-expressions need Bool conditions\n    startup { file = \"main.flet\", function = main }\n    blackbox { enabled = true, hitch = 50 }\n    features { core.ecs = [runtime] }\n    extensions = [\"ext/units\"]\n}"}/>
+        <ul>
+            <li><code>include</code> lists the native modules included in every file. Without a manifest the list
+                is <code>std</code> alone; with one, it is exactly what the manifest says, so a manifest
+                without <code>include std</code> leaves even <code>print</code> undefined.</li>
+            <li><code>startup</code> is what <code>frog run</code> starts: a file (<code>startup = "main.flet"</code>),
+                a function of a file, or an event (<code>event = app.ready</code>). The function or event runs after
+                every module's variables are set. <code>frog run</code> without a file follows it; <code>frog run main.flet</code> names
+                the file explicitly and runs its top level only. The options <code>--entry function</code> and <code>--invoke event</code> run a function or an event after the top level, and <code>--arg</code> passes an argument (null, a Boolean, a number or text).</li>
+            <li><code>edition = strict</code> (or a <code>strict;</code> line at the top of one file) makes
+                an <code>if</code> expression's condition a <code>Bool</code>; the default
+                is <code>gradual</code>. Today the edition changes nothing else.</li>
+            <li><code>blackbox</code> turns on or off the engine's black box, which keeps the last 30 seconds of
+                every thread's trace and writes a report on a slow frame (<code>hitch</code>, in milliseconds), a
+                crash or a <code>trace.report</code> call; <code>frog trace</code> prints the newest one.</li>
+            <li><code>features</code> authorizes a capability a host offers (here the engine's <code>core.ecs</code>);
+                a file activates it with <code>use core.ecs</code> at module scope. <code>extensions</code> installs
+                local JSON language-extension packages, whose features are activated the same way.</li>
+        </ul>
+        <p>
+            <Xref page="book/ch07-02-projects">Projects, packages and visibility</Xref> adds packages from a
+            registry; <Xref page="tools/manifest/project-pad">project.pad</Xref> lists every setting.
+        </p>
+        <Warning>
+            Because a named file does not follow <code>startup</code>, a project whose <code>main.flet</code> only
+            declares <code>fun main()</code> prints nothing with <code>frog run main.flet</code>, and runs
+            with <code>frog run</code>.
+        </Warning>
+
+        <h2>On each tier</h2>
+        <p>
+            Modules disappear at compile time: the virtual machine, typed IL and the native C backend all receive one
+            linked program, so every example of this page behaves the same on each of them.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>Each file is a module; its declarations are private unless exported.</li>
+            <li>Functions, types and event contracts can be exported, variables cannot; a module keeps state behind
+                its functions.</li>
+            <li><code>import m.name</code>, <code>{"import m.{a, b}"}</code>, <code>import m.*</code>, <code>include m</code>,
+                and <code>include m as alias</code>.</li>
+            <li>Imported modules hold declarations only; collisions and cycles are compile errors.</li>
+            <li>The manifest sets the automatic includes, the source folder, the edition and the startup.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/names/modules">Modules, import and include</Xref>, <Xref page="reference/items/visibility">Visibility
+            and export</Xref>. Next: <Xref page="book/ch07-02-projects">Projects, packages and visibility</Xref>.
+        </p>
+    </Page>;
+}

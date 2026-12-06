@@ -1,0 +1,8 @@
+class Tag {
+    var name: String = ""
+    fun equals(other: Tag): Bool { return this.name == other.name }
+    fun hashCode(): Int { return this.name.length }
+}
+class ColorTag extends Tag {
+    fun hashCode(): Int { return 0 }
+}

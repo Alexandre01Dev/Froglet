@@ -41,6 +41,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -51,6 +52,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -81,6 +83,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: ecs
     version: 
@@ -91,6 +94,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -122,6 +126,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -132,6 +137,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -242,6 +248,7 @@
     startup: -
     packages: [ext/units]
     edition: Strict
+    allocator: Auto
     blackbox: True 50
     name: ecs
     version: 0.1.0
@@ -252,6 +259,7 @@
     repository: https://example.org/ecs
     keywords: [ecs | game]
     registry: https://registry.example.org
+    folders:   
     capabilities: True [net | fs]
     dependencies: [json ^1.2.0   | gitlib * https://example.org/lib.git v1.0.0]
     natives: [m | kernel32 | lib | src | rs]
@@ -284,6 +292,7 @@
     startup: main.flet Root 
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -294,6 +303,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -328,6 +338,7 @@
     startup: s.flet Function main
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -338,6 +349,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -372,6 +384,7 @@
     startup: s.flet Event app.ready
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -382,6 +395,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -415,6 +429,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: False 
     name: app
     version: 
@@ -425,6 +440,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -457,6 +473,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -467,6 +484,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -500,6 +518,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 12.5
     name: app
     version: 
@@ -510,6 +529,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -547,6 +567,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -557,6 +578,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -589,6 +611,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -599,6 +622,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -698,14 +722,99 @@
   syntax:
     Error FLET1522 2:1 @16+0 «» Expected 'project <name> {' at the start of the manifest.
     no document
-  read: refused as Lines
-    Error FLET1501 1:1 @0+15 «// nothing here» Expected an 'include', 'feature', 'package', 'startup', 'edition', 'name', 'version', 'froglet', 'dependency' or 'native' declaration in the Froglet project manifest.
-  legacy project.pad: 
-    Warning FLET1523 1:1 @0+15 «// nothing here» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: 
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
+  legacy project.pad: none
   legacy froglet.fletproj: 
-    Warning FLET1523 1:1 @0+15 «// nothing here» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
   legacy dir/froglet.fletproj: 
-    Warning FLET1523 1:1 @0+15 «// nothing here» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: changed False, same text True, 0 diagnostics, error -
+### block: every kind of comment
+  text: \uFEFF// a new block\n/* not written\n   yet */\n# old style\n\n
+  isBlock: False
+  syntax:
+    Error FLET1522 4:1 @41+1 «#» Comments start with // in the project block (# is the line format's).
+    Error FLET1001 1:1 @0+1 «\uFEFF» Unexpected character '\uFEFF'.
+    Error FLET1522 4:3 @43+3 «old» Expected 'project <name> {' at the start of the manifest.
+    no document
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: 
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
+  legacy project.pad: none
+  legacy froglet.fletproj: 
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  legacy dir/froglet.fletproj: 
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: changed False, same text True, 0 diagnostics, error -
+### block: unclosed comment
+  text: /* never closed\ninclude std\n
+  isBlock: False
+  syntax:
+    Error FLET1005 1:1 @0+28 «/* never closed\ninclude std\n» Unterminated multi-line comment.
+    Error FLET1522 3:1 @28+0 «» Expected 'project <name> {' at the start of the manifest.
+    no document
+  read: refused as Lines
+    Error FLET1501 1:1 @0+15 «/* never closed» Expected an 'include', 'feature', 'package', 'startup', 'edition', 'name', 'version', 'froglet', 'dependency' or 'native' declaration in the Froglet project manifest.
+  legacy project.pad: 
+    Warning FLET1523 1:1 @0+15 «/* never closed» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
+  legacy froglet.fletproj: 
+    Warning FLET1523 1:1 @0+15 «/* never closed» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+  legacy dir/froglet.fletproj: 
+    Warning FLET1523 1:1 @0+15 «/* never closed» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
   migrate: changed False, same text False, 1 diagnostics, error The manifest has errors; fix them, then migrate it.
 ### block: unclosed
   text: project app {\n    include std\n
@@ -798,6 +907,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -808,6 +918,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -1117,6 +1228,7 @@
     startup: -
     packages: [x]
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -1127,6 +1239,7 @@
     repository: 
     keywords: [a | b]
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -1444,10 +1557,10 @@
     Error FLET1524 4:16 @70+8 «core.ecs» Write 'core.ecs = [runtime, compiler, native]', or '= []' for a declarative feature only.
     Error FLET1524 5:16 @104+8 «core.ecs» Write 'core.ecs = [runtime, compiler, native]', or '= []' for a declarative feature only.
     Error FLET1524 7:5 @169+12 «dependencies» Expected dependencies { json = "^1.2.0" }.
-    Error FLET1524 8:20 @207+4 «json» Write 'json = "^1.2.0"': a dependency's name and its version range.
+    Error FLET1524 8:20 @207+4 «json» Write 'json = "^1.2.0"': a dependency's name and its version range (or 'json { version = "^1.2.0", registry = work }', 'json { path = "../json" }').
     Error FLET1524 9:27 @244+1 «1» Write a version range as a string: "1".
     Error FLET1524 10:27 @274+3 «[x]» Expected a string for a version range.
-    Error FLET1524 11:20 @299+4 «json» Write 'json = "^1.2.0"': a dependency's name and its version range.
+    Error FLET1524 11:20 @299+4 «json» Give 'json' a version range: json { version = "^1.0.0" }.
     Error FLET1524 12:5 @314+3 «app» Write the settings of 'app' as a block: app { key = value }.
     Error FLET1524 13:5 @328+3 «app» Write the settings of 'app' as a block: app { key = value }.
     Error FLET1524 14:11 @357+2 «id» Write each setting of 'app' as 'key = value'.
@@ -1458,10 +1571,10 @@
     Error FLET1524 4:16 @70+8 «core.ecs» Write 'core.ecs = [runtime, compiler, native]', or '= []' for a declarative feature only.
     Error FLET1524 5:16 @104+8 «core.ecs» Write 'core.ecs = [runtime, compiler, native]', or '= []' for a declarative feature only.
     Error FLET1524 7:5 @169+12 «dependencies» Expected dependencies { json = "^1.2.0" }.
-    Error FLET1524 8:20 @207+4 «json» Write 'json = "^1.2.0"': a dependency's name and its version range.
+    Error FLET1524 8:20 @207+4 «json» Write 'json = "^1.2.0"': a dependency's name and its version range (or 'json { version = "^1.2.0", registry = work }', 'json { path = "../json" }').
     Error FLET1524 9:27 @244+1 «1» Write a version range as a string: "1".
     Error FLET1524 10:27 @274+3 «[x]» Expected a string for a version range.
-    Error FLET1524 11:20 @299+4 «json» Write 'json = "^1.2.0"': a dependency's name and its version range.
+    Error FLET1524 11:20 @299+4 «json» Give 'json' a version range: json { version = "^1.0.0" }.
     Error FLET1524 12:5 @314+3 «app» Write the settings of 'app' as a block: app { key = value }.
     Error FLET1524 13:5 @328+3 «app» Write the settings of 'app' as a block: app { key = value }.
     Error FLET1524 14:11 @357+2 «id» Write each setting of 'app' as 'key = value'.
@@ -1734,6 +1847,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -1744,6 +1858,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -1778,6 +1893,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: ecs
     version: 0.1.0
@@ -1788,6 +1904,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -1884,8 +2001,35 @@
   lowering:
     'name'@0+7 'app'@8+3 rest 'app' span@8+3 line 1 block
     'dependency'@18+12 'frogengine.gpu'@33+14 q'^0.3'@50+6 rest 'frogengine.gpu ^0.3' span@50+6 line 2 block
-  read: refused as Block
-    Error FLET1516 2:37 @50+6 «"^0.3"» Invalid dependency name 'frogengine.gpu'.
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: app
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: [frogengine.gpu ^0.3  ]
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
   legacy project.pad: none
   legacy froglet.fletproj: 
     Warning FLET1523 1:1 @0+7 «project» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
@@ -1912,12 +2056,13 @@
 ### lines: empty
   text: 
   isBlock: False
-  read: ok as Lines
+  read: ok as Block
     includes: []
     features: []
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -1928,6 +2073,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -1939,15 +2085,12 @@
     capability: []
     settings: []
     warnings: []
-  legacy project.pad: 
-    Warning FLET1523 1:1 @0+0 «» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
+  legacy project.pad: none
   legacy froglet.fletproj: 
-    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
   legacy dir/froglet.fletproj: 
-    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
-  migrate: success True, changed True, error -
-    | project {
-    | }
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: success True, changed False, error -
     | 
   again: changed False, same True
   read: ok as Block
@@ -1956,6 +2099,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -1966,6 +2110,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -1977,8 +2122,152 @@
     capability: []
     settings: []
     warnings: []
-### lines: comments only
-  text: # just a comment\n\n# another\n
+### lines: byte order mark only
+  text: \uFEFF
+  isBlock: False
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: 
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
+  legacy project.pad: none
+  legacy froglet.fletproj: 
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  legacy dir/froglet.fletproj: 
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: success True, changed False, error -
+    | \uFEFF
+  again: changed False, same True
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: 
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: -
+    capability: []
+    settings: []
+    warnings: []
+### lines: byte order mark
+  text: \uFEFFname app\ninclude std\nplatforms ios\ncapability camera "Why."\n
+  isBlock: False
+  read: ok as Lines
+    includes: [std]
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: app
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: ios
+    capability: [camera reason=Why. options= Why.]
+    settings: []
+    warnings: []
+  legacy project.pad: 
+    Warning FLET1523 1:2 @1+8 «name app» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
+  legacy froglet.fletproj: 
+    Warning FLET1523 1:2 @1+8 «name app» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+  legacy dir/froglet.fletproj: 
+    Warning FLET1523 1:2 @1+8 «name app» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+  migrate: success True, changed True, error -
+    | project app {
+    |     include std
+    |     platforms ios
+    |     capability camera "Why."
+    | }
+    | 
+  again: changed False, same True
+  read: ok as Block
+    includes: [std]
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: app
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: ios
+    capability: [camera reason=Why. options= Why.]
+    settings: []
+    warnings: []
+### lines: byte order mark before a platform line
+  text: \uFEFFplatforms ios\n
   isBlock: False
   read: ok as Lines
     includes: []
@@ -1986,6 +2275,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -1996,6 +2286,80 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: ios
+    capability: []
+    settings: []
+    warnings: []
+  legacy project.pad: 
+    Warning FLET1523 1:2 @1+13 «platforms ios» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
+  legacy froglet.fletproj: 
+    Warning FLET1523 1:2 @1+13 «platforms ios» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+  legacy dir/froglet.fletproj: 
+    Warning FLET1523 1:2 @1+13 «platforms ios» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+  migrate: success True, changed True, error -
+    | project {
+    |     platforms ios
+    | }
+    | 
+  again: changed False, same True
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: 
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
+    capabilities: False []
+    dependencies: []
+    natives: []
+    files: []
+    downloads: []
+    sources: []
+    upstreams: []
+    platforms: ios
+    capability: []
+    settings: []
+    warnings: []
+### lines: comments only
+  text: # just a comment\n\n# another\n
+  isBlock: False
+  read: ok as Block
+    includes: []
+    features: []
+    startup: -
+    packages: []
+    edition: Gradual
+    allocator: Auto
+    blackbox: True 
+    name: 
+    version: 
+    froglet: 
+    description: 
+    license: 
+    authors: []
+    repository: 
+    keywords: []
+    registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2007,18 +2371,15 @@
     capability: []
     settings: []
     warnings: []
-  legacy project.pad: 
-    Warning FLET1523 1:1 @0+0 «» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
+  legacy project.pad: none
   legacy froglet.fletproj: 
-    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
   legacy dir/froglet.fletproj: 
-    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
-  migrate: success True, changed True, error -
-    | // just a comment
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: success True, changed False, error -
+    | # just a comment
     | 
-    | // another
-    | project {
-    | }
+    | # another
     | 
   again: changed False, same True
   read: ok as Block
@@ -2027,6 +2388,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2037,6 +2399,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2051,12 +2414,13 @@
 ### lines: blank lines only
   text: \n\n
   isBlock: False
-  read: ok as Lines
+  read: ok as Block
     includes: []
     features: []
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2067,6 +2431,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2078,17 +2443,14 @@
     capability: []
     settings: []
     warnings: []
-  legacy project.pad: 
-    Warning FLET1523 1:1 @0+0 «» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
+  legacy project.pad: none
   legacy froglet.fletproj: 
-    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
   legacy dir/froglet.fletproj: 
-    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
-  migrate: success True, changed True, error -
+    Warning FLET1523 1:1 @0+0 «» froglet.fletproj is the manifest's old name, read until 2027-03-31. Rename it project.pad ('frog migrate' does it).
+  migrate: success True, changed False, error -
     | 
     | 
-    | project {
-    | }
     | 
   again: changed False, same True
   read: ok as Block
@@ -2097,6 +2459,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2107,6 +2470,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2127,6 +2491,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -2137,6 +2502,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2165,6 +2531,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -2175,6 +2542,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2195,6 +2563,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2205,6 +2574,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2236,6 +2606,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2246,6 +2617,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2279,6 +2651,7 @@
     startup: main.flet Root 
     packages: [ext/units | ext/time]
     edition: Strict
+    allocator: Auto
     blackbox: True 50
     name: ecs
     version: 0.1.0
@@ -2289,6 +2662,7 @@
     repository: https://example.org/ecs
     keywords: [ecs | game]
     registry: https://registry.example.org
+    folders:   
     capabilities: True [net | fs]
     dependencies: [json ^1.2.0   | gitlib * https://example.org/lib.git v1.0.0]
     natives: [m | kernel32 | lib | src | rs]
@@ -2361,6 +2735,7 @@
     startup: main.flet Root 
     packages: [ext/units | ext/time]
     edition: Strict
+    allocator: Auto
     blackbox: True 50
     name: ecs
     version: 0.1.0
@@ -2371,6 +2746,7 @@
     repository: https://example.org/ecs
     keywords: [ecs | game]
     registry: https://registry.example.org
+    folders:   
     capabilities: True [net | fs]
     dependencies: [json ^1.2.0   | gitlib * https://example.org/lib.git v1.0.0]
     natives: [m | kernel32 | lib | src | rs]
@@ -2391,6 +2767,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2401,6 +2778,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2431,6 +2809,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2441,6 +2820,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2461,6 +2841,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2471,6 +2852,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2500,6 +2882,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2510,6 +2893,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2530,6 +2914,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2540,6 +2925,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2570,6 +2956,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -2580,6 +2967,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -2600,6 +2988,7 @@
     startup: -
     packages: [ext/a | ext/b]
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2610,6 +2999,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.2.0   | text ^0.1.0  ]
     natives: []
@@ -2652,6 +3042,7 @@
     startup: -
     packages: [ext/a | ext/b]
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2662,6 +3053,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.2.0   | text ^0.1.0  ]
     natives: []
@@ -2682,6 +3074,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2692,6 +3085,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0   | text ^0.1.0  ]
     natives: []
@@ -2726,6 +3120,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2736,6 +3131,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0   | text ^0.1.0  ]
     natives: []
@@ -2756,6 +3152,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -2766,6 +3163,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0   | text ^0.1.0  ]
     natives: []
@@ -2796,6 +3194,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 
@@ -2806,6 +3205,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0   | text ^0.1.0  ]
     natives: []
@@ -2826,6 +3226,7 @@
     startup: -
     packages: [ext/units]
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2836,6 +3237,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0  ]
     natives: []
@@ -2868,6 +3270,7 @@
     startup: -
     packages: [ext/units]
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2878,6 +3281,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0  ]
     natives: []
@@ -2898,6 +3302,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2908,6 +3313,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0  ]
     natives: []
@@ -2942,6 +3348,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2952,6 +3359,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0  ]
     natives: []
@@ -2972,6 +3380,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -2982,6 +3391,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3013,6 +3423,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3023,6 +3434,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3043,6 +3455,7 @@
     startup: s.flet Function main
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3053,6 +3466,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3082,6 +3496,7 @@
     startup: s.flet Function main
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3092,6 +3507,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3112,6 +3528,7 @@
     startup: s.flet Event app.ready
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3122,6 +3539,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3151,6 +3569,7 @@
     startup: s.flet Event app.ready
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3161,6 +3580,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3181,6 +3601,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: False 
     name: 
     version: 
@@ -3191,6 +3612,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3220,6 +3642,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: False 
     name: 
     version: 
@@ -3230,6 +3653,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3250,6 +3674,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 12.5
     name: 
     version: 
@@ -3260,6 +3685,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3289,6 +3715,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 12.5
     name: 
     version: 
@@ -3299,6 +3726,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3319,6 +3747,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 7
     name: 
     version: 
@@ -3329,6 +3758,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3358,6 +3788,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 7
     name: 
     version: 
@@ -3368,6 +3799,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3389,6 +3821,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3399,6 +3832,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3428,6 +3862,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3438,6 +3873,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3459,6 +3895,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3469,6 +3906,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3498,6 +3936,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3508,6 +3947,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3528,6 +3968,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3538,6 +3979,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [lib]
@@ -3570,6 +4012,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3580,6 +4023,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [lib]
@@ -3613,6 +4057,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3623,6 +4068,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [src]
@@ -3652,6 +4098,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3662,6 +4109,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [src]
@@ -3682,6 +4130,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3692,6 +4141,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [src]
@@ -3724,6 +4174,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3734,6 +4185,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [src]
@@ -3754,6 +4206,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3764,6 +4217,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [lib/libx.so]
@@ -3793,6 +4247,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3803,6 +4258,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [lib/libx.so]
@@ -3836,6 +4292,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3846,6 +4303,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3882,6 +4340,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3892,6 +4351,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3925,6 +4385,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3935,6 +4396,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3968,6 +4430,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -3978,6 +4441,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -3998,6 +4462,7 @@
     startup: -
     packages: []
     edition: Strict
+    allocator: Auto
     blackbox: True 
     name: my_app2
     version: 
@@ -4008,6 +4473,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4040,6 +4506,7 @@
     startup: -
     packages: []
     edition: Strict
+    allocator: Auto
     blackbox: True 
     name: my_app2
     version: 
@@ -4050,6 +4517,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4065,8 +4533,8 @@
   text: name my-app.v2\ndependency 9lives ^1.0.0\nfeature core.ecs Run-time\n
   isBlock: False
   read: refused as Lines
-    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': use lowercase letters, digits and '_', starting with a letter (at most 64 characters), and not a Froglet keyword.
-    Error FLET1516 2:1 @15+24 «dependency 9lives ^1.0.0» Invalid dependency name '9lives'.
+    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': 'my-app' is not a valid owner: lowercase letters, digits and '_', starting with a letter, at most 32 characters, and not a Froglet keyword.
+    Error FLET1516 2:12 @26+6 «9lives» Invalid dependency name '9lives': '9lives' is not a valid package name: write owner.name, each part lowercase letters, digits and '_', starting with a letter, and not a Froglet keyword.
     Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.
   legacy project.pad: 
     Warning FLET1523 1:1 @0+14 «name my-app.v2» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
@@ -4075,8 +4543,8 @@
   legacy dir/froglet.fletproj: 
     Warning FLET1523 1:1 @0+14 «name my-app.v2» froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).
   migrate: success False, changed False, error The manifest has errors; fix them, then migrate it.
-    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': use lowercase letters, digits and '_', starting with a letter (at most 64 characters), and not a Froglet keyword.
-    Error FLET1516 2:1 @15+24 «dependency 9lives ^1.0.0» Invalid dependency name '9lives'.
+    Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': 'my-app' is not a valid owner: lowercase letters, digits and '_', starting with a letter, at most 32 characters, and not a Froglet keyword.
+    Error FLET1516 2:12 @26+6 «9lives» Invalid dependency name '9lives': '9lives' is not a valid package name: write owner.name, each part lowercase letters, digits and '_', starting with a letter, and not a Froglet keyword.
     Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.
 ### lines: quoting
   text: description a \\ b " c\ttab ${x} $y\nlicense "MIT"\n
@@ -4087,6 +4555,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4097,6 +4566,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4127,6 +4597,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4137,6 +4608,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4157,6 +4629,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4167,6 +4640,7 @@
     repository: 
     keywords: [a | "b | c" | d\\e]
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4196,6 +4670,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4206,6 +4681,7 @@
     repository: 
     keywords: [a | "b | c" | d\\e]
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4226,6 +4702,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4236,6 +4713,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4267,6 +4745,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4277,6 +4756,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4299,6 +4779,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4309,6 +4790,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4341,6 +4823,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4351,6 +4834,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4372,6 +4856,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4382,6 +4867,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4412,6 +4898,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4422,6 +4909,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4442,6 +4930,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4452,6 +4941,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4481,6 +4971,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4491,6 +4982,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4511,6 +5003,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4521,6 +5014,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0  ]
     natives: []
@@ -4551,6 +5045,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4561,6 +5056,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: [json ^1.0.0  ]
     natives: []
@@ -4613,6 +5109,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4623,6 +5120,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4652,6 +5150,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4662,6 +5161,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4682,6 +5182,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4692,6 +5193,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [m | kernel32]
@@ -4722,6 +5224,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: 
     version: 
@@ -4732,6 +5235,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: [m | kernel32]
@@ -4752,6 +5256,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -4762,6 +5267,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []
@@ -4794,6 +5300,7 @@
     startup: -
     packages: []
     edition: Gradual
+    allocator: Auto
     blackbox: True 
     name: app
     version: 1.0.0
@@ -4804,6 +5311,7 @@
     repository: 
     keywords: []
     registry: 
+    folders:   
     capabilities: False []
     dependencies: []
     natives: []

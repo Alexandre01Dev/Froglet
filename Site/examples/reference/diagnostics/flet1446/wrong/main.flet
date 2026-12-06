@@ -1,0 +1,12 @@
+class Base {
+    var a: Int = 0
+    init(a: Int) { this.a = a; }
+}
+class Derived extends Base {
+    var b: Int = 0
+    init(a: Int) {
+        this.b = 1
+        super(a)
+    }
+}
+print(Derived(2).a);

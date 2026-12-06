@@ -1,0 +1,4 @@
+var score: Int = 12
+if score > 10 {
+    print("High score!")
+}

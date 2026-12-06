@@ -78,6 +78,9 @@ public sealed record FletCLibraryExports(
     public static FletCLibraryExports FromSyntax(SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
+        // A .fletx application's start, which the compiler writes when the file declares none, is exported too.
+        if (FletPage.SynthesizeStart(tree) is { } start)
+            tree = SyntaxTree.Parse(tree.Text + "\n" + start, tree.Text.FilePath);
         Reader reader = new(tree.Text);
         reader.Read(tree.Root.Statements);
         return new FletCLibraryExports(reader.Functions.Concat(reader.Members).ToArray(), reader.Types,

@@ -16,15 +16,25 @@ internal sealed record MachineInfo(
     string CCompiler,
     string Commit)
 {
+    /// <summary>The Rust compiler and its flags, when the run had Rust columns.</summary>
+    public string? RustCompiler { get; init; }
+
+    /// <summary>The C++ compiler and its flags, when the run had a C++ column.</summary>
+    public string? CppCompiler { get; init; }
+
     public static MachineInfo Collect(string? compiler, string workingDirectory) => new(
         Processor: Query("sysctl", ["-n", "machdep.cpu.brand_string"], workingDirectory)
+            ?? LinuxField("/proc/cpuinfo", "model name")
             ?? Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER")
             ?? "unknown processor",
         LogicalCores: Environment.ProcessorCount,
         Memory: Query("sysctl", ["-n", "hw.memsize"], workingDirectory) is { } bytes &&
                 long.TryParse(bytes, out long memory)
             ? $"{memory / (1024L * 1024 * 1024)} GB"
-            : "unknown memory",
+            : LinuxField("/proc/meminfo", "MemTotal") is { } total &&
+              long.TryParse(total.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0], out long kibibytes)
+                ? $"{kibibytes / (1024L * 1024)} GB"
+                : "unknown memory",
         OperatingSystem: OperatingSystemName(workingDirectory),
         Architecture: RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
         DotNet: RuntimeInformation.FrameworkDescription,
@@ -42,6 +52,21 @@ internal sealed record MachineInfo(
                 ? SuiteRunner.FirstLine(version)
                 : compiler,
         Commit: CommitDescription(workingDirectory));
+
+    /// <summary>The value of the first <c>name: value</c> line of a Linux <c>/proc</c> file, or null elsewhere.</summary>
+    private static string? LinuxField(string file, string name)
+    {
+        if (!System.OperatingSystem.IsLinux() || !File.Exists(file))
+            return null;
+        foreach (string line in File.ReadLines(file))
+        {
+            int colon = line.IndexOf(':');
+            if (colon > 0 && line[..colon].Trim() == name)
+                return line[(colon + 1)..].Trim();
+        }
+
+        return null;
+    }
 
     private static string OperatingSystemName(string workingDirectory)
     {

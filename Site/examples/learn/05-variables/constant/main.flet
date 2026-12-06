@@ -1,0 +1,5 @@
+const pricePerTicket = 8
+var children = 3
+var adults = 2
+var total = (children + adults) * pricePerTicket
+print("Tickets cost", total)

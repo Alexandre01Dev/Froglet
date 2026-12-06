@@ -1,0 +1,13 @@
+error FLET1224: Operator '+' requires two numbers or two Strings, but found 'String' and 'Int'.
+  --> main.flet:2:7
+  |
+2 | print("n = " + n)                     // + takes two numbers or two Strings
+  |       ^^^^^^^^^^
+
+error FLET1224: Operator '<' requires numeric operands, but found 'String' and 'String'.
+  --> main.flet:3:7
+  |
+3 | print("a" < "b")                      // < takes numbers only
+  |       ^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

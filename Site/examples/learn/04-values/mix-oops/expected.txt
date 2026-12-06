@@ -1,0 +1,6 @@
+error FLET1224: Operator '+' requires two numbers or two Strings, but found 'String' and 'Int'.
+  --> main.flet:1:7
+  |
+1 | print("Days in a week: " + 7)
+  |       ^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error

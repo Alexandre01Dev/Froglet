@@ -35,7 +35,7 @@ internal sealed partial class BytecodeCompiler
     /// <summary>The static type of a reference to a variable: its declared type, narrowed where a test proved more.</summary>
     private string GetVariableReferenceType(NameExpressionSyntax name, VariableSymbol? symbol)
     {
-        string declared = symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any;
+        string declared = symbol?.TypeName ?? symbol?.InferredTypeName ?? MarkupConstantType(symbol) ?? FletTypeFacts.Any;
         if (symbol is null || symbol.Storage == VariableStorage.Global || symbol.IsReference || _narrowingSuspended > 0)
             return declared;
         return Narrow(declared, CurrentNarrowing.FindFacts(name.IdentifierToken.Text, name.IdentifierToken.Span.Start));

@@ -1,0 +1,3 @@
+Int8 level = 127
+level += 1
+print(level)

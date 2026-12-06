@@ -73,6 +73,33 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
     }
 
     [ForeignFact]
+    public void NarrowStringsCrossToCAsUtf8WhateverTheirLength()
+    {
+        // A narrow String (every unit at most 0xFF) is converted by a copy when it is ASCII and by a Latin-1
+        // expansion when it is not; a wide one by the general encoder. strlen counts the bytes each produced.
+        const string source = """
+            extern "c" fun strlen(text: String): Int
+
+            fun kernel(iterations: Int): Int {
+                var ascii = "";
+                for (i in 0..1000) { ascii = ascii + "ab"; }
+                String latin = "ÿéà${iterations}";
+                String mixed = "${ascii}é";
+                String wide = "${latin}🐸";
+                print("ascii ${strlen(ascii)} latin ${strlen(latin)} mixed ${strlen(mixed)} wide ${strlen(wide)}");
+                print("empty ${strlen("")}");
+                return strlen(latin);
+            }
+            """;
+
+        Assert.Equal("""
+            ascii 2000 latin 7 mixed 2002 wide 11
+            empty 0
+            ok 7
+            """.ReplaceLineEndings("\n"), new ForeignLibraryHarness().RunEverywhere(source, 3));
+    }
+
+    [ForeignFact]
     public void TheNameFreeIsStillAnOrdinaryNameAndExternsMayCallLibcByItsOwnNames()
     {
         // `free` is contextual, like `extern`: only a string literal after a result type makes it the clause.
@@ -172,6 +199,40 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
             """;
 
         Assert.Equal("scaled 42 2.5 true\nreversed 250 3 2 1\nok 43", libraries.FixtureHarness().RunEverywhere(source, 1));
+    }
+
+    [ForeignFact]
+    public void AListsCountCrossesAsItsDeclaredCTypeOnEveryTier()
+    {
+        // `count UInt8` is a uint8_t after the pointer, `count CULong` an unsigned long, and a handle's extern
+        // keeps its count through the code written for the handle.
+        const string source = """
+            extern "foreignfx" {
+                handle Thing close ffx_thing_close
+                fun ffx_thing_new(value: Int64): Thing
+                fun ffx_thing_add(thing: Thing, bytes: List<UInt8> count UInt32): Int64
+                fun ffx_count_u8(values: List<Int16> count UInt8, after: Int64): Int64
+                fun ffx_sum_ulong(bytes: List<UInt8> count CULong): CULong
+            }
+            fun kernel(iterations: Int): Int {
+                List<Int16> values = [1, 2, 3];
+                print("u8 ${ffx_count_u8(values, 7)}");
+                List<UInt8> bytes = [10, 20, 30, 40];
+                Int summed = ffx_sum_ulong(bytes);
+                print("ulong ${summed}");
+                Thing thing = ffx_thing_new(5);
+                print("handle ${ffx_thing_add(thing, bytes)}");
+                thing.dispose();
+                List<Int16> many = [];
+                many.resize(iterations, 1);
+                return ffx_count_u8(many, 0);
+            }
+            """;
+
+        ForeignLibraryHarness harness = libraries.FixtureHarness();
+        Assert.Equal("u8 7006003\nulong 100\nhandle 10504\nok 255255", harness.RunEverywhere(source, 255));
+        // One element more than a uint8_t counts is refused before the call, never passed as 0.
+        Assert.Equal("u8 7006003\nulong 100\nhandle 10504\nerror FLET2005", harness.RunEverywhere(source, 256));
     }
 
     [ForeignFact]
@@ -716,7 +777,7 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
         // Text that would be an injection if it were ever pasted into SQL goes in as a bound parameter and comes
         // back as it went in; a NULL column is null; SQLite's own message reaches the program.
         const string source = """
-            include sqlite as sqlite;
+            include sqlite3 as sqlite;
 
             fun kernel(iterations: Int): Int {
                 print("sqlite ${sqlite.version().startsWith("3.")}");
@@ -1153,6 +1214,22 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
                 FX long ffx_long_negate(long value) { return -value; }
                 FX unsigned long ffx_ulong_half(unsigned long value) { return value / 2; }
                 FX int64_t ffx_long_bits(void) { return (int64_t)(sizeof(long) * 8); }
+                /* Lists whose count is not a size_t: a parameter after the count shows it was where C reads it. */
+                FX int64_t ffx_count_u8(const int16_t *values, uint8_t count, int64_t after) {
+                    int64_t sum = 0;
+                    for (uint8_t index = 0; index < count; index++) sum += values[index];
+                    return after * 1000000 + sum * 1000 + count;
+                }
+                FX unsigned long ffx_sum_ulong(const uint8_t *bytes, unsigned long count) {
+                    unsigned long sum = 0;
+                    for (unsigned long index = 0; index < count; index++) sum += bytes[index];
+                    return sum;
+                }
+                FX int64_t ffx_thing_add(const FfxThing *thing, const uint8_t *bytes, uint32_t count) {
+                    int64_t sum = ffx_checked(thing)->value;
+                    for (uint32_t index = 0; index < count; index++) sum += bytes[index];
+                    return sum * 100 + count;
+                }
                 """;
             return BuildShared("foreignfx", "foreignfx.c", source, ForeignToolchains.CCompiler!, ["-std=c11"]);
         }

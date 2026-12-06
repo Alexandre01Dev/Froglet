@@ -1,0 +1,16 @@
+var calls = 0
+fun next(label: String): Int {
+    calls += 1
+    print("evaluating", label)
+    return calls
+}
+// Each interpolation runs once, from left to right.
+print("first ${next("a")}, second ${next("b")}")
+
+fun costly(): String {
+    print("costly ran")
+    return "detail"
+}
+// The message of an assert is built only when the assert fails.
+assert(calls == 2, "never built: ${costly()}")
+print("done")

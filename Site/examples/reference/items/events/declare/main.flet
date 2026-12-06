@@ -1,0 +1,27 @@
+event scored(points: Int)
+event reset()
+
+var total = 0
+
+on scored(points) {
+    total = total + points
+    print("first handler", points)
+}
+
+on scored(p: Int) {
+    print("second handler, total", total)
+}
+
+on reset() {
+    total = 0
+}
+
+fun bonus(): Int {
+    print("argument evaluated")
+    return 5
+}
+
+emit scored(7)
+emit scored(bonus())
+emit reset()
+print(total)

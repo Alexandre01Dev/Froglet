@@ -1,0 +1,7 @@
+strict;                                   // in strict code the warning is an error
+fun ready(): Future<Int> { return Future.resolved(42) }
+fun h() {
+    ready()                               // FLET1961: the result and any error are lost
+}
+h()
+print("ran")

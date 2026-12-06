@@ -1,0 +1,7 @@
+error FLET1403: Class 'Entity' has no field 'damage' (`this.target` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler; bind a name: if (this.target is Enemy enemy)).
+  --> main.flet:8:32
+  |
+8 |             return this.target.damage            // a var field can change: it is not narrowed
+  |                                ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

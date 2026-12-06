@@ -1,0 +1,21 @@
+record Book {
+    title: String,
+    pages: Int
+}
+
+var shelf: List<Book> = [
+    Book(title: "Pond Life", pages: 120),
+    Book(title: "The Long Jump", pages: 340),
+    Book(title: "Rain", pages: 95)
+]
+
+var totalPages: Int = 0
+var longest: Book = shelf[0]
+for (book in shelf) {
+    totalPages += book.pages
+    if (book.pages > longest.pages) {
+        longest = book
+    }
+}
+print("Pages in all:", totalPages)
+print("Longest:", longest.title, "with", longest.pages, "pages")

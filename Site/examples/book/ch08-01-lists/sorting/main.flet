@@ -1,0 +1,17 @@
+var numbers = [5, 2.5, 9, 1]
+numbers.sort()
+print(numbers)
+
+var words = ["pear", "Fig", "apple", "kiwi"]
+words.sort()
+print(words)
+
+words.sort(fun(a: String, b: String): Int { return a.length - b.length })
+print(words)
+
+record Runner { name: String, time: Int }
+List<Runner> race = [Runner(name: "Kat", time: 31), Runner(name: "Mo", time: 28), Runner(name: "Lily", time: 31)]
+race.sort(fun(a: Runner, b: Runner): Int { return a.time - b.time })
+for (r in race) {
+    print(r.name, r.time)
+}

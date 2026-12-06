@@ -1,0 +1,6 @@
+error FLET2005: Expected a value of type 'UInt8', found 'Int'.
+  --> main.flet:2:7
+  |
+2 | UInt8 sum = alpha + alpha               // 400 does not fit: refused when it is stored
+  |       ^^^
+error: Runtime error

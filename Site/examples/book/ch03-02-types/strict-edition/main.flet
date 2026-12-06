@@ -1,0 +1,3 @@
+strict;
+var count = 3
+const label = if (count) "some" else "none"

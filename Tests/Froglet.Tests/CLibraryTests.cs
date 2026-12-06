@@ -1946,6 +1946,113 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
         """;
 
     /// <summary>
+    /// json.tryParse, natively and on the virtual machine: null where parse fails with FLET3303 (not JSON, an empty
+    /// text, text after the value, nested past 256 levels), the document otherwise. A refusal leaves nothing behind:
+    /// the call reads on, and parse given the same text still fails.
+    /// </summary>
+    [Fact]
+    public void JsonTryParseAnswersNullWhereParseFails()
+    {
+        StringWriter output = new();
+        FletHost jsonHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(output), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCompilationResult onVm = FletCompilation.Create(JsonTryParseSource + JsonTryParseVmMain).Compile(jsonHost);
+        Assert.True(onVm.IsSuccess, string.Join("\n", onVm.Diagnostics));
+        FletExecutionResult run = new FletVirtualMachine(onVm.Module!, jsonHost).Execute();
+        Assert.False(run.IsSuccess);
+        Assert.Equal("FLET3303", run.Error!.Code);
+        Assert.Equal("3\n-1\n-1\n-1\n-1\n-1\n1\n0\n2\n", output.ToString().ReplaceLineEndings("\n"));
+
+        FletCLibraryResult library = FletCLibrary.CompileSource(JsonTryParseSource, "<memory>", "tries", jsonHost,
+            out FletCompilationResult compilation, "tries.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("froglet_json_try_parse(", library.Source);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        Assert.Equal("""
+            ok 3
+            ok -1
+            ok -1
+            ok -1
+            ok -1
+            ok -1
+            ok 1
+            ok 0
+            ok 2
+            status 2 FLET3303
+            """.ReplaceLineEndings("\n"),
+            BuildAndRun(compiler, library, CPrelude("tries") + JsonTryParseCMain).ReplaceLineEndings("\n"));
+    }
+
+    internal const string JsonTryParseSource = """
+        include std.json as json;
+
+        export fun tries(text: String): Int {
+            const value = json.tryParse(text);
+            if (value == null) { return -1; }
+            const read: Json = value;
+            return read.length;
+        }
+
+        export fun after(text: String): Int {
+            if (json.tryParse("[1,") != null) { return -2; }
+            return json.parse(text).length;
+        }
+
+        export fun deep(levels: Int): Int {
+            var text = "0";
+            var index = 0;
+            while (index < levels) {
+                text = "[" + text + "]";
+                index += 1;
+            }
+            return tries(text);
+        }
+
+        """;
+
+    private const string JsonTryParseVmMain = """
+        for (text in ["[1,2,3]", "", "not json", "[1 2]", "{\"a\": 1} x"]) { print(tries(text)); }
+        print(deep(257));
+        print(deep(1));
+        print(tries("null"));
+        print(after("[1,2]"));
+        print(after("[1,"));
+        """;
+
+    private const string JsonTryParseCMain = """
+        static void tries(const char *text) {
+            int64_t value = 0;
+            if (report(tries_tries(rt, text, strlen(text), &value), 0)) print_i64(value);
+        }
+        static void after(const char *text) {
+            int64_t value = 0;
+            if (report(tries_after(rt, text, strlen(text), &value), 0)) print_i64(value);
+        }
+        int main(void) {
+            if (tries_runtime_create(&rt) != TRIES_OK)
+                return 1;
+            tries("[1,2,3]");
+            tries("");
+            tries("not json");
+            tries("[1 2]");
+            tries("{\"a\": 1} x");
+            int64_t value = 0;
+            if (report(tries_deep(rt, 257, &value), 0)) print_i64(value);
+            if (report(tries_deep(rt, 1, &value), 0)) print_i64(value);
+            tries("null");
+            after("[1,2]");
+            after("[1,");
+            tries_runtime_destroy(rt);
+            return 0;
+        }
+        """;
+
+    /// <summary>
     /// What a page script's library takes from its host stays within bounds: a refusal's reason longer than the
     /// library's buffer is cut to 255 bytes, and a listener index it never handed (0, negative, past its table, the
     /// extremes) is refused as misuse, for a dispatch, a message or a forget, before any table is read.
@@ -2641,6 +2748,154 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// A callback the host refuses (here every setTimeout, as a host at its bound of timers does) is let go at once:
+    /// the host never holds it, so no <c>_dom_forget</c> would ever free it. The library holds no more cells after a
+    /// thousand refused timers than after ten, the refused one's index is refused as one it never handed, and the next
+    /// timer the host takes gets the same slot. Before, each refused closure stayed in the table until the runtime
+    /// ended, and the 65,537th addEventListener or setTimeout was refused for good (FLET3306).
+    /// </summary>
+    [Fact]
+    public void APageScriptLetsGoTheCallbacksItsHostRefuses()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(TimersPageSource, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            static int64_t listener = 0, timer = 0, timers = 0;
+            static int refusing = 1;
+            static char reason[] = "More than 4096 timers at once.";
+            static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+                (void)context;
+                memset(result, 0, sizeof *result);
+                switch (call->op) {
+                    case 1: result->value = 1000; break;                         /* document */
+                    case 10: result->value = 7; break;                           /* getElementById("go") */
+                    case 30: listener = call->other; break;                      /* addEventListener */
+                    case 2:                                                      /* setTimeout */
+                        if (refusing) {
+                            result->status = 3;
+                            result->text = reason;
+                            result->text_length = strlen(reason);
+                        } else {
+                            timer = call->other;
+                            result->value = ++timers;
+                        }
+                        break;
+                    default: break;
+                }
+            }
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK)
+                    return 1;
+                if (page_dom_attach(rt, host, NULL) != PAGE_OK || page_start(rt) != PAGE_OK)
+                    return 2;
+                uint64_t at10 = 0;
+                int refused = 0;
+                for (int click = 1; click <= 1000; click++) {
+                    if (page_dom_dispatch(rt, listener, 55) != PAGE_OK)
+                        refused++;
+                    if (click == 10)
+                        at10 = page_debug_live_cells();
+                }
+                printf("clicks whose timer was refused: %d of 1000\n", refused);
+                printf("cells after 10 %s after 1000\n", at10 == page_debug_live_cells() ? "as many as" : "not as many as");
+                line("the index a refused timer had, dispatched");
+                report(page_dom_dispatch(rt, 2, 0), 0);
+                refusing = 0;
+                line("a timer taken");
+                if (report(page_dom_dispatch(rt, listener, 55), 0))
+                    printf("index %lld\n", (long long)timer);
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        Assert.Equal("""
+            clicks whose timer was refused: 1000 of 1000
+            cells after 10 as many as after 1000
+            the index a refused timer had, dispatched: status 3 FLETC1517
+            a timer taken: ok index 2
+            """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
+    private const string SharedListenerPageSource = """
+        include std.dom;
+
+        export fun start() {
+            const clicked = fun(e: Event) { console.log("clicked " + e.type); };
+            document.getElementById("a").addEventListener("click", clicked);
+            document.getElementById("b").addEventListener("click", clicked);
+        }
+        """;
+
+    /// <summary>
+    /// Only what the refused call itself added is let go: a listener the host already holds (on another element),
+    /// given again and refused, stays in the table, and the host's dispatch still reaches it.
+    /// </summary>
+    [Fact]
+    public void APageScriptKeepsTheListenerItsHostHoldsWhenAnotherAddIsRefused()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        FletCLibraryResult library = FletCLibrary.CompileSource(SharedListenerPageSource, "<memory>", "page", pageHost,
+            out FletCompilationResult compilation, "page.flet");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            static int64_t listener = 0, adds = 0, logged = 0;
+            static char reason[] = "More than 262144 listeners at once.";
+            static void host(void *context, const FrogletDomCall *call, FrogletDomResult *result) {
+                (void)context;
+                memset(result, 0, sizeof *result);
+                switch (call->op) {
+                    case 1: result->value = 1000; break;                       /* document */
+                    case 10: result->value = 7; break;                         /* getElementById */
+                    case 30:                                                   /* addEventListener: the second refused */
+                        if (++adds == 2) {
+                            result->status = 3;
+                            result->text = reason;
+                            result->text_length = strlen(reason);
+                        } else {
+                            listener = call->other;
+                        }
+                        break;
+                    case 150: logged++; break;                                 /* console.log */
+                    default: break;
+                }
+            }
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK || page_dom_attach(rt, host, NULL) != PAGE_OK)
+                    return 1;
+                line("start, the second add refused");
+                report(page_start(rt), 0);
+                line("the listener the first add gave, dispatched");
+                if (report(page_dom_dispatch(rt, listener, 55), 0))
+                    printf("logged %lld\n", (long long)logged);
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        Assert.Equal("""
+            start, the second add refused: status 2 FLET3306
+            the listener the first add gave, dispatched: ok logged 1
+            """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static string RepositoryRoot()
@@ -2805,8 +3060,8 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             WriteLibrary(work, library);
             foreach ((string name, string text) in files ?? [])
                 File.WriteAllText(Path.Combine(work, name), text);
-            string[] checks = ["-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
-                "-fno-sanitize-recover=undefined", "-DFROGLET_TRACK_ALLOCATIONS"];
+            string[] checks = ["-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, "-fsanitize=address,undefined",
+                "-fno-sanitize-recover=undefined"), "-DFROGLET_TRACK_ALLOCATIONS"];
             if (cpp is null)
             {
                 File.WriteAllText(Path.Combine(work, "main.c"), main);

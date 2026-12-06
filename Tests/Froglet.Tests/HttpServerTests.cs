@@ -333,7 +333,7 @@ public sealed class HttpServerTests
         FletHost host = new FletHostBuilder().AddModule(http).Build();
         Assert.Equal("http.fleti", http.Info.InterfaceFileName);
 
-        string physical = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Froglet", "Interfaces", "http.fleti"));
+        string physical = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Bundled", "std.http", "interfaces", "http.fleti"));
 
         Assert.Equal(
             FletLibraryInterfaceGenerator.Generate(host, "http"),

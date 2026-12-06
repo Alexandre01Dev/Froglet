@@ -1,0 +1,7 @@
+error FLET1917: The attribute 'class' is written twice.
+  --> view.fletx:3:25
+  |
+3 |     return <p class="a" class="b">text</p>;
+  |                         ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,117 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/01-what-is-a-program"]}>
+        <p>
+            To run Froglet programs on your computer you need one tool, <code>frog</code>. It holds the compiler, runs
+            programs, and does much more that later pages show. This page installs it and checks that it works.
+        </p>
+
+        <h2>The terminal</h2>
+        <p>
+            <code>frog</code> has no window of its own: you use it from a terminal, a window where you type commands
+            instead of clicking. A <Term id="command">command</Term> is one line that you type and then confirm with
+            the Enter key. To open a terminal:
+        </p>
+        <ul>
+            <li><strong>Windows</strong>: open the Start menu, type <code>Terminal</code> (or <code>PowerShell</code>) and
+                press Enter.</li>
+            <li><strong>macOS</strong>: open the Terminal application, in Applications, then Utilities; or press
+                Command and Space and type <code>Terminal</code>.</li>
+            <li><strong>Linux</strong>: open your desktop's Terminal application; on many systems the keys Ctrl, Alt
+                and T together open one.</li>
+        </ul>
+        <p>
+            The terminal shows a short text, the prompt, and waits. In this site, a grey box with a command in it is
+            something to type in the terminal.
+        </p>
+
+        <h2>Installing frog</h2>
+        <Note>
+            Froglet has no public release yet. The installers below download <code>frog</code> from a release
+            folder on a server; whoever gave you access to Froglet gives you that folder's address,
+            written <code>{"<release>"}</code> below. Replace it, angle brackets included, with the real address.
+        </Note>
+        <p><strong>On Windows</strong>, the simplest way is the setup program,
+            named <code>{"frog-setup-<version>-win-x64.exe"}</code>. Open it and follow its pages. It needs no
+            administrator rights, installs into a folder named <code>.frog</code> in your user folder, and its option
+            "Add frog to my PATH" (ticked) lets the terminal find <code>frog</code>. You can also install from a
+            PowerShell terminal with one command:</p>
+        <Code text={"irm <release>/install.ps1 | iex"}/>
+        <p><strong>On macOS and Linux</strong>, type this in the terminal:</p>
+        <Code text={"curl -fsSL <release>/install.sh | sh"}/>
+        <p>
+            The script finds the newest release itself and installs <code>frog</code> into the <code>.frog</code> folder
+            of your home folder. If you use Homebrew, Froglet's Homebrew tap installs it as
+            well: <code>{"brew install <tap>/frog"}</code>, where the tap is the one your release names.
+        </p>
+        <p>
+            The installer may offer other parts: a package registry (where Froglet packages are downloaded from, at
+            your registry's address), the language server and an extension for the VS Code editor. None of them is
+            needed for this track; you can add them later with <code>frog setup</code>.
+        </p>
+        <Warning>
+            The Windows setup is not signed yet, so Windows may show "Windows protected your PC". Only if the file
+            came from the address you were given, choose "More info", then "Run anyway".
+        </Warning>
+
+        <h2>Checking that it works</h2>
+        <p>
+            Close the terminal and open a new one: a terminal reads the list of folders where it looks for commands,
+            the <Term id="path">PATH</Term>, only when it starts. Then type:
+        </p>
+        <Code text={"frog --version"}/>
+        <p>It answers with its version, something like this (your numbers may be newer):</p>
+        <Code text={"frog 0.1.0 · Froglet 0.1\nnative runtime: CCMEL (CCMEL's Chocolate Milk Execution Layer)"}/>
+        <p>
+            If the terminal says instead that <code>frog</code> is not recognized or not found, the terminal does not
+            look in the folder where <code>frog</code> was installed. Open a new terminal once more; if that is not
+            enough, run the installer again and accept to add <code>frog</code> to the PATH. Once it answers, the
+            command <code>frog doctor</code> lists what is installed around it and the command that fixes anything
+            missing, and <code>frog help</code> lists every command.
+        </p>
+
+        <h2>Running a first file</h2>
+        <p>
+            Make a folder for your programs, for example <code>frog-programs</code>. With your text editor, create in
+            it a file named <code>main.flet</code> holding this one line:
+        </p>
+        <Example id="learn/02-install/ready"/>
+        <p>
+            In the terminal, go into that folder with the command <code>cd</code> (change directory) followed by the
+            folder's path, then run the file:
+        </p>
+        <Code text={"cd frog-programs\nfrog run main.flet"}/>
+        <p>
+            The terminal shows <code>Froglet is ready.</code> If it does, everything works. If your editor saved the
+            file as <code>main.flet.txt</code>, rename it: the name must end in <code>.flet</code>.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> Add a line before the one in <code>main.flet</code>, so that the program
+            first says which animal you like best, then that Froglet is ready. Run it again.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/02-install/favourite"/>
+                <p>The new line comes first in the file, so it comes first in the output.</p>
+            </details>
+        </Note>
+
+        <p>
+            The page <Xref page="tools/installers">Installing and updating</Xref> describes every installer, its
+            options and how to update <code>frog</code> later.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A command is a line typed in a terminal and confirmed with Enter.</li>
+            <li>The installers put <code>frog</code> in the <code>.frog</code> folder of your home folder and on the
+                PATH; open a new terminal after installing.</li>
+            <li><code>frog --version</code> checks that it is installed; <code>frog run main.flet</code> runs a
+                file.</li>
+        </ul>
+        <p>Next: <Xref page="learn/03-first-program">Your first program</Xref>.</p>
+    </Page>;
+}

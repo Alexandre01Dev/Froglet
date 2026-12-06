@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'Null' to variable 'value' of type 'Any'.
+  --> main.flet:1:13
+  |
+1 | Any value = null                  // Any is every value except null: write Any?
+  |             ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

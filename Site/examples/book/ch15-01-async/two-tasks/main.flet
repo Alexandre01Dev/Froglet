@@ -1,0 +1,23 @@
+// A Future that is already complete: awaiting it still lets the other tasks run first.
+fun pause(): Future<Int> {
+    return Future.resolved(0)
+}
+
+async fun walk(name: String, steps: Int) {
+    for (i in 1..steps + 1) {
+        await pause()
+        print(name, "step", i)
+    }
+    print(name, "arrived")
+}
+
+fun race() {
+    var tortoise = walk("tortoise", 2)
+    var hare = walk("hare", 3)
+    await tortoise
+    print("race: the tortoise is in")
+    await hare
+    print("race: both are in")
+}
+
+race().detach()

@@ -1,0 +1,8 @@
+class Wallet {
+    private var coins: Int = 3
+    fun count(): Int { return this.coins }
+}
+
+var wallet = Wallet()
+print(wallet.count())
+print(wallet.coins)

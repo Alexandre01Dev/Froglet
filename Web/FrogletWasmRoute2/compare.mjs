@@ -175,7 +175,7 @@ if (chromeRow && browserPath) {
 <script src="kernel.js"></script>`);
     const mime = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
     const server = createServer((req, res) => {
-        const file = join(chromeRow.dir, new URL(req.url, "http://x").pathname);
+        const file = join(chromeRow.dir, new URL(req.url, "http://x").pathname); // NOSONAR: a dummy base to parse the request path; nothing is fetched
         if (!existsSync(file) || !statSync(file).isFile()) { res.writeHead(404).end(); return; }
         res.writeHead(200, { "Content-Type": mime[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
     });

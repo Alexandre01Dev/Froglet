@@ -1,0 +1,117 @@
+// Tests of lilyframe.compiler against the library in native/<platform>/. Run: Packages/lilyframe/run-tests.sh
+// compiler (which writes testdata/site_folder.flet), or frog test after frog install.
+import lilyframe.compiler.{Page, Section, compileSite, isAbsolute, abiVersion};
+import testdata.site_folder.{siteFolder};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun nodeBytes(page: String?): Int {
+    if (siteFolder() == "") {
+        print("skipped: testdata/site_folder.flet names no folder (run Packages/lilyframe/run-tests.sh)");
+        return -1;
+    }
+    match (compileSite(siteFolder(), page, 800.0, 600.0)) {
+        Ok(compiled) => {
+            using var p = compiled {
+                check(p.compiled(), "the page did not compile");
+                return p.byteCount(Section.Nodes);
+            }
+        },
+        Err(message) => { check(false, message); }
+    }
+    return -1;
+}
+
+fun testTheLibraryIsThisPackagesAbi() {
+    check(abiVersion() == 2, "abi ${abiVersion()}");
+}
+
+fun testASitesPageCompilesIntoNodeRecords() {
+    Int bytes = nodeBytes(null);
+    check(bytes != 0, "no node records");
+}
+
+fun testTheSamePageNamedExplicitlyGivesTheSameRecords() {
+    Int implicit = nodeBytes(null);
+    Int named = nodeBytes("index.html");
+    check(implicit == named, "${implicit} bytes for index.html by default, ${named} named");
+}
+
+fun testAPageWithMoreElementsHasMoreNodeRecords() {
+    Int few = nodeBytes(null);
+    Int more = nodeBytes("more.html");
+    check(more > few, "${more} bytes for more.html, ${few} for index.html");
+}
+
+fun testEachSectionIsReadOnItsOwn() {
+    if (siteFolder() == "") {
+        return;
+    }
+    match (compileSite(siteFolder(), null, 800.0, 600.0)) {
+        Ok(compiled) => {
+            using var p = compiled {
+                // A page without @media has no media section, and its node records are something.
+                check(p.byteCount(Section.Media) != p.byteCount(Section.Nodes), "media and nodes read alike");
+            }
+        },
+        Err(message) => { check(false, message); }
+    }
+}
+
+fun testAPageNestedPastTheCoresDepthIsNotCompiledAndSaysWhy() {
+    if (siteFolder() == "") {
+        return;
+    }
+    // 140 nested clipping divs: past the core's 128 levels, flattening would lose their clips.
+    match (compileSite(siteFolder(), "too-deep.html", 800.0, 600.0)) {
+        Ok(compiled) => {
+            using var p = compiled {
+                check(!p.compiled(), "a page past the core's depth compiled");
+                check(p.byteCount(Section.Nodes) == 0, "node records for a page not compiled");
+                check(p.byteCount(Section.Unsupported) > 0, "no reason given");
+            }
+        },
+        Err(message) => { check(false, message); }
+    }
+}
+
+fun testAMissingPageIsAnErr() {
+    match (compileSite("/no/such/folder", "no-such-page.html", 800.0, 600.0)) {
+        Ok(compiled) => { compiled.dispose(); check(false, "a missing page compiled"); },
+        Err(message) => { check(message.contains("no-such-page.html"), "message: " + message); }
+    }
+}
+
+fun testARelativeFolderIsRefusedBeforeTheLibrary() {
+    match (compileSite("testdata/site", null, 800.0, 600.0)) {
+        Ok(compiled) => { compiled.dispose(); check(false, "a relative folder was taken"); },
+        Err(message) => { check(message.contains("absolute"), "message: " + message); }
+    }
+}
+
+fun testAbsolutePathsOfEachSystemAreKnown() {
+    check(isAbsolute("/srv/site"), "/srv/site");
+    check(isAbsolute("C:\\site"), "C:\\site");
+    check(isAbsolute("d:/site"), "d:/site");
+    check(isAbsolute("\\\\server\\share"), "a share");
+    check(!isAbsolute("site"), "site");
+    check(!isAbsolute("C:"), "C:");
+    check(!isAbsolute("C:site"), "C:site");
+    check(!isAbsolute(""), "nothing");
+    check(!isAbsolute("\\site"),"a path from the current drive's root");
+}
+
+fun testAWindowWithoutAreaIsRefusedBeforeTheLibrary() {
+    match (compileSite("/srv/site", null, 0.0, 600.0)) {
+        Ok(compiled) => { compiled.dispose(); check(false, "a window 0 wide was taken"); },
+        Err(message) => { check(message.contains("more than 0"), "message: " + message); }
+    }
+    match (compileSite("/srv/site", null, 800.0, -1.0)) {
+        Ok(compiled) => { compiled.dispose(); check(false, "a negative height was taken"); },
+        Err(message) => { check(message.contains("more than 0"), "message: " + message); }
+    }
+}

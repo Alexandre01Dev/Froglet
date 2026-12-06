@@ -1,0 +1,7 @@
+error FLET1445: Function 'first' is generic, so it cannot be overloaded yet: give the other declaration another name.
+  --> main.flet:4:5
+  |
+4 | fun first(text: String): String {
+  |     ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1445 shows why, with an example and its fix.

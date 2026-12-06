@@ -1,0 +1,10 @@
+list Ada
+list Kat
+map Kat 3
+map Ada 37
+set 3
+set 1
+deque 0
+deque 1
+sorted a
+sorted b

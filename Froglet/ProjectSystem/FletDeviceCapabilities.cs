@@ -66,7 +66,10 @@ public static class FletDeviceCapabilities
         // Not a device but the system itself: the programs std.process starts (uname, cmd, sw_vers). No system asks the
         // user, so it needs no reason; the application still requests it, so that what its code may start is written
         // in its manifest.
-        new("process", "the system's programs, started by std.process", [], null, FletPlatformSet.Empty, true, false)
+        new("process", "the system's programs, started by std.process", [], null, FletPlatformSet.Empty, true, false),
+        // The same: the machine's processes and their memory, read (never changed) by std.system.
+        new("system", "the machine's processes and their memory, read by std.system", [], null, FletPlatformSet.Empty,
+            true, false)
     ];
 
     private static readonly Dictionary<string, FletDeviceCapability> ByName =

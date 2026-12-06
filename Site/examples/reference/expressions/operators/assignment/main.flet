@@ -1,0 +1,19 @@
+class Pt { var x: Int = 0 }
+var p = Pt()
+p.x += 5
+var list = [1, 2, 3]
+list[1] *= 10
+list[-1] -= 1
+Map m = {a: 1}
+m["a"] += 1
+m["b"] = 7
+var k = 17
+k %= 5
+k /= 2
+var s = "frog"
+s += "let"
+Int? n = null
+n ??= 4
+print(p.x, list, m, k, s, "${n}")
+var v = 0
+print(v = 3)                             // an assignment is an expression: its value is the value assigned

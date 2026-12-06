@@ -1,0 +1,4 @@
+project typo {
+    include std
+    native c
+}

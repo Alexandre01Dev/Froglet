@@ -12,7 +12,7 @@ namespace Froglet.Tests;
 /// A line break where the grammar still needs a token — after a binary operator, after a call's '(' and around
 /// the ',' between its arguments — continues the statement instead of ending it.
 /// </summary>
-public sealed class LineContinuationTests
+public sealed partial class LineContinuationTests
 {
     [Theory]
     [InlineData("""
@@ -93,8 +93,8 @@ public sealed class LineContinuationTests
             .Compile(CreateHost(TextWriter.Null));
 
         Assert.False(compilation.IsSuccess);
-        string first = compilation.Diagnostics.First().ToString();
-        Assert.Matches(new Regex(@"unclosed\.flet:1:\d+ FLET1103: Expected CloseParenthesisToken"), first);
+        string first = compilation.Diagnostics[0].ToString();
+        Assert.Matches(UnclosedCallDiagnostic(), first);
     }
 
     private static string RunOnVm(string source)
@@ -124,4 +124,7 @@ public sealed class LineContinuationTests
     private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
         .AddModule(new StandardFletModule(output), exposeGlobally: true)
         .Build();
+
+    [GeneratedRegex(@"unclosed\.flet:1:\d+ FLET1103: Expected CloseParenthesisToken")]
+    private static partial Regex UnclosedCallDiagnostic();
 }

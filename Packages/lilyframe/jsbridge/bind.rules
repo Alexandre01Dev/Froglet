@@ -1,0 +1,36 @@
+# bind.rules — what frog bind reads to write this package, and the author's overrides of its defaults.
+# Run 'frog bind --out .' after a change; 'frog bind --check --out .' fails when the files are out of date.
+# Rules: handle <C type> <Name> close <fn> | free <fn> <release> | borrowed <fn> | owned <fn> | skip <name>
+#        rename <C name> <name> | param <fn> <parameter> <Froglet type> | implementation <MACRO>
+#        macro NAME(<name>: <C type>, ...): <C type> | instantiate <template<args>> as <name> | overload <signature> <suffix>
+lang c
+lib lilyframe_jsbridge
+header include/lilyframe_jsbridge.h
+
+# Froglet cannot pass a function to C yet (FROGLET_SPEC 14.6.9): the world is made without a host callback and
+# without a wake. lfjs_host is an Option on the Rust side, so NULL is a world whose __lily_host requests (console,
+# fetch, script.load, focus) fail as a refused request does; a worker's news waits for lfjs_pending. Without these
+# rules frog bind skips lfjs_new, and a world could not be made at all.
+param lfjs_new host Pointer?
+param lfjs_new user Pointer?
+param lfjs_new_in_port_hub host Pointer?
+param lfjs_new_in_port_hub user Pointer?
+param lfjs_set_wake wake Pointer?
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle lfjs Lfjs close lfjs_free  # default: the one function that takes a lfjs * and is named like a release
+# param lfjs_cache_script code List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_call arg List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_compile_to_bytecode code List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_dom_source length ref UInt64  # default: a size_t * is an out-parameter
+# param lfjs_error length ref UInt64  # default: a size_t * is an out-parameter
+# param lfjs_eval code List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_give_cached_script code List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_load_bytecode data List<UInt8>  # default: a const uint8_t * followed by its size_t count is one list
+# owned lfjs_new  # default: named like an owner ('new'), so its lfjs is a new Lfjs
+# owned lfjs_new_in_port_hub  # default: named like an owner ('new'), so its lfjs is a new Lfjs
+# param lfjs_result text List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_run_bytecode data List<UInt8>  # default: a const uint8_t * followed by its size_t count is one list
+# param lfjs_set_capabilities text List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_source_hash code List<UInt8>  # default: a const char * followed by its size_t count is one list
+# param lfjs_text length ref UInt64  # default: a size_t * is an out-parameter

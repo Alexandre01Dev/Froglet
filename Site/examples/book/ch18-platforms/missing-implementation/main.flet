@@ -1,0 +1,14 @@
+abstract fun pointerName(): String
+
+@platform(desktop)
+fun pointerName(): String { return "mouse" }
+
+@platform(web)
+fun pointerName(): String { return "mouse or finger" }
+
+var shortcutHint = when platform {
+    desktop => "press Ctrl+S to save"
+    web => "press Ctrl+S, or tap Save"
+}
+
+print(pointerName(), shortcutHint)

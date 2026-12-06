@@ -1,0 +1,7 @@
+{
+  "id": "std/actors/unsupervised",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2032"
+  ]
+}

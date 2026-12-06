@@ -1,0 +1,4 @@
+include std.dom;
+export fun Go(): Node {
+    return <button onClick="go()">Go</button>;
+}

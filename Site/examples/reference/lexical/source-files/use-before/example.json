@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/source-files/use-before", "expectCodes": ["FLET1202"], "expectExit": 1 }

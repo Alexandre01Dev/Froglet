@@ -1,0 +1,5 @@
+project greeter {
+    include std
+    platforms desktop
+    capability process
+}

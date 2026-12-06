@@ -1,0 +1,7 @@
+error FLET1270: Record 'Point' declares field 'x' more than once.
+  --> main.flet:1:24
+  |
+1 | record Point { x: Int, x: Int }
+  |                        ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

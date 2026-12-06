@@ -1,0 +1,7 @@
+error FLET1404: Cannot assign to constant field 'size'.
+  --> main.flet:4:14
+  |
+4 |         this.size = size            // a const field takes its value from its declaration only
+  |              ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,3 @@
+var low = 10
+var high = 0
+print(clamp(5, low, high))

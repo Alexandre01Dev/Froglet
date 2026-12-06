@@ -83,6 +83,13 @@ public sealed class FletPackageMetadata
     public string? Registry { get; }
 
     /// <summary>
+    /// The registries the manifest names (<c>registries { work = "https://…" }</c>), by name: the address as written (an
+    /// HTTP URL, or a folder relative to the manifest). A dependency with <c>registry = work</c> comes from there only.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Registries { get; internal init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// What this package's own code may reach (<c>capabilities net fs</c>), as <see cref="FletCapabilities"/>
     /// names in documented order. Empty: pure code. A dependency's code is held to it by the compiler, and a
     /// project that declares the line holds its own code to it too.
@@ -99,6 +106,23 @@ public sealed class FletPackageMetadata
     public bool DeclaresCapabilities { get; internal init; }
 
     /// <summary>
+    /// The capabilities of <see cref="Capabilities"/> written with a <c>?</c> (<c>capabilities fs net?</c>): the
+    /// package works without them, in the modules that do not reach them. A project that forbids one, or does not
+    /// grant it, still installs the package; the compiler refuses only the code that reaches it.
+    /// </summary>
+    public IReadOnlyList<string> OptionalCapabilities { get; internal init; } = [];
+
+    /// <summary>The capabilities the package cannot work without: <see cref="Capabilities"/> less the optional ones.</summary>
+    public IReadOnlyList<string> RequiredCapabilities =>
+        Capabilities.Where(capability => !OptionalCapabilities.Contains(capability, StringComparer.Ordinal)).ToArray();
+
+    /// <summary>
+    /// Whether the package is a pack: no code of its own, and its <see cref="Dependencies"/> are the packages it
+    /// brings, which whoever depends on it may import by their own names (Docs/DESIGN-PACKS.md).
+    /// </summary>
+    public bool IsPack { get; internal init; }
+
+    /// <summary>
     /// Prebuilt native files <c>frog install</c> downloads, one per (library, platform), each pinned by its SHA-256
     /// (<c>native fnv osx-arm64 https://… sha256:…</c>). Only the installing platform's file is ever fetched.
     /// </summary>
@@ -109,6 +133,24 @@ public sealed class FletPackageMetadata
     /// crate</c>), for whatever platform installs the package; at most one per library.
     /// </summary>
     public IReadOnlyList<FletNativeSource> NativeSources { get; internal init; } = [];
+
+    /// <summary>
+    /// The commands the package offers to the terminal (<c>commands { fmt = main }</c>): <c>frog tool install</c>
+    /// puts a launcher for each in <c>~/.frog/bin</c>, <c>frog x</c> runs them in a project.
+    /// </summary>
+    public IReadOnlyList<FletPackageCommand> Commands { get; internal init; } = [];
+
+    /// <summary>What the commands receive when they run (<c>sandbox { fs = [cwd] }</c>), and nothing else.</summary>
+    public FletCommandSandbox Sandbox { get; internal init; } = FletCommandSandbox.Empty;
+
+    /// <summary>The envelope of frog's own refusals as JSON (<c>json-errors { pond = 1 }</c>), empty when not declared.</summary>
+    public IReadOnlyList<FletJsonErrorField> JsonErrors { get; internal init; } = [];
+
+    /// <summary>
+    /// The tools of the project (<c>tools { alice.fmt = "^1.4" }</c>): packages whose commands <c>frog x</c> runs, each
+    /// resolved in its own graph and locked in <c>frog.lock</c>; ignored when the package is someone's dependency.
+    /// </summary>
+    public IReadOnlyList<FletProjectDependency> Tools { get; internal init; } = [];
 
     /// <summary>Whether the package brings native code: a shipped file, a downloaded file or sources to build.</summary>
     public bool HasNativeCode => NativeLibraries.Count > 0 || NativeDownloads.Count > 0 || NativeSources.Count > 0;
@@ -153,8 +195,24 @@ public sealed record FletProjectDependency(string Name, FletVersionRange Range, 
     /// </summary>
     public FletGitSource? Git { get; init; }
 
-    /// <summary>What the line asks for, as <c>frog.lock</c> records it: the Git source's spelling, else the range.</summary>
-    public string Requirement => Git?.Spec ?? Range.Text;
+    /// <summary>
+    /// The registry the dependency comes from, by the name <c>registries { }</c> gives it (<c>registry = work</c>), or null
+    /// for the default registry. A named dependency is looked for there only, never elsewhere.
+    /// </summary>
+    public string? Registry { get; init; }
+
+    /// <summary>
+    /// The folder the package is read from, as written (<c>path = "../mylib"</c>, relative to the manifest, '/'
+    /// separators), for local development; its <see cref="Range"/> is then <c>*</c>. Never in a published package.
+    /// </summary>
+    public string? Path { get; init; }
+
+    /// <summary>
+    /// What the line asks for, as <c>frog.lock</c> records it: the Git source's spelling, <c>path:&lt;folder&gt;</c>,
+    /// <c>&lt;registry&gt;:&lt;range&gt;</c> for a named registry, else the range.
+    /// </summary>
+    public string Requirement =>
+        Git?.Spec ?? (Path is not null ? "path:" + Path : Registry is not null ? Registry + ":" + Range.Text : Range.Text);
 }
 
 /// <summary>

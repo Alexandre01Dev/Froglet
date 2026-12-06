@@ -1,0 +1,6 @@
+error FLET2005: Expected a value of type 'String', found 'Null'.
+  --> main.flet:2:7
+  |
+2 | print(nothing.value)
+  |       ^^^^^^^^^^^^^
+error: Runtime error

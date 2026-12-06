@@ -1,0 +1,5 @@
+String name = "frog"          // String never holds null
+String? nickname = null       // String? may
+print(name, nickname ?? "(no nickname)")
+nickname = "Froggy"
+print(nickname ?? "(no nickname)")
