@@ -1,0 +1,9 @@
+var sum = 1 +
+    2                                        // the + is unfinished: the line goes on
+var best = max(
+    3,
+    9
+)
+var total = 1
+    + 2                                      // a new statement: the expression +2, whose value is dropped
+print(sum, best, total)

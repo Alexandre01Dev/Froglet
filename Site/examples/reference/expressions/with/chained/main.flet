@@ -1,0 +1,8 @@
+enum Mood { Calm, Loud }
+record Frog { name: String, mood: Mood, legs: Int }
+var kat = Frog(name: "Kat", mood: .Calm, legs: 4)
+var loud = kat with { mood: .Loud } with { name: "Kat II" }   // left to right
+print(loud)
+print(kat with { legs: kat.legs - 1 })                        // the values may read the record
+var with = 3                                                  // with is a name everywhere else
+print(with)

@@ -1,0 +1,6 @@
+for (i in 0..2) {
+    defer print("end of pass", i)            // the scope is the loop body
+    print("pass", i)
+}
+defer print("end of the program")            // top level: when the file's code ends
+print("last line")

@@ -1,0 +1,7 @@
+String? name = null
+print(if (name != null) name.toUpper() else "anonymous")
+fun greet(who: String?): String {
+    if (who == null) { return "nobody" }
+    return "hello " + who                      // the branch left: who is a String here
+}
+print(greet("frog"), greet(null))

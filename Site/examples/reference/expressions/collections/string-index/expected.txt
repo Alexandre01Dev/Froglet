@@ -1,0 +1,7 @@
+ro
+error FLET2503: Type 'String' does not support indexing.
+  --> main.flet:3:7
+  |
+3 | print(word[1])
+  |       ^^^^^^^
+error: Runtime error

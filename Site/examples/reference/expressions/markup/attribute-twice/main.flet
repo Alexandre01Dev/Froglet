@@ -1,0 +1,2 @@
+import view.{Tag};
+print(Tag)

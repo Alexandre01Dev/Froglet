@@ -1,0 +1,135 @@
+// covers: lang.casts.as lang.casts.c-style-refused lang.narrowing.smart-casts lang.operators.is language.casts
+// covers: language.smart-casts
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/operators", "reference/types/overview"]}>
+        <p>
+            <code>is</code> tests the type a value has when the program runs; <code>as</code> and <code>as?</code> give
+            a value a static type after that test. A test also narrows the variable it tests. None of them converts
+            a value: conversions are calls such as <code>Int(x)</code> (<Xref page="reference/types/conversions">Conversions</Xref>). A tour is
+            in <Xref page="by-example/casts">By Example: casts</Xref>.
+        </p>
+        <Code text={"isTest = expression \"is\" typeRef [ IDENT ] ;        (* the level of < *)\ncast   = expression \"as\" [ \"?\" ] { NL } typeRef ;  (* above *, below prefix operators *)"}/>
+
+        <h2>as and as?</h2>
+        <ul>
+            <li><code>value as T</code> is <code>value</code> when it is a <code>T</code> at run time; otherwise the
+                program stops with <Diag code="FLET2012"/>, whose message names both types. Its static type
+                is <code>T</code>.</li>
+            <li><code>value as? T</code> is <code>value</code> or <code>null</code>, of type <code>T?</code>. <code>(x as? Enemy)?.damage ?? 0</code> reads a member when the test holds.</li>
+            <li><code>value as T?</code> lets <code>null</code> through and tests any other value; <code>as? T?</code> is <code>as? T</code>.</li>
+            <li>The main use is reading values whose type is not known statically: the elements of a decoded
+                document, a Map without types, an <code>Any</code>.</li>
+        </ul>
+        <Example id="reference/expressions/casts/as"/>
+        <Example id="reference/expressions/casts/as-fails"/>
+
+        <h2>Precedence</h2>
+        <p>
+            A cast binds tighter than every binary operator and looser than prefix operators, member reads, calls,
+            indexes and the postfix <code>?</code>: <code>a + b as Int</code> casts <code>b</code>, <code>-x as Int</code> casts <code>-x</code>, and <code>(thing as? Enemy)?.damage</code> needs its parentheses. A line may break
+            after <code>as</code> or <code>as?</code>. A <code>&lt;</code> after the type opens type arguments only when
+            they close as a type would, so <code>x as Int &lt; limit</code> is a comparison.
+        </p>
+        <Example id="reference/expressions/casts/precedence"/>
+
+        <h2>What the compiler checks</h2>
+        <p>Each cast falls in one case, from the static type <code>S</code> of the value and the target <code>T</code>:</p>
+        <table>
+            <thead><tr><th>Case</th><th>When</th><th>Result</th></tr></thead>
+            <tbody>
+                <tr><td>dynamic</td><td>a value of <code>S</code> may or may not be a <code>T</code>: from <code>Any</code>, an untyped value, a type parameter, a base class to a subclass, an interface, <code>Number</code> to a number type, <code>T?</code> to <code>T</code></td><td>tested when it runs</td></tr>
+                <tr><td>redundant</td><td>every <code>S</code> is a <code>T</code>: an upcast, a cast to <code>Any</code>, to the type it has</td><td>the warning <Diag code="FLET1471"/>; nothing is emitted</td></tr>
+                <tr><td>numeric conversion</td><td><code>S</code> and <code>T</code> are two different number types</td><td><Diag code="FLET1472"/>: write <code>Int(x)</code> or <code>Float(x)</code></td></tr>
+                <tr><td>impossible</td><td>no <code>S</code> is a <code>T</code>: unrelated classes, two records, a String and a number, a newtype and its underlying type</td><td><Diag code="FLET1470"/></td></tr>
+                <tr><td>untestable</td><td><code>T</code> is a type parameter, a newtype or an instance of a generic record or enum</td><td><Diag code="FLET1279"/>, also for <code>is</code></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/expressions/casts/checker"/>
+        <Example id="reference/expressions/casts/untestable"/>
+        <Warning>
+            The type arguments of the built-in collections are not tested and not refused: <code>{"v is List<String>"}</code> only tests that <code>v</code> is a List, and is true for <code>[1, 2]</code>. Test the elements.
+        </Warning>
+        <Example id="reference/expressions/casts/list-type-argument"/>
+        <p>
+            A cast gives an argument its static type, which picks an overload when the program
+            compiles: <code>describe(value as String)</code> calls the <code>String</code> overload, and the cast still
+            fails on a value of another type (<Xref page="reference/items/functions">Functions</Xref>).
+        </p>
+        <Example id="reference/expressions/casts/overload-choice"/>
+
+        <h2>Numbers</h2>
+        <p>
+            An Int is also a Float when the program runs: <code>3 is Float</code> is true, and <code>three as Float</code> leaves the Int as it is on every tier. <code>2.5 is Int</code> is false.
+        </p>
+        <Example id="reference/expressions/casts/numbers"/>
+
+        <h2>No C-style cast</h2>
+        <p>
+            <code>(Enemy) thing</code> and <code>(Int) x</code> are not Froglet. A type in parentheses followed on the
+            same line by a name, a literal, <code>this</code> or <code>super</code> is <Diag code="FLET1113"/>, whose
+            message says what to write: <code>thing as Enemy</code>, a test <code>if (thing is Enemy enemy)</code>, or
+            for a number <code>Int(x)</code> or <code>Float(x)</code>. <code>(a) - b</code>, <code>(f)(3)</code>, <code>(e).damage</code> and <code>(x)</code> stay expressions.
+        </p>
+        <Example id="reference/expressions/casts/c-style"/>
+
+        <h2>is</h2>
+        <ul>
+            <li><code>value is T</code> is true when the value is a <code>T</code> when the line runs: a class (or a
+                subclass), an interface, a record, an enum, a built-in type such as <code>String</code>, <code>Int</code> or <code>List</code>. <code>null is T</code> is false.</li>
+            <li><code>value is T name</code> also declares <code>name</code>, of type <code>T</code>, where the test
+                holds.</li>
+            <li><code>is</code> has the precedence of <code>&lt;</code>. Its type is checked as a cast's is: <Diag code="FLET1470"/> and <Diag code="FLET1279"/> apply.</li>
+            <li>The <code>match</code> form of a type test is the type pattern
+                (<Xref page="reference/patterns">Patterns</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/casts/is"/>
+
+        <h2>Narrowing</h2>
+        <p>
+            Where a test is known to hold, the tested variable has the narrower type, without a cast. This is
+            called narrowing, or a smart cast.
+        </p>
+        <ul>
+            <li><strong>Where.</strong> <code>x is T</code> and <code>x != null</code> narrow <code>x</code> in the
+                then-branch of an <code>if</code> statement or expression, in the body of a <code>while</code>, and
+                on the right of <code>&amp;&amp;</code>. <code>!(x is T)</code> and <code>x == null</code> narrow it in
+                the <code>else</code> branch and on the right of <code>||</code>. Several tests apply in order.</li>
+            <li><strong>After a branch that leaves.</strong> When every path of a branch ends
+                in <code>return</code>, <code>throw</code>, <code>break</code> or <code>continue</code>, the rest of the
+                block has the other branch's narrowing: <code>if (x == null) {"{ return }"}</code>. Nested blocks, an <code>if</code> whose two branches leave, a <code>match</code> with <code>_</code> whose arms all leave,
+                a <code>try</code> whose body and catches leave and a <code>using</code> body count. A <code>match</code> whose arms all leave but one type pattern narrows its subject to that type after
+                it.</li>
+            <li><strong>What.</strong> Local variables, parameters, and <code>readonly</code> or <code>const</code> fields of <code>this</code>. Never a <code>var</code> field, an element, a call's result,
+                a <code>ref</code> parameter, a variable passed by <code>ref</code>, or a variable a closure assigns:
+                bind a name with <code>is T name</code> instead.</li>
+            <li><strong>Until.</strong> Any assignment to the variable, and a declaration that shadows it, end the
+                narrowing. It reaches into a loop only if the body never assigns the variable, and into a lambda
+                only if the function never assigns it. <code>await</code> ends nothing.</li>
+            <li><strong>Only narrower.</strong> A <code>Boss</code> tested <code>is Enemy</code> stays
+                a <code>Boss</code>; a class tested against an interface it does not implement keeps its type.</li>
+            <li>Narrowing emits no instruction. When a member is missing because a test did not narrow, the error
+                (<Diag code="FLET1403"/> for a field) says why, and the language server's hover shows the narrowed
+                type.</li>
+        </ul>
+        <Example id="reference/expressions/casts/narrowing"/>
+        <Example id="reference/expressions/casts/narrowing-ends"/>
+        <Example id="reference/expressions/casts/narrowing-field"/>
+        <Example id="reference/expressions/casts/narrowing-bind"/>
+        <Note>
+            A top-level variable is narrowed inside a function, which the specification forbids, and is not narrowed
+            on the right of <code>&amp;&amp;</code> at the top level of a file
+            (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
+            Put such code in a function.
+        </Note>
+
+        <h2>Tiers</h2>
+        <p>
+            <code>as</code> compiles to a guard that fails with <Diag code="FLET2012"/>, then the ordinary type check;
+            <code>as?</code> and <code>is</code> to a type test. The VM, typed IL and native C give the same results
+            and codes; the native message names only the target type. The web build compiles casts, <code>is</code> and type patterns.
+        </p>
+    </Page>;
+}

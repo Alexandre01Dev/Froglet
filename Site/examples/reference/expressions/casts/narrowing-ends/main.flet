@@ -1,0 +1,10 @@
+class Entity { var name: String = "entity" }
+class Enemy extends Entity { var damage: Int = 3 }
+fun hit(t: Entity): Int {
+    var target = t
+    if (target is Enemy) {
+        target = Entity()
+        return target.damage
+    }
+    return 0
+}

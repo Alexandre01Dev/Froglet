@@ -1,0 +1,8 @@
+fun pick(): Int {
+    try {
+        return 1
+    } finally {
+        return 2                             // replaces the 1
+    }
+}
+print(pick())

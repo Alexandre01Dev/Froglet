@@ -1,0 +1,7 @@
+error FLET1408: A constructor cannot return an explicit value.
+  --> main.flet:2:21
+  |
+2 |     init() { return 3 }
+  |                     ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

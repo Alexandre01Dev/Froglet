@@ -1,0 +1,7 @@
+error FLET1920: Write class, not className.
+  --> view.fletx:3:17
+  |
+3 |     return <div className="box">text</div>;
+  |                 ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

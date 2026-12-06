@@ -1,0 +1,13 @@
+Int? cached = null
+cached ??= 8
+cached ??= 9                          // not null any more: nothing happens
+print("${cached}")
+String? label = null
+var calls = 0
+fun make(): String {
+    calls += 1
+    return "made"
+}
+label ??= make()
+label ??= make()
+print("${label}", calls)

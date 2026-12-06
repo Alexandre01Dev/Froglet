@@ -1,0 +1,16 @@
+class Entity { var name: String = "entity" }
+class Enemy extends Entity { var damage: Int = 3 }
+fun main() {
+    Entity foe = Enemy()
+    Entity rock = Entity()
+    Enemy enemy = foe as Enemy                       // checked when it runs
+    print(enemy.damage)
+    print((rock as? Enemy)?.damage ?? 0)             // as? gives null instead of failing
+    Map document = {name: "frog", hp: 12}            // values read from a Map are Any
+    Int hp = document["hp"] as Int
+    String? name = document["hp"] as? String
+    print(hp, "${name}")
+    Any? nothing = null
+    print("${nothing as Int?}")                      // T? lets null through
+}
+main()

@@ -1,0 +1,1 @@
+{"id":"reference/statements/using/defer-empty","expectExit":1,"expectCodes":["FLET1106"]}

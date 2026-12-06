@@ -1,0 +1,13 @@
+error FLET1236: The left side of '??' must be optional, but found 'Int'.
+  --> main.flet:2:7
+  |
+2 | print(count ?? 0)                     // count is never null
+  |       ^^^^^
+
+error FLET1215: The fallback of '??' must be assignable to 'Int', but found 'String'.
+  --> main.flet:4:16
+  |
+4 | print(limit ?? "none")                // the fallback must fit Int
+  |                ^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

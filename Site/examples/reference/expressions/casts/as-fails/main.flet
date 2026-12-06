@@ -1,0 +1,4 @@
+class Entity { var name: String = "entity" }
+class Enemy extends Entity { var damage: Int = 3 }
+Entity rock = Entity()
+print((rock as Enemy).damage)

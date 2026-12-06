@@ -1,0 +1,5 @@
+fun score(s: Int?): Int {
+    return s ?? throw Error("SCORE", "a score is required")
+}
+print(score(7))
+print(score(null))

@@ -1,0 +1,1 @@
+{"id":"reference/patterns/no-bare-binding","expectExit":1,"expectCodes":["FLET1111"]}

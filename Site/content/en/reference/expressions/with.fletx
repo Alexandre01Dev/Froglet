@@ -1,0 +1,43 @@
+// covers: language.grammar.record-with
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/records"]}>
+        <p>
+            The fields of a record cannot be assigned. <code>record with {"{ field: value }"}</code> makes a new record
+            of the same type, with the fields listed changed and the others copied. The record it starts from is
+            unchanged. Records themselves are in <Xref page="reference/items/records">Records</Xref>.
+        </p>
+        <Code text={"recordWith = postfix 'with' \"{\" { NL } [ update { ( \",\" | SEP ) update } [ \",\" | SEP ] ] \"}\" ;\nupdate     = IDENT \":\" expression ;"}/>
+
+        <h2>Rules</h2>
+        <ul>
+            <li><code>with</code> is a postfix operator: it binds as tightly as a call or a member read, and several
+                apply from left to right. It is a word only before <code>{"{"}</code>; everywhere else <code>with</code> is an ordinary name.</li>
+            <li>The updates are separated by commas or line breaks. Their values are evaluated in the order written,
+                after the record, and may read it.</li>
+            <li>The value is a new record, even with no update (<code>{"r with { }"}</code>). Since records compare by
+                their fields, the copy is equal to the original.</li>
+            <li>Each value is checked against its field's type (<Diag code="FLET1275"/>); an enum field takes
+                the <code>.Variant</code> shorthand.</li>
+            <li>An unknown field is <Diag code="FLET1271"/>; a field listed twice is <Diag code="FLET1272"/>.</li>
+            <li>The value before <code>with</code> must be statically a record that is not null (<Diag code="FLET1273"/>):
+                not a class or struct, not an <code>Any</code>, not a <code>T?</code>. Test or cast it first
+                (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/with/copy"/>
+        <Example id="reference/expressions/with/chained"/>
+        <Example id="reference/expressions/with/errors"/>
+        <Example id="reference/expressions/with/not-a-record"/>
+        <Note>
+            A struct is copied at every assignment and its fields can be written, so it needs no <code>with</code> (<Xref page="reference/items/structs">Structs</Xref>).
+        </Note>
+
+        <h2>Tiers</h2>
+        <p>
+            The VM and typed IL run <code>with</code> alike (typed IL as a dynamic record operation with the VM's type
+            check). The web build compiles it, and the native C backend compiles records with their copies.
+        </p>
+    </Page>;
+}

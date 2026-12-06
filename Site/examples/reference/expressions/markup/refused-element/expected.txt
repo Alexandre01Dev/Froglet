@@ -1,0 +1,7 @@
+error FLET1912: <script> is refused in markup: a component holds no script, style sheet, frame or document part.
+  --> view.fletx:3:18
+  |
+3 |     return <div><script>alert(1)</script></div>;
+  |                  ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

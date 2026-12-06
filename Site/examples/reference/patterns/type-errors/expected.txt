@@ -1,0 +1,25 @@
+error FLET1470: Type pattern 'Door' can never match a subject of type 'Entity': an 'Entity' is never a 'Door'.
+  --> main.flet:5:23
+  |
+5 | print(match (thing) { Door d => 1, _ => 0 })            // an Entity is never a Door
+  |                       ^^^^^^
+
+error FLET1255: This match arm is unreachable after a type pattern that matches every value.
+  --> main.flet:6:38
+  |
+6 | print(match (thing) { Entity a => 1, Enemy b => 2, _ => 0 })   // Enemy is caught above
+  |                                      ^^^^^^^^^^^^
+
+error FLET1255: This arm is unreachable: every 'Enemy' is a 'Entity', which an earlier arm matches. Put the more specific type first.
+  --> main.flet:6:38
+  |
+6 | print(match (thing) { Entity a => 1, Enemy b => 2, _ => 0 })   // Enemy is caught above
+  |                                      ^^^^^^^^^^^^
+
+error FLET1255: This match arm is unreachable after a type pattern that matches every value.
+  --> main.flet:6:52
+  |
+6 | print(match (thing) { Entity a => 1, Enemy b => 2, _ => 0 })   // Enemy is caught above
+  |                                                    ^^^^^^
+error: Compilation failed: 4 errors
+  → frog explain FLET1470 shows why, with an example and its fix.

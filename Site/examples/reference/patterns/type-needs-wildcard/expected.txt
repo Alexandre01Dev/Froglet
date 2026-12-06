@@ -1,0 +1,7 @@
+error FLET1250: A match on types requires '_': Froglet classes are open, with no sealed hierarchy, so arms cannot list every subclass. Add a '_' arm, or use an enum for a closed set of cases.
+  --> main.flet:4:7
+  |
+4 | print(match (thing) { Enemy e => "enemy" })              // a class can always gain a subclass
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

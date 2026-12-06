@@ -1,0 +1,4 @@
+include std.dom;
+export fun Widget(): Node {
+    return <div><script>alert(1)</script></div>;
+}

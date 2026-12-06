@@ -1,0 +1,3 @@
+var later = async fun(): Int => 3
+later().then(fun(result) { print(result) })
+print("first")

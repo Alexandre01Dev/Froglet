@@ -1,0 +1,2 @@
+var ready = true
+var label = ready ? "go" : "wait"

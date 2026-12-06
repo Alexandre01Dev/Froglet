@@ -1,0 +1,19 @@
+error FLET1107: A using declaration requires an initialized resource.
+  --> main.flet:4:7
+  |
+4 | using Session s { print("body") }
+  |       ^^^^^^^
+
+error FLET1104: Expected a block after 'using'.
+  --> main.flet:4:15
+  |
+4 | using Session s { print("body") }
+  |               ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:4:17
+  |
+4 | using Session s { print("body") }
+  |                 ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1104 shows why, with an example and its fix.

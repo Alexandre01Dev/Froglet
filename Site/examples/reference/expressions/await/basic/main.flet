@@ -1,0 +1,9 @@
+fun ready(): Future<Int> { return Future.resolved(42) }
+fun twice(): Int {                        // it awaits, so it is async: it returns a Future<Int>
+    var n = await ready()
+    return n * 2
+}
+var later = twice()
+print(typeOf(later))
+later.then(fun(result) { print("then", result) })
+print("before the continuation")

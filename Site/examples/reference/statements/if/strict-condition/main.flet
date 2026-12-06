@@ -1,0 +1,4 @@
+strict;
+Int lives = 3
+if (lives) { print("statement: truthiness still applies") }
+var state = if (lives) "alive" else "out"    // an if expression needs a Bool

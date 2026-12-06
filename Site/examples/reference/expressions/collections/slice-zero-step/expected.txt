@@ -1,0 +1,6 @@
+error FLET2506: A List slice step cannot be zero.
+  --> main.flet:3:7
+  |
+3 | print(numbers[::step])
+  |       ^^^^^^^^^^^^^^^
+error: Runtime error

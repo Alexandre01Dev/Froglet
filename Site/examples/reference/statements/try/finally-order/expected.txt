@@ -1,0 +1,6 @@
+finally runs before the function returns
+1
+finally 0
+finally 1
+inner finally
+outer catch A

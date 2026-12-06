@@ -1,0 +1,12 @@
+fun sign(n: Int): String {
+    if (n < 0) { return "negative" }         // leaves at once
+    if (n == 0) { return "zero" }
+    return "positive"
+}
+print(sign(-3), sign(0), sign(8))
+fun greet(name: String) {
+    if (name == "") { return }               // no value
+    print("hello", name)
+}
+greet("")
+greet("frog")

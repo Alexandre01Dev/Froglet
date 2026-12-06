@@ -1,0 +1,2 @@
+Int n = 1
+match (n) { 0 => {a: 1}, _ => print(n) }                // { opens a block here: write ({a: 1})

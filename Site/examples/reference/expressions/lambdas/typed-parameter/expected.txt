@@ -1,0 +1,7 @@
+6
+error FLET2005: Parameter 'f' expects 'fun(Int): Int', but received 'Function'.
+  --> main.flet:3:7
+  |
+3 | print(apply(fun(x) => x * 3, 2))              // fun(Any): Any is not fun(Int): Int
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

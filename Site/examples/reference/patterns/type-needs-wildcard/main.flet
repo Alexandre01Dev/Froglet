@@ -1,0 +1,4 @@
+class Entity { }
+class Enemy extends Entity { }
+Entity thing = Enemy()
+print(match (thing) { Enemy e => "enemy" })              // a class can always gain a subclass

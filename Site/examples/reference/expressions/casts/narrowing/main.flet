@@ -1,0 +1,21 @@
+class Entity { var name: String = "entity" }
+class Enemy extends Entity { var damage: Int = 3 }
+fun damage(t: Entity): Int {
+    if (!(t is Enemy)) {
+        return 0                                 // leaves: t is an Enemy below
+    }
+    return t.damage
+}
+fun size(s: String?): Int {
+    if (s == null) {
+        return 0
+    }
+    return s.length
+}
+fun first(s: String?): String {
+    return if (s != null) s.substring(0, 1) else "-"
+}
+fun strong(t: Entity): Bool {
+    return t is Enemy && t.damage > 2
+}
+print(damage(Enemy()), damage(Entity()), size("abc"), size(null), first("xy"), first(null), strong(Enemy()))

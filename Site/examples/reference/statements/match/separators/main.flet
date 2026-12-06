@@ -1,0 +1,11 @@
+var n = 2
+match (n) {
+    1 => print("one"),
+    2 => print("two");
+    _ => print("other")
+}
+var size = match (n) {
+    1 => "small"
+    _ => "large"
+}
+print(size)

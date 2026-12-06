@@ -1,0 +1,4 @@
+fun column(children: List): List { return children }
+print(column() {
+    while (false) { }
+})

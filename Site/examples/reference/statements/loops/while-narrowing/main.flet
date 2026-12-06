@@ -1,0 +1,17 @@
+class Cell {
+    var value: Int = 0
+    var link: Cell? = null
+}
+fun total(start: Cell?): Int {
+    var sum = 0
+    Cell? cur = start
+    while (cur is Cell cell) {                // binds cell for the body
+        sum += cell.value
+        cur = cell.link
+    }
+    return sum
+}
+var a = Cell()
+a.value = 2
+a.link = Cell()
+print(total(a))

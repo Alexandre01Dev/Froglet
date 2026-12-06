@@ -1,0 +1,5 @@
+record Box<T> { item: T }
+Box<Int> box = Box(item: 4)
+print(match (box) { Box { item } => item + 1 })        // item is an Int
+Any unknown = Box(item: "text")
+print(match (unknown) { Box { item } => item, _ => "not a box" })   // tested when it runs

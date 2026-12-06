@@ -1,0 +1,7 @@
+var score = -1
+var label = match (score) { -1 => "minus one", 0 => "none", _ => "many" }
+print(label)
+var word = "b"
+print(match (word) { "a" => 1, "b" => 2, _ => 0 })
+Bool ready = true
+print(match (ready) { true => "go", false => "wait" })      // both Bools: no _ needed

@@ -1,0 +1,13 @@
+error FLET1217: Function 'count' returns 'Int', but this expression is 'String'.
+  --> main.flet:2:12
+  |
+2 |     return "three"
+  |            ^^^^^^^
+
+error FLET1217: Function 'total' returns 'Int', but this expression is 'Null'.
+  --> main.flet:5:5
+  |
+5 |     return                                   // a return without a value gives null
+  |     ^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1217 shows why, with an example and its fix.

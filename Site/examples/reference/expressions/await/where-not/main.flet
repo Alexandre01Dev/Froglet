@@ -1,0 +1,14 @@
+fun ready(): Future<Int> { return Future.resolved(42) }
+var top = await ready()                   // not in a function
+fun f() {
+    var n = await 3                       // not a Future
+}
+class Loader {
+    init() {
+        var x = await ready()             // not in a constructor
+    }
+}
+fun column(children: List): List { return children }
+fun g() {
+    print(column() { await ready() })     // not in a child block
+}

@@ -1,0 +1,4 @@
+class Session : Disposable {
+    fun dispose() { }
+}
+using Session s { print("body") }

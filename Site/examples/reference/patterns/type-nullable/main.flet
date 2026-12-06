@@ -1,0 +1,3 @@
+class Entity { }
+Entity? thing = Entity()
+print(match (thing) { Entity? e => 1, _ => 0 })         // match null with its own arm

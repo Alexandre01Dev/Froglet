@@ -1,0 +1,13 @@
+error FLET1279: A runtime type test cannot check 'Box<Int>': generic type arguments, type parameters and newtypes are erased at runtime.
+  --> main.flet:4:16
+  |
+4 |     print(v is Box<Int>)
+  |                ^^^^^^^^
+
+error FLET1279: A runtime type test cannot check 'Id': generic type arguments, type parameters and newtypes are erased at runtime.
+  --> main.flet:5:16
+  |
+5 |     print(v is Id)
+  |                ^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,19 @@
+error FLET1294: Named argument 'a' is not supported: native functions take positional arguments only.
+  --> main.flet:1:11
+  |
+1 | print(max(a: 1, b: 2))                // a native function: positional only
+  |           ^
+
+error FLET1294: Named argument 'b' is not supported: native functions take positional arguments only.
+  --> main.flet:1:17
+  |
+1 | print(max(a: 1, b: 2))                // a native function: positional only
+  |                 ^
+
+error FLET1297: Named argument 'value' cannot be used here: only calls to Froglet functions, methods and constructors accept named arguments.
+  --> main.flet:3:8
+  |
+3 | xs.add(value: 2)                      // a collection method cannot bind names
+  |        ^^^^^^^^
+error: Compilation failed: 3 errors
+  → frog check lists every problem of the project without running it.

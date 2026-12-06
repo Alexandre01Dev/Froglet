@@ -1,0 +1,7 @@
+error FLET1202: Undefined name 'value'.
+  --> main.flet:7:12
+  |
+7 |     return value
+  |            ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1202 shows why, with an example and its fix.

@@ -1,0 +1,1 @@
+{"id":"reference/expressions/lambdas/no-ref-capture","expectExit":1,"expectCodes":["FLET1287"]}

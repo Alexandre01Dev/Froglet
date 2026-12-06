@@ -1,0 +1,5 @@
+var x = 2
+x + 1                                        // computed and dropped
+({k: x})                                     // a map literal needs parentheses at the start of a statement
+"text"
+print("still running")

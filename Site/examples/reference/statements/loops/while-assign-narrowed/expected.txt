@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'Cell?' to variable 'cur' of type 'Cell'.
+  --> main.flet:7:15
+  |
+7 |         cur = cur.link                        // cur is a Cell here: a Cell? cannot be stored in it
+  |               ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

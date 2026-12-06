@@ -1,0 +1,2 @@
+Int total = 1
+total ??= 2
