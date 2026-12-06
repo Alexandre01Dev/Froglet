@@ -129,19 +129,7 @@ fall into these classes. They were read one by one; none hides a wrong binding.
 
 - The Windows and macOS spellings (`va_list` as `char *`, `long` as 32 bits on Windows) and their goldens: the golden
   theory runs on Linux x86-64 only.
-- `FrogForeignLibraryTests.AHeaderOnlyCppLibraryBehindAShimNeverLetsAnExceptionCrossIntoFroglet` fails on the VM
-  (it passed in an earlier run on 2026-12-05): `FrogNativeBuilder` compiles a C++ shim with clang++ and
-  `-stdlib=libc++`, and libc++'s headers are no longer installed (no `/usr/include/c++/v1`, no
-  `/usr/lib/llvm-19/include/c++/v1`; Debian clang 19.1.7). This branch does not change the native builder.
-
-  ```text
-  $ clang++ -std=c++20 -stdlib=libc++ -fsyntax-only libcxx.cpp      # libcxx.cpp: #include <cstddef>
-  libcxx.cpp:1:10: fatal error: 'cstddef' file not found
-      1 | #include <cstddef>
-        |          ^~~~~~~~~
-  1 error generated.
-  ```
-
-  In the test, frog install reports it as: `clang++ could not build the native library 'stats' of stats 1.0.0:
-  …/.frog/packages/stats/shim/shim.cpp:2:10: fatal error: 'cstddef' file not found`. Installing `libc++-19-dev`
-  (and `libc++abi-19-dev`) on the VM should restore it.
+- `FrogForeignLibraryTests.AHeaderOnlyCppLibraryBehindAShimNeverLetsAnExceptionCrossIntoFroglet` failed on the VM
+  for a while: `FrogNativeBuilder` compiles a C++ shim with clang++ and `-stdlib=libc++`, and libc++'s headers were not
+  installed (`clang++ -std=c++20 -stdlib=libc++ -fsyntax-only` on `#include <cstddef>`: `fatal error: 'cstddef' file
+  not found`). With `libc++-19-dev` and `libc++abi-19-dev` installed on 2026-12-06, it passes again on da15aec.
