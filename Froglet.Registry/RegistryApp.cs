@@ -488,6 +488,8 @@ public static partial class RegistryApp
                 context.RequestAborted);
             await Json(context, 201, JsonSerializer.SerializeToUtf8Bytes(new { keyId }));
         });
+
+        MapAiSkills(app, registry, limits);
     }
 
     private static async Task<byte[]> ReadBounded(Stream body, long limit, CancellationToken cancellation)
@@ -516,7 +518,11 @@ public static partial class RegistryApp
             "POST /api/v2/packages/{name}/{version}/unyank": "token scope 'yank', owner",
             "GET /api/v2/users/{name}": "publisher, verified, signing keys, packages",
             "GET /api/v2/owners/{name}": "account or organisation: kind, members, verified domain, its owner.* packages",
-            "POST /api/v2/me/keys": "{\"publicKey\": base64, \"label\": text}; token scope 'keys'"
+            "POST /api/v2/me/keys": "{\"publicKey\": base64, \"label\": text}; token scope 'keys'",
+            "GET /api/v2/packages/{name}/{version}/ai": "the version's AI skills: origin, sha256, review, quarantine, reports, diff from the previous version",
+            "GET /api/v2/packages/{name}/{version}/ai/{skill}": "a skill's text, text/plain",
+            "POST /api/v2/packages/{name}/{version}/ai/{skill}/report": "{\"reason\": text}; any token; one report per account and skill",
+            "GET /api/v2/me/notifications": "notices sent to the token's account (a skill held back or released)"
           },
           "v1": "GET /v1/packages/{name}, GET /v1/packages/{name}/{version}.zip, GET /v1/search?q=, PUT /v1/packages (Docs/PACKAGES.md)"
         }

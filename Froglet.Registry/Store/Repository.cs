@@ -280,7 +280,7 @@ public sealed partial class Repository(RegistryDb db)
     /// (another node published it first: versions are immutable).
     /// </summary>
     public Task<InsertResult> InsertVersionAsync(string name, string kind, FrogPublishedVersion entry, long publisherId,
-        string? readme, string? ip, CancellationToken c = default, bool checkOwners = true) =>
+        string? readme, string? ip, CancellationToken c = default, bool checkOwners = true, IReadOnlyList<SkillReviewRecord>? skillReviews = null) =>
         db.WriteAsync(async s =>
         {
             long now = RegistryDb.Now();
@@ -310,6 +310,7 @@ public sealed partial class Repository(RegistryDb db)
                 await s.ExecuteAsync("INSERT INTO dependencies (package, version, dependency, version_range) VALUES (@n, @v, @d, @r)",
                     "@n", name, "@v", entry.Version, "@d", dependency, "@r", range);
             }
+            await InsertSkillReviewsAsync(s, name, entry.Version, skillReviews ?? []);
             await RefreshLatestAsync(s, name, now);
             await AuditAsync(s, null, "publish", $"{name}@{entry.Version}", entry.Integrity, ip, publisherId);
             await EnqueueAsync(s, "docs", $"{name}@{entry.Version}", now);
