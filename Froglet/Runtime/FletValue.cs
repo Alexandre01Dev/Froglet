@@ -499,6 +499,22 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         }
         if (Kind != other.Kind)
             return false;
+        // Two enum values of different variants, or two without payload (a token kind against SyntaxKind.Dot):
+        // decided here, as the walk below would decide them, without the two cycle searches and the walk's own
+        // collections — five allocations for every `==` between enum values.
+        if (Kind == FletValueKind.Enum)
+        {
+            FletEnumValue left = AsEnum();
+            FletEnumValue right = other.AsEnum();
+            if (!string.Equals(left.EnumName, right.EnumName, StringComparison.Ordinal) ||
+                !string.Equals(left.VariantName, right.VariantName, StringComparison.Ordinal) ||
+                left.Payload.Count != right.Payload.Count)
+            {
+                return false;
+            }
+            if (left.Payload.Count == 0)
+                return true;
+        }
         if (HasStructuralCycle(this) || HasStructuralCycle(other))
             return false;
 
