@@ -26,6 +26,7 @@
 /* Each C type the binding maps has the width and signedness of its Froglet type. */
 _Static_assert(sizeof(float) == 4 && (float)0.5 != 0, "float is Float32");
 _Static_assert(sizeof(int) == 4 && (int)-1 < 0, "int is Int32");
+_Static_assert(sizeof(stbi_uc) == 1 && (stbi_uc)-1 > 0, "stbi_uc is UInt8");
 
 /* Each constant has the value the raw file writes. */
 _Static_assert((STBI_VERSION) == 1LL, "STBI_VERSION is 1");

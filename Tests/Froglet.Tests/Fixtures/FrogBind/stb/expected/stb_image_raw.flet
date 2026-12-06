@@ -17,11 +17,11 @@ export extern "stb_image" {
     fun stbi_hdr_to_ldr_scale(scale: Float32) as "stb_image_shim_stbi_hdr_to_ldr_scale"
     fun stbi_image_free(retval_from_stbi_load: Pointer?) as "stb_image_shim_stbi_image_free"
     fun stbi_info(filename: String?, ref x: Int32, ref y: Int32, ref comp: Int32): Int32 as "stb_image_shim_stbi_info"
-    fun stbi_info_from_memory(ref buffer: List<UInt8>, len: Int32, ref x: Int32, ref y: Int32, ref comp: Int32): Int32 as "stb_image_shim_stbi_info_from_memory"
+    fun stbi_info_from_memory(buffer: List<UInt8>, ref x: Int32, ref y: Int32, ref comp: Int32): Int32 as "stb_image_shim_stbi_info_from_memory"
     fun stbi_is_16_bit(filename: String?): Int32 as "stb_image_shim_stbi_is_16_bit"
-    fun stbi_is_16_bit_from_memory(ref buffer: List<UInt8>, len: Int32): Int32 as "stb_image_shim_stbi_is_16_bit_from_memory"
+    fun stbi_is_16_bit_from_memory(buffer: List<UInt8>): Int32 as "stb_image_shim_stbi_is_16_bit_from_memory"
     fun stbi_is_hdr(filename: String?): Int32 as "stb_image_shim_stbi_is_hdr"
-    fun stbi_is_hdr_from_memory(ref buffer: List<UInt8>, len: Int32): Int32 as "stb_image_shim_stbi_is_hdr_from_memory"
+    fun stbi_is_hdr_from_memory(buffer: List<UInt8>): Int32 as "stb_image_shim_stbi_is_hdr_from_memory"
     fun stbi_ldr_to_hdr_gamma(gamma: Float32) as "stb_image_shim_stbi_ldr_to_hdr_gamma"
     fun stbi_ldr_to_hdr_scale(scale: Float32) as "stb_image_shim_stbi_ldr_to_hdr_scale"
     // borrowed?
@@ -29,15 +29,15 @@ export extern "stb_image" {
     // borrowed?
     fun stbi_load_16(filename: String?, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_load_16"
     // borrowed?
-    fun stbi_load_16_from_memory(ref buffer: List<UInt8>, len: Int32, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_load_16_from_memory"
+    fun stbi_load_16_from_memory(buffer: List<UInt8>, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_load_16_from_memory"
     // borrowed?
-    fun stbi_load_from_memory(ref buffer: List<UInt8>, len: Int32, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_load_from_memory"
+    fun stbi_load_from_memory(buffer: List<UInt8>, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_load_from_memory"
     // borrowed?
-    fun stbi_load_gif_from_memory(ref buffer: List<UInt8>, len: Int32, ref delays: Pointer?, ref x: Int32, ref y: Int32, ref z: Int32, ref comp: Int32, req_comp: Int32): Pointer? as "stb_image_shim_stbi_load_gif_from_memory"
+    fun stbi_load_gif_from_memory(buffer: List<UInt8>, ref delays: Pointer?, ref x: Int32, ref y: Int32, ref z: Int32, ref comp: Int32, req_comp: Int32): Pointer? as "stb_image_shim_stbi_load_gif_from_memory"
     // borrowed?
     fun stbi_loadf(filename: String?, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_loadf"
     // borrowed?
-    fun stbi_loadf_from_memory(ref buffer: List<UInt8>, len: Int32, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_loadf_from_memory"
+    fun stbi_loadf_from_memory(buffer: List<UInt8>, ref x: Int32, ref y: Int32, ref channels_in_file: Int32, desired_channels: Int32): Pointer? as "stb_image_shim_stbi_loadf_from_memory"
     fun stbi_set_flip_vertically_on_load(flag_true_if_should_flip: Int32) as "stb_image_shim_stbi_set_flip_vertically_on_load"
     fun stbi_set_flip_vertically_on_load_thread(flag_true_if_should_flip: Int32) as "stb_image_shim_stbi_set_flip_vertically_on_load_thread"
     fun stbi_set_unpremultiply_on_load(flag_true_if_should_unpremultiply: Int32) as "stb_image_shim_stbi_set_unpremultiply_on_load"

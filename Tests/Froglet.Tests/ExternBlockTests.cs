@@ -84,8 +84,6 @@ public sealed class ExternBlockTests
     [InlineData("extern \"a\" {\n    handle H close h_close\n    fun take(h: H<Int>)\n}", "Handle 'H' takes no type arguments.")]
     [InlineData("extern \"a\" {\n    handle H close h_close\n    handle H close other\n}", "Handle 'H' is already declared in this module.")]
     [InlineData("extern \"a\" {\n    handle String close h_close\n}", "'String' is a built-in type and cannot name a handle.")]
-    [InlineData("extern \"a\" {\n    export const A: Int32 = 1\n}",
-        "Extern constant 'A' cannot be exported yet: it is private to its module. Export a function that uses it, or declare the constant where it is used.")]
     [InlineData("extern \"a\" {\n    const A: Int32 = 1\n    const A: Int32 = \"two\"\n}", "Extern constant 'A' conflicts with an existing declaration.")]
     [InlineData("class A {}\nextern \"a\" {\n    const A: Int32 = 1\n}", "Extern constant 'A' conflicts with an existing declaration.")]
     [InlineData("extern \"a\" {\n    const A: Int32 = \"one\"\n}", "Int32 constant 'A' needs an integer literal.")]

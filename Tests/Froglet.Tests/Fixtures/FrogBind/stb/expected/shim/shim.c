@@ -5,6 +5,10 @@
 #  define FROGLET_SHIM_EXPORT __attribute__((visibility("default")))
 #endif
 
+#include <limits.h>
+#include <stddef.h>
+#include <stdint.h>
+
 /* The whole library is compiled here, with its own warnings silenced: they are its author's. */
 #define STB_IMAGE_IMPLEMENTATION
 #if defined(__clang__)
@@ -52,24 +56,24 @@ FROGLET_SHIM_EXPORT int stb_image_shim_stbi_info(const char *filename, int *x, i
     return stbi_info(filename, x, y, comp);
 }
 
-FROGLET_SHIM_EXPORT int stb_image_shim_stbi_info_from_memory(const stbi_uc *buffer, int len, int *x, int *y, int *comp) {
-    return stbi_info_from_memory(buffer, len, x, y, comp);
+FROGLET_SHIM_EXPORT int stb_image_shim_stbi_info_from_memory(const stbi_uc *buffer, size_t len, int *x, int *y, int *comp) {
+    return stbi_info_from_memory(buffer, (int)(len > (size_t)INT32_MAX ? (size_t)INT32_MAX : len), x, y, comp);
 }
 
 FROGLET_SHIM_EXPORT int stb_image_shim_stbi_is_16_bit(const char *filename) {
     return stbi_is_16_bit(filename);
 }
 
-FROGLET_SHIM_EXPORT int stb_image_shim_stbi_is_16_bit_from_memory(const stbi_uc *buffer, int len) {
-    return stbi_is_16_bit_from_memory(buffer, len);
+FROGLET_SHIM_EXPORT int stb_image_shim_stbi_is_16_bit_from_memory(const stbi_uc *buffer, size_t len) {
+    return stbi_is_16_bit_from_memory(buffer, (int)(len > (size_t)INT32_MAX ? (size_t)INT32_MAX : len));
 }
 
 FROGLET_SHIM_EXPORT int stb_image_shim_stbi_is_hdr(const char *filename) {
     return stbi_is_hdr(filename);
 }
 
-FROGLET_SHIM_EXPORT int stb_image_shim_stbi_is_hdr_from_memory(const stbi_uc *buffer, int len) {
-    return stbi_is_hdr_from_memory(buffer, len);
+FROGLET_SHIM_EXPORT int stb_image_shim_stbi_is_hdr_from_memory(const stbi_uc *buffer, size_t len) {
+    return stbi_is_hdr_from_memory(buffer, (int)(len > (size_t)INT32_MAX ? (size_t)INT32_MAX : len));
 }
 
 FROGLET_SHIM_EXPORT void stb_image_shim_stbi_ldr_to_hdr_gamma(float gamma) {
@@ -88,24 +92,24 @@ FROGLET_SHIM_EXPORT stbi_us *stb_image_shim_stbi_load_16(const char *filename, i
     return stbi_load_16(filename, x, y, channels_in_file, desired_channels);
 }
 
-FROGLET_SHIM_EXPORT stbi_us *stb_image_shim_stbi_load_16_from_memory(const stbi_uc *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels) {
-    return stbi_load_16_from_memory(buffer, len, x, y, channels_in_file, desired_channels);
+FROGLET_SHIM_EXPORT stbi_us *stb_image_shim_stbi_load_16_from_memory(const stbi_uc *buffer, size_t len, int *x, int *y, int *channels_in_file, int desired_channels) {
+    return stbi_load_16_from_memory(buffer, (int)(len > (size_t)INT32_MAX ? (size_t)INT32_MAX : len), x, y, channels_in_file, desired_channels);
 }
 
-FROGLET_SHIM_EXPORT stbi_uc *stb_image_shim_stbi_load_from_memory(const stbi_uc *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels) {
-    return stbi_load_from_memory(buffer, len, x, y, channels_in_file, desired_channels);
+FROGLET_SHIM_EXPORT stbi_uc *stb_image_shim_stbi_load_from_memory(const stbi_uc *buffer, size_t len, int *x, int *y, int *channels_in_file, int desired_channels) {
+    return stbi_load_from_memory(buffer, (int)(len > (size_t)INT32_MAX ? (size_t)INT32_MAX : len), x, y, channels_in_file, desired_channels);
 }
 
-FROGLET_SHIM_EXPORT stbi_uc *stb_image_shim_stbi_load_gif_from_memory(const stbi_uc *buffer, int len, int **delays, int *x, int *y, int *z, int *comp, int req_comp) {
-    return stbi_load_gif_from_memory(buffer, len, delays, x, y, z, comp, req_comp);
+FROGLET_SHIM_EXPORT stbi_uc *stb_image_shim_stbi_load_gif_from_memory(const stbi_uc *buffer, size_t len, int **delays, int *x, int *y, int *z, int *comp, int req_comp) {
+    return stbi_load_gif_from_memory(buffer, (int)(len > (size_t)INT32_MAX ? (size_t)INT32_MAX : len), delays, x, y, z, comp, req_comp);
 }
 
 FROGLET_SHIM_EXPORT float *stb_image_shim_stbi_loadf(const char *filename, int *x, int *y, int *channels_in_file, int desired_channels) {
     return stbi_loadf(filename, x, y, channels_in_file, desired_channels);
 }
 
-FROGLET_SHIM_EXPORT float *stb_image_shim_stbi_loadf_from_memory(const stbi_uc *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels) {
-    return stbi_loadf_from_memory(buffer, len, x, y, channels_in_file, desired_channels);
+FROGLET_SHIM_EXPORT float *stb_image_shim_stbi_loadf_from_memory(const stbi_uc *buffer, size_t len, int *x, int *y, int *channels_in_file, int desired_channels) {
+    return stbi_loadf_from_memory(buffer, (int)(len > (size_t)INT32_MAX ? (size_t)INT32_MAX : len), x, y, channels_in_file, desired_channels);
 }
 
 FROGLET_SHIM_EXPORT void stb_image_shim_stbi_set_flip_vertically_on_load(int flag_true_if_should_flip) {

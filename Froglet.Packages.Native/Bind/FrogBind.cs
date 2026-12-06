@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using Froglet.ProjectSystem;
 using System.Text;
 using Froglet.Extensions;
 
@@ -14,6 +16,9 @@ public sealed class BindOutput
     public required List<BindFile> Files { get; init; }
 
     public string? AbiCheckPath { get; init; }
+
+    /// <summary>The project.pad entries of the libraries the binding loads (<see cref="BindWriter.NativeEntries"/>).</summary>
+    public List<string> NativeEntries { get; init; } = [];
 }
 
 /// <summary>What <c>frog bind --check</c> found.</summary>
@@ -77,7 +82,7 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
         BindWriter writer = new(settings, plan, PackageDirectory);
         List<BindFile> files = [.. writer.Files()];
         files.Add(new BindFile(FrogBindRules.FileName, FrogBindRules.Render(authorLines, plan.Decisions), true));
-        return new BindOutput { Plan = plan, Files = files, AbiCheckPath = writer.AbiCheckName };
+        return new BindOutput { Plan = plan, Files = files, AbiCheckPath = writer.AbiCheckName, NativeEntries = [.. writer.NativeEntries()] };
     }
 
     /// <summary>Writes the files: the regenerated ones always, the author's (manifest, facade) only when missing.</summary>
@@ -87,10 +92,21 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
         foreach (BindFile file in output.Files)
         {
             string path = Path.Combine(PackageDirectory, file.Path);
-            bool exists = File.Exists(path);
+            // The author's manifest may still carry its former name (froglet.fletproj): it is theirs all the same.
+            bool exists = File.Exists(path) || file.Path == BindWriter.ManifestName && FletProjectManifest.ExistsIn(PackageDirectory);
             if (!file.Regenerated && exists)
             {
-                written.Add((file.Path, "kept (yours)"));
+                if (file.Path != BindWriter.ManifestName)
+                {
+                    written.Add((file.Path, "kept (yours)"));
+                    continue;
+                }
+                // The manifest is the author's, but a library the binding now loads must be in it: say which.
+                BindCheckReport manifest = new();
+                CheckManifest(output, manifest);
+                string name = Path.GetFileName(FletProjectManifest.FindIn(PackageDirectory)!);
+                written.Add((name, manifest.ManifestProblems.Count == 0 ? "kept (yours)"
+                    : "kept (yours); " + string.Join("; ", manifest.ManifestProblems.Select(problem => problem.StartsWith(name + " ", StringComparison.Ordinal) ? "it" + problem[name.Length..] : problem))));
                 continue;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -149,22 +165,35 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
 
     private void CheckManifest(BindOutput output, BindCheckReport report)
     {
-        string path = Path.Combine(PackageDirectory, "froglet.fletproj");
-        if (!File.Exists(path))
+        string? path = FletProjectManifest.FindIn(PackageDirectory);
+        if (path is null)
         {
-            report.ManifestProblems.Add("froglet.fletproj is missing");
+            report.ManifestProblems.Add($"{BindWriter.ManifestName} is missing");
             return;
         }
-        string[] lines = File.ReadAllLines(path).Select(line => System.Text.RegularExpressions.Regex.Replace(line.Split('#')[0].Trim(), @"\s+", " ")).ToArray();
-        if (!lines.Any(line => line.StartsWith("capabilities ", StringComparison.Ordinal) && line.Split(' ').Contains("ffi")))
-            report.ManifestProblems.Add("froglet.fletproj does not declare 'capabilities ffi'");
-        BindFile? manifest = output.Files.FirstOrDefault(file => file.Path == "froglet.fletproj");
-        foreach (string needed in (manifest?.Text ?? "").Split('\n').Where(line => line.StartsWith("native ", StringComparison.Ordinal)))
+        string name = Path.GetFileName(path);
+        string text = File.ReadAllText(path).Replace("\r\n", "\n");
+        // A manifest still in the line format is read as frog migrate would write it.
+        if (!FletManifestSyntax.IsBlock(text) && FletManifestMigration.Migrate(text, path).Text is { } migrated)
+            text = migrated;
+        string[] lines = text.Split('\n').Select(line => Regex.Replace(line.Split("//")[0].Trim(), @"\s+", " ")).ToArray();
+        if (!lines.Any(line => Regex.IsMatch(line, @"^capabilities\b.*\bffi\b")))
+            report.ManifestProblems.Add($"{name} does not declare 'capabilities ffi'");
+        string compact = Compact(string.Join("\n", lines));
+        foreach (string entry in output.NativeEntries)
         {
-            if (!lines.Contains(System.Text.RegularExpressions.Regex.Replace(needed.Trim(), @"\s+", " ")))
-                report.ManifestProblems.Add($"froglet.fletproj lacks the line '{needed.Trim()}'");
+            // A plain 'native lib' is met by any entry for that library, a line or a block (native lib { linux-x64 = … }).
+            bool present = entry.Contains('{')
+                ? compact.Contains(Compact(entry), StringComparison.Ordinal)
+                : lines.Any(line => line == entry.Trim() || line.StartsWith(entry.Trim() + " ", StringComparison.Ordinal) ||
+                                    line.StartsWith(entry.Trim() + "{", StringComparison.Ordinal));
+            if (!present)
+                report.ManifestProblems.Add($"{name} lacks the library frog bind writes as: {Regex.Replace(entry.Trim(), @"\s+", " ")}");
         }
     }
+
+    /// <summary>The text without blanks or commas, so that layout does not count.</summary>
+    private static string Compact(string text) => Regex.Replace(text, @"[\s,]+", "");
 
     private async Task CompileChecksAsync(BindOutput output, BindCheckReport report, CancellationToken cancellationToken)
     {

@@ -61,7 +61,6 @@ export extern "edges" {
     fun edges_sample_get(a: Int8, b: UInt16, c: Int64, d: UInt64, e: CLong, f: CULong, g: Float, h: Bool): EdgesSample
     fun edges_size(difference: Int64, pointer: Int64, address: UInt64): UInt64
     fun edges_string_free(text: Pointer?)
-    fun edges_sum(ref values: List<Float>, count: Int32, ref total: Float)
     fun edges_two_destroy(two: Pointer?)
     fun edges_two_free(two: Pointer?)
     // borrowed?
@@ -92,6 +91,7 @@ export extern "edges" {
     // skipped: int edges_points(const edges_point *, size_t): edges_point passed by pointer: Froglet passes structs by value only (a handle rule makes it opaque)
     // skipped: void edges_ruled_release(edges_ruled *): it releases a Ruled, which dispose() does with edges_ruled_finish: calling both would release it twice (a handle rule picks the release)
     // skipped: int edges_skipped_by_rule(void): a skip rule
+    // skipped: void edges_sum(const double *, int, double *): its count 'count' is a int, not a size_t: beside it, a list could be shorter than the count says, and the shim that would clamp it cannot call edges from another library (param edges_sum values binds it as it is, at your word)
     // skipped: struct edges_unnamed_field: a struct no bound function takes or returns by value
     // skipped: extern const char edges_version[]: a variable: an extern block binds functions and constants (a getter function in the library, or a shim, reads it)
     // skipped: int edges_vlog(const char *, struct __va_list_tag *): the parameter type 'struct __va_list_tag *': a va_list

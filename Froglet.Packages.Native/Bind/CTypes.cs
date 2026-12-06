@@ -35,6 +35,9 @@ public sealed class CType
     /// <summary>For a scalar, the name the C side spells it with after typedefs frog bind stops at (<c>size_t</c>, <c>long</c>).</summary>
     public string? ScalarSpelling { get; init; }
 
+    /// <summary>A <c>size_t</c>, or a typedef of it (<c>z_size_t</c>): the count a list crosses with.</summary>
+    public bool IsSize { get; init; }
+
     /// <summary>A plain, signed or unsigned <c>char</c>: the element of a C string or a byte buffer.</summary>
     public bool IsCharacter { get; init; }
 
@@ -197,7 +200,10 @@ public sealed partial class CTypeResolver
             if (name == "void")
                 return new CType { Kind = CTypeKind.Void, Spelling = spelling, IsConst = isConst };
             if (KnownNames.TryGetValue(name, out string? known))
-                return Scalar(spelling, known, name, isConst, false);
+                return new CType
+                {
+                    Kind = CTypeKind.Scalar, Spelling = spelling, Scalar = known, ScalarSpelling = name, IsConst = isConst, IsSize = name == "size_t"
+                };
             if (_recordsByTypedef.TryGetValue(name, out CRecord? record))
                 return new CType { Kind = CTypeKind.Record, Spelling = spelling, Record = record, IsConst = isConst };
             if (_enumTypedefs.Contains(name))
@@ -226,6 +232,7 @@ public sealed partial class CTypeResolver
         IsCharacter = resolved.IsCharacter,
         IsPlainChar = resolved.IsPlainChar,
         IsEnum = resolved.IsEnum,
+        IsSize = resolved.IsSize,
         Pointee = resolved.Pointee,
         Record = resolved.Record,
         Reason = resolved.Reason

@@ -18,6 +18,14 @@ public sealed class FrogBindSettings
     public string Library { get; set; } = "";
 
     /// <summary>
+    /// The package's name in project.pad (<c>project &lt;name&gt; {</c>): an <c>owner.name</c> or a plain name, which
+    /// is <see cref="Library"/> when no <c>package</c> rule or <c>--package</c> gives one.
+    /// </summary>
+    public string? Package { get; set; }
+
+    public string PackageName => Package ?? Library;
+
+    /// <summary>
     /// The headers, as written: relative to the package folder, absolute, or <c>&lt;name.h&gt;</c> — a system header
     /// clang finds on its include path, so the binding names no folder of the author's machine.
     /// </summary>
@@ -121,6 +129,7 @@ public sealed partial class FrogBindRules
     {
         ["lang"] = (1, 1, "lang c|c++"),
         ["lib"] = (1, 1, "lib <library name>"),
+        ["package"] = (1, 1, "package <name or owner.name>"),
         ["header"] = (1, 1, "header <path>"),
         ["prefix"] = (1, 1, "prefix <name prefix>"),
         ["includedir"] = (1, 1, "includedir <folder>"),
@@ -160,7 +169,7 @@ public sealed partial class FrogBindRules
 
     public IEnumerable<BindRule> OfKind(string kind) => Rules.Where(rule => rule.Kind == kind);
 
-    public static readonly string[] SettingKinds = ["lang", "lib", "header", "prefix", "includedir", "define"];
+    public static readonly string[] SettingKinds = ["lang", "lib", "package", "header", "prefix", "includedir", "define"];
 
     public static FrogBindRules Parse(string text, string file = FileName)
     {
@@ -243,6 +252,8 @@ public sealed partial class FrogBindRules
                 return Fail(rule, 0, $"unknown language '{rule[0]}': c or c++");
             case "lib" when !CIdentifier().IsMatch(rule[0]):
                 return Fail(rule, 0, $"'{rule[0]}' is not a library name: letters, digits and underscores, as extern \"name\" takes");
+            case "package" when !PackageNamePattern().IsMatch(rule[0]):
+                return Fail(rule, 0, $"'{rule[0]}' is not a package name: words of letters, digits and underscores joined by '.' or '-' (owner.name)");
             case "handle" when rule[2] != "close":
                 return Fail(rule, 2, $"expected 'close' here, found '{rule[2]}': handle <C type> <Name> close <function>");
             case "handle" when !FrogletTypeName().IsMatch(rule[1]):
@@ -292,6 +303,9 @@ public sealed partial class FrogBindRules
             case "lib":
                 Settings.Library = rule[0];
                 break;
+            case "package":
+                Settings.Package = rule[0];
+                break;
             case "header":
                 Settings.Headers.Add(rule[0]);
                 break;
@@ -317,6 +331,8 @@ public sealed partial class FrogBindRules
     {
         yield return "lang " + FrogBindSettings.LanguageName(settings.Language);
         yield return "lib " + settings.Library;
+        if (settings.Package is { } package)
+            yield return "package " + package;
         foreach (string header in settings.Headers)
             yield return "header " + header;
         foreach (string prefix in settings.Prefixes)
@@ -406,6 +422,10 @@ public sealed partial class FrogBindRules
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]*$")]
     private static partial Regex FrogletTypeName();
+
+    /// <summary>A name of project.pad: words joined by '.' or '-' (<c>lilyframe.ui</c>, <c>zlib</c>).</summary>
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*([.-][A-Za-z0-9_]+)*$")]
+    public static partial Regex PackageNamePattern();
 
     /// <summary><c>NAME(a: int, b: const char *): int</c>.</summary>
     [GeneratedRegex(@"^(?<name>[A-Za-z_]\w*)\s*\((?<parameters>[^)]*)\)\s*:\s*(?<result>.+)$")]

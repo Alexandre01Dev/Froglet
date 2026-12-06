@@ -41,7 +41,10 @@ internal sealed partial class Cli
                 return FailureExitCode;
             }
 
-            string? rulesText = line.Rules is { } rules ? await File.ReadAllTextAsync(rules) : null;
+            // The folder's bind.rules when no --rules names another: a setting on the command line replaces its own,
+            // and the rest of its settings (lib, header) still hold.
+            string? rulesPath = line.Rules ?? (File.Exists(Path.Combine(folder, FrogBindRules.FileName)) ? Path.Combine(folder, FrogBindRules.FileName) : null);
+            string? rulesText = rulesPath is not null ? await File.ReadAllTextAsync(rulesPath) : null;
             FrogBindSettings? settings = line.HasSettings ? line.Settings(rulesText) : null;
             BindOutput result = await bind.GenerateAsync(rulesText, settings, CancellationToken.None);
             List<(string Path, string What)> written = await bind.WriteAsync(result, CancellationToken.None);
@@ -76,6 +79,7 @@ internal sealed class BindCommandLine
     public List<string> Headers { get; } = [];
     public string? Language { get; private set; }
     public string? Library { get; private set; }
+    public string? Package { get; private set; }
     public List<string> Prefixes { get; } = [];
     public List<string> IncludeDirectories { get; } = [];
     public List<string> Defines { get; } = [];
@@ -84,7 +88,7 @@ internal sealed class BindCommandLine
     public string? Clang { get; private set; }
     public bool Check { get; private set; }
 
-    public bool HasSettings => Headers.Count > 0 || Language is not null || Library is not null || Prefixes.Count > 0 ||
+    public bool HasSettings => Headers.Count > 0 || Language is not null || Library is not null || Package is not null || Prefixes.Count > 0 ||
                                IncludeDirectories.Count > 0 || Defines.Count > 0;
 
     public static BindCommandLine Parse(IReadOnlyList<string> args)
@@ -103,6 +107,7 @@ internal sealed class BindCommandLine
             {
                 case "--lang": line.Language = Next(); break;
                 case "--lib": line.Library = Next(); break;
+                case "--package": line.Package = Next(); break;
                 case "--prefix": line.Prefixes.Add(Next()); break;
                 case "--out" or "-o": line.Output = Next(); break;
                 case "--rules": line.Rules = Next(); break;
@@ -136,7 +141,10 @@ internal sealed class BindCommandLine
                 : Language.ToLowerInvariant() is "rust" or "rs" ? throw new CliUsageException(FrogBindRules.RustRefusal + ".")
                 : FrogBindSettings.TryParseLanguage(Language, out FrogBindLanguage language) ? language
                 : throw new CliUsageException($"unknown language '{Language}': --lang c or c++."),
-            Library = Library ?? from.Library
+            Library = Library ?? from.Library,
+            Package = Package is null ? from.Package
+                : FrogBindRules.PackageNamePattern().IsMatch(Package) ? Package
+                : throw new CliUsageException($"'{Package}' is not a package name: words of letters, digits and underscores joined by '.' or '-' (owner.name).")
         };
         // A header named on the command line is written relative to the package folder, as bind.rules keeps it.
         string folder = Path.GetFullPath(Output ?? ".");
@@ -147,13 +155,16 @@ internal sealed class BindCommandLine
         return settings;
     }
 
-    /// <summary>A path inside the package folder relative to it; anything else absolute (a system header stays /usr/include/…).</summary>
+    /// <summary>
+    /// A path relative to the package folder, as bind.rules keeps it, so the rules name no folder of this machine; an
+    /// absolute path only on another drive, where no relative path exists. A system header stays <c>&lt;name.h&gt;</c>.
+    /// </summary>
     private static string Relative(string path, string folder)
     {
         if (FrogBindSettings.IsSystemHeader(path))
             return path;
         string full = Path.GetFullPath(path);
         string relative = Path.GetRelativePath(folder, full).Replace('\\', '/');
-        return relative.StartsWith("../../", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? full.Replace('\\', '/') : relative;
+        return Path.IsPathRooted(relative) ? full.Replace('\\', '/') : relative;
     }
 }

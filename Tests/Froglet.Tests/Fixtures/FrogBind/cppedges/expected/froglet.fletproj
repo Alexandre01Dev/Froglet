@@ -1,7 +1,0 @@
-# froglet.fletproj — written once by frog bind; yours to edit (version, license, upstream).
-name        cppedges
-version     0.1.0
-froglet     0.1
-capabilities ffi
-include std
-native cppedges source shim shim.cpp

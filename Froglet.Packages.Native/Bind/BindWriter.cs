@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text;
 
 namespace Froglet.Packages.Native.Bind;
@@ -20,7 +21,7 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
 
     public IEnumerable<BindFile> Files()
     {
-        yield return new BindFile("froglet.fletproj", Manifest(), false);
+        yield return new BindFile(ManifestName, Manifest(), false);
         yield return new BindFile(Lib + ".flet", Facade(), false);
         yield return new BindFile(RawName, Raw(), true);
         if (ShimName is { } shim)
@@ -288,27 +289,43 @@ public sealed class BindWriter(FrogBindSettings settings, BindPlan plan, string 
 
     // ───────────────────────────── the author's files ─────────────────────────────
 
+    /// <summary>The manifest's file name: project.pad (Docs/MANIFEST.md).</summary>
+    public static string ManifestName => FletProjectManifest.DefaultFileName;
+
     private string Manifest()
     {
         StringBuilder text = new();
-        text.Append("# froglet.fletproj — written once by frog bind; yours to edit (version, license, upstream).\n")
-            .Append("name        ").Append(Lib).Append('\n')
-            .Append("version     0.1.0\n")
-            .Append("froglet     ").Append(FrogBind.LanguageVersion).Append('\n')
-            .Append("capabilities ffi\n")
-            .Append("include std\n");
-        string defines = string.Concat(settings.Defines.Select(define => " -D" + define));
-        if (plan.ShimLibrary == Lib)
-        {
-            text.Append("native ").Append(Lib).Append(" source shim ").Append(Path.GetFileName(ShimName)).Append(defines).Append('\n');
-        }
-        else
-        {
-            text.Append("native ").Append(Lib).Append('\n');
-            if (plan.ShimLibrary is { } shim)
-                text.Append("native ").Append(shim).Append(" source shim ").Append(Path.GetFileName(ShimName)).Append(defines).Append('\n');
-        }
+        text.Append("// ").Append(ManifestName).Append(" — written once by frog bind; yours to edit (version, license, upstream).\n")
+            .Append("project ").Append(settings.PackageName).Append(" {\n")
+            .Append("    version = \"0.1.0\"\n")
+            .Append("    froglet = ").Append(FletManifestMigration.Quote(FrogBind.LanguageVersion)).Append('\n')
+            .Append("    capabilities ffi\n")
+            .Append("    include std\n");
+        foreach (string native in NativeEntries())
+            text.Append(native);
+        text.Append("}\n");
         return text.ToString();
+    }
+
+    /// <summary>
+    /// The project.pad entries of the libraries the binding loads, one string each: <c>native lib</c>, and the shim's
+    /// <c>native lib_shim { … }</c> built from source with the binding's definitions.
+    /// </summary>
+    public IEnumerable<string> NativeEntries()
+    {
+        if (plan.ShimLibrary != Lib)
+            yield return $"    native {Lib}\n";
+        if (plan.ShimLibrary is { } shim)
+        {
+            StringBuilder entry = new();
+            entry.Append("    native ").Append(shim).Append(" {\n")
+                .Append("        source = \"shim\"\n")
+                .Append("        files = [").Append(FletManifestMigration.Quote(Path.GetFileName(ShimName)!)).Append("]\n");
+            if (settings.Defines.Count > 0)
+                entry.Append("        defines = [").Append(string.Join(", ", settings.Defines.Select(FletManifestMigration.Quote))).Append("]\n");
+            entry.Append("    }\n");
+            yield return entry.ToString();
+        }
     }
 
     private string Facade()

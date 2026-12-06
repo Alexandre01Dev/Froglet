@@ -110,7 +110,6 @@ _Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_ruled_make), edges_ruled *(voi
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_sample_get), edges_sample (int8_t, uint16_t, int64_t, uint64_t, long, unsigned long, double, _Bool)), "edges_sample_get is edges_sample (int8_t, uint16_t, int64_t, uint64_t, long, unsigned long, double, _Bool)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_size), size_t (ptrdiff_t, intptr_t, uintptr_t)), "edges_size is size_t (ptrdiff_t, intptr_t, uintptr_t)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_string_free), void (char *)), "edges_string_free is void (char *)");
-_Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_sum), void (const double *, int, double *)), "edges_sum is void (const double *, int, double *)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_twice), int (int)), "edges_twice is int (int)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_two_destroy), void (edges_two *)), "edges_two_destroy is void (edges_two *)");
 _Static_assert(FROGLET_SAME_TYPE(__typeof__(edges_two_free), void (edges_two *)), "edges_two_free is void (edges_two *)");

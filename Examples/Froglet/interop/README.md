@@ -43,7 +43,7 @@ frog bind --out Examples/Froglet/interop/sqlite
 frog bind --check --out Examples/Froglet/interop/sqlite
 ```
 
-The check fails if a generated file differs, if `froglet.fletproj` lacks `capabilities ffi` or the `native` line, or
+The check fails if a generated file differs, if `project.pad` lacks `capabilities ffi` or the `native` entry, or
 if `abi_check.c` — which asserts every constant, every function's type and every scalar's width against the header —
 no longer compiles. The committed files match SQLite 3.46; another version regenerates to a different, reviewable
 diff. A header-only C library (`implementation STB_IMAGE_IMPLEMENTATION`) or C++ library (`--lang c++`) gets a shim

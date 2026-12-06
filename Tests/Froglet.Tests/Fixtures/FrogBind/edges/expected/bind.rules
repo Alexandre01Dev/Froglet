@@ -26,5 +26,3 @@ macro EDGES_MAX(a: int, b: int): int
 # param edges_names names ref Pointer?  # default: a char ** is an out-pointer the library fills
 # borrowed edges_ruled_make  # default: not named like an owner, so its edges_ruled * stays a Pointer (a handle would release it)
 # param edges_string_free text Pointer?  # default: edges_string_free is the release a free rule names; Froglet calls it on the text itself
-# param edges_sum values ref List<Float>  # default: a const double * is an array whose count is given elsewhere
-# param edges_sum total ref Float  # default: a double * is an out-parameter

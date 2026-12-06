@@ -2745,20 +2745,27 @@ never run it.
 | File | What it is | Rewritten by every run |
 | --- | --- | --- |
 | `<lib>_raw.flet` | one `export extern "<lib>"` block of the library's C API: handles, constants, functions, the records they pass by value, and a `// skipped: <declaration>: <reason>` line for each declaration that cannot cross | yes |
-| `shim/shim.c`, `shim/shim.cpp` | only when needed: exported wrappers over what has no symbol (static inline functions, function-like macros a rule declares, a header-only library's whole API), or a C++ library's `extern "C"` boundary | yes |
+| `shim/shim.c`, `shim/shim.cpp` | only when needed: exported wrappers over what has no symbol (static inline functions, function-like macros a rule declares, a header-only library's whole API), over a buffer whose count is not a `size_t` (with `implementation`), or a C++ library's `extern "C"` boundary | yes |
 | `abi_check.c`, `abi_check.cpp` | asserts at compile time the size and signedness of every scalar mapping, every constant's value, every record's size and offsets and every function's exact type | yes |
 | `bind.rules` | the settings and the author's rules, then every default frog bind chose, commented, each one a rule to uncomment and change | the decisions only |
-| `froglet.fletproj` | `capabilities ffi` and the `native` lines the binding needs | no: written once |
+| `project.pad` | `project <package> { … }` with `capabilities ffi` and the `native` entries the binding needs (the shim's as a `native <lib>_shim { source = "shim" … }` block); a former `froglet.fletproj` counts as the manifest, and each run says what it lacks | no: written once |
 | `<lib>.flet` | the package's API, which imports `<lib>_raw.*` | no: written once |
 
 The decisions are deterministic heuristics, each written down: an opaque struct used by pointer with exactly one
 single-parameter function named like a release (`close`, `free`, `destroy`, `finalize`, `release`, `delete`, `unref`)
-is a `handle` closed by it; a `T *` followed by a `size_t` is one `List<T>`; a `const char *` is a `String?`; another
+is a `handle` closed by it; a `T *` followed by a `size_t` named like a count (`n`, `len`, `size`, `count`,
+`capacity`, `nbytes`…, or unnamed) is one `List<T>`; a `T *` or `void *` followed by a narrower integer named like a
+count (`char *buffer, uint32_t capacity`, `const float *v, int n`) is one `List<T>` too when the shim is the library
+(`implementation`), through a wrapper that passes it `min(length, the count type's maximum)`, so a caller can never name
+more elements than the list holds; a separate shim library cannot call the library, so there such a typed buffer is
+skipped with that reason (a `param` rule binds it as it is) and a `void *` stays a `Pointer?`; a `const char *` is a `String?`; another
 `T *` to a number is a `ref` out-parameter; a `T **` to a handle is `ref h: H`; a pointer to a handle returned by a
 function named like an owner (`new`, `create`, `open`, `alloc`, `init`, `dup`, `clone`) is a new handle and any other
 is a borrowed `Pointer?`; enumerators and object-like macros whose value clang computes are constants. Variadic
 functions, callbacks, `va_list`, structs by pointer and records with non-scalar fields are skipped and listed, never
-dropped. The rules are `handle <C type> <Name> close <function>`, `free <function> <release>` (a `char *` result the
+dropped. The settings are `lang`, `lib`, `package <name or owner.name>` (the
+project's name when it is not the library's; `--package` on the command line), `header`, `prefix`, `includedir` and
+`define`; a setting given on the command line replaces the folder's own. The rules are `handle <C type> <Name> close <function>`, `free <function> <release>` (a `char *` result the
 caller releases), `borrowed`/`owned <function>`, `skip <name>`, `rename <C name> <name>`, `param <function>
 <parameter> <type>`, `implementation <MACRO>` (a header-only library compiled into the shim), `macro NAME(x: type):
 type`, and for C++ `instantiate <template<arguments>> as <name>` and `overload <signature> <suffix>`; an unknown rule,
@@ -2772,7 +2779,7 @@ exception never crosses; its code is read with `<lib>_take_error()`, which the g
 a Froglet `Error`. A Rust crate is bound by writing its wrapper crate (`native <lib> cargo <folder>`) by hand.
 
 `frog bind --check` regenerates in memory and fails when a committed file differs, when the manifest lacks
-`capabilities ffi` or a needed `native` line, or when `abi_check` or the shim no longer compiles against the headers
+`capabilities ffi` or a needed `native` entry, or when `abi_check` or the shim no longer compiles against the headers
 (`-Wall -Wextra -Werror`, C11 or C++17): a header that changed under the binding is caught before a program runs.
 
 #### 14.6.9 Not yet

@@ -1,8 +1,0 @@
-# froglet.fletproj — written once by frog bind; yours to edit (version, license, upstream).
-name        edges
-version     0.1.0
-froglet     0.1
-capabilities ffi
-include std
-native edges
-native edges_shim source shim shim.c -DEDGES_FEATURE=1

@@ -247,21 +247,43 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             return;
         }
 
-        bool wrapped = function.NeedsWrapper || _implementation is not null;
+        // A buffer whose count is not a size_t (char *buffer, uint32_t capacity): a list crosses with a size_t count, so a
+        // shim wrapper takes the list and passes the library min(length, what its count type holds) — the caller can
+        // no longer name more elements than the list has. The wrapper calls the library, so it is written only when the
+        // shim is the library itself (an implementation rule): a separate shim library has nothing to link it to the
+        // library with. Otherwise a void * stays the Pointer it was (no list to overrun), and a typed buffer is skipped
+        // after the other checks — as a list beside its count, a caller could name more elements than it passed (a
+        // param rule binds it as it is, at the author's word).
+        HashSet<int> narrowCounts = NarrowCounts(function);
+        string? narrowSkip = null;
+        if (narrowCounts.Count > 0 && ShimLibrary != settings.Library)
+        {
+            narrowCounts.RemoveWhere(position => model.Types.Resolve(function.Parameters[position - 1].TypeSpelling).Pointee!.Kind == CTypeKind.Void);
+            if (narrowCounts.Count > 0)
+            {
+                int position = narrowCounts.Min();
+                (string countName, string countType) = function.Parameters[position];
+                narrowSkip = $"its count '{countName}' is a {countType}, not a size_t: beside it, a list could be shorter than the count " +
+                    $"says, and the shim that would clamp it cannot call {settings.Library} from another library " +
+                    $"(param {function.Name} {ParameterRuleName(function.Parameters[position - 1].Name, position - 1)} binds it as it is, at your word)";
+                narrowCounts.Clear();
+            }
+        }
+        bool wrapped = function.NeedsWrapper || _implementation is not null || narrowCounts.Count > 0;
         string library = wrapped ? ShimLibrary : settings.Library;
         // A handle belongs to its own library's block: a separate shim library takes and returns Pointers.
         bool handlesAllowed = library == settings.Library;
         HashSet<string> names = new(StringComparer.Ordinal);
         List<string> parameters = [];
         List<string> decisions = [];
-        List<(string CType, string CName)> shimParameters = [];
+        List<(string CType, string CName, string? Call)> shimParameters = [];
         for (int index = 0; index < function.Parameters.Count; index++)
         {
             (string cName, string spelling) = function.Parameters[index];
             string name = BindNames.Parameter(cName, index, names);
             CType type = model.Types.Resolve(spelling);
             CType? next = index + 1 < function.Parameters.Count ? model.Types.Resolve(function.Parameters[index + 1].TypeSpelling) : null;
-            shimParameters.Add((spelling, name));
+            shimParameters.Add((spelling, name, null));
 
             // An unnamed C parameter is named by the name frog bind gives it (argN, N from 1), as its decisions write it.
             string ruleName = ParameterRuleName(cName, index);
@@ -276,7 +298,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                 if (!byRef && typeText.StartsWith("List<", StringComparison.Ordinal) && next is not null)
                 {
                     index++;
-                    shimParameters.Add((function.Parameters[index].TypeSpelling, BindNames.Parameter(function.Parameters[index].Name, index, names)));
+                    shimParameters.Add((function.Parameters[index].TypeSpelling, BindNames.Parameter(function.Parameters[index].Name, index, names), null));
                 }
                 continue;
             }
@@ -296,7 +318,8 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                     break;
                 case CTypeKind.Pointer:
                 {
-                    (string? text, string? why, bool consumesNext) = PointerParameter(function, ruleName, name, type, next, handlesAllowed);
+                    (string? text, string? why, bool consumesNext) = PointerParameter(function, ruleName, name, type, next,
+                        index + 1 < function.Parameters.Count ? function.Parameters[index + 1].Name : null, narrowCounts.Contains(index + 1), handlesAllowed);
                     if (text is null)
                     {
                         problem = why;
@@ -309,7 +332,18 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                     {
                         Note(next!);
                         index++;
-                        shimParameters.Add((function.Parameters[index].TypeSpelling, BindNames.Parameter(function.Parameters[index].Name, index, names)));
+                        string count = BindNames.Parameter(function.Parameters[index].Name, index, names);
+                        if (narrowCounts.Contains(index))
+                        {
+                            // The list's size_t count, clamped to what the C count can say: never more than the list holds.
+                            string limit = CountLimit(next!.Scalar!);
+                            shimParameters.Add(("size_t", count,
+                                $"({function.Parameters[index].TypeSpelling})({count} > (size_t){limit} ? (size_t){limit} : {count})"));
+                        }
+                        else
+                        {
+                            shimParameters.Add((function.Parameters[index].TypeSpelling, count, null));
+                        }
                     }
                     break;
                 }
@@ -325,6 +359,11 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                 _plan.Skipped.Add(new CSkipped(function.Name, function.Declaration, problem));
                 return;
             }
+        }
+        if (narrowSkip is not null)
+        {
+            _plan.Skipped.Add(new CSkipped(function.Name, function.Declaration, narrowSkip));
+            return;
         }
 
         CType result = model.Types.Resolve(function.ResultSpelling);
@@ -382,14 +421,77 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
     }
 
     /// <summary>A pointer parameter's Froglet form, or null and the reason it cannot cross.</summary>
+    private static readonly HashSet<string> CountWords = new(StringComparer.Ordinal)
+    {
+        "n", "num", "count", "cnt", "len", "length", "size", "sz", "capacity", "cap", "bytes", "nbytes", "nbyte", "items",
+        "elements", "elems", "nelem", "nmemb", "total"
+    };
+
+    /// <summary>Whether a parameter is named like the count of the pointer before it: <c>size</c>, <c>out_length</c>, <c>nByte</c>.</summary>
+    public static bool IsCountName(string name)
+    {
+        List<string> words = BindNames.Words(name).Select(word => word.ToLowerInvariant()).ToList();
+        return words.Count > 0 && (CountWords.Contains(words[^1]) || words.Count > 1 && words[0] is "n" or "num" or "nb");
+    }
+
+    /// <summary>
+    /// The positions of the counts that follow a buffer and are not a size_t (an int, a uint32_t): a mutable or array
+    /// pointer of scalars, or a void *, then an integer named like a count, with no param rule on the buffer.
+    /// </summary>
+    private HashSet<int> NarrowCounts(CFunction function)
+    {
+        HashSet<int> positions = [];
+        for (int index = 0; index + 1 < function.Parameters.Count; index++)
+        {
+            CType buffer = model.Types.Resolve(function.Parameters[index].TypeSpelling);
+            (string countName, string countSpelling) = function.Parameters[index + 1];
+            CType count = model.Types.Resolve(countSpelling);
+            if (buffer is not { Kind: CTypeKind.Pointer, Depth: 1, Pointee: { } pointee } ||
+                pointee.Kind is not (CTypeKind.Scalar or CTypeKind.Void) ||
+                pointee is { IsPlainChar: true, IsConst: true } ||
+                count is not { Kind: CTypeKind.Scalar, IsEnum: false } || count.Scalar is "Bool" or "Float" or "Float32" ||
+                count.IsSize || !IsCountName(countName) ||
+                rules.OfKind("param").Any(rule => rule[0] == function.Name && rule[1] == ParameterRuleName(function.Parameters[index].Name, index)))
+                continue;
+            positions.Add(index + 1);
+            index++;
+        }
+        return positions;
+    }
+
+    /// <summary>The C limit of a count of <paramref name="scalar"/> type, from stdint.h or limits.h.</summary>
+    private static string CountLimit(string scalar) => scalar switch
+    {
+        "Int8" => "INT8_MAX",
+        "UInt8" => "UINT8_MAX",
+        "Int16" => "INT16_MAX",
+        "UInt16" => "UINT16_MAX",
+        "Int32" => "INT32_MAX",
+        "UInt32" => "UINT32_MAX",
+        "UInt64" => "UINT64_MAX",
+        "CLong" => "LONG_MAX",
+        "CULong" => "ULONG_MAX",
+        _ => "INT64_MAX"
+    };
+
     /// <summary>How a <c>param</c> rule names a parameter: its C name, or <c>argN</c> (N from 1) when the header gives none.</summary>
     private static string ParameterRuleName(string cName, int index) => cName.Length > 0 ? cName : $"arg{index + 1}";
 
     private (string? Text, string? Why, bool ConsumesNext) PointerParameter(CFunction function, string ruleName, string name, CType type,
-        CType? next, bool handlesAllowed)
+        CType? next, string? nextName, bool narrowCount, bool handlesAllowed)
     {
         CType pointee = type.Pointee!;
-        bool countFollows = next is { Kind: CTypeKind.Scalar, ScalarSpelling: "size_t" };
+        // A size_t after a pointer is its count only when named like one (or unnamed): lfjs_new(void *user, size_t
+        // memory_limit) passes a pointer and a limit, not a buffer.
+        bool countFollows = next is { Kind: CTypeKind.Scalar, IsSize: true } && (nextName is null or "" || IsCountName(nextName));
+        if (narrowCount)
+        {
+            string element = pointee.Kind == CTypeKind.Void || pointee.IsCharacter ? "UInt8" : ElementOf(pointee);
+            if (pointee.Kind == CTypeKind.Scalar)
+                Note(pointee);
+            return ($"{name}: List<{element}>", $"param {function.Name} {ruleName} List<{element}>  # default: a {type.Spelling} and its " +
+                $"{next!.Spelling} count '{nextName}' are one list; the shim passes min(length, {CountLimit(next.Scalar!)})", true);
+        }
         string paramRule = $"param {function.Name} {ruleName}";
         if (pointee.Kind == CTypeKind.Function)
             return (null, $"a callback parameter ({type.Spelling}): Froglet cannot pass a function to C yet", false);
@@ -562,7 +664,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
 
     // ───────────────────────────── shim ─────────────────────────────
 
-    private string Wrapper(CFunction function, string symbol, List<(string CType, string CName)> parameters)
+    private string Wrapper(CFunction function, string symbol, List<(string CType, string CName, string? Call)> parameters)
     {
         string result = function.ResultSpelling;
         StringBuilder text = new();
@@ -570,7 +672,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             : string.Join(", ", parameters.Select(parameter => Declarator(parameter.CType, parameter.CName, null))))).Append(" {\n    ");
         if (result.Trim() != "void")
             text.Append("return ");
-        text.Append(function.Name).Append('(').Append(string.Join(", ", parameters.Select(parameter => parameter.CName))).Append(");\n}\n");
+        text.Append(function.Name).Append('(').Append(string.Join(", ", parameters.Select(parameter => parameter.Call ?? parameter.CName))).Append(");\n}\n");
         return text.ToString();
     }
 
@@ -591,10 +693,14 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
     private string ShimPrologue()
     {
         StringBuilder text = new();
+        // A list's count is clamped to the C count's limit (NarrowCounts).
+        bool narrow = _plan.Functions.Any(function => function.Shim?.Contains("(size_t)", StringComparison.Ordinal) == true);
         text.Append("/* The functions the headers declare that a library cannot export as they are — ")
             .Append(_implementation is not null ? $"a header-only library, compiled here with {_implementation}" : "static inline functions and macros")
             .Append(" — each wrapped in a real exported function. Generated by frog bind; do not edit. */\n");
         text.Append("#if defined(_WIN32)\n#  define FROGLET_SHIM_EXPORT __declspec(dllexport)\n#else\n#  define FROGLET_SHIM_EXPORT __attribute__((visibility(\"default\")))\n#endif\n\n");
+        if (narrow)
+            text.Append("#include <limits.h>\n#include <stddef.h>\n#include <stdint.h>\n\n");
         if (_implementation is not null)
             text.Append("/* The whole library is compiled here, with its own warnings silenced: they are its author's. */\n#define ").Append(_implementation).Append('\n');
         text.Append("@INCLUDES@");
