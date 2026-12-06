@@ -34,6 +34,13 @@ public static class FrogPublishRules
                 $"Add a license to {FletProjectManifest.DefaultFileName} with an SPDX identifier, for example license = \"MIT\".");
         }
 
+        if (package.IsPack)
+        {
+            // A pack has no code (Docs/DESIGN-PACKS.md §5); its members are checked against the registry it goes to.
+            FrogPackRules.ValidateFiles(package, files);
+            return;
+        }
+
         string? foreign = ForeignCodeExample(package, files);
         if (foreign is not null && package.Upstreams.Count == 0)
         {

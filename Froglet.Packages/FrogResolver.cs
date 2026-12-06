@@ -190,7 +190,10 @@ public sealed class FrogResolution
             package.Version,
             package.Published.Integrity,
             package.Published.Froglet,
-            package.Dependencies)),
+            package.Dependencies)
+        {
+            Kind = package.Published.IsPack ? FletLockedLibrary.PackKind : null
+        }),
         Aliases);
 }
 
@@ -311,6 +314,9 @@ public static class FrogResolver
             string? hint = conflict?.Kind switch
             {
                 FrogConflictKind.NotFound => "Check the name, or search for it: frog search " + conflict.Package,
+                FrogConflictKind.NoMatchingVersion when PackRequirer(conflict) is { } pack =>
+                    $"Update the pack (frog update {pack}), or remove the project's own {conflict.Package} line: a pack's ranges " +
+                    "are not overridden.",
                 FrogConflictKind.NoMatchingVersion => $"Relax one of the ranges in {FletProjectManifest.DefaultFileName}, or update the package that imposes it.",
                 FrogConflictKind.LanguageTooOld => "Update Froglet, or ask for an older version of the package.",
                 FrogConflictKind.TooNew =>
@@ -501,7 +507,7 @@ public static class FrogResolver
                 Dictionary<string, List<(FletVersionRange, FrogRequirement)>> expanded = new(StringComparer.Ordinal);
                 foreach ((string name, List<(FletVersionRange, FrogRequirement)> list) in needed)
                     expanded[name] = [.. list];
-                string requirer = $"{next} {candidate.Version}";
+                string requirer = candidate.IsPack ? $"{next} {candidate.Version} (pack)" : $"{next} {candidate.Version}";
                 bool consistent = true;
                 foreach ((string declared, string rangeText) in candidate.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
@@ -646,6 +652,11 @@ public static class FrogResolver
                 deepest = (depth, conflict);
         }
     }
+
+    /// <summary>The pack among the requirers of <paramref name="conflict"/>, if one imposed a range (Docs/DESIGN-PACKS.md §3).</summary>
+    private static string? PackRequirer(FrogConflict conflict) =>
+        conflict.Requirements.Select(requirement => requirement.RequiredBy)
+            .FirstOrDefault(origin => origin.EndsWith(" (pack)", StringComparison.Ordinal))?.Split(' ')[0];
 
     private static IReadOnlyList<FrogRequirement> Origins(IEnumerable<(FletVersionRange Range, FrogRequirement Origin)> constraints) =>
         constraints.Select(constraint => constraint.Origin).ToArray();

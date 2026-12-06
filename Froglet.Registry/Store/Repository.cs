@@ -31,7 +31,7 @@ public sealed record AuditEntry(long Id, long At, string? Actor, string Action, 
 
 public sealed record Job(long Id, string Kind, string Payload, int Attempts);
 
-public sealed record Dependent(string Package, string Version, string Range);
+public sealed record Dependent(string Package, string Version, string Range, string Kind = RegistryService.FrogletLibrary);
 
 /// <summary>What recording a published version did.</summary>
 public enum InsertResult
@@ -267,8 +267,9 @@ public sealed partial class Repository(RegistryDb db)
     public async Task<List<Dependent>> DependentsAsync(string name, int limit, CancellationToken c = default)
     {
         List<Dependent> rows = await db.ForReads.ReadAsync(s => s.QueryAsync(
-            "SELECT d.package, d.version, d.version_range FROM dependencies d WHERE d.dependency = @n ORDER BY d.package LIMIT @l",
-            r => new Dependent(r.GetString(0), r.GetString(1), r.GetString(2)), "@n", name, "@l", limit * 20), c).ConfigureAwait(false);
+            "SELECT d.package, d.version, d.version_range, p.kind FROM dependencies d JOIN packages p ON p.name = d.package " +
+            "WHERE d.dependency = @n ORDER BY d.package LIMIT @l",
+            r => new Dependent(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3)), "@n", name, "@l", limit * 20), c).ConfigureAwait(false);
         return rows.GroupBy(row => row.Package, StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(row => row.Version, SemVerComparer.Instance).First())
             .Take(limit).ToList();

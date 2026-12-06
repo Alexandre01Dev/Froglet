@@ -39,18 +39,23 @@ internal sealed partial class FletPackageMetadataBuilder
     private bool _declaresCapabilities;
     private readonly List<FletPackageUpstream> _upstreams = [];
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+    private bool _isPack;
+
+    /// <summary>The manifest is a pack's (its block starts with <c>pack</c>): its dependencies are its members.</summary>
+    public void MarkPack() => _isPack = true;
 
     public FletPackageMetadata Build() =>
         _name is null && _version is null && _froglet is null && _description is null && _license is null &&
         _authors.Count == 0 && _repository is null && _keywords.Count == 0 && _dependencies.Count == 0 &&
         _natives.Count == 0 && _nativeNames.Count == 0 && _registry is null && !_declaresCapabilities &&
-        _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0
+        _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0 && !_isPack
             ? FletPackageMetadata.Empty
             : new FletPackageMetadata(_name, _version, _froglet, _description, _license, _authors.ToArray(),
                 _repository, _keywords.ToArray(), _dependencies.ToArray(), _natives.ToArray(), _registry,
                 _nativeNames.ToArray(), FletCapabilities.Normalize(_capabilities), _upstreams.ToArray())
             {
                 DeclaresCapabilities = _declaresCapabilities,
+                IsPack = _isPack,
                 NativeDownloads = _downloads.ToArray(),
                 NativeSources = _sources.ToArray()
             };

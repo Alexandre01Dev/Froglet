@@ -99,6 +99,12 @@ public sealed class FletPackageMetadata
     public bool DeclaresCapabilities { get; internal init; }
 
     /// <summary>
+    /// Whether the package is a pack: no code of its own, and its <see cref="Dependencies"/> are the packages it
+    /// brings, which whoever depends on it may import by their own names (Docs/DESIGN-PACKS.md).
+    /// </summary>
+    public bool IsPack { get; internal init; }
+
+    /// <summary>
     /// Prebuilt native files <c>frog install</c> downloads, one per (library, platform), each pinned by its SHA-256
     /// (<c>native fnv osx-arm64 https://… sha256:…</c>). Only the installing platform's file is ever fetched.
     /// </summary>

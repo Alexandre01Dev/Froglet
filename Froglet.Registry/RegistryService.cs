@@ -38,8 +38,14 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
 {
     public const string FrogletLibrary = "froglet-library";
 
+    /// <summary>A package with no code that brings others (Docs/DESIGN-PACKS.md).</summary>
+    public const string FrogletPack = "froglet-pack";
+
+    /// <summary>The kind a described version is published as.</summary>
+    public static string KindOf(FrogPublishedVersion entry) => entry.IsPack ? FrogletPack : FrogletLibrary;
+
     /// <summary>The kinds the registry knows (F1); only Froglet libraries are accepted today.</summary>
-    public static readonly IReadOnlyList<string> Kinds = [FrogletLibrary, "lilyframe-plugin", "native-c", "native-rust", "native-csharp"];
+    public static readonly IReadOnlyList<string> Kinds = [FrogletLibrary, FrogletPack, "lilyframe-plugin", "native-c", "native-rust", "native-csharp"];
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<(string, string), long> _downloads = new();
@@ -357,8 +363,9 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
                 if (!owners.Contains(caller.User.Name, StringComparer.Ordinal))
                     throw new RegistryException(403, $"'{name}' belongs to {string.Join(", ", owners)}: only its owners publish new versions.");
             }
-            if (existing.Kind != FrogletLibrary)
-                throw new RegistryException(400, $"'{name}' is a {existing.Kind}, not a Froglet library.");
+            // A name is a library or a pack for all its versions: the two are imported differently.
+            if (existing.Kind != KindOf(entry))
+                throw new RegistryException(400, $"'{name}' is a {existing.Kind}, and this version would make it a {KindOf(entry)}.");
         }
         // A new version names its dependencies by their current names: an old name that moved is refused here, with the
         // new one, so what is published from now on never needs an alias.
@@ -366,6 +373,18 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         {
             if (await repository.AliasAsync(dependency, cancellation).ConfigureAwait(false) is { } old)
                 throw new RegistryException(400, $"'{name}' depends on '{dependency}', an old name of '{old.Target}': depend on '{old.Target}' (frog migrate rewrites it).");
+        }
+
+        if (entry.IsPack)
+        {
+            try
+            {
+                await FrogPackRules.CheckMembersAsync(name, entry, new IndexSource(this), cancellation).ConfigureAwait(false);
+            }
+            catch (FrogPackageException exception)
+            {
+                throw new RegistryException(400, exception.Hint is null ? exception.Message : exception.Message + " " + exception.Hint);
+            }
         }
 
         List<SigningKey> keys = (await repository.KeysAsync(caller.User.Id, cancellation).ConfigureAwait(false))
@@ -395,7 +414,7 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         string? readme = ReadReadme(archive);
         // An owner.name package's publishers are its owner's members, checked above; the per-package owner list only
         // governs legacy names.
-        InsertResult result = await repository.InsertVersionAsync(name, FrogletLibrary, entry, caller.User.Id, readme, ip, cancellation,
+        InsertResult result = await repository.InsertVersionAsync(name, KindOf(entry), entry, caller.User.Id, readme, ip, cancellation,
             checkOwners: owner is null).ConfigureAwait(false);
         if (result == InsertResult.VersionExists)
             throw new RegistryException(409, $"{name} {entry.Version} is already published: a published version never changes. " +
@@ -528,6 +547,69 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
             _runnable.Clear();
         _runnable[(name, version)] = (closure, now + 60_000);
         return closure;
+    }
+
+    /// <summary>
+    /// What the pack <paramref name="name"/> <paramref name="version"/> brings today (Docs/DESIGN-PACKS.md §5): each
+    /// member with its range and the version <c>frog add</c> would take now (cooldown included), its capabilities, its
+    /// signer, its owner and whether it is yanked; the packages the members bring in turn; and the pack's declared
+    /// capabilities. When the members do not resolve together any more, <c>error</c> says why and nothing is resolved.
+    /// </summary>
+    public async Task<Dictionary<string, object?>?> PackContentsAsync(string name, string version, CancellationToken cancellation = default)
+    {
+        FrogPackageIndex? index = await IndexAsync(name, cancellation).ConfigureAwait(false);
+        if (index?.Find(version) is not { IsPack: true } pack)
+            return null;
+        List<FletProjectDependency> members = [];
+        foreach ((string member, string range) in pack.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (FletVersionRange.TryParse(range, out FletVersionRange? parsed))
+                members.Add(new FletProjectDependency(member, parsed!, 0));
+        }
+        FrogResolution? resolution = null;
+        string? error = null;
+        try
+        {
+            resolution = await FrogResolver.ResolveAsync(members, new IndexSource(this), new FrogResolveOptions
+            {
+                RootLabel = $"the pack {name}",
+                Cooldown = FrogCooldown.Default,
+                Now = _time.GetUtcNow()
+            }, cancellation).ConfigureAwait(false);
+        }
+        catch (FrogPackageException exception)
+        {
+            error = exception.Message;
+        }
+
+        static Dictionary<string, object?> Describe(FrogResolvedPackage package) => new()
+        {
+            ["name"] = package.Name,
+            ["version"] = package.Version,
+            ["kind"] = package.Published.Kind,
+            ["capabilities"] = package.Published.DeclaredCapabilities,
+            ["signer"] = package.Published.Signature?.KeyId,
+            ["owner"] = FletPackageNaming.OwnerOf(package.Name),
+            ["publisher"] = package.Published.Publisher,
+            ["yanked"] = package.Published.Yanked,
+        };
+        return new Dictionary<string, object?>
+        {
+            ["version"] = version,
+            ["capabilities"] = pack.DeclaredCapabilities,
+            ["members"] = members.Select(member => new Dictionary<string, object?>
+            {
+                ["name"] = member.Name,
+                ["range"] = member.Range.Text,
+                ["resolved"] = resolution?.Packages.FirstOrDefault(package => package.Name == member.Name) is { } resolved
+                    ? Describe(resolved)
+                    : null,
+            }).ToArray(),
+            // What the members depend on in turn: installed with them, imported only by them.
+            ["brings"] = resolution?.Packages.Where(package => members.All(member => member.Name != package.Name))
+                .Select(Describe).ToArray(),
+            ["error"] = error,
+        };
     }
 
     /// <summary>The registry's indexes as the resolver reads them.</summary>

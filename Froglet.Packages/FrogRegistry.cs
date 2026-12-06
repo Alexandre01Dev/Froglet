@@ -175,7 +175,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             if (score > 0)
             {
                 matches.Add((score, new FrogSearchHit(index.Name, latest.Version, latest.Description, latest.Keywords,
-                    index.Versions.Count, latest.DeclaredCapabilities)));
+                    index.Versions.Count, latest.DeclaredCapabilities, latest.Kind)));
             }
         }
 
@@ -225,6 +225,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         CancellationToken cancellationToken = default, FrogSignature? signature = null)
     {
         FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock() };
+        if (published.IsPack)
+            await FrogPackRules.CheckMembersAsync(name, published, this, cancellationToken).ConfigureAwait(false);
         if (signature is not null)
         {
             if (!FrogSignatures.Verify(signature, name, published.Version, published.Integrity, out string? reason))
@@ -384,7 +386,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             Capabilities: package.Capabilities.Count == 0 ? null : package.Capabilities,
             Upstream: package.Upstreams.Count == 0
                 ? null
-                : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray());
+                : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray(),
+            Kind: package.IsPack ? FrogPublishedVersion.PackKind : null);
     }
 
     private static void WriteAtomically(string path, byte[] bytes)

@@ -77,6 +77,12 @@ internal static class FletProjectManifestLoader
             state.Diagnostics);
 
         FletPackageMetadata packageMetadata = state.Package.Build();
+        if (state.IsPack && packageMetadata.Dependencies.Count == 0 && state.Diagnostics.Count == 0)
+        {
+            state.Diagnostics.Report(FletPackManifest.Code,
+                "A pack brings at least one package: packages { frogengine.gpu = \"^0.3.0\" }.",
+                source, new TextSpan(FletManifestSyntax.SkipBlanksAndComments(text, 0), FletManifestSyntax.PackHeader.Length));
+        }
         FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics);
         if (state.Diagnostics.Count > 0)
             return new FletProjectManifestResult(null, [.. state.Diagnostics, .. state.Warnings], format);
@@ -142,6 +148,8 @@ internal static class FletProjectManifestLoader
         public FletPackageMetadataBuilder Package { get; } = new();
         public FletProjectPlatformsReader Platforms { get; } = new(source);
         public List<FletForbid> Forbids { get; } = [];
+        public bool IsPack;
+        public int PackMembers;
         public FletEdition? Edition;
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
@@ -173,6 +181,8 @@ internal static class FletProjectManifestLoader
     {
         // "project" opens the project block (Docs/MANIFEST.md); the rest are the line format's words.
         "project", "dependencies", "features", "extensions", "authors",
+        // A pack's block (Docs/DESIGN-PACKS.md): its header and the list of what it brings.
+        FletManifestSyntax.PackHeader, FletPackManifest.PackagesKey,
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword,
@@ -313,6 +323,22 @@ internal static class FletProjectManifestLoader
         TextSpan span = entry.Span;
         string keyword = parts[0];
 
+        if (keyword == FletManifestSyntax.PackHeader && parts.Length == 1)
+        {
+            // Only the block's header gives this entry; a line-format file never declares a pack.
+            if (!entry.FromBlock)
+            {
+                diagnostics.Report(FletPackManifest.Code,
+                    "A pack is written in the project block: pack owner.name { packages { … } }.", source, span);
+                return;
+            }
+            state.IsPack = true;
+            state.Package.MarkPack();
+            return;
+        }
+        if (state.IsPack && !CheckPackEntry(state, entry))
+            return;
+
         if (entry.FromBlock && FletProjectPlatformsReader.Keywords.Contains(keyword))
         {
             state.Platforms.AddWords(entry.Words);
@@ -449,6 +475,37 @@ internal static class FletProjectManifestLoader
         }
 
         state.Includes.Add(new FletAutoInclude(moduleName, source, entry.Words[1].Span));
+    }
+
+    /// <summary>
+    /// Whether a pack may hold <paramref name="entry"/> (Docs/DESIGN-PACKS.md §1): no code, no native library, members
+    /// named in full and published, 64 at most. Reports FLET1749 (FLET1525 past the limit) and returns false otherwise.
+    /// Read the same way when the pack is a dependency: a pack that carries more than a pack may is refused, never
+    /// skipped.
+    /// </summary>
+    private static bool CheckPackEntry(ManifestState state, FletManifestEntry entry)
+    {
+        string keyword = entry.Keyword;
+        if (FletPackManifest.Refusal(keyword) is { } refusal)
+        {
+            state.Diagnostics.Report(FletPackManifest.Code, refusal, state.Source, entry.Words[0].Span);
+            return false;
+        }
+        if (keyword != "dependency" || entry.Words.Count < 3)
+            return true;
+        if (FletPackManifest.MemberRefusal(entry.Words[1].Text, entry.Words[2].Text) is { } memberRefusal)
+        {
+            state.Diagnostics.Report(FletPackManifest.Code, memberRefusal, state.Source, entry.Words[1].Span);
+            return false;
+        }
+        if (++state.PackMembers > FletPackManifest.MaxMembers)
+        {
+            state.Diagnostics.Report(FletManifestSyntax.LimitCode,
+                $"A pack brings at most {FletPackManifest.MaxMembers} packages; split it into packs that bring packs.",
+                state.Source, entry.Words[1].Span);
+            return false;
+        }
+        return true;
     }
 
     private static string FirstWord(string line)
