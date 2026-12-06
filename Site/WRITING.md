@@ -66,7 +66,7 @@ export fun App(): Node {
 | `<Note>…</Note>`, `<Warning>…</Warning>` | an aside; a trap |
 | `<Upcoming branch="feat/x">…</Upcoming>` | a feature whose status is `branch:feat/x` |
 | `<Planned>…</Planned>` | a feature whose status is `planned` |
-| `<Term id="string">string</Term>` | a word defined in the glossary (`glossary#string`) |
+| `<Term id="string">string</Term>` | a word defined in the glossary (`glossary#string`): its id must be in `coverage/glossary.tsv`, which `node Site/tools/glossary.mjs --add <file of "id — definition" lines>` extends; that command also writes the glossary page |
 | `<Xref page="learn/11-mistakes">text</Xref>` | a link to another page, checked by the build |
 
 A feature whose status is `partial:<what>` is documented as available, with its limit written in the text.

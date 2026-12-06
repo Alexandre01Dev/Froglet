@@ -40,6 +40,10 @@ const pages = fs.readFileSync(path.join(site, "coverage", "pages.tsv"), "utf8").
         return { id, level, title };
     });
 const byId = new Map(pages.map((page) => [page.id, page]));
+const glossaryFile = path.join(site, "coverage", "glossary.tsv");
+const glossary = new Set(fs.existsSync(glossaryFile)
+    ? fs.readFileSync(glossaryFile, "utf8").split(/\r?\n/).slice(1).map((line) => line.split("\t")[0]).filter(Boolean)
+    : []);
 const part = (id) => id.split("/")[0];
 const content = path.join(site, "content", lang);
 
@@ -183,6 +187,9 @@ for (const id of wanted) {
     for (const target of targets) {
         if (!byId.has(target)) problems.push(`${id}: links to ${target}, which is not a page of the site`);
         linked.add(target);
+    }
+    for (const term of new Set([...source.matchAll(/<Term\s+id="([^"]+)"/g)].map((match) => match[1]))) {
+        if (!glossary.has(term)) problems.push(`${id}: <Term id="${term}"> has no entry in coverage/glossary.tsv (add it: node Site/tools/glossary.mjs --add <file>)`);
     }
     problems.push(...lostSpaces(source).map((line) => `${id}.fletx:${line}: an inline element starts or ends a line of running text; markup drops the line break there, and the space with it: move the break between two words`));
     fs.writeFileSync(path.join(stage, "shell", "gen", "current.flet"), moduleFor(page, examples, linked));

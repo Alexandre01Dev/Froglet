@@ -1,0 +1,48 @@
+id	term	definition
+algorithm	algorithm	A precise method for solving a problem, step by step, such as binary search.
+argument	argument	A value given to a function when it is called, received by one of its parameters.
+assignment	assignment	Storing a new value in an existing variable, written `name = value`.
+block	block	Lines between braces `{ }` that belong together, such as the body of an `if`, a loop or a function.
+bool	bool	The type `Bool`, whose only values are `true` and `false`.
+bug	bug	A mistake in a program.
+call	call	Running a function by writing its name followed by parentheses holding its arguments.
+capability	capability	A permission a project must state before its program may reach something outside it, such as files or the network.
+command	command	One line typed in a terminal and confirmed with Enter.
+comment	comment	A note for people in a program, starting with `//`, which the computer skips.
+compile-error	compile error	A mistake the compiler finds before the program runs; nothing runs, and its code starts with FLET1.
+compiler	compiler	The part of `frog` that reads and checks the whole program before it runs.
+condition	condition	A question whose answer is a Bool, such as `age >= 18`, that decides what an `if` or a `while` does.
+constant	constant	A name declared with `const`, whose value cannot change.
+declaration	declaration	The line that creates a name, such as `var score = 0` or `fun greet() { }`.
+diagnostic-code	diagnostic code	The code at the start of an error message, such as `FLET1202`, which names the kind of mistake.
+element	element	One of the values held in a list.
+escape	escape	A backslash and a character inside a String that stand for a special character, such as `\n` for a line break.
+field	field	One named value inside a record, such as the `name` of a `Pet`.
+float	float	The type `Float`: a number written with a decimal point, such as `3.5`.
+function	function	A piece of work that has a name, run by calling it.
+index	index	The position of an element in a list, counted from 0.
+input	input	Data that comes into a program from outside: what a person types, a file, the command line.
+int	int	The type `Int`: a whole number, such as `42` or `-7`.
+interpolation	interpolation	Putting the value of an expression inside a String, written `${expression}`.
+iteration	iteration	One pass through the block of a loop.
+key	key	What a map looks a value up by.
+list	list	A value holding other values in order, written `[1, 2, 3]`.
+local-variable	local variable	A variable declared inside a function or a block, which exists only there.
+loop	loop	A part of a program that runs again and again, written with `while` or `for`.
+map	map	A value holding key and value pairs, which finds a value by its key.
+method	method	A function that belongs to a value and is called after it and a dot, such as `list.add(3)`.
+output	output	What a program shows or writes when it runs.
+parameter	parameter	A name in a function's declaration that receives an argument when the function is called.
+path	path	The list of folders where the terminal looks for commands such as `frog` (written PATH).
+program	program	A list of instructions for a computer, written in a file.
+programming-language	programming language	A written language with strict rules in which people write programs.
+range	range	The numbers from a start up to an end left out, written `1..5`, used by `for` loops.
+record	record	A value that groups named fields describing one thing, declared with `record`.
+runtime-error	runtime error	A mistake found while the program runs; the program stops at that line, and its code starts with FLET2 or higher.
+scope	scope	The part of a program where a name can be used.
+source-code	source code	The text of a program as a person writes it.
+string	string	A piece of text, written between double quotes.
+terminal	terminal	A window where you type commands instead of clicking.
+type	type	The kind of a value, such as `Int`, `String` or `Bool`, which decides what can be done with it.
+value	value	A piece of data a program works on, such as `42`, `"frog"` or `true`.
+variable	variable	A name that holds a value, declared with `var`.

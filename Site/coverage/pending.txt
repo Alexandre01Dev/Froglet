@@ -391,6 +391,5 @@ history/timeline
 history/decisions
 history/tried-and-dropped
 changelog/index
-glossary
 search
 contributing
