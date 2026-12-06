@@ -16,7 +16,7 @@ export record Notice { text: String, error: Bool }
 
 // ───────── home, search, publisher ─────────
 
-export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String }
+export record Card { name: String, href: String, latest: String, description: String, downloads: String, ago: String, owner: String, initial: String, tone: String }
 
 export record HomeModel { chrome: Chrome, recent: List<Card>, popular: List<Card>, packages: String, versions: String, downloads: String }
 

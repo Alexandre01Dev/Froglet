@@ -3,15 +3,22 @@ include std.dom;
 include std.ui;
 include "site.moss" as s;
 include model as m;
-import parts.{Icon, Install, Hash, Empty, PillOf, SuggestList};
+import parts.{Icon, Install, Hash, Empty, PillOf, SuggestList, Avatar};
 
 /// Package cards in a grid, or what to do when there is none.
+/// Who the card's package belongs to: their avatar and name, or nothing when nobody owns it.
+fun CardOwner(c: m.Card): Node? {
+    if (c.owner == "") { return null; }
+    return <div class={s.cardOwner}><Avatar initial={c.initial} tone={c.tone}/><span>{c.owner}</span></div>;
+}
+
 export fun Cards(cards: List<m.Card>): Node {
     if (cards.length == 0) {
         return <Empty title="No package yet" text="Publish the first one with frog publish."/>;
     }
     return <ul class={s.cards}>{for (c in cards) <li><a class={s.card(link: true)} href={c.href}>
         <div class={s.cardTitle}><span class={s.cardName}>{c.name}</span><span class={s.pill}>{c.latest}</span></div>
+        {CardOwner(c)}
         <p class={s.cardDesc}>{c.description}</p>
         <div class={s.cardMeta}><span class={s.cardMetaItem}><Icon name="download" cls={s.icon}/>{c.downloads}</span><span class={s.cardMetaItem}><Icon name="clock" cls={s.icon}/>{c.ago}</span></div>
     </a></li>}</ul>;

@@ -108,6 +108,20 @@ export fun toneOf(tone: String): PillTone {
     return PillTone.plain;
 }
 
+export fun avatarToneOf(tone: String): AvatarTone {
+    if (tone == "green") { return AvatarTone.green; }
+    if (tone == "blue") { return AvatarTone.blue; }
+    if (tone == "violet") { return AvatarTone.violet; }
+    if (tone == "amber") { return AvatarTone.amber; }
+    return AvatarTone.plain;
+}
+
+/// An owner's round avatar: their initial on their colour (Web/PackageOwner.cs). Decorative: the owner's name is
+/// written beside it.
+export fun Avatar(initial: String, tone: String): Node {
+    return <span class={s.avatar(tone: avatarToneOf(tone))} aria-hidden="true">{initial}</span>;
+}
+
 /// A pill: a short status, with an icon before it when `icon` names one.
 export fun PillOf(p: m.Pill): Node {
     if (p.icon != "") {

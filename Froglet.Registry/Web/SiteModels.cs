@@ -13,7 +13,12 @@ public static class SiteModels
 
     public sealed record Notice(string Text, bool Error);
 
-    public sealed record Card(string Name, string Href, string Latest, string Description, string Downloads, string Ago);
+    /// <summary>
+    /// A package's card. <see cref="Owner"/> is who the package belongs to (empty when nobody does), drawn as a round
+    /// avatar: its <see cref="Initial"/> on the colour <see cref="Tone"/> (green, blue, violet, amber or plain).
+    /// </summary>
+    public sealed record Card(string Name, string Href, string Latest, string Description, string Downloads, string Ago,
+        string Owner, string Initial, string Tone);
 
     public sealed record HomeModel(Chrome Chrome, IReadOnlyList<Card> Recent, IReadOnlyList<Card> Popular, string Packages,
         string Versions, string Downloads);

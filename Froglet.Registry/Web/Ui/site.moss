@@ -648,6 +648,16 @@ style cardName {
     font-size: 16px
 }
 
+// Who owns the card's package: the avatar, then the name, under the title.
+style cardOwner {
+    display: flex
+    align: center
+    gap: 8px
+    margin: -2px 0 8px
+    color: fgMuted
+    font-size: 13px
+}
+
 style cardDesc {
     color: fgMuted
     font-size: 13px
@@ -754,6 +764,41 @@ style pill {
         pre {
             background: violetSoft
             color: violetFg
+        }
+    }
+}
+
+// An owner's round avatar: their initial on one of five tones chosen from their name (Web/PackageOwner.cs), the
+// pills' soft colours, AA in both themes.
+style avatar {
+    display: inline-flex
+    align: center
+    justify: center
+    shrink: 0
+    width: 22px
+    height: 22px
+    radius: 999px
+    font-size: 12px
+    font-weight: 600
+    line-height: 1
+    background: bgMuted
+    color: fgMuted
+    variant tone: plain | green | blue | violet | amber {
+        green {
+            background: accentSoft
+            color: accentSoftFg
+        }
+        blue {
+            background: infoSoft
+            color: infoFg
+        }
+        violet {
+            background: violetSoft
+            color: violetFg
+        }
+        amber {
+            background: warnSoft
+            color: warnFg
         }
     }
 }

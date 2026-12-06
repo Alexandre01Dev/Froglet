@@ -48,14 +48,23 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         long packages = await Store.PackageCountAsync(c);
         long versions = await Store.VersionCountAsync(c);
         long downloads = await Store.DownloadTotalAsync(c);
-        HomeModel model = new(await ChromeAsync(context), Cards(recent), Cards(popular), Format.Count(packages), Format.Count(versions),
+        HomeModel model = new(await ChromeAsync(context), await CardsAsync(recent, c), await CardsAsync(popular, c), Format.Count(packages), Format.Count(versions),
             Format.Count(downloads));
         return Show("Froglet packages", "HomePage", model);
     }
 
-    private static List<Card> Cards(IReadOnlyList<PackageSummary> packages) =>
-        packages.Select(package => new Card(package.Name, SafeUrl.Path("packages", package.Name), package.Latest ?? "",
-            package.Description ?? "No description.", Format.Count(package.Downloads), Format.Ago(package.UpdatedAt))).ToList();
+    /// <summary>The cards of <paramref name="packages"/>, each with its owner (<see cref="PackageOwner.Of"/>) and their avatar.</summary>
+    private async Task<List<Card>> CardsAsync(IReadOnlyList<PackageSummary> packages, CancellationToken c)
+    {
+        Dictionary<string, string> firstOwners = await Store.FirstOwnersAsync(packages.Select(package => package.Name).ToList(), c);
+        return packages.Select(package =>
+        {
+            string owner = PackageOwner.Of(package.Name, firstOwners.GetValueOrDefault(package.Name));
+            return new Card(package.Name, SafeUrl.Path("packages", package.Name), package.Latest ?? "",
+                package.Description ?? "No description.", Format.Count(package.Downloads), Format.Ago(package.UpdatedAt),
+                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner));
+        }).ToList();
+    }
 
     public async Task<IResult> Search(HttpContext context)
     {
@@ -63,7 +72,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         if (query.Length > 200)
             query = query[..200];
         List<PackageSummary> hits = await Store.SearchAsync(query, 50, context.RequestAborted);
-        SearchModel model = new(await ChromeAsync(context, query), query, FrogFormat.Count(hits.Count, "package", "packages"), Cards(hits));
+        SearchModel model = new(await ChromeAsync(context, query), query, FrogFormat.Count(hits.Count, "package", "packages"),
+            await CardsAsync(hits, context.RequestAborted));
         return Show("Search " + query, "SearchPage", model);
     }
 
@@ -328,7 +338,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         List<PackageSummary> packages = await Store.PackagesOfAsync(user.Id, c);
         List<SigningKey> keys = await Store.KeysAsync(user.Id, c);
         PublisherModel model = new(await ChromeAsync(context), user.Name, user.IsVerified, Format.Day(user.CreatedAt),
-            user.IsVerified ? Format.Day(user.VerifiedAt!.Value) : "", Cards(packages), KeyRows(keys, ""));
+            user.IsVerified ? Format.Day(user.VerifiedAt!.Value) : "", await CardsAsync(packages, c), KeyRows(keys, ""));
         return Show(user.Name, "PublisherPage", model);
     }
 
