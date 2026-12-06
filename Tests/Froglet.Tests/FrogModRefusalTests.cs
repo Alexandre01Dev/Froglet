@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using Froglet.Hosting;
 using Froglet.Packages.Mods;
+using Froglet.ProjectSystem;
 using Xunit;
 
 namespace Froglet.Tests;
@@ -553,7 +554,76 @@ public sealed class FrogModRefusalTests
         Assert.Throws<ArgumentNullException>(() => FrogModPolicy.Parse(null!, out _));
     }
 
+    [Theory]
+    [InlineData("archive=1KiB")]
+    [InlineData("unpacked=1KiB")]
+    [InlineData("files=1")]
+    [InlineData("code=1")]
+    [InlineData("instructions=1")]
+    [InlineData("time=1s")]
+    [InlineData("memory=16MiB")]
+    [InlineData("batch=1")]
+    public void EachLimitIsSetOnce(string limit)
+    {
+        string name = limit[..limit.IndexOf('=')];
+        FrogModPolicy.Parse($"mods limit {limit} {limit}", out IReadOnlyList<string> errors);
+        Assert.Equal([$"line 1: '{name}' is set twice: one setting says it."], errors);
+    }
+
+    [Fact]
+    public void TheFirstOfTwoSettingsIsKeptAndTheSecondNamed()
+    {
+        Assert.Equal(10, FrogModPolicy.Parse("mods limit files=10 files=20", out _).MaxFiles);
+        FrogModPolicy policy = FrogModPolicy.Parse("mods run all=wasm server=native", out IReadOnlyList<string> errors);
+        Assert.Equal(["line 1: 'server' is set twice: one setting says it."], errors);
+        Assert.Equal((FrogModRunner.Wasm, FrogModRunner.Wasm), (policy.Server, policy.Client));
+        Assert.Equal(1L << 30, FrogModPolicy.Default.MaxMemoryBytes);
+    }
+
+    [Theory]
+    [InlineData("mods limit files", "line 1: 'files' is not name=size (64MiB, 4096).")]
+    [InlineData("mods limit archive=9223372036854775807GiB", "line 1: 'archive=9223372036854775807GiB' is not name=size (64MiB, 4096).")]
+    [InlineData("mods limit archive=8589934592GiB", "line 1: 'archive=8589934592GiB' is not name=size (64MiB, 4096).")]
+    [InlineData("mods limit time=30", "line 1: 'time=30' is not time=<duration> (30s, 500ms, 2min).")]
+    [InlineData("mods trust ed25519:g123456789abcdef0123456789abcdef01234567",
+        "line 1: 'ed25519:g123456789abcdef0123456789abcdef01234567' is not a key id (ed25519: and 40 hex digits, as 'frog key show' prints it).")]
+    public void ASettingJustOutsideWhatIsReadSaysWhy(string text, string message)
+    {
+        FrogModPolicy.Parse(text, out IReadOnlyList<string> errors);
+        Assert.Equal([message], errors);
+        Assert.Equal(8589934591L << 30, Policy("mods limit archive=8589934591GiB").MaxArchiveBytes);
+    }
+
+    [Theory]
+    [InlineData("mods { api = \"1.x\" }", "\"1.x\"")]
+    [InlineData("mods { server = jit }", "jit")]
+    [InlineData("mods { trust = [\"ed25519:00\"] }", "\"ed25519:00\"")]
+    [InlineData("mods api", "api")]
+    [InlineData("mod { versions = \"nonsense\" }", "\"nonsense\"")]
+    [InlineData("mod { assets = a, assets = b }", "assets")]
+    public void AnErrorOfTheBlockPointsAtWhatIsWrong(string statement, string pointed)
+    {
+        string text = $"project g {{\n    {statement}\n}}\n";
+        IFletManifestDirectiveProvider provider = statement.StartsWith("mods", StringComparison.Ordinal)
+            ? new FrogModPolicyDirective()
+            : new FrogModProjectDirective(check: true);
+        FletProjectManifestResult result = FletProjectManifest.Parse(text, FletProjectManifest.DefaultFileName, [provider]);
+        Froglet.Diagnostics.Diagnostic error = Assert.Single(result.Diagnostics, diagnostic => diagnostic.Code == FrogModPolicy.LineCode);
+        Assert.Equal(pointed, text.Substring(error.Span.Start, error.Span.Length));
+    }
+
     // ───────────────────────────── a mod's own manifest ─────────────────────────────
+
+    [Theory]
+    [InlineData("mod game a\nmod game b", "line 2 of froglet.fletproj: 'mod game' appears twice: one setting says it.")]
+    [InlineData("mod versions ^1.0.0\nmod versions ^2.0.0", "line 2 of froglet.fletproj: 'mod versions' appears twice: one setting says it.")]
+    [InlineData("mod assets a\nmod assets b", "line 2 of froglet.fletproj: 'mod assets' appears twice: one setting says it.")]
+    [InlineData("mod versions nonsense", "line 1 of froglet.fletproj: 'nonsense' is not a version range: ")]
+    public void EachModProjectSettingIsSaidOnceAndChecked(string text, string message)
+    {
+        FrogModProject.Parse(text, out IReadOnlyList<string> errors);
+        Assert.StartsWith(message, Assert.Single(errors), StringComparison.Ordinal);
+    }
 
     [Fact]
     public void AModProjectReadsItsBlockAsItsLines()
