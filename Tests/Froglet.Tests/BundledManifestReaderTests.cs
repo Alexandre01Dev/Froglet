@@ -370,6 +370,11 @@ public sealed class BundledManifestReaderTests
         AssertRefused(Aliased.Replace("    modules       std.sample\n", "    kind          feature\n"), "list exactly one module");
 
     [Fact]
+    public void A_module_listed_as_internal_too_is_refused() =>
+        AssertRefused(Valid.Replace("internal      nativesample", "internal      std.sample.extra"),
+            "the module 'std.sample.extra' is listed twice");
+
+    [Fact]
     public void A_module_listed_in_two_fields_is_refused() =>
         AssertRefused(Aliased.Replace("aliases       sample", "aliases       std.sample"), "the module 'std.sample' is listed twice");
 
