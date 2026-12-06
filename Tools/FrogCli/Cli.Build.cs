@@ -25,6 +25,12 @@ internal sealed partial class Cli
         string? platform = TargetPlatform();
         if (_args.Flag("print-native-files"))
             return PrintNativeFiles(platform);
+        if (_args.Flag("mod"))
+        {
+            if (_args.Flag("lib") || platform is not null)
+                throw new CliUsageException("--mod builds a .fletmod, which runs wherever the game runs: no --lib, no --target.");
+            return BuildMod();
+        }
         FletBuildTarget target = platform is null ? FletBuildTarget.Native : FletPlatforms.TargetOf(platform);
         if (target == FletBuildTarget.Web)
         {

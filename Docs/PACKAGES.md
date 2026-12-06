@@ -1089,6 +1089,8 @@ project app {
   `forbid process` (or leave out `capability process`).
 * An embedder that builds its own host (`FletHostBuilder`) gets `FletRuntimeGrants.Unrestricted` unless it calls
   `UseGrants`: its own program, its own decision.
+* A game's mods are not packages: they arrive as verified bytecode in `.fletmod` archives, reach only the game modules
+  the game's `mods` lines allow, and never a capability (Docs/MODS.md).
 
 ### Escalation is visible and refused
 

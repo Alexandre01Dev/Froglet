@@ -82,6 +82,15 @@ public sealed class FletCCompiler
     }
 
     /// <summary>
+    /// Off by default. On, a host function the C backend has no C implementation of is called back through the
+    /// host by name, when its arguments and result are null, Bool, Int, Float or String: the unit then calls
+    /// <c>froglet_host_call</c>, <c>froglet_host_call_void</c> and <c>froglet_host_flush</c>, which the embedder
+    /// defines (a game's mod runner, over the pipe of the mod's confined process). See
+    /// CFunctionEmitter.HostCalls.cs.
+    /// </summary>
+    public bool HostCalls { get; init; }
+
+    /// <summary>
     /// The compiler switch of a profiling build (<c>frog run --native --tracy</c>, <c>frog diagnose</c>): every Froglet
     /// function is emitted with a profiler zone that carries its Froglet file, line and name, and the unit includes
     /// <c>froglet-tracy.h</c>. Off by default, and then the unit has no zone and no include: the switch adds lines,
@@ -550,6 +559,7 @@ public sealed class FletCCompiler
                     objects)
                 {
                     NativeFunction = NativeFunction,
+                    HostCalls = HostCalls,
                     KnownParameterClosures = known,
                     Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId),
                     Zone = ZoneOf(typed.Function, program && functionId == rootFunctionId),
