@@ -1,0 +1,11 @@
+// A character is a String of one code unit, or two for a character outside the BMP.
+fun charAt(text: String, index: Int): String {
+    return text.substring(index, 1)
+}
+
+String word = "pond"
+var at = 0
+while (at < word.length) {
+    print(at, charAt(word, at))
+    at += 1
+}

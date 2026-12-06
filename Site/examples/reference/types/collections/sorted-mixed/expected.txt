@@ -1,0 +1,7 @@
+SortedSet{1.5, 2}
+error FLET2508: A SortedSet orders numbers or Strings, one kind per collection, and cannot hold 'String' two here.
+  --> main.flet:5:1
+  |
+5 | keys.add("two")
+  | ^^^^^^^^^^^^^^^
+error: Runtime error

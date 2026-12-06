@@ -1,0 +1,7 @@
+three
+error FLET2005: Expected a value of type 'Int', found 'String'.
+  --> main.flet:4:5
+  |
+4 | Int n = count
+  |     ^
+error: Runtime error

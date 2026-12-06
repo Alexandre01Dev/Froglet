@@ -1,0 +1,4 @@
+Duration t = 1500ms
+Any boxed = t
+Float seconds = boxed
+print(seconds)

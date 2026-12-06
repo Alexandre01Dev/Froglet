@@ -1,0 +1,5 @@
+var stats = PersistentMap<String, Int>({hp: 3})
+var next = stats.set("mp", 1).remove("hp")
+print(stats, next)
+print(stats["hp"], stats.get("zz") ?? 0, stats.get("zz", 7), next.containsKey("mp"))
+for (key in next) { print(key) }

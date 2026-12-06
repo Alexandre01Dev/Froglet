@@ -1,0 +1,7 @@
+error FLET1216: Argument for parameter 'value' expects 'Int', but received 'String'.
+  --> main.flet:2:17
+  |
+2 | Int n = id<Int>("seven")
+  |                 ^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

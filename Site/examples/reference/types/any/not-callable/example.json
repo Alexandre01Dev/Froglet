@@ -1,0 +1,1 @@
+{ "id": "reference/types/any/not-callable", "expectCodes": ["FLET2028"], "expectExit": 2 }

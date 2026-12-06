@@ -1,0 +1,13 @@
+error FLET1235: Optional value type 'Int?' is already optional or cannot contain a value.
+  --> main.flet:1:10
+  |
+1 | Optional<Int?> twice = null
+  |          ^^^^
+
+error FLET1235: Type 'Null?' has an invalid or redundant optional form.
+  --> main.flet:2:1
+  |
+2 | Null? empty = null
+  | ^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

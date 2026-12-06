@@ -1,0 +1,4 @@
+Result<Int, String> parsed = Ok(1)
+match (parsed) {
+    Ok(v) => print(v)
+}

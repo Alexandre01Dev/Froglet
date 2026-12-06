@@ -1,0 +1,5 @@
+var ints = PersistentList<Int>([1, 2])
+PersistentList<Number> numbers = ints
+var ages = PersistentMap<String, Int>({kat: 3})
+PersistentMap<String, Any> loose = ages
+print(numbers, loose)

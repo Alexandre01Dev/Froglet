@@ -1,0 +1,5 @@
+fun inc(x: Int): Int { return x + 1 }
+Any stored = inc
+fun(Int): Int back = stored
+print(back(1))
+fun(String): Int wrong = stored

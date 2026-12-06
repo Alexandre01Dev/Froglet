@@ -1,0 +1,1 @@
+{ "id": "reference/types/bool/truth-no-narrowing", "expectCodes": ["FLET1245"], "expectExit": 1 }

@@ -1,0 +1,6 @@
+Number n = 3
+print(n + 0.5, typeOf(n))
+n = 2.5
+Float f = Float(n)
+Int i = Int(n)
+print(f, i)

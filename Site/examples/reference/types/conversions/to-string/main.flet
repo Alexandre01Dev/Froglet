@@ -1,0 +1,5 @@
+record Point { x: Int, y: Int }
+Int? missing = null
+var p = Point(x: 1, y: 2)
+print(String(42) + "!", str(1.5) + "?", str(p))
+print("p is ${p}, missing is ${missing}")

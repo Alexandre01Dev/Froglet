@@ -1,0 +1,7 @@
+include game.math as math
+
+math.Dir heading = math.Dir.South
+var word = match (heading) {
+    math.Dir.North => "up",
+    _ => "other"
+}

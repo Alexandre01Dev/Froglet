@@ -1,0 +1,8 @@
+record Timer {
+    wait: Duration
+    width: Length
+}
+
+Duration d
+Length l
+print(d, l, Timer(wait: 1s, width: 4px))

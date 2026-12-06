@@ -1,0 +1,6 @@
+var twice = fun(x: Int): Int => x * 2
+fun(Int): Int f = twice
+var loose = fun(x) => x
+print(f(4), loose("any"))
+fun(Int): Int g = loose
+print(g(1))

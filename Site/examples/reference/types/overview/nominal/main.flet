@@ -1,0 +1,4 @@
+record Meters { value: Float }
+record Seconds { value: Float }
+
+Meters m = Seconds(value: 1.0)

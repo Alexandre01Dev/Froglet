@@ -1,0 +1,13 @@
+error FLET1277: Type parameter 'T' is declared more than once on function 'pick'.
+  --> main.flet:1:13
+  |
+1 | fun pick<T, T>(a: T): T { return a }
+  |             ^
+
+error FLET1277: Type parameter 'String' of function 'wrap' has the name of an existing type; choose another name.
+  --> main.flet:2:10
+  |
+2 | fun wrap<String>(a: String): String { return a }
+  |          ^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

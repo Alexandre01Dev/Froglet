@@ -1,0 +1,1 @@
+{ "id": "reference/types/text/no-iteration", "expectCodes": ["FLET1219"], "expectExit": 1 }

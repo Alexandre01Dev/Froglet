@@ -1,0 +1,14 @@
+interface Named { fun name(): String }
+class Frog : Named { fun name(): String { return "frog" } }
+
+Int8 small = 5
+Int wide = small
+Float f = 2.5
+Float32 single = f
+String? maybe = "pond"
+Any anything = wide
+Named n = Frog()
+List<Int> items = [1, 2]
+ReadList<Int> view = items
+Optional<String> opt = maybe
+print(wide, single, anything, n.name(), view.length, opt.hasValue)

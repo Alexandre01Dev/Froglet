@@ -1,0 +1,1 @@
+{ "id": "reference/names/qualified/emit-elsewhere", "expectCodes": ["FLET1267"], "expectExit": 1 }

@@ -1,0 +1,129 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview", "reference/types/numbers"]}>
+        <p>
+            A conversion makes a value of one type from a value of another. Froglet has three kinds: implicit
+            conversions, which the compiler applies where a type is expected; calls such as <code>Int(x)</code>, which
+            compute a new value; and casts, <code>as</code> and <code>as?</code>, which never change a value but give it
+            a narrower static type after a test (<Xref page="reference/expressions/casts">Casts and is</Xref>). This
+            page lists every one and when it fails.
+        </p>
+
+        <h2>Implicit conversions</h2>
+        <p>
+            A value of type <code>S</code> is accepted where a <code>T</code> is expected, in a declaration, an
+            assignment, an argument, a return or a field, in these cases only:
+        </p>
+        <table>
+            <thead><tr><th>From <code>S</code></th><th>To <code>T</code></th><th>Checked</th></tr></thead>
+            <tbody>
+                <tr><td>an integer type</td><td>another integer type</td><td>the range, when it runs (<Diag code="FLET2005"/>)</td></tr>
+                <tr><td>an integer type</td><td>a float type</td><td>never fails</td></tr>
+                <tr><td>a float type</td><td>another float type</td><td>the range, when it runs (<Diag code="FLET2005"/>)</td></tr>
+                <tr><td>any number type</td><td><code>Number</code></td><td>never fails</td></tr>
+                <tr><td><code>T</code></td><td><code>T?</code>, <code>{"Optional<T>"}</code></td><td>never fails</td></tr>
+                <tr><td><code>T?</code></td><td><code>{"Optional<T>"}</code>, and back</td><td>never fails: one representation</td></tr>
+                <tr><td><code>Null</code></td><td>any nullable type, <code>Void</code></td><td>never fails</td></tr>
+                <tr><td>any non-null value</td><td><code>Any</code>; any value to <code>Any?</code></td><td>never fails</td></tr>
+                <tr><td><code>Any</code></td><td>any type</td><td>when it runs (<Diag code="FLET2005"/>, <Diag code="FLET2006"/>)</td></tr>
+                <tr><td>a class</td><td>its base classes and the interfaces it implements</td><td>never fails</td></tr>
+                <tr><td>a struct</td><td>the interfaces it implements</td><td>never fails</td></tr>
+                <tr><td><code>{"List<T>"}</code>, <code>{"Map<K, V>"}</code></td><td><code>{"ReadList<T>"}</code>, <code>{"ReadMap<K, V>"}</code>; the raw <code>List</code>, <code>Map</code></td><td>never fails</td></tr>
+                <tr><td>a covariant generic: record, enum, <code>Result</code>, persistent collection</td><td>the same with wider type arguments</td><td>never fails</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Nothing else converts without a call: not a float to an integer, not <code>Number</code> to a concrete
+            number, not a <code>Duration</code> or an <code>Angle</code> to a number, not a newtype to its underlying
+            type, not a number to a String. Each is <Diag code="FLET1215"/> in a declaration or an
+            assignment and <Diag code="FLET1216"/> as an argument. The variance of each generic type
+            is in <Xref page="reference/types/generics">Generics</Xref>.
+        </p>
+        <Example id="reference/types/conversions/implicit"/>
+
+        <h2>Int and Float</h2>
+        <Code text={"Int(value: Number): Int\nFloat(value: Number): Float"}/>
+        <ul>
+            <li><code>Int(x)</code> returns an integer of any width unchanged, as an <code>Int</code>, and truncates a float toward
+                zero: <code>Int(2.7)</code> is 2, <code>Int(-2.7)</code> is -2. A NaN, an infinity or a float whose
+                truncation is outside the Int range is <Diag code="FLET2009"/>; it never wraps and never saturates.
+                The largest float that converts is 9223372036854774784.0.</li>
+            <li><code>Float(x)</code> gives the nearest Float: exact up to 2<sup>53</sup>, rounded to even beyond. It
+                never fails. A Float comes back unchanged, NaN, the infinities and -0 included.</li>
+            <li>Both take any number type, <code>Number</code> or <code>Any</code>. A String, a Bool, a Duration, an Angle
+                or a nullable number is <Diag code="FLET1216"/>; a value that is not a number when it runs
+                is <Diag code="FLET3002"/>. Neither reads text.</li>
+            <li>Both allocate nothing and may be called in real-time callbacks.</li>
+        </ul>
+        <Example id="reference/types/conversions/int-float"/>
+        <Example id="reference/types/conversions/int-out-of-range"/>
+        <Example id="reference/types/conversions/no-parse"/>
+        <Example id="reference/types/conversions/dynamic-not-number"/>
+        <p>
+            No function reads a number from text yet. A program reads the digits itself:
+        </p>
+        <Example id="reference/types/conversions/parse-digits"/>
+        <p>
+            Rounding is not a conversion: <code>x.toFixed(digits)</code> writes a number with a fixed count of
+            decimals (<Xref page="std/core">std: core</Xref>).
+        </p>
+
+        <h2>To a String</h2>
+        <Code text={"str(value: Any): String\nString(value: Any): String"}/>
+        <ul>
+            <li><code>str(x)</code> and <code>String(x)</code> give the text <code>print</code> writes: numbers in the
+                invariant format, records as <code>Point(1, 2)</code>, collections with their elements, an object
+                through its <code>toString()</code> (<Xref page="reference/types/text">String and Char</Xref> has the
+                whole table).</li>
+            <li>They refuse an argument whose static type is nullable (<Diag code="FLET1216"/>); interpolation
+                takes it and writes <code>null</code>.</li>
+            <li><code>+</code> joins two Strings only: a String and a number is <Diag code="FLET1224"/>. Interpolate,
+                or call <code>str</code>.</li>
+        </ul>
+        <Example id="reference/types/conversions/to-string"/>
+        <Example id="reference/types/conversions/string-plus-number"/>
+        <Example id="reference/types/conversions/string-of-null"/>
+
+        <h2>Units</h2>
+        <ul>
+            <li>A number becomes a <code>Duration</code> or an <code>Angle</code> by a multiplication with a unit
+                value: <code>seconds * 1s</code>, <code>degrees * 1deg</code>.</li>
+            <li>There is no call that gives the number back: <code>Float(d)</code> is <Diag code="FLET1216"/>,
+                and <code>d as Float</code> is <Diag code="FLET1472"/> (whose message suggests <code>Float(x)</code>,
+                which does not compile). Through <code>Any</code>, where the unit is erased, <code>as Float</code> reads
+                the seconds or the radians.</li>
+            <li>A <code>Length</code> exposes its number and unit as <code>.value</code> and <code>.unit</code>.
+                See <Xref page="reference/types/units">Units and newtypes</Xref>.</li>
+        </ul>
+        <Example id="reference/types/conversions/units"/>
+        <Example id="reference/types/conversions/unit-cast"/>
+        <Example id="reference/types/conversions/unit-float-call"/>
+
+        <h2>Other conversions</h2>
+        <table>
+            <thead><tr><th>Conversion</th><th>Written</th><th>Fails</th></tr></thead>
+            <tbody>
+                <tr><td>to a newtype, and back</td><td><code>UserId(n)</code>, <code>id.value</code></td><td>never (<Xref page="reference/items/type-aliases">Type aliases and newtypes</Xref>)</td></tr>
+                <tr><td>a supertype to a subtype</td><td><code>x as T</code>, <code>x as? T</code></td><td><Diag code="FLET2012"/> for <code>as</code> (<Xref page="reference/expressions/casts">Casts and is</Xref>)</td></tr>
+                <tr><td>a List or Map to a persistent one</td><td><code>{"PersistentList<T>(list)"}</code>, <code>{"PersistentMap<K, V>(map)"}</code></td><td>never (<Xref page="reference/types/persistent">Persistent collections</Xref>)</td></tr>
+                <tr><td><code>T?</code> to <code>T</code></td><td><code>x ?? fallback</code>, a null test, <code>{"Optional<T>.value"}</code></td><td><Diag code="FLET2005"/> for an absent <code>.value</code> (<Xref page="reference/types/nullable">Nullable types</Xref>)</td></tr>
+                <tr><td>a String to UTF-8 bytes and back</td><td><code>toUtf8(text)</code>, <code>fromUtf8(bytes)</code></td><td>never (<Xref page="std/utf8">std: UTF-8</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A cast between two number types is <Diag code="FLET1472"/>: <code>3.7 as Int</code> does not compile,
+            nor does <code>n as Float</code> on an <code>Int</code> variable. Write <code>Int(x)</code> or <code>Float(x)</code>.
+        </p>
+
+        <h2>Tiers</h2>
+        <p>
+            <code>Int</code>, <code>Float</code>, <code>str</code> and <code>String</code> give the same results and
+            codes on the VM, typed IL, native C and the web build, which writes numbers in the same invariant format.
+            Typed IL converts an Int to a Float where the VM keeps the Int
+            (<Xref page="reference/types/numbers">Numeric types</Xref>).
+        </p>
+    </Page>;
+}

@@ -1,0 +1,3 @@
+var label = "x"
+label = 1
+print(label + 1)

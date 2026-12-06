@@ -1,0 +1,3 @@
+include "shapes/area.flet" as shapes
+
+print(shapes.area(2, 5))

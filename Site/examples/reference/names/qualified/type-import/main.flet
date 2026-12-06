@@ -1,0 +1,4 @@
+import models.player.Player
+
+Player kat = Player("Kat")
+print(kat.name, kat.kind(), Player.total())

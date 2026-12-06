@@ -1,0 +1,13 @@
+error FLET1294: Named argument 'width' is not supported: function values require positional arguments.
+  --> main.flet:4:9
+  |
+4 | print(f(width: 2, height: 3))
+  |         ^^^^^
+
+error FLET1294: Named argument 'height' is not supported: function values require positional arguments.
+  --> main.flet:4:19
+  |
+4 | print(f(width: 2, height: 3))
+  |                   ^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,5 @@
+var units = [1px, 1em]
+Length total = 0px
+for (u in units) {
+    total = total + u
+}

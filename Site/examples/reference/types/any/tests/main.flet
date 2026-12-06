@@ -1,0 +1,9 @@
+fun describe(value: Any?): String {
+    if (value == null) { return "nothing" }
+    if (value is Int n) { return "the Int ${n + 1}" }
+    var text = value as? String
+    if (text != null) { return "a String of ${text.length}" }
+    return "a ${typeOf(value)}"
+}
+
+print(describe(null), describe(41), describe("frog"), describe([1]))

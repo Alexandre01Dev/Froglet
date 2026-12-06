@@ -1,0 +1,21 @@
+export fun isOdd(value: Int): Bool {
+    return value % 2 != 0
+}
+
+export fun isEven(value: Int): Bool {
+    return !isOdd(value)
+}
+
+fun secret(): Int {
+    return 42
+}
+
+export record Vec {
+    x: Int
+    y: Int
+}
+
+export enum Dir {
+    North,
+    South
+}

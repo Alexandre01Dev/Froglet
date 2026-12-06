@@ -1,0 +1,1 @@
+{ "id": "reference/types/nullable/redundant", "expectCodes": ["FLET1235"], "expectExit": 1 }

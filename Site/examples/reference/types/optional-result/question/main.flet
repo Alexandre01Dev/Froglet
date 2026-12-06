@@ -1,0 +1,11 @@
+fun parse(text: String): Result<Int, String> {
+    if (text == "") { return Err("empty") }
+    return Ok(text.length)
+}
+
+fun twice(text: String): Result<Int, String> {
+    var n = parse(text)?
+    return Ok(n * 2)
+}
+
+print(twice("abc"), twice(""))

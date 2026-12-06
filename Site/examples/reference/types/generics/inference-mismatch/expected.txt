@@ -1,0 +1,7 @@
+error FLET1216: Argument for parameter 'b' expects 'Int', but received 'String'.
+  --> main.flet:2:15
+  |
+2 | print(pick(1, "one"))
+  |               ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

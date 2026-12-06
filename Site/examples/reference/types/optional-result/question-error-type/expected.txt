@@ -1,0 +1,7 @@
+error FLET1269: Cannot propagate error type 'String' into enclosing Result error type 'Int'.
+  --> main.flet:4:24
+  |
+4 |     var n = parse(text)?
+  |                        ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

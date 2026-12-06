@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'fun(String, String): String' to variable 'short' of type 'fun(String): String'.
+  --> main.flet:4:29
+  |
+4 | fun(String): String short = greet
+  |                             ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

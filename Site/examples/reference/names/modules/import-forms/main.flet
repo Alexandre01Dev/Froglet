@@ -1,0 +1,4 @@
+import game.math.isOdd
+import game.math.{isEven, Vec}
+
+print(isOdd(3), isEven(3), Vec(x: 1, y: 2))

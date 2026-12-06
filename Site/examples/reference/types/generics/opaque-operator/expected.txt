@@ -1,0 +1,7 @@
+error FLET1224: Operator '+' requires two numbers or two Strings, but found 'T' and 'T'.
+  --> main.flet:2:12
+  |
+2 |     return a + b
+  |            ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

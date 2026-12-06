@@ -1,0 +1,1 @@
+{ "id": "reference/types/generics/inference-mismatch", "expectCodes": ["FLET1216"], "expectExit": 1 }

@@ -1,0 +1,12 @@
+fun half(n: Int) {
+    if (n % 2 == 0) { return n / 2 }
+    return 0.5
+}
+
+fun label(n: Int) {
+    if (n > 0) { return 1 }
+    return "none"
+}
+
+print(half(4), half(3), label(1), label(0))
+Bool b = half(4)

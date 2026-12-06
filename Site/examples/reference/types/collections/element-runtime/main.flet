@@ -1,0 +1,6 @@
+// Run-time contracts check the kind of a collection, not its elements.
+fun load(): Any { return ["a", "b"] }
+
+List<Int> numbers = load()
+print(numbers, numbers.length)
+Int first = numbers[0]

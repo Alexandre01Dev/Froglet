@@ -1,0 +1,1 @@
+{ "id": "reference/types/generics/no-overload", "expectCodes": ["FLET1445"], "expectExit": 1 }

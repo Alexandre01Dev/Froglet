@@ -1,0 +1,3 @@
+defer runs
+finally runs
+Err(no)

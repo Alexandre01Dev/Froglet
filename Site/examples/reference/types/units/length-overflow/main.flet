@@ -1,0 +1,9 @@
+Duration d = 1s
+Length w = 1px
+for (i in 0..60) {
+    d = d * 1000000
+}
+print(d)
+for (i in 0..60) {
+    w = w * 1000000
+}

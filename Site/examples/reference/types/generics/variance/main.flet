@@ -1,0 +1,5 @@
+record Box<T> { value: T }
+Box<Int> exact = Box(value: 1)
+Box<Number> wide = exact
+Box<Any> wider = exact
+print(wide, wider)

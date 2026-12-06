@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'String' to variable 'speed' of type 'Float'.
+  --> main.flet:2:9
+  |
+2 | speed = "fast"
+  |         ^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

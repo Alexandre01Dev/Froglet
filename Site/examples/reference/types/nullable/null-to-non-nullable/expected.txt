@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'Null' to variable 'name' of type 'String'.
+  --> main.flet:1:15
+  |
+1 | String name = null
+  |               ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

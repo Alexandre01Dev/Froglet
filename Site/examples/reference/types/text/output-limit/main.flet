@@ -1,0 +1,9 @@
+var text = "x"
+var doublings = 0
+while (doublings < 15) {
+    text = text + text
+    doublings += 1
+}
+String shown = "${text}"
+print(text.length, shown.length, str(text).length)
+print(shown.substring(16360))

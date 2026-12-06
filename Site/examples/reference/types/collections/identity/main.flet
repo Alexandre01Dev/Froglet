@@ -1,0 +1,9 @@
+List<Int> a = [1, 2]
+List<Int> b = [1, 2]
+List<Int> c = a
+print(a == b, a == c)
+Map<Any, String> keys = {}
+keys[a] = "a"
+keys[1] = "one"
+keys[1.0] = "one point zero"
+print(keys.length, keys.get(b) ?? "absent", keys[1])

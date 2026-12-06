@@ -1,0 +1,6 @@
+fun outer(): Int {
+    var r = helper(1)
+    fun helper(n: Int): Int { return n + 1 }
+    return r
+}
+print(outer())

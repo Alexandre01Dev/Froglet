@@ -1,0 +1,7 @@
+error FLET1216: Argument for native parameter 'value' expects 'Number', but received 'String'.
+  --> main.flet:1:11
+  |
+1 | print(Int("42"))
+  |           ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

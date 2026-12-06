@@ -1,0 +1,1 @@
+{ "id": "reference/types/generics/explicit-check", "expectCodes": ["FLET1216"], "expectExit": 1 }

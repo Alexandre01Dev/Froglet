@@ -1,0 +1,7 @@
+include models.combat as combat
+
+on combat.damaged(amount) {
+    print("took", amount)
+}
+
+combat.hit(3)

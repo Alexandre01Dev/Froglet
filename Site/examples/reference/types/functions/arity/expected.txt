@@ -1,0 +1,7 @@
+error FLET1205: Function value expects 1 argument(s), but received 2.
+  --> main.flet:3:7
+  |
+3 | print(f(1, 2))
+  |       ^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1205 shows why, with an example and its fix.

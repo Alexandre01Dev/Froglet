@@ -1,0 +1,6 @@
+String name = "frog"
+String joined = name + "let"
+String empty = ""
+print(joined, joined.length, empty.length, typeOf(name))
+print("é".length, "😀".length, "é".length)
+print(joined == "froglet", "ab" == "a" + "b", name.toUpper(), name)

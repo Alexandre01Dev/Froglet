@@ -1,0 +1,6 @@
+// Strings have no < : a SortedSet orders them by UTF-16 code unit.
+SortedSet<String> words = SortedSet()
+for (w in ["pond", "Frog", "apple", "lily"]) {
+    words.add(w)
+}
+print(words)

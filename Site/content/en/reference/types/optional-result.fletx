@@ -1,0 +1,84 @@
+// covers: lang.errors.question-mark lang.errors.result-helpers language.result-propagation types.result
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/nullable", "reference/statements/match"]}>
+        <p>
+            Two built-in types say that a value may be missing. <code>T?</code>, also written <code>{"Optional<T>"}</code>,
+            is a value or <code>null</code>, and is described in <Xref page="reference/types/nullable">Nullable types</Xref>. The
+            type <code>{"Result<T, E>"}</code> is a value or an error: <code>Ok(value)</code> or <code>Err(error)</code>. A function that can fail
+            for a reason the caller should handle returns a Result; one whose only failure is "not found"
+            returns a <code>T?</code>. Exceptions are in <Xref page="reference/statements/try">try, catch, finally and throw</Xref>,
+            and how to choose in <Xref page="book/ch09-02-result-optional">the Book</Xref>.
+        </p>
+        <Code text={"resultType = \"Result\" \"<\" typeRef \",\" typeRef \">\" ;\nresultValue = \"Ok\" \"(\" expression \")\" | \"Err\" \"(\" expression \")\" ;\npropagate  = postfix \"?\" ;"}/>
+        <Example id="reference/types/optional-result/optional-or-result"/>
+
+        <h2>Result</h2>
+        <ul>
+            <li><code>{"Result<T, E>"}</code> is a built-in enum with two variants, <code>Ok(T)</code> and <code>Err(E)</code>. It takes
+                exactly two type arguments (<Diag code="FLET1258"/>), and the name cannot be declared again
+                (<Diag code="FLET1257"/>).</li>
+            <li><code>Ok(value)</code> and <code>Err(error)</code> build one, unqualified: <code>Result.Ok(1)</code> is <Diag code="FLET1253"/>.
+                The payload is checked against the expected Result (<Diag code="FLET1215"/>); without one, its type
+                is inferred.</li>
+            <li>A Result is read with <code>match</code>, whose patterns are <code>Ok(x)</code> and <code>Err(e)</code>, or <code>Result.Ok(x)</code> and <code>Result.Err(e)</code>. A
+                match must cover both, or have <code>_</code> (<Diag code="FLET1254"/>;
+                <Xref page="reference/patterns">Patterns</Xref>).</li>
+            <li>It is a value: equal variants with equal payloads are <code>==</code>. It displays as <code>Ok(2)</code>, <code>Err(odd)</code>,
+                and <code>typeOf</code> gives <code>Result</code>: the type arguments are erased.</li>
+            <li>It is covariant: a <code>{"Result<Int, String>"}</code> is a <code>{"Result<Number, Any>"}</code>.</li>
+            <li>Result is not a user generic: it cannot be extended, and a program's own generic enum is written with
+                its own name (<Xref page="reference/types/generics">Generics</Xref>).</li>
+        </ul>
+        <Example id="reference/types/optional-result/result"/>
+        <Example id="reference/types/optional-result/payload-type"/>
+        <Example id="reference/types/optional-result/reserved"/>
+        <Example id="reference/types/optional-result/two-arguments"/>
+        <Example id="reference/types/optional-result/qualified-constructor"/>
+        <Example id="reference/types/optional-result/exhaustive"/>
+        <Example id="reference/types/optional-result/covariant"/>
+
+        <h2>The ? operator</h2>
+        <p>
+            <code>expr?</code>, written right after a Result, gives its <code>Ok</code> payload, or returns
+            its <code>Err</code> from the current function at once.
+        </p>
+        <ul>
+            <li>The operand must be a <code>{"Result<T, E>"}</code>, and the function must declare a result type <code>{"Result<U, F>"}</code> (<Diag code="FLET1268"/> for
+                either). The value of <code>expr?</code> has the type <code>T</code>.</li>
+            <li><code>E</code> must be assignable to <code>F</code> (<Diag code="FLET1269"/>); when either is <code>Any</code>, the error is
+                checked when it is returned (<Diag code="FLET2005"/>).</li>
+            <li>The operand is evaluated once. The early return is an ordinary return: <code>defer</code> actions run, last first,
+                and enclosing <code>finally</code> blocks run before the function returns.</li>
+            <li><code>?</code> is not null-coalescing: on a <code>T?</code> it is <Diag code="FLET1268"/>. Write <code>?? fallback</code> or a test.</li>
+            <li>With <code>await</code>, <code>await load()?</code> applies <code>?</code> to the awaited Result
+                (<Xref page="reference/expressions/await">await</Xref>).</li>
+        </ul>
+        <Example id="reference/types/optional-result/question"/>
+        <Example id="reference/types/optional-result/question-cleanup"/>
+        <Example id="reference/types/optional-result/question-outside"/>
+        <Example id="reference/types/optional-result/question-error-type"/>
+        <Example id="reference/types/optional-result/question-not-result"/>
+
+        <h2>No helper methods</h2>
+        <p>
+            A Result has no members: <code>or</code>, <code>orElse</code>, <code>orNull</code>, <code>must</code> and <code>context</code> do not
+            exist (<Diag code="FLET1213"/>). Use <code>match</code>.
+        </p>
+        <Example id="reference/types/optional-result/no-helpers"/>
+        <Planned>
+            Helpers such as <code>or(value)</code>, <code>orNull()</code>, <code>must()</code> and <code>context(message)</code> are
+            named in the specification as possible additions; none is decided.
+        </Planned>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL: Result and <code>?</code> are lowered on both, with the same output for every example
+                above.</li>
+            <li>native C: Result is emitted as a sum type, with <code>?</code>.</li>
+            <li>web: a function that takes or returns a Result is refused: the check of its type is not in the web build yet (<Diag code="FLETJS006"/>).</li>
+        </ul>
+    </Page>;
+}

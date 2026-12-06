@@ -1,0 +1,1 @@
+{ "id": "reference/names/qualified/use-unknown", "expectCodes": ["FLET1601"], "expectExit": 1 }

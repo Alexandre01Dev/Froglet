@@ -1,0 +1,3 @@
+Result<Int, String> exact = Ok(2)
+Result<Number, Any> wide = exact
+print(wide)

@@ -1,0 +1,2 @@
+List<Int> items = [1]
+assert(items.length)

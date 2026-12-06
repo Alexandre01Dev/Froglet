@@ -1,0 +1,7 @@
+error FLET1224: Operator '+' requires two numbers or two Strings, but found 'Bool' and 'Int'.
+  --> main.flet:2:13
+  |
+2 | Int count = flag + 1
+  |             ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

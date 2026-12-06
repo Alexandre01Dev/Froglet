@@ -1,0 +1,10 @@
+List<Int> scores = [3, 1, 2]
+Map<String, Int> ages = {kat: 3, "lily": 5}
+Set<String> seen = Set()
+Deque<Int> queue = Deque<Int>()
+PriorityQueue<String> jobs = PriorityQueue()
+SortedMap<Int, String> ranks = SortedMap()
+SlotMap<String> things
+List<Int> empty
+print(scores, ages, seen, queue, ranks, things.length, empty)
+print(typeOf(seen), typeOf(jobs), typeOf(things))

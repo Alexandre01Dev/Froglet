@@ -1,0 +1,7 @@
+error FLET1218: Type 'T' has no property 'length'.
+  --> main.flet:2:18
+  |
+2 |     return value.length
+  |                  ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

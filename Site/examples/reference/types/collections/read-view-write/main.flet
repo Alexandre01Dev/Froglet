@@ -1,0 +1,4 @@
+List<Int> scores = [1, 2]
+ReadList<Int> view = scores
+view.add(3)
+view[0] = 5

@@ -1,0 +1,7 @@
+var score = 0
+score = "reset"
+print(score)
+
+var speed: Float = 300.0
+Int lives = 3
+print(speed, lives)

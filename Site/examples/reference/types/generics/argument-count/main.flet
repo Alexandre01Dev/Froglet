@@ -1,0 +1,4 @@
+fun id<T>(value: T): T { return value }
+record Box<T> { value: T }
+print(id<Int, String>(1))
+Box<Int, Int> b = Box(value: 1)

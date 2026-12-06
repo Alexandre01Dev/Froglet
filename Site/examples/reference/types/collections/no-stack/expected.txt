@@ -1,0 +1,19 @@
+error FLET1214: Unknown type 'Stack'.
+  --> main.flet:1:1
+  |
+1 | Stack<Int> undo = Stack()
+  | ^^^^^
+
+error FLET1225: Type 'Stack' does not accept 1 type argument(s).
+  --> main.flet:1:1
+  |
+1 | Stack<Int> undo = Stack()
+  | ^^^^^^^^^^
+
+error FLET1204: Undefined function 'Stack'.
+  --> main.flet:1:19
+  |
+1 | Stack<Int> undo = Stack()
+  |                   ^^^^^
+error: Compilation failed: 3 errors
+  → frog explain FLET1214 shows why, with an example and its fix.
