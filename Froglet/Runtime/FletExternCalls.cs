@@ -215,6 +215,13 @@ internal static unsafe class FletExternCalls
                 if (parameter.IsList)
                 {
                     FletList list = arguments[index].AsList();
+                    // A count the library takes in a narrower integer is never cut short: the call is refused.
+                    if (!parameter.IsReference && list.Count > parameter.CountMaximum)
+                    {
+                        throw new FletExternContractException(
+                            $"Extern function '{declaration.Name}' was given a '{parameter.FletTypeName}' of " +
+                            $"{list.Count} elements, more than its count, a '{parameter.CountCName}', can hold.");
+                    }
                     FletListForm sameWidth = SameWidthForm(parameter.Scalar);
                     // UInt64 has no list form of its own width: its general form is not a C array, so never pin it.
                     if (list.Count > 0 && sameWidth != FletListForm.General && list.Form == sameWidth)
@@ -690,7 +697,7 @@ internal static unsafe class FletExternCalls
             }
 
             Type[] types = parameter.IsReference ? [typeof(nint)]
-                : parameter.IsList ? [typeof(nint), typeof(nuint)]
+                : parameter.IsList ? [typeof(nint), parameter.CountClrType]
                 : [parameter.ClrScalarType];
             foreach (Type type in types)
             {

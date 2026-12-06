@@ -2487,6 +2487,7 @@ constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
 | `Float` / `Float64` | `double` | |
 | `Void` (result only) | `void` | the call's value is `null` |
 | `List<T>` of any type above but `Void` (parameter only) | `T *` at its C width, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count — `List<Float32>` is `float *, size_t`, `List<UInt8>` is `uint8_t *, size_t` |
+| `xs: List<T> count N`, `N` an integer type (parameter only) | `T *`, followed by `N`'s C type | the count as the header declares it: `bytes: List<UInt8> count UInt32` is `uint8_t *, uint32_t`, `count CULong` is `unsigned long`; a list longer than `N` holds is `FLET2005` before the call, never a count cut short |
 | a `record` whose fields are all of the scalar types above | a `struct` of those fields, in declaration order | passed and returned by value |
 | `String` | `const char *` | NUL-terminated UTF-8; going in a copy valid for the call, coming back decoded at once |
 | `String?` | `const char *` | `null` is `NULL`, both ways |
@@ -2497,6 +2498,17 @@ constantLiteral = ["-"], (INTEGER | FLOAT) | STRING | "true" | "false" ;
 | `ref h: H` (parameter only) | `T **` | the handle's pointer, `NULL` while it holds none; what the library writes there is the handle's afterwards |
 | `ref x: T`, `T` a number type, `Bool` or `Pointer[?]` (parameter only) | `T *` | an out or in-out parameter: `ref n: Int` is `int64_t *`, `ref p: Pointer?` is `void **` |
 | `ref xs: List<T>` (parameter only) | `T *` | the elements **without** their count, for a function that takes the count elsewhere |
+
+**Counts.** A C function whose count is not a `size_t` — zlib's `crc32(uLong crc, const Bytef *buf, uInt len)`,
+`uint32_t f(char *buffer, uint32_t capacity)` — names its count's type after the list: `buf: List<UInt8> count
+UInt32` passes the elements, then their number as a `uint32_t`, so the library is never told of more elements than the
+list holds. `count` is contextual, read only after an extern parameter's type; the count is any integer type, `CLong`
+and `CULong` included, and is written in C as the header writes it (`long`, `unsigned long`). A list longer than the
+count's type holds — 256 elements for `count UInt8` — is `FLET2005` at the call, on every backend; since a list holds
+at most 2147483591 elements, only a count narrower than 32 bits can be too small. `count` on anything but a list passed
+with its count (a scalar, a record, a `ref` list, which crosses without one) and a count that is not an integer type
+are `FLET1852`. The count follows the pointer; a function taking its count first is wrapped or declared with the
+count as its own parameter and the list as `ref`.
 
 **Strings.** A `String` argument is a fresh UTF-8 copy ending in a zero byte, freed when the call returns; a lone
 surrogate is encoded as U+FFFD. A String holding U+0000 is `FLET2005` — a C string would end there — so bytes that

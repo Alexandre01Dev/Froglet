@@ -1040,7 +1040,7 @@ internal sealed partial class Parser
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ParameterSyntax> parameters = ParseParameterList();
+        List<ParameterSyntax> parameters = ParseParameterList(externParameters: true);
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         TypeReferenceSyntax? returnType = ParseOptionalReturnType(out SyntaxToken? returnTypeColon);
 
@@ -1172,12 +1172,16 @@ internal sealed partial class Parser
             closeParenthesis);
     }
 
-    private List<ParameterSyntax> ParseParameterList()
+    /// <summary>
+    /// A parameter list; an extern's (<paramref name="externParameters"/>) may give a list parameter its count's
+    /// C type, <c>bytes: List&lt;UInt8&gt; count UInt32</c>, where <c>count</c> is contextual like <c>free</c>.
+    /// </summary>
+    private List<ParameterSyntax> ParseParameterList(bool externParameters = false)
     {
         List<ParameterSyntax> parameters = [];
         while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
         {
-            parameters.Add(ParseParameter());
+            parameters.Add(ParseParameter(externParameters));
             if (Current.Kind != SyntaxKind.CommaToken)
                 break;
             NextToken();
@@ -1346,7 +1350,7 @@ internal sealed partial class Parser
         return Peek(offset + length).Kind == SyntaxKind.QuestionToken ? length + 1 : length;
     }
 
-    private ParameterSyntax ParseParameter()
+    private ParameterSyntax ParseParameter(bool externParameter = false)
     {
         SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
@@ -1358,6 +1362,15 @@ internal sealed partial class Parser
             type = ParseTypeReference();
         }
 
+        SyntaxToken? countKeyword = null;
+        TypeReferenceSyntax? countType = null;
+        if (externParameter && type is not null && Current.Kind == SyntaxKind.IdentifierToken &&
+            Current.Text == "count" && Peek(1).Kind == SyntaxKind.IdentifierToken)
+        {
+            countKeyword = NextToken();
+            countType = ParseTypeReference();
+        }
+
         SyntaxToken? equalsToken = null;
         ExpressionSyntax? defaultValue = null;
         if (Current.Kind == SyntaxKind.EqualsToken)
@@ -1366,7 +1379,8 @@ internal sealed partial class Parser
             defaultValue = ParseBinaryExpression();
         }
 
-        return new ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue);
+        return new ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword,
+            countType);
     }
 
     private TypeReferenceSyntax ParseTypeReference()

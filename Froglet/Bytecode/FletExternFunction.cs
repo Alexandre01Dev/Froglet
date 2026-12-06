@@ -44,7 +44,8 @@ public enum FletExternScalar : byte
 
 /// <summary>
 /// How one Froglet parameter or return value crosses the C ABI: a scalar passed by value, a list of scalars
-/// passed as a pointer to its first element followed by a <c>size_t</c> element count, or a record passed and
+/// passed as a pointer to its first element followed by its element count (a <c>size_t</c>, or the integer its
+/// <c>count</c> names), or a record passed and
 /// returned by value as the C struct of its fields.
 /// </summary>
 /// <remarks>
@@ -64,6 +65,50 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
     /// back when the call returns — or, for a list, to its elements.
     /// </summary>
     public bool IsReference { get; init; }
+
+    /// <summary>
+    /// The C integer a list's element count crosses as, written <c>bytes: List&lt;UInt8&gt; count UInt32</c>;
+    /// <see cref="FletExternScalar.Void"/> for the default, <c>size_t</c>. A list longer than the count's type can
+    /// hold is refused before the call (FLET2005), never cut short.
+    /// </summary>
+    public FletExternScalar CountScalar { get; init; }
+
+    /// <summary>
+    /// The C spelling of the count: the header's own type, so <c>count CULong</c> is <c>unsigned long</c> and not
+    /// the fixed-width integer it has the size of; <c>size_t</c> by default.
+    /// </summary>
+    public string CountCName => WrittenCountCName ?? "size_t";
+
+    // Null for the default count, so that default(FletExternType) is the same type as one spelled out.
+    private string? WrittenCountCName { get; init; }
+
+    /// <summary>The largest element count the count's C type holds.</summary>
+    public long CountMaximum => CountScalar switch
+    {
+        FletExternScalar.Int8 => sbyte.MaxValue,
+        FletExternScalar.UInt8 => byte.MaxValue,
+        FletExternScalar.Int16 => short.MaxValue,
+        FletExternScalar.UInt16 => ushort.MaxValue,
+        FletExternScalar.Int32 => int.MaxValue,
+        FletExternScalar.UInt32 => uint.MaxValue,
+        _ => long.MaxValue
+    };
+
+    /// <summary>The fixed-width C spelling of the count's scalar (<c>uint8_t</c>), or <c>size_t</c>.</summary>
+    public string CScalarNameOfCount => CountScalar == FletExternScalar.Void
+        ? "size_t"
+        : new FletExternType(CountScalar).CScalarName;
+
+    /// <summary>The CLR type the count is passed as through an unmanaged function pointer.</summary>
+    public Type CountClrType => CountScalar == FletExternScalar.Void
+        ? typeof(nuint)
+        : new FletExternType(CountScalar).ClrScalarType;
+
+    /// <summary>
+    /// This list with its count crossing as <paramref name="scalar"/>, spelled <paramref name="cName"/> in C.
+    /// </summary>
+    public FletExternType WithCount(FletExternScalar scalar, string cName) =>
+        this with { CountScalar = scalar, WrittenCountCName = cName };
 
     /// <summary>Whether the C value is a pointer Froglet represents: a <c>Pointer</c> or a <c>String</c>.</summary>
     public bool IsPointerShaped => !IsList && !IsRecord &&
@@ -112,14 +157,16 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
     public IReadOnlyList<FletExternScalar> RecordFields => _recordFields ?? [];
 
     /// <summary>
-    /// Two extern types are the same C type: the same scalar, list-ness, record, nullability and reference.
+    /// Two extern types are the same C type: the same scalar, list-ness, record, nullability, reference and count.
     /// </summary>
     public bool Equals(FletExternType other) =>
         Scalar == other.Scalar && IsList == other.IsList && _recordSlot == other._recordSlot &&
-        IsNullable == other.IsNullable && IsReference == other.IsReference;
+        IsNullable == other.IsNullable && IsReference == other.IsReference && CountScalar == other.CountScalar &&
+        string.Equals(CountCName, other.CountCName, StringComparison.Ordinal);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Scalar, IsList, _recordSlot, IsNullable, IsReference);
+    public override int GetHashCode() =>
+        HashCode.Combine(Scalar, IsList, _recordSlot, IsNullable, IsReference, CountScalar, CountCName);
 
     /// <summary>The Froglet type this C type is written as in an extern declaration, without <c>ref</c>.</summary>
     public string FletTypeName => IsRecord
@@ -282,7 +329,7 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
     public override string ToString() => IsRecord
         ? $"struct {_recordName}"
         : IsReference ? PointerTo(CScalarName)
-        : IsList ? $"{CScalarName} *, size_t" : CScalarName;
+        : IsList ? $"{CScalarName} *, {CountCName}" : CScalarName;
 
     // `void *` becomes `void **`, `int32_t` becomes `int32_t *`.
     private static string PointerTo(string cType) => cType.EndsWith('*') ? cType + "*" : cType + " *";
