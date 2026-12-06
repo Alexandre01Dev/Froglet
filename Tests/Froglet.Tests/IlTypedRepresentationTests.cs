@@ -646,6 +646,71 @@ public sealed class IlTypedRepresentationTests
         AssertSameAsVm(source);
     }
 
+    private const string ManyOverrides = """
+        abstract class Shape {
+            fun scale(k: Int): Int { return k; }
+            abstract fun name(): String;
+        }
+        class S0 extends Shape { override fun scale(k: Int): Int { return k * 2; }
+            override fun name(): String { return "s0"; } }
+        class S1 extends Shape { override fun scale(k: Int): Int { return k * 3; }
+            override fun name(): String { return "s1"; } }
+        class S2 extends Shape { override fun scale(k: Int): Int { return k * 4; }
+            override fun name(): String { return "s2"; } }
+        class S3 extends Shape { override fun scale(k: Int): Int { return k * 5; }
+            override fun name(): String { return "s3"; } }
+        class S4 extends Shape { override fun scale(k: Int): Int { return k * 6; }
+            override fun name(): String { return "s4"; } }
+        class S5 extends Shape { override fun scale(k: Int): Int { return k * 7; }
+            override fun name(): String { return "s5"; } }
+        class S6 extends Shape { override fun scale(k: Int): Int { return k * 8; }
+            override fun name(): String { return "s6"; } }
+        class S7 extends Shape { override fun scale(k: Int): Int { return k * 9; }
+            override fun name(): String { return "s7"; } }
+        class S8 extends Shape { override fun scale(k: Int): Int { return k * 10; }
+            override fun name(): String { return "s8"; } }
+        class Plain extends Shape { override fun name(): String { return "plain"; } }
+        class Deeper extends S3 { override fun scale(k: Int): Int { return -k; } }
+        fun shapes(): List<Shape> {
+            List<Shape> all = [];
+            all.add(S0()); all.add(S1()); all.add(S2()); all.add(S3()); all.add(S4()); all.add(S5());
+            all.add(S6()); all.add(S7()); all.add(S8()); all.add(Plain()); all.add(Deeper());
+            return all;
+        }
+        """;
+
+    /// <summary>
+    /// A method more classes implement than a chain of type tests tries: the call jumps through a table indexed by
+    /// the receiver's class id, to each class's own implementation (inherited, overridden, overridden again), as the
+    /// virtual machine finds it — and calls it directly, with nothing allocated, where it used to call it by name.
+    /// </summary>
+    [Fact]
+    public void ManyOverrides_DispatchLikeTheVm() => AssertSameAsVm(ManyOverrides + "\n" + """
+        Int total = 0;
+        String names = "";
+        for (shape in shapes()) {
+            total += shape.scale(10);
+            names += shape.name() + " ";
+        }
+        print(str(total));
+        print(names);
+        """);
+
+    [Fact]
+    public void ManyOverrides_AllocateNothingPerCall() => AssertNoAllocationPerIteration(ManyOverrides + "\n" + """
+        fun kernel(iterations: Int): Int {
+            List<Shape> all = shapes();
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Shape shape = all[index % all.length];
+                total += shape.scale(index);
+                index += 1;
+            }
+            return total;
+        }
+        """);
+
     /// <summary>
     /// A List of Ints is held as longs: building, rewriting and iterating one allocates what a
     /// <c>List&lt;long&gt;</c> does, and storing anything else in it moves it to the general form, invisibly.

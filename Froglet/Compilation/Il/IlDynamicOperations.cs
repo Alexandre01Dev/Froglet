@@ -550,6 +550,10 @@ public static class IlDynamicOperations
     public static FletValue CallFunctionValue(int contextId, FletValue target, FletValue[] arguments) =>
         Contexts[contextId].CallFunctionValue(target, arguments);
 
+    /// <summary>The class id of an object, or -1 for anything else: the index of a class-id dispatch table.</summary>
+    public static int ObjectClassId(object? reference) =>
+        reference is FletObject target ? target.ClassDefinition.Id : -1;
+
     public static FletValue CallObjectMethod(FletValue receiver, string memberName, FletValue[] arguments)
     {
         if (receiver.Kind != FletValueKind.Object)
