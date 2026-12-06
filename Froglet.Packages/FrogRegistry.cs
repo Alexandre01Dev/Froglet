@@ -408,7 +408,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             Sandbox: package.Sandbox.IsEmpty
                 ? null
                 : FletCommandSandbox.Keys.Where(key => package.Sandbox.Get(key).Count > 0)
-                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal)),
+                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal),
             Kind: package.IsPack ? FrogPublishedVersion.PackKind : null)
         {
             Ai = skills.Count == 0
