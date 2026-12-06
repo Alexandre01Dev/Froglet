@@ -1122,14 +1122,43 @@ public static class IlDynamicOperations
             return result;
         }
 
+        // Contract (by reference) to the enum name or class an earlier check accepted for it. The virtual machine's
+        // rule answers an enum value from its enum name alone (Result aside, whose payload is checked), and an object
+        // from its class alone, but an enum or class name is a contract it does not resolve once: each check unwraps
+        // the name, hashes it, scans the records and compares type names. A token kept once a check has said yes
+        // skips all of that: the self-hosted compiler's lexer stores a SyntaxKind into a typed field per token.
+        // Contract strings come from the module's definitions, so they are few; the cap guards against built ones.
+        private const int MaximumAcceptedContracts = 4096;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _acceptedByContract =
+            new(ReferenceEqualityComparer.Instance);
+
         /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
-        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
-            FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
+        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName)
+        {
+            object? token = value.Kind switch
+            {
+                FletValueKind.Enum when value.AsEnum().EnumName is var enumName && enumName != FletTypeFacts.Result =>
+                    enumName,
+                FletValueKind.Object => value.AsObject().ClassDefinition,
+                _ => null
+            };
+            if (token is null)
+                return FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
+            if (_acceptedByContract.TryGetValue(expectedTypeName, out object? accepted) &&
+                ReferenceEquals(accepted, token))
+            {
+                return true;
+            }
+            bool assignable = FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
+            if (assignable && _acceptedByContract.Count < MaximumAcceptedContracts)
+                _acceptedByContract[expectedTypeName] = token;
+            return assignable;
+        }
 
         public void EnsureFieldAssignable(FletValue value, FletField field)
         {
-            if (field.TypeName is not null && !FletVirtualMachine.IsRuntimeValueAssignableTo(
-                    module, value, field.RuntimeTypeName ?? field.TypeName))
+            if (field.TypeName is not null && !IsRuntimeValueAssignableTo(
+                    value, field.RuntimeTypeName ?? field.TypeName))
             {
                 throw new InvalidOperationException(
                     $"FLET2403: Field '{field.Name}' expects '{field.TypeName}', " +

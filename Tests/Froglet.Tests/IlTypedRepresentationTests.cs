@@ -646,6 +646,77 @@ public sealed class IlTypedRepresentationTests
         AssertSameAsVm(source);
     }
 
+    /// <summary>
+    /// A field whose contract is an enum, a class or a Result is checked as the virtual machine checks it, after
+    /// a store of the right type has been accepted (the IL keeps what a contract accepted): a value of another
+    /// enum, another class or a Result carrying the wrong payload is still refused, through Any.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        enum Kind { Dot, Comma }
+        enum Other { Dot }
+        class Token {
+            var kind: Kind;
+            init(kind: Kind) { this.kind = kind; }
+        }
+        fun wrong(): Any { return Other.Dot; }
+        Token token = Token(Kind.Dot);
+        token.kind = Kind.Comma;
+        print(token.kind == Kind.Comma);
+        token.kind = wrong();
+        print("stored");
+        """, "FLET2403")]
+    [InlineData("""
+        class Dog { fun name(): String { return "dog"; } }
+        class Cat { fun name(): String { return "cat"; } }
+        class Owner {
+            var pet: Dog;
+            init(pet: Dog) { this.pet = pet; }
+        }
+        fun wrong(): Any { return Cat(); }
+        Owner owner = Owner(Dog());
+        owner.pet = Dog();
+        print(owner.pet.name());
+        owner.pet = wrong();
+        print("stored");
+        """, "FLET2403")]
+    [InlineData("""
+        class Box {
+            var result: Result<Int, String>;
+            init(result: Result<Int, String>) { this.result = result; }
+        }
+        fun wrong(): Any { return Ok("text"); }
+        Box box = Box(Ok(1));
+        box.result = Ok(2);
+        print("first");
+        box.result = wrong();
+        print("stored");
+        """, "FLET2403")]
+    [InlineData("""
+        enum Kind { Dot, Comma }
+        class Token {
+            var kind: Kind;
+            var value: Any?;
+            init(kind: Kind, value: Any? = null) { this.kind = kind; this.value = value; }
+        }
+        Int index = 0;
+        Int commas = 0;
+        while (index < 50) {
+            Kind kind = Kind.Dot;
+            if (index % 3 == 0) { kind = Kind.Comma; }
+            Token token = Token(kind, index);
+            if (token.kind == Kind.Comma) { commas += 1; }
+            index += 1;
+        }
+        print(commas);
+        """, null)]
+    public void FieldContracts_StillCheckedAfterAnAcceptedStore(string source, string? code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
     private const string ManyOverrides = """
         abstract class Shape {
             fun scale(k: Int): Int { return k; }
