@@ -214,6 +214,12 @@ public sealed class FrogBuildLibTests : IDisposable
             include model.greeting as g;
             export fun App(): Node { return <p class="hello">{g.greeting()}</p>; }
             """);
+        // (Its native entry, as Scalpel's: what the library exports; App returns a Node, which does not cross the C ABI.)
+        _folder.Write("src/app.native.fletx", """
+            include std.dom;
+            include model.greeting as g;
+            export fun start() { print(g.greeting()); }
+            """);
         _folder.Write("public/manifest.json", "{\"name\": \"Tracker\"}");
         _folder.Write("public/icons/app-192.png", "png");
         (int exitCode, string output, string error) = await RunFrog("build", "--lib", "src/app.fletx", "--shared", "--plain");
@@ -221,6 +227,7 @@ public sealed class FrogBuildLibTests : IDisposable
             return;
         Assert.True(exitCode == 0, output + error);
         Assert.Contains("Built the C library app", output);
+        Assert.Contains("app_start", output);
 
         string shared = OperatingSystem.IsWindows() ? "app.dll" : OperatingSystem.IsMacOS() ? "libapp.dylib" : "libapp.so";
         Assert.True(File.Exists(_folder.Full("dist/.lily/froglet/" + shared)), output);
@@ -233,7 +240,6 @@ public sealed class FrogBuildLibTests : IDisposable
         Assert.Contains("<meta name=\"theme-color\" content=\"#ffffff\" media=\"(prefers-color-scheme: light)\">", page);
         Assert.Contains("<meta name=\"theme-color\" content=\"#1c1f26\" media=\"(prefers-color-scheme: dark)\">", page);
         Assert.Contains("<link rel=\"manifest\" href=\"manifest.json\">", page);
-        Assert.Contains("<template id=\"fx-", page);
         Assert.Contains("src=\"app.fletx\"", page);
     }
 

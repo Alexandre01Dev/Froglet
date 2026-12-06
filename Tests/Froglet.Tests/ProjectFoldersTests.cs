@@ -94,13 +94,25 @@ public sealed class ProjectFoldersTests : IDisposable
     [InlineData("site = \"C:/site\"", "must be a relative folder inside the project")]
     [InlineData("site = \"\"", "must be a relative folder inside the project")]
     [InlineData("sources = \"src\"\n    sources = \"lib\"", "already set")]
-    [InlineData("sources = [\"a\", \"b\"]", "Expected 'sources = \"<folder>\"'")]
     public void AFolderOutsideTheProjectOrNamedTwiceIsRefused(string setting, string message)
     {
         FletProjectManifestResult result = FletProjectManifest.Parse($"project app {{\n    {setting}\n}}\n");
         Assert.False(result.IsSuccess);
         Diagnostic diagnostic = Assert.Single(result.Diagnostics, found => found.Code == "FLET1526");
         Assert.Contains(message, diagnostic.Message);
+    }
+
+    [Fact]
+    public void AFolderGivenAsAListIsAKeyInTheWrongShape()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("project app {\n    sources = [\"a\", \"b\"]\n}\n");
+        Assert.False(result.IsSuccess);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1524");
+
+        // The line format has no shapes: two words are one too many.
+        FletProjectManifestResult line = FletProjectManifest.Parse("sources a b\n");
+        Diagnostic diagnostic = Assert.Single(line.Diagnostics, found => found.Code == "FLET1526");
+        Assert.Contains("Expected 'sources <folder>'", diagnostic.Message);
     }
 
     [Fact]
