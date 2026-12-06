@@ -287,6 +287,32 @@ test("auto-import completion discovers native and exported source functions but 
     candidate.qualifiedName === "core.createSprite" || candidate.qualifiedName === "game.math.isOdd"), false);
 });
 
+test("auto-import completion discovers exported enums and records", () => {
+  const root = path.resolve("/virtual/froglet-type-auto-import");
+  const mainPath = path.join(root, "main.flet");
+  const index = createModuleIndex([
+    { path: mainPath, source: "var key = GreetingKey.WORLD;" },
+    { path: path.join(root, "greeting.flet"), source:
+      "export enum GreetingKey { WORLD, FROG }\nexport record UserCard { title: String }\n" +
+      "enum PrivateKey { SECRET }" }
+  ], root);
+  const candidates = getAutoImportCandidates(index, mainPath);
+  assert.ok(candidates.some((candidate) => candidate.qualifiedName === "greeting.GreetingKey"));
+  assert.ok(candidates.some((candidate) => candidate.qualifiedName === "greeting.UserCard"));
+  assert.equal(candidates.some((candidate) => candidate.name === "PrivateKey"), false);
+});
+
+test("auto-import does not suggest entry-only exported globals", () => {
+  const root = path.resolve("/virtual/froglet-global-auto-import");
+  const mainPath = path.join(root, "main.flet");
+  const index = createModuleIndex([
+    { path: mainPath, source: "var result = player;" },
+    { path: path.join(root, "game.flet"), source: "export Player player = Player();" }
+  ], root);
+
+  assert.equal(getAutoImportCandidates(index, mainPath).some((candidate) => candidate.name === "player"), false);
+});
+
 test("auto-import edits insert exact imports once and preserve global std calls", () => {
   const root = path.resolve("/virtual/froglet-auto-import");
   const mainPath = path.join(root, "main.flet");

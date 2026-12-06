@@ -156,6 +156,12 @@ public sealed record FletPackageFeature(
     IReadOnlyList<FletAnnotationExtension> Annotations,
     string? Documentation = null)
 {
+    /// <summary>Project-wide validation rules enabled when this feature is explicitly authorized.</summary>
+    public IReadOnlyList<string> ValidationRules { get; init; } = [];
+
+    /// <summary>Core syntax constructs this validation feature disallows.</summary>
+    public IReadOnlyList<string> ForbiddenSyntax { get; init; } = [];
+
     /// <summary>The equivalent installed manifest used by the ordinary activation pipeline.</summary>
     public FletFeatureManifest ToManifest(Version packageVersion) => new(
         Name,

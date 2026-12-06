@@ -116,27 +116,29 @@ public static class NativeSymbolResolver
         SyntaxTree tree, int offset, StandardLibraryIndex library, IReadOnlyList<Declaration> declarations)
     {
         Inference inference = new(tree, library, declarations);
+        HashSet<string> activeModules = LanguageFeatures.ActiveModules(tree, library);
 
         foreach ((SyntaxNode node, SyntaxNode? parent) in Walk(tree.Root, null))
         {
             switch (node)
             {
                 case MemberAccessExpressionSyntax access when Covers(access.NameToken, offset):
-                    return ResolveMember(access, library, inference);
+                    return ResolveMember(access, library, inference, activeModules);
 
                 case NameExpressionSyntax name when Covers(name.IdentifierToken, offset):
                     return ResolveGlobal(
                         name.IdentifierToken,
                         library,
                         declarations,
+                        activeModules,
                         isCall: parent is CallExpressionSyntax call && ReferenceEquals(call.Target, name),
                         isType: false);
 
                 case TypeReferenceSyntax type when type.PathSegments.Count > 0 && type.PathSegments.Any(segment => Covers(segment, offset)):
-                    return ResolveGlobal(type.PathSegments[^1], library, declarations, isCall: false, isType: true);
+                    return ResolveGlobal(type.PathSegments[^1], library, declarations, activeModules, isCall: false, isType: true);
 
                 case EventDeclarationSyntax @event when @event.PathSegments.Any(segment => Covers(segment, offset)):
-                    return ResolveEvent(@event, library);
+                    return ResolveEvent(@event, library, activeModules);
 
                 case ImportDeclarationSyntax import when import.PathSegments.Any(segment => Covers(segment, offset)):
                     return ResolveModule(import.PathSegments, offset, library);
@@ -256,6 +258,7 @@ public static class NativeSymbolResolver
         SyntaxToken token,
         StandardLibraryIndex library,
         IReadOnlyList<Declaration> declarations,
+        IReadOnlySet<string> activeModules,
         bool isCall,
         bool isType)
     {
@@ -274,7 +277,8 @@ public static class NativeSymbolResolver
 
         foreach (LibraryEntry entry in library.Globals)
         {
-            if (!string.Equals(entry.Name, name, StringComparison.Ordinal))
+            if (!string.Equals(entry.Name, name, StringComparison.Ordinal) ||
+                !activeModules.Contains(entry.ModuleName))
                 continue;
 
             switch (entry.Kind)
@@ -320,7 +324,10 @@ public static class NativeSymbolResolver
     }
 
     private static NativeResolution? ResolveMember(
-        MemberAccessExpressionSyntax access, StandardLibraryIndex library, Inference inference)
+        MemberAccessExpressionSyntax access,
+        StandardLibraryIndex library,
+        Inference inference,
+        IReadOnlySet<string> activeModules)
     {
         string name = access.NameToken.Text;
         List<NativeTarget> candidates = [];
@@ -328,7 +335,8 @@ public static class NativeSymbolResolver
         foreach ((string typeName, IReadOnlyList<LibraryEntry> members) in
                  library.MembersByType.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            LibraryEntry? member = members.FirstOrDefault(entry => string.Equals(entry.Name, name, StringComparison.Ordinal));
+            LibraryEntry? member = members.FirstOrDefault(entry =>
+                activeModules.Contains(entry.ModuleName) && string.Equals(entry.Name, name, StringComparison.Ordinal));
             if (member is not null)
                 candidates.Add(new NativeTarget(member.ModuleName, NativeTargetKind.Member, member.Name, typeName));
         }
@@ -351,11 +359,16 @@ public static class NativeSymbolResolver
         return new NativeResolution(candidates, false, access.NameToken.Span);
     }
 
-    private static NativeResolution? ResolveEvent(EventDeclarationSyntax declaration, StandardLibraryIndex library)
+    private static NativeResolution? ResolveEvent(
+        EventDeclarationSyntax declaration,
+        StandardLibraryIndex library,
+        IReadOnlySet<string> activeModules)
     {
         string name = declaration.EventName;
         LibraryEntry? entry = library.Globals.FirstOrDefault(candidate =>
-            candidate.Kind == LibraryEntryKind.Event && string.Equals(candidate.Name, name, StringComparison.Ordinal));
+            candidate.Kind == LibraryEntryKind.Event &&
+            activeModules.Contains(candidate.ModuleName) &&
+            string.Equals(candidate.Name, name, StringComparison.Ordinal));
 
         if (entry is null)
             return null;

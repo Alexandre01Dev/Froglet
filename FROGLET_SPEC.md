@@ -564,6 +564,15 @@ collection memory.
 benefit from `hasValue`, checked `value`, and `orElse(fallback)` operations. `Optional<T>()` is absent and
 `Optional<T>(value)` is present. Nested or redundant optional forms are invalid.
 
+An optional collection must be checked for non-null before ordinary indexing or ordinary `for-in` iteration.
+`for (key in collection?)` and `for (key, value in collection?)` skip a null optional collection and otherwise
+iterate normally, evaluating the collection once. A bare collection name is non-null within the loop body.
+In this header only, a trailing `?` on an optional collection means optional iteration; on a `Result` it retains
+its existing error-propagation meaning. Use `collection ?? throw Error("REQUIRED", "Collection required")`
+when absence must raise an error instead of skipping the loop.
+Passing the result to `print` or applying `??` to it does not make the receiver safe. The current `??=`
+implementation supports optional variables only; indexed values and members report `FLET1236`.
+
 These values are false in conditions:
 
 ```text
@@ -3100,6 +3109,17 @@ outdated dependencies (`FLET1703`), dependency cycles (`FLET1704`), and unsafe o
 before parsing, the compiler scans the module's `use` directives so activated keywords parse through controlled
 pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
 line to add. Keyword conflicts between two active features of one package name both features (`FLET1707`).
+
+Declarative project validation is available through [Flint](Packages/flint/README.md).
+A JSON feature may select `validationRules` and `forbiddenSyntax` from the supported catalogues;
+these lists cannot be combined with syntax or annotation lowering in the same feature.
+In a project block, `extensions = ["flint/froglet-package.json"]` installs the descriptor and
+`features { flint.strict = [declarative] }` enables its checks for the project's own source modules.
+Unlike a syntax feature, a validation feature is project-wide and needs no per-file `use`.
+Installing without authorizing it changes nothing. Unknown rules or restrictions are configuration
+errors; enabled findings are compiler errors and cannot be suppressed by `@allow`.
+The LSP consumes the same policy and diagnostics and excludes incompatible contextual quick fixes.
+Flint restricts the existing language; it does not add Rust ownership or lifetime semantics.
 
 A package is untrusted data and is bounded (`FletPackageLimits`; the audit is `Docs/froglet/security.md`). A document
 is at most 256 KB, refused before parsing and never read past the limit (`FLET1740`). JSON nests at most 32 levels,

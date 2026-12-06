@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.Extensions;
 using Froglet.LanguageServer.Documents;
 using Froglet.ProjectSystem;
 using Froglet.StandardLibrary;
@@ -18,13 +19,15 @@ public sealed class AnalysisResult
         IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> diagnosticsByFile,
         SyntaxTree syntaxTree,
         TimeSpan duration,
-        IReadOnlyList<FletAppliedSuppression>? appliedSuppressions = null)
+        IReadOnlyList<FletAppliedSuppression>? appliedSuppressions = null,
+        FletValidationPolicy? validationPolicy = null)
     {
         Document = document;
         DiagnosticsByFile = diagnosticsByFile;
         SyntaxTree = syntaxTree;
         Duration = duration;
         AppliedSuppressions = appliedSuppressions ?? Array.Empty<FletAppliedSuppression>();
+        ValidationPolicy = validationPolicy ?? FletValidationPolicy.Empty;
     }
 
     /// <summary>The snapshot that was analysed.</summary>
@@ -51,6 +54,7 @@ public sealed class AnalysisResult
 
     /// <summary>Valid allow directives that suppressed host-analyzer findings.</summary>
     public IReadOnlyList<FletAppliedSuppression> AppliedSuppressions { get; }
+    public FletValidationPolicy ValidationPolicy { get; }
 }
 
 /// <summary>
@@ -337,6 +341,7 @@ public sealed class FrogletAnalyzer
         FletParseResult parse = FletSyntaxAnalysis.Parse(document.Content, document.FilePath, host);
         IReadOnlyList<Diagnostic> diagnostics = parse.Diagnostics;
         IReadOnlyList<FletAppliedSuppression> appliedSuppressions = parse.AppliedSuppressions;
+        FletValidationPolicy validationPolicy = FletValidationPolicy.Empty;
 
         // Gated on the *syntax* being sound, not on the parse result being spotless. A project
         // whose manifest cannot be satisfied is still a project whose files deserve analysing:
@@ -352,6 +357,7 @@ public sealed class FrogletAnalyzer
                     .Create(document.Content, document.FilePath)
                     .Compile(host);
                 appliedSuppressions = result.AppliedSuppressions;
+                validationPolicy = result.ValidationPolicy;
 
                 // The compilation repeats the project diagnostics it already knows about, so
                 // union rather than concatenate.
@@ -376,13 +382,21 @@ public sealed class FrogletAnalyzer
                 ServerLog.Warning(
                     $"semantic analysis of {document.FilePath} threw: " +
                     $"{exception.GetType().Name}: {exception.Message}");
-                diagnostics = [];
+                TextSpan span = new(0, Math.Min(1, document.Text.Length));
+                diagnostics = [.. diagnostics, new Diagnostic(
+                    "FROG2103",
+                    "Semantic analysis failed internally; diagnostics are incomplete. See the Froglet Language Server output.",
+                    document.FilePath, span, document.Text.GetPosition(span.Start))];
             }
         }
 
         // Diagnostics no generic language server could produce: a script naming an asset the
         // project does not contain.
         List<Diagnostic> combined = [.. diagnostics];
+        if (parse.SyntaxTree.Diagnostics.Count == 0)
+            combined.AddRange(Language.AutoImportHelper.FindUnusedImports(document, parse.SyntaxTree)
+                .Where(warning => !combined.Any(existing => existing.Code == warning.Code &&
+                    existing.FilePath == warning.FilePath && existing.Span == warning.Span)));
         foreach ((Froglet.Text.TextSpan span, string message) in
                  Engine.MissingAssets(parse.SyntaxTree, Engine.ProjectFor(document.FilePath)))
         {
@@ -409,7 +423,7 @@ public sealed class FrogletAnalyzer
         cancellationToken.ThrowIfCancellationRequested();
 
         return new AnalysisResult(
-            document, GroupByFile(document, combined), parse.SyntaxTree, duration, appliedSuppressions);
+            document, GroupByFile(document, combined), parse.SyntaxTree, duration, appliedSuppressions, validationPolicy);
     }
 
     private static Dictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(

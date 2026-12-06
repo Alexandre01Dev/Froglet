@@ -1,3 +1,4 @@
+using Froglet.Bytecode;
 using Froglet.Runtime;
 using Froglet.Syntax;
 
@@ -5,6 +6,22 @@ namespace Froglet.Compilation;
 
 internal sealed partial class BytecodeCompiler
 {
+    private bool RejectUnsupportedCoalescingAssignment(
+        ExpressionSyntax target, SyntaxToken operatorToken, ExpressionSyntax expression, bool valueRequired)
+    {
+        if (operatorToken.Kind != SyntaxKind.QuestionQuestionEqualsToken)
+            return false;
+
+        Report("FLET1236", "The '??=' operator supports optional variables only, not indexed values or members.",
+            operatorToken.Span);
+        CompileExpression(target);
+        Emit(OpCode.Pop, target.Span);
+        CompileExpression(expression);
+        if (!valueRequired)
+            Emit(OpCode.Pop, expression.Span);
+        return true;
+    }
+
     private void ValidateCoalescingOperands(BinaryExpressionSyntax binary, string leftType, string rightType)
     {
         if (leftType is FletTypeFacts.Null or FletTypeFacts.Any)

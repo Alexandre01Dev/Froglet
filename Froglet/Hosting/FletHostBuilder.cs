@@ -268,6 +268,7 @@ public sealed class FletHostBuilder
         Dictionary<string, List<NativeMemberDescriptor>> membersByName = new(StringComparer.Ordinal);
         Dictionary<string, NativeTypeDescriptor> nativeTypes = new(StringComparer.Ordinal);
         HashSet<string> moduleNames = new(StringComparer.Ordinal);
+        HashSet<string> globalModules = new(StringComparer.Ordinal);
         List<FletModuleInfo> moduleInfos = [];
         Dictionary<string, NativeEventDescriptor> eventsByName = new(StringComparer.Ordinal);
         Dictionary<string, FletFeatureManifest> features = new(StringComparer.Ordinal);
@@ -310,6 +311,8 @@ public sealed class FletHostBuilder
             IFletModule module = registration.Module;
             if (!moduleNames.Add(module.Info.Name))
                 throw new InvalidOperationException($"Module '{module.Info.Name}' is already registered.");
+            if (registration.ExposeGlobally)
+                globalModules.Add(module.Info.Name);
             if (module.Info.Platforms is { } platforms &&
                 platforms.Split([',', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries) is var names &&
                 (names.Length == 0 || names.Any(name => !FletPlatforms.IsName(name))))
@@ -429,7 +432,8 @@ public sealed class FletHostBuilder
             eventsByName,
             moduleInfos,
             features,
-            moduleAliases);
+            moduleAliases,
+            globalModules);
         foreach (string generatedName in _generatedModuleProviders.Keys)
         {
             if (moduleNames.Contains(generatedName))
