@@ -30,7 +30,8 @@ internal sealed partial class CObjectModel
 {
     private readonly BytecodeModule _module;
     private readonly IReadOnlyDictionary<int, TypedFunction> _functions;
-    private readonly Dictionary<string, int> _selectors = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Name, int Arity, string Signature), int> _selectors = [];
+    private readonly List<HashSet<int>> _selectorFunctions = [];
     private readonly Dictionary<string, string> _signatures = new(StringComparer.Ordinal);
     private readonly HashSet<int> _usedClasses = [];
     private readonly HashSet<int> _usedClassSets = [];
@@ -261,13 +262,22 @@ internal sealed partial class CObjectModel
     internal int StructReceiverOf(int functionId) =>
         _structReceivers.TryGetValue(functionId, out int classId) ? classId : -1;
 
-    internal int Selector(string methodName)
+    /// <summary>
+    /// The method table slot of a name called with a number of arguments and a C signature. Classes may declare
+    /// methods of one name with different arities or C signatures, which one pointer type cannot call: each has
+    /// a slot of its own, holding only the <paramref name="functions"/> of its callers, and a class whose method
+    /// of that name is not among them has no entry there.
+    /// </summary>
+    internal int Selector(string methodName, int arity, string signature, IEnumerable<int> functions)
     {
-        if (!_selectors.TryGetValue(methodName, out int selector))
+        (string, int, string) key = (methodName, arity, signature);
+        if (!_selectors.TryGetValue(key, out int selector))
         {
             selector = _selectors.Count;
-            _selectors[methodName] = selector;
+            _selectors[key] = selector;
+            _selectorFunctions.Add([]);
         }
+        _selectorFunctions[selector].UnionWith(functions);
         return selector;
     }
 
@@ -990,7 +1000,8 @@ internal sealed partial class CObjectModel
         tables = null;
         reason = null;
         StringBuilder builder = new();
-        string[] selectors = _selectors.OrderBy(entry => entry.Value).Select(entry => entry.Key).ToArray();
+        (int Slot, string Name)[] selectors = _selectors.OrderBy(entry => entry.Value)
+            .Select(entry => (entry.Value, entry.Key.Name)).ToArray();
         foreach (int classId in _usedClasses.Order().Where(id => !_module.Classes[id].IsStruct))
         {
             FletClass definition = _module.Classes[classId];
@@ -1018,8 +1029,10 @@ internal sealed partial class CObjectModel
             {
                 builder.Append(string.Join(", ", selectors.Select(selector =>
                 {
-                    FletMethod? method = definition.FindMethod(selector);
-                    return method is { IsAbstract: false, FunctionId: >= 0 } && functionName(method.FunctionId) is { } target
+                    FletMethod? method = definition.FindMethod(selector.Name);
+                    return method is { IsAbstract: false, FunctionId: >= 0 } &&
+                           _selectorFunctions[selector.Slot].Contains(method.FunctionId) &&
+                           functionName(method.FunctionId) is { } target
                         ? $"(FrogletMethod){target}"
                         : "NULL";
                 })));

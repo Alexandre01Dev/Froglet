@@ -1627,40 +1627,45 @@ internal sealed partial class CFunctionEmitter
         }
 
         // The virtual machine finds the method by name on the receiver's own class, whatever the static type
-        // said: a receiver of any class with a method of this name runs that method. So every such class
-        // counts, and they must agree on the C signature the call is made with.
-        List<FletClass> allWithName = module.Classes.Where(definition =>
-            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct &&
-            definition.FindMethod(methodName) is { FunctionId: >= 0, IsAbstract: false }).ToList();
-        bool everyClassHasIt = module.Classes.Where(definition =>
-            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct).All(allWithName.Contains);
-        foreach (FletClass definition in allWithName)
-        {
-            FletMethod named = definition.FindMethod(methodName)!;
-            if (named.ParameterCount != argumentCount)
-            {
-                reason = ObjectsUnsupported($"a call to '{methodName}', which classes declare with different arities");
-                return false;
-            }
-            targets.Add(named.FunctionId);
-            if (!TryGetClass(definition.Id, out _, out reason))
-                return false;
-        }
-
+        // said: a receiver of any class with a method of this name runs that method. The classes the receiver
+        // can be must agree on the C signature the call is made with. Every other class whose method of this
+        // name has that signature and this arity shares the table slot (CObjectModel.Selector); a class whose
+        // method takes another count or C signature has no entry there, so a receiver of it fails as a class
+        // without the method: for another count the virtual machine's call fails too, on the count; for
+        // another signature, only a receiver outside its static type could reach it.
         int representative = targets.Min();
         if (!TryGetCalleeSignature(representative, out string? returnType, out string[]? parameterTypes))
         {
             reason = ObjectsUnsupported($"the method '{methodName}'");
             return false;
         }
+        bool SameSignature(int function) =>
+            TryGetCalleeSignature(function, out string? otherReturn, out string[]? otherParameters) &&
+            otherReturn == returnType && otherParameters!.SequenceEqual(parameterTypes!);
         foreach (int target in targets)
         {
-            if (!TryGetCalleeSignature(target, out string? otherReturn, out string[]? otherParameters) ||
-                otherReturn != returnType || !otherParameters!.SequenceEqual(parameterTypes!))
+            if (!SameSignature(target))
             {
                 reason = ObjectsUnsupported($"a dynamic call to '{methodName}' over methods of different C signatures");
                 return false;
             }
+        }
+        List<FletClass> allWithName = [];
+        foreach (FletClass definition in module.Classes)
+        {
+            if (definition.IsInterface || definition.IsAbstract || definition.IsStruct ||
+                definition.FindMethod(methodName) is not { FunctionId: >= 0, IsAbstract: false } named ||
+                named.ParameterCount != argumentCount || !SameSignature(named.FunctionId))
+                continue;
+            allWithName.Add(definition);
+            targets.Add(named.FunctionId);
+            if (!TryGetClass(definition.Id, out _, out reason))
+                return false;
+        }
+        bool everyClassHasIt = module.Classes.Where(definition =>
+            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct).All(allWithName.Contains);
+        foreach (int target in targets)
+        {
             if (calleeName(target) is null)
             {
                 reason = new FletCFallbackReason("FLETC1505",
@@ -1695,7 +1700,8 @@ internal sealed partial class CFunctionEmitter
                 $"{calleeName(representative)}({receiver}, {rest}status)", out reason);
         }
 
-        int selector = objects!.Selector(methodName);
+        int selector = objects!.Selector(methodName, argumentCount,
+            $"{returnType}({string.Join(", ", parameterTypes!)})", targets);
         string method = $"m{index}";
         Declare(method, "FrogletMethod", owned: false);
         // Every class has the method: only the receiver's kind can fail, so the table entry needs no test.

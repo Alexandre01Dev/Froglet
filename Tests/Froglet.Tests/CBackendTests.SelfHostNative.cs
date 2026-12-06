@@ -134,4 +134,60 @@ public sealed partial class CBackendTests
         Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
+
+    /// <summary>
+    /// Methods of one name with different arities and C signatures across classes, as the self-hosted compiler's
+    /// StringBuilder.append, SourceText.append, GenericTypeNames.append and RefPath.append: FLETC1511 "a call to
+    /// 'append', which classes declare with different arities" and "over methods of different C signatures" before.
+    /// </summary>
+    [Fact]
+    public void MethodsOfOneNameWithDifferentSignaturesCompileAsC()
+    {
+        const string source = """
+            class Builder {
+                List<String> parts = [];
+                fun append(text: String): Builder {
+                    this.parts.add(text);
+                    return this;
+                }
+            }
+            class Text {
+                String value;
+                init(value: String) {
+                    this.value = value;
+                }
+                fun append(suffix: String): Text {
+                    return Text(this.value + suffix);
+                }
+            }
+            class Names {
+                fun append(builder: List<String>) {
+                    builder.add("names");
+                }
+            }
+            class Pair {
+                fun append(left: Int, right: Int): Int {
+                    return left + right;
+                }
+            }
+            fun run() {
+                Builder builder = Builder();
+                builder.append("a");
+                builder.append("b").append("c");
+                Text text = Text("x").append("y");
+                List<String> into = [];
+                Names().append(into);
+                print(builder.parts.length, text.value, into[0], Pair().append(2, 3));
+            }
+            run();
+            """;
+
+        Assert.Equal("""
+            3 xy names 5
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
 }
