@@ -50,6 +50,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "init" => Init(),
             "migrate" => Migrate(),
             "check" => await Check(),
+            "facts" => Facts(),
             "test" => await Test(),
             "explain" => Explain(),
             "fmt" or "format" => Format(),
@@ -91,7 +92,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
+        "new", "init", "migrate", "run", "build", "check", "facts", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
         "registry", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "setup", "doctor", "help", "lower"
     ];
 
