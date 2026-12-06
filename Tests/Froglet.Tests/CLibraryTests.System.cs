@@ -63,7 +63,7 @@ public sealed partial class CLibraryTests
             .Build();
         // (An application requests the capability: a project of its own, as std.system's users have.)
         string project = Directory.CreateTempSubdirectory("froglet-system-page-").FullName;
-        File.WriteAllText(Path.Combine(project, "froglet.fletproj"), "include std\nplatforms linux\ncapability system\n");
+        File.WriteAllText(Path.Combine(project, "froglet.fletproj"), "include std\nplatforms windows macos linux\ncapability system\n");
         string entry = Path.Combine(project, "page.flet");
         File.WriteAllText(entry, SystemPageSource);
         FletCLibraryResult library = FletCLibrary.CompileSource(SystemPageSource, entry, "page", pageHost,

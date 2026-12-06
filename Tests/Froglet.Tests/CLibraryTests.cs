@@ -1317,7 +1317,8 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
                     starts_runtime *rt = NULL;
                     int64_t runs = 0;
                     printf("%d ", starts_runtime_create(&rt));
-                    printf("%d %lld\n", starts_count(rt, &runs), (long long)runs);
+                    int counted = starts_count(rt, &runs); /* before reading runs: C leaves argument order open */
+                    printf("%d %lld\n", counted, (long long)runs);
                     starts_runtime_destroy(rt);
                 }
                 starts_runtime_destroy(NULL);
@@ -2284,7 +2285,8 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
                 stats.size = 4;
                 printf("stats size 4 %d\n", (int)hostile_memory_stats(rt, &stats));
                 stats.size = 0xFFFFFFFFu;
-                printf("stats size max %d size %d\n", (int)hostile_memory_stats(rt, &stats), stats.size == sizeof stats);
+                int largest = (int)hostile_memory_stats(rt, &stats); /* before reading stats.size: C leaves argument order open */
+                printf("stats size max %d size %d\n", largest, stats.size == sizeof stats);
                 printf("configure NULL %d\n", (int)hostile_memory_configure(rt, NULL));
                 FrogletWorldConfig tiny;
                 memset(&tiny, 0, sizeof tiny);
@@ -3107,7 +3109,10 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
         {
             WorkingDirectory = directory,
             RedirectStandardOutput = true,
-            RedirectStandardError = true
+            RedirectStandardError = true,
+            // The callers print UTF-8; the console code page (850 on a French Windows) would garble it.
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8
         };
         foreach (string argument in arguments)
             info.ArgumentList.Add(argument);
@@ -3123,7 +3128,9 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
         }
         Assert.True(process.ExitCode == 0,
             $"'{Path.GetFileName(file)} {string.Join(' ', arguments)}' failed ({process.ExitCode}):\n{error.Result}\n{output.Result}");
-        return output.Result;
+        // A C program's text-mode stdout ends its lines with \r\n on Windows. Only that is undone: the output may hold a
+        // U+2028 or U+0085 that ReplaceLineEndings would turn into '\n'.
+        return output.Result.Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 
     private static void Delete(string work)

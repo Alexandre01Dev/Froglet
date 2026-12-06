@@ -157,7 +157,7 @@ internal static class FletDebugValueFormatter
                         break;
                     if (index >= start)
                     {
-                        string name = $"[{index}] priority {priority.ToString("G", CultureInfo.InvariantCulture)}";
+                        string name = $"[{index}] priority {Froglet.Runtime.FletFloatText.Shortest(priority)}";
                         children.Add(new FletDebugVariable(name, item, elementType, null));
                     }
                     index++;
@@ -507,7 +507,7 @@ internal static class FletDebugValueFormatter
             return "NaN";
         if (double.IsInfinity(value))
             return value > 0 ? "Infinity" : "-Infinity";
-        string text = value.ToString("R", CultureInfo.InvariantCulture);
+        string text = Froglet.Runtime.FletFloatText.Shortest(value);
         return text.Contains('.') || text.Contains('E') ? text : text + ".0";
     }
 

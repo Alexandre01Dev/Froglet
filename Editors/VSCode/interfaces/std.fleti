@@ -209,6 +209,11 @@ native type List {
     /// Real-time: unsafe. Allocation: none.
     native fun indexOf(value: Any): Int;
 
+    /// Returns the Strings of this List end to end, with separator between each two. Builds the result once, so it is how a String is assembled from many pieces.
+    /// @param separator Put between each two values; "" when omitted.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun join(separator?: String): String;
+
     /// Returns the last value without removing it. Fails on an empty List.
     /// Real-time: safe. Allocation: none.
     /// Writable: no.

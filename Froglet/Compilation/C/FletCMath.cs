@@ -6,7 +6,8 @@ namespace Froglet.Compilation.C;
 
 /// <summary>
 /// std.math's natives natively (StandardMathModule.cs): the C library's <c>math.h</c>, which the runtime header
-/// includes, called directly with doubles. C's <c>round</c> is the half-away-from-zero rounding std.math defines, and
+/// includes, called directly with doubles. <c>round</c> is the runtime's <c>froglet_round</c> (half away from zero, exact: some C
+/// libraries' <c>round</c> is <c>floor(x + 0.5)</c>), and
 /// C's <c>pow</c> is the one it follows; <c>isnan</c> and <c>isfinite</c> are macros, which a call names just as well.
 /// </summary>
 internal static class FletCMath
@@ -19,6 +20,7 @@ internal static class FletCMath
             (string function, IlValueType result) = name switch
             {
                 "abs" => ("fabs", number),
+                "round" => ("froglet_round", number),
                 "isNaN" => ("isnan", IlValueType.Boolean),
                 "isFinite" => ("isfinite", IlValueType.Boolean),
                 _ => (name, number)

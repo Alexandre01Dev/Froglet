@@ -769,7 +769,7 @@ internal sealed class PlistDict
         bool flag => new XElement(flag ? "true" : "false"),
         int number => new XElement("integer", number.ToString(CultureInfo.InvariantCulture)),
         long number => new XElement("integer", number.ToString(CultureInfo.InvariantCulture)),
-        double number => new XElement("real", number.ToString("R", CultureInfo.InvariantCulture)),
+        double number => new XElement("real", Froglet.Runtime.FletFloatText.Shortest(number)),
         PlistRaw raw => new XElement(raw.Element),
         _ => new XElement("string", value.ToString())
     };

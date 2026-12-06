@@ -52,7 +52,7 @@ public readonly partial struct FletValue
                 text = _bits.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return true;
             case FletValueKind.Float:
-                text = FloatBits.ToString("G", System.Globalization.CultureInfo.InvariantCulture);
+                text = FletFloatText.Shortest(FloatBits);
                 return true;
             case FletValueKind.String
                 when ReferenceText!.Length <= FletValueDisplayContext.MaximumCharacters - "<output-limit>".Length:
