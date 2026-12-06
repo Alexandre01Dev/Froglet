@@ -58,7 +58,8 @@ internal sealed partial class DynamicMethodEmitter
         }
         if (source.IsNominal && target.IsNominal)
         {
-            if (!ReferenceEquals(source.Nominal, target.Nominal))
+            // The same type, or a class read as its base: the reference already has the target's .NET type.
+            if (!ReferenceEquals(source.Nominal, target.Nominal) && !TypedBytecodeLowerer.IsClassUpcast(source, target))
                 throw new InvalidOperationException(
                     $"Typed IL accepted a conversion from '{source.DisplayName}' to '{target.DisplayName}'.");
             return;
