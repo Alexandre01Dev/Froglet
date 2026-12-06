@@ -74,7 +74,7 @@ fun testAFailedSuspensionIsTriedAgainLater() {
     }
 }
 
-fun testInputWakesASuspendedView() {
+fun testANavigationWakesASuspendedView() {
     using var l = life() {
         l.step(0.0, true);
         l.step(1.0, false);
@@ -82,6 +82,19 @@ fun testInputWakesASuspendedView() {
         l.note(6.0, LifeEvent.Suspended);
         l.note(7.0, LifeEvent.Navigate);
         check(l.step(7.0, false) == Command.Resume, "a script called it: no resume");
+    }
+}
+
+fun testInputWakesASuspendedViewAndAFrameDoesNot() {
+    using var l = life() {
+        l.step(0.0, true);
+        l.step(1.0, false);
+        l.step(6.0, false);
+        l.note(6.0, LifeEvent.Suspended);
+        l.note(7.0, LifeEvent.Frame);
+        check(l.step(7.0, false) == Command.Nothing, "a frame woke it");
+        l.note(8.0, LifeEvent.Input);
+        check(l.step(8.0, false) == Command.Resume, "the user's input: no resume");
     }
 }
 

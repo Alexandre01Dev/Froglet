@@ -19,7 +19,7 @@ match (newLife()) {
         using var life = made {
             print(life.step(0.0, true));    // Command.Create: shown for the first time
             print(life.step(10.0, false));  // Command.Nothing: hidden, suspended after 5 s
-            print(life.deadline());         // 15
+            print(life.deadline() ?? -1.0); // 15: null when nothing is due
         }
     },
     Err(message) => { print(message); }

@@ -50,7 +50,7 @@ export fun startEngine(): Result<Engine, String> {
     LfnetEngine raw = LfnetEngine();
     List<UInt8> error = [];
     error.resize(512, 0);
-    Int32 status = lfnet_engine_create(null, ref raw, error);
+    Int32 status = lfnet_engine_create(null, raw, error);  // a ref handle is passed as itself: filled in place
     if (status != LFNET_OK) {
         raw.dispose();
         String name = errorName(Int(status)) ?? "net error ${status}";

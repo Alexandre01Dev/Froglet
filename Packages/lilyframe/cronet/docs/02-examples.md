@@ -30,15 +30,15 @@ and stopped
 ```froglet run
 import lilyframe.cronet.{errorName};
 
-print(errorName(-102));
-print(errorName(-105));
-print(errorName(-999999));
+print(errorName(-102) ?? "not a net error");
+print(errorName(-105) ?? "not a net error");
+print(errorName(-999999) ?? "not a net error");
 ```
 
 ```output
 ERR_CONNECTION_REFUSED
 ERR_NAME_NOT_RESOLVED
-null
+not a net error
 ```
 
 ## `chromiumVersion`, `abiVersion`

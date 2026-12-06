@@ -14,7 +14,7 @@ frog add lilyframe.cronet       # the project grants it the ffi capability (frog
 import lilyframe.cronet.{Engine, startEngine, errorName, chromiumVersion};
 
 print(chromiumVersion());           // 159.0.8154.34, for example
-print(errorName(-102));             // ERR_CONNECTION_REFUSED
+print(errorName(-102) ?? "?");      // ERR_CONNECTION_REFUSED
 match (startEngine()) {
     Ok(started) => {
         using var engine = started {

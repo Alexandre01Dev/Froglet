@@ -63,8 +63,8 @@ export enum LifeEvent {
     Navigate
 }
 
-fun eventCode(event: LifeEvent): UInt32 {
-    match (event) {
+fun eventCode(happened: LifeEvent): UInt32 {
+    match (happened) {
         LifeEvent.Input => { return 1; },
         LifeEvent.Frame => { return 2; },
         LifeEvent.Suspended => { return 3; },
@@ -129,8 +129,8 @@ export class Life : Disposable {
     }
 
     /// Tells the life what happened to the view at `now`.
-    fun note(now: Float, event: LifeEvent) {
-        lfwv_life_note(this.raw, now, eventCode(event));
+    fun note(now: Float, happened: LifeEvent) {
+        lfwv_life_note(this.raw, now, eventCode(happened));
     }
 
     fun state(): LifeState {

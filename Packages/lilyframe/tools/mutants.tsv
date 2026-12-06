@@ -47,7 +47,10 @@ host	host.flet	return "the host answered ${status}";	return "";
 webview	webview.flet	if (lfwv_abi_version() != 1) {	if (lfwv_abi_version() != 2) {
 webview	webview.flet	LifeEvent.Suspended => { return 3; },	LifeEvent.Suspended => { return 4; },
 webview	webview.flet	LifeEvent.SuspendFailed => { return 4; },	LifeEvent.SuspendFailed => { return 3; },
-webview	webview.flet	LifeEvent.Navigate => { return 5; }	LifeEvent.Navigate => { return 1; }
+# Navigate => 1 (Input) is equivalent: the library treats both alike (life.rs, Event::Input | Event::Navigate).
+webview	webview.flet	LifeEvent.Navigate => { return 5; }	LifeEvent.Navigate => { return 2; }
+webview	webview.flet	LifeEvent.Input => { return 1; },	LifeEvent.Input => { return 2; },
+webview	webview.flet	LifeEvent.Frame => { return 2; },	LifeEvent.Frame => { return 1; },
 webview	webview.flet	if (c == LFWV_DO_SUSPEND) {	if (c == 99) {
 webview	webview.flet	if (c == LFWV_DO_RESUME) {	if (c == 99) {
 webview	webview.flet	if (c == LFWV_DO_UNLOAD) {	if (c == 99) {

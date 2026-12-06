@@ -75,11 +75,14 @@ with the `output` block under it.
 
 ## Platforms
 
-| Platform | Built where | Notes |
-|---|---|---|
-| linux-x64 | `build-natives.sh` (the agents machine) | the web view has no Linux backend: `unavailable()` says why |
-| win-x64 | `build-natives.ps1` (a Windows PC with Rust's MSVC toolchain) | a web view also needs `WebView2Loader.dll`, not carried yet |
-| macOS | not built yet | the project.pad files name no macOS library |
+| Platform | Built where | Tested | Notes |
+|---|---|---|---|
+| linux-x64 | `build-natives.sh` (the agents machine) | tests and examples on `--vm`, `--il`, `--native` | the web view has no Linux backend: `unavailable()` says why |
+| win-x64 | `build-natives.ps1` (a Windows PC with Rust's MSVC toolchain) | tests and examples on `--vm`, `--il`; `--native` needs clang, not on the PC that built them | a web view also needs `WebView2Loader.dll`, not carried yet |
+| macOS | not built yet | | the project.pad files name no macOS library |
+
+`run-tests.sh` and `tools/mutants.sh` also run under Git Bash on Windows (`TIERS="vm il"` without clang; a `python3`
+on the PATH for the C API pages' check).
 
 `liblfnet` (Chromium's `//net`) has no build anywhere: `lilyframe.cronet`'s tests run against LilyFrame's stand-in,
 kept in `cronet/.native-test/`, which `frog publish` does not pack. `lilyframe.cronet` is not to be published until

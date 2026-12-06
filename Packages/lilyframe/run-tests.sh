@@ -74,7 +74,10 @@ for name in "${WANTED[@]}"; do
     cp "$natives"/* "$dir/native/$RID/"
     if [[ -f "$dir/testdata/site_folder.flet" ]]; then
         # The compiler reads absolute folders only: the tests' site is where this copy put it.
-        printf 'export fun siteFolder(): String { return "%s"; }\n' "$dir/testdata/site" > "$dir/testdata/site_folder.flet"
+        # Under Git Bash, the library wants the Windows form of the path (C:/…), not MSYS's (/tmp/…).
+        site="$dir/testdata/site"
+        [[ "$RID" == win-x64 ]] && site="$(cygpath -m "$site")"
+        printf 'export fun siteFolder(): String { return "%s"; }\n' "$site" > "$dir/testdata/site_folder.flet"
     fi
     cd "$dir"
     "$FROG" install --plain --allow-capability ffi > "$WORK/$name.install.log" 2>&1 \
@@ -104,12 +107,14 @@ for name in "${WANTED[@]}"; do
                 echo "FAILED example $label on --$tier ($name)"; sed 's/^/    /' "$out" "$base.$tier.err" | head -20
                 failed=1; continue
             fi
+            # A program prints its lines with the system's line ending (CRLF on Windows); the pages show LF.
+            tr -d '\r' < "$out" > "$out.lf" && mv "$out.lf" "$out"
             if [[ -f "$base.expected" ]] && ! diff -q "$base.expected" "$out" > /dev/null; then
                 echo "FAILED example $label on --$tier ($name): it prints otherwise than its output block"
-                diff "$base.expected" "$out" | head -20; failed=1
+                { diff "$base.expected" "$out" || true; } | head -20; failed=1
             elif [[ -n "$first" ]] && ! diff -q "$base.$first.out" "$out" > /dev/null; then
                 echo "FAILED example $label: --$tier prints otherwise than --$first ($name)"
-                diff "$base.$first.out" "$out" | head -20; failed=1
+                { diff "$base.$first.out" "$out" || true; } | head -20; failed=1
             fi
             [[ -n "$first" ]] || first="$tier"
         done

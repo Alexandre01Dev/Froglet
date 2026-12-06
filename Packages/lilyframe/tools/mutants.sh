@@ -12,7 +12,8 @@ FROG="${FROG:?set FROG to a frog}"
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) RID=linux-x64 ;;
     Darwin-arm64) RID=osx-arm64 ;;
-    *) echo "run it on Linux or macOS" >&2; exit 64 ;;
+    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) RID=win-x64 ;;
+    *) echo "no LilyFrame build for $(uname -s)-$(uname -m)" >&2; exit 64 ;;
 esac
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/lilyframe-mutants.XXXXXX")"
 export FROG_HOME="$WORK/home"
@@ -36,7 +37,10 @@ while IFS=$'\t' read -r package file text replacement; do
     mkdir -p "$dir/native/$RID"
     cp "$natives"/* "$dir/native/$RID/"
     if [[ -f "$dir/testdata/site_folder.flet" ]]; then
-        printf 'export fun siteFolder(): String { return "%s"; }\n' "$dir/testdata/site" > "$dir/testdata/site_folder.flet"
+        # Under Git Bash, the library wants the Windows form of the path (C:/…), not MSYS's (/tmp/…).
+        site="$dir/testdata/site"
+        [[ "$RID" == win-x64 ]] && site="$(cygpath -m "$site")"
+        printf 'export fun siteFolder(): String { return "%s"; }\n' "$site" > "$dir/testdata/site_folder.flet"
     fi
     python3 -I - "$dir/$file" "$text" "$replacement" <<'PY'
 import sys
@@ -49,7 +53,7 @@ PY
     (
         cd "$dir"
         "$FROG" install --plain --allow-capability ffi > install.log 2>&1 || { cat install.log; exit 2; }
-        LD_LIBRARY_PATH="$dir/native/$RID" DYLD_LIBRARY_PATH="$dir/native/$RID" \
+        PATH="$dir/native/$RID:$PATH" LD_LIBRARY_PATH="$dir/native/$RID" DYLD_LIBRARY_PATH="$dir/native/$RID" \
             timeout 280 "$FROG" test --plain > test.log 2>&1
     ) && status=0 || status=$?
     if [[ $status -eq 0 ]]; then

@@ -14,7 +14,7 @@ match (newLife()) {
         using var life = made {
             print(life.step(0.0, false), life.state());     // hidden: nothing is made
             print(life.step(1.0, true), life.state());      // first shown: make it
-            print(life.step(2.0, false), life.deadline());  // hidden at 2: suspended at 7
+            print(life.step(2.0, false), life.deadline() ?? -1.0);  // hidden at 2: suspended at 7
             print(life.step(7.0, false), life.state());
         }
     },

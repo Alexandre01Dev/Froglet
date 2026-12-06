@@ -10,6 +10,14 @@
 param([switch]$NoBuild)
 $ErrorActionPreference = 'Stop'
 
+# cargo writes its progress to stderr. Windows PowerShell 5.1 makes each such line an error record when the
+# script's output is redirected (a log), which 'Stop' would end the script on: cargo's exit code decides instead.
+function Invoke-Cargo {
+    $ErrorActionPreference = 'Continue'
+    & cargo @args 2>&1 | ForEach-Object { "$_" }
+    if ($LASTEXITCODE -ne 0) { throw "cargo $args failed in $(Get-Location)" }
+}
+
 $here = $PSScriptRoot
 if (-not $env:LILYFRAME) { throw 'set $env:LILYFRAME to a LilyFrame checkout' }
 $lilyframe = $env:LILYFRAME
@@ -31,8 +39,7 @@ foreach ($c in $crates) {
         Write-Output "== cargo build --release --lib ($crate)"
         Push-Location (Join-Path $lilyframe "native\$crate")
         try {
-            cargo build --release --lib
-            if ($LASTEXITCODE -ne 0) { throw "cargo build failed: $crate" }
+            Invoke-Cargo build --release --lib
         } finally { Pop-Location }
     }
     $built = Join-Path $target "release\$stem.dll"
@@ -47,8 +54,7 @@ if (-not $NoBuild) {
     Write-Output '== cargo build --release --example lfnet-stand-in (lilyframe-cronet''s stand-in, for the tests only)'
     Push-Location (Join-Path $lilyframe 'native\lilyframe-cronet')
     try {
-        cargo build --release --example lfnet-stand-in
-        if ($LASTEXITCODE -ne 0) { throw 'cargo build failed: lfnet-stand-in' }
+        Invoke-Cargo build --release --example lfnet-stand-in
     } finally { Pop-Location }
 }
 $testDest = Join-Path $here "cronet\.native-test\$rid"
