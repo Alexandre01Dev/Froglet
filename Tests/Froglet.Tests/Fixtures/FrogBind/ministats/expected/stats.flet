@@ -1,0 +1,23 @@
+// stats.flet — the package's API. frog bind wrote it once and never overwrites it: it is yours.
+// The C API is in stats_raw.flet, regenerated from the headers; users import this file.
+import stats_raw.*;
+
+/// Throws the C++ exception the last call of this thread caught, as a Froglet Error; does nothing when there was none.
+/// Call it after each shim function: an exception never crosses, it leaves a code instead.
+fun check() {
+    Int64 code = stats_take_error();
+    if (code == 0) { return; }
+    if (code == 2) { throw Error("INVALID_ARGUMENT", "the C++ library refused an argument"); }
+    if (code == 3) { throw Error("OUT_OF_RANGE", "the C++ library was given an index or a size out of range"); }
+    if (code == 4) { throw Error("OUT_OF_MEMORY", "the C++ library ran out of memory"); }
+    throw Error("CPP_EXCEPTION", "the C++ library threw an exception (code ${code})");
+}
+
+/// The elements of a vector the library returned, as a list; the vector is released.
+fun toInt64List(vector: Int64Vector): List<Int64> {
+    List<Int64> values = [];
+    values.resize(stats_int64_vector_size(vector), 0);
+    stats_int64_vector_copy(vector, values);
+    vector.dispose();
+    return values;
+}

@@ -1,5 +1,6 @@
 // The SQLite facade binds the system library; its externs need the project to say so.
 project {
+    capabilities ffi
     include std
     native sqlite3
 }

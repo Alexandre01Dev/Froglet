@@ -716,7 +716,7 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
         // Text that would be an injection if it were ever pasted into SQL goes in as a bound parameter and comes
         // back as it went in; a NULL column is null; SQLite's own message reaches the program.
         const string source = """
-            include sqlite as sqlite;
+            include sqlite3 as sqlite;
 
             fun kernel(iterations: Int): Int {
                 print("sqlite ${sqlite.version().startsWith("3.")}");

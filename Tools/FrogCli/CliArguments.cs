@@ -46,9 +46,25 @@ internal sealed class CliArguments
 
     public string? Value(string name) => _values.GetValueOrDefault(name);
 
+    /// <summary>
+    /// The words after <c>bind</c>, untouched: <c>frog bind</c> takes compiler-style options (<c>-I</c>, <c>-D</c>) and
+    /// a <c>--lib</c> with a value, so it reads its own command line (Cli.Bind).
+    /// </summary>
+    public List<string> BindArguments { get; } = [];
+
     public static CliArguments Parse(string[] args)
     {
         CliArguments result = new();
+        if (args.Length > 0 && args[0] == "bind")
+        {
+            result.Command = "bind";
+            result.BindArguments.AddRange(args[1..]);
+            if (args.Skip(1).Any(argument => argument is "--help" or "-h"))
+                result._flags.Add("help");
+            if (args.Skip(1).Any(argument => argument is "--plain" or "--no-color"))
+                result._flags.Add("plain");
+            return result;
+        }
         for (int index = 0; index < args.Length; index++)
         {
             string argument = args[index];

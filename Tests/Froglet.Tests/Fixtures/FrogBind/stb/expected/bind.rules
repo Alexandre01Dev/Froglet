@@ -1,0 +1,54 @@
+lang c
+lib stb_image
+header vendor/stb_image.h
+prefix stbi_
+prefix STBI_
+implementation STB_IMAGE_IMPLEMENTATION
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# param stbi_info x ref Int32  # default: a int * is an out-parameter
+# param stbi_info y ref Int32  # default: a int * is an out-parameter
+# param stbi_info comp ref Int32  # default: a int * is an out-parameter
+# param stbi_info_from_memory buffer List<UInt8>  # default: a const stbi_uc * and its int count 'len' are one list; the shim passes min(length, INT32_MAX)
+# param stbi_info_from_memory x ref Int32  # default: a int * is an out-parameter
+# param stbi_info_from_memory y ref Int32  # default: a int * is an out-parameter
+# param stbi_info_from_memory comp ref Int32  # default: a int * is an out-parameter
+# param stbi_is_16_bit_from_memory buffer List<UInt8>  # default: a const stbi_uc * and its int count 'len' are one list; the shim passes min(length, INT32_MAX)
+# param stbi_is_hdr_from_memory buffer List<UInt8>  # default: a const stbi_uc * and its int count 'len' are one list; the shim passes min(length, INT32_MAX)
+# param stbi_load x ref Int32  # default: a int * is an out-parameter
+# param stbi_load y ref Int32  # default: a int * is an out-parameter
+# param stbi_load channels_in_file ref Int32  # default: a int * is an out-parameter
+# param stbi_load_16 x ref Int32  # default: a int * is an out-parameter
+# param stbi_load_16 y ref Int32  # default: a int * is an out-parameter
+# param stbi_load_16 channels_in_file ref Int32  # default: a int * is an out-parameter
+# param stbi_load_16_from_memory buffer List<UInt8>  # default: a const stbi_uc * and its int count 'len' are one list; the shim passes min(length, INT32_MAX)
+# param stbi_load_16_from_memory x ref Int32  # default: a int * is an out-parameter
+# param stbi_load_16_from_memory y ref Int32  # default: a int * is an out-parameter
+# param stbi_load_16_from_memory channels_in_file ref Int32  # default: a int * is an out-parameter
+# param stbi_load_from_memory buffer List<UInt8>  # default: a const stbi_uc * and its int count 'len' are one list; the shim passes min(length, INT32_MAX)
+# param stbi_load_from_memory x ref Int32  # default: a int * is an out-parameter
+# param stbi_load_from_memory y ref Int32  # default: a int * is an out-parameter
+# param stbi_load_from_memory channels_in_file ref Int32  # default: a int * is an out-parameter
+# param stbi_load_gif_from_memory buffer List<UInt8>  # default: a const stbi_uc * and its int count 'len' are one list; the shim passes min(length, INT32_MAX)
+# param stbi_load_gif_from_memory delays ref Pointer?  # default: a int ** is an out-pointer the library fills
+# param stbi_load_gif_from_memory x ref Int32  # default: a int * is an out-parameter
+# param stbi_load_gif_from_memory y ref Int32  # default: a int * is an out-parameter
+# param stbi_load_gif_from_memory z ref Int32  # default: a int * is an out-parameter
+# param stbi_load_gif_from_memory comp ref Int32  # default: a int * is an out-parameter
+# param stbi_loadf x ref Int32  # default: a int * is an out-parameter
+# param stbi_loadf y ref Int32  # default: a int * is an out-parameter
+# param stbi_loadf channels_in_file ref Int32  # default: a int * is an out-parameter
+# param stbi_loadf_from_memory buffer List<UInt8>  # default: a const stbi_uc * and its int count 'len' are one list; the shim passes min(length, INT32_MAX)
+# param stbi_loadf_from_memory x ref Int32  # default: a int * is an out-parameter
+# param stbi_loadf_from_memory y ref Int32  # default: a int * is an out-parameter
+# param stbi_loadf_from_memory channels_in_file ref Int32  # default: a int * is an out-parameter
+# param stbi_zlib_decode_buffer obuffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# free stbi_zlib_decode_malloc <release function>  # not applied: a char * result is copied and left to the library unless a rule names its release
+# param stbi_zlib_decode_malloc outlen ref Int32  # default: a int * is an out-parameter
+# free stbi_zlib_decode_malloc_guesssize <release function>  # not applied: a char * result is copied and left to the library unless a rule names its release
+# param stbi_zlib_decode_malloc_guesssize outlen ref Int32  # default: a int * is an out-parameter
+# free stbi_zlib_decode_malloc_guesssize_headerflag <release function>  # not applied: a char * result is copied and left to the library unless a rule names its release
+# param stbi_zlib_decode_malloc_guesssize_headerflag outlen ref Int32  # default: a int * is an out-parameter
+# param stbi_zlib_decode_noheader_buffer obuffer ref List<UInt8>  # default: a char * is a byte buffer whose size is given elsewhere
+# free stbi_zlib_decode_noheader_malloc <release function>  # not applied: a char * result is copied and left to the library unless a rule names its release
+# param stbi_zlib_decode_noheader_malloc outlen ref Int32  # default: a int * is an out-parameter

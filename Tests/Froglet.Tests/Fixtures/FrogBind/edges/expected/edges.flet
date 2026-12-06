@@ -1,0 +1,16 @@
+// edges.flet — the package's API. frog bind wrote it once and never overwrites it: it is yours.
+// The C API is in edges_raw.flet, regenerated from the headers; users import this file.
+import edges_raw.*;
+
+// Wrap the raw API here: return Result<T, String> where the library returns error codes, keep each
+// handle inside a class that is Disposable so callers can write `using`, and export only what users need.
+//
+// For example, a class that owns a EdgesDb (released by edges_close):
+//
+// export class EdgesDbOwner : Disposable {
+//     var raw: EdgesDb;
+//     init(raw: EdgesDb) { this.raw = raw; }
+//     fun dispose() { this.raw.dispose(); }
+// }
+//
+// edges_db_dup gives one: see its declaration in the raw file.

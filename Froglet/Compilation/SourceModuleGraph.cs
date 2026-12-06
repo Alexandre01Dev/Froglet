@@ -240,13 +240,9 @@ internal sealed class SourceModuleGraphBuilder
     {
         foreach (StatementSyntax statement in module.SyntaxTree.Root.Statements)
         {
-            if (statement is ExportDeclarationSyntax
-                {
-                    Declaration: ExternHandleDeclarationSyntax or ExternConstantDeclarationSyntax
-                })
+            if (statement is ExportDeclarationSyntax { Declaration: ExternHandleDeclarationSyntax })
             {
-                // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis); an
-                // exported constant is refused by the compiler (FLET1861).
+                // An exported handle is exported by the class its glue declares (FletExternGlueSynthesis).
                 continue;
             }
 
@@ -261,6 +257,8 @@ internal sealed class SourceModuleGraphBuilder
                     RecordDeclarationSyntax recordDeclaration => recordDeclaration.Identifier.Text,
                     NewtypeDeclarationSyntax newtypeDeclaration => newtypeDeclaration.Identifier.Text,
                     EnumDeclarationSyntax enumDeclaration => enumDeclaration.Identifier.Text,
+                    // An exported extern constant is imported as a literal (BytecodeCompiler.ExternBlocks).
+                    ExternConstantDeclarationSyntax constant => constant.Identifier.Text,
                     _ => null
                 };
                 if (exportName is not null)

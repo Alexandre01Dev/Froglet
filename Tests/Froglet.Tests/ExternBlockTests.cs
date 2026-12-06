@@ -41,8 +41,7 @@ public sealed class ExternBlockTests
     // A refused extern is still declared, so a call to it is no second error.
     [InlineData("extern \"a\" {\n    handle H close h_close\n    fun all(hs: List<H>)\n}\nfun f(hs: List<H>) {\n    all(hs);\n}", "FLET1860", "List<H>")]
     [InlineData("extern \"a\" {\n    handle H close é_close\n}", "FLET1853", "é_close")]
-    // Constants: literals of a scalar type, never NULL, private to their module for now.
-    [InlineData("extern \"a\" {\n    export const A: Int32 = 1\n}", "FLET1861", "const A: Int32 = 1")]
+    // Constants: literals of a scalar type, never NULL.
     [InlineData("extern \"a\" {\n    const A: Int32 = 1\n    const A: Int32 = 2\n}", "FLET1861", "A")]
     [InlineData("extern \"a\" {\n    const A: Int32 = \"one\"\n}", "FLET1861", "\"one\"")]
     [InlineData("extern \"a\" {\n    const A: UInt8 = 256\n}", "FLET1861", "256")]
@@ -89,8 +88,6 @@ public sealed class ExternBlockTests
     [InlineData("extern \"a\" {\n    handle H close h_close\n    fun take(h: H<Int>)\n}", "Handle 'H' takes no type arguments.")]
     [InlineData("extern \"a\" {\n    handle H close h_close\n    handle H close other\n}", "Handle 'H' is already declared in this module.")]
     [InlineData("extern \"a\" {\n    handle String close h_close\n}", "'String' is a built-in type and cannot name a handle.")]
-    [InlineData("extern \"a\" {\n    export const A: Int32 = 1\n}",
-        "Extern constant 'A' cannot be exported yet: it is private to its module. Export a function that uses it, or declare the constant where it is used.")]
     [InlineData("extern \"a\" {\n    const A: Int32 = 1\n    const A: Int32 = \"two\"\n}", "Extern constant 'A' conflicts with an existing declaration.")]
     [InlineData("class A {}\nextern \"a\" {\n    const A: Int32 = 1\n}", "Extern constant 'A' conflicts with an existing declaration.")]
     [InlineData("extern \"a\" {\n    const A: Int32 = \"one\"\n}", "Int32 constant 'A' needs an integer literal.")]
@@ -400,6 +397,64 @@ public sealed class ExternBlockTests
 
         Assert.False(result.IsSuccess);
         Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1206");
+    }
+
+    [Fact]
+    public void AnExportedConstantIsImportedAsTheSameLiteral()
+    {
+        // The module frog bind generates (a raw extern block) and the facade beside it: the facade reads the
+        // library's numbers through an import, by wildcard, by name, or by an include without alias.
+        string folder = Directory.CreateTempSubdirectory("froglet-extern-const").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "raw.flet"), """
+                export extern "does-not-exist" {
+                    const ROW: Int32 = 100
+                    const NAME: String = "sqlite"
+                    const TRANSIENT: Pointer = -1
+                    fun unused(destructor: Pointer)
+                }
+                extern "does-not-exist" {
+                    const HIDDEN: Int32 = 7
+                }
+                """);
+            File.WriteAllText(Path.Combine(folder, "facade.flet"), """
+                import raw.{ROW};
+                export fun row(): Int32 {
+                    return ROW + 1;
+                }
+                """);
+            StringWriter output = new();
+            FletHost host = CreateHost(output);
+            FletCompilationResult compilation = FletCompilation.Create("""
+                import raw.*;
+                import facade.row;
+                print(ROW, NAME, row());
+                """, Path.Combine(folder, "main.flet")).Compile(host);
+            Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+            using (FletVirtualMachine machine = new(compilation.Module!, host))
+                Assert.True(machine.Execute().IsSuccess);
+            Assert.Equal("100 sqlite 101\n", output.ToString().ReplaceLineEndings("\n"));
+
+            FletCompilationResult included = FletCompilation.Create("include raw;\nprint(ROW);\n",
+                Path.Combine(folder, "included.flet")).Compile(CreateHost());
+            Assert.True(included.IsSuccess, string.Join(Environment.NewLine, included.Diagnostics));
+
+            // Private stays private, an imported constant is still not a variable, and a taken name is a conflict.
+            FletCompilationResult hidden = FletCompilation.Create("import raw.HIDDEN;\n",
+                Path.Combine(folder, "hidden.flet")).Compile(CreateHost());
+            Assert.Contains(hidden.Diagnostics, diagnostic => diagnostic.Code == "FLET1306");
+            FletCompilationResult assigned = FletCompilation.Create("import raw.ROW;\nROW = 5;\n",
+                Path.Combine(folder, "assigned.flet")).Compile(CreateHost());
+            Assert.Contains(assigned.Diagnostics, diagnostic => diagnostic.Code == "FLET1206");
+            FletCompilationResult taken = FletCompilation.Create("import raw.ROW;\nfun ROW(): Int { return 1; }\n",
+                Path.Combine(folder, "taken.flet")).Compile(CreateHost());
+            Assert.Contains(taken.Diagnostics, diagnostic => diagnostic.Code == "FLET1308");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]

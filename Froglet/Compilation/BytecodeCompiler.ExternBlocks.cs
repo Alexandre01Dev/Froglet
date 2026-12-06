@@ -148,16 +148,13 @@ internal sealed partial class BytecodeCompiler
 
     // ------------------------------------------------------------------------------------------------- constants
 
-    private void DeclareExternConstant(ExternConstantDeclarationSyntax constant, bool isExported)
+    /// <remarks>
+    /// An exported constant is importable like an exported function (<c>import raw.{SQLITE_OK}</c>, <c>import raw.*</c>
+    /// or <c>include raw</c>), and the importing module reads the same literal (<see cref="LinkExternConstantImport"/>).
+    /// </remarks>
+    private void DeclareExternConstant(ExternConstantDeclarationSyntax constant)
     {
         string name = constant.Identifier.Text;
-        if (isExported)
-        {
-            Report("FLET1861",
-                $"Extern constant '{name}' cannot be exported yet: it is private to its module. Export a function " +
-                "that uses it, or declare the constant where it is used.",
-                constant.Span);
-        }
         if (!_externConstants.TryGetValue(_currentModule, out Dictionary<string, ExternConstant>? constants))
             _externConstants[_currentModule] = constants = new Dictionary<string, ExternConstant>(StringComparer.Ordinal);
         if (constants.ContainsKey(name) || IsDeclaredUserTypeName(_currentModule, name))
@@ -250,6 +247,29 @@ internal sealed partial class BytecodeCompiler
         problem = $"Extern constant '{name}' has type '{typeName}'; a constant is a Bool, a number type, a String or " +
                   "a Pointer.";
         return false;
+    }
+
+    /// <summary>
+    /// An import of another module's exported extern constant: the importing module reads the same literal under the
+    /// local name. A local name already taken is FLET1308, as for any import.
+    /// </summary>
+    /// <returns>Whether the import named an extern constant.</returns>
+    private bool LinkExternConstantImport(ModuleState module, ResolvedModuleImport import)
+    {
+        if (import.SourceModule is null ||
+            !_externConstants.TryGetValue(_modules[import.SourceModule], out Dictionary<string, ExternConstant>? exported) ||
+            !exported.TryGetValue(import.SourceSymbolName!, out ExternConstant? constant))
+            return false;
+        if (!_externConstants.TryGetValue(module, out Dictionary<string, ExternConstant>? constants))
+            _externConstants[module] = constants = new Dictionary<string, ExternConstant>(StringComparer.Ordinal);
+        bool taken = module.Functions.ContainsKey(import.LocalName) || module.NativeFunctions.ContainsKey(import.LocalName) ||
+                     module.Classes.ContainsKey(import.LocalName) || module.Records.ContainsKey(import.LocalName) ||
+                     constants.TryGetValue(import.LocalName, out ExternConstant? existing) && !ReferenceEquals(existing, constant);
+        if (taken)
+            Report("FLET1308", $"Import name '{import.LocalName}' conflicts with another symbol.", import.Span);
+        else
+            constants[import.LocalName] = constant;
+        return true;
     }
 
     /// <summary>The value of a literal, a negated number literal, or null for anything else.</summary>

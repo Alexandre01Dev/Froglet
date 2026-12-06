@@ -80,6 +80,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "yank" => await Yank(),
             "login" => Login(),
             "logout" => Logout(),
+            "bind" => await Bind(),
             "lower" => Lower(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
@@ -94,8 +95,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "config", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "setup", "doctor", "help", "lower"
+        "new", "init", "config", "migrate", "run", "build", "check", "test", "explain", "bind", "add", "remove", "install", "update", "publish", "search",
+        "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "setup", "doctor", "help", "lower"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project";

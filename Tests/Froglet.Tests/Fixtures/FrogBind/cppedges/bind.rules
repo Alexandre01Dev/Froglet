@@ -1,0 +1,9 @@
+lang c++
+lib cppedges
+header vendor/cppedges.hpp
+instantiate cppedges::convert<std::int64_t, double> as to_int
+instantiate cppedges::first<double> as first_double
+overload cppedges::twice(double) real
+skip cppedges::Skipped
+skip cppedges::unwanted
+rename cppedges_renamed again
