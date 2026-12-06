@@ -2459,9 +2459,36 @@ public sealed partial class FletVirtualMachine
     }
 
     /// <summary>
+    /// <see cref="FletValue.Equals(FletValue)"/> for two enum values that are one object or that both carry no
+    /// payload, the comparison of a tag such as <c>token.kind == SyntaxKind.X</c>. Equals answers those from the
+    /// identity or the two names, but only after building a stack and two sets for each operand's cycle check and
+    /// another stack and set for its traversal: about a kilobyte per comparison, which made the self-hosted
+    /// parser's tag tests (half a million a run) a fifth of its time, GC included. A value with no payload has no
+    /// structural child, so it can be in no cycle and its traversal compares nothing but the names. A payload
+    /// leaves the comparison to the reference handler.
+    /// </summary>
+    private static bool TryPayloadFreeEnumEquals(FletEnumValue left, FletEnumValue right, out bool equal)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            equal = true;
+            return true;
+        }
+        if (left.Payload.Count != 0 || right.Payload.Count != 0)
+        {
+            equal = false;
+            return false;
+        }
+        equal = string.Equals(left.EnumName, right.EnumName, StringComparison.Ordinal) &&
+            string.Equals(left.VariantName, right.VariantName, StringComparison.Ordinal);
+        return true;
+    }
+
+    /// <summary>
     /// <see cref="FletValue.Equals(FletValue)"/> for the operands whose comparison cannot run Froglet code:
-    /// two scalars of one kind, two numbers, or two values of different kinds (never equal unless both are
-    /// numbers). False leaves objects, collections, records and the rest to the reference handler.
+    /// two scalars of one kind, two numbers, two values of different kinds (never equal unless both are
+    /// numbers), or two payload-free enum values. False leaves objects, collections, records and the rest to the
+    /// reference handler.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryScalarEquals(in FletValue left, in FletValue right, out bool equal)
@@ -2487,6 +2514,9 @@ public sealed partial class FletVirtualMachine
                     equal = string.Equals(
                         (string)left.RawReference!, (string)right.RawReference!, StringComparison.Ordinal);
                     return true;
+                case FletValueKind.Enum:
+                    return TryPayloadFreeEnumEquals(
+                        (FletEnumValue)left.RawReference!, (FletEnumValue)right.RawReference!, out equal);
                 default:
                     equal = false;
                     return false;
