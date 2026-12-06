@@ -1,0 +1,11 @@
+project std.env {
+    bundled
+    description = "Read the process's environment variables, within the project's grants"
+    license     = "Froglet"
+    capabilities  env
+    platforms     windows, macos, linux, android, ios
+    modules       std.env
+    implementation {
+        module = "Froglet.StandardLibrary.Files.StandardEnvModule"
+    }
+}

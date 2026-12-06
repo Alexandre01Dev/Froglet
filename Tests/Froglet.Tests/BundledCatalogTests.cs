@@ -44,8 +44,8 @@ public sealed class BundledCatalogTests
         Assert.Equal(
             [
                 "froglet.lowering", "froglet.workbench",
-                "std.actors", "std.codec", "std.core", "std.dom", "std.fory", "std.http", "std.json", "std.memory",
-                "std.permissions", "std.platform", "std.process", "std.streams", "std.sync", "std.trace", "std.workers",
+                "std.actors", "std.cli", "std.codec", "std.core", "std.dom", "std.env", "std.fory", "std.fs", "std.http", "std.json",
+                "std.memory", "std.permissions", "std.platform", "std.process", "std.streams", "std.sync", "std.trace", "std.workers",
             ],
             Catalog.Packages.Select(package => package.Name));
     }
@@ -304,7 +304,7 @@ public sealed class BundledCatalogTests
 
     [Theory]
     [InlineData("std.domm", new[] { "std.dom" })]
-    [InlineData("std.jsn", new[] { "std.json" })]
+    [InlineData("std.jsn", new[] { "std.json", "std.fs" })]
     [InlineData("std.dom", new string[0])]
     [InlineData("std.sync2", new[] { "std.sync" })]
     [InlineData("std.trac", new[] { "std.trace" })]

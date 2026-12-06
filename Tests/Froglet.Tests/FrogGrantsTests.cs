@@ -422,7 +422,7 @@ public sealed class FrogGrantsTests : IDisposable
         File.WriteAllText(Path.Combine(app, "main.flet"), "import weather.live.{fetch};\nprint(fetch(\"<a>\"));\n");
         Diagnostic refused = Assert.Single(Compile(Path.Combine(app, "main.flet"), new StringWriter()).Diagnostics);
         Assert.Equal("FLET1739", refused.Code);
-        Assert.Contains("Package 'weather' 1.0.0 reaches module 'http'", refused.Message);
+        Assert.Contains("Package 'weather' 1.0.0 reaches module 'std.http'", refused.Message);
     }
 
     [Fact(Timeout = Timeout)]
