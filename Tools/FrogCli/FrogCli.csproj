@@ -37,6 +37,14 @@
     <ProjectReference Include="../../Froglet.DebugAdapter/Froglet.DebugAdapter.csproj" />
     <!-- frog build with the web target (Cli.BuildWeb.cs): the JavaScript backend and the page runtime. -->
     <ProjectReference Include="../../Froglet.Js/Froglet.Js.csproj" />
+    <!-- frog lower and include "x.dlg" (Cli.Lower.cs): the language workbench. -->
+    <ProjectReference Include="../../Froglet.Workbench/Froglet.Workbench.csproj" />
+  </ItemGroup>
+  <!-- The workbench languages shipped with frog (Editors/Languages/<id> whose manifest says "analyzer": "workbench"),
+       found beside the tool as languages/<id>/: the manifests, declarations and runtimes. -->
+  <ItemGroup>
+    <Content Include="../../Editors/Languages/**/language.json;../../Editors/Languages/**/*.fgram;../../Editors/Languages/*/runtime/**/*.flet"
+             Link="languages/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- mimalloc's sources beside the tool (Froglet/Compilation/C/FletCMimalloc.cs): a native build compiles them next to
        the runtime. 1.5 MB of C, MIT (ThirdParty/mimalloc/README-FROGLET.md). -->

@@ -1,0 +1,266 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Froglet.LanguageServer.Tests.Harness;
+using Xunit;
+
+namespace Froglet.LanguageServer.Tests;
+
+/// <summary>
+/// The language workbench in the server (Docs/DESIGN-LANG-WORKBENCH.md): every editor feature of the dialogue language
+/// comes from its declaration, Editors/Languages/dialogue/dialogue.fgram, with no code of its own. Names and structure
+/// come from the binding; inside a hole (<c>{gold >= 5}</c>) the answers are Froglet's, on the module the file lowers to.
+/// </summary>
+public sealed class WorkbenchLanguageTests : IDisposable
+{
+    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-workbench-").FullName;
+
+    private static readonly string Tavern = File.ReadAllText(
+        Path.Combine(RepositoryLayout.Root, "Examples", "Froglet", "dialogue", "tavern.dlg")).ReplaceLineEndings("\n");
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_workspace, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Teardown has nothing better to do.
+        }
+    }
+
+    private async Task<(LspTestClient Client, string Uri)> OpenAsync(string source)
+    {
+        LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(_workspace);
+
+        string uri = DocumentUri.FromPath(Path.Combine(_workspace, "tavern.dlg"));
+        await client.NotifyAsync("textDocument/didOpen", new JsonObject
+        {
+            ["textDocument"] = new JsonObject
+            {
+                ["uri"] = uri,
+                ["languageId"] = "dialogue",
+                ["version"] = 1,
+                ["text"] = source,
+            },
+        });
+        return (client, uri);
+    }
+
+    /// <summary>The zero-based position <paramref name="delta"/> characters into the first <paramref name="marker"/>.</summary>
+    private static (int Line, int Character) At(string source, string marker, int delta = 0)
+    {
+        int index = source.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(index >= 0, marker);
+        int offset = index + delta;
+        string before = source[..offset];
+        return (before.Count(c => c == '\n'), offset - (before.LastIndexOf('\n') + 1));
+    }
+
+    private static JsonObject PositionParams(string uri, (int Line, int Character) position) => new()
+    {
+        ["textDocument"] = new JsonObject { ["uri"] = uri },
+        ["position"] = new JsonObject { ["line"] = position.Line, ["character"] = position.Character },
+    };
+
+    private static int LineOf(string source, string marker) => At(source, marker).Line;
+
+    [Fact]
+    public async Task A_misspelled_choice_target_is_reported_on_each_choice()
+    {
+        string broken = Tavern.Replace("-> outside\nend", "-> outsde\nend", StringComparison.Ordinal);
+        (LspTestClient client, string uri) = await OpenAsync(broken);
+        await using LspTestClient _ = client;
+
+        JsonElement published = await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            p => string.Equals(p.GetProperty("uri").GetString(), uri, StringComparison.OrdinalIgnoreCase) && p.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        // Both the intro and the bar lead "outside": each misspelled use is reported on its own name, with the fix.
+        JsonElement[] diagnostics = published.GetProperty("diagnostics").EnumerateArray().ToArray();
+        Assert.Equal(2, diagnostics.Length);
+        Assert.All(diagnostics, diagnostic =>
+        {
+            Assert.Equal("FLW1101", diagnostic.GetProperty("code").GetString());
+            Assert.Contains("did you mean 'outside'?", diagnostic.GetProperty("message").GetString());
+        });
+        JsonElement first = diagnostics.OrderBy(diagnostic => diagnostic.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32()).First();
+        Assert.Equal(At(broken, "outsde").Line, first.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32());
+        Assert.Equal(At(broken, "outsde").Character, first.GetProperty("range").GetProperty("start").GetProperty("character").GetInt32());
+    }
+
+    [Fact]
+    public async Task Semantic_tokens_colour_the_keywords_from_the_grammar_and_the_holes_as_froglet()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(Tavern);
+        await using LspTestClient _ = client;
+        string[] legend = client.InitializeResult.GetProperty("capabilities").GetProperty("semanticTokensProvider")
+            .GetProperty("legend").GetProperty("tokenTypes").EnumerateArray().Select(type => type.GetString()!).ToArray();
+
+        JsonElement result = await client.RequestAsync("textDocument/semanticTokens/full", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri },
+        });
+
+        int[] data = result.GetProperty("data").EnumerateArray().Select(value => value.GetInt32()).ToArray();
+        Assert.True(data.Length > 0 && data.Length % 5 == 0);
+        Dictionary<(int, int), string> types = [];
+        int line = 0;
+        int character = 0;
+        for (int index = 0; index < data.Length; index += 5)
+        {
+            line += data[index];
+            character = data[index] == 0 ? character + data[index + 1] : data[index + 1];
+            types[(line, character)] = legend[data[index + 3]];
+        }
+
+        Assert.Equal("keyword", types[At(Tavern, "scene intro")]);
+        Assert.Equal("comment", types[At(Tavern, "# The barkeep")]);
+        Assert.Equal("string", types[At(Tavern, "\"Order a drink\"")]);
+        // The hole {gold >= 5} is Froglet: gold is the module's parameter.
+        Assert.Equal("parameter", types[At(Tavern, "gold >= 5")]);
+    }
+
+    [Fact]
+    public async Task Document_symbols_are_the_dialogue_and_its_scenes_with_their_lines()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(Tavern);
+        await using LspTestClient _ = client;
+
+        JsonElement symbols = await client.RequestAsync("textDocument/documentSymbol", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri },
+        });
+
+        string[] names = symbols.EnumerateArray().Select(symbol => symbol.GetProperty("name").GetString()!).ToArray();
+        Assert.Equal(["tavern", "intro", "bar", "outside"], names);
+        JsonElement intro = symbols.EnumerateArray().Single(symbol => symbol.GetProperty("name").GetString() == "intro");
+        Assert.Contains(intro.GetProperty("children").EnumerateArray(),
+            child => child.GetProperty("name").GetString() == "Barkeep");
+    }
+
+    [Fact]
+    public async Task Each_scene_folds_from_its_header_to_its_end()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(Tavern);
+        await using LspTestClient _ = client;
+
+        JsonElement ranges = await client.RequestAsync("textDocument/foldingRange", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri },
+        });
+
+        (int, int)[] folds = ranges.EnumerateArray()
+            .Select(range => (range.GetProperty("startLine").GetInt32(), range.GetProperty("endLine").GetInt32())).ToArray();
+        Assert.Contains((LineOf(Tavern, "scene intro"), LineOf(Tavern, "scene bar") - 2), folds);
+        Assert.Contains((LineOf(Tavern, "scene outside"), LineOf(Tavern, "scene outside") + 2), folds);
+    }
+
+    [Fact]
+    public async Task Completion_offers_what_the_grammar_accepts_and_froglet_inside_a_hole()
+    {
+        string source = Tavern.Replace("    choice \"Step outside\" -> outside\n", "    choice \"Step outside\" -> outside\n    \n", StringComparison.Ordinal);
+        (LspTestClient client, string uri) = await OpenAsync(source);
+        await using LspTestClient _ = client;
+
+        JsonElement atLineStart = await client.RequestAsync("textDocument/completion",
+            PositionParams(uri, At(source, "-> outside\n    \n", "-> outside\n    ".Length)));
+        string[] words = Labels(atLineStart);
+        Assert.Contains("choice", words);
+        Assert.Contains("end", words);
+
+        JsonElement afterArrow = await client.RequestAsync("textDocument/completion",
+            PositionParams(uri, At(source, "-> bar", "-> ".Length)));
+        Assert.Equal(["bar", "intro", "outside"], Labels(afterArrow).Order(StringComparer.Ordinal));
+
+        JsonElement inHole = await client.RequestAsync("textDocument/completion",
+            PositionParams(uri, At(source, "{gold >= 5}", "{go".Length)));
+        string[] froglet = Labels(inHole);
+        Assert.Contains("gold", froglet);
+        Assert.Contains("name", froglet);
+        Assert.DoesNotContain(froglet, label => label.StartsWith("__", StringComparison.Ordinal));
+    }
+
+    private static string[] Labels(JsonElement completion)
+    {
+        JsonElement items = completion.ValueKind == JsonValueKind.Array ? completion : completion.GetProperty("items");
+        return items.EnumerateArray().Select(item => item.GetProperty("label").GetString()!).ToArray();
+    }
+
+    [Fact]
+    public async Task Definition_goes_from_a_choice_to_its_scene()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(Tavern);
+        await using LspTestClient _ = client;
+
+        JsonElement result = await client.RequestAsync("textDocument/definition",
+            PositionParams(uri, At(Tavern, "-> bar", "-> b".Length)));
+
+        JsonElement location = result.ValueKind == JsonValueKind.Array ? Assert.Single(result.EnumerateArray()) : result;
+        Assert.Equal(uri, location.GetProperty("uri").GetString(), ignoreCase: true);
+        Assert.Equal(At(Tavern, "scene bar", "scene ".Length).Line,
+            location.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32());
+        Assert.Equal(At(Tavern, "scene bar", "scene ".Length).Character,
+            location.GetProperty("range").GetProperty("start").GetProperty("character").GetInt32());
+    }
+
+    [Fact]
+    public async Task References_find_the_scene_and_every_choice_that_leads_to_it()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(Tavern);
+        await using LspTestClient _ = client;
+        JsonObject parameters = PositionParams(uri, At(Tavern, "scene outside", "scene o".Length));
+        parameters["context"] = new JsonObject { ["includeDeclaration"] = true };
+
+        JsonElement result = await client.RequestAsync("textDocument/references", parameters);
+
+        int[] lines = result.EnumerateArray()
+            .Select(location => location.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32())
+            .Order().ToArray();
+        Assert.Equal(
+            [LineOf(Tavern, "-> outside"), LineOf(Tavern, "\"Back to the door\""), LineOf(Tavern, "scene outside")],
+            lines);
+    }
+
+    [Fact]
+    public async Task Rename_rewrites_a_scene_everywhere_and_refuses_a_froglet_keyword()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(Tavern);
+        await using LspTestClient _ = client;
+        JsonObject parameters = PositionParams(uri, At(Tavern, "scene outside", "scene o".Length));
+        parameters["newName"] = "street";
+
+        JsonElement edit = await client.RequestAsync("textDocument/rename", parameters);
+
+        JsonElement[] edits = Assert.Single(edit.GetProperty("changes").EnumerateObject()).Value.EnumerateArray().ToArray();
+        Assert.Equal(3, edits.Length);
+        Assert.All(edits, change => Assert.Equal("street", change.GetProperty("newText").GetString()));
+
+        JsonObject refused = PositionParams(uri, At(Tavern, "scene outside", "scene o".Length));
+        refused["newName"] = "while";
+        InvalidOperationException failure = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.RequestAsync("textDocument/rename", refused));
+        // The scene's name becomes an enum member of the lowered module: a Froglet keyword would not compile.
+        Assert.Contains("Froglet reserves it", failure.Message);
+    }
+
+    [Fact]
+    public async Task Hover_explains_a_scene_from_its_comment_and_a_hole_from_froglet()
+    {
+        (LspTestClient client, string uri) = await OpenAsync(Tavern);
+        await using LspTestClient _ = client;
+
+        JsonElement scene = await client.RequestAsync("textDocument/hover",
+            PositionParams(uri, At(Tavern, "scene intro", "scene i".Length)));
+        string sceneText = scene.GetProperty("contents").GetProperty("value").GetString()!;
+        Assert.Contains("**scene** `intro`", sceneText);
+        Assert.Contains("The barkeep greets whoever comes in.", sceneText);
+
+        JsonElement hole = await client.RequestAsync("textDocument/hover",
+            PositionParams(uri, At(Tavern, "gold >= 5", 1)));
+        string holeText = hole.GetProperty("contents").GetProperty("value").GetString()!;
+        Assert.Contains("gold", holeText);
+        Assert.Contains("Int", holeText);
+    }
+}

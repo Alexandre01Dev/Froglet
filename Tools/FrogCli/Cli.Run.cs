@@ -104,7 +104,8 @@ internal sealed partial class Cli
         // request to this loop, which Serve drains for as long as a server listens.
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
-        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http, grants: GrantsOf(project));
+        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http,
+            projectRoot: project?.Directory ?? ProjectRootOf(entry), grants: GrantsOf(project));
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
