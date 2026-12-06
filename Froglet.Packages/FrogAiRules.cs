@@ -17,7 +17,7 @@ namespace Froglet.Packages;
 /// <item>ROT13 of the collapsed stream, against the rules that matter most;</item>
 /// <item>base64, hex, percent, <c>\u</c> and <c>\x</c> runs decoded and scanned again, four levels deep.</item>
 /// </list>
-/// Two families are refused outright (the coordinator's decision of 2026-12-06): downloading and running code or
+/// Two families are refused outright (the user's decision of 2026-12-06): downloading and running code or
 /// turning confirmations off (FAI011), and reading credential stores or sending them anywhere (FAI012). The rest is
 /// flagged: published, shown with the skill, accepted explicitly. The patterns are known ones, not a guarantee.
 /// </summary>

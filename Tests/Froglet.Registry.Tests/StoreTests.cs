@@ -52,7 +52,7 @@ public sealed class StoreTests
         try
         {
             await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => db.MigrateAsync()));
-            Assert.Equal(2, await db.SchemaVersionAsync()); // 1: the first schema; 2: owners, organisations, domains, aliases
+            Assert.Equal(3, await db.SchemaVersionAsync()); // 1: the first schema; 2: owners, organisations, domains, aliases; 3: AI skills
         }
         finally
         {

@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 namespace Froglet.Registry.Tests;
 
 /// <summary>
-/// frog's guard around exported skills (the coordinator's addition of 2026-12-06): its fixed English text, its size
+/// frog's guard around exported skills (the user's addition of 2026-12-06): its fixed English text, its size
 /// (held by a local token estimate, the numbers printed), its nonce, and the refusal of a body that holds a marker.
 /// </summary>
 public sealed class AiSkillGuardTests(ITestOutputHelper output)

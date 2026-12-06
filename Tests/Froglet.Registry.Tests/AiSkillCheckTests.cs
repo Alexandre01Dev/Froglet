@@ -345,4 +345,23 @@ public sealed class AiSkillCheckTests
         Assert.Contains("administrators", refusal.Hint);
         Assert.Contains("FAI012", refusal.Message);
     }
+
+    /// <summary>The example skill of Docs/PACKAGES.md ("Writing a skill") passes the checks with nothing flagged.</summary>
+    [Fact]
+    public void TheDocumentedExampleSkill_Passes()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
+            directory = directory.Parent;
+        Assert.NotNull(directory);
+        string docs = File.ReadAllText(Path.Combine(directory.FullName, "Docs", "PACKAGES.md")).Replace("\r\n", "\n");
+        int start = docs.IndexOf("````markdown\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, "PACKAGES.md has no ````markdown example.");
+        start += "````markdown\n".Length;
+        int end = docs.IndexOf("\n````\n", start, StringComparison.Ordinal);
+        string example = docs[start..end] + "\n";
+        (IReadOnlyList<FrogAiFinding> findings, bool refused) = AiSkillTesting.Review(example, "streaming");
+        Assert.False(refused, string.Join("\n", findings));
+        Assert.Empty(findings);
+    }
 }
