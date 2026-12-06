@@ -47,7 +47,7 @@ internal sealed partial class Cli
         {
             using HttpFletModule http = new(new FletEventLoop());
             FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(ProjectOf(file)), http, TargetPlatform());
-            FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(file, Encoding.UTF8), file).Compile(host);
+            FletCompilationResult compilation = FletCompilation.Create(await File.ReadAllTextAsync(file, Encoding.UTF8), file).Compile(host);
             // Two entries importing the same broken module would report its errors twice.
             List<Diagnostic> fresh = compilation.Diagnostics
                 .Where(diagnostic => printed.Add($"{diagnostic.FilePath}\0{diagnostic.Position}\0{diagnostic.Code}\0{diagnostic.Message}"))

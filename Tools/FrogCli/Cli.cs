@@ -426,7 +426,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         catch
         {
             // The manifest change and the install succeed or fail together.
-            File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
     }
@@ -481,7 +481,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         catch
         {
-            File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
+            await File.WriteAllTextAsync(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
     }

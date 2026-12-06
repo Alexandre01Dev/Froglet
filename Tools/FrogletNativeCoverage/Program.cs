@@ -22,12 +22,12 @@ foreach (string file in Directory.EnumerateFiles(root, "*.flet", SearchOption.Al
     programs++;
     FletHost host = new FletHostBuilder().AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
     FletCompilationResult result;
+    Task<FletCompilationResult> task = Task.Run(() => FletCompilation.Create(File.ReadAllText(file), Path.GetFileName(file)).Compile(host));
     try
     {
-        Task<FletCompilationResult> task = Task.Run(() => FletCompilation.Create(File.ReadAllText(file), Path.GetFileName(file)).Compile(host));
-        if (!task.Wait(TimeSpan.FromSeconds(10))) { Note("COMPILER HANG", file); continue; }
-        result = task.Result;
+        result = await task.WaitAsync(TimeSpan.FromSeconds(10));
     }
+    catch (TimeoutException) when (!task.IsCompleted) { Note("COMPILER HANG", file); continue; }
     catch (Exception exception) { Note("COMPILER THREW " + exception.GetType().Name, file); continue; }
     if (!result.IsSuccess) { Note("does not compile for the VM either", file); continue; }
     compiled++;

@@ -330,7 +330,7 @@ internal sealed class FletHttpServer
         }
         finally
         {
-            timer.Cancel();
+            await timer.CancelAsync().ConfigureAwait(false);
             _outstanding.TryRemove(request, out _);
             Interlocked.Decrement(ref _pendingRequests);
         }

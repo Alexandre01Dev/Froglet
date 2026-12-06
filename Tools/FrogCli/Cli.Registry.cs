@@ -210,7 +210,7 @@ internal sealed partial class Cli
             {
                 if (!File.Exists(path))
                     throw new FrogPackageException($"No signing key at {DisplayPath(path)}.", "Create one with: frog key generate");
-                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(File.ReadAllText(path)));
+                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(await File.ReadAllTextAsync(path)));
                 _out.Line(Convert.ToBase64String(publicKey));
                 _out.Line(_out.Dim(FrogSignatures.Fingerprint(publicKey)));
                 return 0;
@@ -219,7 +219,7 @@ internal sealed partial class Cli
             {
                 if (!File.Exists(path))
                     throw new FrogPackageException($"No signing key at {DisplayPath(path)}.", "Create one with: frog key generate");
-                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(File.ReadAllText(path)));
+                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(await File.ReadAllTextAsync(path)));
                 using RegistryScope scope = new(OpenRegistry(TryLoadProject()));
                 if (scope.Registry is not FrogHttpRegistry http)
                     throw new FrogPackageException("Keys are registered on an HTTP registry (frogpkg).", "Pass --registry <url>.");

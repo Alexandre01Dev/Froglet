@@ -105,7 +105,7 @@ internal sealed partial class Cli
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
         FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http);
-        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
+        FletCompilationResult compilation = FletCompilation.Create(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
             Console.Out.Flush();
