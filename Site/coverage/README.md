@@ -10,7 +10,7 @@ self-hosting, performance). This folder proves it.
   `sources` (files with sections or lines, commit shas), `doc` (what the page must say: syntax, flags, codes, limits
   per tier), `example` (an idea for a runnable example and its output), `caps` (capabilities the example needs),
   `page` (the page that documents it), `also` (pages that mention it and link to the home page).
-- `pages.tsv` — every page of the site: id (its path under `Site/content/`), level (beginner, intermediate,
+- `pages.tsv` — every page of the site: id (its path under `Site/content/en/`, the English source; translations live under `Site/content/<language>/`), level (beginner, intermediate,
   advanced, reference, internals, all) and title.
 - `sources.md` — every source that was read to build the matrix (plans, design documents, handovers, Docs pages,
   READMEs, QUESTIONS files, logs and benchmark reports, and the commit subjects of every branch of froglet,
@@ -32,7 +32,7 @@ self-hosting, performance). This folder proves it.
 The site's build fails when:
 
 1. a feature has no `page`, or its page is not in `pages.tsv`;
-2. a page of `pages.tsv` does not exist as `Site/content/<page>.fletx` and is not listed in `pending.txt`, or a
+2. a page of `pages.tsv` does not exist as `Site/content/en/<page>.fletx` and is not listed in `pending.txt`, or a
    page listed in `pending.txt` exists (the list must stay honest);
 3. a written page does not declare, in its `// covers:` lines, every feature whose home it is;
 4. a page declares a feature that is not in `features.jsonl`;

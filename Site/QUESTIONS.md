@@ -1,59 +1,62 @@
 # Questions for the user about the documentation site
 
-Each question has a default, applied at its deadline without an answer. They join frog-site's Q1 to Q3 (domain,
-hosting, language, deadline 2026-12-09), which ask the same about the main site.
+Answers of 2026-12-06 are recorded under each question. Open ones keep a default, applied at their deadline.
 
-## S1. Language of the site — deadline 2026-12-09
+## S1. Language of the site — answered
 
-**Default**: English, as every repository; a French translation is a separate later project (the site's structure
-keeps one folder per language so a translation can be added without moving pages).
+**Answer (2026-12-06)**: several languages. English is the source (`Site/content/en/`); each translation lives
+in `Site/content/<language>/` and records the English page it was translated from, so the build lists missing and
+outdated translations. French comes first. **Still open**: which other languages, and in which order
+(default: French, then the languages the user names).
 
-## S2. Hosting and address — deadline 2026-12-09
+## S2. Hosting and address — answered
 
-frogpkg is on the local network only (decision of 2026-12-05). **Default**: the site is built as static files and
-served on the local network beside frogpkg until a public domain is chosen; links stay relative, so it also opens
-from the disk (examples then show their expected output, because browsers refuse to run them from `file://`). The
-examples run on a separate origin (`runOrigin`, a build setting).
+**Answer (2026-12-06)**: yes. Static files served on the local network beside frogpkg until a public domain is
+chosen; examples run on a separate origin (`runOrigin`); links stay relative.
 
-## S3. Where the site lives — deadline 2026-12-09
+## S3. Where the site lives — decided by default
 
-**Default**: in the froglet repository, folder `Site/`, so each Froglet version carries its documentation;
-frog-site (the main site) links to it, and the std pages are rendered from the bundled std packages' doc packages.
+The user had no preference ("le mieux je ne sais pas"). **Decision**: in the froglet repository, folder `Site/`,
+so each tagged Froglet version carries the documentation of that version; frog-site links to it.
 
-## S4. Versions — deadline 2026-12-09
+## S4. Versions — answered, tag not yet created
 
-There is no git tag. `frog` says 0.1.0, the NuGet packages 0.2.0-preview.1, the editor extensions 0.9.0, the
-specification calls itself a draft of 0.1, and one commit calls lots A1 to A7 "the 0.2 language features".
-**Default**: the site documents `main` as "Froglet 0.1 (in development)"; the changelog is written by dated periods
-until the first `frog-v0.1.0` release tag, after which each release gets its page and its frozen copy of the site.
+**Answer (2026-12-06)**: put a version tag on the language. Proposed: tag `frog-v0.1.0` (the installers' naming,
+`frog-v<version>`, and the version `frog` reports) on froglet `main` as it stands when the user confirms. The site
+then documents 0.1.0 and marks later work "unreleased" or "upcoming". Creating the tag waits for the user's
+confirmation of the number and the commit. Note: the NuGet packages say 0.2.0-preview.1 and the editor extensions
+0.9.0; they keep their own numbers.
 
-## S5. Features that are only on a branch — deadline 2026-12-09
+## S5. Features that are only on a branch — answered
 
-122 features are on branches not merged into `main` (84 of them on `feat/fletx-moss`: `.fletx`, MOSS, `std.ui`,
-`std.system`). **Default**: they are documented now, with an "upcoming" badge naming the branch; the badge goes
-when the branch is merged. The site itself is written in fletx and MOSS, so its build needs `feat/fletx-moss` (and
-`feat/frogpkg-ui` for rendering pages to HTML on the build machine) until they are merged.
+**Answer (2026-12-06)**: yes, documented now with an "upcoming" badge naming the branch.
 
-## S6. When the specification and the compiler disagree — deadline 2026-12-09
+## S6. When the specification document and the compiler disagree — open, deadline 2026-12-09
 
-The reading found about forty disagreements (examples: the precedence of `??`, the fields of `Error`, the reserved
-words, which collections the native backend accepts, codes used for two different errors such as FLET2031 and
-FLET3306). **Default**: the site documents what the compiler does, since every example runs; each disagreement gets
-a note on its page and a line in `reference/spec-differences`, and the list is sent to the language's owners to fix
-the specification or the compiler.
+`FROGLET_SPEC.md` (the written description of the language) says one thing in about forty places and the compiler
+does another: for example the specification puts `??` below `||` in priority while the compiler gives them the same
+level, and it lists fields of `Error` that the compiler does not have. **Default**: the site describes what the
+compiler really does (every example on the site runs, so it cannot describe something that does not work); each
+difference is listed on one page, `reference/spec-differences`, so the specification or the compiler can be fixed
+later.
 
-## S7. "How Froglet was made": naming the author — deadline 2026-12-09
+## S7. Naming Froglet's creator in "How Froglet was made" — open, deadline 2026-12-09
 
-**Default**: the history names no person ("the author", "the team"); no e-mail, no private address, no machine
-name. Commit dates and decisions are told; the decision log is quoted only in substance.
+The history part tells how Froglet was built, from the commits and the decision log. **Question**: may it name
+you as Froglet's creator, and under which name? **Default**: no person is named ("the author"); no e-mail,
+address or machine name appears.
 
-## S8. Licence — deadline 2026-12-16 (with the open question on licences)
+## S8. Licence — open, deadline 2026-12-16
 
-Sources disagree (a README says "All rights reserved", the NuGet previews are proprietary, one tool says MIT).
-**Default**: the site states no licence until the question is answered, and its own pages carry none.
+A licence is the text that says what others may do with Froglet: use it, modify it, sell programs made with it,
+redistribute it. Examples: MIT or Apache-2.0 (open source, anyone may use and modify it), or "all rights reserved"
+(no use without permission). Today the sources disagree: the README says "All rights reserved", the NuGet packages
+are marked proprietary, and one tool (FletSelfHost) says MIT. **Default**: the site states no licence until the
+user chooses one (this joins the open question Q19).
 
-## S9. Private infrastructure on a public page — deadline 2026-12-09
+## S9. Private addresses on a public page — open, deadline 2026-12-09
 
-`frog setup`, `frog update --self` and the installers point at a private forge and a local-network registry by
-default. **Default**: the site never shows a private address: it writes "your registry's address" and documents the
-settings (`FROG_REGISTRY`, `--registry`, the manifest's `registry` line) instead.
+Some commands and installers are set to the home network's machines: the frogpkg registry at a local-network
+address, the private forge, an SSH address. On a public site these would reveal the home network and would not work
+for a reader anyway. **Default**: the site never prints them; it says "your registry's address" and explains the
+settings that choose it (`FROG_REGISTRY`, `--registry`, the `registry` line of `project.pad`).

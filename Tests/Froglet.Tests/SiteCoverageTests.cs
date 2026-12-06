@@ -41,7 +41,7 @@ public sealed class SiteCoverageTests
     [Fact]
     public void EveryPageIsWrittenAndCoversItsFeaturesOrIsStillToWrite()
     {
-        string content = Path.Combine(Root(), "Site", "content");
+        string content = Path.Combine(Root(), "Site", "content", "en");
         HashSet<string> pending = Pending();
         Dictionary<string, List<string>> homes = Features().GroupBy(feature => feature.Page)
             .ToDictionary(group => group.Key, group => group.Select(feature => feature.Id).ToList(), StringComparer.Ordinal);
