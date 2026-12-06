@@ -11,7 +11,7 @@ internal sealed partial class Cli
     // ───────────────────────────── facts ─────────────────────────────
 
     /// <summary>
-    /// <c>frog facts [file.flet…] [--json] [--no-packages]</c>: what the project's files declare, include and use, as
+    /// <c>frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]</c>: what the project's files declare, include and use, as
     /// the compiler resolves it (<see cref="FrogFacts"/>), for tools that show how a project is linked (pond).
     /// Without a file: every <c>.flet</c> file of the project, and the declarations of its installed packages.
     /// Nothing is installed, written or run.
@@ -57,7 +57,7 @@ internal sealed partial class Cli
                 return host;
             }
 
-            List<FrogFactFile> facts = [.. FrogFacts.Collect(root, files, HostFor)];
+            List<FrogFactFile> facts = [.. FrogFacts.Collect(root, files, HostFor, compile: !_args.Flag("syntax-only"))];
             if (packageFiles.Count > 0)
                 facts.AddRange(FrogFacts.Collect(root, packageFiles, HostFor, compile: false));
 

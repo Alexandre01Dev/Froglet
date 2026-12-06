@@ -2,6 +2,7 @@ using System.Text.Json;
 using Froglet.Hosting;
 using Froglet.Packages;
 using Froglet.StandardLibrary;
+using Xunit;
 
 namespace Froglet.Tests;
 
@@ -23,12 +24,13 @@ public sealed class FrogFactsTests : IDisposable
     private static FletHost Host(string _) => new FletHostBuilder()
         .AddStandardLoweringHandlers()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
         .AllowNativeLibraries()
         .Build();
 
     private string Shop()
     {
-        Write("project.pad", "project {\n    include std\n}\n");
+        Write("project.pad", "project {\n    include std\n    native clock\n}\n");
         Write("shop/price.flet", """
             /// Prices of the shop.
 
@@ -44,10 +46,10 @@ public sealed class FrogFactsTests : IDisposable
                 return units * 2
             }
 
-            class Cart {
+            export class Cart {
                 var total = 0
                 fun add(units: Int) {
-                    total = total + price(units)
+                    this.total = this.total + price(units)
                 }
             }
             """);
@@ -129,12 +131,13 @@ public sealed class FrogFactsTests : IDisposable
     public void A_host_module_is_an_include_without_a_file()
     {
         Write("project.pad", "project {\n    include std\n}\n");
-        Write("uses_math.flet", "include std.math as m;\nprint(m.abs(-1))\n");
-        FrogFactFile file = Collect("uses_math.flet").Single();
+        Write("uses_json.flet", "include std.json as json;\nprint(1)\n");
+        FrogFactFile file = Collect("uses_json.flet").Single();
         FrogFactImport import = Assert.Single(file.Imports);
         Assert.Null(import.File);
-        Assert.Equal("std.math", import.Module);
-        Assert.Equal(file.Compiled, import.Host || !file.Compiled);
+        Assert.Equal("std.json", import.Module);
+        Assert.True(file.Compiled, file.Diagnostic);
+        Assert.True(import.Host);
     }
 
     [Fact]
@@ -142,12 +145,12 @@ public sealed class FrogFactsTests : IDisposable
     {
         Shop();
         FrogFactFile clock = Collect("native/clock.flet").Single();
-        FrogFactDeclaration extern = Assert.Single(clock.Declarations);
-        Assert.Equal("extern", extern.Kind);
-        Assert.Equal("clock", extern.ExternLibrary);
-        Assert.Equal("clock_now", extern.ExternSymbol);
+        FrogFactDeclaration native = Assert.Single(clock.Declarations);
+        Assert.Equal("extern", native.Kind);
+        Assert.Equal("clock", native.ExternLibrary);
+        Assert.Equal("clock_now", native.ExternSymbol);
         Assert.True(clock.Compiled, clock.Diagnostic);
-        Assert.Equal("int64_t clock_now(void)", extern.CPrototype);
+        Assert.Equal("int64_t clock_now(void)", native.CPrototype);
     }
 
     [Fact]

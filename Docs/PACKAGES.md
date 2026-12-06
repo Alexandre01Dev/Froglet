@@ -542,6 +542,7 @@ natives".
 | `frog new <name> [--template app\|lib\|game\|web]` | Creates a project in a new folder from a template: the manifest, `main.flet`, a module with its `*_test.flet`, a README and a `.gitignore` with `.frog/`. It runs and passes its tests as created. `--lib` is `--template lib`. |
 | `frog init [folder] [--template …]` | Makes a project of the current (or named) folder: one that already holds `.flet` files only gains a manifest and a `.gitignore`; an empty one gets the whole template. |
 | `frog check [file.flet…]` | Compiles without running: the project's entry points (the file `frog run` starts, `<name>.flet`, every test file) and all they import, or the files given. Prints each diagnostic with its source line. |
+| `frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]` | What the files declare, include and use, as the compiler resolves it, for tools that show how a project is linked (pond). Without a file: every `.flet` file of the project and the declarations of its installed packages. Nothing is installed, written or run. See [Facts for tools](#facts-for-tools). |
 | `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
 | `frog trace [app] [--list]` | Prints the `resume.md` of the newest black box report the engine wrote (a slow frame, a crash, Ctrl+Alt+F12, `trace.report`), or of an app's newest; `--list` shows the five newest, name and time. Reads `FROG_TRACE_DIR`, else the engine's own folder (`%LOCALAPPDATA%\FrogEngine\traces`, `~/Library/Logs/FrogEngine/traces`, `$XDG_STATE_HOME` or `~/.local/state/FrogEngine/traces`); only folders holding `.frog-trace-report` count. |
@@ -601,6 +602,67 @@ SHA-256 → unpack each archive into `.frog/packages/<name>` through a temporary
 declares the expected name and version → copy or build the native libraries into `.frog/native` → remove packages no
 longer in the graph → write `state.json`, then `frog.lock` last. No step runs package code, except the `build.rs` of
 a Rust crate you added by name.
+
+### Facts for tools
+
+`frog facts --json` tells a tool what a project is made of, as the compiler sees it: no second parser to keep in
+step with the language. Each file is compiled as `frog check` compiles it; the uses are read from the compiled
+code, so a call through an alias, a function passed as a value and a method call all count, and an `include`
+names the file it resolved to. A file that does not compile keeps its declarations and includes, with its first
+diagnostic. `--syntax-only` skips the compile (no uses, no C prototypes), for files whose dependencies did not
+change; `--no-packages` leaves out the declarations of `.frog/packages`. pond (`frog x pond`) builds its index
+from this output.
+
+```froglet
+// shop/price.flet
+/// The price of `units` items, in cents.
+export fun price(units: Int): Int {
+    return units * 250
+}
+```
+
+```froglet
+// main.flet
+include shop.price as shop
+
+fun run(): Int {
+    return shop.price(3)
+}
+```
+
+`frog facts --json` prints, for this project (abridged):
+
+```json
+{
+  "$schema": "frog-facts/1",
+  "frog": "0.9.0",
+  "root": "C:/work/shop",
+  "files": [
+    {
+      "path": "main.flet", "sha256": "…", "module": "main", "compiled": true,
+      "declarations": [
+        {"id": "main.flet#run", "kind": "function", "name": "run", "line": 3, "endLine": 5,
+         "signature": "fun run(): Int", "exported": false}
+      ],
+      "imports": [{"module": "shop.price", "alias": "shop", "line": 1, "file": "shop/price.flet", "host": false}],
+      "uses": [{"from": "main.flet#run", "to": "shop/price.flet#price", "kind": "call", "line": 4}]
+    }
+  ]
+}
+```
+
+- **Ids** are `<path>#<name>`, `<path>#<Type>.<member>` for a member, and `<path>#` for a file's top-level code.
+  They stay the same while the declaration keeps its file and name.
+- **Kinds** of declarations: `function`, `method`, `class`, `interface`, `record`, `enum`, `type` (a newtype), `extern`. An
+  extern carries `extern: {library, symbol, cPrototype}`, the C prototype the compiler derived from its signature.
+- **Uses**: `to` is a declaration id, `host:<module.function>` for a host function (`host:std.print`), or
+  `method:<name>` for a method call whose receiver is only known at run time. `kind` is `call`, `reference` (a
+  function taken as a value), `host` or `method`.
+- **Imports**: `file` is the file an include resolved to (a package's file under `.frog/packages`); `host` is true
+  for a module the host provides (`std.math`).
+
+The schema is versioned by `$schema`; a field is only ever added. A file that does not compile is not an error: the
+command exits 0, 1 when a file given does not exist, 64 when the files given belong to different projects.
 
 ## Resolution
 

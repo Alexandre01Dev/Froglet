@@ -408,8 +408,8 @@ public static class FrogFacts
         return null;
     }
 
-    private static bool IsHostModule(FletHost host, string module) =>
-        host.Modules.Any(info => string.Equals(info.Name, module, StringComparison.Ordinal));
+    /// <summary>Whether the host provides <paramref name="module"/>, looked up as the compiler looks up an include.</summary>
+    private static bool IsHostModule(FletHost host, string module) => host.TryGetModuleInfo(module, out _);
 
     // ───────────────────────────── names and paths ─────────────────────────────
 
@@ -436,7 +436,7 @@ public static class FrogFacts
     }
 
     /// <summary>The path of <paramref name="full"/> under <paramref name="root"/> with <c>/</c>, or null outside it.</summary>
-    internal static string? Relative(string root, string full)
+    public static string? Relative(string root, string full)
     {
         string relative = Path.GetRelativePath(root, full);
         if (relative == "." || relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
@@ -579,6 +579,9 @@ public static class FrogFacts
             string id = _relative + "#" + (container is null ? name : container + "." + name);
             int line = LineOf(statement.Span.Start);
             int end = Math.Max(line, LineOf(Math.Max(statement.Span.Start, statement.Span.End - 1)));
+            // The span of an exported declaration starts after its `export`: the signature shows it as written.
+            if (exported && container is null && !signature.StartsWith("export ", StringComparison.Ordinal))
+                signature = "export " + signature;
             FrogFactDeclaration declaration = new(id, kind, name, container, line, end, signature, DocAbove(line), exported);
             // Overloads share an id: the first one stands for all.
             if (Declarations.All(existing => existing.Id != id))
