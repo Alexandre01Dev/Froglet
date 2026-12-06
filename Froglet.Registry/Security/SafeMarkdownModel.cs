@@ -1,6 +1,8 @@
 using Froglet.Packages;
 using Froglet.Registry.Web;
 using Markdig;
+using Markdig.Extensions.Alerts;
+using Markdig.Extensions.CustomContainers;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.TaskLists;
 using Markdig.Renderers.Html;
@@ -20,6 +22,65 @@ public static partial class SafeMarkdown
     /// (shown as "…"), so that neither the model nor the components that draw it recurse without bound.
     /// </summary>
     public const int MaxModelDepth = 32;
+
+    /// <summary>The most tabs a group holds (Docs/FROGDOC-MARKDOWN.md, « Tabs »); a larger group is shown without its fences.</summary>
+    public const int MaxTabs = 8;
+
+    /// <summary>The longest a tab's label is; past it, it is cut and ends with "…".</summary>
+    public const int MaxTabLabel = 40;
+
+    /// <summary>The longest a badge's text is; past it, it is cut and ends with "…".</summary>
+    public const int MaxBadgeText = 60;
+
+    /// <summary>The longest a code block's title is.</summary>
+    public const int MaxCodeTitle = 120;
+
+    /// <summary>GitHub's alerts, the only admonitions (Docs/FROGDOC-MARKDOWN.md, « Admonitions »).</summary>
+    private static readonly HashSet<string> AdmonitionKinds = new(StringComparer.Ordinal) { "note", "tip", "important", "warning", "caution" };
+
+    private static readonly HashSet<string> BadgeTones = new(StringComparer.Ordinal) { "ok", "warn", "bad", "info" };
+
+    /// <summary>The facts a badge without text may show, and the label each is shown with.</summary>
+    private static readonly Dictionary<string, string> FactLabels = new(StringComparer.Ordinal)
+    {
+        ["version"] = "version",
+        ["license"] = "licence",
+        ["downloads"] = "downloads",
+    };
+
+    /// <summary>A publisher's short text as one line: no control character, spaces collapsed, at most <paramref name="max"/> characters.</summary>
+    internal static string Label(string? text, int max)
+    {
+        if (string.IsNullOrEmpty(text))
+            return "";
+        System.Text.StringBuilder line = new();
+        foreach (char c in text)
+        {
+            if (char.IsControl(c) || char.IsWhiteSpace(c))
+            {
+                if (line.Length > 0 && line[^1] != ' ')
+                    line.Append(' ');
+            }
+            else
+            {
+                line.Append(c);
+            }
+        }
+        string result = line.ToString().Trim();
+        return result.Length <= max ? result : result[..(max - 1)].TrimEnd() + "…";
+    }
+
+    /// <summary>The <c>title="…"</c> (or <c>title=word</c>) of a code block's info string, or null.</summary>
+    internal static string? CodeTitle(string? arguments)
+    {
+        if (string.IsNullOrEmpty(arguments) || CodeTitlePattern().Match(arguments) is not { Success: true } match)
+            return null;
+        string title = Label(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value, MaxCodeTitle);
+        return title.Length == 0 ? null : title;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("(?:^|\\s)title=(?:\"([^\"]*)\"|(\\S+))")]
+    private static partial System.Text.RegularExpressions.Regex CodeTitlePattern();
 
     /// <summary>
     /// Untrusted Markdown as the tree the pages draw (ui/markdown.fletx), never as HTML: parsed without raw HTML,
@@ -90,6 +151,8 @@ public static partial class SafeMarkdown
                 // A tight list item's paragraphs are their inlines, without <p> (as Markdig writes them).
                 if (tight && block is ParagraphBlock paragraph)
                     blocks.AddRange(Inlines(paragraph.Inline));
+                else if (block is CustomContainer { Info: "tabs" } group && TabsOf(group) is { } tabs)
+                    blocks.Add(tabs);
                 else if (block is ContainerBlock other and not (ListBlock or QuoteBlock or Table))
                 {
                     // A container of a kind the tree has not (Markdig's own groupings): its blocks in its place.
@@ -126,6 +189,18 @@ public static partial class SafeMarkdown
                     return Node("para") with { Children = Inlines(paragraph.Inline) };
                 case ListBlock list:
                     return Nested(() => ListOf(list));
+                case AlertBlock alert when AdmonitionKinds.Contains(alert.Kind.ToString().ToLowerInvariant()):
+                    return Nested(() => Node("admonition") with
+                    {
+                        Title = alert.Kind.ToString().ToLowerInvariant(),
+                        Children = Blocks(alert, tight: false),
+                    });
+                case AlertBlock other:
+                    // Any other [!KIND]: an ordinary quote, its first line kept as the parser read it.
+                    return Nested(() => Node("quote") with
+                    {
+                        Children = [Node("para") with { Children = [Text("[!" + Label(other.Kind.ToString(), MaxTabLabel) + "]")] }, .. Blocks(other, tight: false)],
+                    });
                 case QuoteBlock quote:
                     return Nested(() => Node("quote") with { Children = Blocks(quote, tight: false) });
                 case ThematicBreakBlock:
@@ -192,7 +267,75 @@ public static partial class SafeMarkdown
                         : new("runnable", example.Package, example.Version, classes.Contains("values-off"), "");
                 return Node("runnable") with { Tokens = tokens, Runnable = run, Lang = "froglet" };
             }
-            return Node("code") with { Tokens = tokens, Lang = info.Length == 0 ? null : info };
+            return Node("code") with
+            {
+                Tokens = tokens,
+                Lang = info.Length == 0 ? null : info,
+                Title = code is FencedCodeBlock titled ? CodeTitle(titled.Arguments) : null,
+            };
+        }
+
+        /// <summary>A tab group: only tabs in it, 1 to <see cref="MaxTabs"/>; anything else is shown without its fences.</summary>
+        private Md? TabsOf(CustomContainer group)
+        {
+            List<CustomContainer> tabs = [];
+            foreach (Block child in group)
+            {
+                if (child is CustomContainer { Info: "tab" } tab)
+                    tabs.Add(tab);
+                else if (child is not BlankLineBlock)
+                    return null;
+            }
+            if (tabs.Count is 0 or > MaxTabs || _depth >= MaxModelDepth)
+                return null;
+            _depth++;
+            try
+            {
+                List<Md> items = [];
+                for (int i = 0; i < tabs.Count && !Full; i++)
+                    items.Add(Node("tab") with { Title = Label(tabs[i].Arguments, MaxTabLabel) is { Length: > 0 } label ? label : $"Tab {i + 1}", Children = Blocks(tabs[i], tight: false) });
+                return Node("tabs") with { Children = items };
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+
+        /// <summary>
+        /// A badge (<c>![label: message](badge:tone)</c>): its text split at the first ": ", its tone one of a closed
+        /// list; without text, one of the version's facts the page knows; anything else, nothing.
+        /// </summary>
+        private Md? Badge(LinkInline image)
+        {
+            string tone = image.Url![BadgeScheme.Length..];
+            string text = Label(PlainText(image), MaxBadgeText);
+            if (text.Length == 0)
+            {
+                return links?.Facts is { } facts && facts.TryGetValue(tone, out string? value) && FactLabels.TryGetValue(tone, out string? label)
+                    ? Node("badge") with { Title = label, Text = Label(value, MaxBadgeText), Lang = "info" }
+                    : null;
+            }
+            int colon = text.IndexOf(": ", StringComparison.Ordinal);
+            return Node("badge") with
+            {
+                Title = colon > 0 ? text[..colon] : "",
+                Text = colon > 0 ? text[(colon + 2)..] : text,
+                Lang = BadgeTones.Contains(tone) ? tone : "plain",
+            };
+        }
+
+        private static string PlainText(ContainerInline container)
+        {
+            System.Text.StringBuilder text = new();
+            foreach (Inline inline in container.Descendants<Inline>())
+            {
+                if (inline is LiteralInline literal)
+                    text.Append(literal.Content.ToString());
+                else if (inline is CodeInline code)
+                    text.Append(code.Content);
+            }
+            return text.ToString();
         }
 
         private Md TableOf(Table table)
@@ -300,10 +443,14 @@ public static partial class SafeMarkdown
                             ('^', _) => "sup",
                             ('+', _) => "ins",
                             ('=', _) => "mark",
+                            // A ::custom:: inline has no meaning in Frogdoc Markdown: its text.
+                            (':', _) => "span",
                             _ => "em",
                         };
                         return Nested(() => Node(kind) with { Children = Inlines(emphasis) });
                     }
+                case LinkInline { IsImage: true } badge when badge.Url?.StartsWith(BadgeScheme, StringComparison.Ordinal) == true:
+                    return Badge(badge);
                 case LinkInline { IsImage: true } image:
                     {
                         // Only an image the resolver turned into the registry's own path survives as an image.

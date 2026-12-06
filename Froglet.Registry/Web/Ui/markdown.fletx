@@ -125,9 +125,66 @@ fun Table(n: m.Md, first: Bool): Node {
     return <table class={s.proseTable(first: first)}><thead>{head}</thead><tbody>{rows}</tbody></table>;
 }
 
-/// A code block: its tokens (coloured when the registry knows the language), and the button that copies it.
+/// A code block: its tokens (coloured when the registry knows the language), and the button that copies it; with
+/// `title="…"` in its info string, the title above it (Docs/FROGDOC-MARKDOWN.md).
 fun Code(n: m.Md, first: Bool): Node {
+    const title = n.title ?? "";
+    if (title != "") {
+        return <div class={s.codeTitled(first: first)}><div class={s.codeTitle}>{title}</div><pre class={s.codeBlock(titled: true)}><code class={s.preCode}>{Tokens(n.tokens ?? noTokens())}</code><CopyCode/></pre></div>;
+    }
     return <pre class={s.codeBlock(first: first)}><code class={s.preCode}>{Tokens(n.tokens ?? noTokens())}</code><CopyCode/></pre>;
+}
+
+fun admonitionTone(k: String): AdmonitionTone {
+    if (k == "tip") { return AdmonitionTone.tip; }
+    if (k == "important") { return AdmonitionTone.important; }
+    if (k == "warning") { return AdmonitionTone.warning; }
+    if (k == "caution") { return AdmonitionTone.caution; }
+    return AdmonitionTone.note;
+}
+
+fun admonitionTitle(k: String): String {
+    if (k == "tip") { return "Tip"; }
+    if (k == "important") { return "Important"; }
+    if (k == "warning") { return "Warning"; }
+    if (k == "caution") { return "Caution"; }
+    return "Note";
+}
+
+/// An admonition (GitHub's > [!NOTE] and its four siblings): its title and colour, then its content.
+fun Admonition(n: m.Md, first: Bool): Node {
+    const k = n.title ?? "note";
+    return <div class={s.admonition(first: first, tone: admonitionTone(k))}><p class={s.admonitionTitle}>{admonitionTitle(k)}</p>{children(n)}</div>;
+}
+
+/// A tab group: without script, each tab under its label and the tab list hidden; app.js shows the list, one panel at a
+/// time, and hides the labels.
+fun TabGroup(n: m.Md, first: Bool): Node {
+    var buttons: List<Node> = [];
+    var panels: List<Node> = [];
+    for (t in n.children ?? noMd()) {
+        buttons.add(<button type="button" role="tab" class={s.tabButton} data-tab-button="">{t.title ?? ""}</button>);
+        panels.add(<div class={s.tabPanel} data-tab=""><p class={s.tabLabel} data-tab-label="">{t.title ?? ""}</p>{children(t)}</div>);
+    }
+    return <div class={s.tabGroup(first: first)} data-tabs=""><div class={s.tabList} role="tablist" data-tab-list="" hidden={true}>{buttons}</div>{panels}</div>;
+}
+
+fun badgeTone(k: String): BadgeMessageTone {
+    if (k == "ok") { return BadgeMessageTone.ok; }
+    if (k == "warn") { return BadgeMessageTone.warn; }
+    if (k == "bad") { return BadgeMessageTone.bad; }
+    if (k == "info") { return BadgeMessageTone.info; }
+    return BadgeMessageTone.plain;
+}
+
+/// A badge drawn from its text: a label and a message, or a message alone. Nothing is fetched.
+fun Badge(n: m.Md): Node {
+    const label = n.title ?? "";
+    const tone = badgeTone(n.lang ?? "plain");
+    if (label == "") {
+        return <span class={s.badge}><span class={s.badgeMessage(tone: tone)}>{n.text ?? ""}</span></span>;
+    }
+    return <span class={s.badge}><span class={s.badgeLabel}>{label}</span><span class={s.badgeMessage(tone: tone)}>{n.text ?? ""}</span></span>;
 }
 
 /// A `froglet run` example: the code, then the bar the page's script reveals (Run, Edit), or why it cannot run.
@@ -158,6 +215,10 @@ export fun MdNode(n: m.Md, first: Bool): Node {
     if (k == "item") { return <li class={s.proseItem}>{children(n)}</li>; }
     if (k == "task") { return <input type="checkbox" class={s.checkbox} disabled={true} checked={n.checked ?? false}/>; }
     if (k == "quote") { return <blockquote class={s.quote(first: first)}>{children(n)}</blockquote>; }
+    if (k == "admonition") { return Admonition(n, first); }
+    if (k == "tabs") { return TabGroup(n, first); }
+    if (k == "badge") { return Badge(n); }
+    if (k == "span") { return <span>{children(n)}</span>; }
     if (k == "code") { return Code(n, first); }
     if (k == "runnable") { return RunnableBlock(n, first); }
     if (k == "output") { return Output(n, first); }

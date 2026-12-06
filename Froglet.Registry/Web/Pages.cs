@@ -138,14 +138,22 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         FrogPublishedVersion entry = record.Entry;
         Meta meta = await MetaAsync(record, package, owners, c);
         RunnableClosure closure = await registry.RunnableAsync(name, shown, c);
-        MarkdownLinks readmeLinks = new(null, null, null, null)
-        {
-            Runnable = new RunnableExample(name, shown, closure.Runnable, closure.Reason),
-        };
         string self = version is null ? SafeUrl.Path("packages", name) : SafeUrl.Path("packages", name, shown);
 
         // The version's files, read from its published archive (the bytes frog install checks).
         IReadOnlyList<(string Path, long Size)> files = await FilesAsync(entry, c);
+        // The README's images: files of this archive, served by PackageAsset (Docs/FROGDOC-MARKDOWN.md).
+        string assets = SafeUrl.Path("packages", name, shown) + "/assets/";
+        MarkdownLinks readmeLinks = new(null, null, url => ReadmeImage(url, files, assets), assets)
+        {
+            Runnable = new RunnableExample(name, shown, closure.Runnable, closure.Reason),
+            Facts = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["version"] = shown,
+                ["license"] = entry.License ?? "none",
+                ["downloads"] = Format.Count(package.Downloads),
+            },
+        };
         (List<FileLink> fileLinks, CodeView? code) = tab == "code"
             ? await CodeAsync(self, entry, files, context.Request.Query["file"].ToString(), c)
             : ([], null);
@@ -246,6 +254,76 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     {
         ".flet", ".fleti", ".fletproj", FletProjectManifest.FileExtension, ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".lock", ".c", ".h", ".rs", ".cs", ".js", ".css", ".html", ".svg",
     };
+
+    /// <summary>The largest image of an archive a README shows (Docs/FROGDOC-MARKDOWN.md, « Images the package ships »).</summary>
+    internal const int MaxReadmeImageBytes = 1024 * 1024;
+
+    /// <summary>
+    /// The archive path an image of a README names, when it names one the page may show: relative to the archive's
+    /// root (<c>./</c> allowed), no empty, <c>.</c> or <c>..</c> segment, no scheme, query, fragment or backslash, an
+    /// image kind by its name (<see cref="FrogDocPackage.ImageTypes"/>: never SVG). Else null.
+    /// </summary>
+    internal static string? AssetPath(string url)
+    {
+        string path = url.Trim();
+        if (path.StartsWith("./", StringComparison.Ordinal))
+            path = path[2..];
+        if (path.Length is 0 or > 300 || path.IndexOfAny(['\\', ':', '?', '#', '%']) >= 0 || path.Any(char.IsControl) ||
+            path.Split('/').Any(segment => segment is "" or "." or ".."))
+            return null;
+        return FrogDocPackage.ImageTypes.ContainsKey(Path.GetExtension(path)) ? path : null;
+    }
+
+    /// <summary>The registry's URL for an image a README names, when the version's archive holds it within the size limit.</summary>
+    internal static string? ReadmeImage(string url, IReadOnlyList<(string Path, long Size)> files, string prefix) =>
+        AssetPath(url) is { } path && files.Any(file => file.Path == path && file.Size <= MaxReadmeImageBytes)
+            ? prefix + string.Join('/', path.Split('/').Select(Uri.EscapeDataString))
+            : null;
+
+    /// <summary>The content type an image's first bytes say it is (PNG, JPEG, GIF, WebP), or null.</summary>
+    internal static string? SniffImage(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+            return "image/png";
+        if (bytes.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]))
+            return "image/jpeg";
+        if (bytes.StartsWith("GIF87a"u8) || bytes.StartsWith("GIF89a"u8))
+            return "image/gif";
+        if (bytes.Length >= 12 && bytes.StartsWith("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8))
+            return "image/webp";
+        return null;
+    }
+
+    /// <summary>
+    /// <c>GET /packages/{name}/{version}/assets/{path}</c>: an image of a version's archive, for its README. Only an
+    /// image kind by its name and by its first bytes, at most <see cref="MaxReadmeImageBytes"/>; served inert
+    /// (nosniff, <c>default-src 'none'; sandbox</c>) and cached for good, as the version never changes.
+    /// </summary>
+    public async Task<IResult> PackageAsset(HttpContext context, string name, string version, string? path)
+    {
+        CancellationToken c = context.RequestAborted;
+        if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _) ||
+            AssetPath(path ?? "") is not { } asset || asset != path)
+            return Results.NotFound();
+        if (await Store.VersionAsync(name, version, c) is not { Entry.Integrity: { } integrity } ||
+            await registry.Blobs.GetAsync(RegistryService.ArchiveKey(integrity), c) is not { } archive)
+            return Results.NotFound();
+        byte[]? bytes;
+        try
+        {
+            bytes = FrogArchive.ReadBinaryEntries(archive, entry => entry == asset, MaxReadmeImageBytes, MaxReadmeImageBytes)
+                .GetValueOrDefault(asset);
+        }
+        catch (Exception exception) when (exception is FrogPackageException or InvalidDataException)
+        {
+            return Results.NotFound();
+        }
+        if (bytes is null || SniffImage(bytes) is not { } type || type != FrogDocPackage.ImageTypes[Path.GetExtension(asset)])
+            return Results.NotFound();
+        SecurityHeaders.UseInertPolicy(context);
+        context.Response.Headers.CacheControl = BlobKeys.CacheControl(registry.Options.Private ? BlobCache.Private : BlobCache.Immutable);
+        return Results.Bytes(bytes, type);
+    }
 
     /// <summary>The files of a version's archive and their sizes, or none when the archive cannot be read.</summary>
     private async Task<IReadOnlyList<(string Path, long Size)>> FilesAsync(FrogPublishedVersion entry, CancellationToken c)
