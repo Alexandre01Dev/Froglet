@@ -1,0 +1,5 @@
+record R { v: Int }
+const c = 1
+c = 2
+var r = R(v: 1)
+r.v = 2

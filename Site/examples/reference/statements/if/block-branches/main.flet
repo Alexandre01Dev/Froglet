@@ -1,0 +1,2 @@
+var n = 3
+var size = if (n > 2) { 1 } else { 2 }       // { 1 } is read as a Map literal

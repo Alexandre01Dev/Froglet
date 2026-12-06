@@ -1,0 +1,5 @@
+record Box<T> { value: T }
+
+var empty = Box<String?>(value: null)
+var filled = empty with { value: "frog" }
+print(empty, filled)

@@ -1,0 +1,6 @@
+fun f() {
+    var x = 1
+    defer print("deferred sees", x)          // evaluated when it runs, not here
+    x = 2
+}
+f()

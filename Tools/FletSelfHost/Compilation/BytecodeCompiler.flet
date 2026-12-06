@@ -30,6 +30,7 @@ import ProjectSystem.FletEdition.{FletEdition};
 import ProjectSystem.FletInstalledPackages.{FletInstalledPackage};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletProjectSettings.{FletProjectSettings};
+import Runtime.FletListForms.{FletListForms};
 import Runtime.FletNumericType.{FletNumericType};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Runtime.FletValue.{FletLengthUnit, FletLength, FletValueKind, FletValue};
@@ -676,6 +677,7 @@ export class BytecodeCompiler {
         }
         if (FletTypeFacts.isListType(baseTypeName)) {
             this.emitOp(OpCode.CreateList, 0, span);
+            this.tagCreatedListForm(this.encodeRuntimeTypeName(this.currentModule, baseTypeName));
             return baseTypeName;
         }
         if (FletTypeFacts.isMapType(baseTypeName)) {
@@ -1992,6 +1994,12 @@ export class BytecodeCompiler {
         ClassBuilder? declaringClass = function.declaringClass;
         if (declaringClass != null && !function.isStatic) {
             functionScope["this"] = VariableSymbol(0, true, VariableStorage.Local, declaringClass.name, declaringClass.name);
+            // `this` captured by a closure is read from its cell as the class, as any typed parameter is
+            // (cellTypeNames): an instance of the class or a subclass, never anything else. A struct's `this` is its
+            // receiver's storage, which a cell does not alias, so it keeps no type.
+            if (!declaringClass.isStruct) {
+                function.declaredLocalTypes[0] = declaringClass.name;
+            }
         }
 
         for (index in 0..function.parameters.length) {
@@ -3438,6 +3446,7 @@ export class BytecodeCompiler {
             this.emitOp(OpCode.CreateMap, 0, construction.span());
         } else if (isSupportedList) {
             this.emitOp(OpCode.CreateList, 0, construction.span());
+            this.tagCreatedListForm(this.encodeRuntimeTypeName(this.currentModule, construction.type.name()));
         } else {
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), construction.span());
         }
@@ -6033,7 +6042,27 @@ export class BytecodeCompiler {
     }
 
     fun emitTypeCheck(typeName: String, span: TextSpan) {
-        this.emitOp(OpCode.CheckType, this.addConstant(FletValue.fromString(this.encodeRuntimeTypeName(this.currentModule, typeName))), span);
+        String runtimeTypeName = this.encodeRuntimeTypeName(this.currentModule, typeName);
+        this.tagCreatedListForm(runtimeTypeName);
+        this.emitOp(OpCode.CheckType, this.addConstant(FletValue.fromString(runtimeTypeName)), span);
+    }
+
+    /// A list built by the instruction just emitted and checked against a list type at once (`List<UInt8> xs =
+    /// [a, b]`, a field, a parameter default) is told the form its element type asks for, in the second operand of its
+    /// CreateList. Only a representation: a list that receives a value its form cannot hold widens itself (FletList),
+    /// so a hint never changes what a program computes.
+    fun tagCreatedListForm(listTypeName: String) {
+        if (this.instructions.length == 0) {
+            return;
+        }
+        Instruction last = this.instructions[this.instructions.length - 1];
+        if (last.opCode != OpCode.CreateList || last.operand2 != 0) {
+            return;
+        }
+        Int form = FletListForms.forListType(listTypeName);
+        if (form != FletListForms.general()) {
+            this.instructions[this.instructions.length - 1] = last.withOperands(last.operand, form);
+        }
     }
 
     static fun normalizeRuntimeTypeName(module: ModuleState, typeName: String, normalizeTypeName: fun(ModuleState, String): String): String? {
@@ -11428,6 +11457,13 @@ export class BytecodeCompiler {
         this.patchJump(jumpToElse, this.instructions.length);
         this.compileExpression(conditional.elseExpression);
         this.emitIfNumericWidening(elseType, resultType, conditional.elseExpression.span());
+        // The branches can leave values the typed tiers hold in different representations (a class and null, an Int
+        // and an Int?, or one String read from a String? local behind a null test and one typed String), which they
+        // unify by converting on each edge into the join. A fall-through has no edge of its own to convert on, so the
+        // else branch jumps to the join too, unless one branch never ends.
+        if (thenType != FletTypeFacts.never && elseType != FletTypeFacts.never) {
+            this.patchJump(this.emitJump(OpCode.Jump, conditional.span()), this.instructions.length);
+        }
         this.patchJump(jumpToEnd, this.instructions.length);
     }
 

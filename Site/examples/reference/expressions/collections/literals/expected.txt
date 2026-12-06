@@ -1,0 +1,2 @@
+[10, 20, 30] {name: Kat, two words: 2, 7: seven, dyn: true} {}
+Kat seven true 4

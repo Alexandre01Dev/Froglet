@@ -1,0 +1,15 @@
+fun parse(text: String): Result<Int, String> {
+    return if (text == "1") Ok(1) else Err("not a number")
+}
+fun read(text: String): Result<Int, String> {
+    defer print("cleanup after", text)
+    var value = parse(text)?                 // an Err returns here, after the defer
+    return Ok(value + 1)
+}
+print(read("1"))
+print(read("x"))
+fun fail() {
+    defer print("cleanup before the error goes on")
+    throw Error("FAIL", "stop")
+}
+try { fail() } catch (e) { print("caught", e.code) }

@@ -460,6 +460,99 @@ public sealed partial class CBackendTests
         for (d in diagnostics(g)) { print(d.message, d.line); }
         """);
 
+    // ───────────── a record field List<T>? or Map<K, V>? takes null, natively too ─────────────
+
+    [Fact]
+    public void ANullableListOrMapRecordFieldTakesNull() => AssertTiersAgree("""
+        record Diag { message: String, line: Int }
+        record Graph { name: String, diagnostics: List<Diag>?, counts: List<Int>?, tags: Map<String, Int>?,
+            names: Map<String, Diag>? }
+        fun counted(xs: List<Int>?): Int {
+            if (xs == null) { return -1; }
+            const all: List<Int> = xs;
+            return all.length;
+        }
+        fun tagged(t: Map<String, Int>?): Int {
+            if (t == null) { return -1; }
+            const all: Map<String, Int> = t;
+            return all.length;
+        }
+        fun named(t: Map<String, Diag>?): Int {
+            if (t == null) { return -1; }
+            const all: Map<String, Diag> = t;
+            return all.length;
+        }
+        var none = Graph(name: "b", diagnostics: null, counts: null, tags: null, names: null);
+        // Declared first: a map literal typed by its context only is a gradual Map natively (c-abi.md, Not yet).
+        Map<String, Int> tags = {"k": 1};
+        Map<String, Diag> names = {"d": Diag(message: "y", line: 4)};
+        var some = Graph(name: "a", diagnostics: [Diag(message: "x", line: 3)], counts: [1, 2], tags: tags,
+            names: names);
+        print(none.name, none.diagnostics == null, counted(none.counts), tagged(none.tags), named(none.names));
+        print(some.name, some.diagnostics == null, counted(some.counts), tagged(some.tags), named(some.names));
+        """);
+
+    // ───────────── a record field Map<String, Record>: checked by its layout, values held as dynamic values ─────────────
+
+    [Fact]
+    public void ARecordFieldMappingStringsToRecordsCompilesNatively() => AssertTiersAgree("""
+        record WNode { id: String, label: String, detail: String, line: Int }
+        record Side { order: List<String>, boxes: Map<String, WNode> }
+        fun side(): Side {
+            var order: List<String> = [];
+            var boxes: Map<String, WNode> = {};
+            return Side(order: order, boxes: boxes);
+        }
+        fun put(s: Side, b: WNode) {
+            if (s.boxes.containsKey(b.id)) {
+                const a = s.boxes[b.id];
+                var detail = a.detail;
+                if (b.detail != "" && !detail.contains(b.detail)) {
+                    if (detail != "") { detail = detail + " · "; }
+                    detail = detail + b.detail;
+                }
+                s.boxes.set(b.id, WNode(id: a.id, label: a.label, detail: detail, line: a.line));
+                return;
+            }
+            s.order.add(b.id);
+            s.boxes.set(b.id, b);
+        }
+        fun listOf(s: Side): List<WNode> {
+            var out: List<WNode> = [];
+            for (id in s.order) { out.add(s.boxes[id]); }
+            return out;
+        }
+        var s = side();
+        put(s, WNode(id: "a", label: "A", detail: "one", line: 1));
+        put(s, WNode(id: "b", label: "B", detail: "", line: 2));
+        put(s, WNode(id: "a", label: "C", detail: "two", line: 3));
+        for (n in listOf(s)) { print(n.id, n.label, n.detail, n.line); }
+        print(s.boxes.length, s.order.length);
+        """);
+
+    // ───────────── an enum parameter a closure captures: boxed into its cell ─────────────
+
+    [Fact]
+    public void AnEnumParameterCapturedByAClosureIsBoxedIntoItsCell() => AssertTiersAgree("""
+        enum Tint { s1, s2, abi }
+        fun maker(tint: Tint, text: String): fun(): String {
+            return fun(): String {
+                if (tint == Tint.abi) { return text + "!"; }
+                return text;
+            };
+        }
+        fun applied(tint: Tint, n: Int): Int {
+            var f = fun(k: Int): Int {
+                if (tint == Tint.s2) { return k * 2; }
+                return k;
+            };
+            return f(n) + f(1);
+        }
+        var a = maker(Tint.s1, "calls");
+        var b = maker(Tint.abi, "C ABI");
+        print(a(), b(), applied(Tint.s2, 5), applied(Tint.s1, 5));
+        """);
+
     // ───────────── the harness ─────────────
 
     private static BytecodeModule CompileProgram(string source)

@@ -1,0 +1,5 @@
+Int n = 1
+match (n) {
+    0 => print("zero")
+    1 => print("one")
+}

@@ -1,0 +1,13 @@
+error FLET1215: Cannot assign a value of type 'fun(Int): Int' to variable 'general' of type 'fun(Number): Int'.
+  --> main.flet:2:28
+  |
+2 | fun(Number): Int general = half
+  |                            ^^^^
+
+error FLET1215: Cannot assign a value of type 'fun(Int): Int' to variable 'wider' of type 'fun(Int): Number'.
+  --> main.flet:3:26
+  |
+3 | fun(Int): Number wider = half
+  |                          ^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

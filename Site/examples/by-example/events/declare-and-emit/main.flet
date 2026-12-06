@@ -1,0 +1,13 @@
+event scored(points: Int)
+
+var total = 0
+on scored(points) {
+    total += points
+    print("total now", total)
+}
+on scored(points) {
+    print("audit:", points)
+}
+
+emit scored(7)
+emit scored(5)

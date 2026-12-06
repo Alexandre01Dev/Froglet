@@ -49,6 +49,7 @@ public sealed class FletBundledPackage
         IReadOnlyList<string> keywords,
         IReadOnlyList<string> capabilities,
         IReadOnlyList<string> platforms,
+        IReadOnlyList<string> tiers,
         IReadOnlyList<string> modules,
         IReadOnlyList<string> internalModules,
         IReadOnlyList<string> aliases,
@@ -62,6 +63,7 @@ public sealed class FletBundledPackage
         Keywords = keywords;
         Capabilities = capabilities;
         Platforms = platforms;
+        Tiers = tiers;
         Modules = modules;
         InternalModules = internalModules;
         Aliases = aliases;
@@ -89,6 +91,12 @@ public sealed class FletBundledPackage
     /// <summary>The platforms it exists on, as written; empty for everywhere.</summary>
     public IReadOnlyList<string> Platforms { get; }
 
+    /// <summary>
+    /// The compilers that take it (<see cref="FletBundledTiers"/>), in their order; empty when the manifest does not say
+    /// (a language piece runs at compile time, on none of them).
+    /// </summary>
+    public IReadOnlyList<string> Tiers { get; }
+
     /// <summary>The module paths a program imports or includes.</summary>
     public IReadOnlyList<string> Modules { get; }
 
@@ -115,4 +123,39 @@ public sealed class FletBundledPackage
         || Aliases.Contains(moduleName, StringComparer.Ordinal);
 
     public override string ToString() => Name;
+}
+
+/// <summary>
+/// The tiers a bundled package's <c>tiers</c> key names (Docs/DESIGN-BUNDLED-PACKAGES.md §3): the compilers that take
+/// a program using it. <c>vm</c> is the bytecode VM, <c>il</c> typed IL on .NET, <c>c</c> native C, <c>web</c> JavaScript.
+/// </summary>
+public static class FletBundledTiers
+{
+    /// <summary>Every tier, in the order pages list them.</summary>
+    public static IReadOnlyList<string> All { get; } = ["vm", "il", "c", "web"];
+
+    public static bool IsKnown(string tier) => All.Contains(tier, StringComparer.Ordinal);
+
+    /// <summary>The tiers in <see cref="All"/>'s order, each once.</summary>
+    public static IReadOnlyList<string> Normalize(IEnumerable<string> tiers)
+    {
+        HashSet<string> wanted = new(tiers, StringComparer.Ordinal);
+        return All.Where(wanted.Contains).ToArray();
+    }
+
+    /// <summary>A tier as a page names it: <c>VM</c>, <c>typed IL</c>, <c>native C</c>, <c>web</c>.</summary>
+    public static string Label(string tier) => tier switch
+    {
+        "vm" => "VM",
+        "il" => "typed IL",
+        "c" => "native C",
+        "web" => "web",
+        _ => tier,
+    };
+
+    /// <summary>A package's tiers in words, or what to say when its manifest names none.</summary>
+    public static string Describe(FletBundledPackage package) =>
+        package.Tiers.Count > 0 ? string.Join(", ", package.Tiers.Select(Label))
+        : package.Kind == FletBundledPackageKind.Library ? "not stated yet"
+        : "compile time";
 }

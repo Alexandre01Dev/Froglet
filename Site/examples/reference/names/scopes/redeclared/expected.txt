@@ -1,0 +1,13 @@
+error FLET1201: Variable 'x' is already declared.
+  --> main.flet:2:5
+  |
+2 | var x = 2
+  |     ^
+
+error FLET1209: Parameter 'a' is already declared.
+  --> main.flet:3:18
+  |
+3 | fun pair(a: Int, a: Int) { }
+  |                  ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1201 shows why, with an example and its fix.

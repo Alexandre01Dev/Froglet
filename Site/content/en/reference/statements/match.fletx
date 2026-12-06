@@ -1,0 +1,113 @@
+// covers: lang.control.match lang.patterns.exhaustiveness-narrowing language.grammar.match
+// covers: language.match-and-enums-delivered
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/if", "reference/patterns"]}>
+        <p>
+            <code>match</code> compares one value with a list of patterns and runs, or gives, the arm of the first
+            pattern that matches. It is a statement or an expression. The patterns themselves are
+            in <Xref page="reference/patterns">Patterns</Xref>; a tour is
+            in <Xref page="by-example/match">By Example: match</Xref>.
+        </p>
+        <Code text={"matchStatement  = 'match' \"(\" expression \")\" \"{\" { NL } statementArm { armSep statementArm } [ armSep ] \"}\" ;\nmatchExpression = 'match' \"(\" expression \")\" \"{\" { NL } valueArm { armSep valueArm } [ armSep ] \"}\" ;\nstatementArm    = pattern \"=>\" ( block | expression ) ;\nvalueArm        = pattern \"=>\" expression ;\narmSep          = ( \",\" | NL | \";\" ) { NL } ;"}/>
+
+        <h2>Evaluation</h2>
+        <ul>
+            <li>The subject, in parentheses, is evaluated once.</li>
+            <li>The arms are tried in the order written; the first whose pattern matches runs, and no other.</li>
+            <li>The arms are separated by commas, semicolons or line breaks; a separator after the last arm is
+                allowed.</li>
+            <li>An arm of a <code>match</code> statement is an expression or a block. An arm of a <code>match</code> expression is an expression. A Map literal as a statement arm needs parentheses, since
+                a <code>{"{"}</code> there opens a block (<Diag code="FLET1101"/>).</li>
+        </ul>
+        <Example id="reference/statements/match/statement"/>
+        <Example id="reference/statements/match/expression"/>
+        <Example id="reference/statements/match/separators"/>
+        <Example id="reference/statements/match/map-arm"/>
+
+        <h2>Literal and wildcard patterns</h2>
+        <p>
+            An Int or a Float with an optional sign, a String, <code>true</code>, <code>false</code> and <code>null</code> match a value equal to them. <code>_</code> matches every value. Enum variants,
+            records, types and bindings are in <Xref page="reference/patterns">Patterns</Xref>.
+        </p>
+
+        <h2>Exhaustiveness</h2>
+        <p>Every <code>match</code>, statement or expression, must cover every value of its subject:</p>
+        <table>
+            <thead><tr><th>Subject</th><th>Covered by</th><th>Otherwise</th></tr></thead>
+            <tbody>
+                <tr><td>any</td><td><code>_</code></td><td></td></tr>
+                <tr><td><code>Bool</code></td><td><code>true</code> and <code>false</code></td><td><Diag code="FLET1250"/></td></tr>
+                <tr><td>an enum</td><td>every variant, each by a pattern that takes any payload</td><td><Diag code="FLET1254"/>, which lists what is missing</td></tr>
+                <tr><td><code>{"Result<T, E>"}</code></td><td><code>Ok</code> and <code>Err</code></td><td><Diag code="FLET1254"/></td></tr>
+                <tr><td>a record</td><td>a record pattern whose fields match every value</td><td><Diag code="FLET1250"/></td></tr>
+                <tr><td>a class or interface</td><td>a type pattern of the subject's own static type</td><td><Diag code="FLET1250"/></td></tr>
+                <tr><td>a nullable <code>T?</code></td><td>what covers <code>T</code>, and a <code>null</code> arm</td><td><Diag code="FLET1254"/> lists <code>null</code></td></tr>
+                <tr><td>numbers, Strings, <code>Any</code>, an untyped value</td><td><code>_</code> only</td><td><Diag code="FLET1250"/></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Froglet has no sealed classes: a class can gain a subclass in another module, so type patterns never
+                cover a hierarchy. For a closed set of cases, use an enum
+                (<Xref page="reference/items/enums">Enums</Xref>).</li>
+            <li>A Bool subject without <code>_</code> is checked to be a Bool when the program runs.</li>
+            <li>An arm that can never match is <Diag code="FLET1255"/>: a literal written twice, any arm
+                after <code>_</code> or after a pattern that covers the subject, a type after a type that accepts it.</li>
+        </ul>
+        <Example id="reference/statements/match/needs-wildcard"/>
+        <Example id="reference/statements/match/not-exhaustive"/>
+        <Example id="reference/statements/match/unreachable"/>
+
+        <h2>The type of a match expression</h2>
+        <p>
+            The arms' types are joined as an <code>if</code> expression's branches are
+            (<Xref page="reference/statements/if">if</Xref>): the same type is kept, two number types give the wider,
+            a type and <code>null</code> give the nullable type, an arm that throws fits any type,
+            and <code>{"Result<T, E>"}</code> arms join their type arguments. Anything else
+            is <Diag code="FLET1251"/>.
+        </p>
+        <Example id="reference/statements/match/arm-types"/>
+        <Example id="reference/statements/match/arm-types-wrong"/>
+
+        <h2>Narrowing in the arms</h2>
+        <p>
+            When the subject is a variable, each arm sees it narrowed to what its pattern established, for that arm
+            only:
+        </p>
+        <ul>
+            <li>a literal other than <code>null</code> removes <code>null</code>;</li>
+            <li>after a <code>null</code> arm, the later arms and <code>_</code> see the value type;</li>
+            <li>an enum variant or a record pattern narrows an <code>Any</code> or nullable subject to that enum or
+                record;</li>
+            <li>a type pattern narrows the subject to its type, and never widens it.</li>
+        </ul>
+        <p>
+            Nothing is narrowed after the <code>match</code>, with two exceptions for a <code>match</code> statement
+            whose subject is a variable: when every arm leaves but one type pattern <code>T t</code>, the subject is
+            a <code>T</code> after it; when its <code>null</code> arm leaves and its <code>_</code> arm does not, the
+            subject is not null after it (<Xref page="reference/expressions/casts">Casts and is</Xref>).
+        </p>
+        <Example id="reference/statements/match/narrowing"/>
+
+        <h2>match is a contextual word</h2>
+        <p>
+            <code>match (subject) {"{"}</code> starts a <code>match</code> only when its first arm starts with a
+            literal, <code>_</code>, an enum or <code>Result</code> variant, a record pattern or a type pattern,
+            followed by <code>=&gt;</code>. Otherwise <code>match</code> is an ordinary name, and <code>{"match(x) { ... }"}</code> is a call with a trailing child
+            block (<Xref page="reference/expressions/calls">Calls</Xref>).
+        </p>
+        <Example id="reference/statements/match/contextual"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: everything on this page.</li>
+            <li>typed IL: literal, enum, <code>Result</code>, record and type matches. A module where an arm's value
+                cannot join the others (<Diag code="FLETIL1305"/>), or that matches an enum
+                or <code>Result</code> on an <code>Any</code> subject (<Diag code="FLETIL1603"/>), stays on the VM.</li>
+            <li>native C: enum, <code>Result</code>, record and type matches, as on the VM.</li>
+            <li>web: the typed matches; a module the typed lowering refuses is <Diag code="FLETJS010"/>.</li>
+        </ul>
+    </Page>;
+}

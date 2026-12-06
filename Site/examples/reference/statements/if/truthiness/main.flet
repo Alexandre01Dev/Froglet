@@ -1,0 +1,5 @@
+fun test(v: Any?): String {
+    if (v) { return "truthy" } else { return "falsy" }
+}
+print(test(0), test(0.0), test(""), test(null), test(false), test([]), test({}))
+print(test(1), test(-1), test("a"), test([0]), test({a: 0}))

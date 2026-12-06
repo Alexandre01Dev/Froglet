@@ -1,0 +1,14 @@
+fun side(): String {
+    print("fallback evaluated")
+    return "side"
+}
+String? here = "here"
+String? gone = null
+print(here ?? side())                 // the fallback is not evaluated
+print(gone ?? side())
+Bool? no = false
+Int? zero = 0
+print(no ?? true, zero ?? 5)          // false and 0 are values, not null
+Int? a = null
+Int? b = null
+print(a ?? b ?? 3)                    // (a ?? b) ?? 3

@@ -1,0 +1,5 @@
+record Box<T> { value: T }
+
+Box<Int> small = Box(value: 3)
+Box<Number> general = small
+print(general.value)

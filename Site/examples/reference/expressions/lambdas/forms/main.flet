@@ -1,0 +1,9 @@
+var inc = fun(x: Int): Int => x + 1           // an expression body
+var square = fun(x: Int): Int {               // a block body
+    var y = x * x
+    return y
+}
+var add = fun(a, b) => a + b                  // untyped parameters: checked when it runs
+var nothing = fun() { }                       // returns null
+print(inc(41), square(4), add(1, 2), add("frog", "let"), "${nothing()}")
+print((fun(v: Int): Int => v * 10)(3))        // called where it is written

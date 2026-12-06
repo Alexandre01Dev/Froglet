@@ -1,0 +1,7 @@
+first 12
+error FLET2501: List index must be an Int within bounds.
+  --> main.flet:3:17
+  |
+3 | print("fourth", scores[3])
+  |                 ^^^^^^^^^
+error: Runtime error

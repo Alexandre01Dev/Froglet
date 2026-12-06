@@ -1,0 +1,80 @@
+// covers: lang.operators.null-coalescing
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/operators", "reference/types/nullable"]}>
+        <p>
+            Three operators work with values that may be null: <code>?.</code> reads through one, <code>??</code> gives
+            a fallback for one, and <code>??=</code> fills a variable that is null. Nullable types themselves
+            (<code>T?</code>) are in <Xref page="reference/types/nullable">Nullable types</Xref>; a tour is
+            in <Xref page="book/ch04-02-nullability">Nullability</Xref>.
+        </p>
+        <Code text={"safeAccess = postfix \"?.\" IDENT [ \"(\" [ arguments ] \")\" ] ;\ncoalesce   = orElse \"??\" { NL } and ;             (* the level of || *)\nfillNull   = IDENT \"??=\" expression ;"}/>
+
+        <h2>?. reads through a nullable value</h2>
+        <ul>
+            <li><code>a?.name</code> is <code>null</code> when <code>a</code> is null, and <code>a.name</code> otherwise. <code>a?.method(args)</code> calls the method only when <code>a</code> is not null; the arguments are
+                not evaluated otherwise.</li>
+            <li>The result is nullable: <code>T?</code> for a member of type <code>T</code>.</li>
+            <li><code>?.</code> covers one step only. In <code>o?.inner.v</code> the read of <code>.v</code> is made on
+                a nullable value, which is <Diag code="FLET1245"/>; write <code>o?.inner?.v</code>.</li>
+            <li>A member read with <code>.</code> on a nullable value is <Diag code="FLET1245"/>: use <code>?.</code>, or
+                test the value against null first, which narrows it
+                (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
+            <li>There is no <code>?[</code>: index a nullable List after a null test.</li>
+        </ul>
+        <Example id="reference/expressions/null-operators/safe-access"/>
+        <Example id="reference/expressions/null-operators/chain-wrong"/>
+        <Example id="reference/expressions/null-operators/chain"/>
+        <Example id="reference/expressions/null-operators/member-on-nullable"/>
+
+        <h2>?? gives a fallback</h2>
+        <ul>
+            <li><code>a ?? b</code> evaluates <code>a</code> once. When it is not null, that is the result
+                and <code>b</code> is not evaluated. Only <code>null</code> takes the fallback: <code>false</code>, <code>0</code> and <code>""</code> are values.</li>
+            <li><code>??</code> has the precedence of <code>||</code> and groups from left to right: <code>a ?? b ?? c</code> is <code>(a ?? b) ?? c</code> (<Xref page="reference/expressions/operators">Operators and precedence</Xref>).</li>
+            <li>For <code>a</code> of type <code>T?</code>, the fallback must fit <code>T</code> (<Diag code="FLET1215"/>). The result is a <code>T</code> when the fallback cannot be null, and
+                a <code>T?</code> when it can.</li>
+            <li>A left side that is the literal <code>null</code> gives the fallback's type. A left side of a typed,
+                non-nullable type is <Diag code="FLET1236"/>; an untyped left side is accepted.</li>
+            <li>The fallback may be a <code>throw</code>: <code>{"s ?? throw Error(\"SCORE\", \"…\")"}</code> is
+                the value of <code>s</code>, or an error.</li>
+            <li>A narrowing counts: after <code>if (s != null)</code>, <code>s ?? x</code> is <Diag code="FLET1236"/>.</li>
+        </ul>
+        <Example id="reference/expressions/null-operators/coalesce"/>
+        <Example id="reference/expressions/null-operators/coalesce-types"/>
+        <Example id="reference/expressions/null-operators/coalesce-throw"/>
+        <Example id="reference/expressions/null-operators/coalesce-wrong"/>
+        <p>
+            An <code>if</code> expression gives a value from a test that is not a null test
+            (<Xref page="reference/statements/if">if and else</Xref>).
+        </p>
+
+        <h2>??= fills a null variable</h2>
+        <ul>
+            <li><code>x ??= v</code> evaluates <code>v</code> and assigns it only when <code>x</code> is null. Its
+                value is the value of <code>x</code> afterwards.</li>
+            <li><code>x</code> must be a variable of a nullable type (<Diag code="FLET1236"/>).</li>
+        </ul>
+        <Example id="reference/expressions/null-operators/assign-if-null"/>
+        <Example id="reference/expressions/null-operators/assign-if-null-wrong"/>
+        <Warning>
+            On a field or a list or map element (<code>this.item ??= v</code>, <code>map[key] ??= v</code>) the
+            compiler stops with an internal error instead of a diagnostic, on 0.1.0 as on the branches. Write the test
+            out: <code>{"if (this.item == null) { this.item = v }"}</code>.
+        </Warning>
+
+        <h2>Printing a nullable value</h2>
+        <p>
+            <code>print</code> and <code>str</code> refuse a value whose static type is nullable (<Diag code="FLET1216"/>).
+            Interpolate it, which shows <code>null</code>, or give a fallback with <code>??</code>.
+        </p>
+
+        <h2>Tiers</h2>
+        <p>
+            The three operators compile to ordinary tests and jumps, and run alike on the VM, typed IL, native C and
+            the web build.
+        </p>
+    </Page>;
+}

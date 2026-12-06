@@ -1,0 +1,7 @@
+large
+error FLET2028: The called value is not a function belonging to this runtime.
+  --> main.flet:7:7
+  |
+7 | print(size())
+  |       ^^^^^^
+error: Runtime error

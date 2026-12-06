@@ -1,0 +1,116 @@
+// covers: examples.catalogue examples.misc-hosted
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet by Example shows the language and its standard library as short programs. Each page takes one
+            topic and goes from the simplest use to the corner cases, one feature per program. Under each program
+            is what it prints; the site runs every one of them each time it is built, so the output is what
+            Froglet does today.
+        </p>
+        <p>
+            Some programs are wrong on purpose. Their names end in <code>oops</code>, and under them is the
+            compiler's message, or the error that stopped the run. Each page ends with links to the Book chapter
+            that teaches the topic and to the Reference pages that define it.
+        </p>
+        <p>
+            To run a program yourself, save it as <code>main.flet</code> and run:
+        </p>
+        <Code text={"frog run main.flet"}/>
+
+        <h2>The language</h2>
+        <ul>
+            <li><Xref page="by-example/hello">Hello world and printing</Xref>: print, statements, comments.</li>
+            <li><Xref page="by-example/primitives">Primitive types and literals</Xref>: Int, Float, exact widths, Bool, units.</li>
+            <li><Xref page="by-example/strings">Strings, interpolation and formatting</Xref>: escapes, methods, lengths.</li>
+            <li><Xref page="by-example/casts">Casts and conversions</Xref>: Int(x), as, as?, is, type patterns.</li>
+            <li><Xref page="by-example/variables">Variable bindings</Xref>: var, const, defaults, scopes, ref aliases.</li>
+            <li><Xref page="by-example/expressions">Expressions and operators</Xref>: precedence, logic, if and match as values.</li>
+            <li><Xref page="by-example/flow">Flow of control</Xref>: if, while, for, break, continue.</li>
+            <li><Xref page="by-example/functions">Functions</Xref>: parameters, defaults, named arguments, ref, recursion.</li>
+            <li><Xref page="by-example/closures">Closures</Xref>: anonymous functions, captures, function types.</li>
+            <li><Xref page="by-example/records">Records and with</Xref>: immutable values and their copies.</li>
+            <li><Xref page="by-example/classes">Classes</Xref>: fields, constructors, inheritance, toString.</li>
+            <li><Xref page="by-example/structs">Structs and statics</Xref>: value copies and static members.</li>
+            <li><Xref page="by-example/enums">Enums</Xref>: cases, payloads, generic and recursive enums.</li>
+            <li><Xref page="by-example/match">match and patterns</Xref>: literals, nested, record and null patterns.</li>
+            <li><Xref page="by-example/generics">Generics</Xref>: type parameters on functions, records and enums.</li>
+            <li><Xref page="by-example/interfaces">Interfaces</Xref>: implementing, extending, testing.</li>
+            <li><Xref page="by-example/collections">Collections</Xref>: List, Map, Set, Deque, PriorityQueue, SortedMap, SlotMap.</li>
+            <li><Xref page="by-example/persistent-collections">Persistent collections</Xref>: immutable lists and maps that share their parts.</li>
+            <li><Xref page="by-example/nullability">Nullability and defaults</Xref>: T?, ??, ?., narrowing, Optional.</li>
+            <li><Xref page="by-example/errors">Error handling</Xref>: throw, catch, finally, Result and ?.</li>
+            <li><Xref page="by-example/resources">Resource cleanup with using</Xref>: defer and using.</li>
+            <li><Xref page="by-example/events">Events</Xref>: event, on, emit, and the engine's events.</li>
+            <li><Xref page="by-example/modules">Modules</Xref>: include, import, export, a project's startup.</li>
+        </ul>
+
+        <h2>Concurrency</h2>
+        <ul>
+            <li><Xref page="by-example/async">async and await</Xref></li>
+            <li><Xref page="by-example/workers">Workers</Xref></li>
+            <li><Xref page="by-example/actors">Actors</Xref></li>
+        </ul>
+
+        <h2>The standard library and tools</h2>
+        <ul>
+            <li><Xref page="by-example/json">JSON</Xref></li>
+            <li><Xref page="by-example/files">Files and the environment</Xref></li>
+            <li><Xref page="by-example/process">Running processes</Xref></li>
+            <li><Xref page="by-example/http">HTTP client and server</Xref></li>
+            <li><Xref page="by-example/time">Clocks and timers</Xref></li>
+            <li><Xref page="by-example/memory">Memory inspection</Xref></li>
+            <li><Xref page="by-example/trace">Tracing and the black box</Xref></li>
+            <li><Xref page="by-example/testing">Tests</Xref></li>
+        </ul>
+
+        <h2>Beyond the virtual machine</h2>
+        <ul>
+            <li><Xref page="by-example/ffi">extern blocks</Xref></li>
+            <li><Xref page="by-example/dom">The DOM</Xref></li>
+            <li><Xref page="by-example/fletx">fletx components</Xref></li>
+            <li><Xref page="by-example/moss">MOSS styles</Xref></li>
+            <li><Xref page="by-example/gpu">@gpu functions</Xref></li>
+            <li><Xref page="by-example/platforms">when platform</Xref></li>
+        </ul>
+
+        <h2>The repository's examples</h2>
+        <p>
+            Froglet's repository has a folder <code>Examples</code> of larger programs. The small programs
+            of <code>Examples/Froglet</code> (hello, control flow, functions, classes, collections, casts,
+            constructors, errors, cleanup, nullability, structs, events, modules) are shown on the pages above.
+            The others are:
+        </p>
+        <ul>
+            <li><code>data_structures</code>: one program per collection, from an undo stack on a List to a
+                history kept in persistent lists, used by the Cookbook's
+                page <Xref page="cookbook/data-structures">Pick a data structure</Xref>.</li>
+            <li><code>actors</code> and <code>workers</code>: game rooms run as actors, and work moved to workers,
+                such as a noise generator.</li>
+            <li><code>c_library</code>, <code>interop</code>, <code>FrogForeignLibraries</code> and
+                the folder <code>FrogletForeignGlue</code>: Froglet calling C libraries through extern blocks, and being
+                called from C, Python, Rust and the mobile platforms.</li>
+            <li><code>FrogletPlatforms</code>: one code base for desktop and mobile systems, with per-platform
+                declarations and <code>when platform</code>.</li>
+            <li><code>gpu</code>: functions marked <code>@gpu</code>, such as a blur and a saxpy kernel.</li>
+            <li><code>web_server</code>: an HTTP server whose routes are Froglet functions.</li>
+            <li><code>ecs</code>: an entity-component-system written in Froglet, with the
+                syntax <code>component</code>, <code>system</code> and <code>query</code> added by a package; the
+                same output on the virtual machine, typed IL and native C.</li>
+            <li><code>packages</code> and <code>FrogPackages</code>: keywords defined by packages
+                (<code>component</code>, <code>shared</code>, <code>singleton class</code>), and walkthroughs of
+                adding, locking and publishing packages.</li>
+            <li><code>fory</code>: binary messages; <code>core</code>: a sprite moved by the engine's game loop,
+                which needs FrogEngine.</li>
+        </ul>
+        <p>
+            The example <code>dialogue</code> includes a file written in another language, a dialogue
+            language defined for the language workbench, as a typed Froglet module: the
+            line <code>include "tavern.dlg" as tavern</code> gives the program a class Tavern and an enum
+            TavernScene built from the dialogue's scenes.
+        </p>
+        <Example id="by-example/index/dialogue"/>
+    </Page>;
+}

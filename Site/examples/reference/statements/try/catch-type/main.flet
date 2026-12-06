@@ -1,0 +1,5 @@
+try {
+    throw Error("A", "b")
+} catch (e: String) {
+    print(e)
+}

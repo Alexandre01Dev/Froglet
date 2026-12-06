@@ -1,0 +1,25 @@
+error FLET1273: The 'with' update target must be an immutable record value.
+  --> main.flet:4:7
+  |
+4 | print(c with { n: 1 })
+  |       ^
+
+error FLET1273: The 'with' update target must be an immutable record value.
+  --> main.flet:6:7
+  |
+6 | print(p with { x: 5 })
+  |       ^
+
+error FLET1273: A copy-with update requires a non-nullable record value.
+  --> main.flet:8:7
+  |
+8 | print(q with { y: 9 })
+  |       ^
+
+error FLET1216: Argument for native parameter 'values' expects 'Any', but received 'Point?'.
+  --> main.flet:8:7
+  |
+8 | print(q with { y: 9 })
+  |       ^^^^^^^^^^^^^^^
+error: Compilation failed: 4 errors
+  → frog explain FLET1216 shows why, with an example and its fix.

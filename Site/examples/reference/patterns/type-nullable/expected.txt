@@ -1,0 +1,7 @@
+error FLET1111: A type pattern names a type without '?': match null with a 'null' arm of its own.
+  --> main.flet:3:29
+  |
+3 | print(match (thing) { Entity? e => 1, _ => 0 })         // match null with its own arm
+  |                             ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

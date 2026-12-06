@@ -1,0 +1,13 @@
+fun pick<T>(a: T, b: T): T { return a }
+fun empty<T>(): List<T> {
+    List<T> out = []
+    return out
+}
+
+Float f = pick(1, 2.5)
+List<String> names = empty()
+names.add("Kat")
+var e = Pair(left: 1, right: [])
+print(f, names, e)
+
+record Pair<A, B> { left: A, right: B }

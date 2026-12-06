@@ -1,0 +1,19 @@
+error FLET1253: The match pattern does not name a variant of the subject enum.
+  --> main.flet:3:23
+  |
+3 | print(match (load) { .Missing => 1, _ => 0 })
+  |                       ^^^^^^^^^^^^
+
+error FLET1253: Enum 'Load' has no variant 'Missing'.
+  --> main.flet:3:23
+  |
+3 | print(match (load) { .Missing => 1, _ => 0 })
+  |                       ^^^^^^^
+
+error FLET1256: Pattern 'Ready' expects 1 payload pattern(s), but received 2.
+  --> main.flet:4:23
+  |
+4 | print(match (load) { .Ready(a, b) => 1, _ => 0 })
+  |                       ^^^^^^^^^^^^^^^^
+error: Compilation failed: 3 errors
+  → frog check lists every problem of the project without running it.

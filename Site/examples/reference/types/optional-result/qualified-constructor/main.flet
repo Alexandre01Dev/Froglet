@@ -1,0 +1,1 @@
+Result<Int, String> parsed = Result.Ok(1)

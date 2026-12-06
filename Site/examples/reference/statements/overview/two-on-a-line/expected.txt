@@ -1,0 +1,7 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:11
+  |
+1 | var a = 1 var b = 2
+  |           ^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1101 shows why, with an example and its fix.

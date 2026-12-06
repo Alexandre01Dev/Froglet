@@ -1,0 +1,8 @@
+var xs = [10, 20, 30]
+print(xs[0], xs[-1], xs[-3])              // negative indexes count from the end
+xs[1] = 21
+xs[-1] += 1
+Map<String, Int> scores = {froggy: 10}
+scores["toad"] = 7                        // an assignment adds a missing key
+scores["froggy"] += 2
+print(xs, scores, "${scores.get("newt")}", scores.get("newt", 0))

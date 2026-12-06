@@ -1,0 +1,124 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview", "reference/items/variables"]}>
+        <p>
+            Froglet infers types in a few places and leaves the rest dynamic. This page says, for each form
+            without a written type, which type the compiler gives it and what is checked. A written type is always
+            checked as <Xref page="reference/types/overview">The type system</Xref> describes. Declarations
+            themselves are in <Xref page="reference/items/variables">Variables and constants</Xref>.
+        </p>
+        <Warning>
+            An untyped <code>var</code> or <code>const</code> keeps its initializer's type only for some kinds of
+            value, and an assignment to it is never checked. Write the type of a variable that must stay one.
+        </Warning>
+
+        <h2>Literals and the expected type</h2>
+        <ul>
+            <li>An integer literal is an <code>Int</code>, a literal with a decimal point
+                a <code>Float</code>, a string a <code>String</code>, <code>true</code> and <code>false</code> a <code>Bool</code>,
+                and <code>null</code> the type <code>Null</code>.</li>
+            <li>Where a type is expected (a typed declaration, a parameter, a return, a field, an element), a literal is
+                checked against it: an integer literal fits every integer type whose range holds it, and every float
+                type; <code>null</code> fits every <code>T?</code>. The numeric rules are
+                in <Xref page="reference/types/numbers">Numbers</Xref>.</li>
+            <li>A List or Map literal takes its element types from the expected type, and each element is checked
+                against them.</li>
+        </ul>
+        <Example id="reference/types/inference/literals"/>
+        <Example id="reference/types/inference/context"/>
+
+        <h2>Collection literals</h2>
+        <ul>
+            <li>Without an expected type, a List literal's element type is the join of its elements: equal types stay,
+                numbers promote (<code>[1, 2.5]</code> is a <code>{"List<Float>"}</code>), anything else
+                gives <code>Any</code>. A Map literal does the same for its keys and for its values.</li>
+            <li><code>[]</code> and <code>{"{}"}</code> are a <code>{"List<Any>"}</code> and a <code>{"Map<Any, Any>"}</code>: a
+                variable holding one is raw, takes any value, and is not assignable to a typed collection
+                (<Diag code="FLET1215"/>). Write <code>{"List<Int> ints = []"}</code>.</li>
+            <li>A collection constructor without type arguments, such as <code>Set()</code>, is the raw form; with a
+                source it takes the source's element type
+                (<Xref page="reference/types/collections">Collections</Xref>).</li>
+        </ul>
+        <Example id="reference/types/inference/collection-literals"/>
+        <Example id="reference/types/inference/collection-literal-mismatch"/>
+
+        <h2>Untyped variables</h2>
+        <Code text={"inferredDeclaration = ( \"var\" | \"const\" ) identifier \"=\" expression ;"}/>
+        <ul>
+            <li>A variable declared without a type keeps its initializer's type when that type is a reference kind: a
+                class, record, enum, newtype or host type, a <code>String</code>, a function type,
+                a <code>List</code>, <code>Map</code> or other collection, an <code>Optional</code>, a <code>Result</code>,
+                a <code>Future</code>, a <code>Duration</code>, <code>Angle</code>, <code>Length</code> or <code>LengthUnit</code>. Its
+                members and operators are then checked when the program compiles.</li>
+            <li>An initializer of a numeric type or <code>Bool</code> (a literal, a call, an operation, another
+                variable) leaves the variable dynamic: what is done with it is checked when it runs
+                (<Diag code="FLET2001"/>, <Diag code="FLET2005"/>), as
+                for <code>Any</code> (<Xref page="reference/types/any">Any</Xref>).</li>
+            <li>An assignment to an untyped variable is not checked against the initializer's type, in either case. A
+                variable that kept a record's type and then received a String fails at its next member read
+                (<Diag code="FLET2005"/>).</li>
+            <li><code>var x = null</code> is dynamic.</li>
+        </ul>
+        <Example id="reference/types/inference/reference-kinds"/>
+        <Example id="reference/types/inference/reassign"/>
+        <Example id="reference/types/inference/scalar-dynamic"/>
+        <Example id="reference/types/inference/scalar-operators"/>
+
+        <h2>if expressions</h2>
+        <p>
+            The two branches of an <code>if</code> expression join as list elements do, except that two types with no
+            join are <Diag code="FLET1299"/>, not <code>Any</code>. The arms of a <code>match</code> are
+            in <Xref page="reference/statements/match">match</Xref>.
+        </p>
+        <Example id="reference/types/inference/if-join"/>
+        <Example id="reference/types/inference/if-join-mismatch"/>
+
+        <h2>Functions without a result type</h2>
+        <ul>
+            <li>The result type of a function declared without one is inferred from its <code>return</code> statements,
+                ignoring those that return <code>null</code> or nothing: equal types stay, numbers promote, and
+                anything else gives <code>Any</code>.</li>
+            <li>The inferred type is checked on every return when the function runs. A function that returns an Int
+                on one path and <code>null</code> on another fails on the null (<Diag code="FLET2006"/>): write the
+                result type <code>Int?</code>.</li>
+            <li>A caller treats the result as dynamic: assigning it to a typed variable is checked when that line
+                runs (<Diag code="FLET2005"/>).</li>
+            <li>A parameter without a type is an <code>Any?</code>.</li>
+        </ul>
+        <Example id="reference/types/inference/function-result"/>
+        <Example id="reference/types/inference/function-result-contract"/>
+        <Example id="reference/types/inference/untyped-parameter"/>
+
+        <h2>Lambdas</h2>
+        <p>
+            A lambda's type is built from what it writes: its parameter types (<code>Any?</code> when left out)
+            and its result type. It is not inferred from the function type it is given to, so a lambda with untyped
+            parameters is not a <code>fun(Int): Int</code>, and fails that check when it gets there
+            (<Diag code="FLET2005"/>; <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).
+        </p>
+        <Example id="reference/types/inference/lambdas"/>
+
+        <h2>Generic calls, Ok and Err</h2>
+        <p>
+            The type arguments of a generic call, construction or variant come from its arguments, else from the
+            expected type, else are <code>Any</code> for a function or <code>Never</code> for a record or an enum
+            (<Xref page="reference/types/generics">Generics</Xref>). <code>Ok(value)</code> and <code>Err(error)</code> work
+            the same way: without an expected Result, <code>Ok(1)</code> is a <code>{"Result<Int, Any>"}</code>, and it
+            fits every <code>{"Result<T, E>"}</code> whose <code>T</code> holds the payload.
+        </p>
+        <Example id="reference/types/inference/results"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>Inference is done by the checker, so every tier sees the same types.</li>
+            <li>typed IL refuses some dynamic forms that the VM runs: a global whose value changes type
+                (<Diag code="FLETIL1304"/>), an operator on a dynamic number (<Diag code="FLETIL1309"/>), a check
+                against a typed variable it cannot keep (<Diag code="FLETIL1311"/>), a call to a function it refused
+                (<Diag code="FLETIL1314"/>). Such a program runs on the VM. The other examples above give the same
+                output on both.</li>
+        </ul>
+    </Page>;
+}

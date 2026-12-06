@@ -1,0 +1,8 @@
+fun name(n: Int): String {
+    return match (n) { -1 => "minus one", 0 => "zero", 1 => "one", _ => "many" }
+}
+print(name(-1), name(0), name(7))
+print(match (2.5) { 2.5 => "two and a half", _ => "other" })
+print(match ("go") { "go" => "start", "stop" => "end", _ => "?" })
+String? text = null
+print(match (text) { null => "absent", _ => "present" })

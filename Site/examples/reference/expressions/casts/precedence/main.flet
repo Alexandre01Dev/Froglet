@@ -1,0 +1,6 @@
+fun f(a: Int, b: Any, x: Any) {
+    print(a + b as Int)                          // a + (b as Int)
+    print(-b as Int < 0)                         // ((-b) as Int) < 0
+    print(x as Int * 2)                          // (x as Int) * 2
+}
+f(1, 2, 3)

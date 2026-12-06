@@ -1,0 +1,13 @@
+error FLET1214: Unknown type 'Object'.
+  --> main.flet:2:1
+  |
+2 | Object thing = Frog()
+  | ^^^^^^
+
+error FLET1215: Cannot assign a value of type 'Frog' to variable 'thing' of type 'Object'.
+  --> main.flet:2:16
+  |
+2 | Object thing = Frog()
+  |                ^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

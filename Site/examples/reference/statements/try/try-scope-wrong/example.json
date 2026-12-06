@@ -1,0 +1,1 @@
+{"id":"reference/statements/try/try-scope-wrong","expectExit":1,"expectCodes":["FLET1202"]}

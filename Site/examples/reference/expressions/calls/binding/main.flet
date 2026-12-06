@@ -1,0 +1,16 @@
+fun t(label: String, v: Float): Float {
+    print(label)
+    return v
+}
+fun move(x: Float, dx: Float, dy: Float = 0, log: List = []): String {
+    log.add("moved")
+    return "${x + dx} ${dy} ${log}"
+}
+print(move(1.0, dy: t("dy", -5.0), dx: t("dx", 2.0)))   // evaluated as written, passed by parameter
+print(move(1.0, 2.0))                                     // the defaults fill dy and log
+print(move(1.0, 2.0))                                     // a fresh list at each call
+print(move(
+    1.0,
+    2.0,
+    log: ["started"]
+))

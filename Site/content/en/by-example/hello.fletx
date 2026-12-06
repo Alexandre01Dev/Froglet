@@ -1,0 +1,69 @@
+// covers: examples.hello
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            A Froglet program is a file of statements run from top to bottom. Save the first one as a file
+            named <code>main.flet</code> and run it with <code>frog run main.flet</code> in a terminal.
+        </p>
+        <Example id="by-example/hello/hello"/>
+        <p>
+            There is no <code>main</code> function and no import: a statement at the top of the file runs, and
+            the function <code>print</code> is always there.
+        </p>
+        <Code text={"frog run main.flet"}/>
+
+        <h2>Several values</h2>
+        <Example id="by-example/hello/several-values"/>
+        <p>
+            The function <code>print</code> takes any number of values, writes them separated by one space and
+            ends the line. With no value it writes an empty line.
+        </p>
+
+        <h2>Any value</h2>
+        <Example id="by-example/hello/any-value"/>
+        <p>
+            Numbers, lists and maps print in a readable form. A Float with no fraction prints without
+            its <code>.0</code>, and the strings inside a list or a map print without their quotes. The
+            function <code>typeOf</code> names the type a value has when the program runs.
+        </p>
+
+        <h2>Statements and lines</h2>
+        <Example id="by-example/hello/one-line"/>
+        <p>
+            A line break ends a statement, so semicolons are optional. Write one to put two statements on one line.
+        </p>
+
+        <h2>Comments</h2>
+        <Example id="by-example/hello/comments"/>
+        <p>
+            A comment starting with <code>{"//"}</code> runs to the end of the line. A comment
+            between <code>{"/*"}</code> and <code>{"*/"}</code> may cover several lines, or sit inside an
+            expression; it does not nest.
+        </p>
+
+        <h2>Printing nothing</h2>
+        <Example id="by-example/hello/print-null-oops"/>
+        <p>
+            The function <code>print</code> refuses a value that the compiler knows may be null. Interpolated
+            into a string, the same value prints as <code>null</code>:
+        </p>
+        <Example id="by-example/hello/print-null-fixed"/>
+
+        <h2>A short tour</h2>
+        <Example id="by-example/hello/tour"/>
+        <p>
+            The word <code>var</code> declares a variable whose type is inferred, while in the
+            declarations <code>Bool ready</code> and <code>List numbers</code> the type comes first. An index of <code>-1</code> reads the last element,
+            and the range <code>0..numbers.length - 1</code> counts from 0 up to 4, leaving 4 out. A function may
+            be called above its declaration, since the whole file is read first. Its <code>ref</code> parameter
+            lets it change the caller's variable, and the call repeats the word <code>ref</code> to show it.
+        </p>
+
+        <p>
+            More: <Xref page="book/ch01-02-hello-world">Hello, world!</Xref> in the Book; <Xref page="learn/03-first-program">Your first program</Xref> for beginners; <Xref page="reference/lexical/source-files">Source files</Xref> and <Xref page="reference/lexical/comments">Comments</Xref> in the Reference.
+        </p>
+    </Page>;
+}

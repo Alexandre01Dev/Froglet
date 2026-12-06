@@ -1,0 +1,6 @@
+dy
+dx
+3 -5 [moved]
+3 0 [moved]
+3 0 [moved]
+3 0 [started, moved]

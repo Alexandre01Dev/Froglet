@@ -1,0 +1,17 @@
+event hit(damage: Int)
+event died()
+
+var health = 10
+on hit(damage) {
+    health -= damage
+    print("health", health)
+    if (health <= 0) {
+        emit died()
+    }
+}
+on died() {
+    print("game over")
+}
+
+emit hit(4)
+emit hit(7)

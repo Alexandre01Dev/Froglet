@@ -1,0 +1,7 @@
+error FLET1228: A ref alias can only be declared inside a function or event.
+  --> main.flet:2:1
+  |
+2 | ref alias = first
+  | ^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

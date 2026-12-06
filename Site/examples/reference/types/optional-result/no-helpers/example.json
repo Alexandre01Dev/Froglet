@@ -1,0 +1,1 @@
+{ "id": "reference/types/optional-result/no-helpers", "expectCodes": ["FLET1213"], "expectExit": 1 }

@@ -1,0 +1,1 @@
+{ "id": "reference/types/any/to-typed", "expectCodes": ["FLET2005"], "expectExit": 2 }

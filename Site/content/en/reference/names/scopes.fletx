@@ -1,0 +1,102 @@
+// covers: lang.variables.scope-closures
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/variables", "reference/items/functions"]}>
+        <p>
+            A name is visible from its declaration to the end of the block that holds it. This page gives the
+            rules for finding the declaration a name refers to, and what a closure keeps. Declaring variables
+            is in <Xref page="reference/items/variables">Variables and constants</Xref>, functions
+            in <Xref page="reference/items/functions">Functions</Xref>, names from other files
+            in <Xref page="reference/names/modules">Modules, import and include</Xref>.
+        </p>
+
+        <h2>Scopes</h2>
+        <ul>
+            <li>Scope is lexical. The module is the outer scope; a function body, a block in braces, and the body of
+                an <code>if</code>, a loop, a <code>match</code> arm or a <code>catch</code> each open a new one.</li>
+            <li>A local variable is visible from its declaration to the end of its block. A name used before its
+                declaration, or after its block has ended, is <Diag code="FLET1202"/>. The variable of
+                a <code>for</code> loop is visible only in the loop.</li>
+            <li>A function's parameters are in the scope of its body.</li>
+            <li>The top-level statements of the entry file are the module's scope: a variable declared there is a
+                global, visible in every function of the file.</li>
+        </ul>
+        <Example id="reference/names/scopes/block-end"/>
+
+        <h2>Declarations and shadowing</h2>
+        <ul>
+            <li>Two variables of the same name in one scope are <Diag code="FLET1201"/>; two parameters of the
+                same name are <Diag code="FLET1209"/>.</li>
+            <li>A declaration in an inner scope may reuse a name from an outer one, a parameter's included. The
+                inner one hides the outer one until its block ends.</li>
+            <li>A variable may also take the name of a function. The variable then hides the function in its scope,
+                and a call through the name calls the variable's value: the compiler does not refuse it, and the call
+                fails when it runs (<Diag code="FLET2028"/>).</li>
+        </ul>
+        <Example id="reference/names/scopes/blocks"/>
+        <Example id="reference/names/scopes/redeclared"/>
+        <Example id="reference/names/scopes/shadowed-function"/>
+
+        <h2>Assignment</h2>
+        <ul>
+            <li>An assignment targets the nearest declaration of its name, looking outward from the current
+                scope. A function that assigns a global changes the global, unless a local of the same name hides
+                it.</li>
+            <li>Assigning a name that is not declared is <Diag code="FLET1202"/>: an assignment never declares a
+                variable.</li>
+            <li>A <code>const</code> cannot be assigned (<Diag code="FLET1206"/>).</li>
+        </ul>
+        <Example id="reference/names/scopes/nearest"/>
+        <Example id="reference/names/scopes/undeclared"/>
+        <Example id="reference/names/scopes/constant"/>
+
+        <h2>Order of declarations</h2>
+        <ul>
+            <li>Module-level functions, records, enums, classes and the other items are known in the whole file: a
+                call may come before the declaration.</li>
+            <li>A local function is a declaration like a variable: it is visible from where it is declared
+                (<Diag code="FLET1204"/> before).</li>
+            <li>A global is set when its declaration runs. A function called before that reads it unset: on the
+                VM it is <code>null</code>, and an operation on it fails (<Diag code="FLET2001"/>); on typed IL
+                an <code>Int</code> global reads <code>0</code>. Declare globals before the statements that use
+                them.</li>
+        </ul>
+        <Example id="reference/names/scopes/order"/>
+        <Example id="reference/names/scopes/order-local"/>
+        <Example id="reference/names/scopes/order-global"/>
+        <Example id="reference/names/scopes/order-global-il"/>
+
+        <h2>Closures</h2>
+        <ul>
+            <li>A lambda or a local function that uses a variable of an enclosing function captures it by
+                reference: it reads and writes the variable itself, not a copy, even after the enclosing function
+                has returned.</li>
+            <li>Closures that capture the same variable share it; each call of the enclosing function makes new
+                variables.</li>
+            <li>Each iteration of a <code>for</code> loop has its own loop variable, so a closure made in one
+                iteration keeps that iteration's value. A variable declared inside a loop body is new at each
+                iteration too. A variable declared before a <code>while</code> loop is one variable: closures made
+                in the loop all see its last value.</li>
+            <li>Globals are not captured: a function reads them where they are.</li>
+            <li>A closure belongs to the VM instance that made it; calling it from another is <Diag code="FLET2028"/>.</li>
+            <li>A closure cannot capture a <code>ref</code> parameter or alias (<Diag code="FLET1287"/>).</li>
+        </ul>
+        <Example id="reference/names/scopes/closures"/>
+        <Example id="reference/names/scopes/shared-cells"/>
+        <Example id="reference/names/scopes/loop-cells"/>
+        <Note>
+            Lambdas, their syntax and their types are in <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>.
+        </Note>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL: the same scopes and captures; the examples above give the same output on both,
+                except the read of a global before its declaration. Typed IL refuses a call through a variable that
+                hides a function (<Diag code="FLETIL1317"/>), and the program runs on the VM.</li>
+            <li>An uncaptured local is a slot of its call frame; a captured one lives in a cell on the heap, shared
+                by the closures that use it.</li>
+        </ul>
+    </Page>;
+}

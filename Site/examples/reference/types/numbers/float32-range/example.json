@@ -1,0 +1,1 @@
+{ "id": "reference/types/numbers/float32-range", "expectCodes": ["FLET2005"], "expectExit": 2 }

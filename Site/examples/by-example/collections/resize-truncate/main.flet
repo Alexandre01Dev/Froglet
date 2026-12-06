@@ -1,0 +1,7 @@
+var slots = [1, 2]
+slots.resize(5, 0)
+print(slots)
+slots.truncate(3)
+print(slots)
+slots.truncate(10)
+print(slots)

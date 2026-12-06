@@ -4,6 +4,7 @@
 // its character in a comment. `'\0'`, which C#'s Peek returns past the limit, is 0.
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
+import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -27,8 +28,14 @@ class UnitSuffix {
 export class Lexer {
     private var source: SourceText;
     private var limit: Int;
+    private var interpolationDepth: Int = 0;
     private var position: Int;
     var diagnostics: DiagnosticBag;
+
+    /// Lexer.MaxInterpolationDepth: how many string interpolations may nest inside each other; deeper is FLET1007.
+    static fun maxInterpolationDepth(): Int {
+        return 8;
+    }
 
     init(source: SourceText) {
         this.diagnostics = DiagnosticBag();
@@ -45,6 +52,18 @@ export class Lexer {
         }
         this.position = start;
         this.limit = limit;
+    }
+
+    /// The C# lexer's private constructor with an interpolation depth: a lexer for text inside `depth` interpolations.
+    init nested(source: SourceText, start: Int, limit: Int, depth: Int) {
+        this.diagnostics = DiagnosticBag();
+        this.source = source;
+        if (start < 0 || limit < start || limit > source.length()) {
+            throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'start')");
+        }
+        this.position = start;
+        this.limit = limit;
+        this.interpolationDepth = depth;
     }
 
     fun current(): Int {
@@ -290,13 +309,16 @@ export class Lexer {
                 Int interpolationStart = this.position;
                 this.position += 2;
                 Int expressionStart = this.position;
-                Int closeBrace = this.findInterpolationCloseBrace(expressionStart);
+                Bool tooDeep = this.interpolationDepth >= Lexer.maxInterpolationDepth();
+                Int closeBrace = if (tooDeep) -1 else this.findInterpolationCloseBrace(expressionStart);
                 if (closeBrace < 0) {
-                    this.diagnostics.report(
-                        "FLET1006",
-                        "Unterminated string interpolation; expected '}'.",
-                        this.source,
-                        TextSpan(interpolationStart, 2));
+                    // Too deep, the rest is given up as an unterminated interpolation would be: no lexer is made
+                    // for it, and the levels around report FLET1006 as they find no closing brace.
+                    String code = if (tooDeep) "FLET1007" else "FLET1006";
+                    String message = if (tooDeep)
+                        "String interpolations nest more than ${Lexer.maxInterpolationDepth()} levels deep."
+                        else "Unterminated string interpolation; expected '}'.";
+                    this.diagnostics.report(code, message, this.source, TextSpan(interpolationStart, 2));
                     parts.add(InterpolatedStringExpressionTokenPart(
                         [SyntaxToken(SyntaxKind.EndOfFileToken, this.limit, "")],
                         TextSpan(expressionStart, 0),
@@ -306,7 +328,7 @@ export class Lexer {
                     break;
                 }
 
-                Lexer expressionLexer = Lexer.range(this.source, expressionStart, closeBrace);
+                Lexer expressionLexer = Lexer.nested(this.source, expressionStart, closeBrace, this.interpolationDepth + 1);
                 List<SyntaxToken> expressionTokens = expressionLexer.lexAll();
                 this.diagnostics.addRange(expressionLexer.diagnostics.items);
                 this.position = closeBrace + 1;
@@ -385,11 +407,18 @@ export class Lexer {
     }
 
     fun findInterpolationCloseBrace(expressionStart: Int): Int {
-        Lexer scanner = Lexer.range(this.source, expressionStart, this.limit);
+        Lexer scanner = Lexer.nested(this.source, expressionStart, this.limit, this.interpolationDepth + 1);
         var nestedBraces = 0;
         while (true) {
             SyntaxToken token = scanner.lex();
             if (token.kind == SyntaxKind.EndOfFileToken || token.kind == SyntaxKind.NewLineToken) {
+                // The scanner's diagnostics are dropped, except that the nesting went too deep: passed up, level by
+                // level, so that the outermost string reports it beside its FLET1006.
+                for (diagnostic in scanner.diagnostics.items) {
+                    if (diagnostic.code == "FLET1007") {
+                        this.diagnostics.items.add(diagnostic);
+                    }
+                }
                 return -1;
             }
 

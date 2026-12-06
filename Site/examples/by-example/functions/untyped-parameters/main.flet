@@ -1,0 +1,5 @@
+fun twice(value) {
+    return value + value
+}
+
+print(twice(21), twice("ha"), twice(1.5))

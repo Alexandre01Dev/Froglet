@@ -71,9 +71,11 @@ public sealed partial class Pages
             package.License,
             package.Capabilities.Select(capability => new Capability(capability, FletCapabilities.Describe(capability))).ToList(),
             package.Platforms.Count == 0 ? "every platform" : string.Join(", ", package.Platforms),
+            FletBundledTiers.Describe(package),
             package.Modules, package.Aliases,
             new Link(package.Owner, SafeUrl.Path("users", package.Owner)),
-            package.Keywords.Select(keyword => new Link(keyword, "/search?q=" + Uri.EscapeDataString(keyword))).ToList());
+            package.Keywords.Select(keyword => new Link(keyword, "/search?q=" + Uri.EscapeDataString(keyword))).ToList(),
+            Docs.BundledDocs.Url(package.Name, Bundled.FrogletVersion));
         BundledModel model = new(await ChromeAsync(context), package.Name, Bundled.FrogletVersion,
             package.Kind.ToString().ToLowerInvariant(), package.Description, BundledPackages.HowToUse(package),
             BundledPackages.IncludeLine(package) ?? "", tabs, tab, readme, links, code, meta);

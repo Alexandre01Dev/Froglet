@@ -1,0 +1,7 @@
+error FLET1298: Event handler parameters cannot declare default values.
+  --> main.flet:1:22
+  |
+1 | var f = fun(x: Int = 3): Int => x
+  |                      ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

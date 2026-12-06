@@ -1,0 +1,7 @@
+2 0.5 1 none
+error FLET2005: Expected a value of type 'Bool', found 'Int'.
+   --> main.flet:12:6
+   |
+12 | Bool b = half(4)
+   |      ^
+error: Runtime error

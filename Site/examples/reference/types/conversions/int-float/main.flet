@@ -1,0 +1,7 @@
+print(Int(2.7), Int(-2.7), Int(-0.9), Int(7))
+Int n = 3
+print(Float(n) / 2, n / 2)
+Number any = 4.5
+Int i = Int(any)
+Float g = Float(any)
+print(i, g)

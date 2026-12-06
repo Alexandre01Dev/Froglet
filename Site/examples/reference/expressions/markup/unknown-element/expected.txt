@@ -1,0 +1,7 @@
+error FLET1913: <blink> is not an HTML element. A component's name starts with an upper-case letter.
+  --> view.fletx:3:13
+  |
+3 |     return <blink>hello</blink>;
+  |             ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

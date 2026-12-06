@@ -8,8 +8,17 @@ namespace Froglet.Lexing;
 
 public sealed partial class Lexer
 {
+    /// <summary>
+    /// How many string interpolations may nest inside each other (<c>"${ "${ ... }" }"</c>). Each level is lexed by a
+    /// lexer of its own, called from the one around it, so without a bound a crafted string exhausts the stack and
+    /// kills the process; and each level lexes what it holds twice (to find its closing brace, then for its tokens),
+    /// so the work doubles per level. Deeper nesting is FLET1007. Real code nests two or three levels.
+    /// </summary>
+    internal const int MaxInterpolationDepth = 8;
+
     private readonly SourceText _source;
     private readonly int _limit;
+    private readonly int _interpolationDepth;
     private int _position;
 
     public Lexer(SourceText source) : this(source, 0, source?.Length ?? 0)
@@ -17,7 +26,12 @@ public sealed partial class Lexer
     }
 
     /// <summary>Lexes <paramref name="source"/> from <paramref name="start"/> to <paramref name="limit"/>; token positions stay those of the whole text.</summary>
-    public Lexer(SourceText source, int start, int limit)
+    public Lexer(SourceText source, int start, int limit) : this(source, start, limit, 0)
+    {
+    }
+
+    /// <summary>A lexer for text inside <paramref name="interpolationDepth"/> string interpolations.</summary>
+    private Lexer(SourceText source, int start, int limit, int interpolationDepth)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         if (start < 0 || limit < start || limit > source.Length)
@@ -25,6 +39,7 @@ public sealed partial class Lexer
 
         _position = start;
         _limit = limit;
+        _interpolationDepth = interpolationDepth;
         if (start == 0 && limit == source.Length && IsMarkupFile(source.FilePath))
             EnableMarkup(null);
     }
@@ -291,12 +306,17 @@ public sealed partial class Lexer
                 int interpolationStart = _position;
                 _position += 2;
                 int expressionStart = _position;
-                int closeBrace = FindInterpolationCloseBrace(expressionStart);
+                bool tooDeep = _interpolationDepth >= MaxInterpolationDepth;
+                int closeBrace = tooDeep ? -1 : FindInterpolationCloseBrace(expressionStart);
                 if (closeBrace < 0)
                 {
+                    // Too deep, the rest is given up as an unterminated interpolation would be: no lexer is made
+                    // for it, and the levels around report FLET1006 as they find no closing brace.
                     Diagnostics.Report(
-                        "FLET1006",
-                        "Unterminated string interpolation; expected '}'.",
+                        tooDeep ? "FLET1007" : "FLET1006",
+                        tooDeep
+                            ? $"String interpolations nest more than {MaxInterpolationDepth} levels deep."
+                            : "Unterminated string interpolation; expected '}'.",
                         _source,
                         new TextSpan(interpolationStart, 2));
                     parts.Add(new InterpolatedStringExpressionTokenPart(
@@ -308,7 +328,7 @@ public sealed partial class Lexer
                     break;
                 }
 
-                Lexer expressionLexer = new(_source, expressionStart, closeBrace);
+                Lexer expressionLexer = new(_source, expressionStart, closeBrace, _interpolationDepth + 1);
                 IReadOnlyList<SyntaxToken> expressionTokens = expressionLexer.LexAll();
                 Diagnostics.AddRange(expressionLexer.Diagnostics);
                 _position = closeBrace + 1;
@@ -404,13 +424,19 @@ public sealed partial class Lexer
 
     private int FindInterpolationCloseBrace(int expressionStart)
     {
-        Lexer scanner = new(_source, expressionStart, _limit);
+        Lexer scanner = new(_source, expressionStart, _limit, _interpolationDepth + 1);
         int nestedBraces = 0;
         while (true)
         {
             SyntaxToken token = scanner.Lex();
             if (token.Kind is SyntaxKind.EndOfFileToken or SyntaxKind.NewLineToken)
+            {
+                // The scanner's own diagnostics are dropped (the expression is lexed again once its brace is
+                // known), except that the nesting went too deep: that one is passed up, level by level, so the
+                // outermost string reports it beside its FLET1006.
+                Diagnostics.AddRange(scanner.Diagnostics.Where(diagnostic => diagnostic.Code == "FLET1007"));
                 return -1;
+            }
 
             if (token.Kind == SyntaxKind.OpenBraceToken)
             {

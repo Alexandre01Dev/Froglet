@@ -1,0 +1,4 @@
+Bool big = true
+var same = if (big) 10 else 2
+var widened = if (big) 1 else 2.5
+print(same, widened)

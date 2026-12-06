@@ -1,0 +1,9 @@
+String? nickname = null
+Int? score
+List<String>? names
+print("${nickname} ${score} ${names}")
+nickname = "Kat"
+print(nickname ?? "none", nickname?.length ?? 0)
+if (nickname != null) {
+    print(nickname.length)
+}

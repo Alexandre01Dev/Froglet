@@ -1,0 +1,4 @@
+fun greet(name: String, punctuation: String = "!"): String {
+    return "hello " + name + punctuation
+}
+fun(String): String short = greet

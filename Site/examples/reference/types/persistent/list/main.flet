@@ -1,0 +1,6 @@
+var v1 = PersistentList<Int>([1, 2])
+var v2 = v1.add(3)
+var v3 = v2.set(0, 9).removeLast()
+print(v1, v2, v3)
+print(v2[-1], v2.length, v2.contains(3), v2.last)
+print(v1 == PersistentList([1, 2]), typeOf(v1))

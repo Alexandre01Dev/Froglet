@@ -1,0 +1,5 @@
+if (true) {
+    var inner = 2
+}
+for (i in 0..2) { }
+print(inner, i)

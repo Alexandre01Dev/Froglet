@@ -1,0 +1,6 @@
+Int8 temperature = -40
+Byte alpha = 255
+UInt16 port = 8080
+Int32 score = 2147483647
+print(temperature, alpha, port, score)
+print(typeOf(alpha), alpha + 1)

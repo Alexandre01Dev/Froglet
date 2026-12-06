@@ -1,0 +1,13 @@
+error FLET1308: Import name 'isOdd' is already declared.
+  --> main.flet:2:1
+  |
+2 | import game.math.*
+  | ^^^^^^^^^^^^^^^^^^
+
+error FLET1308: Import name 'isEven' is already declared.
+  --> main.flet:7:1
+  |
+7 | import game.math.isEven
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

@@ -36,8 +36,8 @@ public static class SiteModels
     /// The side card of a bundled package: no install, size, hash, signature or downloads, since nothing is installed.
     /// <see cref="Platforms"/> is written out ("every platform" when the package names none).
     /// </summary>
-    public sealed record BundledMeta(string Ships, string License, IReadOnlyList<Capability> Capabilities, string Platforms,
-        IReadOnlyList<string> Modules, IReadOnlyList<string> Aliases, Link Owner, IReadOnlyList<Link> Keywords);
+    public sealed record BundledMeta(string Ships, string License, IReadOnlyList<Capability> Capabilities, string Platforms, string Tiers,
+        IReadOnlyList<string> Modules, IReadOnlyList<string> Aliases, Link Owner, IReadOnlyList<Link> Keywords, string Docs);
 
     /// <summary>
     /// The page of a package that ships with Froglet (DESIGN-BUNDLED-PACKAGES.md §7.3): what it is, how a program

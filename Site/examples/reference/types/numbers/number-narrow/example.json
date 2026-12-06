@@ -1,0 +1,1 @@
+{ "id": "reference/types/numbers/number-narrow", "expectCodes": ["FLET1215"], "expectExit": 1 }

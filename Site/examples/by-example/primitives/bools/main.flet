@@ -1,0 +1,4 @@
+var wet = true
+var cold = false
+print(wet && cold, wet || cold, !wet)
+print(3 < 5, 3 == 3.0, "a" != "b")

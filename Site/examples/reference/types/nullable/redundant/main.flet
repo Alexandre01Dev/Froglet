@@ -1,0 +1,2 @@
+Optional<Int?> twice = null
+Null? empty = null

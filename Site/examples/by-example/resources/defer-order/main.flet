@@ -1,0 +1,8 @@
+fun work() {
+    defer print("first deferred, runs last")
+    defer print("second deferred, runs first")
+    print("working")
+}
+
+work()
+print("back")

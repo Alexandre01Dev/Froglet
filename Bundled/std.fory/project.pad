@@ -2,6 +2,7 @@ project std.fory {
     bundled
     description = "Apache Fory XLang encoding of Froglet values"
     license     = "Froglet"
+    tiers         vm, il
     modules       std.fory
     aliases       fory
     implementation {

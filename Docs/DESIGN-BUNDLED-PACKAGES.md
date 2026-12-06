@@ -148,6 +148,11 @@ project std.http {
   are data: nothing is loaded from a manifest. The catalog test checks them against the assemblies that ship (§9).
 - **Where a package runs** (« Runs on: VM, typed IL, native C, web ») is not written by hand: phase 3 adds a `tiers`
   key checked by compiling the package's examples on each tier it claims.
+  *As built (06/12):* the key exists (`tiers vm, il, c, web`, `FletBundledTiers`), is read, and is shown by frogpkg
+  ("Compiles to"), the v2 API, `frog doc` and `frog bundled export`. It is written for the fourteen packages whose tiers
+  §1.1 or its source states (std.core, dom, json, trace, platform, math: all four; std.http, fory, codec, process,
+  workers: vm and il; std.sync, actors, streams: vm, since typed IL and C leave async code to it, spec §10.1);
+  the others say "not stated yet". Nothing checks it against compiled examples yet: there are no examples yet.
 - **`capabilities`** and **`platforms`** are the existing keys. Today the truth is `FletModuleInfo.Capability` and
   `Platforms` in C#; the test requires the manifest to say the same, so the C# value can never drift from the page.
 - Also read: `description`, `license` (both required) and `keywords`.
@@ -236,9 +241,15 @@ decided; nothing here closes that door (a future `version` key in a bundled mani
 **Done in phase 4, simpler than planned below.** The registry runs on the same Froglet.dll as the toolchain of its
 build, and that assembly embeds the catalog: `BundledPackages.Shipped` (Froglet.Registry) reads it, at
 `FrogVersion.Text`. No export, no import command, no table: a redeploy shows the new release's packages. What this
-leaves out, for later if wanted: older releases' pages (only the running release is shown) and frogdoc docs built by
-`DocBuilder` (phase 3 writes them; until then a package's page shows its README, or one generated from its manifest,
-and its files: manifest, contracts, Froglet sources). The plan below stays the way to add release history.
+leaves out, for later if wanted: older releases' pages (only the running release is shown). The plan below stays the
+way to add release history.
+
+*Docs, as built (06/12):* `/docs/std.x/0.1.0/` is the same frogdoc site as a published version's (README as first page,
+API by module, search, `api.json`, `api.md`, `llms.txt`), rendered in memory from the catalog on first visit
+(`BundledDocs`, through `DocBuilder.Render`, validated by `FrogDocPackage.ParseBundled`). The API comes from the
+package's contracts (`.fleti`, read by `FrogDocModel.FromBundled`) and Froglet sources; for a module with neither in
+its folder, from its implementation as the build has it: a `generated` type's Froglet source, a `module` type's
+contract as `FletLibraryInterfaceGenerator` writes it. The AI pages say "Ships with Froglet" instead of an install line.
 
 The toolchain publishes its bundled index at deploy; no one publishes a bundled package by hand.
 

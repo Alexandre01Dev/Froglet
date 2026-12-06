@@ -1,0 +1,7 @@
+record Person { name: String, age: Int }
+enum Load { Idle }
+var ada = Person(name: "Ada", age: 37)
+print(match (ada) { Person { nick } => 1, _ => 0 })
+print(match (ada) { Person { name, name } => 1, _ => 0 })
+Load load = Load.Idle
+print(match (load) { Person { name } => 1, _ => 0 })

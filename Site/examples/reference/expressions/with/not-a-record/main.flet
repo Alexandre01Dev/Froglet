@@ -1,0 +1,8 @@
+class Counter { var n: Int = 0 }
+record Point { x: Int, y: Int }
+var c = Counter()
+print(c with { n: 1 })
+Any p = Point(x: 1, y: 2)
+print(p with { x: 5 })
+Point? q = Point(x: 0, y: 0)
+print(q with { y: 9 })

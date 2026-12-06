@@ -1,0 +1,5 @@
+// A line comment runs to the end of the line.
+print("before") // and may follow code
+/* A block comment
+   may span several lines. */
+print(/* even inside an expression */ "after")

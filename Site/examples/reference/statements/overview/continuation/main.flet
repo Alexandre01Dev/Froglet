@@ -1,0 +1,18 @@
+var total = 1 +
+    2 +
+    3                                 // after a binary operator the line goes on
+var listed = [
+    1,
+    2,
+]
+var call = max(
+    4,
+    5
+)
+var cast = total as
+    Int
+var label = if (total > 3)
+    "big"
+else
+    "small"
+print(total, listed, call, cast, label)

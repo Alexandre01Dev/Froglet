@@ -1,0 +1,7 @@
+fun find(flag: Bool) {
+    if (flag) { return 1 }
+    return null
+}
+
+print(find(true))
+print(find(false))

@@ -1,0 +1,5 @@
+Any three = 3
+Any half = 2.5
+print(three is Float, half is Int)               // an Int is also a Float
+print(three as Float, typeOf(three as Float))    // the cast does not convert
+print(Int(half), Float(three) / 2)               // conversions are calls

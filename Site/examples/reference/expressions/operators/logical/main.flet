@@ -1,0 +1,12 @@
+fun loud(v: Bool): Bool {
+    print("evaluated")
+    return v
+}
+print(false && loud(true))            // the right side never runs
+print(true || loud(false))
+var values = [0, 1, 0.0, "", "a", false, true]
+for (v in values) { print(str(v), !v) }
+var empty = []
+Map none = {}
+print(!empty, ![1], !none)
+print(0 || "x", 3 && "")              // the result is a Bool

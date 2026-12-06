@@ -1,0 +1,12 @@
+fun column(children: List): List { return children }
+print(column() {
+    const first = 1
+    first
+    if (true) { 2 }
+    if (false) { 99 }
+    for (i in 0..2) { [i, null] }
+    "text"
+    [[3, 4], 5]
+})
+fun panel(title: String, children: List): String { return title + " " + str(children) }
+print(panel("left") { "a"; "b" })

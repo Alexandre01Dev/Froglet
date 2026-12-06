@@ -1,0 +1,9 @@
+interface Alarm { fun ring(): String }
+
+class Bell : Alarm {
+    fun ring(): String { return "ding" }
+}
+
+Alarm? set = Bell()
+Alarm? unset = null
+print("${set?.ring()} ${unset?.ring()}")

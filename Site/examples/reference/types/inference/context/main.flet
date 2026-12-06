@@ -1,0 +1,6 @@
+Float f = 3
+Int8 small = 100
+Number n = 2
+List<Float> xs = [1, 2]
+Map<String, Int?> m = {"a": null}
+print(f, small, n, xs, m)

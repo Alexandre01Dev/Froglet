@@ -1,0 +1,7 @@
+error FLET1254: Match on 'Mode' is not exhaustive; missing: Hard.
+  --> main.flet:3:12
+  |
+3 |     return match (mode) { .Easy => 5, .Normal => 3 }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

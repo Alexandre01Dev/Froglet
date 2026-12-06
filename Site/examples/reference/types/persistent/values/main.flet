@@ -1,0 +1,9 @@
+record Game { moves: PersistentList<String> }
+
+var before = Game(moves: PersistentList<String>())
+var after = before with { moves: before.moves.add("e4") }
+print(before, after, before == after)
+
+Map<PersistentList<Int>, String> names = {}
+names[PersistentList([1, 2])] = "pair"
+print(names[PersistentList([1, 2])])

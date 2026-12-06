@@ -1,0 +1,6 @@
+fun parse(text: String): Result<Int, String> { return Ok(text.length) }
+
+fun count(text: String): Result<Int, Int> {
+    var n = parse(text)?
+    return Ok(n)
+}

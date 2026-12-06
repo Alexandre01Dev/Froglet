@@ -1,0 +1,9 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+
+var a = Vec2()
+var b = a
+b.x = 5.0
+print(a, b)

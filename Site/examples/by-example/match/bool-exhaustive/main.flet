@@ -1,0 +1,8 @@
+fun label(wet: Bool): String {
+    return match (wet) {
+        true => "wet",
+        false => "dry"
+    }
+}
+
+print(label(true), label(false))

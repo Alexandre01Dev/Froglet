@@ -1,0 +1,7 @@
+Duration t = 1s + 250ms
+Duration twice = t * 2
+Duration part = t / 4
+Angle a = 2 * 45deg
+Length w = 32px * 2
+print(t, twice, part, a, w, w.value, w.unit)
+print(t > 1s, w == 64px)

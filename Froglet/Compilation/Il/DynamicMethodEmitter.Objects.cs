@@ -13,8 +13,14 @@ namespace Froglet.Compilation.Il;
 /// </summary>
 internal sealed partial class DynamicMethodEmitter
 {
-    /// <summary>The most implementations a call site tests before it hands the call to the runtime helper.</summary>
+    /// <summary>
+    /// The most implementations a call site tests one after the other; past this, a call site on classes only
+    /// jumps through a table indexed by the receiver's class id (<see cref="EmitClassIdDispatch"/>).
+    /// </summary>
     private const int MaximumDispatchTargets = 8;
+
+    /// <summary>The most implementations a class-id table dispatches to before the call goes to the runtime helper.</summary>
+    private const int MaximumTableDispatchTargets = 512;
 
     private bool TryEmitTypedFieldRead(ILGenerator il, Instruction instruction, FlowState state, IlValueType result)
     {
@@ -242,6 +248,9 @@ internal sealed partial class DynamicMethodEmitter
 
         List<(IlClassLayout Layout, int FunctionId)> targets = [];
         List<(IlStructLayout Layout, int FunctionId)> structTargets = [];
+        // The implementation each concrete class runs, as the virtual machine finds it on the receiver's class:
+        // the table a class-id dispatch jumps through.
+        Dictionary<int, int> functionByClassId = [];
         foreach (FletClass candidate in module.Classes)
         {
             if (candidate.IsInterface || candidate.IsAbstract || !candidate.IsAssignableTo(staticName))
@@ -271,6 +280,7 @@ internal sealed partial class DynamicMethodEmitter
             }
             if (!targets.Any(target => target.FunctionId == method.FunctionId))
                 targets.Add((declaring, method.FunctionId));
+            functionByClassId[candidate.Id] = method.FunctionId;
         }
 
         // A value struct, or its address, has exactly one implementation: structs have no subclasses.
@@ -295,8 +305,12 @@ internal sealed partial class DynamicMethodEmitter
         }
         if (!receiver.IsDynamic && !receiver.IsNominal)
             return false;
-        if (targets.Count + structTargets.Count == 0 || targets.Count + structTargets.Count > MaximumDispatchTargets)
+        bool tableDispatch = targets.Count + structTargets.Count > MaximumDispatchTargets;
+        if (targets.Count + structTargets.Count == 0 ||
+            (tableDispatch && (structTargets.Count != 0 || targets.Count > MaximumTableDispatchTargets)))
+        {
             return false;
+        }
         // A class overriding a method its base implements is tested before that base.
         targets.Sort((left, right) => Depth(right.Layout).CompareTo(Depth(left.Layout)));
 
@@ -337,6 +351,13 @@ internal sealed partial class DynamicMethodEmitter
             il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
         }
         il.Emit(OpCodes.Stloc, reference);
+        Label fallback = il.DefineLabel();
+        if (tableDispatch)
+        {
+            EmitClassIdDispatch(il, state, argumentStart, arguments, targets, functionByClassId, reference, outcome,
+                done, fallback, result, functions, methods, contextField);
+            targets = [];
+        }
         foreach ((IlClassLayout layout, int functionId) in targets)
         {
             Label next = il.DefineLabel();
@@ -369,6 +390,7 @@ internal sealed partial class DynamicMethodEmitter
             il.Emit(OpCodes.Pop);
         }
 
+        il.MarkLabel(fallback);
         il.Emit(OpCodes.Ldloc, parkedReceiver);
         EmitConversion(il, receiver, receiver.Widen());
         il.Emit(OpCodes.Ldstr, methodName);
@@ -390,6 +412,57 @@ internal sealed partial class DynamicMethodEmitter
         il.MarkLabel(done);
         il.Emit(OpCodes.Ldloc, outcome);
         return true;
+    }
+
+    /// <summary>
+    /// A call site with more implementations than a chain of type tests should try (a method every syntax node
+    /// overrides): the receiver's class id indexes a jump table, each entry the implementation that class runs,
+    /// called directly once a type test confirms the object is of the generated class. A class the table does not
+    /// list, an object without a generated type or a value that is not an object jumps to
+    /// <paramref name="fallback"/>, the runtime helper.
+    /// </summary>
+    private void EmitClassIdDispatch(
+        ILGenerator il,
+        FlowState state,
+        int argumentStart,
+        LocalBuilder[] arguments,
+        List<(IlClassLayout Layout, int FunctionId)> targets,
+        Dictionary<int, int> functionByClassId,
+        LocalBuilder reference,
+        LocalBuilder outcome,
+        Label done,
+        Label fallback,
+        IlValueType result,
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        IReadOnlyDictionary<int, MethodBuilder> methods,
+        FieldBuilder contextField)
+    {
+        Dictionary<int, Label> bodies = targets.ToDictionary(target => target.FunctionId, _ => il.DefineLabel());
+        Label[] table = new Label[functionByClassId.Keys.Max() + 1];
+        for (int classId = 0; classId < table.Length; classId++)
+        {
+            table[classId] = functionByClassId.TryGetValue(classId, out int functionId) ? bodies[functionId] : fallback;
+        }
+        il.Emit(OpCodes.Ldloc, reference);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.ObjectClassId)));
+        il.Emit(OpCodes.Switch, table);
+        il.Emit(OpCodes.Br, fallback);
+        foreach ((IlClassLayout layout, int functionId) in targets)
+        {
+            Label mismatch = il.DefineLabel();
+            il.MarkLabel(bodies[functionId]);
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, layout.Type);
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Brfalse, mismatch);
+            EmitTypedMethodInvocation(il, state, argumentStart, arguments, functions[functionId],
+                methods[functionId], result, contextField);
+            il.Emit(OpCodes.Stloc, outcome);
+            il.Emit(OpCodes.Br, done);
+            il.MarkLabel(mismatch);
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Br, fallback);
+        }
     }
 
     /// <summary>

@@ -1,0 +1,13 @@
+struct Tile {
+    var col: Int = 0
+    var row: Int = 0
+}
+
+var a = Tile()
+a.col = 2
+var b = Tile()
+b.col = 2
+print(a == b)
+var names = {}
+names[a] = "grass"
+print(names[b])

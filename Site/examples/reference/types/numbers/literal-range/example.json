@@ -1,0 +1,1 @@
+{ "id": "reference/types/numbers/literal-range", "expectCodes": ["FLET1234"], "expectExit": 1 }

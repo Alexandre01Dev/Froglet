@@ -1,0 +1,101 @@
+// covers: toolchain-cli.migrate toolchain-cli.frog-migrate
+include std.dom;
+import site.{Page, Code, Note, Upcoming, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            <code>frog migrate</code> rewrites a project's manifest from the old line format, and from the old file
+            name <code>froglet.fletproj</code>, into the project block of <code>project.pad</code>. The line format is
+            still read, until 2027-03-31, with a warning each time; <Xref page="tools/manifest/legacy">the old
+            manifest</Xref> describes it.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog migrate [folder] [--recursive] [--check]"}/>
+
+        <h2>Why migrate</h2>
+        <p>
+            Every command that reads an old manifest warns once per file, with <Diag code="FLET1523"/>:
+        </p>
+        <Code text={"frog run\nwarning FLET1523: froglet.fletproj is the old manifest: its name and its line format are read until 2027-03-31. 'frog migrate' converts it to the project block in project.pad (Docs/MANIFEST.md).\n  --> froglet.fletproj:2:1\n  |\n2 | name ecs\n  | ^^^^^^^^\n  = help: frog migrate writes it as a project block in project.pad, comments included.\necs"}/>
+
+        <h2>Converting one project</h2>
+        <p>
+            Without <code>--recursive</code>, the command takes the project of the folder given, or of the current
+            folder, or of the nearest folder above it. Given this <code>froglet.fletproj</code>:
+        </p>
+        <Code text={"# The ECS demo\nname ecs\nversion 0.1.0  # first release\n\nlicense MIT\ninclude std"}/>
+        <Code text={"frog migrate\n✓ …/ecs/froglet.fletproj → project.pad, converted to the project block"}/>
+        <p>
+            <code>froglet.fletproj</code> is gone, and <code>project.pad</code> says the same in the block format:
+        </p>
+        <Code text={"// The ECS demo\nproject ecs {\n    version = \"0.1.0\"  // first release\n\n    license = \"MIT\"\n    include std\n}"}/>
+        <ul>
+            <li>Every comment is kept: <code># x</code> becomes <code>// x</code>, a comment at the end of a line
+                stays there, and blank lines stay.</li>
+            <li>The <code>=</code> signs of a group are aligned. Consecutive lines of one kind are merged into one
+                block; groups separated by another directive stay apart, in their order.</li>
+            <li>The new text is parsed again and must give the same manifest, every setting in the same order. If it
+                does not, nothing is written.</li>
+        </ul>
+        <p>
+            Run again, the command says there is nothing to do:
+        </p>
+        <Code text={"frog migrate\n✓ …/ecs/project.pad is already a project block"}/>
+
+        <h2>Options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>folder</code></td><td>where to start</td><td>the current folder</td></tr>
+                <tr><td><code>--recursive</code></td><td>converts every project below the folder, skipping <code>.frog</code>, <code>.git</code>, <code>bin</code>, <code>obj</code> and <code>node_modules</code>, and prints a summary</td><td>one project</td></tr>
+                <tr><td><code>--check</code></td><td>writes nothing; lists the manifests still in the old format and exits with 1 if there is one</td><td></td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog migrate --recursive --check\n• …/games/a/project.pad is in the line format\n• …/games/b/project.pad is in the line format\n2 manifests to migrate, 1 already current, 0 with errors."}/>
+        <Code text={"frog migrate --recursive\n✓ …/games/a/project.pad converted to the project block\n✓ …/games/b/project.pad converted to the project block\n2 manifests migrated, 1 already current, 0 with errors."}/>
+        <p>
+            <code>--check</code> is meant for CI: it fails as long as an old manifest is left. On a single old
+            manifest it prints <code>• …/froglet.fletproj is in the line format, under the old name</code>.
+        </p>
+
+        <h2>What is not converted</h2>
+        <ul>
+            <li>A folder that holds both <code>project.pad</code> and <code>froglet.fletproj</code>: frog does not
+                guess which one is right.</li>
+            <li>A manifest with errors: they are printed, and the file is left as it was.</li>
+        </ul>
+        <Code text={"frog migrate both\n✗ …/both: both project.pad and froglet.fletproj are here; project.pad is the one read. Delete froglet.fletproj once nothing in it is missing from the other.\n0 manifests migrated, 0 already current, 1 with errors."}/>
+        <Code text={"frog migrate bad\n✗ …/bad/project.pad: The manifest has errors; fix them, then migrate it.\nerror FLET1514: Invalid package version 'one': expected a full SemVer version such as 1.0.0.\n  --> bad\\project.pad:2:1\n  |\n2 | version one\n  | ^^^^^^^^^^^\n0 manifests migrated, 0 already current, 1 with errors."}/>
+        <Code text={"frog migrate\nerror: Failed\n  No project.pad or froglet.fletproj in '…' or above it.\n  → Pass a project folder, or --recursive to convert every project below one."}/>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>every manifest was converted, or already was a project block</td></tr>
+                <tr><td>1</td><td>with <code>--check</code>, an old manifest is left; a manifest could not be converted; no manifest found</td></tr>
+                <tr><td>64</td><td>an unknown option</td></tr>
+            </tbody>
+        </table>
+
+        <Upcoming branch="feat/owner-names">
+            <p>
+                <code>frog migrate [folder] [--recursive] [--check] [--owner owner] [--offline]
+                [--no-install]</code> also moves a project from the package names used before owners
+                to <code>owner.name</code> (<code>paged_map</code> becomes <code>frogengine.paged_map</code>): the
+                manifest's dependencies, and the first part of every <code>import</code> and <code>include</code> in
+                its <code>.flet</code> files and in the Froglet code blocks of its Markdown. What moved comes from the
+                aliases of <code>frog.lock</code> and from the registry; <code>--offline</code> asks
+                only <code>frog.lock</code>. <code>--owner</code> also renames the project's own package when its name
+                has no owner yet. The command then installs, so that <code>frog.lock</code> records the new names,
+                unless <code>--no-install</code>. <code>--check</code> also fails when a name is old. The same
+                commands are on <code>feat/ai-skills</code> and <code>feat/tool-commands</code>.
+            </p>
+        </Upcoming>
+        <Note>
+            <Xref page="tools/manifest/project-pad">project.pad</Xref> describes the block format.
+        </Note>
+    </Page>;
+}

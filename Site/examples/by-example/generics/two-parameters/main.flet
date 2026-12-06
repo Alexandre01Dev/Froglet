@@ -1,0 +1,14 @@
+record Pair<A, B> { first: A, second: B }
+
+fun zip<A, B>(left: List<A>, right: List<B>): List<Pair<A, B>> {
+    List<Pair<A, B>> result = []
+    var count = min(left.length, right.length)
+    for (i in 0..count) {
+        result.add(Pair(first: left[i], second: right[i]))
+    }
+    return result
+}
+
+var pairs = zip(["a", "b", "c"], [1, 2])
+print(pairs)
+print(pairs[1].first, pairs[1].second + 10)

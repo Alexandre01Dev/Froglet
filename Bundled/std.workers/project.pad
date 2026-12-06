@@ -3,6 +3,7 @@ project std.workers {
     bundled
     description = "The Affinity a worker asks for, and bands, which splits a range of indices between workers"
     license     = "Froglet"
+    tiers         vm, il
     modules       std.workers
     implementation {
         generated = "Froglet.StandardLibrary.Workers.StandardWorkersModule"

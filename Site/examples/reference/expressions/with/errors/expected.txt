@@ -1,0 +1,19 @@
+error FLET1271: Record 'Person' has no field 'height'.
+  --> main.flet:3:18
+  |
+3 | print(ada with { height: 3 })
+  |                  ^^^^^^
+
+error FLET1272: Record field 'age' is updated more than once.
+  --> main.flet:4:26
+  |
+4 | print(ada with { age: 1, age: 2 })
+  |                          ^^^
+
+error FLET1275: Record field 'age' expects 'Int', but received 'String'.
+  --> main.flet:5:23
+  |
+5 | print(ada with { age: "old" })
+  |                       ^^^^^
+error: Compilation failed: 3 errors
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,5 @@
+fun port(text: String?): String {
+    return text ?? throw Error("CONFIG", "no port")
+}
+print(port("8080"))
+try { port(null) } catch (e) { print(e.code) }

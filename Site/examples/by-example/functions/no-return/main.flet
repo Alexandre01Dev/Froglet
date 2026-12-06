@@ -1,0 +1,6 @@
+fun greet(name: String) {
+    print("hello", name)
+}
+
+var result = greet("Kat")
+print("result: ${result}")

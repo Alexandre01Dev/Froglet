@@ -1,0 +1,6 @@
+error FLET2005: Expected a value of type 'Float32', found 'Float'.
+  --> main.flet:2:9
+  |
+2 | Float32 single = huge
+  |         ^^^^^^
+error: Runtime error

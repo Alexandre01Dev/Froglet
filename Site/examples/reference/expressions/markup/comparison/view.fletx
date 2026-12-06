@@ -1,0 +1,4 @@
+const limit = 3;
+export fun Small(n: Int): Bool {
+    return n <limit;                 // after a value, < compares: no markup here
+}

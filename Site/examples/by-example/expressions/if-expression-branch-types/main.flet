@@ -1,0 +1,2 @@
+var depth = 7
+var value = if (depth > 3) "deep" else 0

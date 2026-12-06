@@ -852,12 +852,12 @@ public sealed class StandardFletModule : IFletModule
         return FletCallResult.Failure("FLET3002", $"Error.{propertyName} requires an Error receiver.");
     }
 
-    private static FletCallResult ListLength(
+    internal static FletCallResult ListLength(
         ref FletCallContext context,
         ReadOnlySpan<FletValue> arguments) =>
         FletCallResult.Success(FletValue.FromInteger(arguments[0].AsList().Count));
 
-    private static FletCallResult ListAdd(
+    internal static FletCallResult ListAdd(
         ref FletCallContext context,
         ReadOnlySpan<FletValue> arguments)
     {
@@ -1301,7 +1301,7 @@ public sealed class StandardFletModule : IFletModule
     /// <summary>FLET2507: reading or removing an end of an empty collection.</summary>
     private static FletCallResult Empty(string message) => FletCallResult.Failure("FLET2507", message);
 
-    private static FletCallResult MapLength(
+    internal static FletCallResult MapLength(
         ref FletCallContext context,
         ReadOnlySpan<FletValue> arguments) =>
         FletCallResult.Success(FletValue.FromInteger(arguments[0].AsMap().Count));
@@ -1343,7 +1343,7 @@ public sealed class StandardFletModule : IFletModule
         return FletCallResult.Success(FletValue.Null);
     }
 
-    private static FletCallResult StringLength(
+    internal static FletCallResult StringLength(
         ref FletCallContext context,
         ReadOnlySpan<FletValue> arguments) =>
         FletCallResult.Success(FletValue.FromInteger(arguments[0].AsString().Length));

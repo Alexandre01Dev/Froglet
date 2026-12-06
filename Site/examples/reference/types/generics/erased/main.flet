@@ -1,0 +1,3 @@
+record Box<T> { value: T }
+Any thing = Box(value: 1)
+print(thing is Box<Int>)

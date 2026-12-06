@@ -1,0 +1,8 @@
+record Point { x: Int, y: Int }
+
+var a = Point(x: 1, y: 2)
+var b = Point(x: 1, y: 2)
+print(a == b, a == (b with { y: 3 }))
+var names = {}
+names[a] = "start"
+print(names[b])

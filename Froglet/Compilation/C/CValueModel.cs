@@ -524,7 +524,7 @@ internal static partial class CValueModel
             foreach (FletRecordFieldDefinition field in definition.Fields)
             {
                 string contract = field.RuntimeTypeName ?? field.TypeName;
-                if (!TryRenderCheck(module, contract, _ => { }, out string? rendered, objects))
+                if (!TryRenderCheck(module, contract, _ => { }, out string? rendered, objects, recordField: true))
                 {
                     reason = new FletCFallbackReason(
                         "FLETC1509",
@@ -597,9 +597,16 @@ internal static partial class CValueModel
     /// <see cref="FletRuntimeTypeCheck"/>; nothing is decided here, which is the point — a second resolver
     /// would eventually accept a value the first one refuses, and natively that is a type hole.
     /// </summary>
+    /// <param name="recordField">
+    /// A record field's contract. A map whose keys or values are held as dynamic values (<c>Map&lt;String, Item&gt;</c>,
+    /// laid out <c>flet_map_text_any</c>) is then checked by that layout as a typed map is: a gradual <c>Map</c>, laid
+    /// out <c>flet_map_any_any</c>, fails the field's contract where the virtual machine, which tests the kind alone,
+    /// takes it — as a gradual list in a <c>List&lt;T&gt;</c> field does. Elsewhere (a function value's parameter,
+    /// Docs/froglet/c-abi.md) such a map stays unchecked natively and the function is refused.
+    /// </param>
     private static bool TryRenderCheck(
         BytecodeModule module, string contract, Action<int> useRecord, out string? rendered,
-        CObjectModel? objects = null)
+        CObjectModel? objects = null, bool recordField = false)
     {
         rendered = null;
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
@@ -623,7 +630,10 @@ internal static partial class CValueModel
         // contract instead of being misread.
         if (objects is not null)
         {
+            // The resolver leaves a List or a Map unresolved, nullable or not, so whether null passes is read
+            // from the written name: `List<T>?` resolved as not nullable refused the null the VM accepts.
             string bare = contract.EndsWith('?') ? contract[..^1] : contract;
+            string collectionNullable = contract.EndsWith('?') ? "true" : "false";
             // An enum (not a Result, whose type arguments the variant alone does not tell): a boxed enum whose
             // variant is one of its table's, as FletTypeFacts.IsValueAssignableTo tests an enum value.
             if (!FletTypeFacts.TryGetResultTypes(bare, out _, out _) && IndexOfEnum(module, bare) is >= 0 and var enumId &&
@@ -642,7 +652,7 @@ internal static partial class CValueModel
                 objects.UseCheckedList(element);
                 if (element.IsRecord)
                     useRecord(element.RecordId);
-                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_LIST, {nullable}, " +
+                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_LIST, {collectionNullable}, " +
                     $"(const FrogletRecordDef *)(const void *)&{element.DefinitionName} }}";
                 return true;
             }
@@ -658,10 +668,10 @@ internal static partial class CValueModel
                 return true;
             }
             if (FletTypeFacts.IsMapType(bare) && bare != FletTypeFacts.Map &&
-                TryGetMapLayout(module, bare) is { AnyKeys: false, AnyValues: false } map)
+                TryGetMapLayout(module, bare) is { } map && (recordField || map is { AnyKeys: false, AnyValues: false }))
             {
                 objects.UseCheckedMap(map);
-                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_MAP, {nullable}, " +
+                rendered = $"{{ FROGLET_CHECK_COLLECTION, FROGLET_MAP, {collectionNullable}, " +
                     $"(const FrogletRecordDef *)(const void *)&{map.DefinitionName} }}";
                 return true;
             }

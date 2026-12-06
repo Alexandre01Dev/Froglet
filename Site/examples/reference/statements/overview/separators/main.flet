@@ -1,0 +1,5 @@
+var a = 1; var b = 2                  // ; separates statements on one line
+var c = 3                             // a line break ends one
+print(a + b + c);                     // a ; at the end of a line changes nothing
+;;                                    // empty statements are allowed
+print("done")

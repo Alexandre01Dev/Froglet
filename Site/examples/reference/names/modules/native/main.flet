@@ -1,0 +1,4 @@
+include std.json as json
+import std.json.quote
+
+print(json.parse("[1, 2]").length, quote("hi"))

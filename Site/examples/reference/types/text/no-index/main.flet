@@ -1,0 +1,2 @@
+String word = "pond"
+print(word[0])

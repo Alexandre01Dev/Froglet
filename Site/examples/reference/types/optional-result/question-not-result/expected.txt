@@ -1,0 +1,7 @@
+error FLET1268: Postfix '?' requires a Result<T, E> operand, but found 'String?'.
+  --> main.flet:3:13
+  |
+3 |     var n = maybe?
+  |             ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,3 @@
+fun inc(x: Int): Int { return x + 1 }
+fun(Int): Int f = inc
+print(f(1, 2))

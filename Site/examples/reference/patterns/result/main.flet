@@ -1,0 +1,5 @@
+fun parse(text: String): Result<Int, String> {
+    return if (text == "1") Ok(1) else Err("not a number: " + text)
+}
+print(match (parse("1")) { Ok(value) => str(value), Err(message) => message })
+print(match (parse("x")) { Result.Ok(_) => "ok", Result.Err(message) => message })

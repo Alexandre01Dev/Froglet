@@ -1,0 +1,19 @@
+error FLET1215: Cannot assign a value of type 'ReadList<Int>' to variable 'again' of type 'List<Int>'.
+  --> main.flet:3:19
+  |
+3 | List<Int> again = view
+  |                   ^^^^
+
+error FLET1225: The read-only view 'ReadList' needs its type arguments: ReadList<T>.
+  --> main.flet:4:1
+  |
+4 | ReadList raw = scores
+  | ^^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'List<Int>' to variable 'raw' of type 'ReadList'.
+  --> main.flet:4:16
+  |
+4 | ReadList raw = scores
+  |                ^^^^^^
+error: Compilation failed: 3 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

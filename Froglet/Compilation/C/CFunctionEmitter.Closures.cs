@@ -80,6 +80,21 @@ internal sealed partial class CFunctionEmitter
             if (slot >= typed.ParameterTypes.Length)
                 continue;
             string parameter = CTypeNames.LocalName(slot);
+            // An enum parameter passed as its value struct is boxed into the cell, which holds a dynamic value; the
+            // box's own count is given back once the cell holds it.
+            if (cellType is null && CValueModel.TryGetCType(module, typed.ParameterTypes[slot]) is { } sumCType &&
+                CValueModel.IsSumCType(sumCType) && CValueModel.TryGetSumLayoutByCName(module, sumCType) is { } layout)
+            {
+                UseBoxedEnum(layout.EnumId);
+                _sumConversions.Add(sumCType);
+                builder.Append("    {\n        FrogletValue boxed = ").Append(sumCType).Append("_box(").Append(parameter)
+                    .AppendLine(", status);")
+                    .Append("        froglet_cell_assign(").Append(cell).AppendLine(", boxed);")
+                    .AppendLine("        froglet_release(&boxed);")
+                    .AppendLine("    }")
+                    .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+                continue;
+            }
             builder.Append(cellType switch
             {
                 "int64_t" => $"    {cell}->as.i64 = {parameter};\n",

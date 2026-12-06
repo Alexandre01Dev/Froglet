@@ -1,0 +1,3 @@
+class Store {
+    fun keep<T>(value: T): T { return value }
+}

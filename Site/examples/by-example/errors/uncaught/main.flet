@@ -1,0 +1,3 @@
+print("before")
+throw Error("BOOM", "nobody catches this")
+print("after")

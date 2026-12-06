@@ -1,0 +1,14 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+
+    fun translate(dx: Float, dy: Float) {
+        this.x += dx
+        this.y += dy
+    }
+}
+
+var position = Vec2()
+position.translate(1.0, 2.0)
+position.translate(1.0, 2.0)
+print(position.x, position.y)

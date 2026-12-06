@@ -1,0 +1,7 @@
+on runtime.error(error: Error) {
+    print("observed:", error.code, error.message)
+}
+
+print("working")
+var empty: List<Int> = []
+print(empty.pop())

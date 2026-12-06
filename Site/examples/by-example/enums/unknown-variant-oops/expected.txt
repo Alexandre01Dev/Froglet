@@ -1,0 +1,13 @@
+error FLET1253: The match pattern does not name a variant of the subject enum.
+  --> main.flet:5:5
+  |
+5 |     Season.Monsoon => true,
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1253: Enum 'Season' has no variant 'Monsoon'.
+  --> main.flet:5:5
+  |
+5 |     Season.Monsoon => true,
+  |     ^^^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

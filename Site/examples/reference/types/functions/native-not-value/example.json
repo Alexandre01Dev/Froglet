@@ -1,0 +1,1 @@
+{ "id": "reference/types/functions/native-not-value", "expectCodes": ["FLET1202"], "expectExit": 1 }

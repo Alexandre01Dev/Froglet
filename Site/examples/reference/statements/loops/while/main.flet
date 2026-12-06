@@ -1,0 +1,5 @@
+var score = 0
+while (score < 5) {
+    score += 2
+}
+print(score)

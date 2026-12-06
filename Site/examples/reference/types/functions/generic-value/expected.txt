@@ -1,0 +1,7 @@
+error FLET1279: Generic function 'first' cannot be used as a value; call it, or wrap the call in a non-generic function.
+  --> main.flet:2:12
+  |
+2 | var pick = first
+  |            ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

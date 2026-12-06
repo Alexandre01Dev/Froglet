@@ -1,0 +1,7 @@
+error FLET1280: No source module provider handles '.json' files (claimed extensions: .dlg, .moss).
+  --> main.flet:1:9
+  |
+1 | include "data.json" as data
+  |         ^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,13 @@
+error FLET1255: Duplicate literal match arm.
+  --> main.flet:2:29
+  |
+2 | print(match (n) { 0 => "a", 0 => "b", _ => "c" })
+  |                             ^^^^^^^^
+
+error FLET1255: This match arm is unreachable after '_'.
+  --> main.flet:3:31
+  |
+3 | print(match (n) { _ => "any", 1 => "one" })
+  |                               ^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

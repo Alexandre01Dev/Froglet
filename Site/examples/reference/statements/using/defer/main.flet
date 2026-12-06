@@ -1,0 +1,7 @@
+fun load(): Int {
+    defer print("release cache")
+    defer print("save state")                // the last defer runs first
+    print("loading")
+    return 1
+}
+print(load())

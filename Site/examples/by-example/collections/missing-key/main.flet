@@ -1,0 +1,2 @@
+var legs = {frog: 4}
+print(legs["cat"])

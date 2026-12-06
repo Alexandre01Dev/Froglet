@@ -1,0 +1,11 @@
+include models.player as models
+
+models.Player kat = models.Player("Kat")
+List<models.Player> team = [kat, models.Player("Lou")]
+models.Player? nobody = null
+Any someone = kat
+
+class Boss extends models.Entity { }
+
+print(kat.name, kat.kind(), models.Player.total(), team.length, nobody == null)
+print(someone is models.Player, someone is models.Entity, typeOf(kat), Boss().kind())

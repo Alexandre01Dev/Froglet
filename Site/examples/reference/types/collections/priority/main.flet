@@ -1,0 +1,7 @@
+PriorityQueue<String> jobs = PriorityQueue()
+jobs.push("write", 2)
+jobs.push("read", 1)
+jobs.push("check", 1)
+print(jobs.pop(), jobs.pop(), jobs.pop())
+Any rank = "high"
+jobs.push("late", rank)

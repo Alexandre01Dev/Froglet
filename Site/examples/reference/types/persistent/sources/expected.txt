@@ -1,0 +1,1 @@
+PersistentList[4, 2] PersistentList[a] PersistentMap{a: 1} PersistentList[]

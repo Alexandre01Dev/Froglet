@@ -1,0 +1,7 @@
+error FLET1213: Undefined native method 'orElse'.
+  --> main.flet:2:14
+  |
+2 | print(parsed.orElse(0))
+  |              ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

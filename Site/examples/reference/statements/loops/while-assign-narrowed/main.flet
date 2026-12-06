@@ -1,0 +1,9 @@
+class Cell {
+    var link: Cell? = null
+}
+fun last(start: Cell?) {
+    Cell? cur = start
+    while (cur != null) {
+        cur = cur.link                        // cur is a Cell here: a Cell? cannot be stored in it
+    }
+}

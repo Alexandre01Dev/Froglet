@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'List<Any>' to variable 'ints' of type 'List<Int>'.
+  --> main.flet:2:18
+  |
+2 | List<Int> ints = empty
+  |                  ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

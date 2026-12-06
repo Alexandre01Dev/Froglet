@@ -68,7 +68,7 @@ WORD       = an identifier or a keyword token of the Froglet lexer, or a NUMBER 
   `forbid net`), free text and paths in quotes.
 
 **Limits** (a manifest is untrusted input on the registry; failing closed, `FLET1525`): 1 MiB of text, blocks nested
-8 deep, 10 000 entries, 4 096 elements in a list, 64 KiB in a string. The lexer's own errors (`FLET1001`–`FLET1006`)
+8 deep, 10 000 entries, 4 096 elements in a list, 64 KiB in a string. The lexer's own errors (`FLET1001`–`FLET1007`)
 are reported as they are.
 
 ## 3. Where every setting goes

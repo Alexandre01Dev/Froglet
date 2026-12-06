@@ -1,0 +1,4 @@
+Int count = 3
+print(count ?? 0)                     // count is never null
+Int? limit = null
+print(limit ?? "none")                // the fallback must fit Int

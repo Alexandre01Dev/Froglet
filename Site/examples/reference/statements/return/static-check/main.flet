@@ -1,0 +1,6 @@
+fun count(): Int {
+    return "three"
+}
+fun total(): Int {
+    return                                   // a return without a value gives null
+}

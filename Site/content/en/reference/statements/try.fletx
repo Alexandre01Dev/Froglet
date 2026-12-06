@@ -1,0 +1,95 @@
+// covers: lang.errors.try-catch-finally language.errors-cleanup-delivered language.studio.errors-try-catch
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/overview"]}>
+        <p>
+            <code>throw</code> stops the code that runs with an error; <code>try</code> catches errors thrown in its
+            block and runs cleanup however the block is left. The <code>Error</code> type, its fields, error classes
+            and the codes of the runtime's own errors are in <Xref page="reference/runtime/errors">Runtime errors</Xref>; a tutorial is
+            in <Xref page="book/ch09-01-errors">Errors</Xref>.
+        </p>
+        <Code text={"tryStatement = \"try\" block { catchClause } [ \"finally\" block ] ;   (* one catch or the finally, at least *)\ncatchClause  = \"catch\" \"(\" IDENT [ \":\" typeRef ] \")\" block ;\nthrow        = \"throw\" expression ;                        (* also an expression *)\nrethrow      = \"throw\" ;                                   (* in a catch block only *)"}/>
+
+        <h2>try and catch</h2>
+        <ul>
+            <li>A <code>try</code> needs at least one <code>catch</code> or a <code>finally</code> (<Diag code="FLET1108"/>).</li>
+            <li>The catch clauses are tried in the order written, by the type the error has when it is thrown;
+                the first that accepts it runs, and no other. Put the most specific type first.</li>
+            <li>The parameter's type is <code>Error</code> or a class that extends it (<Diag code="FLET1238"/>); <code>catch (e)</code> without a type is <code>catch (e: Error)</code> and accepts every error. The
+                parentheses and the name are required.</li>
+            <li>An error no clause accepts goes on to the next <code>try</code> outside, then to the caller. An error
+                that leaves the program stops it with exit code 2 and the error's code and message.</li>
+            <li>Errors the runtime raises (an index out of range, a missing key, a division by zero, a failed
+                cast, <code>assert</code>, <code>panic</code>) are <code>Error</code> values with their code, and are
+                caught the same way. An exhausted instruction budget (<Diag code="FLET5001"/>) is not.</li>
+        </ul>
+        <Example id="reference/statements/try/forms"/>
+        <Example id="reference/statements/try/runtime-errors"/>
+        <Example id="reference/statements/try/uncaught"/>
+        <Example id="reference/statements/try/catch-type"/>
+        <Example id="reference/statements/try/try-alone"/>
+        <Example id="reference/statements/try/budget-not-caught"/>
+
+        <h2>throw</h2>
+        <ul>
+            <li><code>throw value</code> throws an <code>Error</code>, or an instance of a class that extends it. Any
+                other value is wrapped in an <code>Error</code> whose code is <code>FLET4000</code> and whose message is
+                the value's text; <code>Error("text")</code> with one argument has the same code.</li>
+            <li><code>throw</code> is also an expression, of type <code>Never</code>, a type of the checker that cannot be written: it fits wherever a value is
+                expected, usually after <code>??</code> or in a branch of an <code>if</code> or <code>match</code> expression. It takes everything to its right up to the end of the
+                expression: <code>throw a ?? b</code> throws <code>a ?? b</code>.</li>
+            <li><code>throw;</code> alone, in a <code>catch</code> block, throws the caught error again, unchanged.
+                Elsewhere it is <Diag code="FLET1240"/>.</li>
+        </ul>
+        <Example id="reference/statements/try/thrown-values"/>
+        <Example id="reference/statements/try/throw-expression"/>
+        <Example id="reference/statements/try/rethrow"/>
+        <Example id="reference/statements/try/bare-throw-outside"/>
+
+        <h2>finally</h2>
+        <ul>
+            <li>The <code>finally</code> block runs once when the statement is left, whichever way: the end of the
+                block, a <code>return</code>, <code>break</code> or <code>continue</code>, an error caught or not, an
+                error thrown by a <code>catch</code>, or the <code>?</code> of a Result.</li>
+            <li>On a <code>return</code>, it runs after the returned value is evaluated and before the function
+                returns. An error not caught goes on after it has run.</li>
+            <li>A <code>return</code> or a <code>throw</code> in the <code>finally</code> block replaces the way the
+                statement was being left: the value returned, or the error.</li>
+        </ul>
+        <Example id="reference/statements/try/finally-order"/>
+        <Example id="reference/statements/try/finally-return"/>
+        <Warning>
+            A <code>return</code> in a <code>finally</code> block drops an error that was on its way out. Keep cleanup
+            in <code>finally</code>, and decisions out of it.
+        </Warning>
+
+        <h2>Scopes</h2>
+        <p>
+            The <code>try</code> block, each <code>catch</code> block and the <code>finally</code> block are blocks.
+            The exception: a variable declared directly in the <code>try</code> block stays visible after the
+            statement when every <code>catch</code> leaves (by <code>return</code> or <code>throw</code>), since then the next line is reached only when
+            the whole block ran. Otherwise it is not visible after it (<Diag code="FLET1202"/>). When the <code>try</code> block
+            contains an <code>await</code>, it is never visible after it.
+        </p>
+        <Example id="reference/statements/try/try-scope"/>
+        <Example id="reference/statements/try/try-scope-wrong"/>
+        <p>
+            A <code>try</code> whose block and catches all leave counts as leaving for narrowing
+            (<Xref page="reference/expressions/casts">Casts and is</Xref>). For cleanup tied to a scope rather than to
+            a statement, see <Xref page="reference/statements/using">using and defer</Xref>.
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: everything on this page. Entering a <code>try</code> allocates nothing.</li>
+            <li>typed IL: CLR exception regions, each <code>catch</code> an exception filter; an error class made in
+                Froglet stays itself across calls between the VM and IL. Messages of runtime errors may differ from the
+                VM's; the codes are the same.</li>
+            <li>native C: <code>try</code>, <code>catch</code> and <code>finally</code>, with error classes caught by
+                class.</li>
+            <li>web: <code>throw</code>, <code>panic</code> and <code>assert</code> stop the program; <code>try</code> and <code>catch</code> are refused (<Diag code="FLETJS002"/>).</li>
+        </ul>
+    </Page>;
+}

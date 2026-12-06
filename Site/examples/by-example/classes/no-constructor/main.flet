@@ -1,0 +1,8 @@
+class Lamp {
+    var lit: Bool = false
+    var watts: Int = 40
+}
+
+var lamp = Lamp()
+lamp.lit = true
+print(lamp.lit, lamp.watts)

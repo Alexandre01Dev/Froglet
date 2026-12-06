@@ -1,0 +1,1 @@
+{ "id": "reference/types/numbers/overflow-int32", "expectCodes": ["FLET2005"], "expectExit": 2 }

@@ -1,0 +1,17 @@
+var n = 0
+while (true) {
+    n += 1
+    if (n == 2) { continue }                             // back to the condition
+    if (n > 4) { break }
+    print("while", n)
+}
+for (i in 0..5) {
+    if (i % 2 == 0) { continue }                         // on to the next i
+    print("odd", i)
+}
+for (row in 0..3) {
+    for (col in 0..3) {
+        if (col > row) { break }                         // leaves the inner loop only
+        print(row, col)
+    }
+}

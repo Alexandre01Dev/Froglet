@@ -1,0 +1,73 @@
+// covers: types.truthiness
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            <code>Bool</code> has two values, <code>true</code> and <code>false</code>. Comparisons, equality and the
+            logical operators give a Bool. Conditions take any value and test its <Term id="truthiness">truthiness</Term>,
+            unless the strict edition asks for a Bool.
+        </p>
+        <Code text={"boolLiteral = \"true\" | \"false\" ;"}/>
+
+        <h2>Values</h2>
+        <ul>
+            <li>A <code>Bool</code> declared without an initializer is <code>false</code>.</li>
+            <li>It displays as <code>true</code> or <code>false</code>, and <code>typeOf</code> gives <code>Bool</code>.</li>
+            <li>A Bool is not a number. No number converts to a Bool, nor a Bool to a number
+                (<Diag code="FLET1215"/>, <Diag code="FLET1216"/>); arithmetic and ordering on Bools
+                are <Diag code="FLET1224"/>. <code>true == 1</code> is false: values of different types are
+                unequal.</li>
+            <li><code>!</code>, <code>&amp;&amp;</code> and <code>||</code> always give a Bool, whatever their
+                operands; the right operand is evaluated only when the left does not decide
+                (<Xref page="reference/expressions/operators">Operators</Xref>).</li>
+        </ul>
+        <Example id="reference/types/bool/values"/>
+        <Example id="reference/types/bool/from-int"/>
+        <Example id="reference/types/bool/not-a-number"/>
+        <Example id="reference/types/bool/no-ordering"/>
+
+        <h2>Truthiness</h2>
+        <p>
+            The condition of <code>if</code>, <code>while</code> and an <code>if</code> expression, and the operands
+            of <code>!</code>, <code>&amp;&amp;</code> and <code>||</code>, may be any value. These values are false:
+        </p>
+        <table>
+            <thead><tr><th>Type</th><th>False when</th></tr></thead>
+            <tbody>
+                <tr><td><code>Bool</code></td><td><code>false</code></td></tr>
+                <tr><td>a nullable type</td><td><code>null</code></td></tr>
+                <tr><td>a number</td><td>zero: <code>0</code>, <code>0.0</code>, <code>-0.0</code> (a NaN is true)</td></tr>
+                <tr><td><code>String</code></td><td>empty: <code>""</code> (<code>" "</code> and <code>"0"</code> are true)</td></tr>
+                <tr><td>every collection: List, Map, Set, Deque, PriorityQueue, SortedSet, SortedMap, SlotMap, PersistentList, PersistentMap</td><td>empty</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Every other value is true: records, enums, objects, errors, functions, Lengths.
+        </p>
+        <Example id="reference/types/bool/truthiness"/>
+        <Example id="reference/types/bool/logical-result"/>
+        <p>
+            A test of a nullable variable for truth does not narrow it as <code>x != null</code> does
+            (<Xref page="reference/expressions/casts">Casts and is</Xref>): an <code>Int?</code> holding 0 is false.
+        </p>
+        <Example id="reference/types/bool/truth-no-narrowing"/>
+
+        <h2>Where a Bool is required</h2>
+        <ul>
+            <li><code>assert(condition)</code> takes a <code>Bool</code> only (<Diag code="FLET1216"/>).</li>
+            <li>Typed places (<code>Bool flag = ...</code>, a <code>Bool</code> parameter or field) take a Bool only.</li>
+            <li>In strict code, the condition of an <code>if</code> expression must be a Bool
+                (<Diag code="FLET1801"/>). The other conditions keep truthiness
+                (<Xref page="reference/types/overview">The type system</Xref>).</li>
+        </ul>
+        <Example id="reference/types/bool/assert-needs-bool"/>
+
+        <h2>Tiers</h2>
+        <p>
+            The VM, typed IL, native C and the web build share the table above: native C tests a dynamic value
+            through one function that follows the VM's rule, -0.0 and NaN included.
+        </p>
+    </Page>;
+}

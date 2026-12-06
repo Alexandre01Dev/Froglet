@@ -1,0 +1,3 @@
+var total = 1
+    - 2                               // a statement of its own: the value -2, dropped
+print(total)

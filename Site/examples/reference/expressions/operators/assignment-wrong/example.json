@@ -1,0 +1,1 @@
+{"id":"reference/expressions/operators/assignment-wrong","expectExit":1,"expectCodes":["FLET1206","FLET1274"]}

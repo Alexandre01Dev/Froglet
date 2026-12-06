@@ -1,0 +1,11 @@
+try {
+    var list = [1]
+    print(list[5])
+} catch (error) {
+    print("caught", error.code)
+}
+try {
+    print(1 / 0)
+} catch (error) {
+    print("caught", error.code)
+}

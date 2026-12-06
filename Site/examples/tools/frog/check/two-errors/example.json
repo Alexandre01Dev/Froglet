@@ -1,0 +1,1 @@
+{ "id": "tools/frog/check/two-errors", "expectCodes": ["FLET1216", "FLET1202"], "expectExit": 1 }

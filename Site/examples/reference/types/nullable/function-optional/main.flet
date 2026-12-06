@@ -1,0 +1,7 @@
+Optional<fun(Int): Int> handler = Optional<fun(Int): Int>()
+print(handler.hasValue)
+handler = Optional<fun(Int): Int>(fun(x: Int): Int => x * 2)
+if (handler.hasValue) {
+    var f = handler.value
+    print(f(21))
+}

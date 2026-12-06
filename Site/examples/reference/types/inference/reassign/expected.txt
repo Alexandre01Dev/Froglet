@@ -1,0 +1,7 @@
+String
+error FLET2005: Expected record 'Point'.
+  --> main.flet:5:7
+  |
+5 | print(p.x)
+  |       ^^^
+error: Runtime error

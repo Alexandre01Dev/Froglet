@@ -1,0 +1,15 @@
+record P { x: Int, y: Int }
+struct S { var n: Int = 0 }
+class C { var n: Int = 0 }
+enum E { A, B(Int) }
+print(P(x: 1, y: 2) == P(x: 1, y: 2), S() == S(), E.B(1) == E.B(1), E.B(1) == E.B(2))
+var a = [1, 2]
+var b = [1, 2]
+print(a == b, a == a, C() == C())
+print(1 == 1.0, null == null, 3 == "3")
+class K {
+    var id: Int = 0
+    fun equals(other: K): Bool { return other.id == this.id }
+    fun hashCode(): Int { return this.id }
+}
+print(K() == K(), K() != K())

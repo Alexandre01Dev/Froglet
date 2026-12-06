@@ -1,0 +1,10 @@
+enum Load { Idle, Ready(Int), Failed(String) }
+fun describe(load: Load): String {
+    return match (load) {
+        Load.Idle => "idle"                  // qualified
+        .Ready(0) => "ready, empty"          // contextual, with a literal in the payload
+        Ready(count) => "ready " + str(count) // unqualified, binding the payload
+        .Failed(_) => "failed"               // any payload
+    }
+}
+print(describe(Load.Idle), describe(Load.Ready(0)), describe(Load.Ready(4)), describe(Load.Failed("x")))

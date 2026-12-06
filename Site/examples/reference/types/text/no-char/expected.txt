@@ -1,0 +1,13 @@
+error FLET1214: Unknown type 'Char'.
+  --> main.flet:1:1
+  |
+1 | Char first = "f"
+  | ^^^^
+
+error FLET1215: Cannot assign a value of type 'String' to variable 'first' of type 'Char'.
+  --> main.flet:1:14
+  |
+1 | Char first = "f"
+  |              ^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

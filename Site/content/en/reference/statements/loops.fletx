@@ -1,0 +1,131 @@
+// covers: lang.collections.iteration lang.control.break-continue lang.control.for-in lang.control.while
+// covers: language.grammar.for-range-step
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/overview"]}>
+        <p>
+            <code>while</code> repeats a block while a condition holds; <code>for</code> runs a block for each item
+            of a collection or each number of a range. <code>break</code> and <code>continue</code> leave a pass or the
+            loop. A tour is in <Xref page="by-example/flow">By Example: control flow</Xref>.
+        </p>
+        <Code text={"whileStatement = \"while\" \"(\" expression \")\" block ;\nforStatement   = \"for\" [ 'await' ] \"(\" IDENT \"in\" forValue \")\" block ;\nforValue       = expression [ \"..\" expression [ 'step' expression ] ] ;\nbreak          = \"break\" ;\ncontinue       = \"continue\" ;"}/>
+
+        <h2>while</h2>
+        <ul>
+            <li>The condition is evaluated before each pass, and tested for truth as an <code>if</code> statement's
+                (<Xref page="reference/statements/if">if</Xref>). The body is a block.</li>
+            <li>The body sees the narrowing of its condition: <code>while (x != null)</code> makes <code>x</code> non-null inside. A narrowing from before the loop reaches into it only if the body never assigns
+                the variable.</li>
+            <li>An assignment to a narrowed variable is checked against the narrowed type, so a loop that walks a
+                chain with <code>while (cur != null) {"{ cur = cur.link }"}</code> is refused (<Diag code="FLET1215"/>).
+                Bind a name instead: <code>while (cur is Cell cell)</code>.</li>
+        </ul>
+        <Example id="reference/statements/loops/while"/>
+        <Example id="reference/statements/loops/while-narrowing"/>
+        <Example id="reference/statements/loops/while-assign-narrowed"/>
+
+        <h2>for over a collection</h2>
+        <ul>
+            <li><code>for (item in collection)</code> runs the body once per item. The collection is evaluated once,
+                before the first pass.</li>
+            <li>What a pass receives:
+                <table>
+                    <thead><tr><th>Collection</th><th>Item</th><th>Order</th></tr></thead>
+                    <tbody>
+                        <tr><td>List</td><td>each element</td><td>by index</td></tr>
+                        <tr><td>Map</td><td>each key</td><td>insertion order</td></tr>
+                        <tr><td>Set</td><td>each value</td><td>insertion order</td></tr>
+                        <tr><td>Deque</td><td>each item</td><td>front to back</td></tr>
+                        <tr><td>SortedMap</td><td>each key</td><td>ascending</td></tr>
+                        <tr><td>Slots</td><td>each live value</td><td>dense order</td></tr>
+                        <tr><td>PersistentList, PersistentMap</td><td>each element, each key</td><td>by index, hash order</td></tr>
+                    </tbody>
+                </table>
+            </li>
+            <li>Anything else, a String or a PriorityQueue included, is refused (<Diag code="FLET1219"/>). Read a
+                Map's value with <code>map[key]</code>; read a String's characters with its methods
+                (<Xref page="reference/types/collections">Collections</Xref>).</li>
+            <li>Adding, removing or replacing an item of the collection being iterated stops the program
+                with <Diag code="FLET2504"/>. Collect the changes and apply them after the loop.</li>
+            <li>Iterating allocates nothing; a PersistentMap is flattened once, on its first iteration.</li>
+        </ul>
+        <Example id="reference/statements/loops/collections"/>
+        <Example id="reference/statements/loops/not-iterable"/>
+        <Example id="reference/statements/loops/modified"/>
+
+        <h2>for over a range</h2>
+        <ul>
+            <li><code>for (i in start..end)</code> counts from <code>start</code>, included, to <code>end</code>,
+                excluded, by 1. <code>step s</code> sets the step, which may be negative: the loop runs
+                while <code>i &lt; end</code> for a positive step and while <code>i &gt; end</code> for a negative one.
+                A range that is empty in its direction runs no pass.</li>
+            <li>The bounds and the step are evaluated once, before the first pass, from left to right.</li>
+            <li>They must be Ints: a bound of another static type is <Diag code="FLET1220"/>; a value known only
+                when the program runs is checked then (<Diag code="FLET2005"/>).</li>
+            <li>A step of <code>0</code> written as a literal is <Diag code="FLET1221"/>; one computed
+                is <Diag code="FLET2505"/> when the loop starts.</li>
+            <li>The range is not a value: it compiles to an integer counter and allocates nothing.
+                Outside a <code>for</code> header <code>..</code> is refused (<Xref page="reference/expressions/operators">Operators</Xref>); <code>range(start, end, step)</code> builds a List.</li>
+            <li><code>step</code> is a word only after a range; elsewhere it is an ordinary name.</li>
+        </ul>
+        <Example id="reference/statements/loops/ranges"/>
+        <Example id="reference/statements/loops/range-errors"/>
+        <Example id="reference/statements/loops/range-runtime"/>
+        <Example id="reference/statements/loops/range-dynamic-bound"/>
+
+        <h2>The loop variable</h2>
+        <ul>
+            <li>The header declares the loop variable; it takes no <code>var</code> and no type
+                (<Diag code="FLET1103"/>). Its type is the item's type, or Int for a range.</li>
+            <li>Each pass has its own variable: a lambda made in the body keeps the value of its pass.</li>
+            <li>The body may assign the variable; the next pass starts from the next item or number all the
+                same.</li>
+            <li>The variable is visible in the body only. It may hide a variable of the same name outside the
+                loop.</li>
+        </ul>
+        <Example id="reference/statements/loops/loop-variable"/>
+        <Example id="reference/statements/loops/loop-header"/>
+
+        <h2>break and continue</h2>
+        <ul>
+            <li><code>break</code> leaves the innermost loop. <code>continue</code> ends the pass: a <code>while</code> goes on to its condition, a <code>for</code> to its next item or number.</li>
+            <li>Both act on the innermost <code>while</code> or <code>for</code>; there are no labels. To leave
+                several loops, put them in a function and <code>return</code>.</li>
+            <li>Outside a loop they are <Diag code="FLET1222"/>, and so is a <code>break</code> in a lambda or a
+                local function inside a loop.</li>
+            <li>They run the <code>finally</code> blocks, <code>defer</code> actions and <code>using</code> disposals
+                of the scopes they leave (<Xref page="reference/statements/using">using and defer</Xref>), and count
+                as leaving for narrowing.</li>
+        </ul>
+        <Example id="reference/statements/loops/break-continue"/>
+        <Example id="reference/statements/loops/break-outside"/>
+        <Example id="reference/statements/loops/no-labels"/>
+
+        <h2>for await</h2>
+        <p>
+            <code>for await (item in source)</code> awaits each item of an asynchronous source; it makes its function
+            async (<Xref page="reference/expressions/await">await</Xref>).
+        </p>
+
+        <h2>Loops that do not end</h2>
+        <p>
+            Nothing bounds a loop when the program compiles. The VM counts instructions when it is given a budget
+            (<code>frog run --max-instructions n</code>, and the examples of this site): a loop that exhausts it stops
+            the program with <Diag code="FLET5001"/>, which no <code>catch</code> catches
+            (<Xref page="reference/runtime/budgets">Budgets</Xref>). A real-time handler has stricter rules
+            (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).
+        </p>
+        <Example id="reference/statements/loops/budget"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL: everything on this page, with the same codes.</li>
+            <li>native C: the same loops; <code>for await</code> is refused
+                (<Diag code="FLETC1502"/>).</li>
+            <li>web: <code>while</code>, <code>for</code> over Lists, Maps and ranges, <code>break</code> and <code>continue</code>. Set, Deque and the sorted and persistent collections are not in the web
+                build (<Diag code="FLETJS002"/>), nor is <code>for await</code>.</li>
+        </ul>
+    </Page>;
+}

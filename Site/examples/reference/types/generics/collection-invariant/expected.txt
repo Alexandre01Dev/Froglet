@@ -1,0 +1,13 @@
+error FLET1215: Cannot assign a value of type 'Box<Int>' to variable 'text' of type 'Box<String>'.
+  --> main.flet:3:20
+  |
+3 | Box<String> text = exact
+  |                    ^^^^^
+
+error FLET1215: Cannot assign a value of type 'List<Int>' to variable 'numbers' of type 'List<Number>'.
+  --> main.flet:5:24
+  |
+5 | List<Number> numbers = ints
+  |                        ^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

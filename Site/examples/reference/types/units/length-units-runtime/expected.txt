@@ -1,0 +1,6 @@
+error FLET2001: Length arithmetic requires matching units, found 'px' and 'em'.
+  --> main.flet:4:13
+  |
+4 |     total = total + u
+  |             ^^^^^^^^^
+error: Runtime error

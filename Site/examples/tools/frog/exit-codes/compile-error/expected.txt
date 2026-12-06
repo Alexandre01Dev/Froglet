@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'String' to variable 'lives' of type 'Int'.
+  --> main.flet:2:18
+  |
+2 | var lives: Int = "three"
+  |                  ^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

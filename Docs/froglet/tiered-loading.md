@@ -183,11 +183,23 @@ Version 1 drives the native tier from a .NET host: the C backend is C#, and the 
 same mod again costs no C compiler. Two processes building the same library each build under a name of their own and
 move it into place.
 
-A host with no .NET — the Froglet VM written in Froglet, compiled natively — reuses the same pieces:
+A host with no .NET — the Froglet VM written in Froglet, compiled natively (FletVm, `Tools/FletVm`) — reuses the same
+pieces:
 
-- the call redirect, a slot per function in its own `CallFlet`;
-- the uniform `flet_tier_call` ABI, which plain C can call;
-- the cache layout.
+- **The redirect.** Every FletVm call already goes through one function, `FletVirtualMachine.enterFunction(functionId,
+  argumentCount, returnIp, closure)` in `Runtime/FletVirtualMachine.flet`. That covers CallFlet, closure calls, method
+  calls, object hooks and the `runtime.error` handlers. A slot list indexed by function id, checked at the top of
+  `enterFunction`, is the redirect.
+- **Calling the library.** A FletVm program cannot call a C function pointer, `dlopen` or `LoadLibrary` today:
+  `CallExtern` is refused with FLETVM01, and Froglet's static `extern "c"` has no function pointers. The owner of
+  `flet_tier_call` is therefore FletVm's C host (its milestone 4: a C entry point and a static library to embed the
+  VM). The host would load the library and expose the call to the VM as an `IFletHostModule` function (`resolveFunction`,
+  `callFunction(vm, id, args)`). Calling it from Froglet directly would need a compiler feature: function-pointer
+  externs, or a `std.dlopen`.
+- **Values.** A FletVm value is an `Any?`. Compiled natively, that is CCMEL's tagged `FrogletValue` (a kind and a 64-bit
+  payload). An Int, Float or Bool maps onto the `FletTierValue` union once its kind is checked, exactly as
+  `FletTierValues.TryNormalize` does on .NET.
+- **The cache layout** is shared.
 
 What it lacks is the C backend itself. Until the self-hosted compiler can emit C, such a host can only load libraries
 already in the cache (built ahead of time by `frog`) or ask a .NET tool to build them.

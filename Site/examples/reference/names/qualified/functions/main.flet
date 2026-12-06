@@ -1,0 +1,5 @@
+include std as standard
+include game.math as math
+
+var test = math.isOdd
+standard.print(math.isOdd(3), test(4), standard.max(1, 4))

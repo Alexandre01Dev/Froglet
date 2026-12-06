@@ -1,0 +1,7 @@
+Duration t = 1.5s
+Angle a = 180deg
+Length w = 3rem
+print(typeOf(t), typeOf(a), typeOf(w), typeOf(w.unit))
+Any boxed = t
+Angle wrong = boxed
+print(wrong)

@@ -1,0 +1,3 @@
+String word = "frog"
+print(word.substring(1, 2))               // the String methods take positions
+print(word[1])

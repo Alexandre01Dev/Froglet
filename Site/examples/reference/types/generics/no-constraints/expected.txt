@@ -1,0 +1,61 @@
+error FLET1103: Expected GreaterToken, found ColonToken.
+  --> main.flet:1:14
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |              ^
+
+error FLET1103: Expected OpenParenthesisToken, found ColonToken.
+  --> main.flet:1:14
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |              ^
+
+error FLET1103: Expected IdentifierToken, found ColonToken.
+  --> main.flet:1:14
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |              ^
+
+error FLET1103: Expected CloseParenthesisToken, found GreaterToken.
+  --> main.flet:1:22
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |                      ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:22
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |                      ^
+
+error FLET1102: Expected an expression, found '>'.
+  --> main.flet:1:22
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |                      ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:35
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |                                   ^
+
+error FLET1102: Expected an expression, found ':'.
+  --> main.flet:1:35
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |                                   ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:37
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |                                     ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:39
+  |
+1 | fun largest<T: Number>(a: T, b: T): T {
+  |                                       ^
+error: Compilation failed: 10 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

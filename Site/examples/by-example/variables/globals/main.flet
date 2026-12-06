@@ -1,0 +1,9 @@
+var calls = 0
+
+fun count() {
+    calls += 1
+}
+
+count()
+count()
+print(calls)

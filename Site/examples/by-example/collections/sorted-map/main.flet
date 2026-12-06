@@ -1,0 +1,10 @@
+SortedMap<Int, String> milestones = SortedMap()
+milestones[100] = "bronze"
+milestones[500] = "gold"
+milestones[250] = "silver"
+for (score in milestones) {
+    print(score, milestones[score])
+}
+print("floor ${milestones.floor(300)}, ceiling ${milestones.ceiling(300)}")
+print(milestones.first, milestones.last)
+print(milestones.range(100, 500))

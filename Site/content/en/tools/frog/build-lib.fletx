@@ -1,0 +1,112 @@
+// covers: toolchain-cli.build-lib toolchain-cli.frog-build-lib
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build"]}>
+        <p>
+            <code>frog build --lib</code> compiles a module's exported functions through the native C backend into a C
+            library that C, C++, Rust, Go, Python or Swift can call. This page is the command's reference; what
+            crosses the boundary and how to call it is in <Xref page="ffi/c-library">Calling Froglet from
+            C</Xref> and <Xref page="ffi/c-abi">the C ABI</Xref>.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog build --lib [file.flet] [--static | --shared] [-o | --output <folder>] [--name <name>]\n                 [--cc <compiler>] [--malloc mimalloc|system] [--target <platform>]"}/>
+
+        <h2>What it makes</h2>
+        <p>
+            The module given, or without a file the project's library module <code>name.flet</code>, is compiled with
+            the native runtime (CCMEL) into:
+        </p>
+        <table>
+            <thead><tr><th>File</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>name.h</code></td><td>the header: one C function per exported function, and the types they use</td></tr>
+                <tr><td><code>libname.a</code> (Windows: <code>name_static.lib</code>)</td><td>the static library</td></tr>
+                <tr><td><code>libname.dylib</code>, <code>libname.so</code>, <code>name.dll</code></td><td>the shared library of macOS, Linux, Windows</td></tr>
+                <tr><td><code>src/</code></td><td>the C sources (one translation unit and CCMEL's files), to build elsewhere</td></tr>
+                <tr><td><code>bindings/</code></td><td>Kotlin (JNI) and Swift glue, when the module has <code>kotlin:</code> or <code>swift:</code> externs</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Nothing is left to link but libc and libm. Only the exported functions are visible, each prefixed with the
+            library's name (<code>scoring_score</code>). An exported class is reached through generated glue for its
+            members.
+        </p>
+        <Example id="tools/frog/build-lib/scoring"/>
+        <Code text={"frog build --lib scoring.flet\ncc -std=c11 -I build main.c build/libscoring.a -lm -o scores"}/>
+        <p>
+            The first command writes <code>build/scoring.h</code>, <code>build/libscoring.a</code> and the shared
+            library, and reports the files, their sizes, <code>1 function exported: scoring_score</code>, the compiler
+            and the folder of the C sources. A C program then calls <code>scoring_score(7, 2)</code> and gets 64, as
+            the Froglet program above prints.
+        </p>
+        <Warning>
+            The machine this page was written on has no C compiler, so the build above is described from the sources
+            and the C ABI documentation, not run. Without a compiler the command says so and exits with 1:
+        </Warning>
+        <Code text={"frog build --lib scoring.flet\nerror: No C compiler found\n  frog build --lib compiles the library with clang, gcc or cc: --cc <path>, FROGLET_CC or CC choose one.\n  → On Windows: install LLVM (clang)."}/>
+
+        <h2>Options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>file.flet</code></td><td>the module to build; <code>name.native.flet</code>, <code>name.mobile.flet</code> or <code>name.android.flet</code> replaces it when the target is theirs</td><td>the project's <code>name.flet</code></td></tr>
+                <tr><td><code>--static</code>, <code>--shared</code></td><td>only that kind of library</td><td>both</td></tr>
+                <tr><td><code>-o</code>, <code>--output folder</code></td><td>where the files go</td><td><code>build/</code> beside the module</td></tr>
+                <tr><td><code>--name name</code></td><td>the prefix of every symbol and the files' name: letters, digits and <code>_</code></td><td>the project's or the file's name as a C identifier (<code>My-Lib</code> gives <code>my_lib</code>)</td></tr>
+                <tr><td><code>--cc compiler</code></td><td>the C compiler; one named that does not exist is an error</td><td><code>FROGLET_CC</code>, <code>CC</code>, then clang, gcc, cc on the PATH</td></tr>
+                <tr><td><code>--malloc mimalloc|system</code></td><td>the runtime's allocator</td><td><code>system</code></td></tr>
+                <tr><td><code>--target platform</code></td><td>build for another platform, for example <code>--target android --cc ndk-clang</code></td><td>the machine's</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog build --lib scoring.flet --name My-Lib\nerror: Invalid command\n  --name 'My-Lib' is not a C identifier: use letters, digits and '_'.\n  → Help: frog help build"}/>
+
+        <h2>How it builds</h2>
+        <ul>
+            <li>The compiler runs with <code>-std=c11 -O2 -fvisibility=hidden -ffile-prefix-map</code>, and
+                with <code>-fPIC</code> except on Windows.</li>
+            <li>macOS: the install name is <code>@rpath/…</code> and local symbols are stripped
+                (<code>-Wl,-x</code>). Linux: a soname,
+                and <code>-s</code>. Android: <code>-Wl,-z,max-page-size=16384</code>, for the 16 KB pages Google Play
+                requires. MinGW DLLs are linked statically, so they import no <code>libgcc_s_seh</code> nor
+                winpthread.</li>
+            <li>The static archive is deterministic (<code>ar rcsD</code>, or <code>ZERO_AR_DATE=1</code> with Apple's
+                ar; an <code>llvm-ar</code> beside the compiler is preferred). The files are built in a staging folder
+                and moved, and no date or absolute path ends up in them: two builds give the same bytes.</li>
+            <li>A missing <code>jni.h</code> while building the Kotlin glue hints at the NDK's clang.</li>
+        </ul>
+
+        <h2>Types and refusals</h2>
+        <p>
+            Int is <code>int64_t</code>, Float <code>double</code>, Bool <code>bool</code>, a String a UTF-8 pointer
+            and a length, a record of scalars a struct, anything else an opaque handle; every function returns a
+            status. A signature that cannot cross is refused before the C compiler runs,
+            with <code>FLETC1515</code> or <code>FLETC1516</code> and exit code 1; an export left out (a class member
+            that cannot cross, an exported struct) is a warning, <code>FLETC1518</code>, listed before the build and
+            in the header. <Xref page="reference/diagnostics/native">Native diagnostics</Xref> lists the codes.
+        </p>
+        <Code text={"error: 'scoring.flet' cannot be built as a C library\n  …\n  → frog explain FLETC1515 says why; Docs/froglet/c-abi.md lists what crosses the C ABI."}/>
+
+        <Upcoming branch="feat/fletx-moss">
+            <p>
+                The input may be a <code>.fletx</code> file, and the build writes the page beside the
+                library: <code>frog build --lib app.fletx --shared --name app -o site/.lily/froglet --cc
+                compiler</code> also writes <code>app.html</code> and the style sheets its MOSS modules
+                make. <code>--page page.html</code> names an existing page to receive the templates its components
+                clone. In a project with a site folder, the library goes where the host loads it
+                (<code>site/.lily/froglet</code>), named after the application's file, and the project's public folder
+                is copied into the site. Building MOSS needs a frog compiled with LilyFrame's MOSS compiler,
+                else <code>FLET1280</code>. With MinGW's gcc a library may need <code>-static-libgcc</code> through
+                a <code>--cc</code> wrapper. <Xref page="web/page-logic">Page logic</Xref> and <Xref page="ui/fletx">fletx</Xref> describe
+                what the page holds.
+            </p>
+        </Upcoming>
+        <Note>
+            <Xref page="backends/native">The native backend</Xref> describes the C the compiler emits,
+            and <Xref page="ffi/embedding">embedding</Xref> how a host calls the library; how LilyFrame loads a page's
+            library is in <Xref page="internals/16-ui-hosting">UI hosting</Xref>.
+        </Note>
+    </Page>;
+}

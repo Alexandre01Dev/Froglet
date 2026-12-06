@@ -1,0 +1,9 @@
+record Person { name: String, age: Int }
+var ada = Person(name: "Ada", age: 36)
+var older = ada with { age: 37 }
+var renamed = ada with {
+    name: "Grace"
+    age: 40
+}
+var same = ada with { }
+print(ada, older, renamed, same, same == ada)

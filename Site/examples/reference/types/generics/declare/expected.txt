@@ -1,0 +1,2 @@
+3 1.5
+Pair(1, x) Pair(2, y) Node(3) Pair

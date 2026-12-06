@@ -1,0 +1,2 @@
+Any end = 2.5
+for (i in 0..end) { print(i) }

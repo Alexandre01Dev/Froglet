@@ -1,0 +1,17 @@
+class Ticket {
+    private static var issued: Int = 0
+    var number: Int = 0
+
+    init() {
+        Ticket.issued += 1
+        this.number = Ticket.issued
+    }
+
+    static fun count(): Int {
+        return Ticket.issued
+    }
+}
+
+var first = Ticket()
+var second = Ticket()
+print(first.number, second.number, Ticket.count())

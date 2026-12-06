@@ -1,0 +1,228 @@
+// covers: toolchain-cli.add toolchain-cli.install toolchain-cli.install-native-flags toolchain-cli.list
+// covers: toolchain-cli.remove toolchain-cli.search toolchain-cli.update toolchain-cli.frog-packages
+// covers: toolchain-cli.package-commands packages.frog-add-partial
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Six commands manage a project's
+            dependencies: <code>add</code>, <code>remove</code>, <code>install</code>, <code>update</code>, <code>list</code> and <code>search</code>. They
+            edit <code>project.pad</code>, write <code>frog.lock</code> and unpack packages
+            into <code>.frog/packages</code>. <Xref page="tools/packages/overview">Packages</Xref> explains the
+            model; <Xref page="book/ch14-frog-and-frogpkg">the book's chapter</Xref> walks through it.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog add <package>[@range]… | git+https://host/user/repo@<tag> | github:user/repo@<tag>\n         [--allow-new] [--allow-capability <c>]… [--allow-signer-change] [native options]\nfrog remove <package>…                     (alias rm)\nfrog install [--frozen] [--allow-capability <c>]… [--allow-new] [native options]   (alias i)\nfrog update [package[@version]…] [--allow-capability <c>]… [--allow-new] [native options]   (alias up)\nfrog list                                  (alias ls)\nfrog search <text> [--all]"}/>
+        <p>
+            Each takes <code>--registry address</code>, which names the registry for this command
+            (<Xref page="tools/frog/registry">choosing a registry</Xref>). The examples on this page use a registry in
+            a folder, <code>FROG_REGISTRY=…/reg</code>, where a package called <code>text</code> was published
+            with <Xref page="tools/frog/publish">frog publish</Xref>.
+        </p>
+
+        <h2>frog add</h2>
+        <p>
+            <code>frog add</code> writes the dependency into the manifest, then installs. If the install fails, the
+            manifest is put back as it was.
+        </p>
+        <Code text={"frog add text\nAdded text ^0.1.0\n  + text 0.1.0\n  1 package in 80 ms · 1 downloaded (3 KiB)"}/>
+        <p>
+            The manifest now holds <code>{"dependencies { text = \"^0.1.0\" }"}</code>; the edit keeps the comments
+            and works on both manifest formats.
+        </p>
+        <table>
+            <thead><tr><th>Written</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td><code>json</code></td><td>the newest version, with a caret: <code>^1.4.0</code>. A pre-release, a yanked version and, from an HTTP registry, a version less than 24 hours old are passed over, and frog says which newer one it skipped</td></tr>
+                <tr><td><code>json@~1.2</code>, <code>{"text@\">=0.3 <0.5\""}</code></td><td>that range</td></tr>
+                <tr><td><code>json@1.4.0</code></td><td>exactly that version, even if it is less than 24 hours old</td></tr>
+                <tr><td><code>git+https://host/user/repo@v1.2.0</code></td><td>a package from Git, without a registry, at a tag or a full commit</td></tr>
+                <tr><td><code>github:user/repo@v1.2.0</code></td><td>the same on GitHub</td></tr>
+                <tr><td><code>git+file:///path@v1.0.0</code></td><td>a local repository</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>A package name is lowercase letters, digits and <code>_</code>, starting with a letter; anything else
+                is a usage error. A project cannot depend on itself.</li>
+            <li>A Git package names itself, from the <code>project.pad</code> at that tag. A branch or a range is
+                refused, and <code>frog.lock</code> records the commit and the SHA-256 of the packed tree
+                (<Xref page="tools/packages/git">Git packages</Xref>).</li>
+            <li>When every version is younger than 24 hours, frog asks <code>Add x v anyway? [y/N]</code> on a
+                terminal, and elsewhere fails with <code>Name it to take it now: frog add x@v (or pass
+                --allow-new)</code>.</li>
+            <li><code>frog add</code> grants the capabilities the new packages declare, and prints them
+                (<code>granted: weather 1.2.0 may use net (network access…)</code>). It is the only command that
+                grants without asking.</li>
+            <li>A package with native code says what it brings: its licence and upstream, and what it downloads or
+                builds for this platform. A Rust crate added by name is built with cargo, and frog says that cargo
+                runs the crate's <code>build.rs</code>.</li>
+        </ul>
+        <Code text={"frog add nosuch\nerror: Cannot resolve the dependencies\n  Package 'nosuch' does not exist in the registry …/reg.\n  → Search for it: frog search nosuch"}/>
+        <Code text={"frog add Bad-Name\nerror: Invalid command\n  'Bad-Name' is not a valid package name (lowercase letters, digits and _, starting with a letter).\n  → Help: frog help add"}/>
+        <p>
+            The standard library comes with frog and is not added: <code>frog add std.json</code> is refused as an
+            invalid name (<Xref page="tools/packages/bundled">bundled packages</Xref>).
+        </p>
+
+        <h2>frog remove</h2>
+        <p>
+            Removes each named dependency from the manifest, then installs, which drops what nothing needs anymore. As
+            with <code>add</code>, the manifest is put back if the install fails.
+        </p>
+        <Code text={"frog remove text\nRemoved text\n  - text 0.1.0\n  0 packages in 57 ms"}/>
+        <Code text={"frog remove json\nerror: Failed\n  'json' is not a dependency of this project.\n  → See the dependencies: frog list"}/>
+
+        <h2>frog install</h2>
+        <p>
+            Installs exactly the versions <code>frog.lock</code> pins. When the manifest changed, it completes the
+            lock, keeping each pinned version that still fits its range: below, <code>util</code> was added by hand to
+            the manifest, and <code>text</code> stays at 0.1.0 although 0.1.1 is published.
+        </p>
+        <Code text={"frog install\nInstalled\n  + util 0.1.0\n  2 packages in 141 ms · 1 downloaded (3 KiB)"}/>
+        <p>
+            A lock that matches and archives already in the cache need no registry at all. <code>--frozen</code>, for
+            CI, fails rather than change <code>frog.lock</code>, and downloads only what the lock lists:
+        </p>
+        <Code text={"frog install --frozen\nerror: Failed\n  frog.lock is out of date with project.pad, and --frozen forbids changing it.\n  → Run 'frog install' without --frozen, then commit the new lock."}/>
+        <p>
+            The output lists the changes (<code>+</code> added, <code>-</code> removed, <code>~</code> changed), the
+            total, the capabilities granted, and for native libraries what was downloaded (<code>↓</code>), shipped
+            (<code>·</code>) or built (<code>⚙</code>). It also says when a package changed hands, when one adds
+            extern functions, and which versions are held back by the 24-hour
+            wait. <code>frog run</code>, <code>check</code>, <code>test</code> and <code>build</code> install first in
+            the same way, and take the same options.
+        </p>
+        <Warning>
+            Installing runs no package code: there are no install scripts. The only programs started are git for Git
+            sources, the C or C++ compiler for packages that ship C or C++ sources, and cargo for a Rust crate of a
+            package you added by name.
+        </Warning>
+
+        <h2>frog update</h2>
+        <p>
+            Resolves again, to the newest versions the ranges allow, every dependency or only those named. A version
+            named exactly (<code>text@0.1.0</code>) is taken now, even an older one, when every range allows it. A
+            name that is not a dependency is an error.
+        </p>
+        <Code text={"frog update text@0.1.0\nUpdated\n  ~ text 0.1.1 → 0.1.0\n  1 package in 128 ms"}/>
+        <p>
+            A new version that declares a capability the lock does not grant is refused. On a terminal frog
+            asks <code>Grant them? [y/N]</code>, no by default; elsewhere it fails:
+        </p>
+        <Code text={"frog update\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • text 0.1.0 → 0.1.1 now wants net (network access: servers, sockets, HTTP)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability net."}/>
+        <Code text={"frog update --allow-capability net\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  1 package in 145 ms\n  granted: text 0.1.1 may use net (network access: servers, sockets, HTTP)"}/>
+        <p>
+            Versions published less than 24 hours ago on an HTTP registry are held back and listed with the time
+            left; <code>--allow-new</code> takes them all. Outside a project, or
+            with <code>--self</code>, <code>frog update</code> updates frog itself
+            (<Xref page="tools/frog/setup">frog setup</Xref>).
+        </p>
+
+        <h2>frog list</h2>
+        <p>
+            Prints the tree <code>frog.lock</code> pins, each package with its version and, in brackets, the
+            capabilities granted to it:
+        </p>
+        <Code text={"frog list\napp 0.1.0\n└── text 0.1.1 [net]\n1 direct dependency"}/>
+        <p>
+            A package seen twice is marked <code>(listed above)</code>, one not
+            unpacked <code>(not installed)</code>, and repackaged code has a line with its licence, upstream and
+            native kinds. When the lock is out of date, the manifest's ranges are listed with the
+            warning <code>frog.lock is out of date: run frog install</code>. Without
+            dependencies: <code>{"(no dependencies — add one with frog add <package>)"}</code>.
+        </p>
+
+        <h2>frog search</h2>
+        <p>
+            Searches the registry's package names, keywords and descriptions, without regard to case or accents. Each
+            hit is a line with the name, the newest version and the description. An empty text lists every package.
+        </p>
+        <Code text={"frog search text\n  text  0.1.1  A Froglet library"}/>
+        <Code text={"frog search zzz\nNo package matches 'zzz' in …/reg."}/>
+
+        <h2>Capabilities</h2>
+        <p>
+            Every package declares the <Term id="capability">capabilities</Term> its code needs,
+            and <code>frog.lock</code> records what each package was granted; the compiler refuses package code that
+            reaches more. <code>--allow-capability c</code> grants one, and may be repeated or given a list
+            (<code>net,fs</code>). The
+            names: <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>, <code>system</code>, <code>camera</code>, <code>microphone</code>, <code>location</code>, <code>location-background</code>, <code>photos</code>, <code>photos-add</code>, <code>notifications</code>, <code>push</code>, <code>bluetooth</code>, <code>contacts</code>, <code>background-audio</code>, <code>background-tasks</code>, <code>local-network</code>. Another
+            name is a usage error that lists them. <Xref page="security/supply-chain">The supply chain</Xref> explains
+            why.
+        </p>
+        <p>
+            On main, the manifest's <code>forbid</code> lines (<code>forbid net</code>, <code>forbid module
+            std.process</code>, <code>forbid package left_pad</code>) refuse a package before anything is downloaded,
+            direct or transitive, and say how it comes in. No option lifts a <code>forbid</code>. An update keeps the
+            newest version that respects it, and <code>search</code> hides what the project could not add,
+            unless <code>--all</code>:
+        </p>
+        <Code text={"frog add text\nAdded text ^0.1.0\n  text 0.2.0 needs 'net', which this project forbids: started from 0.1.0.\n  + text 0.1.0\n  1 package in 112 ms\n  text stays at 0.1.0: 0.1.1 declares 'net' (network access: servers, sockets, HTTP), which the project forbids (line 10 of project.pad ('forbid net'))."}/>
+        <p>
+            The frog built from <code>feat/fletx-moss</code> does not know <code>forbid</code>, and refuses the
+            manifest rather than let in what it forbids: <code>'forbid' is not enforced by this version of
+            Froglet</code>.
+        </p>
+
+        <h2>Native options</h2>
+        <p>
+            Accepted by every command that may
+            install. <Xref page="tools/packages/native">Native packages</Xref> describes what they build.
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>--cc path</code></td><td>the C compiler</td><td><code>FROGLET_CC</code>, <code>CC</code>, clang, gcc, cc</td></tr>
+                <tr><td><code>--cxx path</code></td><td>the C++ compiler</td><td><code>FROGLET_CXX</code>, <code>CXX</code>, the C++ driver beside the C compiler, clang++, g++, c++</td></tr>
+                <tr><td><code>--cargo path</code></td><td>cargo, for Rust crates</td><td>cargo on the <code>PATH</code>, else <code>~/.cargo/bin/cargo</code></td></tr>
+                <tr><td><code>--from-source</code></td><td>builds even when a prebuilt file exists; remembered in <code>.frog/native/index.json</code> until <code>--prebuilt</code></td><td></td></tr>
+                <tr><td><code>--prebuilt</code></td><td>goes back to prebuilt files</td><td>prebuilt when there is one</td></tr>
+                <tr><td><code>--allow-network-build</code></td><td>lets a Rust crate whose shipped <code>Cargo.lock</code> pins crates download them (<code>cargo --locked</code>); on a terminal frog asks</td><td>no download</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A compiler named by an option or a variable that does not exist is an error, never a silent
+            fallback. <code>--from-source</code> with <code>--prebuilt</code> is a usage error. A prebuilt file is
+            downloaded over HTTPS and checked against its SHA-256.
+        </p>
+
+        <h2>Files</h2>
+        <table>
+            <thead><tr><th>File</th><th>Read</th><th>Written</th></tr></thead>
+            <tbody>
+                <tr><td><code>project.pad</code></td><td>all</td><td><code>add</code>, <code>remove</code></td></tr>
+                <tr><td><code>frog.lock</code></td><td>all</td><td><code>add</code>, <code>remove</code>, <code>install</code> (not with <code>--frozen</code>), <code>update</code></td></tr>
+                <tr><td><code>.frog/packages/</code></td><td><code>list</code></td><td>the installed packages</td></tr>
+                <tr><td><code>.frog/native/</code></td><td></td><td>native libraries built or downloaded, and the <code>--from-source</code> choice</td></tr>
+                <tr><td><code>~/.frog/cache/</code></td><td>every command that installs</td><td>downloaded archives, shared by every project (<code>FROG_HOME</code> moves it)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <Xref page="tools/packages/lock">The lock file</Xref> gives the format
+            of <code>frog.lock</code>, and <Xref page="tools/frog/files">files and folders</Xref> every file frog
+            uses.
+        </p>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>done, or nothing to do</td></tr>
+                <tr><td>1</td><td>the dependencies cannot be resolved, a capability is refused, <code>--frozen</code> and an out-of-date lock, a download or a build fails, a name is not a dependency, Ctrl+C</td></tr>
+                <tr><td>64</td><td>an invalid package name, an unknown capability, <code>--from-source</code> with <code>--prebuilt</code>, <code>frog add</code> without a package</td></tr>
+            </tbody>
+        </table>
+
+        <Planned>
+            <code>frog add --partial</code>: adding a package whose platforms do not cover all of the project's will
+            be refused unless <code>--partial</code> is given, and the uses must then be guarded per platform
+            (<Xref page="platforms/support">platform support</Xref>).
+        </Planned>
+        <Note>
+            Each of these commands runs inside a project: the one of the current folder or of a folder above it.
+        </Note>
+    </Page>;
+}

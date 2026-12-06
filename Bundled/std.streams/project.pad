@@ -2,6 +2,7 @@ project std.streams {
     bundled
     description = "Typed streams over bounded channels with backpressure: map, filter, mapAsync, take, merge, debounce, throttle"
     license     = "Froglet"
+    tiers         vm
     modules       std.streams
     implementation {
         generated = "Froglet.StandardLibrary.Streams.StandardStreamsModule"

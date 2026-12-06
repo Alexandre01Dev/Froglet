@@ -1,0 +1,7 @@
+error FLET1254: Match on 'Slot' is not exhaustive; missing: Full.
+  --> main.flet:5:12
+  |
+5 |     return match (slot) {
+  |            ^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

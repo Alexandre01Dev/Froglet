@@ -1,0 +1,8 @@
+fun swap(ref a: Int, ref b: Int) {
+    var kept = a
+    a = b
+    b = kept
+}
+
+var x = 1
+swap(ref x, ref x)

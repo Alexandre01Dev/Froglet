@@ -1,0 +1,7 @@
+List<Int> list = [3, 1, 2]
+var frozen = PersistentList(list)
+list.add(4)
+print(list, frozen)
+Set<String> tags = Set()
+tags.add("green")
+print(PersistentList(tags))

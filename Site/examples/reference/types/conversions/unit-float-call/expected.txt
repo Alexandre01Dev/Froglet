@@ -1,0 +1,7 @@
+error FLET1216: Argument for native parameter 'value' expects 'Number', but received 'Duration'.
+  --> main.flet:2:13
+  |
+2 | print(Float(wait))
+  |             ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

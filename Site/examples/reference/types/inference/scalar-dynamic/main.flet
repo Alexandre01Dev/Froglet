@@ -1,0 +1,4 @@
+var count = 3
+count = "three"
+print(count)
+Int n = count

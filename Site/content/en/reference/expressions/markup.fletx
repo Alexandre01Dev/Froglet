@@ -1,0 +1,139 @@
+// covers: ui.fletx.attributes ui.fletx.control-flow ui.fletx.elements ui.fletx.events ui.fletx.fragments
+// covers: ui.fletx.holes ui.fletx.markup-position ui.fletx.text
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview", "std/dom"]}>
+        <Upcoming branch="feat/fletx-moss">
+            Everything on this page is on the branch <code>feat/fletx-moss</code>. <code>frog</code> 0.1.0 does not read <code>.fletx</code> files: importing one is <Diag code="FLET1302"/>.
+        </Upcoming>
+        <p>
+            In a <code>.fletx</code> file an expression may be markup: HTML elements, components and values, written
+            as in JSX. A markup expression builds a <code>Node</code> of <code>std.dom</code>. Components, state
+            and styles are in <Xref page="ui/fletx">fletx: components in markup</Xref>; this page gives the form and
+            the rules of the markup itself. This site is written so.
+        </p>
+        <Code text={"markup    = element ;                                   (* one root *)\nelement   = \"<\" TAG { attribute } ( \"/>\" | \">\" { child } \"</\" TAG \">\" )\n          | \"<\" COMPONENT { argument } ( \"/>\" | \">\" { child } \"</\" COMPONENT \">\" ) ;\nattribute = ATTRNAME [ \"=\" ( STRING | \"{\" expression \"}\" ) ]\n          | 'onEvent' \"(\" STRING \",\" expression \")\" ;\nargument  = IDENT [ \"=\" ( STRING | \"{\" expression \"}\" ) ] ;\nchild     = TEXT | element\n          | \"{\" expression \"}\"\n          | \"{\" \"if\" \"(\" expression \")\" child [ \"else\" child ] \"}\"\n          | \"{\" \"for\" \"(\" IDENT \"in\" expression \")\" [ 'key' \"(\" expression \")\" ] child \"}\"\n          | \"{\" COMMENT \"}\" ;\n(* TAG: an HTML name in lower case, or an SVG name inside <svg>; COMPONENT: a name starting with an upper-case letter, or holding a dot *)"}/>
+
+        <h2>Where markup starts</h2>
+        <ul>
+            <li>Only in a <code>.fletx</code> file. The file name decides, nothing else.</li>
+            <li>A <code>&lt;</code> followed by a letter starts a tag where an expression may start: after <code>return</code>, <code>=</code>, <code>(</code>, <code>,</code>, <code>=&gt;</code> or a keyword.
+                After a value, <code>&lt;</code> compares or opens type arguments, as in any
+                file: <code>n &lt;limit</code> and <code>{"List<Node>"}</code> are not markup. Write comparisons with
+                spaces around <code>&lt;</code>.</li>
+            <li>A markup expression has exactly one root element. A fragment <code>{"<>…</>"}</code> is refused for
+                now (<Diag code="FLET1910"/>): wrap the elements in one, or return a <code>{"List<Node>"}</code>.</li>
+            <li>The lexer turns markup into ordinary Froglet, calls to <code>std.ui</code> over <code>std.dom</code>,
+                so the parser and the backends never see it. Each <code>{"{expression}"}</code> keeps its own place in
+                the source, and its diagnostics point there.</li>
+        </ul>
+        <Example id="reference/expressions/markup/comparison"/>
+        <Example id="reference/expressions/markup/fragment"/>
+
+        <h2>Elements</h2>
+        <ul>
+            <li>HTML's own elements, in lower case, and SVG's inside <code>{"<svg>"}</code>. A name the standards do not
+                have, or an HTML name not in lower case, is <Diag code="FLET1913"/>.</li>
+            <li>Every element is closed: <code>{"<br/>"}</code> or <code>{"<div></div>"}</code>. A tag, a value or a
+                hole left open, or a closing tag that names another element, is <Diag code="FLET1914"/>.</li>
+            <li><code>script</code>, <code>style</code>, <code>iframe</code>, <code>frame</code>, <code>object</code>, <code>embed</code>, <code>base</code>, <code>meta</code>, <code>link</code>, <code>template</code> and the document's own parts (<code>html</code>, <code>head</code>, <code>body</code>) are refused (<Diag code="FLET1912"/>).</li>
+            <li>Elements may nest 128 deep (<Diag code="FLET1911"/>).</li>
+            <li>A tag whose name starts with an upper-case letter, or holds a dot (<code>{"<ui.Button/>"}</code>), is
+                a component: a call of the function of that name, its attributes the named arguments (one without a
+                value is <code>true</code>) and its content the <code>children</code>. Below, the Badge tag
+                calls <code>Badge(label: "new", strong: true, children: …)</code>. <code>{"<Div/>"}</code> is therefore a component, not an element.
+                Components and functions passed as attributes are in <Xref page="ui/fletx">fletx</Xref>.</li>
+        </ul>
+        <Code text={"<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n<Badge label=\"new\" strong>\n    <b>!</b>\n</Badge>"}/>
+        <Example id="reference/expressions/markup/unknown-element"/>
+        <Example id="reference/expressions/markup/refused-element"/>
+        <Example id="reference/expressions/markup/not-closed"/>
+
+        <h2>Text</h2>
+        <ul>
+            <li>Text is trimmed as JSX trims it: a line break and the blanks around it are layout and vanish; blanks
+                inside a line are text.</li>
+            <li>The entities <code>&amp;amp; &amp;lt; &amp;gt; &amp;quot; &amp;apos; &amp;nbsp;</code>, <code>&amp;#N;</code> and <code>&amp;#xN;</code> are read.</li>
+            <li><code>{"{"}</code>, <code>{"}"}</code> and <code>{"<"}</code> in text are written as string holes: <code>{"{\"{\"}"}</code>. A bare <code>{"<"}</code> or <code>{"}"}</code>, or an unknown <code>&amp;name;</code>, is <Diag code="FLET1915"/>.</li>
+        </ul>
+        <Code text={"<h2>{title} &amp; more {\"{\"}braces{\"}\"}</h2>"}/>
+        <Example id="reference/expressions/markup/text-brace"/>
+
+        <h2>Attributes</h2>
+        <ul>
+            <li>The element's own attributes, the global ones, <code>data-*</code> and <code>aria-*</code>, in lower
+                case. An attribute the element does not have, or <code>className</code>, is <Diag code="FLET1920"/>.</li>
+            <li>A value is a string literal or <code>{"{expression}"}</code> of
+                type <code>String</code>, <code>Int</code>, <code>Float</code>, <code>Bool</code>, <code>Style</code> (a MOSS style) or <code>String?</code>, where <code>null</code> removes the attribute. An attribute
+                written twice, or a value that is neither, is <Diag code="FLET1917"/>.</li>
+            <li>A <code>Bool</code> puts the attribute or leaves it out (<code>{"hidden={done}"}</code>), except
+                on <code>aria-*</code> and <code>data-*</code>, which get <code>true</code> or <code>false</code>. An
+                attribute without a value is present.</li>
+            <li><code>{"style={…}"}</code> takes a <code>{"Map<String, String>"}</code> of CSS properties, set one
+                by one; their names are not checked yet. <code>{"value={…}"}</code> sets the control's value, not the
+                attribute.</li>
+            <li>A literal <code>javascript:</code>, <code>vbscript:</code> or <code>data:text/html</code> address is <Diag code="FLET1921"/>. What a program puts there when it runs is checked by the host.</li>
+        </ul>
+        <Code text={"<section class=\"card\" aria-busy={busy} title={note} style={{\"width\": \"10em\"}}>\n<li hidden={t.done}>{t.text}</li>\n<input value={title} disabled={busy}/>"}/>
+        <Example id="reference/expressions/markup/attribute-twice"/>
+        <Example id="reference/expressions/markup/class-name"/>
+        <Example id="reference/expressions/markup/script-address"/>
+
+        <h2>Events</h2>
+        <ul>
+            <li><code>{"onClick={listener}"}</code> is <code>addEventListener("click", listener)</code>: the name
+                after <code>on</code>, in lower case (<code>onPointerMove</code>, <code>onKeyDown</code>).</li>
+            <li>An event whose name cannot be written so (a dash, a custom event)
+                is <code>onEvent("my-event", listener)</code>, inside the tag; without the name as a string then the
+                listener it is <Diag code="FLET1918"/>.</li>
+            <li>An event takes a function. A string, or a lower-case <code>onclick</code>,
+                is <Diag code="FLET1919"/>. There are no modifiers: call <code>e.preventDefault()</code> in the listener.</li>
+            <li>Natively each element with a listener has its own; no delegation yet.</li>
+        </ul>
+        <Code text={"<button onClick={fun(e: Event) { e.preventDefault(); }} onEvent(\"my-event\", fun(e: Event) { })>Go</button>"}/>
+        <Example id="reference/expressions/markup/event-string"/>
+
+        <h2>Values in markup</h2>
+        <ul>
+            <li>A child <code>{"{expression}"}</code> shows a <code>String</code>, an <code>Int</code>,
+                a <code>Float</code>, a node (<code>Node</code>, <code>Element</code>, <code>Text</code>, <code>DocumentFragment</code>), a <code>{"List<Node>"}</code> or a <code>{"List<Element>"}</code>,
+                or one of these nullable: <code>null</code> shows nothing.</li>
+            <li>A string is always text: nothing in a value is ever read as markup.</li>
+            <li>Any other type, <code>Bool</code> included, is <Diag code="FLET1922"/>, and so is a value whose type is not
+                known where it is shown. A <code>const</code> keeps the type of its value; a <code>var</code> declared
+                without a type holding an Int, a Float or a Bool keeps none: write <code>var n: Int = 3;</code>.</li>
+            <li><code>{"{/* a comment */}"}</code> shows nothing. A hole that cannot be read
+                (<code>{"{if x}"}</code>, an empty attribute value) is <Diag code="FLET1916"/>.</li>
+        </ul>
+        <Code text={"const extra = <em>extra</em>;\n…\n<p>{count} items, {ratio} done {/* a comment */}</p>\n{extra}\n{note ?? null}"}/>
+        <Example id="reference/expressions/markup/hole-types"/>
+
+        <h2>if and for in markup</h2>
+        <ul>
+            <li><code>{"{if (c) a}"}</code> shows <code>a</code> when <code>c</code> holds, and nothing
+                otherwise; <code>{"{if (c) a else b}"}</code> shows one or the other.</li>
+            <li><code>{"{for (x in xs) key(k) a}"}</code> shows <code>a</code> for each item; <code>key(k)</code> is
+                optional, and without it the key is the position. Over a state, a keyed <code>for</code> keeps each
+                item's nodes: new items are rendered, an item whose value changed (its <code>str</code>) is rendered
+                again, removed ones are removed, and only those out of order move
+                (<Xref page="ui/signals">Signals and stores</Xref>).</li>
+            <li>These are the only control forms inside markup. Outside it, any Froglet runs.</li>
+        </ul>
+        <Code text={"{if (count == 0) <p>Empty</p> else <p>Not empty</p>}\n{if (busy) <p>Busy</p>}\n<ul>{for (t in todos) key(t.id) <li hidden={t.done}>{t.text}</li>}</ul>"}/>
+        <Note>
+            The snippets on this page come from one component compiled with <code>frog build --target web</code>. A
+            markup expression needs a page to run in, a browser or a LilyFrame host, so only the programs that fail to
+            compile run here: <code>frog run</code> stops a component that builds nodes with <Diag code="FLET3301"/>.
+        </Note>
+
+        <h2>Tiers</h2>
+        <p>
+            Markup becomes calls to <code>std.ui</code> before the parser runs. Those calls build nodes
+            through <code>std.dom</code>, which exists in a page: the web build (<code>frog build --target web</code>)
+            and LilyFrame's native host (<code>frog build --lib</code>). The fixed part of each root element is a <code>{"<template>"}</code> cloned once per use, then only the holes are filled
+            (<Xref page="ui/fletx">fletx</Xref>).
+        </p>
+    </Page>;
+}

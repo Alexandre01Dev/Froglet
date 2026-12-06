@@ -1,0 +1,13 @@
+var calls = 0
+fun roll(): Int {
+    calls += 1
+    return 3
+}
+
+var result = match (roll()) {
+    1 => "one",
+    2 => "two",
+    3 => "three",
+    _ => "other"
+}
+print(result, "after", calls, "call")

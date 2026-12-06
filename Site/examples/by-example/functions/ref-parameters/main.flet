@@ -1,0 +1,13 @@
+fun swap(ref a: Int, ref b: Int) {
+    var kept = a
+    a = b
+    b = kept
+}
+
+var x = 1
+var y = 2
+swap(ref x, ref y)
+print(x, y)
+var pair = [10, 20]
+swap(ref pair[0], ref pair[1])
+print(pair)

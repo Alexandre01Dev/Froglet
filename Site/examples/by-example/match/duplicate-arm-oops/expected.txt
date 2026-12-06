@@ -1,0 +1,7 @@
+error FLET1255: Duplicate literal match arm.
+  --> main.flet:4:5
+  |
+4 |     7 => "never reached",
+  |     ^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

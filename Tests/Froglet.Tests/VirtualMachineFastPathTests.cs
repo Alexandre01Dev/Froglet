@@ -210,6 +210,50 @@ public sealed class VirtualMachineFastPathTests
             """
         },
         {
+            "var assignments copy struct objects and nothing else",
+            """
+            struct Point {
+                Int x = 0;
+                Int y = 0;
+            }
+
+            class Box {
+                var size: Int = 0;
+            }
+
+            fun kernel(iterations: Int): Int {
+                Point origin = Point();
+                Box box = Box();
+                List<Int> items = [];
+                var checksum = 0;
+                var index = 0;
+                while (index < iterations) {
+                    var copy = origin;
+                    copy.x += index;
+                    var same = box;
+                    same.size += 1;
+                    var list = items;
+                    list.add(index);
+                    var text = "t" + str(index);
+                    Any any = box;
+                    if (index % 2 == 0) {
+                        any = copy;
+                    }
+                    var again = any;
+                    checksum += copy.x + origin.x * 100 + box.size + items.length + text.length;
+                    if (again is Point) {
+                        checksum += 1000;
+                    }
+                    origin = copy;
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(9);
+            """
+        },
+        {
             "ref parameters",
             """
             fun bump(ref value: Int, amount: Int): Void {
@@ -304,6 +348,82 @@ public sealed class VirtualMachineFastPathTests
             }
 
             Int checksum = kernel(12);
+            """
+        },
+        {
+            "enum tags compared with == and !=",
+            """
+            enum Kind { Plus, Minus, Name, End }
+            enum Other { Plus, Minus }
+            enum Token { Word(String), Mark }
+
+            fun kindOf(index: Int): Kind {
+                return match (index % 4) {
+                    0 => Kind.Plus,
+                    1 => Kind.Minus,
+                    2 => Kind.Name,
+                    _ => Kind.End
+                };
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Int index = 0;
+                Kind kept = Kind.Name;
+                while (index < iterations) {
+                    Kind kind = kindOf(index);
+                    if (kind == Kind.Plus) { checksum += 1; }
+                    if (kind != Kind.Minus) { checksum += 2; }
+                    if (kind == kept) { checksum += 4; }
+                    if (kind == kindOf(index + 4)) { checksum += 8; }
+                    Any loose = if (index % 2 == 0) Other.Plus else Other.Minus;
+                    Any tag = kind;
+                    if (tag == loose) { checksum += 16; }
+                    Token word = if (index % 3 == 0) Token.Word("a") else Token.Mark;
+                    if (word == Token.Mark) { checksum += 32; }
+                    if (word == Token.Word("a")) { checksum += 64; }
+                    if (word != Token.Word("b")) { checksum += 128; }
+                    Kind? maybe = if (index % 5 == 0) null else kind;
+                    if (maybe == null) { checksum += 256; }
+                    if (maybe == Kind.End) { checksum += 512; }
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(12);
+            """
+        },
+        {
+            "add and length on lists, strings and maps, one site meeting several kinds",
+            """
+            fun sizeOf(value: Any): Int {
+                return value.length;
+            }
+
+            fun kernel(iterations: Int): Int {
+                List<Int> numbers = [];
+                List<String> words = [];
+                List<Any> mixed = [];
+                Map<String, Int> seen = Map<String, Int>();
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    numbers.add(index * 3);
+                    words.add("w" + str(index));
+                    mixed.add(index);
+                    mixed.add("m");
+                    seen["k" + str(index % 4)] = index;
+                    checksum += numbers.length + words.length * 2 + mixed.length * 3 + seen.length * 5;
+                    checksum += words[index].length + "abc".length;
+                    checksum += sizeOf(numbers) + sizeOf(words[0]) + sizeOf(seen);
+                    index += 1;
+                }
+                Any notSized = checksum;
+                return checksum + sizeOf(mixed) + sizeOf(notSized);
+            }
+
+            Int checksum = kernel(7);
             """
         },
         {
@@ -692,6 +812,54 @@ public sealed class VirtualMachineFastPathTests
         // the one the compiler produced, opcode for opcode.
         Assert.Equal(before, module.Instructions);
         Assert.All(module.Instructions, instruction => Assert.True(Enum.IsDefined(instruction.OpCode)));
+    }
+
+    /// <summary>
+    /// A tag test (<c>kind == Kind.X</c> on payload-free variants) stays in the fast loop and allocates nothing.
+    /// The reference handler allocated about a kilobyte per comparison: a stack and two sets per operand for the
+    /// cycle check, a stack and a set for the traversal.
+    /// </summary>
+    [Fact]
+    public void Comparing_payload_free_enum_values_allocates_nothing_per_comparison()
+    {
+        const string Program = """
+            enum Kind { Plus, Minus, Name }
+
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Int index = 0;
+                Kind kind = Kind.Plus;
+                while (index < iterations) {
+                    if (kind == Kind.Minus) { checksum += 1; }
+                    if (kind != Kind.Name) { checksum += 2; }
+                    if (kind == Kind.Plus) { checksum += 4; }
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(ITERATIONS);
+            """;
+        long none = AllocatedBytesOfSecondRun(Program.Replace("ITERATIONS", "0"), out FletValue _);
+        long many = AllocatedBytesOfSecondRun(Program.Replace("ITERATIONS", "20000"), out FletValue checksum);
+
+        Assert.Equal("120000", checksum.ToDisplayString());
+        Assert.True(many - none < 64 * 1024,
+            $"60000 enum comparisons allocated {many - none} bytes more than none.");
+    }
+
+    /// <summary>Compiles and runs a program once (so code and site caches are warm), then measures a second run.</summary>
+    private static long AllocatedBytesOfSecondRun(string source, out FletValue checksum)
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "fast-path.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine,
+            compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        long bytes = CollectionTypeTests.MeasureAllocatedBytes(() => Assert.True(vm.Execute().IsSuccess));
+        Assert.True(vm.TryGetGlobal("checksum", out checksum));
+        return bytes;
     }
 
     private static IEnumerable<long> Budgets(long total)

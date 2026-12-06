@@ -1,0 +1,83 @@
+// covers: language.grammar.await-postfix-question
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async"]}>
+        <p>
+            <code>await future</code> suspends the function it is in until the Future completes, then gives its value,
+            or throws its error where the <code>await</code> stands. Futures, async functions and the scheduler are
+            in <Xref page="reference/concurrency/async">async functions and futures</Xref>; a tour is
+            in <Xref page="book/ch15-01-async">Async</Xref>.
+        </p>
+        <Code text={"awaitExpr    = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\npostfixNoTry = primary { call | \".\" IDENT | \"?.\" IDENT | \"[\" expression \"]\" | slice } ;   (* stops before a ? *)\nforAwait     = \"for\" 'await' \"(\" IDENT \"in\" expression \")\" block ;"}/>
+
+        <h2>Rules</h2>
+        <ul>
+            <li>The operand must be a <code>{"Future<T>"}</code> (<Diag code="FLET1960"/>); the value is a <code>T</code>.
+                A Future that failed throws its error at the <code>await</code>, where a <code>try</code> can catch
+                it.</li>
+            <li>A function that awaits is async, declared <code>async</code> or not: it returns
+                a <code>{"Future<T>"}</code> for its declared <code>T</code> (<code>{"Future<Any>"}</code> without one).
+                The code before the first <code>await</code> runs at once; the rest runs later, on the scheduler,
+                even when the Future is already complete.</li>
+            <li><code>await</code> takes a postfix expression: <code>await store.load()</code> awaits the call,
+                and <code>await f() + 1</code> adds to the awaited value.</li>
+            <li>The operand stops before a trailing <code>?</code>, which applies to the awaited
+                value: <code>await parse(text)?</code> is <code>(await parse(text))?</code>, the propagation of a
+                Result (<Xref page="reference/types/optional-result">Optional and Result</Xref>).</li>
+            <li><code>await</code> is a word only when an operand follows it on the same line: a name, a literal, <code>(</code>, <code>[</code>, <code>fun</code>, <code>if</code> or another <code>await</code>.
+                Elsewhere it is an ordinary name.</li>
+        </ul>
+        <Example id="reference/expressions/await/basic"/>
+        <Example id="reference/expressions/await/precedence"/>
+        <Example id="reference/expressions/await/errors-thrown"/>
+        <Example id="reference/expressions/await/name"/>
+
+        <h2>Where await is refused</h2>
+        <table>
+            <thead><tr><th>Place</th><th>Code</th></tr></thead>
+            <tbody>
+                <tr><td>top-level code and field initializers</td><td><Diag code="FLET1962"/></td></tr>
+                <tr><td>a constructor</td><td><Diag code="FLET1966"/></td></tr>
+                <tr><td>a trailing child block</td><td><Diag code="FLET1963"/></td></tr>
+                <tr><td>an event handler not declared <code>async</code></td><td><Diag code="FLET1965"/></td></tr>
+                <tr><td>a real-time handler</td><td><Diag code="FLET1967"/></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/expressions/await/where-not"/>
+
+        <h2>A Future nobody awaits</h2>
+        <p>
+            An expression statement or a <code>defer</code> whose value is a Future is <Diag code="FLET1961"/>: a warning
+            in gradual code, an error in strict code. Await it, call <code>then</code> or <code>detach</code> on it,
+            or keep it in a variable.
+        </p>
+        <Example id="reference/expressions/await/ignored"/>
+
+        <h2>for await</h2>
+        <p>
+            <code>for await (item in source)</code> awaits each item of an asynchronous source: a value
+            whose <code>next()</code> returns a Future of a value with <code>done</code> and <code>value</code> fields,
+            such as a <code>std.sync</code> Channel (<Xref page="std/sync">std.sync</Xref>). It is an <code>await</code>:
+            its function is async, and outside a function it is <Diag code="FLET1962"/>.
+        </p>
+        <Example id="reference/expressions/await/for-await"/>
+
+        <h2>Order across an await</h2>
+        <p>
+            The compiler rewrites an async body before it makes bytecode, and every construct keeps its meaning
+            across an <code>await</code>: operands evaluated before it are kept, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> and <code>match</code> await only in the branch they
+            take, loops keep their <code>break</code> and <code>continue</code>, and <code>finally</code>, <code>defer</code> and <code>using</code> run after the awaits of their scope. A variable declared in
+            a <code>try</code> that awaits is not visible after the <code>try</code>.
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: everything on this page.</li>
+            <li>typed IL: a module that creates or awaits a Future stays on the VM (<Diag code="FLETIL1407"/>).</li>
+            <li>native C: refused (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
+            <li>web: refused (<Diag code="FLETJS002"/>).</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,13 @@
+fun half(n: Int): Result<Int, String> {
+    if (n % 2 != 0) { return Err("odd") }
+    return Ok(n / 2)
+}
+
+match (half(7)) {
+    Ok(v) => print(v),
+    Err(e) => print("error:", e)
+}
+var r = half(4)
+print(r, typeOf(r), r == Ok(2))
+var label = match (r) { Result.Ok(v) => "half is ${v}", _ => "no half" }
+print(label)

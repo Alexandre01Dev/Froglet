@@ -1,0 +1,2 @@
+Deque<Int> queue = Deque()
+print(queue.front)

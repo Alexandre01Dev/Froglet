@@ -1,0 +1,33 @@
+class Point {
+    var x: Float = 0.0
+    var y: Float = 0.0
+
+    init() {}
+    init(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+    init onAxis(x: Float) { this.x = x }
+
+    fun shift(by: Float) { this.x += by }
+    fun shift(label: String) { print("cannot shift by", label) }
+}
+
+class Pixel extends Point {
+    var color: Int = 0
+    init lit(x: Float, y: Float, color: Int) {
+        super(x, y)
+        this.color = color
+    }
+}
+
+var origin = Point()
+var a = Point(3.0, 4.0)
+var b = Point.onAxis(2.0)
+var p = Pixel.lit(1.0, 1.0, 255)
+a.shift(1.0)
+a.shift("ten")
+print(origin.x, a.x, a.y, b.x, p.y, p.color)
+
+var make: fun(Float): Point = Point.onAxis
+print(make(5.0).x)

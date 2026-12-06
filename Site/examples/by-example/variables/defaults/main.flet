@@ -1,0 +1,6 @@
+Int score
+Float speed
+Bool ready
+Int? best
+List<String> bag
+print(score, speed, ready, "${best}", bag.length)

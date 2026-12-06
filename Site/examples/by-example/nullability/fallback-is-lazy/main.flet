@@ -1,0 +1,9 @@
+fun expensive(): Int {
+    print("computing the fallback")
+    return 42
+}
+
+Int? cached = 7
+print(cached ?? expensive())
+cached = null
+print(cached ?? expensive())

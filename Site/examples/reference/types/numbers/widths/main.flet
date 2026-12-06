@@ -1,0 +1,13 @@
+Int8 a = -128
+Int16 b = 32767
+Int32 c = -2147483647
+Int d = 9223372036854775807
+Byte e = 255
+UInt16 f = 65535
+UInt32 g = 4294967295
+UInt64 h = 9223372036854775807
+Float32 i = 0.5
+Float j = 2.5
+Number k = 7
+print(a, b, c, d, e, f, g, h, i, j, k)
+print(typeOf(a), typeOf(h), typeOf(i), typeOf(k))

@@ -1,0 +1,3 @@
+PersistentMap{hp: 3} PersistentMap{mp: 1}
+3 0 7 true
+mp

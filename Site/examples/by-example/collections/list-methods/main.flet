@@ -1,0 +1,8 @@
+var bag = ["key", "potion"]
+bag.add("coin")
+print(bag, bag.length, bag.contains("key"), bag.indexOf("coin"))
+var removed = bag.removeAt(0)
+print(removed, bag)
+print(bag.last, bag.pop(), bag)
+bag.clear()
+print(bag.length)

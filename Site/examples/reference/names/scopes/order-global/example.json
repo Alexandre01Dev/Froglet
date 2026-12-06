@@ -1,0 +1,1 @@
+{ "id": "reference/names/scopes/order-global", "expectCodes": ["FLET2001"], "expectExit": 2 }

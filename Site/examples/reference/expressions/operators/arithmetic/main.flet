@@ -1,0 +1,5 @@
+print(7 / 2, -7 / 2, 7 / -2)          // Int / Int truncates toward zero
+print(-7 % 2, 7 % -2, 7.5 % 2)        // % has the sign of the dividend
+print(1 + 2.5, 3 * 1.5, 7.0 / 2)      // an Int with a Float gives a Float
+print(typeOf(6 / 3), typeOf(6 / 3.0))
+print("frog" + "let", +5, -(-5))
