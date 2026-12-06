@@ -1380,7 +1380,7 @@ internal sealed partial class CFunctionEmitter(
 
         value = null;
         IlValueType source = Effective(state, depth);
-        if (ConversionCanFail(source, element.ElementType))
+        if (ConversionCanFail(source, element.SlotType))
         {
             reason = UnsupportedList("a list element whose kind is only known at runtime");
             return false;
@@ -1389,7 +1389,7 @@ internal sealed partial class CFunctionEmitter(
             return false;
 
         string? from = CValueModel.TryGetCType(module, source);
-        string? to = CValueModel.TryGetCType(module, element.ElementType);
+        string? to = CValueModel.TryGetCType(module, element.SlotType);
         if (IsCheckedNarrowing(from, to))
         {
             if (TryGetConstantOperand(consumer, above) is not { } constant || !FitsExactly(constant, to!))
@@ -1402,7 +1402,7 @@ internal sealed partial class CFunctionEmitter(
             value = $"(({to})({raw}))";
             return true;
         }
-        return TryConvert(raw!, source, element.ElementType, out value, out reason);
+        return TryConvert(raw!, source, element.SlotType, out value, out reason);
     }
 
     /// <summary>
@@ -1520,8 +1520,8 @@ internal sealed partial class CFunctionEmitter(
             ForgetSlot(depth);
             // native-objects: an item a loop variable holds uncounted is lent by the list.
             if (element.HoldsReferences && _borrowItemAt == index)
-                return TryBorrow(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, out reason);
-            return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, owned: false,
+                return TryBorrow(index, depth, $"{Items(list, element)}[{slot}]", element.SlotType, out reason);
+            return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.SlotType, owned: false,
                 out reason);
         }
 
@@ -2317,10 +2317,13 @@ internal sealed partial class CFunctionEmitter(
         }
 
         // A list checked against the list type it already is: the elements are stored by that type, so the
-        // check cannot fail. Anything else would need the elements inspected at runtime, which is not here.
+        // check cannot fail. A value whose type is only known at runtime (a field's, a join of one) is tested
+        // below as any dynamic value is, the list's layout against the contract's (FROGLET_CHECK_COLLECTION).
+        // Anything else would need the elements inspected at runtime, which is not here.
         if (CValueModel.TryGetListElement(module, expectedName) is { } expectedList)
         {
-            if (CValueModel.TryGetListElement(module, sourceType.DynamicTypeName) is { } sourceList &&
+            CValueModel.ListElement? sourceList = CValueModel.TryGetListElement(module, sourceType.DynamicTypeName);
+            if (sourceList is not null &&
                 sourceList.CType == expectedList.CType &&
                 // native-strings-maps: the gradual List and a typed list of references are both lists of
                 // FrogletValue, but one list must not be read as both (CValueModel.BareListElement).
@@ -2328,8 +2331,11 @@ internal sealed partial class CFunctionEmitter(
             {
                 return true;
             }
-            reason = UnsupportedList($"a runtime check against '{expectedName}'");
-            return false;
+            if (sourceList is not null || !IsDynamicValue(sourceType))
+            {
+                reason = UnsupportedList($"a runtime check against '{expectedName}'");
+                return false;
+            }
         }
 
         // A dynamic value against a record contract is a real test, not a conversion, and the virtual

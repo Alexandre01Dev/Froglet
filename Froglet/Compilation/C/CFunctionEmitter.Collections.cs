@@ -260,7 +260,7 @@ internal sealed partial class CFunctionEmitter
         if (!element.IsRecord)
         {
             ForgetSlot(depth);
-            return TryStore(index, depth, stored, element.ElementType, owned: false, out reason);
+            return TryStore(index, depth, stored, element.SlotType, owned: false, out reason);
         }
 
         string[] types = CValueModel.TryGetTypedFieldCTypes(module, module.Records[element.RecordId])!;

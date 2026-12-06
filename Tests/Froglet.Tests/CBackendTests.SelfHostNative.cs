@@ -190,4 +190,58 @@ public sealed partial class CBackendTests
         Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
+
+    /// <summary>
+    /// A list of an enum held as a tagged struct in locals, in a nullable class field, joined with <c>??</c> and
+    /// checked against <c>List&lt;Scalar&gt;</c>, iterated, matched and written, as the self-hosted compiler's
+    /// FletExternType.recordFields: FLETC1501 "'List&lt;Scalar&gt;' (runtime type check)" and FLETC1510 "a runtime
+    /// check against 'List&lt;Scalar&gt;'" before.
+    /// </summary>
+    [Fact]
+    public void AListOfEnumsInANullableFieldCompilesAsC()
+    {
+        const string source = """
+            enum Scalar { Bool, Int32, Float64 }
+            class Extern {
+                var fields: List<Scalar>? = null;
+                fun count(): Int {
+                    List<Scalar> none = [];
+                    return (this.fields ?? none).length;
+                }
+            }
+            fun width(scalar: Scalar): Int {
+                return match (scalar) {
+                    Scalar.Bool => 1,
+                    Scalar.Int32 => 4,
+                    Scalar.Float64 => 8,
+                };
+            }
+            fun run() {
+                Extern e = Extern();
+                print(e.count());
+                List<Scalar> copy = [];
+                copy.add(Scalar.Int32);
+                copy.add(Scalar.Float64);
+                copy.add(Scalar.Bool);
+                e.fields = copy;
+                List<Scalar> got = e.fields ?? copy;
+                var total = 0;
+                for (scalar in got) {
+                    total += width(scalar);
+                }
+                got[0] = Scalar.Float64;
+                print(e.count(), got[1] == Scalar.Float64, total, width(got[0]));
+            }
+            run();
+            """;
+
+        Assert.Equal("""
+            0
+            3 true 13 8
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
 }

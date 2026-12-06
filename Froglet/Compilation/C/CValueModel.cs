@@ -303,6 +303,15 @@ internal static partial class CValueModel
 
         /// <summary>Whether the element type can reach back to the list, which makes the list a cycle candidate.</summary>
         internal bool Cyclic { get; init; }
+
+        /// <summary>
+        /// An enum a local holds as a tagged struct, held in the list as its boxed cell, as the virtual machine
+        /// holds it (CValueModel.Objects.cs): its elements are read and written as dynamic values.
+        /// </summary>
+        internal bool Boxed { get; init; }
+
+        /// <summary>The type an element is read as and converted to when it is stored.</summary>
+        internal IlValueType SlotType => Boxed ? IlValueType.Dynamic : ElementType;
     }
 
     /// <summary>

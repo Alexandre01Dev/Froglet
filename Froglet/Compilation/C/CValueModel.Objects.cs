@@ -68,7 +68,9 @@ internal static partial class CValueModel
         // A String element is read back as a String: the list only ever holds strings, every store into it
         // having been checked, so an element needs no check of its kind on the way out.
         IlValueType elementType = element == FletTypeFacts.String ? IlValueType.String : IlValueType.FromDynamic(element);
-        if (TryGetCType(module, elementType) != "FrogletValue")
+        // An enum a local holds as a tagged struct is kept boxed in a list, as in a class field.
+        bool boxed = TryGetSumLayout(module, element) is not null && TryGetBoxedEnum(module, element) >= 0;
+        if (!boxed && TryGetCType(module, elementType) != "FrogletValue")
             return null;
         System.Text.StringBuilder name = new("flet_list_value_");
         foreach (char character in element)
@@ -76,7 +78,7 @@ internal static partial class CValueModel
         // Two element types can sanitise to the same text; their length tells most of them apart, and the
         // definition is only a name and a size, which is the same for every list of references anyway.
         name.Append('_').Append(element.Length);
-        return new ListElement("FrogletValue", -1, name.ToString(), elementType);
+        return new ListElement("FrogletValue", -1, name.ToString(), elementType) { Boxed = boxed };
     }
 
     /// <summary>
