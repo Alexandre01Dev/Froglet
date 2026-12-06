@@ -49,6 +49,14 @@ internal static class FletCUtf8
         /* text.utf8Length: what Encoding.UTF8.GetByteCount counts. */
         FROGLET_MAYBE_UNUSED static int64_t froglet_text_utf8_length(FrogletValue value) {
             const FrogletString *text = froglet_as_text(value);
+            /* A narrow String is Latin-1: one byte per unit, two above 0x7F. */
+            if (!text->wide) {
+                const uint8_t *units = froglet_text_bytes(text);
+                int64_t high = 0;
+                for (int64_t index = 0; index < text->length; index++)
+                    high += units[index] >> 7;
+                return text->length + high;
+            }
             int64_t bytes = 0;
             for (int64_t index = 0; index < text->length;) {
                 uint32_t point = froglet_utf8_point(text, &index);
@@ -73,6 +81,28 @@ internal static class FletCUtf8
             FrogletList *list = (FrogletList *)result.payload.reference;
             uint8_t *out = (uint8_t *)list->items;
             int64_t at = 0;
+            /* A narrow String: one copy when it is ASCII, else each unit above 0x7F as two bytes. Writing a
+             * 5 MB dump went through the general loop below one unit at a time. */
+            if (!text->wide) {
+                const uint8_t *units = froglet_text_bytes(text);
+                if (length == text->length) {
+                    if (length > 0)
+                        memcpy(out, units, (size_t)length);
+                    at = length;
+                } else {
+                    for (int64_t index = 0; index < text->length; index++) {
+                        uint8_t unit = units[index];
+                        if (unit < 0x80u) {
+                            out[at++] = unit;
+                        } else {
+                            out[at++] = (uint8_t)(0xC0u | (unit >> 6));
+                            out[at++] = (uint8_t)(0x80u | (unit & 0x3Fu));
+                        }
+                    }
+                }
+                list->count = at;
+                return result;
+            }
             for (int64_t index = 0; index < text->length;) {
                 uint32_t point = froglet_utf8_point(text, &index);
                 if (point < 0x80u) {

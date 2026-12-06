@@ -572,6 +572,38 @@ public sealed partial class CBackendTests
         AssertTiersAgree(source);
     }
 
+    /// <summary>
+    /// toUtf8 and utf8Length of narrow Strings, which the self-hosted compiler writes its dumps through: one copy
+    /// when ASCII, two bytes for each unit above 0x7F when Latin-1, the general encoder when wide.
+    /// </summary>
+    [Fact]
+    public void NarrowAndWideStringsEncodeAsUtf8OnEveryTier()
+    {
+        const string source = """
+            List<String> parts = [];
+            for (i in 0..300) { parts.add("ab"); }
+            String ascii = parts.join();
+            List<String> texts = [ascii, "", "é", "aÿb${ascii}", "x🐸é"];
+            for (text in texts) {
+                List<UInt8> bytes = toUtf8(text);
+                List<UInt8> head = if (bytes.length >= 3) bytes[0:3] else bytes;
+                print(text.length, text.utf8Length, bytes.length, head, fromUtf8(bytes) == text);
+            }
+            """;
+
+        Assert.Equal("""
+            600 600 600 [97, 98, 97] true
+            0 0 0 [] true
+            1 2 2 [195, 169] true
+            603 604 604 [97, 195, 191] true
+            4 7 7 [120, 240, 159] true
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
+
     /// <summary>A value that is not a String fails the join with FLET3002 on every tier.</summary>
     [Fact]
     public void JoiningAValueThatIsNotAStringFailsOnEveryTier()
