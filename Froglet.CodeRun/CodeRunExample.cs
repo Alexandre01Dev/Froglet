@@ -39,6 +39,43 @@ public sealed record CodeRunExpectation(string? Stdout = null, int? ExitCode = n
         return null;
     }
 
+    /// <summary>
+    /// What is wrong with a command example's run (<see cref="CodeRunCommands"/>): each expected code in its output as a
+    /// word, its exit code (0 unless codes alone are given), its output once both are <see cref="CodeRunCommands.Masked"/>.
+    /// <paramref name="output"/> is already masked of its folder.
+    /// </summary>
+    public string? CommandMismatch(int exitCode, string output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        foreach (string code in CodeList)
+        {
+            if (!CodeRunCommands.Reports(output, code))
+                return $"it should report {code}, and its output does not: {Shorten(output)}";
+        }
+        int? exit = ExitCode ?? (CodeList.Count == 0 ? CodeRunExitCodes.Success : null);
+        if (exit is { } wanted && exitCode != wanted)
+            return $"it exits with {exitCode}, not {wanted}: {Shorten(output)}";
+        if (Stdout is { } expected && !FrogRunnableExamples.SameOutput(CodeRunCommands.Masked(output), CodeRunCommands.Masked(expected)))
+        {
+            // A tool's output is long and starts alike: the first line that differs says more than its start.
+            (int line, string from, string printed) = FirstDifference(CodeRunCommands.Masked(expected), CodeRunCommands.Masked(output));
+            return $"it prints something else, from line {line}.\n  expected: {Shorten(from)}\n  printed:  {Shorten(printed)}";
+        }
+        return null;
+    }
+
+    /// <summary>The first line (from 1) where two outputs differ, line ends and trailing blanks aside, and each one's from there.</summary>
+    private static (int Line, string Expected, string Printed) FirstDifference(string expected, string printed)
+    {
+        static string[] Lines(string text) =>
+            text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n', ' ', '\t').Split('\n').Select(line => line.TrimEnd()).ToArray();
+        string[] want = Lines(expected), got = Lines(printed);
+        int index = 0;
+        while (index < want.Length && index < got.Length && want[index] == got[index])
+            index++;
+        return (index + 1, string.Join('\n', want.Skip(index)), string.Join('\n', got.Skip(index)));
+    }
+
     private static string FirstMessage(CodeRunResult result)
     {
         CodeRunDiagnostic? first = result.Diagnostics.FirstOrDefault(diagnostic => diagnostic.IsError) ?? result.Diagnostics.FirstOrDefault();
@@ -86,6 +123,15 @@ public sealed class CodeRunExample
 
     public CodeRunExpectation Expect { get; init; } = new();
 
+    /// <summary>
+    /// A frog command run on the files instead of the program (<see cref="CodeRunCommands"/>): its words after
+    /// <c>frog</c>, such as <c>check main.flet</c>; empty for a program run as a page runs it. A command example's
+    /// files are any relative paths, not only <c>.flet</c> modules.
+    /// </summary>
+    public IReadOnlyList<string> Command { get; init; } = [];
+
+    public bool IsCommand => Command.Count > 0;
+
     /// <summary>The run a page or CI asks for.</summary>
     public CodeRunRequest ToRequest(bool traceValues = false) => new()
     {
@@ -98,6 +144,9 @@ public sealed class CodeRunExample
 
     /// <summary>Whether CI runs it, rather than only compiling it: <see cref="Run"/>, and every capability given.</summary>
     public bool Runs => Run && CodeRunCapabilities.WhyNotRunnable(Capabilities) is null;
+
+    /// <summary>The command a page shows above its expected output: <c>frog check main.flet</c>.</summary>
+    public string CommandLine => "frog " + string.Join(' ', Command);
 }
 
 /// <summary>The execution tiers an example can be checked on.</summary>

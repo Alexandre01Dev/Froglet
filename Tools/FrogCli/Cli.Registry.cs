@@ -155,13 +155,19 @@ internal sealed partial class Cli
                     throw new FrogPackageException($"The runnable example at {read.Origin} is not valid; nothing was published:\n  {read.Error}",
                         "Fix its fence: frog help examples lists the words it takes.");
                 }
+                if (example.IsCommand)
+                {
+                    // A frog command (frog=…) runs frog itself: frog examples check runs it, publish keeps to the page's runner.
+                    Warn($"The command example at {read.Origin} ({example.CommandLine}) is not checked by publish: frog examples check runs it.");
+                    continue;
+                }
                 foreach (ExampleOutcome outcome in CheckExample(example, runner, onlyTiers: null).Where(outcome => outcome.Failed))
                 {
                     throw new FrogPackageException($"The runnable example at {read.Origin} fails: {outcome.Detail}\nNothing was published.",
                         "Fix the example or its ```output block, or mark it norun on its fence.");
                 }
             }
-            return reads.Count;
+            return reads.Count(read => read.Example is not { IsCommand: true });
         }
         finally
         {

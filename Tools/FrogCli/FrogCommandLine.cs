@@ -18,6 +18,10 @@ public static class FrogCommandLine
     internal static async Task<int> RunAsync(string[] args, bool multicall)
     {
         Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        // frog examples check runs a command example's frog with its errors in its output, in the order a terminal
+        // shows them (Froglet.CodeRun.CodeRunCommands).
+        if (Environment.GetEnvironmentVariable(Froglet.CodeRun.CodeRunCommands.MergeStreamsVariable) == "1")
+            Console.SetError(Console.Out);
         if (multicall)
         {
             try

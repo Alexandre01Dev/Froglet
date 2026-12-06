@@ -65,7 +65,9 @@ print(field("city", "Lyon"));
 and refuses one that fails or prints something else. On the site the reader can run it, edit it (completion, hover,
 signatures and errors from the compiler in the page), and see each line's values after a run. Fence options:
 `surface=…` (only `console` exists today), `values=off` (no values after a run, for an example whose values would only
-distract).
+distract). `frog=check,main.flet` (with `file=…` to name the block's file) makes the block a frog command's example:
+the page shows it as code with its output, without Run, `frog publish` leaves it alone, and `frog examples check`
+runs that command on it and compares what frog prints (Froglet.CodeRun/README.md, « Command examples »).
 
 An example runs in the reader's browser, in a sandbox that offers standard output and nothing else: no file, no
 network, no process, no environment, no native code. A package that declares a capability or ships native libraries
