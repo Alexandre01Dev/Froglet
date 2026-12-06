@@ -86,6 +86,7 @@ B block, S statement.
 | `keywords a b` | `keywords = ["a", "b"]` | P | |
 | `registry <url>` | `registry = "<url>"` | P | |
 | `edition strict` | `edition = strict` | P | |
+| `allocator mimalloc` | `allocator = mimalloc` | P | the allocator of native builds ([froglet/memory.md](froglet/memory.md)): `auto` without a line (mimalloc for a program built for Windows; the C library's `malloc` for a `frog build --lib` library and on other systems), `malloc` or `mimalloc`; `--malloc malloc|mimalloc` and `FROGLET_MIMALLOC=1|0` win over it; any other value, or a second line, `FLET1527`. A setting of the whole project, so a property, not a word under `native`, which authorizes C libraries |
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
 | `include std` | `include std, core` | S | repeatable |
@@ -130,8 +131,8 @@ entry list and are written in this syntax (proposal: `grant net "api.example.org
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
 | `FLET1525` | error | a limit of §2 exceeded |
 
-Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
-the value's span.
+Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability, `FLET1527`
+allocator…), anchored at the value's span.
 
 ## 5. The transition
 

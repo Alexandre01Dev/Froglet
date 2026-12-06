@@ -110,6 +110,11 @@ internal sealed class FletManifestLowering
                 if (RequireProperty(entry, "edition = strict") is { } edition && RequireWord(edition, "edition") is { } word)
                     Add([KeyWord(entry), word], edition.Span);
                 return;
+            case FletProjectManifestLoader.AllocatorKeyword:
+                if (RequireProperty(entry, "allocator = mimalloc") is { } allocator &&
+                    RequireWord(allocator, "allocator") is { } name)
+                    Add([KeyWord(entry), name], allocator.Span);
+                return;
             case "authors":
                 foreach (FletManifestValue author in RequireStringList(entry, "authors = [\"Ada Lovelace\"]"))
                     Add([KeyWord(entry, "author"), author.ToWord()], author.Span, author.Text);

@@ -354,7 +354,7 @@ public static class FletManifestMigration
             case "version" or "froglet" or "description" or "license" or "repository" or "registry":
                 yield return new OutLine(1, keyword, Quote(line.Rest), comment);
                 yield break;
-            case "edition":
+            case "edition" or FletProjectManifestLoader.AllocatorKeyword:
                 yield return new OutLine(1, keyword, Bare(words[1].Text), comment);
                 yield break;
             case "keywords":
@@ -640,6 +640,7 @@ public static class FletManifestMigration
         Line("startup", manifest.Startup is { } startup ? $"{startup.FilePath} {startup.Kind} {startup.Target}" : "-");
         Line("packages", Join(manifest.PackageReferences, reference => reference));
         Line("edition", manifest.Edition);
+        Line("allocator", manifest.Allocator);
         Line("blackbox", $"{manifest.Blackbox.Enabled} {manifest.Blackbox.HitchMs?.ToString(CultureInfo.InvariantCulture)}");
 
         FletPackageMetadata package = manifest.Package;

@@ -324,6 +324,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("keywords", CompletionEntryKind.Property, "keywords a b", "search words of the registry: `keywords = [\"a\", \"b\"]`."),
         new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from."),
         new("edition", CompletionEntryKind.Property, "edition strict", "the language edition: `edition = strict`."),
+        new("allocator", CompletionEntryKind.Property, "allocator mimalloc", "the allocator of native builds: `allocator = auto` (mimalloc for a Windows executable, malloc otherwise), `malloc` or `mimalloc`; `--malloc` wins over it."),
         new("capabilities", CompletionEntryKind.Keyword, "capabilities net fs", "what the package may use: `capabilities net, fs`."),
         new("forbid", CompletionEntryKind.Keyword, "forbid net process", "what nobody in the project may use, not even a dependency: capabilities (`forbid net, process`), host modules (`forbid module std.process`) or packages (`forbid package left_pad`). Refused at `frog add` before download, at `frog update` (the old version is kept) and by the compiler; no command-line option lifts it."),
         new("include", CompletionEntryKind.Keyword, "include std", "native modules available in every file: `include std, core`."),

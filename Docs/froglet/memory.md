@@ -11,7 +11,7 @@ A **world** is one running program, one library runtime (from `<lib>_runtime_cre
 thread. Every allocation the runtime makes for Froglet values — cells, strings, the storage of lists and maps — is
 charged to the current world:
 
-| | with the C library's `malloc` (the default) | with mimalloc (`-DFROGLET_MIMALLOC`, `frog build --lib --malloc mimalloc`) |
+| | with the C library's `malloc` (a library; a program outside Windows) | with mimalloc (a program built for Windows; `allocator = mimalloc`; `-DFROGLET_MIMALLOC`) |
 |---|---|---|
 | heap | the process heap | a mimalloc heap of its own (v3.7.2, `ThirdParty/mimalloc`) |
 | closing the world | each block was freed by its owner; a leak stays leaked (and is reported) | the heap is destroyed whole: every block, a leak's included, goes back at once |
@@ -22,29 +22,47 @@ What crosses to the host stays on `malloc` whatever the allocator: a library's r
 messages, the UTF-8 strings it returns (`<lib>_string_free`), and the C strings an `extern` function receives. The host
 frees those, possibly after the world is gone.
 
-**Why `malloc` is the default.** mimalloc was the plan; the measurements below decided against it on Linux: no faster
-(×0.996 over 39 kernels), a larger peak (×1.26, +350 KiB per process), and at rest it keeps what a burst used (a
-library that built and dropped 200 000 strings: 9.1 MB resident after the call, 7.0 MB after a trim, against 2.0 MB on
-`malloc` with the automatic trim). Its delayed purge is the cause, and `MIMALLOC_PURGE_DELAY=0` fixes the memory
-(2.7 MB) at four times the time on a kernel that grows a list. It stays an option for what only a heap per world gives:
-destroying a world in one piece, and an arena as a hard ceiling under a large quota.
+**Which allocator a build uses.** `allocator = auto | malloc | mimalloc` in `project.pad` (line format
+`allocator mimalloc`; [MANIFEST.md](../MANIFEST.md) §3), `auto` without a line. `auto` gives:
 
-**Windows keeps `malloc` too** (measured 2026-12-05, MinGW gcc 13.1, Ryzen 7 5700X3D:
-[the report](../../Tools/FrogletBenchmarks/Reports/allocator-windows-2026-12-05.md)). There mimalloc *is* faster —
-×0.947 over 39 kernels, ×0.44 to ×0.85 on the six that allocate most, ×0.81 on 1 to 16 threads — because the
-Windows heap returns every block above about 508 KiB to the system at once and its small-block front end shares
-buckets between threads. It still holds 1.4 to 1.9 MB more private bytes at rest after a trim (0.9 MB at best with its
-options), and about 1 MB more per worker thread at the peak, so the rule of `QUESTIONS-froglet-memory.md` Q2 (mimalloc
-only if at least 1 MB lower at rest) keeps `malloc`. On Windows, `--malloc mimalloc` is worth taking for a
-compute-heavy program that can spend those megabytes. Windows' Segment Heap (an executable's manifest, not a library's
-choice) was measured as well: no faster, and 13 MB kept after a burst that `_heapmin` does not return.
+| build | allocator |
+|---|---|
+| a program (`frog run --native`) built for Windows | mimalloc (`malloc` under `--tracy`, whose memory view sees `malloc` only) |
+| a program built for Linux, macOS or any other system | `malloc` |
+| a library (`frog build --lib`, `--static` or `--shared`), on every system | `malloc` |
 
-`frog build --lib --malloc mimalloc` (or `FROGLET_MIMALLOC=1` for `frog run`, or compiling with
-`-DFROGLET_MIMALLOC`) builds on mimalloc. It is compiled from its single-file build next to the runtime
-(`src/static.c`, about 3.5 s with gcc); its sources are found beside the tool, in `FROGLET_MIMALLOC_DIR`, or in the
-repository. A static library carries mimalloc as its own object, so a program linking two Froglet libraries pulls it
-once. Why v3: its heaps can be allocated from on any thread, which a library called from several host threads (one at
-a time) needs.
+Whether a program is built for Windows is the C compiler's own answer (`-dumpmachine`: `…-mingw32`,
+`…-windows-gnu`, `…-windows-msvc`). The first that speaks wins: `--malloc malloc|mimalloc` on the command line
+(`frog run --native` and `frog build --lib`; `system` is `malloc`'s old name), then `FROGLET_MIMALLOC` (`1`
+mimalloc, `0` malloc), then the manifest's line, then `auto`. Any other value in the manifest is `FLET1527`; on the
+command line, a usage error. mimalloc asked for when its sources are missing is an error; chosen by `auto`, it falls
+back to `malloc`. The code is `FletCMimalloc.Choose`.
+
+**Why libraries keep `malloc`.** A library lives in a host that loads it and budgets it (FrogLight), so what counts is
+its memory at rest. mimalloc was the plan; the measurements decided against it on Linux: no faster (×0.996 over 39
+kernels), a larger peak (×1.26, +350 KiB per process), and at rest it keeps what a burst used (a library that built and
+dropped 200 000 strings: 9.1 MB resident after the call, 7.0 MB after a trim, against 2.0 MB on `malloc` with the
+automatic trim). Its delayed purge is the cause, and `MIMALLOC_PURGE_DELAY=0` fixes the memory (2.7 MB) at four times
+the time on a kernel that grows a list. On Windows a library on mimalloc still holds 1.4 to 1.9 MB more private bytes at
+rest after a trim (0.9 MB at best with its options), and about 1 MB more per worker thread at the peak, which fails the
+rule of `QUESTIONS-froglet-memory.md` Q2 (mimalloc only if at least 1 MB lower at rest). `allocator = mimalloc`
+remains for what only a heap per world gives: destroying a world in one piece, and an arena as a hard ceiling under a
+large quota.
+
+**Why programs on Windows take mimalloc** (measured 2026-12-05, MinGW gcc 13.1, Ryzen 7 5700X3D:
+[the report](../../Tools/FrogletBenchmarks/Reports/allocator-windows-2026-12-05.md); decided by the user, Q22). There
+mimalloc is faster — ×0.947 over 39 kernels, ×0.44 to ×0.85 on the six that allocate most, ×0.81 on 1 to 16 threads —
+because the Windows heap returns every block above about 508 KiB to the system at once and its small-block front end
+shares buckets between threads. A program pays for it about 1 to 2 MB per process and 1 MB per worker thread, which
+`allocator = malloc` or `--malloc malloc` gives back. Linux and macOS programs keep `malloc` until a measurement says
+otherwise. Windows' Segment Heap (an executable's manifest, not a library's choice) was measured as well: no faster,
+and 13 MB kept after a burst that `_heapmin` does not return.
+
+mimalloc is compiled from its single-file build next to the runtime (`src/static.c`, about 3.5 s with gcc, once per
+cached program); its sources are found beside the tool, in `FROGLET_MIMALLOC_DIR`, or in the repository. Compiling the
+runtime by hand, `-DFROGLET_MIMALLOC` asks for it. A static library carries mimalloc as its own object, so a program
+linking two Froglet libraries pulls it once. Why v3: its heaps can be allocated from on any thread, which a library
+called from several host threads (one at a time) needs.
 
 **Checking mode.** Built on `malloc` under AddressSanitizer, or with `-DFROGLET_MEM_CHECK`, every runtime block has a
 16-byte tag: a block freed by the wrong allocator (the runtime's `froglet_mem_free` given a `malloc` block, or
@@ -272,7 +290,7 @@ native column's ratio; the IL column is the control for machine drift), 2026-12-
 
 The kernels under 0.3 ms (`structs`, `nested`, `step`, `control`) move by 20–40 % from one run to the next, a few
 microseconds: their ratios are noise. So: the counters cost nothing measurable; mimalloc buys no speed on Linux and costs memory on growing collections
-(Windows, measured with `VERIF-WINDOWS-froglet-memory.md` step 0, keeps `malloc` too); the cell pool still pays
+(on Windows mimalloc is faster and a program built there takes it: *Which allocator a build uses*); the cell pool still pays
 for itself in front of either allocator and is kept; fuel is for simulation and untrusted runs, not for shipping builds.
 `MIMALLOC_PURGE_DELAY=0` brings `list` back to 6.9 MB but is four times slower there, so it is not set; mimalloc's
 `arena_eager_commit` is turned off by the runtime (it alone took `list` from 2.6 to 6.3 MB at a small scale).

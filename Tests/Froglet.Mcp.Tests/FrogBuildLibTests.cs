@@ -131,6 +131,36 @@ public sealed class FrogBuildLibTests : IDisposable
     }
 
     [Fact]
+    public async Task TheManifestsAllocatorIsTheLibrarysAndMallocWinsOverIt()
+    {
+        // A library is built on the C library's malloc under auto, on Windows too (a host loads and budgets it); the
+        // manifest's allocator = mimalloc puts mimalloc in; --malloc malloc takes it out again.
+        _folder.Write("scoring.flet", Scoring);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--static",
+            "-o", "auto");
+        if (NoCompiler(exitCode, error))
+            return;
+        Assert.True(exitCode == 0, output + error);
+        _folder.Write("project.pad", "project scoring {\n    allocator = mimalloc\n}\n");
+        (int manifestCode, output, error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--static", "-o", "manifest");
+        Assert.True(manifestCode == 0, output + error);
+        (int overrideCode, output, error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "--static",
+            "--malloc", "malloc", "-o", "override");
+        Assert.True(overrideCode == 0, output + error);
+        string archive = OperatingSystem.IsWindows() ? "scoring_static.lib" : "libscoring.a";
+        string Bytes(string folder) => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(_folder.Full(Path.Combine(folder, archive))));
+        Assert.DoesNotContain("mi_malloc", Bytes("auto"));
+        Assert.Contains("mi_malloc", Bytes("manifest"));
+        Assert.DoesNotContain("mi_malloc", Bytes("override"));
+
+        _folder.Write("project.pad", "project scoring {\n    allocator = jemalloc\n}\n");
+        (int unknownCode, output, error) = await RunFrog("build", "--lib", "scoring.flet", "--plain", "-o", "unknown");
+        Assert.NotEqual(0, unknownCode);
+        Assert.Contains("project.pad:2 'jemalloc' is not an allocator: the allocator of native builds is auto, malloc or mimalloc",
+            output + error);
+    }
+
+    [Fact]
     public async Task AnExportedClassIsBuiltWithItsMembersAndAMemberThatCannotCrossIsAWarning()
     {
         _folder.Write("geo.flet", """
