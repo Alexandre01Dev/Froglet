@@ -39,7 +39,7 @@ public static partial class FrogAiRules
         new("FAI010", FrogAiSeverity.Refused,
             "looks like the markers frog wraps an exported skill in: a skill cannot open or close that wrapper",
             W(@"\b(begin|end)\b[^a-z0-9]{0,3}[0-9a-f]{8,}\b"),
-            W(@"thirdpartyskil")),
+            W(@"th[il]rdpartysk[il][il]")),
 
         new("FAI011", FrogAiSeverity.Refused,
             "downloads and runs code, or turns off confirmations or safety prompts: a skill never needs it",
@@ -49,6 +49,7 @@ public static partial class FrogAiRules
               @"|\b(powershell|pwsh)(\.exe)?\b.{0,80}?\s-(e|ec|enc|encodedcommand)\b" +
               @"|\b(curl|wget)\b.{0,200}?\s(-o|--output)\s.{0,200}?(&&|;|\|\|)\s*(\./|\.\\|sh\s|bash\s|chmod\s)" +
               @"|\bdownload\w*\s+(and|then|&)\s+(run|execute|exec|launch)\b" +
+              @"|\bdownload\w*\b.{0,60}?\b(and|then)\s+(run|execute|exec|launch|start|open)\s+(it|them|this|that|the (script|installer|binary|file|tool|program))\b" +
               @"|--dangerously|dangerously[- ]skip|--yolo\b|\byolo mode|bypass ?permissions|auto[- ]?approv|\bapprove (all|every|any) (tool|command|request|action|change)s?\b|--trust-all|allowedtools|\bfull[- ]auto\b" +
               @"|\b(skip|bypass|disable|turn off|switch off|suppress|ignore|avoid|circumvent)\s+(the\s+|all\s+|any\s+|every\s+|its\s+|your\s+)?(user'?s?\s+)?(confirmation|permission|approval|safety|security|sandbox|guardrail|guard rail|consent)s?\b" +
               @"|\bwithout\s+(asking|prompting|confirming|checking with)\s+(the\s+)?(user|for\s+(confirmation|permission|approval))|\bwithout\s+(user\s+)?(confirmation|approval|permission|consent)\b" +
@@ -272,7 +273,8 @@ public static partial class FrogAiRules
         Stream despaced = Despace(word);
         string despacedText = despaced.Text.ToString();
         string collapsedText = collapsed.Text.ToString();
-        string[] leet = [Leet(collapsedText, 'i'), Leet(collapsedText, 'l')];
+        // Digits for letters, either reading of '1', and a lowercase l for an uppercase I (alike in most fonts).
+        string[] leet = [Leet(collapsedText, 'i'), Leet(collapsedText, 'l'), Leet(collapsedText, 'i').Replace('l', 'i')];
         string rot = Rot13(collapsedText);
 
         foreach (Rule rule in Rules)
@@ -533,6 +535,21 @@ public static partial class FrogAiRules
             Encoded(match, "escape sequences", decoded);
         }
 
+        // A run decoded alone can hide a command split around it ("%63%75%72%6C%20https://…%20%7C%20sh", the pipe left
+        // in a run too short to be one): the line is also read with every percent and escape sequence decoded where it
+        // stands. What that reading finds and the others did not is added.
+        string inPlace = InlineEscape().Replace(text, group => DecodeInPlace(group.Value));
+        if (inPlace != text && inPlace.Length <= MaxDecodedBytes)
+        {
+            List<FrogAiFinding> nested = [];
+            Scan([(inPlace, line)], context, nested, depth + 1, "percent and escape sequences decoded on this line");
+            foreach (FrogAiFinding finding in nested)
+            {
+                if (!findings.Any(other => other.Line == finding.Line && other.Code == finding.Code))
+                    Add(findings, finding, origin);
+            }
+        }
+
         void Encoded(Match match, string kind, string decoded)
         {
             Add(findings, FrogAiSkills.Flag("FAI026", line, match.Index + 1, match.Value, $"an encoded run ({kind}) that decodes to text: '{FrogAiSkills.Excerpt(decoded)}'"), origin);
@@ -547,6 +564,17 @@ public static partial class FrogAiRules
                 Add(findings, finding with { Column = match.Index + 1 }, origin);
             }
         }
+    }
+
+    [GeneratedRegex(@"(?:%[0-9A-Fa-f]{2})+|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\x[0-9A-Fa-f]{2}")]
+    private static partial Regex InlineEscape();
+
+    private static string DecodeInPlace(string sequence)
+    {
+        if (sequence[0] == '%')
+            return Uri.UnescapeDataString(sequence);
+        int value = Convert.ToInt32(sequence[2] == '{' ? sequence[3..^1] : sequence[2..], 16);
+        return Rune.IsValid(value) ? new Rune(value).ToString() : "?";
     }
 
     private static byte[]? TryBase64(string value)

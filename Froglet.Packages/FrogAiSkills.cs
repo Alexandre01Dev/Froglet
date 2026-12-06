@@ -443,6 +443,10 @@ public static partial class FrogAiSkills
     [GeneratedRegex(@"^( *)([-+*]|[0-9]{1,3}[.)]) \S")]
     private static partial Regex ListItem();
 
+    // A marker followed by more than one space: with five, the item's text is an indented code block.
+    [GeneratedRegex(@"^ *([-+*]|[0-9]{1,3}[.)])  ")]
+    private static partial Regex SpacedListItem();
+
     [GeneratedRegex(@"^```([a-z0-9-]*) *$")]
     private static partial Regex FenceOpen();
 
@@ -455,8 +459,11 @@ public static partial class FrogAiSkills
     [GeneratedRegex(@"^=+ *$")]
     private static partial Regex SetextEquals();
 
-    [GeneratedRegex(@"^-{2,} *$")]
+    // One dash is enough to underline a Setext heading; a thematic break takes three (IsThematicBreak).
+    [GeneratedRegex(@"^-+ *$")]
     private static partial Regex Dashes();
+
+    private static bool IsThematicBreak(string stripped) => Dashes().IsMatch(stripped) && stripped.TrimEnd(' ').Length >= 3;
 
     [GeneratedRegex(@"&(#[0-9]{1,8}|#[xX][0-9A-Fa-f]{1,8}|[A-Za-z][A-Za-z0-9]{1,31});")]
     private static partial Regex Entity();
@@ -564,10 +571,8 @@ public static partial class FrogAiSkills
             if (stripped.StartsWith('>'))
             {
                 string inner = stripped.Length > 1 && stripped[1] == ' ' ? stripped[2..] : stripped[1..];
-                if (inner.TrimStart().StartsWith('>'))
-                    findings.Add(Refuse("FAI007", number, 1, line, "a quote inside a quote"));
-                if (inner.TrimStart().StartsWith("```", StringComparison.Ordinal) || inner.TrimStart().StartsWith("~~~", StringComparison.Ordinal))
-                    findings.Add(Refuse("FAI007", number, 1, line, "a code block inside a quote"));
+                if (ContainerContentProblem(inner, "a quote") is { } problem)
+                    findings.Add(Refuse("FAI007", number, 1, line, problem));
                 LexInline(inner, number, stripped.Length - inner.Length + indent, findings);
                 previous = Previous.Quote;
                 continue;
@@ -584,9 +589,13 @@ public static partial class FrogAiSkills
             if (stripped.StartsWith('#') && indent == 0 && !Heading().IsMatch(stripped))
                 findings.Add(Refuse("FAI007", number, 1, line, "a heading is 1 to 6 '#' and a space, then text"));
 
+            if (SpacedListItem().IsMatch(line))
+                findings.Add(Refuse("FAI007", number, 1, line, "a list item's text starts one space after its marker: more spaces make a hidden code block"));
             Match item = ListItem().Match(line);
             if (item.Success)
             {
+                if (ContainerContentProblem(line[(item.Groups[1].Length + item.Groups[2].Length + 1)..], "a list item") is { } problem)
+                    findings.Add(Refuse("FAI007", number, 1, line, problem));
                 LexInline(line[(item.Groups[1].Length + item.Groups[2].Length + 1)..], number, item.Groups[1].Length + item.Groups[2].Length + 1, findings);
                 previous = Previous.ListItem;
                 continue;
@@ -598,10 +607,31 @@ public static partial class FrogAiSkills
                 continue;
             }
             LexInline(stripped, number, indent, findings);
-            previous = Dashes().IsMatch(stripped) ? Previous.Blank : Previous.Paragraph;
+            previous = IsThematicBreak(stripped) ? Previous.Blank : Previous.Paragraph;
         }
         if (fenceLanguage is not null)
             findings.Add(Refuse("FAI007", fenceLine, 1, "```", "a code block that is never closed: everything after it, frog's own text included, would be read as code"));
+    }
+
+    /// <summary>
+    /// What is wrong with the text that follows a quote's '>' or a list item's marker, where Markdown starts new blocks:
+    /// more spaces (an indented code block), a code fence, a quote, a rule or a heading underline, a list item that has
+    /// one of these. Null when it is plain text.
+    /// </summary>
+    private static string? ContainerContentProblem(string content, string container)
+    {
+        if (content.StartsWith(' '))
+            return $"text inside {container} starts one space after its marker: more spaces make a hidden code block";
+        if (content.StartsWith("```", StringComparison.Ordinal) || content.StartsWith("~~~", StringComparison.Ordinal))
+            return $"a code block inside {container}: put it at the margin, after a blank line";
+        if (content.StartsWith('>'))
+            return container == "a quote" ? "a quote inside a quote" : $"a quote inside {container}";
+        if (SetextEquals().IsMatch(content) || Dashes().IsMatch(content) || StarRule().IsMatch(content))
+            return $"a rule or a heading underline inside {container}";
+        if (SpacedListItem().IsMatch(content))
+            return $"a list item inside {container} whose text starts more than one space after its marker";
+        Match item = ListItem().Match(content);
+        return item.Success ? ContainerContentProblem(content[(item.Groups[1].Length + item.Groups[2].Length + 1)..], container) : null;
     }
 
     private static bool PreviousIsList(string[] lines, int index, int start)
