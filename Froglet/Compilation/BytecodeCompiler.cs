@@ -701,6 +701,7 @@ internal sealed partial class BytecodeCompiler
         if (FletTypeFacts.IsListType(baseTypeName))
         {
             Emit(OpCode.CreateList, 0, span);
+            TagCreatedListForm(EncodeRuntimeTypeName(_currentModule, baseTypeName));
             return baseTypeName;
         }
         if (FletTypeFacts.IsMapType(baseTypeName))
@@ -3710,7 +3711,10 @@ internal sealed partial class BytecodeCompiler
         if (isSupportedMap)
             Emit(OpCode.CreateMap, 0, construction.Span);
         else if (isSupportedList)
+        {
             Emit(OpCode.CreateList, 0, construction.Span);
+            TagCreatedListForm(EncodeRuntimeTypeName(_currentModule, construction.Type.Name));
+        }
         else
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), construction.Span);
     }
@@ -6234,9 +6238,30 @@ internal sealed partial class BytecodeCompiler
     private void EmitTypeCheck(TypeReferenceSyntax type, TextSpan span) =>
         EmitTypeCheck(type.Name, span);
 
-    private void EmitTypeCheck(string typeName, TextSpan span) =>
-        Emit(OpCode.CheckType,
-            AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, typeName))), span);
+    private void EmitTypeCheck(string typeName, TextSpan span)
+    {
+        string runtimeTypeName = EncodeRuntimeTypeName(_currentModule, typeName);
+        TagCreatedListForm(runtimeTypeName);
+        Emit(OpCode.CheckType, AddConstant(FletValue.FromString(runtimeTypeName)), span);
+    }
+
+    /// <summary>
+    /// A list built by the instruction just emitted and checked against a list type at once — <c>List&lt;UInt8&gt; xs =
+    /// [a, b]</c>, a field, a parameter default — is told the form its element type asks for, in the second operand
+    /// of its <c>CreateList</c>. Only a representation: a list that receives a value its form cannot hold widens
+    /// itself (FletList), so a hint never changes what a program computes.
+    /// </summary>
+    private void TagCreatedListForm(string listTypeName)
+    {
+        if (_instructions.Count == 0)
+            return;
+        Instruction last = _instructions[^1];
+        if (last.OpCode != OpCode.CreateList || last.Operand2 != 0)
+            return;
+        FletListForm form = FletListForms.ForListType(listTypeName);
+        if (form != FletListForm.General)
+            _instructions[^1] = last with { Operand2 = (int)form };
+    }
 
     private static string? NormalizeRuntimeTypeName(
         ModuleState module, string typeName, Func<ModuleState, string, string> normalizeTypeName)

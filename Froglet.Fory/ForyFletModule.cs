@@ -216,13 +216,9 @@ public sealed class ForyFletModule : IFletModule
         }
     }
 
-    internal static FletValue ToByteList(IFletObjectRuntime runtime, ReadOnlySpan<byte> bytes)
-    {
-        long[] items = new long[bytes.Length];
-        for (int index = 0; index < items.Length; index++)
-            items[index] = bytes[index];
-        return runtime.AdoptIntegerList(items);
-    }
+    /// <summary>Bytes as a <c>List&lt;UInt8&gt;</c>: one byte per element, as the list type stores them.</summary>
+    internal static FletValue ToByteList(IFletObjectRuntime runtime, ReadOnlySpan<byte> bytes) =>
+        runtime.AdoptByteList(bytes.ToArray());
 
     internal static FletValue Ok(FletValue value) =>
         FletValue.FromEnumOwning(FletTypeFacts.Result, "Ok", [value]);

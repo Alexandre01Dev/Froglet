@@ -1174,9 +1174,10 @@ public sealed partial class FletVirtualMachine
                     if (check is not null && !check.Accepts(stack[start + index]))
                         return -1;
                 }
-                FletValue[] fields = stack.AsSpan(start, fieldCount).ToArray();
+                // Up to four fields held in the record itself: one object, not an object and an array.
+                FletRecordValue record = FletInlineRecordValue.Create(site.Record!, stack.AsSpan(start, fieldCount));
                 stack.AsSpan(start, fieldCount).Clear();
-                stack[start] = FletValue.FromRecordOwning(site.Record!, fields);
+                stack[start] = FletValue.FromRecordValue(record);
                 return start + 1;
             }
 

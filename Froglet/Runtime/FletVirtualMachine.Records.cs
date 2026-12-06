@@ -85,7 +85,7 @@ public sealed partial class FletVirtualMachine
             return Error("FLET9016", "Record bytecode contains an invalid field count.", instruction.Span);
 
         int start = _stackPointer - count;
-        FletValue[] fields = _stack.AsSpan(start, count).ToArray();
+        ReadOnlySpan<FletValue> fields = _stack.AsSpan(start, count);
         for (int index = 0; index < count; index++)
         {
             if (!IsRuntimeValueAssignableTo(
@@ -97,11 +97,11 @@ public sealed partial class FletVirtualMachine
                     instruction.Span);
             }
         }
+        // Copied off the stack once: into the record itself up to four fields, into its one array beyond.
+        FletRecordValue record = FletInlineRecordValue.Create(definition, fields);
         Array.Clear(_stack, start, count);
         _stackPointer = start;
-        // `fields` was copied off the stack a moment ago and is reachable from nowhere else, so the record
-        // takes it rather than copying it a second time.
-        Push(FletValue.FromRecordOwning(definition, fields));
+        Push(FletValue.FromRecordValue(record));
         return null;
     }
 

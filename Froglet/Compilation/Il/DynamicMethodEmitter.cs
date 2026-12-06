@@ -847,11 +847,21 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitObjectFieldStore(il, instruction, state, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CreateList when instruction.Operand > 0 &&
+                                             FletListForms.FromOperand(instruction.Operand2) is
+                                                 FletListForm.General or FletListForm.Int64 &&
                                              state.Stack.Skip(state.Stack.Count - instruction.Operand).All(IsInt64):
                 EmitIntegerArray(il, instruction.Operand);
                 il.Emit(OpCodes.Ldsfld, contextField);
                 EmitSwapTwo(il, typeof(long[]), typeof(int));
                 il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.CreateIntegerList)));
+                break;
+            case FletOpCode.CreateList when FletListForms.FromOperand(instruction.Operand2) != FletListForm.General:
+                // The form the list's static type asks for: a List<UInt8> starts as a byte array.
+                EmitDynamicArray(il, state, instruction.Operand);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                EmitSwapTwo(il, typeof(FletValue[]), typeof(int));
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+                il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.CreateListOfForm)));
                 break;
             case FletOpCode.CreateList:
                 EmitDynamicArray(il, state, instruction.Operand);

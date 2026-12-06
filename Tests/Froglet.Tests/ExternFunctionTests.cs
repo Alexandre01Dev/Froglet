@@ -519,6 +519,162 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     }
 
     [Fact]
+    public void ABoolALibraryWroteAsAnyNonZeroByteIsTrueAndCrossesBackAsOne()
+    {
+        // A List<Bool> held as bools is handed to the library as it is. What the library writes there must still
+        // read as a Froglet Bool, and cross the next call as the 1 a C bool is, as when it was copied element by
+        // element. (Natively the list is the C array itself, so the byte stays 2: C leaves that to the library.)
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_mark_flags(flags: List<Bool>)
+            extern "frogtest" fun ft_count_ones(flags: List<Bool>): Int
+            fun kernel(iterations: Int): Int {
+                List<Bool> flags = [false, false, false, false, false, false];
+                ft_mark_flags(flags);
+                Int total = 0;
+                for (flag in flags) { if (flag == true) { total += 1; } }
+                if (flags[0] == flags[3]) { total += 10; }
+                if (flags.contains(true)) { total += 100; }
+                return total + flags.indexOf(true) * 1000 + ft_count_ones(flags) * 10000;
+            }
+            """, host);
+
+        Assert.Equal("ok 20112", RunOnVirtualMachine(module, host, 1));
+        Assert.Equal("ok 20112", RunOnIl(module, host, 1));
+    }
+
+    [Fact]
+    public void EveryBoolListOfOneCallIsReadBackAsBools()
+    {
+        // Two lists held as bools in one call are both handed over as they are, and both are read back as Bools.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_mark_both(first: List<Bool>, second: List<Bool>)
+            extern "frogtest" fun ft_count_ones(flags: List<Bool>): Int
+            fun kernel(iterations: Int): Int {
+                List<Bool> first = [false, false, false, false];
+                List<Bool> second = [false, false, false];
+                ft_mark_both(first, second);
+                return ft_count_ones(first) * 10 + ft_count_ones(second);
+            }
+            """, host);
+
+        Assert.Equal("ok 21", RunOnVirtualMachine(module, host, 1));
+        Assert.Equal("ok 21", RunOnIl(module, host, 1));
+    }
+
+    [Fact]
+    public void WhatALibraryWritesInAListBeingIteratedIsNotAMutation()
+    {
+        // The library writes the list's own array, which moves no version: the loop goes on, and each element is
+        // read as the library left it.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_invert_u8(bytes: List<UInt8>)
+            fun kernel(iterations: Int): Int {
+                List<UInt8> bytes = [1, 2, 3];
+                Int total = 0;
+                for (value in bytes) { ft_invert_u8(bytes); total += value; }
+                return total * 1000 + bytes[0];
+            }
+            """, host);
+
+        Assert.Equal("ok 257254", RunOnVirtualMachine(module, host, 1));
+        Assert.Equal("ok 257254", RunOnIl(module, host, 1));
+    }
+
+    [Theory]
+    [InlineData(5L, "ok 6")]
+    [InlineData(300L, "error FLET2005")]
+    public void ARefListIsItsElementsAloneWhateverItsForm(long first, string expected)
+    {
+        // `ref bytes: List<UInt8>` is one pointer and no count. A list held as bytes is that pointer; one that had to
+        // widen to hold 300 is checked element by element, as before.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_zero_first(ref bytes: List<UInt8>)
+            fun kernel(iterations: Int): Int {
+                List<UInt8> bytes = [1, 6];
+                bytes[0] = 7;
+                bytes.add(iterations);
+                ft_zero_first(ref bytes);
+                return bytes[0] + bytes[1] + bytes.length - 3;
+            }
+            """, host);
+
+        Assert.Equal(expected, RunOnVirtualMachine(module, host, first));
+        Assert.Equal(expected, RunOnIl(module, host, first));
+    }
+
+    [Fact]
+    public void AListPassedTwiceIsOneArrayToTheLibraryAndAnEmptyListIsNoArray()
+    {
+        // Natively a list is its C array, so a library given one list twice reads what it wrote through the other
+        // parameter. An empty list is a null pointer, at the C width or checked element by element (UInt64), and a
+        // UInt64 list is copied element by element in and out.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_second_plus_one(first: List<UInt8>, second: List<UInt8>)
+            extern "frogtest" fun ft_is_null_u8(bytes: List<UInt8>): Int
+            extern "frogtest" fun ft_is_null_u64(values: List<UInt64>): Int
+            extern "frogtest" fun ft_sum_u64(values: List<UInt64>): Int
+            fun kernel(iterations: Int): Int {
+                List<UInt8> bytes = [1, 2];
+                ft_second_plus_one(bytes, bytes);
+                List<UInt8> noBytes = [];
+                List<UInt64> none = [];
+                List<UInt64> wide = [7, 20];
+                return bytes[0] + ft_is_null_u8(noBytes) * 10 + ft_is_null_u64(none) * 100 + ft_sum_u64(wide) * 1000;
+            }
+            """, host);
+
+        Assert.Equal("ok 27113", RunOnVirtualMachine(module, host, 1));
+        Assert.Equal("ok 27113", RunOnIl(module, host, 1));
+    }
+
+    [Theory]
+    [InlineData(20L, "ok 27")]
+    [InlineData(-1L, "error FLET2005")]
+    public void AListOfUInt64TheHostBuiltIsCopiedAndSignChecked(long element, string expected)
+    {
+        // A list the host builds from values is held in the general form, and a UInt64 parameter has no list form
+        // of its own width either. Such a list must be copied and each element checked for a sign, never pinned
+        // as if the general form were already the C array.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_sum_u64(values: List<UInt64>): Int
+            fun kernel(values: List<UInt64>): Int {
+                return ft_sum_u64(values);
+            }
+            """, host);
+        FletList values = new(1, [FletValue.FromInteger(7), FletValue.FromInteger(element)]);
+        Assert.Equal(FletListForm.General, values.Form);
+
+        using FletVirtualMachine machine = new(module, host);
+        Assert.True(machine.Execute().IsSuccess);
+        FletExecutionResult call = machine.InvokeFunction("kernel", [FletValue.FromList(values)]);
+        Assert.Equal(expected, call.IsSuccess ? Format(call.Value) : $"error {call.Error?.Code}");
+    }
+
+    [Fact]
     public void AnAppendTheVirtualMachineLeavesUncheckedIsRefusedNatively()
     {
         // `add` stores what it is given on the virtual machine, so a List<UInt8> there can hold 300. A
@@ -1033,6 +1189,32 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             }
             FT_EXPORT void ft_invert_u8(uint8_t *bytes, size_t count) {
                 for (size_t index = 0; index < count; index++) bytes[index] = (uint8_t)(255u - bytes[index]);
+            }
+            FT_EXPORT void ft_mark_flags(bool *flags, size_t count) {
+                /* A library that writes a C bool as any non-zero byte: 2 here, which C reads as true. */
+                for (size_t index = 0; index < count; index++) ((unsigned char *)flags)[index] = index % 3 == 0 ? 2 : 0;
+            }
+            FT_EXPORT void ft_mark_both(bool *first, size_t count, bool *second, size_t length) {
+                ft_mark_flags(first, count);
+                ft_mark_flags(second, length);
+            }
+            FT_EXPORT int64_t ft_count_ones(const bool *flags, size_t count) {
+                int64_t total = 0;
+                for (size_t index = 0; index < count; index++) total += ((const unsigned char *)flags)[index] == 1 ? 1 : 0;
+                return total;
+            }
+            FT_EXPORT void ft_zero_first(uint8_t *bytes) { bytes[0] = 0; }
+            FT_EXPORT void ft_second_plus_one(uint8_t *first, size_t count, const uint8_t *second, size_t length) {
+                (void)count; (void)length;
+                first[0] = (uint8_t)(second[0] + 2);
+                first[1] = (uint8_t)(second[0] + 1);
+            }
+            FT_EXPORT int64_t ft_is_null_u8(const uint8_t *bytes, size_t count) { (void)count; return bytes == NULL; }
+            FT_EXPORT int64_t ft_is_null_u64(const uint64_t *values, size_t count) { (void)count; return values == NULL; }
+            FT_EXPORT int64_t ft_sum_u64(const uint64_t *values, size_t count) {
+                int64_t total = 0;
+                for (size_t index = 0; index < count; index++) total += (int64_t)values[index];
+                return total;
             }
             FT_EXPORT int64_t ft_sum_u8(const uint8_t *bytes, size_t count) {
                 int64_t total = 0;

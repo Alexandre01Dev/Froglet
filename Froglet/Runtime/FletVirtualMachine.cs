@@ -1059,8 +1059,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         FletObject value, FletValueDisplayContext context, int depth) =>
         GetObjectDisplayString(value, context, depth);
 
-    FletValue IFletObjectRuntime.CreateDefaultList() =>
-        FletValue.FromList(new FletList(_nextObjectIdentity++, []));
+    FletValue IFletObjectRuntime.CreateDefaultList(FletListForm form) =>
+        FletValue.FromList(FletList.CreateEmpty(_nextObjectIdentity++, form));
 
     FletValue IFletObjectRuntime.CreateDefaultMap() =>
         FletValue.FromMap(new FletMap(_nextObjectIdentity++, []));
@@ -1070,6 +1070,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
     FletValue IFletObjectRuntime.AdoptIntegerList(long[] ownedItems) =>
         FletValue.FromList(FletList.AdoptIntegers(_nextObjectIdentity++, ownedItems));
+
+    FletValue IFletObjectRuntime.AdoptByteList(byte[] ownedBytes) =>
+        FletValue.FromList(FletList.AdoptBytes(_nextObjectIdentity++, ownedBytes));
 
     BytecodeModule IFletObjectRuntime.Module => _module;
 
@@ -1692,11 +1695,13 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         }
 
         int start = _stackPointer - count;
-        FletValue[] values = _stack.AsSpan(start, count).ToArray();
+        // One array, straight off the stack, in the narrowest form that holds every element and the static type
+        // allows: a List<UInt8> literal is a byte array, a List<Int> one a long array.
+        FletList list = FletList.Create(
+            _nextObjectIdentity++, _stack.AsSpan(start, count), FletListForms.FromOperand(instruction.Operand2));
         Array.Clear(_stack, start, count);
         _stackPointer = start;
-        // `values` was copied off the stack a moment ago, so the list takes it rather than copying it again.
-        Push(FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, values)));
+        Push(FletValue.FromList(list));
         return null;
     }
 
