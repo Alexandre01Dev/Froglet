@@ -7,6 +7,13 @@ namespace Froglet.ProjectSystem;
 
 internal static class FletProjectManifestLoader
 {
+    /// <summary>
+    /// <c>forbid net, process</c>: capabilities, host modules or packages nobody in the project may use. The block
+    /// grammar knows it (a statement of names), the line format reads it as a line; both go to
+    /// <see cref="FletProjectForbidsReader"/> (FLET1526). No host may claim the word: a forbid is always enforced.
+    /// </summary>
+    public const string ForbidKeyword = "forbid";
+
     public static FletProjectManifestResult Discover(
         string sourceFilePath,
         IReadOnlyList<IFletManifestDirectiveProvider>? providers = null)
@@ -15,8 +22,7 @@ internal static class FletProjectManifestLoader
         string? directoryPath = Path.GetDirectoryName(fullSourcePath);
         while (directoryPath is not null)
         {
-            string manifestPath = Path.Combine(directoryPath, FletProjectManifest.DefaultFileName);
-            if (File.Exists(manifestPath))
+            if (FletProjectManifest.FindIn(directoryPath) is { } manifestPath)
                 return Read(manifestPath, providers);
 
             DirectoryInfo? parent = Directory.GetParent(directoryPath);
@@ -174,7 +180,7 @@ internal static class FletProjectManifestLoader
         "project", "dependencies", "features", "extensions", "authors",
         "include", "feature", "package", "startup", "edition", "blackbox",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream", "forbid", "targets",
+        "dependency", "native", "registry", "capabilities", "upstream", ForbidKeyword, "targets",
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios"
     };
@@ -367,9 +373,11 @@ internal static class FletProjectManifestLoader
             return;
         }
 
-        if (string.Equals(keyword, FletProjectForbidsReader.Keyword, StringComparison.Ordinal))
+        if (string.Equals(keyword, ForbidKeyword, StringComparison.Ordinal))
         {
-            FletProjectForbidsReader.ParseLine(parts, entry.Line, source, span, state.Forbids, diagnostics);
+            // Read, never skipped, not even by a tolerant reader, and never a host's: a forbid that is not enforced
+            // would let in what the project means to keep out.
+            FletProjectForbidsReader.ParseEntry(entry, source, state.Forbids, diagnostics);
             return;
         }
 

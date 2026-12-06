@@ -41,7 +41,7 @@ public sealed class FrogForbidTests : IDisposable
         Assert.Equal(["net", "ffi"], forbids.Capabilities);
         Assert.Equal(2, forbids.Capability("net")!.Line);
         Assert.Equal("forbid ffi net", forbids.Capability("net")!.Text);
-        Assert.Equal("line 2 of froglet.fletproj ('forbid ffi net')", forbids.Capability("net")!.Origin);
+        Assert.Equal("line 2 of project.pad ('forbid ffi net')", forbids.Capability("net")!.Origin);
         Assert.Null(forbids.Capability("fs"));
         Assert.NotNull(forbids.Module("std.process"));
         Assert.NotNull(forbids.Module("std.process.child"));
@@ -76,7 +76,7 @@ public sealed class FrogForbidTests : IDisposable
         FletProjectManifestResult result = FletProjectManifest.Parse("include std\n" + lines);
         Assert.False(result.IsSuccess);
         Diagnostic diagnostic = Assert.Single(result.Diagnostics);
-        Assert.Equal("FLET1522", diagnostic.Code);
+        Assert.Equal("FLET1526", diagnostic.Code);
         // Reported on the forbid line, where a person (and the language server) looks.
         int forbidLine = ("include std\n" + lines).Split('\n').ToList().FindIndex(line => line.StartsWith("forbid", StringComparison.Ordinal)) + 1;
         if (lines.Contains("forbid net\nforbid net"))
@@ -349,7 +349,7 @@ public sealed class FrogForbidTests : IDisposable
     public Task AModuleNameIsCheckedPastItsFirstCharacter(string line) => Run(() =>
     {
         FletProjectManifestResult result = FletProjectManifest.Parse("include std\n" + line);
-        Assert.Equal("FLET1522", Assert.Single(result.Diagnostics).Code);
+        Assert.Equal("FLET1526", Assert.Single(result.Diagnostics).Code);
         // Digits and '_' after the first character are part of a name.
         Assert.NotNull(Manifest("include std\nforbid module my_mod2.sub_1\n").Forbids.Module("my_mod2.sub_1"));
     });
@@ -410,7 +410,23 @@ public sealed class FrogForbidTests : IDisposable
         Assert.Equal(["your project", "alpha 1.0.0", "mid 1.0.0"], FrogInstaller.ChainTo(graph, "mid"));
         Assert.Equal(["your project", "alpha 1.0.0"], FrogInstaller.ChainTo(graph, "alpha"));
         Assert.Equal(["your project"], FrogInstaller.ChainTo(graph, "absent"));
+
+        // Two ways as short: the roots, then each package's dependencies, in name order.
+        FletDependencyLock ties = new(
+            new Dictionary<string, string> { ["zeta"] = "^1.0.0", ["alpha"] = "^1.0.0", ["ghost"] = "^1.0.0" },
+            [Locked("zeta", "deep"), Locked("alpha", "b", "a"), Locked("a", "leaf"), Locked("b", "leaf"), Locked("deep"),
+             Locked("leaf", "bottom"), Locked("bottom")]);
+        Assert.Equal(["your project", "alpha 1.0.0", "a 1.0.0", "leaf 1.0.0"], FrogInstaller.ChainTo(ties, "leaf"));
+        // Four levels down, through every level of the queue; a root the lock does not hold is passed over.
+        Assert.Equal(["your project", "alpha 1.0.0", "a 1.0.0", "leaf 1.0.0", "bottom 1.0.0"], FrogInstaller.ChainTo(ties, "bottom"));
+        Assert.Equal(["your project", "ghost"], FrogInstaller.ChainTo(ties, "ghost"));
     });
+
+    [Theory(Timeout = Timeout)]
+    [InlineData("forbid module\n", "'forbid module' needs at least one module name.")]
+    [InlineData("forbid package\n", "'forbid package' needs at least one package name.")]
+    public Task AnEmptyModuleOrPackageForbidSaysWhichNameIsMissing(string line, string expected) => Run(() =>
+        Assert.Equal(expected, Assert.Single(FletProjectManifest.Parse("include std\n" + line).Diagnostics).Message));
 
     [Fact(Timeout = Timeout)]
     public async Task AModuleForbidAmongCapabilityForbidsStillScansTheArchive()
@@ -455,7 +471,7 @@ public sealed class FrogForbidTests : IDisposable
     [InlineData("forbid net\n", "it declares the 'net' capability (network access")]
     public async Task AnInstalledPackageSaysWhyTheForbidRefusesIt(string forbid, string expected)
     {
-        // geo comes in through weather: a direct dependency the manifest forbids would contradict it (FLET1522).
+        // geo comes in through weather: a direct dependency the manifest forbids would contradict it (FLET1526).
         FrogFolderRegistry registry = Registry();
         await Publish(registry, Lib("geo", "1.0.0", "net", Pure));
         await Publish(registry, Lib("weather", "1.0.0", null, Pure, dependencies: "dependency geo ^1.0.0\n"));
@@ -550,12 +566,12 @@ public sealed class FrogForbidTests : IDisposable
         FrogSearchFilter.Result result = await FrogSearchFilter.ApplyAsync(hits, forbids, counting);
         FrogSearchHit clock = Assert.Single(result.Shown);
         Assert.Equal(("clock", "1.5.0"), (clock.Name, clock.Version));
-        Assert.Equal("needs 'net', forbidden by line 2 of froglet.fletproj ('forbid net')", Assert.Single(result.Hidden).Reason);
+        Assert.Equal("needs 'net', forbidden by line 2 of project.pad ('forbid net')", Assert.Single(result.Hidden).Reason);
 
         // Without capabilities in the hits, the reason comes from the index.
         FrogSearchHit[] bare = hits.Select(hit => hit with { Capabilities = null }).ToArray();
         FrogSearchFilter.Result fromIndex = await FrogSearchFilter.ApplyAsync(bare, forbids, registry);
-        Assert.Equal("needs 'net', forbidden by line 2 of froglet.fletproj ('forbid net')", Assert.Single(fromIndex.Hidden).Reason);
+        Assert.Equal("needs 'net', forbidden by line 2 of project.pad ('forbid net')", Assert.Single(fromIndex.Hidden).Reason);
 
         // No capability forbidden: nothing is looked up.
         counting.Reads.Clear();

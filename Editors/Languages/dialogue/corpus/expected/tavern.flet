@@ -1,0 +1,33 @@
+// Generated from tavern by the dialogue language. Do not edit.
+include "../runtime/dialogue.flet" as __dlg;
+
+export enum TavernScene { intro, bar, outside }
+
+// The dialogue, built from the header's parameters: the holes read them.
+export class Tavern {
+    __dlg.Dialogue dialogue;
+
+    init(name: String, gold: Int) {
+        var __d = __dlg.Dialogue("tavern");
+        __d.scene(str(TavernScene.intro), [
+            __dlg.say("Barkeep", __wb_String("Welcome, " + str(name) + ". You have " + str(gold) + " gold.")),
+            __dlg.choice(__wb_String("Order a drink"), str(TavernScene.bar), __wb_Bool(gold >= 5)),
+            __dlg.choice(__wb_String("Step outside"), str(TavernScene.outside), true)
+        ]);
+        __d.scene(str(TavernScene.bar), [
+            __dlg.say("Barkeep", __wb_String("That will be 5 gold. " + "\"" + "Cheers!" + "\"")),
+            __dlg.choice(__wb_String("Back to the door"), str(TavernScene.outside), true)
+        ]);
+        __d.scene(str(TavernScene.outside), [
+            __dlg.say("Narrator", __wb_String("The night is cold; " + str(name) + " walks home."))
+        ]);
+        this.dialogue = __d;
+    }
+
+    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.
+    fun run(start: TavernScene, picks: List<Int>): Int {
+        return this.dialogue.run(str(start), picks);
+    }
+}
+fun __wb_Bool(value: Bool): Bool { return value; }
+fun __wb_String(value: String): String { return value; }

@@ -46,31 +46,53 @@ public static class FletManifestMigration
     private const string Indent = "    ";
 
     /// <summary>
-    /// The warning tools show for a manifest in the line format, at its first directive; null for a project block.
+    /// The warning tools show for a manifest of the old kind — written in the line format, or named
+    /// <see cref="FletProjectManifest.LegacyFileName"/>, or both — at its first directive (its <c>project</c> keyword for
+    /// a block); null for a <see cref="FletProjectManifest.DefaultFileName"/> holding a project block.
     /// </summary>
-    public static Diagnostic? LineFormatWarning(string text, string filePath)
+    public static Diagnostic? LegacyWarning(string text, string filePath)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(filePath);
-        if (FletManifestSyntax.IsBlock(text))
+        bool lines = !FletManifestSyntax.IsBlock(text);
+        bool legacyName = FletProjectManifest.IsLegacyFileName(filePath);
+        if (!lines && !legacyName)
             return null;
+
         SourceText source = SourceText.From(text, filePath);
         TextSpan span = new(0, 0);
-        foreach (OldLine line in SplitLines(text))
+        if (lines)
         {
-            if (line.Words is { Count: > 0 } words)
+            foreach (OldLine line in SplitLines(text))
             {
-                span = TextSpan.FromBounds(words[0].Span.Start, words[^1].Span.End);
-                break;
+                if (line.Words is { Count: > 0 } words)
+                {
+                    span = TextSpan.FromBounds(words[0].Span.Start, words[^1].Span.End);
+                    break;
+                }
             }
         }
-        return new Diagnostic(
-            LineFormatCode,
-            $"{Path.GetFileName(filePath)} is written in the line format, which is read until " +
-            $"{EndOfSupport:yyyy-MM-dd}. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).",
-            filePath,
-            span,
-            source.GetPosition(span.Start))
+        else
+        {
+            // The keyword IsBlock found, after the blanks and comments: not a "project" written in a comment.
+            span = new TextSpan(FletManifestSyntax.SkipBlanksAndComments(text, 0), "project".Length);
+        }
+
+        string name = Path.GetFileName(filePath);
+        string until = EndOfSupport.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string message = (lines, legacyName) switch
+        {
+            (true, true) =>
+                $"{name} is the old manifest: its name and its line format are read until {until}. 'frog migrate' " +
+                $"converts it to the project block in {FletProjectManifest.DefaultFileName} (Docs/MANIFEST.md).",
+            (true, false) =>
+                $"{name} is written in the line format, which is read until {until}. Convert it to the project block " +
+                "with 'frog migrate' (Docs/MANIFEST.md).",
+            _ =>
+                $"{name} is the manifest's old name, read until {until}. Rename it " +
+                $"{FletProjectManifest.DefaultFileName} ('frog migrate' does it).",
+        };
+        return new Diagnostic(LineFormatCode, message, filePath, span, source.GetPosition(span.Start))
         {
             Severity = FletDiagnosticSeverity.Warning
         };
@@ -131,6 +153,9 @@ public static class FletManifestMigration
     private static List<OldLine> SplitLines(string text)
     {
         List<OldLine> lines = [];
+        // An empty text has no line, not one blank line that would open the converted block.
+        if (text.Length == 0)
+            return lines;
         int lineStart = 0;
         while (lineStart <= text.Length)
         {
@@ -548,7 +573,7 @@ public static class FletManifestMigration
     private static readonly Regex Integer = new(@"^[0-9]+$", RegexOptions.CultureInvariant);
 
     /// <summary>Whether <paramref name="text"/> reads back as one name of the block (Docs/MANIFEST.md §2).</summary>
-    internal static bool IsBareName(string text)
+    public static bool IsBareName(string text)
     {
         if (text.Length == 0 || text is "true" or "false")
             return false;

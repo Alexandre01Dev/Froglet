@@ -21,7 +21,7 @@ namespace Froglet.Compilation;
 /// </para>
 /// <para>
 /// Native code is opt-in twice. The host has to allow it (<c>FletHostBuilder.AllowNativeLibraries</c>), because
-/// the host is the process the library is loaded into; and a project governed by <c>froglet.fletproj</c> has to
+/// the host is the process the library is loaded into; and a project governed by <c>project.pad</c> has to
 /// list each library with <c>native &lt;name&gt;</c>. A library package lists the libraries its own externs bind in
 /// its own manifest, and the project consents by granting it the <c>ffi</c> capability (<c>frog.lock</c>), so a
 /// dependency cannot start loading native code without the project saying so.
@@ -31,7 +31,7 @@ internal sealed partial class BytecodeCompiler
 {
     private readonly List<FletExternFunction> _externs = [];
 
-    private void DeclareExternFunction(FunctionDeclarationSyntax function, bool isExported = false)
+    private void DeclareExternFunction(FunctionDeclarationSyntax function, bool isExported = false, bool refused = false)
     {
         string name = function.Identifier.Text;
         if (function.HasBody)
@@ -45,7 +45,7 @@ internal sealed partial class BytecodeCompiler
         ValidateParameterDefaults(function.Parameters, allowDefaults: true);
         ValidateTypeReference(function.ReturnType);
 
-        int externId = TryCreateExtern(function, out FletExternFunction? declaration)
+        int externId = !refused && TryCreateExtern(function, out FletExternFunction? declaration)
             ? AddExtern(declaration!, function)
             : -1;
 
@@ -72,9 +72,7 @@ internal sealed partial class BytecodeCompiler
     {
         declaration = null;
         string name = function.Identifier.Text;
-        TextSpan headerSpan = TextSpan.FromBounds(
-            function.ExternKeyword!.Span.Start,
-            function.ExternLibrary!.Span.End);
+        TextSpan headerSpan = function.ExternHeaderSpan;
         bool valid = true;
 
         string? library = function.ExternLibraryName;
@@ -307,7 +305,7 @@ internal sealed partial class BytecodeCompiler
             parameters.ToArray(),
             returnType,
             _currentModule.Source.SourceIndex,
-            function.Span,
+            MapGlueSpan(function.Span),
             freeSymbol)
         {
             ForeignLanguage = foreign ? foreignLanguage : null,
@@ -415,7 +413,8 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private void CompileExternBody(FunctionBuilder function)
     {
-        TextSpan span = function.Body.CloseBraceToken.Span;
+        // Glue's raw extern fails at the declaration the glue was written for (FletExternGlueSynthesis).
+        TextSpan span = MapGlueSpan(function.Body.CloseBraceToken.Span);
         if (function.ExternId < 0)
         {
             // Already reported; the module is not produced, but the function still needs a well-formed body.

@@ -44,6 +44,7 @@ internal sealed partial class Cli
         [
             ("new <name>", "create a project in a new folder (--template app|lib|game|web)"),
             ("init [folder]", "make a project of an existing folder"),
+            ("migrate [folder]", $"rewrite {FletProjectManifest.DefaultFileName} as a project block (--recursive, --check)"),
         ]);
         Section("Develop",
         [
@@ -51,10 +52,12 @@ internal sealed partial class Cli
             ("build --lib [file.flet]", "a C library of the exported functions, and its header"),
             ("build --target web [site]", "a site or module as plain HTML, CSS and JavaScript"),
             ("check [file.flet…]", "compile without running and show every problem"),
+            ("lower <file> [--map]", "the Froglet a file of a workbench language becomes"),
             ("test [file|folder…]", "run the *_test.flet files"),
             ("explain <code>", "what a diagnostic means, with an example and its fix"),
             ("debug", "the debug adapter an editor starts (Debug Adapter Protocol)"),
             ("trace [app] [--list]", "the engine's newest black box report (resume.md)"),
+            ("diagnose [file.flet]", "run instrumented under Tracy: a capture and a black box report"),
         ]);
         Section("Dependencies",
         [
@@ -92,7 +95,7 @@ internal sealed partial class Cli
             ("-h, --help", "detailed help: frog help <command>"),
         ]);
         _out.Line();
-        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' line, else the"));
+        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' entry, else the"));
         _out.Line(_out.Dim($"  'registry' of {DisplayPath(FrogUserConfig.DefaultPath)} (frog setup writes it), else the local"));
         _out.Line(_out.Dim($"  folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
         _out.Line();
@@ -167,6 +170,23 @@ internal sealed partial class Cli
             "A folder that already holds .flet files only gains a manifest and a .gitignore;",
             "an empty one gets the whole template, as frog new would write it.",
         ]),
+        ["migrate"] = ("migrate [folder] [--recursive] [--check]",
+        [
+            $"Rewrites {FletProjectManifest.DefaultFileName} from the line format (name ecs, version 0.1.0…) to the",
+            "project block (project ecs { version = \"0.1.0\" … }), keeping every comment.",
+            "The new text is read back and must say exactly what the old one said, or",
+            $"nothing is written. The line format is read until {FletManifestMigration.EndOfSupport:yyyy-MM-dd}.",
+            "--recursive converts every project below the folder; --check writes nothing",
+            "and exits with 1 when a manifest is still in the line format.",
+        ]),
+        ["lower"] = ("lower <file> [--map]",
+        [
+            "Prints the typed Froglet a file of a workbench language becomes (a language declared",
+            "as data in a .fgram file: Docs/DESIGN-LANG-WORKBENCH.md), as frog compiles it when a",
+            ".flet file includes it. --map prints the source map instead: which generated text",
+            "comes from which source text. Languages are found in the project's",
+            ".froglet/languages, its packages' languages, FROGLET_LANGUAGES and beside frog.",
+        ]),
         ["check"] = ("check [file.flet…]",
         [
             "Compiles without running anything and prints every error and warning with the",
@@ -209,7 +229,7 @@ internal sealed partial class Cli
         ]),
         ["add"] = ("add <package>[@range]… | git+https://host/user/repo@<tag> | github:user/repo@<tag> [--allow-new]",
         [
-            "Adds a 'dependency' line to the manifest, then installs.",
+            "Adds the package to the manifest's dependencies, then installs.",
             "Without a range, takes the latest published version with a '^': json → json ^1.4.0.",
             "Examples: frog add json   frog add json@~1.2   frog add text@\">=0.3 <0.5\"",
             "",
@@ -305,6 +325,33 @@ internal sealed partial class Cli
             "~/Library/Logs/FrogEngine/traces (macOS), $XDG_STATE_HOME/FrogEngine/traces",
             "or ~/.local/state/FrogEngine/traces (Linux).",
         ]),
+        ["diagnose"] = ("diagnose [file.flet] [--output <folder>] [--stack-depth <n>] [--seconds <n>] [--entry <function>]",
+        [
+            "A deep diagnosis of one run. Builds the program natively with every Froglet",
+            "function instrumented for the Tracy profiler, runs it while Tracy's own capture",
+            "tool records it, and writes one report folder:",
+            "  capture.tracy   the whole run, for Tracy's viewer (release " + FrogTracy.Version + "): zones with",
+            "                  Froglet names, files and lines, plots, messages, memory events",
+            "  trace.json      the same run in the black box's format, for Scalpel and Perfetto",
+            "  resume.md       where the time and the memory went, to read first",
+            "  logs.txt        what the program wrote",
+            "frog trace then prints that resume.md. In the program, std.trace adds named zones",
+            "(trace.measure), messages (trace.mark), plots (trace.plot) and frames (trace.frame).",
+            "",
+            "--output <folder>    the report folder (default: a new folder where frog trace reads).",
+            "--stack-depth <n>    frames of call stack per allocation and free, 0 to " +
+                FrogTracy.MaxStackDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " (default " +
+                FrogTracy.DefaultStackDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) + "; 0: none).",
+            "--seconds <n>        stop after n seconds (a program that never ends by itself).",
+            "",
+            "The first use fetches Tracy " + FrogTracy.Tag + " from its official repository (BSD 3-clause) and",
+            "builds its capture tool and frog's export tool: git, cmake and a C++ compiler, a few",
+            "minutes, kept in frog's cache. " + FrogTracy.DirectoryVariable + " names a checkout to use instead.",
+            "",
+            "To watch a program live instead: frog run --native --tracy [--tracy-wait], then",
+            "connect Tracy's viewer to 127.0.0.1. An instrumented program is a profiling build:",
+            "whatever connects to its port can read its memory. Never ship one.",
+        ]),
         ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock, with the capabilities granted",
             "to each package in brackets: json 1.2.0 [net]."]),
         ["search"] = ("search <text> [--all]", ["Searches the registry's package names, keywords and descriptions.",
@@ -313,18 +360,18 @@ internal sealed partial class Cli
         ["publish"] = ("publish [--dry-run] [--token <token>] [--no-sign] [--key file]",
         [
             "Checks that <name>.flet compiles as its users will compile it — held to the",
-            "manifest's 'capabilities' line — packs the project and sends it to the registry.",
+            "manifest's 'capabilities' entry — packs the project and sends it to the registry.",
             "A published version never changes: raise 'version' to publish again.",
             "--dry-run shows the archive without sending anything.",
             "",
-            "Registries require a 'license' line. A package that ships native binaries or",
-            "C/C++/Rust sources is repackaged code: it needs 'upstream <source-url> <version>'",
+            "Registries require a 'license' entry. A package that ships native binaries or",
+            "C/C++/Rust sources is repackaged code: it needs upstream { url = …, version = … }",
             "and the upstream's LICENSE file at its root.",
         ]),
-        ["run"] = ("run [file.flet] [--vm | --il | --native] [--entry <function>] [--port <n>] [--max-instructions <n>]",
+        ["run"] = ("run [file.flet] [--vm | --il | --native [--tracy]] [--entry <function>] [--port <n>] [--max-instructions <n>]",
         [
             "Compiles and runs a Froglet file, inside a project or not.",
-            "Without a file: the manifest's 'startup' line, else the project's main.flet.",
+            "Without a file: the manifest's 'startup' entry, else the project's main.flet.",
             "In a project, dependencies are installed first when needed.",
             "",
             "--vm       the virtual machine (default): runs every Froglet program.",
@@ -332,6 +379,10 @@ internal sealed partial class Cli
             "--native   the C backend: built with clang, gcc or cc (--cc, $FROGLET_CC or $CC),",
             "           then cached. It runs the top-level code, then main (or --entry) if",
             "           declared, and prints that function's result.",
+            "--tracy    the native build instrumented for the Tracy profiler (frog help diagnose):",
+            "           every Froglet function is a zone; a viewer connects to 127.0.0.1.",
+            "           --tracy-wait keeps the program alive at its end until a viewer has",
+            "           read everything (a short program is over before one connects).",
             "When a tier refuses a program, frog explains why and offers the VM.",
             "",
             "--entry <function>        calls this function after initialization and prints",

@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Text.Json.Nodes;
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Engine;
@@ -228,7 +229,7 @@ internal sealed partial class FrogletToolset
         "frog_references",
         "Find Froglet references",
         "Lists every occurrence of the symbol at a position across its project (the folder of its " +
-        "froglet.fletproj), declarations included unless 'includeDeclaration' is false. A native (print, a List " +
+        $"{FletProjectManifest.DefaultFileName}), declarations included unless 'includeDeclaration' is false. A native (print, a List " +
         "member, HttpServer) is matched by what each name resolves to, as the editors do — xs.add on a List is " +
         "not a use of Set.add — with its .fleti contract declaration first; a position on a declaration in a " +
         ".fleti contract lists that declaration's uses. Anything else is matched by name, as the editors' rename " +

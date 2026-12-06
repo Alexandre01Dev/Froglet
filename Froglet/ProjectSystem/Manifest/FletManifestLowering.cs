@@ -51,7 +51,7 @@ internal sealed class FletManifestLowering
     /// <summary>Top-level keys written as a statement of names.</summary>
     private static readonly HashSet<string> NameStatements = new(StringComparer.Ordinal)
     {
-        "capabilities", "platforms"
+        "capabilities", "platforms", FletProjectManifestLoader.ForbidKeyword
     };
 
     private FletManifestLowering(SourceText source, DiagnosticBag diagnostics)
@@ -577,6 +577,8 @@ internal sealed class FletManifestLowering
         {
             if (item.Kind == FletManifestValueKind.String)
                 strings.Add(item);
+            else if (item.Kind == FletManifestValueKind.List)
+                Report(item.Span, $"Expected a string in {entry.Key.Text}, not a list.");
             else
                 Report(item.Span, $"Expected a string in {entry.Key.Text}: \"{item.Text}\".");
         }

@@ -1,3 +1,4 @@
+using Froglet.ProjectSystem;
 using System.Diagnostics;
 using Froglet.Mcp.Tests.Harness;
 using Xunit;
@@ -38,7 +39,7 @@ public sealed class FrogForeignLibraryCliTests : IDisposable
     {
         if (OperatingSystem.IsWindows() || !HasTool("cc"))
             return;
-        _folder.Write("fnv/froglet.fletproj", """
+        _folder.Write($"fnv/{FletProjectManifest.DefaultFileName}", """
             name fnv
             version 1.0.0
             froglet 0.1
@@ -58,7 +59,7 @@ public sealed class FrogForeignLibraryCliTests : IDisposable
         FrogRun publish = await Frog("fnv", "publish");
         Assert.True(publish.ExitCode == 0, publish.Output + publish.Error);
 
-        _folder.Write("app/froglet.fletproj", "include std\n");
+        _folder.Write($"app/{FletProjectManifest.DefaultFileName}", "include std\n");
         // A local list: the C backend does not take a list literal as a direct argument yet (FLETC1501).
         _folder.Write("app/main.flet",
             "import fnv.{hash};\nfun main(): Int {\n    List<Int> values = [1, 2, 3];\n    return hash(values);\n}\n");
@@ -96,7 +97,7 @@ public sealed class FrogForeignLibraryCliTests : IDisposable
     {
         if (!HasTool("git"))
             return;
-        _folder.Write("work/froglet.fletproj", "name gitlib\nversion 1.0.0\nfroglet 0.1\nlicense MIT\ninclude std\n");
+        _folder.Write($"work/{FletProjectManifest.DefaultFileName}", "name gitlib\nversion 1.0.0\nfroglet 0.1\nlicense MIT\ninclude std\n");
         _folder.Write("work/gitlib.flet", "export fun greet(): String { return \"hello from git\"; }\n");
         string work = _folder.Full("work");
         Git(work, "init", "-q", "-b", "main");
@@ -106,7 +107,7 @@ public sealed class FrogForeignLibraryCliTests : IDisposable
         Git(_folder.Path, "clone", "-q", "--bare", work, _folder.Full("gitlib.git"));
         string spec = "git+" + new Uri(_folder.Full("gitlib.git")).AbsoluteUri + "@v1.0.0";
 
-        _folder.Write("app/froglet.fletproj", "include std\nstartup main.flet root\n");
+        _folder.Write($"app/{FletProjectManifest.DefaultFileName}", "include std\nstartup main.flet root\n");
         _folder.Write("app/main.flet", "import gitlib.{greet};\nprint(greet());\n");
 
         FrogRun range = await Frog("app", "add", spec.Replace("@v1.0.0", "@^1.0", StringComparison.Ordinal));
@@ -116,7 +117,7 @@ public sealed class FrogForeignLibraryCliTests : IDisposable
         FrogRun add = await Frog("app", "add", spec);
         Assert.True(add.ExitCode == 0, add.Output + add.Error);
         Assert.Contains("Added gitlib " + spec, add.Output);
-        Assert.Contains($"dependency gitlib {spec}", _folder.Read("app/froglet.fletproj"));
+        Assert.Contains($"dependency gitlib {spec}", _folder.Read($"app/{FletProjectManifest.DefaultFileName}"));
         string lockText = _folder.Read("app/frog.lock");
         Assert.Contains($"\"source\": \"{spec}\"", lockText);
         Assert.Contains("\"commit\": \"", lockText);

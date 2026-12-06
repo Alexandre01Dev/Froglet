@@ -66,6 +66,28 @@ public sealed class RequestContext
         return true;
     }
 
+    /// <summary>
+    /// An open document of a language whose analyzer also navigates (outline, folding, definition, references,
+    /// rename): a workbench language.
+    /// </summary>
+    public bool TryResolveNavigation(
+        DocumentUri uri,
+        Position? position,
+        out TextDocumentState document,
+        out IDocumentLanguageNavigation navigation,
+        out Froglet.LanguageServer.Registry.ResolvedLanguage language,
+        out int offset)
+    {
+        navigation = null!;
+        if (!TryResolveOther(uri, position, out document, out IDocumentLanguageAnalyzer analyzer, out language, out offset) ||
+            analyzer is not IDocumentLanguageNavigation found)
+        {
+            return false;
+        }
+        navigation = found;
+        return true;
+    }
+
     public bool TryResolve(
         DocumentUri uri,
         Position? position,
@@ -309,6 +331,19 @@ public sealed class DefinitionRequestHandler(RequestContext context, NativeNavig
                 TypeDefinitionRequestHandler.Links(navigator.ContractDefinition(contract, at)));
         }
 
+        if (context.TryResolveNavigation(request.TextDocument.Uri, request.Position, out TextDocumentState other,
+                out IDocumentLanguageNavigation navigation, out Registry.ResolvedLanguage language, out int otherOffset))
+        {
+            TextSpan? target = navigation.Definition(other, language, otherOffset);
+            return Task.FromResult<LocationOrLocationLinks?>(target is null
+                ? new LocationOrLocationLinks()
+                : new LocationOrLocationLinks(new LocationOrLocationLink(new Location
+                {
+                    Uri = request.TextDocument.Uri,
+                    Range = RequestContext.ToRange(other, target.Value),
+                })));
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -339,6 +374,13 @@ public sealed class DocumentSymbolRequestHandler(RequestContext context, Languag
                 ContractOutline.Build(contract).Select(symbol => new SymbolInformationOrDocumentSymbol(symbol))));
         }
 
+        if (context.TryResolveNavigation(request.TextDocument.Uri, position: null, out TextDocumentState other,
+                out IDocumentLanguageNavigation navigation, out Registry.ResolvedLanguage language, out _))
+        {
+            return Task.FromResult<SymbolInformationOrDocumentSymbolContainer?>(new SymbolInformationOrDocumentSymbolContainer(
+                navigation.Symbols(other, language).Select(symbol => new SymbolInformationOrDocumentSymbol(ToSymbol(other, symbol)))));
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, position: null,
                 out TextDocumentState document, out SyntaxTree tree, out _))
         {
@@ -364,6 +406,17 @@ public sealed class DocumentSymbolRequestHandler(RequestContext context, Languag
         SelectionRange = RequestContext.ToRange(document, declaration.NameSpan),
         Children = new Container<DocumentSymbol>(
             declaration.Children.Select(child => ToSymbol(document, child))),
+    };
+
+    /// <summary>A symbol of another language: its kind is the name of an LSP SymbolKind (<c>namespace</c>, <c>string</c>…).</summary>
+    private static DocumentSymbol ToSymbol(TextDocumentState document, LanguageSymbol symbol) => new()
+    {
+        Name = symbol.Name,
+        Detail = symbol.Detail,
+        Kind = Enum.TryParse(symbol.Kind, ignoreCase: true, out SymbolKind kind) ? kind : SymbolKind.Object,
+        Range = RequestContext.ToRange(document, symbol.Span),
+        SelectionRange = RequestContext.ToRange(document, symbol.NameSpan),
+        Children = new Container<DocumentSymbol>(symbol.Children.Select(child => ToSymbol(document, child))),
     };
 
     private static SymbolKind ToProtocolKind(DeclarationKind kind) => kind switch

@@ -239,7 +239,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             {
                 throw new FrogPublishConflictException(
                     $"{name} {published.Version} is already published: a published version never changes.",
-                    "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
+                    $"Raise the version in {FletProjectManifest.DefaultFileName}, then publish again.");
             }
 
             if (index is { Owners.Count: > 0 } && (publisher is null || !index.Owners.Contains(publisher, StringComparer.Ordinal)))
@@ -321,7 +321,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
 
         FletPackageMetadata package = result.Manifest!.Package;
         if (package.Name is null || package.Version is null)
-            throw new FrogPackageException("A published package must declare 'name' and 'version' in froglet.fletproj.");
+            throw new FrogPackageException($"A published package must declare 'name' and 'version' in {FletProjectManifest.DefaultFileName}.");
         name = package.Name;
         FrogPublishRules.Validate(package, entries);
         return new FrogPublishedVersion(

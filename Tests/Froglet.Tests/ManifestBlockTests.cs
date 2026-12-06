@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Froglet.Tests;
 
-/// <summary>The project block of froglet.fletproj (Docs/MANIFEST.md): parsing, positions, lowering, migration.</summary>
+/// <summary>The project block of the manifest (Docs/MANIFEST.md): parsing, positions, lowering, migration.</summary>
 public sealed class ManifestBlockTests
 {
     private static string Format(IEnumerable<Diagnostic> diagnostics) =>
@@ -13,7 +13,7 @@ public sealed class ManifestBlockTests
 
     private static FletProjectManifest ParseOk(string text, IReadOnlyList<IFletManifestDirectiveProvider>? providers = null)
     {
-        FletProjectManifestResult result = FletProjectManifest.Parse(text, "froglet.fletproj", providers);
+        FletProjectManifestResult result = FletProjectManifest.Parse(text, FletProjectManifest.DefaultFileName, providers);
         Assert.True(result.IsSuccess, Format(result.Diagnostics));
         Assert.Equal(FletManifestFormat.Block, result.Format);
         return result.Manifest!;
@@ -42,6 +42,51 @@ public sealed class ManifestBlockTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ForbidIsReadInBothFormatsAndNeverSkipped(bool tolerant)
+    {
+        // The grammar knows 'forbid' (a statement of names); it is read by the strict reader and by the tolerant one
+        // the package manager and the editor use, never skipped.
+        const string text = "project ecs {\n    version = \"0.1.0\"\n    forbid net, process\n    forbid module std.fs\n}\n";
+        FletProjectManifestResult result = tolerant
+            ? FletProjectManifest.ParsePackageManifest(text)
+            : FletProjectManifest.Parse(text);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        FletProjectForbids forbids = result.Manifest!.Forbids;
+        Assert.Equal("forbid net, process", forbids.Capability("process")!.Text);
+        Assert.Equal(3, forbids.Capability("net")!.Line);
+        Assert.Equal("forbid module std.fs", forbids.Module("std.fs")!.Text);
+
+        // The line format gives the same.
+        FletProjectForbids lines = FletProjectManifest.Parse("forbid net process\n").Manifest!.Forbids;
+        Assert.Equal("forbid net process", lines.Capability("net")!.Text);
+
+        // A wrong name is FLET1526 on the word itself, in both formats.
+        const string wrong = "project ecs {\n    forbid net, gpu\n}\n";
+        Diagnostic refused = Assert.Single(FletProjectManifest.Parse(wrong).Diagnostics);
+        Assert.Equal("FLET1526", refused.Code);
+        Assert.Equal("gpu", Underlined(wrong, refused));
+        Diagnostic line = Assert.Single(FletProjectManifest.Parse("forbid net gpu\n").Diagnostics);
+        Assert.Equal("FLET1526", line.Code);
+
+        // A statement of names: written as a property, it is a shape error first.
+        ParseError("project ecs {\n    forbid = net\n}\n", "FLET1524");
+    }
+
+    [Fact]
+    public void ADottedDependencyKeyIsOneName()
+    {
+        // owner.name packages (decision of 2026-12-05): the grammar reads 'frogengine.gpu' whole. Whether it is a valid
+        // package name is the naming rule's business (branch feat/owner-names); today's rule refuses it, at the key.
+        const string text = "project app {\n    dependencies { frogengine.gpu = \"^0.3\" }\n}\n";
+        FletProjectManifestResult result = FletProjectManifest.Parse(text);
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Code is "FLET1522" or "FLET1524" or "FLET1501");
+        foreach (Diagnostic diagnostic in result.Diagnostics)
+            Assert.Contains("frogengine.gpu", Underlined(text, diagnostic) + diagnostic.Message);
+    }
+
     [Fact]
     public void TheDecisionsExampleReads()
     {
@@ -54,7 +99,9 @@ public sealed class ManifestBlockTests
                 forbid net, process
             }
             """;
-        FletProjectManifest manifest = ParseOk(text);
+        // A host that would claim 'forbid' receives nothing: the word is the manifest's own, always enforced.
+        Recorder forbid = new("forbid");
+        FletProjectManifest manifest = ParseOk(text, [forbid]);
 
         Assert.Equal(FletManifestFormat.Block, manifest.Format);
         Assert.Equal("ecs", manifest.Package.Name);
@@ -65,9 +112,10 @@ public sealed class ManifestBlockTests
         Assert.Equal(("json", "^1.2.0"), (json.Name, json.Range.Text));
         Assert.Equal(5, json.Line);
 
-        // The block's 'forbid net, process' reads as the line format's 'forbid net process' (FletProjectForbids).
-        Assert.Equal(["net", "process"], manifest.Forbids.Capabilities);
-        Assert.All(manifest.Forbids.Entries, entry => Assert.Equal((6, "forbid net process"), (entry.Line, entry.Text)));
+        Assert.Empty(forbid.Lines);
+        Assert.Equal(
+            [(FletForbidKind.Capability, "net", 6), (FletForbidKind.Capability, "process", 6)],
+            manifest.Forbids.Entries.Select(item => (item.Kind, item.Name, item.Line)));
     }
 
     [Fact]
@@ -380,14 +428,76 @@ public sealed class ManifestBlockTests
     }
 
     [Fact]
-    public void TheLineFormatWarningPointsAtTheFirstDirective()
+    public void TheLegacyWarningPointsAtTheFirstDirective()
     {
         const string text = "# header\n\ninclude std\n";
-        Diagnostic warning = FletManifestMigration.LineFormatWarning(text, "froglet.fletproj")!;
+        Diagnostic warning = FletManifestMigration.LegacyWarning(text, FletProjectManifest.DefaultFileName)!;
         Assert.Equal("FLET1523", warning.Code);
         Assert.Equal(FletDiagnosticSeverity.Warning, warning.Severity);
         Assert.Equal("include std", Underlined(text, warning));
-        Assert.Null(FletManifestMigration.LineFormatWarning("project {}", "froglet.fletproj"));
+        Assert.Contains("line format", warning.Message);
+        Assert.DoesNotContain("old name", warning.Message);
+        Assert.Null(FletManifestMigration.LegacyWarning("project {}", FletProjectManifest.DefaultFileName));
+        Assert.Null(FletManifestMigration.LegacyWarning("project {}", Path.Combine("some", "dir", FletProjectManifest.DefaultFileName)));
+    }
+
+    [Fact]
+    public void TheLegacyNameIsWarnedAboutAtTheProjectKeyword()
+    {
+        const string block = "// ecs\nproject ecs {}\n";
+        Diagnostic renamed = FletManifestMigration.LegacyWarning(block, FletProjectManifest.LegacyFileName)!;
+        Assert.Equal("FLET1523", renamed.Code);
+        Assert.Equal("project", Underlined(block, renamed));
+        Assert.Contains("old name", renamed.Message);
+        Assert.Contains(FletProjectManifest.DefaultFileName, renamed.Message);
+
+        Diagnostic both = FletManifestMigration.LegacyWarning("include std\n", Path.Combine("x", "FROGLET.FLETPROJ"))!;
+        Assert.Contains("its name and its line format", both.Message);
+    }
+
+    [Fact]
+    public void TheManifestIsFoundUnderItsNameFirstThenTheLegacyOne()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "frog-pad-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Assert.Null(FletProjectManifest.FindIn(folder));
+            Assert.Equal(Path.Combine(folder, FletProjectManifest.DefaultFileName), FletProjectManifest.PathIn(folder));
+
+            string legacy = Path.Combine(folder, FletProjectManifest.LegacyFileName);
+            File.WriteAllText(legacy, "project old {}\n");
+            Assert.Equal(legacy, FletProjectManifest.FindIn(folder));
+
+            string current = Path.Combine(folder, FletProjectManifest.DefaultFileName);
+            File.WriteAllText(current, "project current {}\n");
+            Assert.Equal(current, FletProjectManifest.FindIn(folder));
+
+            string source = Path.Combine(folder, "src", "main.flet");
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            File.WriteAllText(source, "print(1)\n");
+            FletProjectManifestResult discovered = FletProjectManifest.Discover(source);
+            Assert.True(discovered.IsSuccess, Format(discovered.Diagnostics));
+            Assert.Equal(current, discovered.Manifest!.FilePath);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("project.pad", true, false)]
+    [InlineData("froglet.fletproj", true, true)]
+    [InlineData("Project.PAD", true, false)]
+    [InlineData("main.flet", false, false)]
+    [InlineData("other.pad", false, false)]
+    [InlineData("project.pad.flet", false, false)]
+    public void ManifestFileNamesAreRecognised(string name, bool manifest, bool legacy)
+    {
+        Assert.Equal(manifest, FletProjectManifest.IsManifestFileName(Path.Combine("a", name)));
+        Assert.Equal(legacy, FletProjectManifest.IsLegacyFileName(name));
+        Assert.Equal(".pad", FletProjectManifest.FileExtension);
     }
 
     /// <summary>Every manifest of this repository converts, and reads back as the same manifest.</summary>
@@ -397,7 +507,7 @@ public sealed class ManifestBlockTests
         string root = RepositoryRoot();
         List<string> failures = [];
         int converted = 0;
-        foreach (string path in Directory.EnumerateFiles(root, "froglet.fletproj", SearchOption.AllDirectories))
+        foreach (string path in Directory.EnumerateFiles(root, FletProjectManifest.DefaultFileName, SearchOption.AllDirectories))
         {
             if (path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") ||
                 path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
@@ -424,11 +534,86 @@ public sealed class ManifestBlockTests
         Assert.True(converted > 20, $"only {converted} manifests found under {root}");
     }
 
+    // ───────────────────────────── frog add / frog remove on the block ─────────────────────────────
+
+    [Theory]
+    [InlineData("project app {\n    dependencies { }\n}\n", "project app {\n    dependencies { json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies {}\n}\n", "project app {\n    dependencies { json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies { text = \"1.0.0\" }\n}\n",
+        "project app {\n    dependencies { text = \"1.0.0\", json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies {\n        text = \"1.0.0\"  // ui\n    }\n}\n",
+        "project app {\n    dependencies {\n        text = \"1.0.0\"  // ui\n        json = \"^1.2.0\"\n    }\n}\n")]
+    [InlineData("project app {\n    version = \"1.0.0\"\n}\n",
+        "project app {\n    version = \"1.0.0\"\n    dependencies { json = \"^1.2.0\" }\n}\n")]
+    [InlineData("project app { version = \"1.0.0\" }", "project app { version = \"1.0.0\"\n    dependencies { json = \"^1.2.0\" }\n}")]
+    [InlineData("project app {\r\n    dependencies {\r\n        json = \"^1.0.0\" // parser\r\n    }\r\n}\r\n",
+        "project app {\r\n    dependencies {\r\n        json = \"^1.2.0\" // parser\r\n    }\r\n}\r\n")]
+    public void AddingADependencyEditsTheBlockInPlace(string before, string after)
+    {
+        string edited = Packages.FrogManifestEditor.SetDependency(before, "json", "^1.2.0");
+        Assert.Equal(after, edited);
+        Assert.Equal("^1.2.0", ParseOk(edited).Package.Dependencies.Single(dependency => dependency.Name == "json").Range.ToString());
+    }
+
+    [Theory]
+    [InlineData("project app {\n    dependencies { json = \"^1.2.0\" }\n}\n", "project app {\n    dependencies { }\n}\n")]
+    [InlineData("project app {\n    dependencies { json = \"^1.2.0\", text = \"1.0.0\" }\n}\n",
+        "project app {\n    dependencies { text = \"1.0.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies { text = \"1.0.0\", json = \"^1.2.0\" }\n}\n",
+        "project app {\n    dependencies { text = \"1.0.0\" }\n}\n")]
+    [InlineData("project app {\n    dependencies {\n        json = \"^1.2.0\"  // parser\n        text = \"1.0.0\"\n    }\n}\n",
+        "project app {\n    dependencies {\n        text = \"1.0.0\"\n    }\n}\n")]
+    public void RemovingADependencyKeepsTheRest(string before, string after)
+    {
+        string edited = Packages.FrogManifestEditor.RemoveDependency(before, "json", out bool removed);
+        Assert.True(removed);
+        Assert.Equal(after, edited);
+        ParseOk(edited);
+        Assert.Equal(edited, Packages.FrogManifestEditor.RemoveDependency(edited, "json", out bool again));
+        Assert.False(again);
+    }
+
+    [Fact]
+    public void ABlockWithErrorsIsNotEdited() =>
+        Assert.Throws<Packages.FrogPackageException>(() =>
+            Packages.FrogManifestEditor.SetDependency("project app {\n    dependencies { json = }\n", "json", "1.0.0"));
+
     internal static string RepositoryRoot()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Froglet.sln")))
             directory = directory.Parent;
         return directory?.FullName ?? throw new InvalidOperationException("Froglet.sln not found above the tests.");
+    }
+
+    /// <summary>
+    /// Every manifest the documentation shows in a <c>froglet</c> fence reads as a project block: a whole manifest as it
+    /// is, a fragment inside <c>project {</c> … <c>}</c>. Only the block's own codes are checked: the examples abridge
+    /// hashes and URLs on purpose.
+    /// </summary>
+    [Theory]
+    [InlineData("Docs/PACKAGES.md")]
+    [InlineData("Docs/MANIFEST.md")]
+    [InlineData("FROGLET_SPEC.md")]
+    public void TheManifestsOfTheDocumentationAreProjectBlocks(string document)
+    {
+        string text = File.ReadAllText(Path.Combine(RepositoryRoot(), document)).Replace("\r\n", "\n", StringComparison.Ordinal);
+        int examples = 0;
+        foreach (System.Text.RegularExpressions.Match fence in System.Text.RegularExpressions.Regex.Matches(
+                     text, "^```froglet\n(.*?)^```", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Singleline))
+        {
+            string example = fence.Groups[1].Value;
+            if (example.Contains("fun ", StringComparison.Ordinal))
+                continue;
+            string manifest = FletManifestSyntax.IsBlock(example) ? example : "project {\n" + example + "}\n";
+            FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(manifest);
+            Assert.Equal(FletManifestFormat.Block, result.Format);
+            Diagnostic[] block = result.Diagnostics
+                .Where(diagnostic => diagnostic.Code is FletManifestSyntax.SyntaxCode or FletManifestSyntax.ShapeCode or FletManifestSyntax.LimitCode)
+                .ToArray();
+            Assert.True(block.Length == 0, $"{document}:\n{example}\n{Format(block)}");
+            examples++;
+        }
+        Assert.True(examples > 0, $"no {FletProjectManifest.DefaultFileName} example in {document}");
     }
 }

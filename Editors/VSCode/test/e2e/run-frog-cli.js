@@ -53,7 +53,7 @@ const cases = [
   {
     name: "a manifest's startup file and function",
     options: {
-      entryFile: path.join(examples, "project_startup", "froglet.fletproj"), startupFile: "game.flet", functionName: "main"
+      entryFile: path.join(examples, "project_startup", "project.pad"), startupFile: "game.flet", functionName: "main"
     },
     // Once: the file is given explicitly, so the manifest's own startup does not run main a second time.
     expect: /^Froglet project startup\n42\n$/u

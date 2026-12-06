@@ -1,0 +1,9 @@
+dialogue duplicate()
+
+scene intro
+    Barkeep: "Once."
+end
+
+scene intro
+    Barkeep: "Twice."
+end

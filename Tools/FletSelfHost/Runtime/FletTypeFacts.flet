@@ -1,0 +1,109 @@
+// Port of Froglet/Runtime/FletTypeFacts.cs, for now only what the parser asks of it (GetNonNullableTypeName,
+// IsNumericType, IsIntegerType and what they call); the rest follows with the bytecode compiler.
+export class FletTypeFacts {
+    static var any: String = "Any";
+    static var optional: String = "Optional";
+    static var number: String = "Number";
+
+    /// NumericTypesByName's keys with whether each is an integer type (FletNumericType.IsInteger).
+    static fun numericTypeIsInteger(typeName: String): Bool? {
+        return match (typeName) {
+            "Int" => true,
+            "Int8" => true,
+            "Int16" => true,
+            "Int32" => true,
+            "Int64" => true,
+            "UInt8" => true,
+            "UInt16" => true,
+            "UInt32" => true,
+            "UInt64" => true,
+            "Byte" => true,
+            "Float" => false,
+            "Float32" => false,
+            "Float64" => false,
+            _ => null
+        };
+    }
+
+    static fun isFunctionType(typeName: String): Bool {
+        return typeName.startsWith("fun(");
+    }
+
+    /// Gets the value type represented by a nullable suffix or Optional view.
+    static fun getNonNullableTypeName(typeName: String): String {
+        if (FletTypeFacts.isFunctionType(typeName)) {
+            return typeName;
+        };
+        if (typeName.length > 1 && typeName.endsWith("?")) {
+            return typeName.substring(0, typeName.length - 1);
+        }
+        String? valueTypeName = FletTypeFacts.tryGetOptionalValueType(typeName);
+        return valueTypeName ?? typeName;
+    }
+
+    /// Returns whether a type is part of Froglet's numeric hierarchy.
+    static fun isNumericType(typeName: String): Bool {
+        return typeName == FletTypeFacts.number || FletTypeFacts.numericTypeIsInteger(typeName) != null;
+    }
+
+    /// Returns whether a type has a concrete integer representation.
+    static fun isIntegerType(typeName: String): Bool {
+        return FletTypeFacts.numericTypeIsInteger(typeName) ?? false;
+    }
+
+    /// Reads the value type from an explicit Optional type name (null where C# returns false).
+    static fun tryGetOptionalValueType(typeName: String): String? {
+        List<String>? arguments = FletTypeFacts.tryGetGenericArguments(typeName, FletTypeFacts.optional, 1);
+        if (arguments != null) {
+            return arguments[0];
+        }
+        return null;
+    }
+
+    /// The type arguments of `genericTypeName<...>` when there are `expectedCount` of them, else null.
+    static fun tryGetGenericArguments(typeName: String, genericTypeName: String, expectedCount: Int): List<String>? {
+        String nonNullableTypeName = typeName;
+        if (typeName.endsWith("?")) {
+            nonNullableTypeName = typeName.substring(0, typeName.length - 1);
+        };
+        Int contentStart = genericTypeName.length + 1;
+        if (nonNullableTypeName.length <= contentStart || !nonNullableTypeName.endsWith(">") ||
+            !nonNullableTypeName.startsWith(genericTypeName) ||
+            nonNullableTypeName.substring(genericTypeName.length, 1) != "<") {
+            return null;
+        };
+
+        String contents = nonNullableTypeName.substring(contentStart, nonNullableTypeName.length - 1 - contentStart);
+        List<String> parsed = [];
+        var depth = 0;
+        var argumentStart = 0;
+        for (index in 0..contents.length) {
+            String c = contents.substring(index, 1);
+            if (c == "<" || c == "(") {
+                depth += 1;
+            } else if (c == ">" || c == ")") {
+                depth -= 1;
+                if (depth < 0) {
+                    return null;
+                }
+            } else if (c == "," && depth == 0) {
+                parsed.add(contents.substring(argumentStart, index - argumentStart).trim());
+                argumentStart = index + 1;
+            }
+        }
+
+        if (depth != 0) {
+            return null;
+        }
+        parsed.add(contents.substring(argumentStart, contents.length - argumentStart).trim());
+        if (parsed.length != expectedCount) {
+            return null;
+        }
+        for (argument in parsed) {
+            if (argument.trim().length == 0) {
+                return null;
+            }
+        };
+        return parsed;
+    }
+}

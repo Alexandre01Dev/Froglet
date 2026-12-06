@@ -42,6 +42,7 @@ public final class FrogletProjectManifestSupport {
         VirtualFile directory = sourceFile.getVirtualFile() == null ? null : sourceFile.getVirtualFile().getParent();
         while (directory != null) {
             VirtualFile manifest = directory.findChild(FrogletGeneratedSyntax.MODULES.projectManifest().fileName());
+            if (manifest == null) manifest = directory.findChild(FrogletGeneratedSyntax.MODULES.projectManifest().legacyFileName());
             if (manifest != null && !manifest.isDirectory()) return read(manifest, sourceFile.getProject());
             directory = directory.getParent();
         }

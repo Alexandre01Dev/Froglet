@@ -1,0 +1,7 @@
+// Public native modules available to every project source file.
+project {
+    include std
+
+    // Run this function after the file's module initializer.
+    startup { file = "game.flet", function = main }
+}

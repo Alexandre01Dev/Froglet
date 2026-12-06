@@ -5,7 +5,7 @@ Three projects that use each other through a registry:
 ```text
 libraries/text    a leaf library           (name text, version 0.1.0)
 libraries/json    depends on text ^0.1.0   (name json, version 1.0.0; module json/format.flet)
-weather           an application           (dependency json ^1.0.0; imports json and json.format)
+weather           an application           (dependencies { json = "^1.0.0" }; imports json and json.format)
 ```
 
 `run-sample.sh` builds `frog`, starts a self-hosted registry (`frog registry serve`, with a publish token) on

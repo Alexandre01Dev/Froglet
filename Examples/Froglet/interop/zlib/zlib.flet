@@ -1,62 +1,49 @@
 // A facade over the system's zlib. compress2 and uncompress take the output buffer and a pointer to its length
-// separately — `(Bytef *dest, uLongf *destLen, ...)` — so the output is a `ref List<UInt8>` (its elements alone)
-// and the length a `ref Int` the library writes back. zlib's uLong is 64 bits on macOS and Linux (LP64); on 64-bit
-// Windows it is 32, a width Froglet has no name for yet.
-//
-// Froglet's standard library cannot give a String's UTF-8 bytes yet, so libc does: strlen measures the copy
-// Froglet hands a C function, and strndup turns bytes back into a C string Froglet copies and frees.
+// separately — `(Bytef *dest, uLongf *destLen, ...)` — so the output is a `ref List<UInt8>` (its elements alone) and
+// the length a `ref CULong`, C's unsigned long, that the library writes back. A List<UInt8> passed by value is its
+// bytes and their count, the `(const Bytef *source, uLong sourceLen)` both functions take.
 
-extern "z" fun zlibVersion(): String
-extern "z" fun compressBound(sourceLength: Int): Int
-extern "z" fun compress2(ref dest: List<UInt8>, ref destLength: Int, source: String, sourceLength: Int, level: Int32): Int32
-extern "z" fun uncompress(ref dest: List<UInt8>, ref destLength: Int, source: List<UInt8>): Int32
-extern "z" fun crc32(crc: Int, text: String, length: Int32): Int
-extern "z" fun crc32_z(crc: Int, bytes: List<UInt8>): Int
-extern "c" fun strlen(text: String): Int
-extern "c" fun strndup(bytes: List<UInt8>): String free "free"
+extern "z" {
+    const Z_OK: Int32 = 0
+    const Z_STREAM_ERROR: Int32 = -2
+    const Z_DATA_ERROR: Int32 = -3
+    const Z_MEM_ERROR: Int32 = -4
+    const Z_BUF_ERROR: Int32 = -5
+
+    fun zlibVersion(): String
+    fun compressBound(sourceLength: CULong): CULong
+    fun compress2(ref dest: List<UInt8>, ref destLength: CULong, source: List<UInt8>, level: Int32): Int32
+    fun uncompress(ref dest: List<UInt8>, ref destLength: CULong, source: List<UInt8>): Int32
+    fun crc32_z(crc: CULong, bytes: List<UInt8>): CULong
+}
 
 export fun version(): String {
     return zlibVersion();
 }
 
 fun describe(code: Int32): String {
-    if (code == -2) { return "Z_STREAM_ERROR: invalid compression level"; }
-    if (code == -3) { return "Z_DATA_ERROR: the input is not zlib data"; }
-    if (code == -4) { return "Z_MEM_ERROR: out of memory"; }
-    if (code == -5) { return "Z_BUF_ERROR: the output buffer is too small"; }
+    if (code == Z_STREAM_ERROR) { return "Z_STREAM_ERROR: invalid compression level"; }
+    if (code == Z_DATA_ERROR) { return "Z_DATA_ERROR: the input is not zlib data"; }
+    if (code == Z_MEM_ERROR) { return "Z_MEM_ERROR: out of memory"; }
+    if (code == Z_BUF_ERROR) { return "Z_BUF_ERROR: the output buffer is too small"; }
     return "zlib error ${code}";
-}
-
-fun zeroes(count: Int): List<UInt8> {
-    List<UInt8> bytes = [];
-    Int index = 0;
-    while (index < count) {
-        bytes.add(0);
-        index += 1;
-    }
-    return bytes;
-}
-
-fun truncate(bytes: List<UInt8>, length: Int) {
-    while (bytes.length > length) {
-        bytes.pop();
-    }
 }
 
 /// The UTF-8 bytes of a String, compressed in the zlib format at `level` (0 to 9). It fails only on a level
 /// outside that range or when memory runs out, both of which it throws as an Error carrying zlib's code.
 export fun compress(text: String, level: Int32 = 6): List<UInt8> {
-    Int length = strlen(text);
-    Int written = compressBound(length);
-    List<UInt8> output = zeroes(written);
-    Int32 code = compress2(ref output, ref written, text, length, level);
-    if (code == -2) {
+    List<UInt8> source = toUtf8(text);
+    CULong written = compressBound(source.length);
+    List<UInt8> output = [];
+    output.resize(written, 0);
+    Int32 code = compress2(ref output, ref written, source, level);
+    if (code == Z_STREAM_ERROR) {
         throw Error("Z_STREAM_ERROR", "The compression level is outside 0 to 9.");
     }
-    if (code != 0) {
+    if (code != Z_OK) {
         throw Error("Z_MEM_ERROR", "zlib ran out of memory.");
     }
-    truncate(output, written);
+    output.truncate(written);
     return output;
 }
 
@@ -65,14 +52,15 @@ export fun compress(text: String, level: Int32 = 6): List<UInt8> {
 export fun decompress(bytes: List<UInt8>, capacity: Int = 64): Result<String, String> {
     Int size = capacity;
     while (true) {
-        List<UInt8> output = zeroes(size);
-        Int written = size;
+        List<UInt8> output = [];
+        output.resize(size, 0);
+        CULong written = size;
         Int32 code = uncompress(ref output, ref written, bytes);
-        if (code == 0) {
-            truncate(output, written);
-            return Ok(strndup(output));
+        if (code == Z_OK) {
+            output.truncate(written);
+            return Ok(fromUtf8(output));
         }
-        if (code != -5) {
+        if (code != Z_BUF_ERROR) {
             return Err(describe(code));
         }
         size = size * 2;
@@ -82,7 +70,7 @@ export fun decompress(bytes: List<UInt8>, capacity: Int = 64): Result<String, St
 
 /// The CRC-32 of a String's UTF-8 bytes, as zlib, gzip and PNG compute it.
 export fun crc32Of(text: String): Int {
-    return crc32(0, text, strlen(text));
+    return crc32_z(0, toUtf8(text));
 }
 
 /// The CRC-32 of bytes.

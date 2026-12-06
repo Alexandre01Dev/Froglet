@@ -107,7 +107,7 @@ become dead and the 51 tests that covered them.
 Providers removed: completion, hover, signature, definition, references, rename,
 module diagnostics. **Kept**: the run command and the `froglet.runner.*` settings,
 TextMate grammars, snippets, icons, formatting, code actions, and the whole
-`froglet-project` language (`.fletproj`), outside the server's document selector.
+`froglet-project` language (`project.pad`): the server serves it now; the extension's own line-format reader only speaks while the server is down, and never on a project block.
 
 ### JetBrains
 

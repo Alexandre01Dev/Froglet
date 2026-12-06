@@ -16,12 +16,18 @@ public enum FletForbidKind
 /// <summary>One forbidden name and the manifest line that forbids it.</summary>
 /// <param name="Kind">What is forbidden.</param>
 /// <param name="Name">The capability, module or package name.</param>
-/// <param name="Line">The 1-based line of <c>froglet.fletproj</c>.</param>
-/// <param name="Text">The line as written, comment removed (<c>forbid net fs</c>).</param>
+/// <param name="Line">The 1-based line of the manifest.</param>
+/// <param name="Text">The statement as written, comment removed (<c>forbid net, fs</c>; <c>forbid net fs</c> in a line).</param>
 public sealed record FletForbid(FletForbidKind Kind, string Name, int Line, string Text)
 {
-    /// <summary>Where it comes from, for messages: <c>line 4 of froglet.fletproj ('forbid net')</c>.</summary>
-    public string Origin => $"line {Line} of {FletProjectManifest.DefaultFileName} ('{Text}')";
+    /// <summary>
+    /// The manifest's file name: <see cref="FletProjectManifest.DefaultFileName"/>, or
+    /// <see cref="FletProjectManifest.LegacyFileName"/> while a project still has the old one.
+    /// </summary>
+    public string FileName { get; init; } = FletProjectManifest.DefaultFileName;
+
+    /// <summary>Where it comes from, for messages: <c>line 4 of project.pad ('forbid net')</c>.</summary>
+    public string Origin => $"line {Line} of {FileName} ('{Text}')";
 }
 
 /// <summary>

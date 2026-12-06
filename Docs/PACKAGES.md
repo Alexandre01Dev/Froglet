@@ -2,12 +2,12 @@
 
 Froglet libraries are published, versioned and installed with **`frog`**, the one command-line tool of the
 language: it also creates projects (`frog new`), runs, checks and tests them (`frog run`, `frog check`,
-`frog test`) and explains diagnostics (`frog explain`); see [Running Froglet with `frog`](../Froglet/README.md#running-froglet-with-frog). A project declares its dependencies with SemVer ranges in its existing `froglet.fletproj`; `frog`
+`frog test`) and explains diagnostics (`frog explain`); see [Running Froglet with `frog`](../Froglet/README.md#running-froglet-with-frog). A project declares its dependencies with SemVer ranges in its existing `project.pad`; `frog`
 resolves them against a registry, pins the result in a deterministic `frog.lock` with integrity hashes,
 unpacks the packages into `.frog/packages/`, and the compiler resolves `import` / `include` through them.
 
 ```text
-froglet.fletproj   ──frog install──▶   frog.lock          (committed: exact versions + sha256)
+project.pad   ──frog install──▶   frog.lock          (committed: exact versions + sha256)
   dependency json ^1.2                 .frog/packages/    (not committed: unpacked packages)
                                               │
                          import json.{parse}  ▼  compiler + VM
@@ -60,7 +60,7 @@ both work. `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64` and `wi
 frog new                   # answers a few questions (kind, targets, window, safety…), then creates it
 frog new weather           # a new project in ./weather (or `frog init` in an existing folder)
 cd weather
-frog add json              # adds `dependency json ^<latest>` and installs it
+frog add json              # adds `json = "^<latest>"` to `dependencies` and installs it
 frog run                   # installs if needed, compiles, runs on the VM
 frog test                  # runs the *_test.flet files
 ```
@@ -77,59 +77,71 @@ The [sample](../Examples/FrogPackages/README.md) runs the whole loop against a s
 `Examples/FrogPackages/run-sample.sh`. Its [walkthroughs](../Examples/FrogPackages/walkthroughs/README.md) take one
 feature each (publish, add, lock, yank), as commands with what they print, checked by a test.
 
-## The manifest: `froglet.fletproj`
+## The manifest: `project.pad`
 
-The package lines extend the existing line-oriented manifest (§15.1 of `FROGLET_SPEC.md`); `#` starts a
-comment, a trailing `;` is allowed, and every other declaration (`include`, `feature`, `startup`, `edition`,
-`package`, `blackbox`) keeps its meaning. `blackbox on|off [hitch <ms>]` turns the engine's black box on or off
-(on without the line; `hitch` from 1 to 600000 ms, `50` or `50ms`); an invalid line is ignored with the warning
-`FLET1521` (`FROGLET_SPEC.md` §15.1.1).
+The manifest is one block written in Froglet's syntax, data only: no expression, call or code that runs
+([`Docs/MANIFEST.md`](MANIFEST.md) has its grammar, its limits and every setting). `//` and `/* */` are comments;
+entries are separated by newlines, `,` or `;`. Names are bare words (`std`, `core.ecs`, `osx-arm64`); free text,
+versions, ranges, paths and URLs are strings. `blackbox { enabled = true, hitch = 50 }` turns the engine's black box
+on or off (on without the entry; `hitch` from 1 to 600000 ms); an invalid one is ignored with the warning `FLET1521`
+(`FROGLET_SPEC.md` §15.1.1).
 
-```text
-# froglet.fletproj
-name        weather                   # package name, required to publish
-version     1.2.0                     # full SemVer, required to publish
-froglet     0.1                       # minimum Froglet language version
-description Weather forecasts for your games
-license     MIT
-author      Ada Lovelace              # repeatable
-repository  https://example.org/weather
-keywords    weather game              # search terms
-registry    http://localhost:4873     # optional: the registry this project uses
-capabilities net                      # what this package's code reaches: net fs process env ffi
-upstream    https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0   # repackaged code only
+```froglet
+// project.pad
+project weather {                          // package name, required to publish
+    version      = "1.2.0"                 // full SemVer, required to publish
+    froglet      = "0.1"                   // minimum Froglet language version
+    description  = "Weather forecasts for your games"
+    license      = "MIT"
+    authors      = ["Ada Lovelace"]
+    repository   = "https://example.org/weather"
+    keywords     = ["weather", "game"]     // search terms
+    registry     = "http://localhost:4873" // optional: the registry this project uses
+    capabilities net                       // what this package's code reaches: net fs process env ffi
+    upstream { url = "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", version = "3.46.0" }   // repackaged code only
 
-include std
-startup main.flet root
+    include std
+    startup = "main.flet"
 
-dependency json   ^1.2.0
-dependency text   >=0.3.0 <0.5.0
+    dependencies {
+        json = "^1.2.0"
+        text = ">=0.3.0 <0.5.0"
+    }
 
-native sqlite3 osx-arm64  native/osx-arm64/libsqlite3.dylib
-native sqlite3 linux-x64  native/linux-x64/libsqlite3.so
-native sqlite3 win-x64    native/win-x64/sqlite3.dll
+    native sqlite3 {
+        osx-arm64 = "native/osx-arm64/libsqlite3.dylib"
+        linux-x64 = "native/linux-x64/libsqlite3.so"
+        win-x64   = "native/win-x64/sqlite3.dll"
+    }
+}
 ```
 
-| Line | Value | Rules |
+| Entry | Value | Rules |
 |------|-------|-------|
-| `name` | package name | lowercase letters, digits and `_`, starting with a letter, ≤ 64 chars, not a Froglet keyword. It is also the **import root** of the package (`import weather.…`). `FLET1513` |
-| `version` | SemVer | full `major.minor.patch[-prerelease][+build]`. `FLET1514` |
-| `froglet` | `major.minor` | the language version the package needs; a newer value than the compiler implements is an error. `FLET1515` |
-| `description`, `license`, `repository` | rest of the line | free text (no `#`). |
-| `author` | rest of the line | repeatable. |
-| `keywords` | words | duplicates ignored. |
+| `project <name> {` | package name | lowercase letters, digits and `_`, starting with a letter, ≤ 64 chars, not a Froglet keyword. It is also the **import root** of the package (`import weather.…`). An application without a package name writes `project {`. `FLET1513` |
+| `version` | SemVer string | full `major.minor.patch[-prerelease][+build]`; a number (`1.2`) is refused. `FLET1514` |
+| `froglet` | `"major.minor"` | the language version the package needs; a newer value than the compiler implements is an error. `FLET1515` |
+| `description`, `license`, `repository` | string | free text. |
+| `authors`, `keywords` | list of strings | keywords: duplicates ignored. |
 | `registry` | URL or folder | relative folders resolve against the manifest. `FLET1518` |
-| `dependency` | `<name> <range>` or `<name> git+<url>@<tag-or-commit>` | the range is the rest of the line; one line per package; a package cannot depend on itself; a Git source takes a tag or a commit, never a range ([Froglet packages from Git](#froglet-packages-from-git)). `FLET1516` |
-| `native` | `<library>`, `<library> <platform> <path>`, `<library> <platform> <https-url> sha256:<hex>`, `<library> source <folder> [files] [-D…]`, `<library> cargo <folder>` | see [Native libraries](#native-libraries). `FLET1512` |
-| `capabilities` | `net` `fs` `process` `env` `ffi` | what the package's own code may reach; none without the line. See [Supply-chain defences](#supply-chain-defences). `FLET1519` |
-| `upstream` | `<source-url> <version>` | where repackaged code comes from (an http(s), git or ssh URL, and the upstream version); repeatable. Required by registries for a package that ships native binaries or C/C++/Rust sources. `FLET1520` |
-| `forbid` | capabilities, `module <name>…` or `package <name>…` | what neither the project nor any dependency may use; repeatable. See [Forbidding what nobody in the project may use](#forbidding-what-nobody-in-the-project-may-use). `FLET1522` |
+| `dependencies { <name> = "<range>" }` | range or `git+<url>@<tag-or-commit>` | one entry per package; a package cannot depend on itself; a Git source takes a tag or a commit, never a range ([Froglet packages from Git](#froglet-packages-from-git)). `frog add` and `frog remove` edit this block in place. `FLET1516` |
+| `native` | `native m, kernel32`, or `native <library> { … }` | see [Native libraries](#native-libraries). `FLET1512` |
+| `capabilities` | `net` `fs` `process` `env` `ffi` | what the package's own code may reach; none without the entry. See [Supply-chain defences](#supply-chain-defences). `FLET1519` |
+| `upstream { url = …, version = … }` | source URL and upstream version | where repackaged code comes from (an http(s), git or ssh URL); repeatable. Required by registries for a package that ships native binaries or C/C++/Rust sources. `FLET1520` |
+| `forbid` | capabilities, `module <name>…` or `package <name>…` | what neither the project nor any dependency may use: `forbid net, process`; repeatable. See [Forbidding what nobody in the project may use](#forbidding-what-nobody-in-the-project-may-use). `FLET1526` |
 
-Single-value lines may appear once (`FLET1517`). A project becomes publishable once it has `name` and
-`version`; an application may declare dependencies without either.
+Single-value entries may appear once (`FLET1517`). A project becomes publishable once it has a name and a
+`version`; an application may declare dependencies without either. A syntax error is `FLET1522`, a known key in the
+wrong shape `FLET1524` (`version = 1.2`, `dependencies = …`), a limit exceeded `FLET1525`; every other check keeps its
+code, at the value's position.
 
-Lines a host claims through `IFletManifestDirectiveProvider` (the Studio's `web`, …) are allowed in a package:
-when a package is consumed as a dependency, or read by `frog`, its manifest is parsed tolerantly and those lines
+**The line format.** Manifests written before the block (`name weather`, `version 1.2.0`, `dependency json ^1.2.0`,
+`#` comments) are still read, with the warning `FLET1523`, **until 2027-03-31**. `frog migrate` rewrites one
+(`--recursive` for a tree, `--check` to only list them), comments included, and proves the new text gives the same
+manifest before writing it; the language server offers the same conversion as a quick fix.
+
+Entries a host claims through `IFletManifestDirectiveProvider` (the Studio's `web`, …) are allowed in a package:
+when a package is consumed as a dependency, or read by `frog`, its manifest is parsed tolerantly and those entries
 are skipped (`FletProjectManifest.ParsePackageManifest`).
 
 ### Version ranges
@@ -151,7 +163,7 @@ Dependency ranges follow npm semantics (`FletVersionRange`):
 Prereleases are never picked by accident: `1.3.0-beta` only satisfies a range that names a prerelease of
 `1.3.0` itself (`>=1.3.0-beta.1`). Build metadata does not affect precedence.
 
-> The JSON *language-extension* packages (`package <path>` lines, `froglet-package.json`, `froglet.lock`)
+> The JSON *language-extension* packages (`extensions = ["<path>"]`, `froglet-package.json`, `froglet.lock`)
 > keep their own, narrower constraint grammar (`FletVersionConstraint`). They are a different mechanism —
 > declarative syntax extensions — and are unaffected by library packages. They are bounded data: 256 KB at most,
 > strict names, no core keyword, and an expansion budget for lowering (`FLET1740`–`FLET1746`, see
@@ -159,17 +171,19 @@ Prereleases are never picked by accident: `1.3.0-beta` only satisfies a range th
 
 ### Native libraries
 
-```text
-native <library>                                          # authorizes the library for `extern` (C FFI)
-native <library> <platform> <relative-path>               # a file the package ships for one platform
-native <library> <platform> <https-url> sha256:<hex>      # a prebuilt file frog install downloads
-native <library> source <folder> [file.c|file.cpp…] [-DNAME[=value]…]   # C/C++ sources frog builds
-native <library> cargo <folder>                           # a Rust crate with a C ABI, built with cargo
+```froglet
+native m, kernel32                                  // authorizes the libraries for `extern` (C FFI)
+native mylib {
+    osx-arm64 = "native/libmylib.dylib"             // a file the package ships for one platform
+    win-x64 { url = "https://…/mylib.dll", sha256 = "<hex>" }   // a prebuilt file frog install downloads
+}
+native fnv { source = "c", files = ["fnv.c"], defines = ["NAME=value"] }   // C/C++ sources frog builds
+native rfnv { cargo = "crate" }                      // a Rust crate with a C ABI, built with cargo
 ```
 
 The short form is the C FFI's project opt-in: it names a library an `extern "…"` declaration may load (a
 logical name such as `m`, or a quoted path), and `FletProjectManifest.NativeLibraries` lists every library a
-`native` line names. Every long form authorizes its library too. Platforms are .NET runtime identifiers:
+`native` entry names. Every block authorizes its library too (`files` and `defines` are optional). Platforms are .NET runtime identifiers:
 `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `browser-wasm`. Paths and folders are
 relative to the package root and cannot leave it.
 
@@ -180,7 +194,7 @@ relative to the package root and cannot leave it.
 | `source` | compiles the listed `.c`/`.cpp`/`.cc`/`.cxx` files (or, with none listed, every one directly in the folder, in ordinal order) with the C and C++ compilers below, into one shared library |
 | `cargo` | runs `cargo rustc --release --lib --crate-type cdylib` on the folder's `Cargo.toml` — only for a package you added by name |
 
-One line per (library, platform) for files; at most one `source` or `cargo` line per library. When a library has
+One entry per (library, platform) for files; at most one `source` or `cargo` per library. When a library has
 both a prebuilt file for this platform and sources, the prebuilt file wins; `frog install --from-source` builds
 instead and the project remembers it (`.frog/native/index.json`) until `--prebuilt`. A library with neither for this
 platform is a warning, not an error: the program fails with `FLET3102` only if it calls it.
@@ -191,7 +205,7 @@ hashed; only a file with the declared SHA-256 gets its cache name, a mismatch de
 before anything is unpacked. Redirects are followed by hand, at most 5, each hop held to the same rules: a redirect
 to another host is followed and **reported**, one from https to http refused. A file over 256 MiB is refused, by
 its `Content-Length` before reading and by the bytes received. A cache entry is re-hashed when used. `--frozen`
-downloads nothing `frog.lock` does not list (the project's own `native` lines are pinned by the committed manifest).
+downloads nothing `frog.lock` does not list (the project's own `native` entries are pinned by the committed manifest).
 
 **C and C++.** The compiler is the one `frog run --native` uses: `--cc <path>`, else `FROGLET_CC`, else `CC`, else
 the first of clang, gcc and cc on `PATH`; C++ uses `--cxx`, else `FROGLET_CXX`, else `CXX`, else the C++ driver
@@ -262,10 +276,10 @@ frog add git+https://codeberg.org/frogs/colors@4b1c0e7d2f9a8c3b6e5d4f3a2b1c0d9e8
 ```
 
 `frog` checks the tag out with `git` (a shallow fetch, no prompt, no LFS, no submodules, no hook of the repository
-runs), reads its `froglet.fletproj` — the package names itself — and writes:
+runs), reads its `project.pad` — the package names itself — and writes:
 
-```text
-dependency colors git+https://codeberg.org/frogs/colors@v1.2.0
+```froglet
+dependencies { colors = "git+https://codeberg.org/frogs/colors@v1.2.0" }
 ```
 
 The tree is packed exactly as `frog publish` packs a folder, so its SHA-256 depends on the files only, and
@@ -289,17 +303,20 @@ repository on this machine.
 
 ### A prebuilt binary, downloaded by hash
 
-The package points to binaries its CI built, one line per platform; only the installing machine's is downloaded.
+The package points to binaries its CI built, one entry per platform; only the installing machine's is downloaded.
 
-```text
-name        sqlite_lite
-version     1.0.0
-license     MIT
-upstream    https://example.org/sqlite-lite 3.46.0
-capabilities ffi
-native sqlite_lite osx-arm64   https://example.org/releases/v1.0.0/libsqlite_lite.dylib sha256:5d41402a…
-native sqlite_lite linux-x64   https://example.org/releases/v1.0.0/libsqlite_lite.so    sha256:7c4a8d09…
-native sqlite_lite win-x64     https://example.org/releases/v1.0.0/sqlite_lite.dll      sha256:2fd4e1c6…
+```froglet
+project sqlite_lite {
+    version      = "1.0.0"
+    license      = "MIT"
+    upstream { url = "https://example.org/sqlite-lite", version = "3.46.0" }
+    capabilities ffi
+    native sqlite_lite {
+        osx-arm64 { url = "https://example.org/releases/v1.0.0/libsqlite_lite.dylib", sha256 = "5d41402a…" }
+        linux-x64 { url = "https://example.org/releases/v1.0.0/libsqlite_lite.so",    sha256 = "7c4a8d09…" }
+        win-x64   { url = "https://example.org/releases/v1.0.0/sqlite_lite.dll",      sha256 = "2fd4e1c6…" }
+    }
+}
 ```
 
 Compute a hash with `shasum -a 256 libsqlite_lite.dylib` (macOS, Linux) or `Get-FileHash` (Windows). On macOS, build
@@ -309,14 +326,15 @@ the dylib with `-install_name @rpath/libsqlite_lite.dylib` so native programs fi
 
 A small C library travels as source and is built on the installing machine, with no CMake, vcpkg or Conan:
 
-```text
-name        fnv
-version     1.0.0
-license     MIT
-upstream    https://example.org/fnv 1.0.0
-capabilities ffi
-include     std
-native fnv source csrc fnv1a.c -DFNV_UNROLL=4
+```froglet
+project fnv {
+    version      = "1.0.0"
+    license      = "MIT"
+    upstream { url = "https://example.org/fnv", version = "1.0.0" }
+    capabilities ffi
+    include std
+    native fnv { source = "csrc", files = ["fnv1a.c"], defines = ["FNV_UNROLL=4"] }
+}
 ```
 
 ```c
@@ -341,8 +359,8 @@ and upstream. The same `hash` call gives the same answer on the VM, the IL tier 
 Most C++ libraries are headers. The package vendors one and wraps it in a small `extern "C"` shim that keeps every
 exception on the C++ side:
 
-```text
-native stats source shim shim.cpp
+```froglet
+native stats { source = "shim", files = ["shim.cpp"] }
 ```
 
 ```cpp
@@ -384,8 +402,8 @@ export fun median(values: List<Int>): Int {
 The package carries a small crate that exports a C ABI; it may depend on crates inside the package (path
 dependencies) or, with a shipped `Cargo.lock`, on crates.io:
 
-```text
-native rfnv cargo crate
+```froglet
+native rfnv { cargo = "crate" }
 ```
 
 ```toml
@@ -465,13 +483,13 @@ registry serving the same bytes satisfies it (as with Go's `go.sum`).
 
 ```text
 my-project/
-  froglet.fletproj
+  project.pad
   frog.lock
   .frog/                 ← add to .gitignore (frog new and frog init do)
     state.json           what is unpacked, by integrity
     packages/
       json/              the json archive, unpacked
-        froglet.fletproj
+        project.pad
         json.flet        → import json.{…}
         json/format.flet → import json.format.{…}
       text/
@@ -534,7 +552,7 @@ natives".
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
 | `frog trace [app] [--list]` | Prints the `resume.md` of the newest black box report the engine wrote (a slow frame, a crash, Ctrl+Alt+F12, `trace.report`), or of an app's newest; `--list` shows the five newest, name and time. Reads `FROG_TRACE_DIR`, else the engine's own folder (`%LOCALAPPDATA%\FrogEngine\traces`, `~/Library/Logs/FrogEngine/traces`, `$XDG_STATE_HOME` or `~/.local/state/FrogEngine/traces`); only folders holding `.frog-trace-report` count. |
 | `frog fmt` | Not available yet: Froglet has no formatter, and frog will reuse the language server's. |
-| `frog add <package>[@range]… \| git+<url>@<tag> \| github:<user>/<repo>@<tag> [--allow-new]` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. A Git source names the package by its own manifest. A native package's licence, upstream and native code are printed, and a Rust crate's cargo grant. |
+| `frog add <package>[@range]… \| git+<url>@<tag> \| github:<user>/<repo>@<tag> [--allow-new]` | Adds or replaces entries of `dependencies` (a `dependency` line in the line format), then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. A Git source names the package by its own manifest. A native package's licence, upstream and native code are printed, and a Rust crate's cargo grant. |
 | `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |
 | `frog install [--frozen] [--allow-capability C]… [--allow-new] [--from-source\|--prebuilt] [--allow-network-build] [--cc P] [--cxx P] [--cargo P]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). A package that would hold a capability the lock does not grant is refused unless allowed. |
 | `frog update [package[@version]…] [--allow-capability C]… [--allow-new]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow and the cooldown lets through; `json@1.4.0` takes that exact version. Refuses a version that declares a capability not granted before, unless allowed; reports packages that changed hands or add `extern` functions. |
@@ -605,7 +623,7 @@ No version of 'c' satisfies all of these at once:
   • c ^1.0.0   ← required by a 1.0.0
   • c ^2.0.0   ← required by b 1.0.0
   Published versions: 1.5.0, 2.1.0
-→ Relax one of the ranges in froglet.fletproj, or update the package that imposes it.
+→ Relax one of the ranges in project.pad, or update the package that imposes it.
 ```
 
 The other failures are an unknown package and versions requiring a newer Froglet.
@@ -672,7 +690,7 @@ package states a `license`. Repackaged code — a package declaring a native lib
 `.cc`, `.cpp`, `.hpp`, `.m`, `.mm`, `.rs`, `.dylib`, `.so`, `.dll`, `.a`, `.lib`, `.o`, `.obj` or `.wasm` files — also
 declares its `upstream`, and a package with an `upstream` carries the upstream's license file at its root (`LICENSE`,
 `LICENCE`, `COPYING`, `UNLICENSE`, any extension). The
-archive is a zip of the project folder with `froglet.fletproj` at its root, packed deterministically (sorted
+archive is a zip of the project folder with `project.pad` at its root, packed deterministically (sorted
 entries, fixed timestamps), without `.frog/`, `.git/`, `bin/`, `obj/`, `frog.lock`, dot-files or nested
 `.zip` files. The package must expose its namespace (`<name>.flet` or a `<name>/` folder).
 
@@ -708,18 +726,19 @@ A library package declares what its own code reaches outside the program, and no
 processes or the environment must declare one, or packages reach it unchecked; a test lists every module of the
 Froglet assembly with its expected capability, so a new one fails until someone classifies it.
 
-```text
-# the package's froglet.fletproj
-name         weather
-version      1.2.0
-license      MIT
-capabilities net
+```froglet
+// the package's project.pad
+project weather {
+    version = "1.2.0"
+    license = "MIT"
+    capabilities net
+}
 ```
 
 **The grant lives in `frog.lock`.** `frog add weather` grants what `weather` and the packages it brings in declare,
 and prints it (`granted: weather 1.2.0 may use net (network access: servers, sockets, HTTP)`); the lock records it
 per package (`"capabilities": ["net"]`) and is committed with the project, so a grant shows up in review like any
-other change. Nothing has to be written in `froglet.fletproj`, and transitive packages are covered without a line
+other change. Nothing has to be written in `project.pad`, and transitive packages are covered without a line
 each. The grant follows the version: when a new version declares less, the lock shrinks with it, so a capability
 dropped and asked for again is asked about again.
 
@@ -734,7 +753,7 @@ server), because everything goes through the module graph:
 * `FLET1738` — a package's path include leaves its folder (`include "../../.env" as secrets`), which would read the
   project's files or launder another package's code;
 * `FLET1851` — a package's `extern` binds a library its own manifest does not list with `native`. The project's
-  consent to native code is the `ffi` grant; it no longer repeats the package's `native` lines.
+  consent to native code is the `ffi` grant; it no longer repeats the package's `native` entries.
 
 A project's own code is unrestricted, unless its manifest has a `capabilities` line — then it is held to it too —
 and `frog publish` compiles a library exactly as its users will (`FletCompilation.CompileAsPackage`): no
@@ -763,18 +782,22 @@ way to name a module in a string, so what a module can reach is written in its d
 ### Forbidding what nobody in the project may use
 
 A project can forbid capabilities, host modules and packages to itself **and to all its dependencies, direct or
-transitive**, with `forbid` lines in its `froglet.fletproj`. This is the one place where it is configured, and the
+transitive**, with `forbid` statements in its `project.pad`. This is the one place where it is configured, and the
 default is nothing forbidden.
 
 ```text
-forbid net fs                  # capabilities: net fs process env ffi (and the device capabilities)
-forbid module std.process      # a host module, and the modules under it (std.process.child)
-forbid package left_pad        # a package, wherever it would come from
+project weather {
+    forbid net, fs                 // capabilities: net fs process env ffi (and the device capabilities)
+    forbid module std.process      // a host module, and the modules under it (std.process.child)
+    forbid package left_pad        // a package, wherever it would come from
+}
 ```
 
-The line is repeatable; a word that is none of these (`forbid gpu`), a name twice, or a manifest that forbids what it
-also asks for (`capabilities net` with `forbid net`, `dependency left_pad` with `forbid package left_pad`,
-`include http` with `forbid module http`) is `FLET1522`, reported on the `forbid` line.
+A manifest still in the line format writes the same as lines (`forbid net fs`). The statement is repeatable; a word
+that is none of these (`forbid gpu`), a name twice, or a manifest that forbids what it also asks for (`capabilities
+net` with `forbid net`, a dependency on `left_pad` with `forbid package left_pad`, `include http` with `forbid module
+http`) is `FLET1526`, reported on the word, or on the `forbid` statement for a contradiction. No host may claim the
+word `forbid`, and a dependency's manifest never skips it.
 
 Each ban is enforced where it can first be seen, and again later:
 
@@ -786,10 +809,10 @@ Each ban is enforced where it can first be seen, and again later:
 
   ```text
   error: Package 'geo' needs the 'net' capability (network access: servers, sockets, HTTP), which this project
-         forbids (line 3 of froglet.fletproj ('forbid net')): every version that fits declares it.
+         forbids (line 3 of project.pad ('forbid net')): every version that fits declares it.
     How it comes in: your project → weather ^1.0.0 → geo ^1.0.0
     → Choose a package that does not need 'net' (frog search hides the ones that do), or one that declares it
-      optional. Only editing line 3 of froglet.fletproj lifts the ban; no option does.
+      optional. Only editing line 3 of project.pad lifts the ban; no option does.
   ```
 
 * **Transitive dependencies** are held to the same lines, by the same resolution.
@@ -808,8 +831,8 @@ Each ban is enforced where it can first be seen, and again later:
   is `FLET1747`, reported on the manifest's `forbid` line.
 * **`frog search`**, in a project with `forbid` lines, hides the packages it could not add and lists them with the
   reason; `--all` shows everything.
-* **The editor.** The language server serves `froglet.fletproj`: `FLET1522` and `FLET1747` are underlined on the
-  line, and hover and completion explain `forbid`.
+* **The editor.** The language server serves the manifest: `FLET1526` and `FLET1747` are underlined where they
+  are written, hover explains `forbid`, and completion offers the capabilities after it.
 
 **No silent override.** `--allow-capability`, a `yes` on the terminal and `frog add` itself grant only what is not
 forbidden: nothing but editing the manifest lifts a `forbid`, so lifting one shows up in review like any change.
@@ -841,7 +864,7 @@ not (`extern c.system`) — read from both versions' sources with the parser, no
 A range never picks a version published less than **24 hours** ago, so that a version published from a hijacked
 account has a day to be noticed and yanked before projects pick it up. Exempt: a version already in `frog.lock`
 (even while updating), a version named exactly (`frog add json@1.4.0`, `frog update json@1.4.0`, or an exact range
-`dependency json 1.4.0`), and everything with `--allow-new`. `frog add json` starts from the newest version outside
+`json = "1.4.0"`), and everything with `--allow-new`. `frog add json` starts from the newest version outside
 the cooldown and says which newer one it passed over; `frog update` lists what it held back and for how long; a
 range only young versions satisfy is explained (`FrogConflictKind.TooNew`) with the command that takes one now.
 
@@ -901,7 +924,7 @@ is BouncyCastle's Ed25519 (RFC 8032).
 
 ### Decisions (2026-11-21)
 
-* *Where the grant lives:* `frog.lock`, not `froglet.fletproj`. The lock is written by frog, committed, reviewed in
+* *Where the grant lives:* `frog.lock`, not `project.pad`. The lock is written by frog, committed, reviewed in
   diffs, and covers transitive packages without a line per package; the manifest stays what the user writes.
 * *Only `frog add` grants without asking*, because the user just named the package and the grant is printed.
   Installing without a lock, or after a hand-added dependency, asks — a fresh clone without its lock has approved

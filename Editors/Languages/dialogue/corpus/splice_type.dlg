@@ -1,0 +1,5 @@
+dialogue splicetype(gold: Int)
+
+scene intro
+    choice "Pay" -> intro if {gold}
+end
