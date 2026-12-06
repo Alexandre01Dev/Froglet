@@ -1,0 +1,9 @@
+// project.pad — what demo.banner uses inside; the toolkit pack brings it, the app does not import it.
+project demo.letters {
+    version     = "1.0.0"
+    froglet     = "0.1"
+    description = "Letter helpers: line"
+    license     = "MIT"
+
+    include std
+}

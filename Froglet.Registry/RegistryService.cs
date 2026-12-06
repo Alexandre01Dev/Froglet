@@ -551,9 +551,10 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
 
     /// <summary>
     /// What the pack <paramref name="name"/> <paramref name="version"/> brings today (Docs/DESIGN-PACKS.md §5): each
-    /// member with its range and the version <c>frog add</c> would take now (cooldown included), its capabilities, its
-    /// signer, its owner and whether it is yanked; the packages the members bring in turn; and the pack's declared
-    /// capabilities. When the members do not resolve together any more, <c>error</c> says why and nothing is resolved.
+    /// member with its range and the newest version that fits, its capabilities, its signer, its owner, whether it is
+    /// yanked and whether it is <c>young</c> (published within the cooldown: <c>frog add</c> asks before taking it, or
+    /// takes an older one); the packages the members bring in turn; and the pack's declared capabilities. When the
+    /// members do not resolve together any more, <c>error</c> says why and nothing is resolved.
     /// </summary>
     public async Task<Dictionary<string, object?>?> PackContentsAsync(string name, string version, CancellationToken cancellation = default)
     {
@@ -570,20 +571,18 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         string? error = null;
         try
         {
-            resolution = await FrogResolver.ResolveAsync(members, new IndexSource(this), new FrogResolveOptions
-            {
-                RootLabel = $"the pack {name}",
-                Cooldown = FrogCooldown.Default,
-                Now = _time.GetUtcNow()
-            }, cancellation).ConfigureAwait(false);
+            resolution = await FrogResolver.ResolveAsync(members, new IndexSource(this),
+                new FrogResolveOptions { RootLabel = $"the pack {name}" }, cancellation).ConfigureAwait(false);
         }
         catch (FrogPackageException exception)
         {
             error = exception.Message;
         }
 
-        static Dictionary<string, object?> Describe(FrogResolvedPackage package) => new()
+        DateTimeOffset now = _time.GetUtcNow();
+        Dictionary<string, object?> Describe(FrogResolvedPackage package) => new()
         {
+            ["young"] = FrogCooldown.IsTooNew(package.Published, FrogCooldown.Default, now),
             ["name"] = package.Name,
             ["version"] = package.Version,
             ["kind"] = package.Published.Kind,

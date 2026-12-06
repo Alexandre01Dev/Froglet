@@ -784,13 +784,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         FrogPublishedVersion described = FrogFolderRegistry.Describe(preview.Archive, out string name);
         FrogResolution resolution = await FrogPackRules.CheckMembersAsync(name, described, registry);
         List<string> lines = [_out.Dim($"brings {FrogFormat.Count(described.Dependencies.Count, "package", "packages")} today:")];
-        foreach (FrogResolvedPackage package in resolution.Packages)
+        // Its packages first, then what they bring in turn (installed with them, imported only by them).
+        foreach (FrogResolvedPackage package in resolution.Packages.OrderBy(package => !described.Dependencies.ContainsKey(package.Name)))
         {
-            bool member = described.Dependencies.ContainsKey(package.Name);
             string capabilities = package.Published.DeclaredCapabilities.Count == 0
                 ? ""
                 : " [" + string.Join(", ", package.Published.DeclaredCapabilities) + "]";
-            lines.Add(_out.Dim($"  {(member ? "" : "  through a member: ")}{package.Name} {package.Version}{capabilities}"));
+            string through = described.Dependencies.ContainsKey(package.Name) ? "" : "through them: ";
+            lines.Add(_out.Dim($"  {through}{package.Name} {package.Version}{capabilities}"));
         }
         FrogPublishedVersion? previous = (await registry.GetIndexAsync(name))?.Versions
             .Where(version => version.SemanticVersion.CompareTo(described.SemanticVersion) < 0)

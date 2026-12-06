@@ -170,6 +170,26 @@ for, [Owners](#owners)); older clients ignore both. A publish may carry the head
 capabilities and docs status; dependents; `POST …/{version}/yank` and `…/unyank` (scope `yank`, owner); publisher
 details with their keys; `POST /api/v2/me/keys` (scope `keys`). Discovery: `GET /.well-known/frogpkg.json`.
 
+## Packs
+
+A pack (Docs/PACKAGES.md, "Packs") is stored as kind `froglet-pack`; a package keeps the kind its first version had.
+Its index entry carries `"kind": "pack"`, and its members are its `dependencies`, so an older frog installs them.
+Before storing one the registry runs the same checks as `frog publish` (`Froglet.Packages/FrogPackRules.cs`): no
+`.flet` or native file in the archive; each member published under the name written (an alias is refused), with a
+version its range takes that is not yanked; the members resolvable together; the pack's `capabilities` line covering
+everything they bring. A refusal is a 400 that says which member and why.
+
+What the page needs, in `GET /api/v2/packages/{name}`:
+
+* `pack` (null for a library): what the latest version brings today, `{version, capabilities, members, brings,
+  error}`. Each member is `{name, range, resolved}`, `resolved` being `{name, version, kind, capabilities, signer,
+  owner, publisher, yanked, young}` for the newest version its range takes (`young`: published within the cooldown,
+  so `frog add` asks before taking it); `brings` lists, in the same form, what the members depend on in turn; `error`
+  says why the members no longer resolve together, and nothing is resolved then.
+* each version's `members` (null for a library): `{name, range}` as that version's manifest asks.
+* `GET /api/v2/packages/{name}/dependents` gives each dependent's `kind`, so a member's page can list the packs that
+  bring it apart from the libraries that use it; search hits carry `kind: "pack"` for a pack.
+
 ## Documentation packages
 
 A library's docs travel in its archive under `docs/` (`Froglet.Packages/FrogDocPackage.cs`):
@@ -289,7 +309,7 @@ reader that the existing tests had not, now fixed with regression tests.
 |---|---|
 | Options, command line | `Froglet.Registry/RegistryOptions.cs`, `Program.cs` |
 | Routes (v1, v2, site, docs), Kestrel limits | `RegistryApp.cs` |
-| Publish, tokens, keys, names, yank, the v1 index | `RegistryService.cs` |
+| Publish, tokens, keys, names, yank, the v1 index, what a pack brings (`PackContentsAsync`) | `RegistryService.cs`; the pack rules `Froglet.Packages/FrogPackRules.cs` |
 | Store (SQLite and Postgres, one SQL), every query | `Store/RegistryDb.cs`, `Store/Repository.cs` |
 | Blobs (disk, S3 with SigV4) | `Store/Blobs.cs` |
 | Docs jobs: documentation packages rendered, search, llms.txt | `Docs/DocBuilder.cs`; the package format `Froglet.Packages/FrogDocPackage.cs` |

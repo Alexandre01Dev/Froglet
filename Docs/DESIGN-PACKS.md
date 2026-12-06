@@ -1,6 +1,7 @@
 # Packs: one package that brings many
 
-Status: design of 2026-12-05, branch `feat/packs`. Waits for the user's answers to §10 before any code. The user's
+Status: design of 2026-12-05, branch `feat/packs`; the user took the six defaults of §10 (Q24, « Defaut »), and part 2
+implements it (§11 says where the code differs from this text). The user's
 request: « je veux qu'on puisse faire des packs, dans le sens un package qui dépend t'integre pleins d'autres
 package ».
 
@@ -131,7 +132,8 @@ members (it only cannot import them: `FLET1734`).
 
 ## 4. Capabilities and `forbid`
 
-- **A pack declares the union of its members' capabilities**, as an upper bound written in its manifest.
+- **A pack declares the union of what it brings**, its members' and their own dependencies', as an upper bound
+  written in its manifest.
   `frog publish` resolves the members and refuses a `capabilities` line that misses one of them, with the line to
   write. The index carries it like any package's, so `frog search`, the registry page and `forbid` see a pack's reach
   before anything is resolved.
@@ -223,3 +225,26 @@ version, packs of Git sources, a lock shared between the pack and its users, and
 | Q4 | The pack's `capabilities` line is a bound its members may not exceed at install (a member that grows past it is refused until the pack publishes a new version) | yes |
 | Q5 | No override: a project that needs another version of a member than the pack allows leaves the pack or waits for its update | yes |
 | Q6 | Packs may include packs (4 levels at most) | yes |
+
+## 11. As implemented (part 2)
+
+Where the code differs from the text above, and why:
+
+- **Codes.** The refusals of §1 are `FLET1749` (a pack's manifest holds what a pack cannot, brings no package, or a
+  project has `packages { }`), not `FLET1524`, which keeps its meaning (a known key in the wrong shape); the 64
+  members are `FLET1525` as planned. `import <pack>` is `FLET1748`.
+- **The bound covers everything a pack brings**, its members' own dependencies included, at publish and at install
+  (§4 said "members"): a member's dependency that starts to reach the network is the same escalation as the member
+  doing it, and the pack's line is what its users read.
+- **The archive.** A pack is refused when it holds a `.flet` or `.fleti` file or native code; its `docs/` is
+  whatever `frog publish` packs there (pages, and the API reference of a package that has no code), which runs nothing.
+- **The registry's `pack` field** resolves the newest versions the ranges take, without the cooldown, and marks
+  each `young` when it falls within it: a brand-new pack's page shows what it brings rather than an error.
+- **Not done**: `frog new --template pack` (every template must compile, run and pass its tests as generated, and a
+  pack needs published members to load); the registry's pages (session `frogpkg-ui`, from the API fields of §5).
+- **The example** is `Examples/FrogPackages/packs/`, beside the other package samples: four libraries (one brought
+  only through another), the pack, and an app; `run.sh` drives the real `frog`, `FrogPackTests` checks it.
+- **Merging `feat/owner-names` with `feat/caps-forbid`**: resolving an old name read the index of every name, a
+  forbidden one included, where caps-forbid refuses a forbidden name before reading its index
+  (`FrogForbidTests.AForbiddenPackageIsRefusedByNameDirectOrTransitive`); `FrogResolver` now returns a forbidden
+  name as written. Whichever branch reaches `main` second needs the same line.

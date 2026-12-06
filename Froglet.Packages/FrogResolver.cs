@@ -390,6 +390,9 @@ public static class FrogResolver
         {
             if (aliases.TryGetValue(name, out string? known))
                 return known;
+            // A name the project forbids is refused as written, before its index is even read.
+            if (options.Forbids.Package(name) is not null)
+                return name;
             FrogPackageIndex? index = await Index(name).ConfigureAwait(false);
             if (index?.MovedTo is not { } target)
                 return name;

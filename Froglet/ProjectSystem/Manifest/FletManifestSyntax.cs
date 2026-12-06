@@ -335,7 +335,7 @@ public static class FletManifestSyntax
             if (!IsWord(keyword) || keyword.Text is not (ProjectHeader or PackHeader))
             {
                 Report(keyword.Span.Length == 0 ? new TextSpan(keyword.Position, 0) : keyword.Span,
-                    "Expected 'project <name> {' (or 'pack <name> {' for a pack) at the start of the manifest.");
+                    "Expected 'project <name> {' at the start of the manifest.");
                 return null;
             }
             bool isPack = keyword.Text == PackHeader;
@@ -347,7 +347,9 @@ public static class FletManifestSyntax
             else if (Current.Kind == SyntaxKind.StringToken)
             {
                 // Reported once: the string is skipped, so the '{' that follows is not reported missing too.
-                Report(Next().Span, $"The {keyword.Text}'s name is written without quotes: {keyword.Text} owner.name {{ … }}.");
+                Report(Next().Span, isPack
+                    ? "The pack's name is written without quotes: pack frogengine.gamekit { … }."
+                    : "The project's name is written without quotes: project weather { … }.");
             }
             else if (isPack)
             {
