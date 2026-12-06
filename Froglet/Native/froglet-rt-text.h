@@ -631,6 +631,53 @@ static inline FrogletValue froglet_text_concat(FrogletValue left, FrogletValue r
 }
 
 /*
+ * `list.join(separator)` (StandardFletModule.ListJoin): the Strings of a list end to end, `separator` between
+ * each two, in one block sized by a first pass, so assembling a text from n pieces copies each unit once and
+ * allocates once. FLET3002 for an element that is not a String. One piece is shared, not copied, as .NET's
+ * string.Join returns it.
+ */
+static inline FrogletValue froglet_text_join(const FrogletList *list, FrogletValue separator,
+        FrogletTextBuffer *into, FrogletStatus *status) {
+    const FrogletValue *items = (const FrogletValue *)list->items;
+    int64_t count = list->count;
+    const FrogletString *between = froglet_as_text(separator);
+    int64_t length = count > 1 ? between->length * (count - 1) : 0;
+    int wide = count > 1 ? between->wide : 0;
+    for (int64_t index = 0; index < count; index++) {
+        if (items[index].kind != FROGLET_STRING) {
+            froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "join expects a List of Strings.");
+            return froglet_null();
+        }
+        const FrogletString *piece = froglet_as_text(items[index]);
+        length += piece->length;
+        wide |= piece->wide;
+    }
+    if (length == 0)
+        return froglet_text_empty();
+    if (count == 1)
+        return froglet_text_share(items[0], into, status);
+    if (length > FROGLET_TEXT_MAX_LENGTH) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string would exceed the longest string.");
+        return froglet_null();
+    }
+    FrogletString *text = froglet_text_allocate_in(length, wide, into, status);
+    if (text == NULL)
+        return froglet_null();
+    int64_t at = 0;
+    for (int64_t index = 0; index < count; index++) {
+        if (index > 0 && between->length > 0) {
+            froglet_text_copy(text, at, between, 0, between->length);
+            at += between->length;
+        }
+        const FrogletString *piece = froglet_as_text(items[index]);
+        froglet_text_copy(text, at, piece, 0, piece->length);
+        at += piece->length;
+    }
+    text->length = length;
+    return froglet_from_text(text);
+}
+
+/*
  * Makes room for `needed` units in a string held only by the caller, moving it to a block twice as large
  * when it has to move at all, so a string appended to in a loop moves a logarithmic number of times.
  */

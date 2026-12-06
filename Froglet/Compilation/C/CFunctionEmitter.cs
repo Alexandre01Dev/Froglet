@@ -2128,6 +2128,22 @@ internal sealed partial class CFunctionEmitter(
                 return TryEmitListRemoval(index, receiverDepth, list!, slot, element!, out reason);
             }
 
+            // StandardFletModule.ListJoin: froglet_text_join sizes the result, allocates it once and copies each
+            // piece into it. A list of scalars holds no String, so only a list of references can be joined.
+            case ("join", 0 or 1) when element!.HoldsReferences:
+            {
+                string separator = "froglet_from_text(&froglet_empty_text)";
+                if (arguments == 1)
+                {
+                    if (TryTextArgument(state, depth - 1, "join expects a String separator.", out reason) is not { } given)
+                        return false;
+                    separator = given;
+                }
+                return TryStoreOwnedCall(index, receiverDepth,
+                    $"froglet_text_join({ListOf(list!)}, {separator}, {TextTarget(index, receiverDepth)}, status)",
+                    out reason);
+            }
+
             case ("contains" or "indexOf", 1) when !element!.IsRecord:
             {
                 if (!TryElementValue(state, depth - 1, element, out string? value, out reason, consumer: index))

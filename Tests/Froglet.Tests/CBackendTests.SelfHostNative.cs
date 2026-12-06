@@ -542,6 +542,52 @@ public sealed partial class CBackendTests
     }
 
     /// <summary>
+    /// List.join, which the self-hosted compiler's StringBuilder builds its dumps with: one block for the whole
+    /// result, a piece shared when it is alone, the separator only between pieces, a wide piece or separator
+    /// widening the result, a List&lt;Any&gt; of Strings joined after a check of each.
+    /// </summary>
+    [Fact]
+    public void AListOfStringsJoinsOnEveryTier()
+    {
+        const string source = """
+            List<String> parts = [];
+            for (i in 0..5) { parts.add("p${i}"); }
+            List<String> empty = [];
+            List<String> one = ["only"];
+            List<Any> dynamic = ["a", "b"];
+            print(parts.join(), parts.join(", "), "[" + empty.join("-") + "]", one.join("-"));
+            print(["é", "x"].join("🐸"), ["a", "🐸"].join(), dynamic.join("+"));
+            String joined = parts.join("/");
+            print(joined.length);
+            """;
+
+        Assert.Equal("""
+            p0p1p2p3p4 p0, p1, p2, p3, p4 [] only
+            é🐸x a🐸 a+b
+            14
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
+
+    /// <summary>A value that is not a String fails the join with FLET3002 on every tier.</summary>
+    [Fact]
+    public void JoiningAValueThatIsNotAStringFailsOnEveryTier()
+    {
+        const string source = """
+            List<Any> mixed = ["a", 1];
+            print(mixed.join(","));
+            """;
+
+        Assert.Equal("status FLET3002", RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
+
+    /// <summary>
     /// A record field of an enum type, as the self-hosted compiler's UnitLiteralTokenValue.dimension: checked
     /// against the enum's variant table (FROGLET_CHECK_ENUM). FLETC1509 "Record field
     /// 'Unit.dimension' has the contract 'Dimension', which the native runtime cannot check" before.
