@@ -1,0 +1,101 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/13-files-and-input"]}>
+        <p>
+            Time to build something with everything you know. In a guessing game, one player picks a secret number
+            between 1 and 100, and the other guesses; after each guess, the first player says "too low", "too high"
+            or "right". The game counts the tries. This page builds it step by step, then lets the computer play.
+        </p>
+
+        <h2>A game that plays itself</h2>
+        <p>
+            Usually the computer would pick a random secret and the player would type guesses. Froglet cannot do
+            either today: reading the keyboard is not available yet (see
+            the <Xref page="learn/13-files-and-input">previous page</Xref>), and the standard library has no source
+            of random numbers. So the secret and the guesses are written in the program. That has an advantage: the
+            program prints the same thing every time, so you can check it, and so can this site. The game is built
+            so that, once keyboard input exists, only the place the guesses come from changes.
+        </p>
+
+        <h2>Step 1: one guess</h2>
+        <p>
+            The heart of the game is a decision with three cases. A <code>const</code> holds the secret, since it
+            must not change during a game:
+        </p>
+        <Example id="learn/14-small-game/one-guess"/>
+
+        <h2>Step 2: guess until it is right</h2>
+        <p>
+            The player's guesses are a list, and a loop takes them one by one. A variable counts the tries,
+            and <code>break</code> ends the game as soon as the secret is found; the guesses after it are never
+            looked at.
+        </p>
+        <Example id="learn/14-small-game/many-guesses"/>
+
+        <h2>Step 3: several rounds</h2>
+        <p>
+            To play several rounds, the game becomes a function that takes a secret and a list of guesses, and
+            returns how many tries were needed, or 0 when the guesses ran out. The <code>return</code> in the middle
+            of the loop ends both the loop and the function.
+        </p>
+        <p>
+            Each round has its own list of guesses, so the guesses of all the rounds are a list of lists, of
+            type <code>{"List<List<Int>>"}</code>: <code>players[0]</code> is the list of guesses of the first round.
+        </p>
+        <Example id="learn/14-small-game/rounds"/>
+
+        <h2>Step 4: the computer plays</h2>
+        <p>
+            Now the computer guesses. The best way is to always guess in the middle of what is still possible. At
+            the start that is 1 to 100, so it guesses 50. If 50 is too high, the secret is between 1 and 49: it
+            guesses 25. Each answer cuts what is left in half. Two variables, <code>low</code> and <code>high</code>, hold
+            the smallest and largest numbers still possible. Such a precise way of solving a problem, step by
+            step, is an <Term id="algorithm">algorithm</Term>, and this one is called binary search.
+        </p>
+        <Example id="learn/14-small-game/computer-plays"/>
+        <p>
+            <code>(low + high) / 2</code> is the middle; dividing Ints drops the half, which is exactly what is needed
+            here. How many tries can it take at worst? Instead of thinking hard, ask the computer: try every secret
+            from 1 to 100, and keep the largest number of tries.
+        </p>
+        <Example id="learn/14-small-game/every-secret"/>
+        <p>
+            Seven tries are always enough, because halving 100 seven times leaves less than one number. A human who
+            uses the same method never needs more than seven tries either.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> Give the player of step 2 at most 5 tries. If the secret is not found after
+            5 guesses, print <code>Out of tries: the number was</code> and the secret. Test it with the
+            guesses <code>[50, 25, 30, 32, 34, 36, 37]</code>, which find the secret only on the seventh try.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/14-small-game/limited"/>
+                <p>
+                    The Bool <code>found</code> remembers, after the loop, whether the loop ended because the secret
+                    was found or because the tries ran out.
+                </p>
+            </details>
+        </Note>
+
+        <h2>Going further</h2>
+        <ul>
+            <li>Make the computer's player smarter or worse: what happens if it always guesses <code>low</code>?</li>
+            <li>Keep the results of several rounds in a list of records, with the secret and the number of tries.</li>
+            <li>Count how many tries the halving method needs on average over every secret from 1 to 100.</li>
+        </ul>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A program is built in small steps, each one run and checked before the next.</li>
+            <li>Decisions, loops, lists, functions and constants combine into a whole game.</li>
+            <li><code>return</code> inside a loop ends the function at once.</li>
+            <li>An algorithm is a precise method; binary search finds a number from 1 to 100 in at most 7 tries.</li>
+            <li>A program whose input is fixed prints the same thing every time, which makes it easy to check.</li>
+        </ul>
+        <p>Next: <Xref page="learn/15-next-steps">Where to go next</Xref>.</p>
+    </Page>;
+}

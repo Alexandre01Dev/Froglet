@@ -1,0 +1,101 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/05-variables"]}>
+        <p>
+            So far every line of a program ran, one after the other. A useful program often has to choose: do this
+            only if the player has lives left, print one message or another depending on the temperature. This page
+            shows how a program makes a decision.
+        </p>
+
+        <h2>if</h2>
+        <p>
+            The word <code>if</code> is followed by a <Term id="condition">condition</Term> in parentheses, a
+            question whose answer is a Bool, then by lines between braces <code>{"{ }"}</code>. Those lines run only
+            when the condition is <code>true</code>. Lines between braces form a <Term id="block">block</Term>; they
+            are indented, moved to the right by four spaces, so that the eye sees what belongs to
+            the <code>if</code>. Froglet does not need the spaces, but people do.
+        </p>
+        <Example id="learn/06-decisions/if-only"/>
+        <p>
+            Change <code>31</code> to <code>25</code> and run it again: the first message disappears, and the last
+            line, which is outside the block, still runs.
+        </p>
+
+        <h2>if and else</h2>
+        <p>
+            <code>else</code> adds a second block, which runs when the condition is <code>false</code>. Exactly one
+            of the two blocks runs. This program uses the remainder of a division by 2 to tell even numbers from odd
+            ones:
+        </p>
+        <Example id="learn/06-decisions/if-else"/>
+
+        <h2>More than two cases</h2>
+        <p>
+            <code>else if</code> asks another question when the first answer was no. The conditions are tried from
+            the top, and only the block of the first one that is true runs; the final <code>else</code> catches
+            everything that is left.
+        </p>
+        <Example id="learn/06-decisions/else-if"/>
+        <p>
+            With 72 points, the first condition is false and the second is true, so the program
+            prints <code>Good</code> and skips the rest, even though 72 is also at least 50. The order of the
+            questions matters: if <code>points {">="} 50</code> came first, 72 would give <code>Passed</code>.
+        </p>
+
+        <h2>Combining questions</h2>
+        <p>
+            The Bool operators from <Xref page="learn/04-values">Values</Xref> build bigger
+            conditions: <code>{"&&"}</code> when both must be true, <code>||</code> when one is enough. A Bool variable can be
+            a condition on its own.
+        </p>
+        <Example id="learn/06-decisions/both"/>
+
+        <h2>Choosing a value</h2>
+        <p>
+            When the two cases only differ by a value, <code>if</code> can choose the value itself: write the
+            condition, the value for true, <code>else</code>, and the value for false, without braces.
+        </p>
+        <Example id="learn/06-decisions/if-value"/>
+
+        <h2>A common mistake</h2>
+        <p>
+            In Froglet the parentheses around the condition are required. Without them, the compiler expected an
+            opening parenthesis after <code>if</code> and found a name:
+        </p>
+        <Example id="learn/06-decisions/parens-oops"/>
+        <p>
+            The messages name the pieces of the program by their technical
+            names: <code>OpenParenthesisToken</code> is <code>(</code>, <code>CloseParenthesisToken</code> is <code>)</code>, <code>IdentifierToken</code> is a
+            name and <code>OpenBraceToken</code> is <code>{"{"}</code>. Both messages come from the same missing pair
+            of parentheses.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> A zoo charges nothing for children under 4, 5 for children under 12, 6 for
+            people aged 65 or more, and 9 for everyone else. Write a program with a variable <code>age</code> that
+            prints the price of a ticket. Try it with the ages 2, 8, 30 and 70.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/06-decisions/tickets"/>
+                <p>
+                    The variable <code>price</code> is declared before the decision, so that it still exists after
+                    it. Each block only changes its value.
+                </p>
+            </details>
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>if (condition) {"{ … }"}</code> runs a block only when the condition is true.</li>
+            <li><code>else</code> runs another block otherwise; <code>else if</code> asks the next question; only
+                the first true case runs.</li>
+            <li>Conditions combine with <code>{"&&"}</code>, <code>||</code> and <code>!</code>.</li>
+            <li><code>if (condition) a else b</code> chooses between two values.</li>
+            <li>The parentheses around a condition are required.</li>
+        </ul>
+        <p>Next: <Xref page="learn/07-repeating">Repeating: loops</Xref>.</p>
+    </Page>;
+}

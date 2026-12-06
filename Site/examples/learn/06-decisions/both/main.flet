@@ -1,0 +1,10 @@
+var height: Int = 128
+var withAdult: Bool = false
+if (height >= 140 || withAdult) {
+    print("You may ride the roller coaster.")
+} else {
+    print("The big coaster needs an adult with you.")
+}
+if (height >= 120 && height < 140) {
+    print("The small coaster is fine on your own.")
+}

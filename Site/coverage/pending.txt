@@ -1,20 +1,5 @@
 # Pages not written yet. The site is complete when this list is empty (Site/coverage/README.md).
 index
-learn/index
-learn/01-what-is-a-program
-learn/02-install
-learn/04-values
-learn/05-variables
-learn/06-decisions
-learn/07-repeating
-learn/08-lists
-learn/09-functions
-learn/10-maps
-learn/11-mistakes
-learn/12-records
-learn/13-files-and-input
-learn/14-small-game
-learn/15-next-steps
 from/index
 from/python
 from/javascript

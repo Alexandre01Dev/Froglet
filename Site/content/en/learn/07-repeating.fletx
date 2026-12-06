@@ -1,0 +1,92 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/06-decisions"]}>
+        <p>
+            Computers are good at doing the same thing many times without getting bored or making a mistake. A part
+            of a program that runs again and again is a <Term id="loop">loop</Term>. Froglet has two
+            kinds: <code>while</code>, which repeats as long as a condition is true, and <code>for</code>, which
+            counts.
+        </p>
+
+        <h2>while</h2>
+        <p>
+            <code>while</code> looks like <code>if</code>: a condition in parentheses and a block. The difference is
+            that after running the block, it goes back and asks the question again. Each pass through the block is
+            an <Term id="iteration">iteration</Term>. When the answer is <code>false</code>, the loop ends and the
+            program goes on after the block.
+        </p>
+        <Example id="learn/07-repeating/countdown"/>
+        <p>
+            The line <code>count -= 1</code> matters: it brings the loop closer to its end. A <code>while</code> is
+            the right loop when you do not know in advance how many times it will run. Here, how many days does a
+            pond take to hold 1000 lilies, if their number doubles every day?
+        </p>
+        <Example id="learn/07-repeating/doubling"/>
+        <Warning>
+            If the condition never becomes false, the loop never ends and the program seems frozen. Remove the
+            line <code>count -= 1</code> from the countdown and it prints 3 forever. To stop a program that runs too
+            long, press Ctrl and C together in the terminal.
+        </Warning>
+
+        <h2>for: counting</h2>
+        <p>
+            Very often a loop counts. <code>for (n in 1..5)</code> runs its block once for each whole number from 1
+            up to 5, with <code>n</code> holding the number of the current iteration. The
+            form <code>1..5</code> is a <Term id="range">range</Term>, and its end is not included: the loop stops
+            before 5.
+        </p>
+        <Example id="learn/07-repeating/for-range"/>
+        <p>
+            So <code>1..5</code> counts four numbers, and <code>0..5</code> counts five. To count from 1 to 5
+            included, write <code>1..6</code>. Starting at 0 and stopping before the end seems odd at first, but it is
+            how most languages count, and the next page shows why it fits lists so well.
+        </p>
+        <p>
+            <code>step</code> changes how much the number moves at each iteration. A negative step counts down; the
+            end is still left out.
+        </p>
+        <Example id="learn/07-repeating/steps"/>
+
+        <h2>Adding up</h2>
+        <p>
+            A loop and a variable that starts at 0 add up many numbers. Each iteration adds one number to the
+            total:
+        </p>
+        <Example id="learn/07-repeating/sum"/>
+
+        <h2>Leaving early, skipping ahead</h2>
+        <p>
+            Inside a loop, <code>break</code> ends the whole loop at once, and <code>continue</code> ends only the
+            current iteration and goes on with the next one. Both are usually inside an <code>if</code>.
+        </p>
+        <Example id="learn/07-repeating/break"/>
+        <Example id="learn/07-repeating/continue"/>
+
+        <Note>
+            <strong>Exercise.</strong> Print the multiplication table of 7, from <code>7 x 1 = 7</code> to <code>7 x 10 = 70</code>, one line
+            each, with a loop of three lines.
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/07-repeating/times-table"/>
+                <p>
+                    The range ends at 11 so that 10 is included. Inside the
+                    String, <code>{"\${7 * n}"}</code> calculates the product at each iteration.
+                </p>
+            </details>
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>while (condition) {"{ … }"}</code> repeats a block as long as the condition is true; something
+                in the block must change the answer.</li>
+            <li><code>for (n in a..b) {"{ … }"}</code> counts from <code>a</code> up to <code>b</code>, but leaves
+                out <code>b</code> itself; <code>step</code> changes the jump.</li>
+            <li><code>break</code> leaves a loop; <code>continue</code> skips to the next iteration.</li>
+            <li>Ctrl and C stop a program that never ends.</li>
+        </ul>
+        <p>Next: <Xref page="learn/08-lists">Lists of things</Xref>.</p>
+    </Page>;
+}

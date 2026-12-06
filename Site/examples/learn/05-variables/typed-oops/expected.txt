@@ -1,0 +1,6 @@
+error FLET1215: Cannot assign a value of type 'String' to variable 'lives' of type 'Int'.
+  --> main.flet:2:9
+  |
+2 | lives = "three"
+  |         ^^^^^^^
+error: Compilation failed: 1 error

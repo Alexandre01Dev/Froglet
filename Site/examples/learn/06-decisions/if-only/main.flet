@@ -1,0 +1,5 @@
+var temperature: Int = 31
+if (temperature > 30) {
+    print("It is hot. Drink some water.")
+}
+print("Have a nice day.")

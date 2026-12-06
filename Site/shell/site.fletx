@@ -24,8 +24,18 @@ export fun href(page: String): String {
     return toRoot() + page + ".html";
 }
 
+// The prerequisites a page gives, none when it gives none. (A parameter's default must be a constant, and an empty
+// list literal is a List<Any>, which a List<String> parameter refuses: hence List<String>? and null.)
+fun needed(needs: List<String>?): List<String> {
+    if (needs == null) {
+        var none: List<String> = [];
+        return none;
+    }
+    return needs;
+}
+
 // A whole page: the site's header, the pages of the same part on the side, the title, level and prerequisites.
-export fun Page(needs: List<String>, children: List<Node>): Node {
+export fun Page(children: List<Node>, needs: List<String>? = null): Node {
     return <div>
         <header class={s.topbar}>
             <a class={s.brand} href={href("index")}>Froglet</a>
@@ -49,7 +59,7 @@ export fun Page(needs: List<String>, children: List<Node>): Node {
                 <h1>{pageTitle()}</h1>
                 <p class={s.meta}>
                     <span class={s.badge(tone: BadgeTone.level)}>{pageLevel()}</span>
-                    {for (need in needs) key(need) <a class={s.badge} href={href(need)}>Needs: {titleOf(need)}</a>}
+                    {for (need in needed(needs)) key(need) <a class={s.badge} href={href(need)}>Needs: {titleOf(need)}</a>}
                 </p>
                 <div>{children}</div>
             </main>

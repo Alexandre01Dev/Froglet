@@ -1,0 +1,4 @@
+Total: 43
+Best: 15
+Average: 10
+Sorted: [7, 9, 12, 15]

@@ -129,8 +129,15 @@ function lostSpaces(source) {
     return found;
 }
 
+// The code runner's limits: 10 million VM instructions unless the example sets its budget, and a wall-clock bound.
 function runExample(example) {
-    const run = spawnSync(frog, ["run", "main.flet"], { cwd: example.folder, encoding: "utf8", input: example.meta.stdin ?? "" });
+    if (example.meta.run === false) return;
+    const tier = (example.meta.tiers ?? ["vm"])[0];
+    const flags = tier === "il" ? ["--il"] : tier === "native" ? ["--native"]
+        : ["--max-instructions", String(example.meta.budget ?? 10_000_000)];
+    const run = spawnSync(frog, ["run", ...flags, "main.flet"],
+        { cwd: example.folder, encoding: "utf8", input: example.meta.stdin ?? "", timeout: 60_000 });
+    if (run.error) problems.push(`example ${example.id}: ${run.error.message}`);
     const exit = run.status;
     const wantExit = example.meta.expectExit ?? 0;
     if (exit !== wantExit) problems.push(`example ${example.id}: exit ${exit}, expected ${wantExit}\n${run.stdout}${run.stderr}`);

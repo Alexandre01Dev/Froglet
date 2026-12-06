@@ -1,0 +1,7 @@
+for (n in 0..10 step 3) {
+    print(n)
+}
+print("and now backwards")
+for (n in 5..0 step -1) {
+    print(n)
+}

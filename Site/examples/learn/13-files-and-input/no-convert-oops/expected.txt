@@ -1,0 +1,6 @@
+error FLET1216: Argument for native parameter 'value' expects 'Number', but received 'String'.
+  --> main.flet:2:18
+  |
+2 | var n: Int = Int(digits)
+  |                  ^^^^^^
+error: Compilation failed: 1 error

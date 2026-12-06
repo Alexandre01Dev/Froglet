@@ -1,0 +1,6 @@
+print("frog")
+print("lily" + "pad")
+print("Pond: " + "quiet")
+print("frog".length)
+print("frog".toUpper())
+print("Two and two make ${2 + 2}.")
