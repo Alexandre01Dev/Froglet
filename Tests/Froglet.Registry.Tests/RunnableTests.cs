@@ -104,6 +104,31 @@ public sealed class RunnableTests
     }
 
     [Fact]
+    public async Task TheWorkspaceIncludesTheHostModulesItIsGivenAndOnlyValidNames()
+    {
+        await using RegistryFixture registry = await RegistryFixture.StartAsync();
+        (byte[] json, byte[] text) = LibraryArchives(registry);
+        string root = Path.Combine(registry.Root, "workspace");
+        FrogRunnablePackage[] packages =
+        [
+            new FrogRunnablePackage("json", "1.0.0", FrogArchive.Integrity(json), json),
+            new FrogRunnablePackage("text", "0.1.0", FrogArchive.Integrity(text), text),
+        ];
+        FrogRunnableWorkspace.Prepare(root, packages, ["io", "my_mod2"]);
+        string manifest = File.ReadAllText(Path.Combine(root, FletProjectManifest.DefaultFileName));
+        Assert.Contains("    include std\n    include io\n    include my_mod2\n    dependencies {\n", manifest);
+
+        Directory.Delete(root, recursive: true);
+        foreach (string bad in new[] { "", "Io", "1io", "io\n    include http", "a b", new string('a', 65) })
+        {
+            FrogPackageException refused = Assert.Throws<FrogPackageException>(() => FrogRunnableWorkspace.Prepare(root, packages, [bad]));
+            Assert.Contains("Invalid host module name", refused.Message);
+            Assert.False(Directory.Exists(root));
+        }
+        FrogRunnableWorkspace.Prepare(root, packages, [new string('a', 64)]);
+    }
+
+    [Fact]
     public async Task AnArchiveThatDoesNotMatchItsIntegrityIsRefusedAndNothingIsWritten()
     {
         await using RegistryFixture registry = await RegistryFixture.StartAsync();

@@ -3,9 +3,9 @@ namespace Froglet.Packages;
 /// <summary>
 /// A runnable example of a page: its code, the output it must print (or null), its first line in the page, and the
 /// output surface it is shown on (<c>console</c>, the only one today; a later one, such as a live preview, is named
-/// with <c>surface=…</c> on the fence).
+/// with <c>surface=…</c> on the fence), and the fence's words after the language (<c>run expect=FLET1739 exit=1</c>).
 /// </summary>
-public sealed record FrogRunnableExample(string Page, int Line, string Code, string? ExpectedOutput, string Surface = "console");
+public sealed record FrogRunnableExample(string Page, int Line, string Code, string? ExpectedOutput, string Surface = "console", string Arguments = "");
 
 /// <summary>
 /// The runnable examples of a package's Markdown (README and docs pages): a fenced block whose info string is
@@ -65,7 +65,8 @@ public static class FrogRunnableExamples
             {
                 (expected, index) = Body(lines, look + 1, outputFence);
             }
-            examples.Add(new FrogRunnableExample(page, start + 1, body, expected, SurfaceOf(string.Join(' ', words.Skip(1)))));
+            string arguments = string.Join(' ', words.Skip(1));
+            examples.Add(new FrogRunnableExample(page, start + 1, body, expected, SurfaceOf(arguments), arguments));
         }
         return examples;
     }
