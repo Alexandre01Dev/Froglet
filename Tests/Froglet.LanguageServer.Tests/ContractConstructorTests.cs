@@ -26,7 +26,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class ContractConstructorTests : IDisposable
 {
-    private readonly string _project = Directory.CreateTempSubdirectory("froglet-lsp-constructor-").FullName;
+    private readonly string _project = TempPaths.CreateDirectory("froglet-lsp-constructor-");
 
     public void Dispose()
     {

@@ -8,7 +8,7 @@ namespace Froglet.LanguageServer.Tests;
 /// <summary>Increment 5: completion, hover, go to definition, document symbols.</summary>
 public sealed class LanguageFeatureTests : IDisposable
 {
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-feat-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-feat-");
 
     /// <summary>A small but real Froglet file the whole suite works against.</summary>
     private const string Sample = """

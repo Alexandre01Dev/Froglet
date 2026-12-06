@@ -6,8 +6,18 @@ namespace Froglet.LanguageServer.Tests.Harness;
 /// </summary>
 public static class DocumentUri
 {
-    /// <summary>Converts an absolute file system path to a <c>file://</c> URI.</summary>
-    public static string FromPath(string path) => new Uri(Path.GetFullPath(path)).AbsoluteUri;
+    /// <summary>
+    /// Converts an absolute file system path to a <c>file://</c> URI, spelled as the protocol layer spells it on the
+    /// way back: the long name of the path (no 8.3 segment) and, on Windows, a lower-case drive letter
+    /// (<c>file:///c:/...</c>). Tests that compare URIs as strings then compare like with like.
+    /// </summary>
+    public static string FromPath(string path)
+    {
+        string full = TempPaths.Canonical(path);
+        if (OperatingSystem.IsWindows() && full.Length > 1 && full[1] == ':')
+            full = char.ToLowerInvariant(full[0]) + full[1..];
+        return new Uri(full).AbsoluteUri;
+    }
 
     /// <summary>Converts a <c>file://</c> URI back to a local path.</summary>
     public static string ToPath(string uri) => new Uri(uri).LocalPath;

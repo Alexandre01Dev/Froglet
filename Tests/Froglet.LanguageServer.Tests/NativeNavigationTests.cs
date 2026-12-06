@@ -17,7 +17,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class NativeNavigationTests : IDisposable
 {
-    private readonly string _project = Directory.CreateTempSubdirectory("froglet-lsp-native-").FullName;
+    private readonly string _project = TempPaths.CreateDirectory("froglet-lsp-native-");
 
     public NativeNavigationTests()
     {

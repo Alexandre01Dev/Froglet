@@ -20,7 +20,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class InterfaceFileTests : IDisposable
 {
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-fleti-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-fleti-");
 
     public void Dispose()
     {
