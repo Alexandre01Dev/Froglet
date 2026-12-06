@@ -1,0 +1,9 @@
+record Pair<A, B> { first: A, second: B }
+
+fun swap<A, B>(p: Pair<A, B>): Pair<B, A> {
+    return Pair(first: p.second, second: p.first)
+}
+
+const p = Pair(first: "frog", second: 3)
+print(p, swap(p))
+print(p.first.length + p.second)

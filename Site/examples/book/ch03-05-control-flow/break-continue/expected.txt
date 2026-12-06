@@ -1,0 +1,9 @@
+odd 1
+odd 3
+odd 5
+odd 7
+odd 9
+i = 1
+i = 2
+i = 4
+i = 5

@@ -1,0 +1,10 @@
+// One statement per line: no semicolon needed.
+print("one")
+// Several statements on one line are separated by semicolons.
+print("two"); print("three");
+// A statement continues on the next line after an operator, a comma or an open parenthesis.
+var total = 1 +
+    2 +
+    3
+print("total:",
+    total)

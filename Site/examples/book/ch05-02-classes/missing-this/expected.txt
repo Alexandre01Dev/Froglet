@@ -1,0 +1,7 @@
+error FLET1202: Undefined name 'count'.
+  --> main.flet:4:9
+  |
+4 |         count += 1           // a field is always reached through `this.`
+  |         ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1202 shows why, with an example and its fix.

@@ -1,0 +1,7 @@
+error FLET1230: Ref parameter 'value' expects exactly 'Float', but received 'Int'.
+  --> main.flet:5:7
+  |
+5 | halve(ref whole)                    // it could write a Float into an Int
+  |       ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

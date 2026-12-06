@@ -1,0 +1,7 @@
+error FLET1236: The left side of '??' must be optional, but found 'Int'.
+  --> main.flet:2:7
+  |
+2 | print(count ?? 0)
+  |       ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

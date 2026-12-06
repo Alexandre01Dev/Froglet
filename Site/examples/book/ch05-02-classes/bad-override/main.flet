@@ -1,0 +1,7 @@
+class Animal {
+    fun sound(): String { return "..." }
+}
+
+class Frog extends Animal {
+    override fun sound(): Int { return 1 }
+}

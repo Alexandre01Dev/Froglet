@@ -1,0 +1,2 @@
+Int lives = 3
+print("Lives: " + lives)

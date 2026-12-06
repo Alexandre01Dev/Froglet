@@ -1,0 +1,6 @@
+class Counter {
+    var count: Int = 0
+    fun add() {
+        count += 1           // a field is always reached through `this.`
+    }
+}

@@ -1,0 +1,6 @@
+var greeting = "Hello"
+var name = "frog"
+var line = greeting + ", " + name + "!"    // + joins Strings into a new String
+print(line)
+print(line.length, len(line))              // two spellings of the length
+print("" == "", "frog" == "fr" + "og")      // equality compares contents

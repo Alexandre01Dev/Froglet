@@ -1,0 +1,2 @@
+var s = "frog"
+print(s.substring(1, 10))                // the length runs past the end

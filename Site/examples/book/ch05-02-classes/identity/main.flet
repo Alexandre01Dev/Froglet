@@ -1,0 +1,13 @@
+class Counter {
+    var count: Int = 0
+    fun add() { this.count += 1 }
+}
+
+var a = Counter()
+var b = a                    // the same object, under two names
+b.add()
+print(a.count)               // 1
+
+var c = Counter()
+c.add()
+print(a == b, a == c)        // identity: c is another object

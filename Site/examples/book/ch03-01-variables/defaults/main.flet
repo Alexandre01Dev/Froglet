@@ -1,0 +1,7 @@
+// A typed declaration without a value takes the type's default, where the type has one.
+Int count
+Float ratio
+Bool done
+Int? found               // a nullable type starts as null
+List<String> names       // an empty collection
+print(count, ratio, done, found ?? -1, names)

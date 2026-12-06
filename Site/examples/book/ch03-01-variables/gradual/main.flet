@@ -1,0 +1,10 @@
+var anything = 1          // no type: the variable accepts any value
+print(anything)
+anything = "now a string"
+print(anything)
+anything = [1, 2, 3]
+print(anything)
+
+Int counter = 1           // a type: only Int values
+counter = counter + 1
+print(counter)

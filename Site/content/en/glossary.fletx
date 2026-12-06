@@ -9,7 +9,7 @@ export fun App(): Node {
             Every word this site uses with a meaning of its own, in alphabetical order. A word in a page that links
             here is defined below; the page named after it explains it in full.
         </p>
-        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a></p>
+        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a></p>
         <h2 id="letter-A">A</h2>
         <section id="algorithm">
             <h3>{"algorithm"}</h3>
@@ -89,6 +89,11 @@ export fun App(): Node {
             <p>{"The line that creates a name, such as "}<code>{"var score = 0"}</code>{" or "}<code>{"fun greet() { }"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/05-variables">{"Naming things: variables"}</Xref>.</p>
         </section>
+        <section id="diagnostic">
+            <h3>{"diagnostic"}</h3>
+            <p>{"A message from the compiler or the runtime with a severity, a stable code such as FLET1202, a position in the source and an explanation."}</p>
+            <p>Explained in <Xref page="book/ch01-02-hello-world">{"Hello, world"}</Xref>.</p>
+        </section>
         <section id="diagnostic-code">
             <h3>{"diagnostic code"}</h3>
             <p>{"The code at the start of an error message, such as "}<code>{"FLET1202"}</code>{", which names the kind of mistake."}</p>
@@ -100,10 +105,25 @@ export fun App(): Node {
             <p>{"One of the values held in a list."}</p>
             <p>Explained in <Xref page="learn/08-lists">{"Lists of things"}</Xref>.</p>
         </section>
+        <section id="enum">
+            <h3>{"enum"}</h3>
+            <p>{"A type whose values are one of a closed list of named cases, its variants, declared with "}<code>{"enum"}</code>{"."}</p>
+            <p>Explained in <Xref page="book/ch06-01-enums">{"Enums"}</Xref>.</p>
+        </section>
         <section id="escape">
             <h3>{"escape"}</h3>
             <p>{"A backslash and a character inside a String that stand for a special character, such as "}<code>{"\\n"}</code>{" for a line break."}</p>
             <p>Explained in <Xref page="learn/13-files-and-input">{"Reading input and files"}</Xref>.</p>
+        </section>
+        <section id="event">
+            <h3>{"event"}</h3>
+            <p>{"A typed signal declared with event, sent with emit, and received by every on handler for it."}</p>
+            <p>Explained in <Xref page="book/ch07-01-modules">{"Modules, import and include"}</Xref>.</p>
+        </section>
+        <section id="exhaustive">
+            <h3>{"exhaustive"}</h3>
+            <p>{"Said of a match that has an arm for every value its subject can have, which the compiler checks."}</p>
+            <p>Explained in <Xref page="book/ch06-02-match">{"Pattern matching with match"}</Xref>.</p>
         </section>
         <h2 id="letter-F">F</h2>
         <section id="field">
@@ -120,6 +140,12 @@ export fun App(): Node {
             <h3>{"function"}</h3>
             <p>{"A piece of work that has a name, run by calling it."}</p>
             <p>Explained in <Xref page="learn/03-first-program">{"Your first program"}</Xref>; also used in <Xref page="learn/09-functions">{"Functions: naming a piece of work"}</Xref>.</p>
+        </section>
+        <h2 id="letter-G">G</h2>
+        <section id="gradual-typing">
+            <h3>{"gradual typing"}</h3>
+            <p>{"A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used."}</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/ch02-guessing-game">{"Programming a guessing game"}</Xref>, <Xref page="book/ch03-01-variables">{"Variables, constants and scope"}</Xref>.</p>
         </section>
         <h2 id="letter-I">I</h2>
         <section id="index">
@@ -170,6 +196,11 @@ export fun App(): Node {
             <p>Explained in <Xref page="learn/07-repeating">{"Repeating: loops"}</Xref>.</p>
         </section>
         <h2 id="letter-M">M</h2>
+        <section id="manifest">
+            <h3>{"manifest"}</h3>
+            <p>{"The project.pad file at the root of a project, which names the project, its version, the modules it includes and its settings."}</p>
+            <p>Explained in <Xref page="book/ch01-03-hello-project">{"Hello, project: frog new and project.pad"}</Xref>.</p>
+        </section>
         <section id="map">
             <h3>{"map"}</h3>
             <p>{"A value holding key and value pairs, which finds a value by its key."}</p>
@@ -179,6 +210,11 @@ export fun App(): Node {
             <h3>{"method"}</h3>
             <p>{"A function that belongs to a value and is called after it and a dot, such as "}<code>{"list.add(3)"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/08-lists">{"Lists of things"}</Xref>.</p>
+        </section>
+        <section id="module">
+            <h3>{"module"}</h3>
+            <p>{"One source file of a program; its declarations are private to it unless marked export."}</p>
+            <p>Explained in <Xref page="book/ch07-01-modules">{"Modules, import and include"}</Xref>.</p>
         </section>
         <h2 id="letter-O">O</h2>
         <section id="output">
@@ -196,6 +232,11 @@ export fun App(): Node {
             <h3>{"path"}</h3>
             <p>{"The list of folders where the terminal looks for commands such as "}<code>{"frog"}</code>{" (written PATH)."}</p>
             <p>Explained in <Xref page="learn/02-install">{"Installing Froglet"}</Xref>.</p>
+        </section>
+        <section id="pattern">
+            <h3>{"pattern"}</h3>
+            <p>{"The left side of a match arm: a shape a value is tested against, which can bind parts of the value to names."}</p>
+            <p>Explained in <Xref page="book/ch06-02-match">{"Pattern matching with match"}</Xref>.</p>
         </section>
         <section id="program">
             <h3>{"program"}</h3>
@@ -245,6 +286,11 @@ export fun App(): Node {
             <p>{"A window where you type commands instead of clicking."}</p>
             <p>Explained in <Xref page="learn/index">{"Learn Froglet: programming from zero"}</Xref>.</p>
         </section>
+        <section id="tier">
+            <h3>{"tier"}</h3>
+            <p>{"One of the ways a Froglet program can run: the virtual machine, typed IL, native C or the web build, each with its own speed and limits."}</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/ch01-01-installation">{"Installation"}</Xref>, <Xref page="book/ch01-02-hello-world">{"Hello, world"}</Xref>, <Xref page="book/ch04-01-values-and-references">{"Values, references and memory"}</Xref>.</p>
+        </section>
         <section id="type">
             <h3>{"type"}</h3>
             <p>{"The kind of a value, such as "}<code>{"Int"}</code>{", "}<code>{"String"}</code>{" or "}<code>{"Bool"}</code>{", which decides what can be done with it."}</p>
@@ -260,6 +306,11 @@ export fun App(): Node {
             <h3>{"variable"}</h3>
             <p>{"A name that holds a value, declared with "}<code>{"var"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/05-variables">{"Naming things: variables"}</Xref>.</p>
+        </section>
+        <section id="variant">
+            <h3>{"variant"}</h3>
+            <p>{"One of the named cases of an enum, such as "}<code>{"Direction.North"}</code>{", possibly carrying a payload of values."}</p>
+            <p>Explained in <Xref page="book/ch06-01-enums">{"Enums"}</Xref>.</p>
         </section>
     </Page>;
 }

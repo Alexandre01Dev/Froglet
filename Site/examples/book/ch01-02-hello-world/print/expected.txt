@@ -1,0 +1,5 @@
+Hello, world!
+The answer is 42
+true 2.5 [1, 2, 3] {name: frog}
+
+after an empty line

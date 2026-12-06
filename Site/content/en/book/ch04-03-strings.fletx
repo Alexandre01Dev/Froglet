@@ -1,0 +1,104 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch04-02-nullability"]}>
+        <p>
+            A <code>String</code> is immutable Unicode text. Every operation that seems to change a String returns a
+            new one, so a String can be shared freely: no function you pass it to can alter it. This chapter covers
+            literals, interpolation, the methods of String, and what Froglet does not have yet.
+        </p>
+
+        <h2>Literals and joining</h2>
+        <Example id="book/ch04-03-strings/basics"/>
+        <p>
+            A literal is written between double quotes, on one line. <code>+</code> joins two Strings, and only two
+            Strings: a number must be converted first (<code>str(n)</code>) or interpolated. <code>==</code> compares
+            contents, character by character.
+        </p>
+
+        <h2>Escapes and interpolation</h2>
+        <p>
+            Inside a literal, a backslash starts an escape: <code>{"\\n"}</code> (line break), <code>{"\\r"}</code>, <code>{"\\t"}</code> (tab), <code>{"\\\""}</code>, <code>{"\\\\"}</code> and <code>{"\\$"}</code>. Any other letter after a
+            backslash is an error. <code>{"\${expression}"}</code> evaluates the expression and inserts its text,
+            as <code>str</code> shows it; a <code>$</code> not followed by <code>{"{"}</code> is an ordinary character.
+        </p>
+        <Example id="book/ch04-03-strings/escapes"/>
+        <Example id="book/ch04-03-strings/unknown-escape"/>
+        <p>
+            Interpolations are evaluated once each, from left to right, and may contain strings and other
+            interpolations. An empty <code>{"\${}"}</code> (<code>FLET1109</code>) and a missing
+            closing <code>{"}"}</code> (<code>FLET1006</code>) are compile errors. There are no multi-line literals and no
+            raw strings yet: join lines with <code>{"\\n"}</code>.
+        </p>
+
+        <h2>Methods</h2>
+        <table>
+            <thead><tr><th>Member</th><th>Result</th></tr></thead>
+            <tbody>
+                <tr><td><code>length</code>, <code>len(s)</code></td><td>the number of UTF-16 code units</td></tr>
+                <tr><td><code>isEmpty</code></td><td>whether the length is 0</td></tr>
+                <tr><td><code>contains(t)</code>, <code>startsWith(t)</code>, <code>endsWith(t)</code></td><td>ordinal tests</td></tr>
+                <tr><td><code>indexOf(t)</code></td><td>the first position of <code>t</code>, or -1</td></tr>
+                <tr><td><code>substring(start)</code>, <code>substring(start, length)</code></td><td>a part, given by a start and a <em>length</em> (not an end)</td></tr>
+                <tr><td><code>replace(old, new)</code></td><td>every occurrence replaced</td></tr>
+                <tr><td><code>trim()</code></td><td>without surrounding white space</td></tr>
+                <tr><td><code>toUpper()</code>, <code>toLower()</code></td><td>invariant case conversion (no locale)</td></tr>
+                <tr><td><code>utf8Length</code></td><td>the number of bytes in UTF-8</td></tr>
+            </tbody>
+        </table>
+        <Example id="book/ch04-03-strings/methods"/>
+        <p>
+            Searches are ordinal: they compare code units, without culture rules. A position or a length outside the
+            String is a runtime error:
+        </p>
+        <Example id="book/ch04-03-strings/bounds"/>
+
+        <h2>Length and encoding</h2>
+        <p>
+            <code>length</code> counts UTF-16 code units, as C#, Java and JavaScript do: a character outside the Basic
+            Multilingual Plane, such as most emoji, counts as two. <code>utf8Length</code> is the size in UTF-8, the
+            size a C function receiving the String sees. <code>toUtf8(s)</code> gives the bytes as
+            a <code>{"List<UInt8>"}</code>, and <code>fromUtf8(bytes)</code> decodes them, replacing ill-formed bytes
+            with U+FFFD.
+        </p>
+        <Example id="book/ch04-03-strings/length-and-utf8"/>
+
+        <h2>What String does not have yet</h2>
+        <p>
+            Some operations common elsewhere are missing from Froglet 0.1. Each has a workaround:
+        </p>
+        <ul>
+            <li><strong>Indexing</strong> (<code>s[0]</code>) is a runtime error; use <code>s.substring(i, 1)</code>.</li>
+            <li><strong>Iteration</strong> (<code>for (c in s)</code>) is refused; loop over positions.</li>
+            <li><strong>Ordering</strong> with <code>{"<"}</code> and <code>{">"}</code> is refused between
+                Strings. <code>list.sort()</code> does sort Strings, ordinally by UTF-16 code unit.</li>
+            <li><strong>split</strong>, <strong>join</strong>, padding and parsing numbers are not in the standard library;
+                they are a few lines with <code>indexOf</code> and <code>substring</code> (below).</li>
+            <li><strong>Repetition</strong> (<code>"ab" * 3</code>) is not an operator.</li>
+        </ul>
+        <Example id="book/ch04-03-strings/no-index"/>
+        <Example id="book/ch04-03-strings/no-compare"/>
+        <Example id="book/ch04-03-strings/building"/>
+        <Note>
+            Building a String allocates: <code>+</code>, interpolation and every method that returns a String are not
+            allowed in a game's real-time callbacks. In a loop, collect parts in a list and join them once, as above.
+        </Note>
+        <p>
+            Interpolation and immutability were first met with functions
+            in <Xref page="book/ch03-03-functions">Functions</Xref>. The standard library module for bytes and encodings
+            is <Xref page="std/utf8">std.utf8</Xref>.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>Strings are immutable; <code>+</code> joins two Strings; <code>{"\${…}"}</code> inserts any value.</li>
+            <li><code>substring</code> takes a start and a length; searches are ordinal; lengths are UTF-16 code units.</li>
+            <li>No indexing, iteration, ordering or split yet: <code>substring</code> and <code>indexOf</code> cover them.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/lexical/strings">String literals</Xref>, <Xref page="reference/types/text">Text</Xref>. Next: <Xref page="book/ch05-01-records">Records</Xref>.
+        </p>
+    </Page>;
+}

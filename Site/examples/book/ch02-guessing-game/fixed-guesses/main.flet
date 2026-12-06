@@ -1,0 +1,22 @@
+fun judge(guess: Int, secret: Int): String {
+    if (guess < secret) {
+        return "too small"
+    } else if (guess > secret) {
+        return "too big"
+    }
+    return "correct"
+}
+
+const secret = 42
+List<Int> guesses = [50, 25, 37, 43, 40, 42, 99]
+var attempts = 0
+
+for (guess in guesses) {
+    attempts += 1
+    const answer = judge(guess, secret)
+    print("Guess ${attempts}: ${guess} is ${answer}")
+    if (answer == "correct") {
+        break
+    }
+}
+print("Found in", attempts, "guesses")

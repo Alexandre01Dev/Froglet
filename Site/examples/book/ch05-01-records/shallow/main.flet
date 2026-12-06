@@ -1,0 +1,7 @@
+record Bag { name: String, items: List<Int> }
+
+var items = [1, 2]
+const bag = Bag(name: "a", items: items)
+items.add(3)                         // the record holds the list, not a copy of it
+print(bag.items)
+print(bag == Bag(name: "a", items: [1, 2, 3]))   // the lists are different objects

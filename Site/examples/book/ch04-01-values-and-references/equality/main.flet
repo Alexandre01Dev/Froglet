@@ -1,0 +1,12 @@
+record Point { x: Int, y: Int }
+class Box {
+    var size: Int = 1
+}
+
+print("frog" == "fr" + "og")                   // values: equal contents are equal
+print(Point(x: 1, y: 2) == Point(x: 1, y: 2))  // records too
+print([1, 2] == [1, 2])                        // lists: two different lists
+var list = [1, 2]
+var same = list
+print(list == same)                            // the same list
+print(Box() == Box())                          // objects: identity

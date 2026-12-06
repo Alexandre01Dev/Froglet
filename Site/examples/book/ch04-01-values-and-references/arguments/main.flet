@@ -1,0 +1,9 @@
+fun change(n: Int, items: List<Int>): Void {
+    n = 100                     // changes the parameter only
+    items.add(100)              // changes the list the caller also holds
+}
+
+var count = 1
+var list = [1]
+change(count, list)
+print(count, list)

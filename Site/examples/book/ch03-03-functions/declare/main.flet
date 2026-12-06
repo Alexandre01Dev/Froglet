@@ -1,0 +1,27 @@
+fun area(width: Float, height: Float): Float {
+    return width * height
+}
+
+fun greet(name) {                 // no types: any argument, any result
+    return "Hello, ${name}!"
+}
+
+fun log(message: String): Void {  // Void: returns nothing
+    print("[log]", message)
+}
+
+fun nothing() { }                 // without return, a function returns null
+
+print(area(2.0, 3.5))
+print(greet("frog"), greet(42))
+log("started")
+var result = nothing()
+print(result == null)
+print(factorial(10))              // a top-level function can be called before its declaration
+
+fun factorial(n: Int): Int {
+    if (n <= 1) {
+        return 1
+    }
+    return n * factorial(n - 1)
+}

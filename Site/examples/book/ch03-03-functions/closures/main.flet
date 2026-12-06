@@ -1,0 +1,27 @@
+fun makeCounter(): fun(): Int {
+    var count = 0
+    return fun(): Int {
+        count += 1                  // the closure shares 'count' with makeCounter's frame
+        return count
+    }
+}
+
+var a = makeCounter()
+var b = makeCounter()
+a()
+a()
+print(a(), b())
+
+var later = []
+for (i in 0..3) {
+    later.add(fun() => i * 10)      // each iteration captures its own 'i'
+}
+print(later[0](), later[1](), later[2]())
+
+fun outer(): Int {
+    fun helper(x: Int): Int {       // a local function, visible after its declaration
+        return x + 1
+    }
+    return helper(41)
+}
+print(outer())

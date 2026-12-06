@@ -1,0 +1,7 @@
+error FLET1217: Function 'label' returns 'String', but this expression is 'Int'.
+  --> main.flet:2:12
+  |
+2 |     return score
+  |            ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1217 shows why, with an example and its fix.

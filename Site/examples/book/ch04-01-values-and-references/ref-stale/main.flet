@@ -1,0 +1,5 @@
+fun grow(items: List<Int>): Void {
+    ref var first = items[0]
+    items.add(4)                       // the list may move its storage
+    first += 1                         // the alias would point at the old one
+}

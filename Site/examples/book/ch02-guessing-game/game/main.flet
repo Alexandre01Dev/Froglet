@@ -1,0 +1,50 @@
+// A guessing game played by the program itself: the secret comes from a seeded generator,
+// and the player halves the interval that can still hold it until it finds it.
+var seed = 2026
+
+fun nextRandom(limit: Int): Int {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed % limit
+}
+
+fun judge(guess: Int, secret: Int): String {
+    if (guess < secret) {
+        return "too small"
+    } else if (guess > secret) {
+        return "too big"
+    }
+    return "correct"
+}
+
+// Plays one game and returns the number of guesses it took.
+fun play(secret: Int, low: Int, high: Int): Int {
+    var attempts = 0
+    var from = low
+    var to = high
+    while (true) {
+        const guess = (from + to) / 2
+        attempts += 1
+        const answer = judge(guess, secret)
+        print("  guess ${guess}: ${answer}")
+        if (answer == "correct") {
+            return attempts
+        }
+        if (answer == "too small") {
+            from = guess + 1
+        } else {
+            to = guess - 1
+        }
+    }
+    return attempts
+}
+
+const games = 3
+var total = 0
+for (game in 1..games + 1) {
+    const secret = nextRandom(100) + 1
+    print("Game ${game}: a number from 1 to 100")
+    const attempts = play(secret, 1, 100)
+    print("  found ${secret} in ${attempts} guesses")
+    total += attempts
+}
+print("Average:", Float(total) / games, "guesses")

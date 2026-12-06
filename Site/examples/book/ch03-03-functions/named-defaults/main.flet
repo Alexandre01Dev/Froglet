@@ -1,0 +1,14 @@
+fun move(x: Int, y: Int, dx: Int = 0, dy: Int = 0): String {
+    return "(${x + dx}, ${y + dy})"
+}
+
+print(move(1, 2))                  // dx and dy take their defaults
+print(move(1, 2, 5))               // positional: dx = 5
+print(move(1, 2, dy: -5))          // named: skip dx, give dy
+print(move(dy: 3, x: 10, y: 20))   // named arguments in any order
+
+fun collect(item: String, into: List = []): List {
+    into.add(item)
+    return into
+}
+print(collect("a"), collect("b"))  // a list default is a new list at each call
