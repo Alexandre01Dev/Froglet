@@ -114,8 +114,16 @@ internal sealed partial class FletPackageMetadataBuilder
             diagnostics.Report("FLET1518", $"The registry '{name}' is declared twice.", source, span);
             return;
         }
-        if (CheckLocation(parts[2], $"the registry '{name}'", source, span, diagnostics))
-            _registries[name] = parts[2];
+        if (!CheckLocation(parts[2], $"the registry '{name}'", source, span, diagnostics))
+            return;
+        string address = FletDependencyLock.RegistryAddress(parts[2]);
+        if (_registries.FirstOrDefault(pair => FletDependencyLock.RegistryAddress(pair.Value) == address).Key is { } other)
+        {
+            // One address, one name: a lock and a token are kept per address, and a package names its registry by address.
+            diagnostics.Report("FLET1518", $"The registries '{other}' and '{name}' have the same address.", source, span);
+            return;
+        }
+        _registries[name] = parts[2];
     }
 
     private static bool CheckLocation(string location, string what, SourceText source, TextSpan span, DiagnosticBag diagnostics)

@@ -19,6 +19,15 @@ public static class FletPackageLayout
 
     public static string PackageDirectory(string projectDirectory, string name) =>
         Path.Combine(projectDirectory, ".frog", "packages", name);
+
+    /// <summary>
+    /// The folder a locked package is read from: its own folder for a <c>path</c> dependency (relative to the project),
+    /// else <see cref="PackageDirectory"/>.
+    /// </summary>
+    public static string PackageRoot(string projectDirectory, FletLockedLibrary package) =>
+        package.Path is { } folder
+            ? Path.GetFullPath(Path.Combine(projectDirectory, folder))
+            : PackageDirectory(projectDirectory, package.Name);
 }
 
 /// <summary>One package pinned by <c>frog.lock</c>.</summary>
@@ -55,6 +64,18 @@ public sealed record FletLockedLibrary(
     /// </summary>
     public bool CargoAllowed { get; init; }
 
+    /// <summary>
+    /// The registry the package came from, by the name <c>registries { }</c> gives it (the lock's own <c>registries</c>
+    /// records its address), or null for the default registry. Such a package is downloaded from there only.
+    /// </summary>
+    public string? Registry { get; init; }
+
+    /// <summary>
+    /// The folder the package is read from in place (a <c>path</c> dependency), relative to the project, with '/'
+    /// separators; <see cref="Integrity"/> is then empty: nothing is downloaded, unpacked or hashed.
+    /// </summary>
+    public string? Path { get; init; }
+
     /// <summary>The Git source the package was taken from (<c>git+…@v1.2.0</c>), or null for a registry package.</summary>
     public string? Source { get; init; }
 
@@ -80,24 +101,35 @@ public sealed record FletLockedNativeFile(string Library, string Platform, strin
 /// The <c>frog.lock</c> file: the root ranges the lock was computed from, and every package of the
 /// resolved graph with its exact version and archive hash. The bytes are a pure function of the
 /// content — keys sorted ordinally, two-space indentation, LF, final newline — so the same
-/// resolution always writes the same file on every machine. The lock records no registry URL:
-/// packages are content-addressed by <see cref="FletLockedLibrary.Integrity"/>, so any registry that
-/// serves identical bytes satisfies it.
+/// resolution always writes the same file on every machine. Packages of the default registry carry no
+/// registry URL: they are content-addressed by <see cref="FletLockedLibrary.Integrity"/>, so any registry
+/// that serves identical bytes satisfies it. A package of a named registry names it, and the lock's
+/// <see cref="Registries"/> records that registry's address; a package read from a folder records the
+/// folder and no hash. Format 2 is written only when one of those is present, so other locks keep the
+/// bytes of format 1.
 /// </summary>
 public sealed class FletDependencyLock
 {
     public const int FormatVersion = 1;
 
+    /// <summary>The format of a lock that names registries or folders.</summary>
+    public const int FormatVersionWithSources = 2;
+
     public FletDependencyLock(
         IReadOnlyDictionary<string, string> requires,
-        IEnumerable<FletLockedLibrary> packages)
+        IEnumerable<FletLockedLibrary> packages,
+        IReadOnlyDictionary<string, string>? registries = null)
     {
         ArgumentNullException.ThrowIfNull(requires);
         ArgumentNullException.ThrowIfNull(packages);
         Requires = new SortedDictionary<string, string>(requires.ToDictionary(), StringComparer.Ordinal);
         Packages = packages.OrderBy(package => package.Name, StringComparer.Ordinal).ToArray();
+        Registries = new SortedDictionary<string, string>((registries ?? new Dictionary<string, string>()).ToDictionary(),
+            StringComparer.Ordinal);
         if (Packages.Select(package => package.Name).Distinct(StringComparer.Ordinal).Count() != Packages.Count)
             throw new ArgumentException("A lock cannot pin the same package twice.", nameof(packages));
+        if (Packages.FirstOrDefault(package => package.Registry is not null && !Registries.ContainsKey(package.Registry)) is { } unnamed)
+            throw new ArgumentException($"'{unnamed.Name}' comes from the registry '{unnamed.Registry}', which the lock does not record.", nameof(packages));
     }
 
     /// <summary>The project's direct dependency ranges, by name, as written in the manifest.</summary>
@@ -105,6 +137,18 @@ public sealed class FletDependencyLock
 
     /// <summary>Every package of the graph, ordered by name.</summary>
     public IReadOnlyList<FletLockedLibrary> Packages { get; }
+
+    /// <summary>The named registries the packages come from: name → address (normalised URL, or folder as written).</summary>
+    public IReadOnlyDictionary<string, string> Registries { get; }
+
+    /// <summary>The format this lock is written in: 2 when it names a registry or a folder, else 1.</summary>
+    public int Format =>
+        Registries.Count > 0 || Packages.Any(package => package.Registry is not null || package.Path is not null)
+            ? FormatVersionWithSources
+            : FormatVersion;
+
+    /// <summary>The same lock (requirements and registries) over other packages.</summary>
+    public FletDependencyLock WithPackages(IEnumerable<FletLockedLibrary> packages) => new(Requires, packages, Registries);
 
     public FletLockedLibrary? Find(string name) =>
         Packages.FirstOrDefault(package => string.Equals(package.Name, name, StringComparison.Ordinal));
@@ -114,6 +158,24 @@ public sealed class FletDependencyLock
         dependencies.Count == Requires.Count &&
         dependencies.All(dependency => Requires.TryGetValue(dependency.Name, out string? range) &&
                                        string.Equals(range, dependency.Requirement, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Whether the lock was computed for exactly this manifest: its dependencies, and every registry the lock names
+    /// still at the address the manifest gives that name (a registry moved in <c>project.pad</c> outdates the lock).
+    /// </summary>
+    public bool MatchesManifest(FletPackageMetadata package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return MatchesManifest(package.Dependencies) &&
+               Registries.All(pair => package.Registries.TryGetValue(pair.Key, out string? address) &&
+                                      string.Equals(RegistryAddress(address), pair.Value, StringComparison.Ordinal));
+    }
+
+    /// <summary>How the lock records a registry address: an HTTP URL normalised, a folder as written with '/'.</summary>
+    public static string RegistryAddress(string address) =>
+        FletRegistryAddress.IsHttp(address)
+            ? FletRegistryAddress.Normalize(address, out _) ?? address
+            : address.Replace('\\', '/');
 
     public byte[] ToBytes()
     {
@@ -125,7 +187,14 @@ public sealed class FletDependencyLock
                }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("formatVersion", FormatVersion);
+            writer.WriteNumber("formatVersion", Format);
+            if (Registries.Count > 0)
+            {
+                writer.WriteStartObject("registries");
+                foreach ((string name, string address) in Registries)
+                    writer.WriteString(name, address);
+                writer.WriteEndObject();
+            }
             writer.WriteStartObject("requires");
             foreach ((string name, string range) in Requires)
                 writer.WriteString(name, range);
@@ -135,7 +204,8 @@ public sealed class FletDependencyLock
             {
                 writer.WriteStartObject(package.Name);
                 writer.WriteString("version", package.Version);
-                writer.WriteString("integrity", package.Integrity);
+                if (package.Path is null)
+                    writer.WriteString("integrity", package.Integrity);
                 if (package.Froglet is not null)
                     writer.WriteString("froglet", package.Froglet);
                 // Written only when granted, so the lock of pure packages keeps its exact earlier bytes.
@@ -176,6 +246,10 @@ public sealed class FletDependencyLock
                 }
                 if (package.Signer is not null)
                     writer.WriteString("signer", package.Signer);
+                if (package.Registry is not null)
+                    writer.WriteString("registry", package.Registry);
+                if (package.Path is not null)
+                    writer.WriteString("path", package.Path);
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -197,7 +271,10 @@ public sealed class FletDependencyLock
             Expect(root.ValueKind == JsonValueKind.Object, "the lock must be a JSON object");
             Expect(root.TryGetProperty("formatVersion", out JsonElement format) && format.ValueKind == JsonValueKind.Number,
                 "'formatVersion' is missing");
-            Expect(format.GetInt32() == FormatVersion, $"unsupported format version {format.GetInt32()}");
+            int formatVersion = format.GetInt32();
+            Expect(formatVersion is FormatVersion or FormatVersionWithSources, $"unsupported format version {formatVersion}");
+            bool sources = formatVersion == FormatVersionWithSources;
+            Dictionary<string, string> registries = ReadRegistries(root, sources);
 
             Dictionary<string, string> requires = new(StringComparer.Ordinal);
             if (root.TryGetProperty("requires", out JsonElement requiresElement))
@@ -207,8 +284,7 @@ public sealed class FletDependencyLock
                 {
                     Expect(FletPackageMetadataBuilder.IsValidPackageName(property.Name), $"invalid package name '{property.Name}'");
                     string range = property.Value.GetString() ?? "";
-                    Expect(FletGitSource.LooksLikeGit(range) ? FletGitSource.TryParse(range, out _, out _) : FletVersionRange.TryParse(range, out _),
-                        $"invalid range '{range}' for '{property.Name}'");
+                    Expect(IsRequirement(range, sources ? registries : null), $"invalid range '{range}' for '{property.Name}'");
                     Expect(requires.TryAdd(property.Name, range), $"'{property.Name}' is required twice");
                 }
             }
@@ -226,8 +302,12 @@ public sealed class FletDependencyLock
                 Expect(entry.ValueKind == JsonValueKind.Object, $"'{name}' must be an object");
                 string version = RequiredString(entry, "version", name);
                 Expect(FletPackageMetadataBuilder.IsFullSemanticVersion(version, out _), $"invalid version '{version}' for '{name}'");
-                string integrity = RequiredString(entry, "integrity", name);
-                Expect(IsIntegrity(integrity), $"invalid integrity for '{name}'");
+                string? path = ReadPath(entry, name, sources);
+                string? registry = ReadRegistry(entry, name, sources, registries);
+                Expect(path is null || registry is null, $"'{name}' cannot come from both a folder and a registry");
+                string integrity = path is null ? RequiredString(entry, "integrity", name) : "";
+                Expect(path is not null ? !entry.TryGetProperty("integrity", out _) : IsIntegrity(integrity),
+                    path is not null ? $"'{name}' is read from a folder and has no integrity" : $"invalid integrity for '{name}'");
                 string? froglet = entry.TryGetProperty("froglet", out JsonElement frogletElement)
                     ? frogletElement.GetString()
                     : null;
@@ -262,7 +342,9 @@ public sealed class FletDependencyLock
                     CargoAllowed = ReadCargoAllowed(entry, name),
                     Source = ReadGitSource(entry, name, out string? commit),
                     Commit = commit,
-                    Signer = ReadSigner(entry, name)
+                    Signer = ReadSigner(entry, name),
+                    Registry = registry,
+                    Path = path
                 });
             }
 
@@ -277,13 +359,70 @@ public sealed class FletDependencyLock
             foreach (string required in requires.Keys)
                 Expect(names.Contains(required), $"required package '{required}' is not pinned");
 
-            return new FletDependencyLock(requires, packages);
+            foreach (FletLockedLibrary package in packages.Where(package => package.Path is not null))
+                Expect(package.Source is null && package.Signer is null && package.NativeFiles.Count == 0 && !package.CargoAllowed,
+                    $"'{package.Name}' is read from a folder: it has no source, signer or native files");
+            return new FletDependencyLock(requires, packages, registries);
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {
             error = exception.Message;
             return null;
         }
+    }
+
+    /// <summary>A <c>requires</c> value: a range, a Git source, <c>path:&lt;folder&gt;</c> or <c>&lt;registry&gt;:&lt;range&gt;</c> (format 2).</summary>
+    private static bool IsRequirement(string text, IReadOnlyDictionary<string, string>? registries)
+    {
+        if (FletGitSource.LooksLikeGit(text))
+            return FletGitSource.TryParse(text, out _, out _);
+        if (registries is not null && text.StartsWith("path:", StringComparison.Ordinal))
+            return FletPackageMetadataBuilder.CheckDependencyPath(text[5..]) is null && !text.Contains('\\');
+        int colon = text.IndexOf(':');
+        if (colon >= 0)
+            return registries is not null && registries.ContainsKey(text[..colon]) && FletVersionRange.TryParse(text[(colon + 1)..], out _);
+        return FletVersionRange.TryParse(text, out _);
+    }
+
+    private static Dictionary<string, string> ReadRegistries(JsonElement root, bool sources)
+    {
+        Dictionary<string, string> registries = new(StringComparer.Ordinal);
+        if (!root.TryGetProperty("registries", out JsonElement element))
+            return registries;
+        Expect(sources, "'registries' needs format version 2");
+        Expect(element.ValueKind == JsonValueKind.Object, "'registries' must be an object");
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            Expect(FletRegistryAddress.IsValidName(property.Name), $"invalid registry name '{property.Name}'");
+            string address = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString()! : "";
+            Expect(FletRegistryAddress.IsHttp(address)
+                    ? FletRegistryAddress.Normalize(address, out _) == address
+                    : address.Length is > 0 and <= 1024 && !address.Contains("://", StringComparison.Ordinal) &&
+                      !address.Contains('\\') && !address.Any(char.IsControl),
+                $"invalid address for the registry '{property.Name}'");
+            Expect(registries.TryAdd(property.Name, address), $"the registry '{property.Name}' is named twice");
+        }
+        return registries;
+    }
+
+    private static string? ReadPath(JsonElement entry, string name, bool sources)
+    {
+        if (!entry.TryGetProperty("path", out JsonElement path))
+            return null;
+        Expect(sources, $"'{name}' has a path, which needs format version 2");
+        string text = path.ValueKind == JsonValueKind.String ? path.GetString()! : "";
+        Expect(FletPackageMetadataBuilder.CheckDependencyPath(text) is null && !text.Contains('\\'), $"invalid path for '{name}'");
+        return text;
+    }
+
+    private static string? ReadRegistry(JsonElement entry, string name, bool sources, IReadOnlyDictionary<string, string> registries)
+    {
+        if (!entry.TryGetProperty("registry", out JsonElement registry))
+            return null;
+        Expect(sources, $"'{name}' names a registry, which needs format version 2");
+        string text = registry.ValueKind == JsonValueKind.String ? registry.GetString()! : "";
+        Expect(registries.ContainsKey(text), $"'{name}' comes from the registry '{text}', which the lock does not record");
+        return text;
     }
 
     private static string? ReadSigner(JsonElement entry, string name)

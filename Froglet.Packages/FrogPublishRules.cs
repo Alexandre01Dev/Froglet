@@ -59,6 +59,25 @@ public static class FrogPublishRules
                 "on registry packages, so everything it needs comes from the registry and is checked by it.",
                 $"Publish '{git.Name}' to the registry and depend on a version range, or let users take '{name}' from Git too.");
         }
+
+        if (package.Dependencies.FirstOrDefault(dependency => dependency.Path is not null) is { } path)
+        {
+            throw new FrogPackageException(
+                $"'{name}' depends on '{path.Name}' from the folder {path.Path}, which exists only on this machine; a " +
+                "registry package depends only on registry packages.",
+                $"Publish '{path.Name}' too and depend on a version range, for example {path.Name} = \"^1.0\".");
+        }
+
+        foreach (FletProjectDependency named in package.Dependencies.Where(dependency => dependency.Registry is not null))
+        {
+            if (!package.Registries.TryGetValue(named.Registry!, out string? address) || !FrogRegistryAddress.IsHttp(address))
+            {
+                throw new FrogPackageException(
+                    $"'{name}' takes '{named.Name}' from the registry '{named.Registry}' ({address ?? "not declared"}), which is not " +
+                    "an http(s) registry; a registry package's dependencies come from registries its users can reach.",
+                    $"Publish '{named.Name}' to an HTTP registry and name that one in registries {{ }}.");
+            }
+        }
     }
 
     /// <summary>
@@ -101,6 +120,23 @@ public static class FrogPublishRules
                     throw new FrogPackageException($"'{name}' lists '{folder + file}' for '{source.Name}', but the file is not in the package.");
             }
         }
+    }
+
+    /// <summary>
+    /// The registry each dependency of a published package comes from, when it names one: dependency → normalised URL,
+    /// recorded in the index (<see cref="FrogPublishedVersion.Registries"/>) so that installers look for it there only.
+    /// Null when every dependency comes from the package's own registry.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string>? DependencyRegistries(FletPackageMetadata package)
+    {
+        SortedDictionary<string, string> registries = new(StringComparer.Ordinal);
+        foreach (FletProjectDependency dependency in package.Dependencies.Where(dependency => dependency.Registry is not null))
+        {
+            if (package.Registries.TryGetValue(dependency.Registry!, out string? address) &&
+                FrogRegistryAddress.Normalize(address, out _) is { } normal)
+                registries[dependency.Name] = normal;
+        }
+        return registries.Count == 0 ? null : registries;
     }
 
     /// <summary>Whether a package root holds a license file (<c>LICENSE</c>, <c>LICENSE.md</c>, <c>COPYING</c>…).</summary>

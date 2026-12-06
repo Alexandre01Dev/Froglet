@@ -496,6 +496,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
                   <label><input type="checkbox" name="scope" value="publish" checked> publish</label>
                   <label><input type="checkbox" name="scope" value="yank"> yank</label>
                   <label><input type="checkbox" name="scope" value="keys"> keys</label>
+                  <label><input type="checkbox" name="scope" value="read"> read</label>
                 </fieldset>
                 <label class="field">Only these packages <input name="packages" maxlength="2000"><span class="hint">Space-separated; empty for all of yours.</span></label>
                 <label class="field">Lifetime <select name="days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option></select></label>

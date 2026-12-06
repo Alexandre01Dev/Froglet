@@ -233,6 +233,7 @@ internal sealed partial class Cli
                 AllowedCapabilities = AllowedCapabilities(),
                 Native = NativeOptions(loader),
                 Git = GitFetcher,
+                OpenRegistry = address => FrogRegistries.Open(address, project.Directory, Tokens, Warn),
                 AllowSignerChange = _args.Flag("allow-signer-change"),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
@@ -262,7 +263,7 @@ internal sealed partial class Cli
         if (project.Manifest.Dependencies.Count == 0 && !File.Exists(project.LockPath))
             return false;
         FletDependencyLock? packageLock = project.ReadLock();
-        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
+        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Package))
             return true;
         return packageLock.Packages.Any(package => !File.Exists(Path.Combine(
             FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName)));

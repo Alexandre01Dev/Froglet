@@ -197,7 +197,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// </summary>
     private IFrogRegistry OpenRegistry(FrogProject? project)
     {
-        string? flag = _args.Value("registry");
+        string? flag = _registryFlagNamedSource ? null : _args.Value("registry");
         if (flag is not null)
         {
             // --registry work: a registry the project names, at the address the project gives it.
@@ -274,6 +274,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 Exact = exact,
                 Native = NativeOptions(loader),
                 Git = GitFetcher,
+                OpenRegistry = address => FrogRegistries.Open(address, project.Directory, Tokens, Warn),
                 AllowSignerChange = _args.Flag("allow-signer-change"),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
@@ -393,12 +394,23 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         List<string> names = [];
         List<string> headline = [];
         bool allowNew = _args.Flag("allow-new");
+        // frog add acme --registry work: from the registry the project names 'work', written into the dependency.
+        string? namedRegistry = _args.Value("registry") is { } flag && project.Package.Registries.ContainsKey(flag) ? flag : null;
         using GitScope git = new(this);
         using (RegistryScope scope = new(OpenRegistry(project)))
         {
             TimeSpan cooldown = allowNew ? TimeSpan.Zero : FrogCooldown.For(scope.Registry);
             foreach (string spec in _args.Positionals)
             {
+                if (IsFolderSpec(spec))
+                {
+                    // A folder on this machine, read in place: its manifest says the package's name.
+                    (string folderName, string relative) = FolderPackage(project, spec);
+                    text = FrogManifestEditor.SetDependency(text, folderName, null, null, relative);
+                    added.Add($"{folderName} ({relative})");
+                    names.Add(folderName);
+                    continue;
+                }
                 if (FletGitSource.LooksLikeGit(spec))
                 {
                     // Git-first: the package names itself in its manifest, at the tag asked for.
@@ -446,12 +458,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                             $"started from {chosen.Version}. ") + Code($"frog add {name}@{held[0].Version}") + _out.Dim(" takes it."));
                     }
                 }
-                text = FrogManifestEditor.SetDependency(text, name, range);
-                added.Add($"{name} {range}");
+                text = FrogManifestEditor.SetDependency(text, name, range, namedRegistry, null);
+                added.Add(namedRegistry is null ? $"{name} {range}" : $"{name} {range} from {namedRegistry}");
                 names.Add(name);
             }
         }
 
+        // The install takes every other package from the project's own registry, not from the one named for this add.
+        _registryFlagNamedSource = namedRegistry is not null;
         project = project.WithManifestText(text);
         try
         {
@@ -464,6 +478,35 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
+    }
+
+    private bool _registryFlagNamedSource;
+
+    /// <summary>Whether an argument of <c>frog add</c> is a folder rather than a package name or a Git source.</summary>
+    private static bool IsFolderSpec(string spec) =>
+        !FletGitSource.LooksLikeGit(spec) &&
+        (spec.StartsWith('.') || spec.StartsWith('~') || spec.Contains('/') || spec.Contains('\\') || Path.IsPathRooted(spec));
+
+    /// <summary>The package a folder holds and the folder relative to the project, as the manifest records it.</summary>
+    private static (string Name, string Relative) FolderPackage(FrogProject project, string spec)
+    {
+        string full = Path.GetFullPath(spec.StartsWith('~') ? Path.Combine(FrogPaths.UserHome, spec.TrimStart('~', '/', '\\')) : spec);
+        if (!Directory.Exists(full) || !FletProjectManifest.ExistsIn(full))
+        {
+            throw new FrogPackageException($"{spec} is not a folder with a {FletProjectManifest.DefaultFileName}.",
+                "Give the folder of a Froglet library: frog add ../mylib");
+        }
+        string manifestPath = FletProjectManifest.PathIn(full);
+        FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifestPath), manifestPath);
+        string? name = result.Manifest?.Package.Name;
+        if (!result.IsSuccess || name is null)
+            throw new FrogPackageException($"{spec} holds no library: its {FletProjectManifest.DefaultFileName} declares no valid name.");
+        if (name == project.Package.Name ||
+            string.Equals(Path.TrimEndingDirectorySeparator(full), Path.TrimEndingDirectorySeparator(project.Directory),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
+        string relative = Path.GetRelativePath(project.Directory, full).Replace('\\', '/');
+        return (name, relative);
     }
 
     /// <summary>Asks whether to take a version younger than the cooldown; no is the default.</summary>
@@ -562,7 +605,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             _out.Line(_out.Dim("  (no dependencies — add one with frog add <package>)"));
             return 0;
         }
-        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
+        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Package))
         {
             foreach (FletProjectDependency dependency in project.Manifest.Dependencies)
                 _out.Line($"  {dependency.Name} {_out.Dim(dependency.Requirement)}");

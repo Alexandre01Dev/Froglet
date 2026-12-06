@@ -17,8 +17,9 @@ namespace Froglet.Registry
               frogpkg serve [--db D] [--db-read R] [--blobs B] [--host 127.0.0.1] [--port 8790] [--allow-remote]
                             [--public-url URL] [--archive-base URL] [--trusted-proxy IP] [--open-registration]
                             [--theme DIR] [--playground DIR] [--run-origin URL] [--backup-every MINUTES] [--no-worker] [--no-mirror]
+                            [--private]      reading needs a token (read or publish scope) or a signed-in account
               frogpkg admin user add <name> [--admin]      creates an account, prints a one-time password
-              frogpkg admin token add <user> [--scopes publish,yank,keys] [--days 90] [--packages a,b]
+              frogpkg admin token add <user> [--scopes publish,yank,keys,read] [--days 90] [--packages a,owner.*]
               frogpkg admin verify <user> | unverify <user>
               frogpkg admin reserve <name|prefix*> [--owner user] [--reason text]   'frog_*' holds every frog_ name
               frogpkg admin jobs                            runs every pending job (docs, mirror) now
@@ -218,7 +219,9 @@ namespace Froglet.Registry
                 options.AllowRemote = Flag("allow-remote");
                 options.OpenRegistration = Flag("open-registration");
                 options.Worker = !Flag("no-worker");
-                options.StaticMirror = !Flag("no-mirror");
+                options.Private = Flag("private");
+                // A private registry keeps no public copy of its archives.
+                options.StaticMirror = !Flag("no-mirror") && !options.Private;
                 return options;
             }
         }

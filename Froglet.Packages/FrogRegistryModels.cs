@@ -32,7 +32,9 @@ public sealed record FrogPackageIndex(
 /// exact archive bytes, checked again after every download. Every field after <see cref="Yanked"/> was added
 /// later and is optional, so older indexes still read: <see cref="Capabilities"/> and <see cref="Upstream"/> come
 /// from the archive's manifest (and the installer checks them against it), <see cref="Publisher"/> and
-/// <see cref="PublishedAt"/> are stamped by the registry, never taken from the archive.
+/// <see cref="PublishedAt"/> are stamped by the registry, never taken from the archive. <see cref="Registries"/> names, for a
+/// dependency that comes from another registry than the package's own, that registry's normalised URL; every other
+/// dependency comes from the package's own registry.
 /// </summary>
 public sealed record FrogPublishedVersion(
     string Version,
@@ -49,7 +51,8 @@ public sealed record FrogPublishedVersion(
     IReadOnlyList<string>? Capabilities = null,
     string? Publisher = null,
     IReadOnlyList<FrogUpstream>? Upstream = null,
-    FrogSignature? Signature = null)
+    FrogSignature? Signature = null,
+    IReadOnlyDictionary<string, string>? Registries = null)
 {
     /// <summary>The declared capabilities, never null, in documented order.</summary>
     [JsonIgnore]
@@ -137,8 +140,14 @@ internal static class FrogJson
             if (version.Integrity is null || !FletDependencyLock.IsIntegrity(version.Integrity))
                 throw new FrogPackageException($"{what}: {version.Version} has no valid sha256 integrity.");
             if (version.Dependencies is null || version.Dependencies.Any(pair =>
-                    !FletPackageMetadata.IsValidName(pair.Key) || pair.Value is null))
+                    !FletPackageMetadata.IsValidName(pair.Key) || pair.Value is null ||
+                    !FletVersionRange.TryParse(pair.Value, out _)))
                 throw new FrogPackageException($"{what}: {version.Version} has invalid dependencies.");
+            // A path or Git dependency never reaches an index (publish refuses them); a hand-made archive that carries one is
+            // refused here too, as is a registry address that is not a plain http(s) URL in its normal form.
+            if (version.Registries?.Any(pair => version.Dependencies?.ContainsKey(pair.Key) != true || pair.Value is null ||
+                    FrogRegistryAddress.Normalize(pair.Value, out _) != pair.Value) == true)
+                throw new FrogPackageException($"{what}: {version.Version} names an invalid registry for a dependency.");
             if (version.Capabilities?.Any(capability => !FletCapabilities.IsKnown(capability)) == true)
                 throw new FrogPackageException($"{what}: {version.Version} declares an unknown capability.");
             if (version.Signature is { } signature &&

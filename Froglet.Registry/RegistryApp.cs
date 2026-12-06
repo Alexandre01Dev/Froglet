@@ -61,6 +61,7 @@ public static partial class RegistryApp
             logging(builder.Logging);
 
         RunOrigins.Validate(options);
+        options.ValidatePrivate();
         RegistryDb db = RegistryDb.Open(options.Database, options.ReadReplica);
         blobs ??= options.OpenBlobs();
         Repository repository = new(db);
@@ -112,12 +113,98 @@ public static partial class RegistryApp
             }
         });
 
+        if (options.Private)
+            app.Use(PrivateGate(app, registry));
         MapProtocol(app, registry);
         MapRun(app, registry);
         MapSite(app, registry);
         MapDocs(app, registry);
         return app;
     }
+
+    private const string PrivateCallerKey = "frogpkg.private-caller";
+
+    /// <summary>
+    /// The door of a private registry (<see cref="RegistryOptions.Private"/>): every read of the API needs a token with
+    /// the read or publish scope, and a package outside its list answers 404 as if it did not exist (a 403 would confirm
+    /// the name); every page needs a signed-in account. Writes keep their own checks.
+    /// </summary>
+    private static Func<HttpContext, RequestDelegate, Task> PrivateGate(WebApplication app, RegistryService registry)
+    {
+        WebAuth auth = app.Services.GetRequiredService<WebAuth>();
+        return async (context, next) =>
+        {
+            PathString path = context.Request.Path;
+            if (OpenWhenPrivate(path))
+            {
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+            if (!IsApi(context))
+            {
+                if (await auth.CurrentAsync(context).ConfigureAwait(false) is null)
+                {
+                    context.Response.Redirect("/login");
+                    return;
+                }
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+            Caller? caller = await registry.AuthenticateAsync(context.Request.Headers.Authorization, context.RequestAborted)
+                .ConfigureAwait(false);
+            if (caller is null)
+            {
+                await ApiError(context, 401, "This registry is private: reading it needs a token. Run: frog login <registry-url>")
+                    .ConfigureAwait(false);
+                return;
+            }
+            if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            {
+                if (!caller.MayReadAny)
+                {
+                    await ApiError(context, 403, "This token may not read here: it needs the read or publish scope.").ConfigureAwait(false);
+                    return;
+                }
+                string? package = PackageOf(path);
+                if (package is not null && !caller.MayRead(package))
+                {
+                    await ApiError(context, 404, $"Package '{package}' does not exist in this registry.").ConfigureAwait(false);
+                    return;
+                }
+                if (package is null && caller.Token?.Packages is not null && !IsSearch(path) && path != "/api/v2")
+                {
+                    await ApiError(context, 403, "This token reads only the packages it lists.").ConfigureAwait(false);
+                    return;
+                }
+            }
+            context.Items[PrivateCallerKey] = caller;
+            await next(context).ConfigureAwait(false);
+        };
+    }
+
+    /// <summary>What a private registry still answers to anyone: health, its description, signing in, static assets.</summary>
+    internal static bool OpenWhenPrivate(PathString path) =>
+        path == "/healthz" || path == "/readyz" || path == "/.well-known/frogpkg.json" ||
+        path == "/login" || path == "/logout" || path == "/register" || path.StartsWithSegments("/static");
+
+    private static bool IsSearch(PathString path) => path == "/v1/search" || path == "/api/v2/search";
+
+    /// <summary>The package an API path is about (<c>/v1/packages/{name}…</c>, <c>/api/v2/packages/{name}…</c>), or null.</summary>
+    internal static string? PackageOf(PathString path)
+    {
+        string text = path.Value ?? "";
+        string? rest = text.StartsWith("/v1/packages/", StringComparison.OrdinalIgnoreCase) ? text["/v1/packages/".Length..]
+            : text.StartsWith("/api/v2/packages/", StringComparison.OrdinalIgnoreCase) ? text["/api/v2/packages/".Length..]
+            : null;
+        if (rest is null)
+            return null;
+        int slash = rest.IndexOf('/');
+        return Uri.UnescapeDataString(slash < 0 ? rest : rest[..slash]);
+    }
+
+    /// <summary>On a private registry, whether the caller the gate let in may see <paramref name="package"/> (search hits).</summary>
+    private static bool Visible(HttpContext context, string package) =>
+        context.Items[PrivateCallerKey] is not Caller caller || caller.MayRead(package);
 
     /// <summary>The address to bind: loopback unless the operator said otherwise, on purpose (F13).</summary>
     internal static IPAddress ListenAddress(RegistryOptions options)
@@ -200,6 +287,7 @@ public static partial class RegistryApp
             ["cooldownHours"] = 24,
             ["archiveBase"] = registry.Options.ArchiveBase?.AbsoluteUri,
             ["kinds"] = RegistryService.Kinds,
+            ["private"] = registry.Options.Private,
         })));
 
         app.MapGet("/healthz", () => Results.Text("ok"));
@@ -224,8 +312,9 @@ public static partial class RegistryApp
                 return;
             }
             context.Response.Headers.ETag = index.ETag;
-            context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Short);
-            context.Response.Headers.AccessControlAllowOrigin = "*"; // public data, read anonymously (runnable examples)
+            context.Response.Headers.CacheControl = BlobKeys.CacheControl(registry.Options.Private ? BlobCache.Private : BlobCache.Short);
+            if (!registry.Options.Private)
+                context.Response.Headers.AccessControlAllowOrigin = "*"; // public data, read anonymously (runnable examples)
             if (context.Request.Headers.IfNoneMatch == index.ETag)
             {
                 context.Response.StatusCode = 304;
@@ -261,8 +350,9 @@ public static partial class RegistryApp
                 return;
             }
             context.Response.ContentType = "application/zip";
-            context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Immutable);
-            context.Response.Headers.AccessControlAllowOrigin = "*";
+            context.Response.Headers.CacheControl = BlobKeys.CacheControl(registry.Options.Private ? BlobCache.Private : BlobCache.Immutable);
+            if (!registry.Options.Private)
+                context.Response.Headers.AccessControlAllowOrigin = "*";
             context.Response.Headers.ETag = "\"" + record.Entry.Integrity[7..] + "\"";
             context.Response.ContentLength = archive.Length;
             await context.Response.Body.WriteAsync(archive, context.RequestAborted);
@@ -273,7 +363,7 @@ public static partial class RegistryApp
             string query = context.Request.Query["q"].ToString();
             List<PackageSummary> hits = await registry.Repository.SearchAsync(query.Length > 200 ? query[..200] : query, 50, context.RequestAborted);
             List<FrogSearchHit> result = [];
-            foreach (PackageSummary hit in hits.Where(hit => hit.Latest is not null))
+            foreach (PackageSummary hit in hits.Where(hit => hit.Latest is not null && Visible(context, hit.Name)))
             {
                 result.Add(new FrogSearchHit(hit.Name, hit.Latest!, hit.Description,
                     hit.Keywords?.Split(' ', StringSplitOptions.RemoveEmptyEntries), 0));

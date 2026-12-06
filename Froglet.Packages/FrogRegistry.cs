@@ -350,7 +350,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             Capabilities: package.Capabilities.Count == 0 ? null : package.Capabilities,
             Upstream: package.Upstreams.Count == 0
                 ? null
-                : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray());
+                : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray(),
+            Registries: FrogPublishRules.DependencyRegistries(package));
     }
 
     private static void WriteAtomically(string path, byte[] bytes)

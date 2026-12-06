@@ -35,12 +35,12 @@ public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null)
 
         string wanted = commit ?? (source.IsCommit ? source.Ref : "refs/tags/" + source.Ref);
         string target = "FETCH_HEAD^{commit}";
-        FrogProcessResult fetched = await Run(tool, directory, cancellationToken,
+        FrogProcessResult fetched = await Run(tool, directory, source, cancellationToken,
             "fetch", "-q", "--depth", "1", "--no-tags", source.Url, wanted).ConfigureAwait(false);
         if (fetched.ExitCode != 0 && (commit is not null || source.IsCommit))
         {
             // Some servers do not give out an unadvertised commit: take the tags and look for it among them.
-            fetched = await Run(tool, directory, cancellationToken, "fetch", "-q", "--no-tags", source.Url,
+            fetched = await Run(tool, directory, source, cancellationToken, "fetch", "-q", "--no-tags", source.Url,
                 "+refs/tags/*:refs/tags/*").ConfigureAwait(false);
             target = wanted;
         }
@@ -59,7 +59,7 @@ public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null)
 
         await Git(tool, directory, source, cancellationToken, "-c", "advice.detachedHead=false", "checkout", "-q", "--detach",
             target).ConfigureAwait(false);
-        string resolved = (await Run(tool, directory, cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false)).Output.Trim();
+        string resolved = (await Run(tool, directory, source, cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false)).Output.Trim();
         if (commit is not null && resolved != commit)
             throw new FrogPackageException($"git checked out {resolved} for {source.Spec}, not the locked commit {commit}.");
         DeleteTree(Path.Combine(directory, ".git"));
@@ -72,22 +72,71 @@ public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null)
     private async Task Git(FrogTool tool, string directory, FletGitSource source, CancellationToken cancellationToken,
         params string[] arguments)
     {
-        FrogProcessResult result = await Run(tool, directory, cancellationToken, arguments).ConfigureAwait(false);
+        FrogProcessResult result = await Run(tool, directory, source, cancellationToken, arguments).ConfigureAwait(false);
         if (result.ExitCode != 0)
             throw new FrogPackageException($"git {arguments.Last()} failed for {source.Spec}:\n  {result.Error.Trim()}");
     }
 
-    private Task<FrogProcessResult> Run(FrogTool tool, string directory, CancellationToken cancellationToken, params string[] arguments) =>
-        FrogProcess.RunAsync(tool.Path,
-            ["-c", "core.autocrlf=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false", .. arguments],
-            directory, _timeout,
-            new Dictionary<string, string>
-            {
-                ["GIT_TERMINAL_PROMPT"] = "0",
-                ["GIT_LFS_SKIP_SMUDGE"] = "1",
-                ["GIT_CONFIG_NOSYSTEM"] = "1"
-            },
-            cancellationToken);
+    private async Task<FrogProcessResult> Run(FrogTool tool, string directory, FletGitSource source,
+        CancellationToken cancellationToken, params string[] arguments)
+    {
+        string scheme = Scheme(source);
+        Dictionary<string, string> environment = new()
+        {
+            ["GIT_TERMINAL_PROMPT"] = "0",
+            ["GIT_LFS_SKIP_SMUDGE"] = "1",
+            ["GIT_CONFIG_NOSYSTEM"] = "1",
+            // Only the source's own transport: no ext::, fd:: or a redirect to another scheme.
+            ["GIT_ALLOW_PROTOCOL"] = scheme
+        };
+        if (scheme == "ssh" && await SshCommandAsync(tool, directory, cancellationToken).ConfigureAwait(false) is { } ssh)
+            environment["GIT_SSH_COMMAND"] = ssh;
+        string hooks = Path.Combine(_root, ".no-hooks");
+        Directory.CreateDirectory(hooks);
+        return await FrogProcess.RunAsync(tool.Path,
+            [
+                "-c", "core.autocrlf=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false",
+                "-c", "fetch.recurseSubmodules=false", "-c", "core.hooksPath=" + hooks,
+                "-c", "protocol.allow=never", "-c", $"protocol.{scheme}.allow=always",
+                .. arguments
+            ],
+            directory, _timeout, environment, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The one transport a fetch of <paramref name="source"/> may use.</summary>
+    internal static string Scheme(FletGitSource source) =>
+        source.Url.StartsWith("ssh://", StringComparison.Ordinal) ? "ssh" :
+        source.Url.StartsWith("file://", StringComparison.Ordinal) ? "file" :
+        source.Url.StartsWith("http://", StringComparison.Ordinal) ? "http" : "https";
+
+    private string? _sshCommand;
+    private bool _sshCommandRead;
+
+    /// <summary>
+    /// The ssh command for an <c>ssh://</c> source: the user's own (<c>GIT_SSH_COMMAND</c>, else git's
+    /// <c>core.sshCommand</c>, else <c>ssh</c>) with <c>-o BatchMode=yes</c> added, so that a missing key or an unknown
+    /// host fails instead of asking. Host keys are checked as the user's ssh is set up: frog never relaxes
+    /// <c>StrictHostKeyChecking</c>. Null when <c>GIT_SSH</c> names another program (PuTTY's plink…), left as it is.
+    /// </summary>
+    private async Task<string?> SshCommandAsync(FrogTool tool, string directory, CancellationToken cancellationToken)
+    {
+        if (_sshCommandRead)
+            return _sshCommand;
+        _sshCommandRead = true;
+        string? command = Environment.GetEnvironmentVariable("GIT_SSH_COMMAND");
+        if (string.IsNullOrWhiteSpace(command))
+        {
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GIT_SSH")))
+                return null;
+            FrogProcessResult configured = await FrogProcess.RunAsync(tool.Path, ["config", "--get", "core.sshCommand"], directory,
+                _timeout, new Dictionary<string, string> { ["GIT_CONFIG_NOSYSTEM"] = "1" }, cancellationToken).ConfigureAwait(false);
+            command = configured.ExitCode == 0 && configured.Output.Trim().Length > 0 ? configured.Output.Trim() : "ssh";
+        }
+        return _sshCommand = WithBatchMode(command);
+    }
+
+    /// <summary>The ssh command with <c>-o BatchMode=yes</c> after it (ssh takes the first value an option is given).</summary>
+    internal static string WithBatchMode(string command) => command.Trim() + " -o BatchMode=yes";
 
     /// <summary>Deletes a folder git wrote, whose object files it marks read-only (which Windows refuses to delete).</summary>
     private static void DeleteTree(string path)

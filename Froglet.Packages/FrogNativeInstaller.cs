@@ -171,6 +171,18 @@ public sealed class FrogNativeInstaller
         foreach (FletLockedLibrary package in Lock.Packages)
         {
             FletPackageMetadata metadata = ReadMetadata(package, archives);
+            if (package.Path is not null)
+            {
+                // Read in place from its folder: nothing to download or build for it.
+                if (metadata.HasNativeCode)
+                {
+                    throw new FrogPackageException(
+                        $"{package.Name} is a path dependency ({package.Path}) with native code, which frog does not build in place.",
+                        "Publish it to a folder registry (frog publish --registry <folder>) and depend on that version.");
+                }
+                packages.Add(package);
+                continue;
+            }
             FletLockedLibrary? before = current?.Find(package.Name);
             bool buildsWithCargo = metadata.NativeSources.Any(source => source.Kind == FletNativeSourceKind.Cargo);
             bool cargoAllowed = buildsWithCargo &&
@@ -209,7 +221,7 @@ public sealed class FrogNativeInstaller
                 requiredBy: Lock.Packages.Where(other => other.Dependencies.ContainsKey(package.Name))
                     .Select(other => other.Name).FirstOrDefault());
         }
-        Lock = new FletDependencyLock(Lock.Requires, packages);
+        Lock = Lock.WithPackages(packages);
 
         FletPackageMetadata own = _project.Package;
         if (own.HasNativeCode)
@@ -604,7 +616,7 @@ public sealed class FrogNativeInstaller
         }
         else
         {
-            path = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(_project.Directory, package.Name));
+            path = FletProjectManifest.PathIn(FletPackageLayout.PackageRoot(_project.Directory, package));
             text = File.Exists(path) ? File.ReadAllText(path) : "";
         }
         return FletProjectManifest.ParsePackageManifest(text, path).Manifest?.Package ?? FletPackageMetadata.Empty;
@@ -661,7 +673,7 @@ public sealed class FrogNativeInstaller
             owners.Add((ProjectOwner, project.Package, ProjectInputs(project, project.Package)));
         foreach (FletLockedLibrary package in packageLock?.Packages ?? [])
         {
-            string manifest = FletProjectManifest.PathIn(FletPackageLayout.PackageDirectory(project.Directory, package.Name));
+            string manifest = FletProjectManifest.PathIn(FletPackageLayout.PackageRoot(project.Directory, package));
             if (!File.Exists(manifest))
                 continue;
             FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest)
