@@ -99,7 +99,21 @@ public static class SiteModels
         IReadOnlyList<Pill> Pills, string Description, string Install, bool Yanked, IReadOnlyList<Tab> Tabs, string DocsHref,
         string SettingsHref, string Tab, string ChangesTitle, IReadOnlyList<Change> Changes, bool ShowChanges, Md? Readme,
         IReadOnlyList<FileLink> Files, CodeView? Code, IReadOnlyList<VersionRow> VersionRows,
-        IReadOnlyList<Dependency> Dependencies, IReadOnlyList<Dependency> Dependents, Meta Meta);
+        IReadOnlyList<Dependency> Dependencies, IReadOnlyList<Dependency> Dependents, Meta Meta, AiTab? Ai = null);
+
+    /// <summary>A finding of the AI skill checks, as stored at publication: its code, refused or flagged, where, why.</summary>
+    public sealed record AiFindingRow(string Code, string Severity, string Line, string Why, string Excerpt);
+
+    /// <summary>One line of a skill's difference with the previous version: added, removed or context.</summary>
+    public sealed record AiDiffRow(string Kind, string Text);
+
+    /// <summary>One skill of a version in the AI tab; everything the publisher wrote is plain text.</summary>
+    public sealed record AiSkillCard(string Name, string Origin, string Sha256, string ShaShort, string Description, string AppliesTo,
+        string Reviewer, string Flagged, IReadOnlyList<AiFindingRow> Findings, bool Quarantined, string QuarantineReason,
+        string Reports, string PreviousVersion, IReadOnlyList<AiDiffRow> Diff, string TextHref, string Enable);
+
+    /// <summary>The AI tab: the version's skills and how to report one.</summary>
+    public sealed record AiTab(IReadOnlyList<AiSkillCard> Skills, string ReportHref, string ReportBody);
 
     public sealed record FormModel(Chrome Chrome, Notice? Notice, string Csrf, bool OpenRegistration);
 

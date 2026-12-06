@@ -327,7 +327,7 @@ the publish: 400 with each code and line, and an `ai-refused` entry in the audit
 back and why, the number of reports, and — when the previous version had a skill of that name with other bytes —
 that version and the difference as typed lines (`[{"kind": "added"|"removed"|"context", "text"}]`). `GET /api/v2/packages/{name}/{version}/ai/{skill}` serves a skill's text as
 `text/plain; charset=utf-8` with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none';
-sandbox`: read as its bytes, never rendered. (The AI tab of the package page comes with the new site.)
+sandbox`: read as its bytes, never rendered. The package page has an "AI skills" tab for a version with skills (`?tab=ai`, Web/Ui/ai.fletx): each skill's origin, hash, findings, quarantine and reports, the difference with the previous version as coloured lines, a link to its text and the `frog ai enable` command; the publisher's words are text, never markup.
 
 **Reports.** `POST /api/v2/packages/{name}/{version}/ai/{skill}/report` with `{"reason": "…"}` (1 to 500
 characters) and any account's token. Refused to the package's owners (403), once per account and skill (409), 10 a
