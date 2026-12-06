@@ -2806,6 +2806,36 @@ FROGLET_MAYBE_UNUSED static FrogletErrorObject *froglet_error_objects_retired;
 
 /* A String as a C string in UTF-8, as .NET encodes one (see froglet_print_units); NULL when out of memory. */
 static inline char *froglet_text_to_cstr(const FrogletString *text) {
+    /* A narrow string's units are Latin-1: ASCII copies as it is, a unit above 0x7F takes two bytes. Taken
+     * before the general loop, which reads every unit through froglet_text_unit twice: writing a 2 MB dump
+     * through fopen/fwrite spent more time here than in the dump. */
+    if (!text->wide) {
+        const uint8_t *units = froglet_text_bytes(text);
+        size_t length = (size_t)text->length;
+        size_t high = 0;
+        for (size_t index = 0; index < length; index++)
+            high += units[index] >> 7;
+        char *out = (char *)malloc(length + high + 1);
+        if (out == NULL)
+            return NULL;
+        if (high == 0) {
+            memcpy(out, units, length);
+            out[length] = '\0';
+            return out;
+        }
+        size_t at = 0;
+        for (size_t index = 0; index < length; index++) {
+            uint8_t unit = units[index];
+            if (unit < 0x80u) {
+                out[at++] = (char)unit;
+            } else {
+                out[at++] = (char)(0xC0u | (unit >> 6));
+                out[at++] = (char)(0x80u | (unit & 0x3Fu));
+            }
+        }
+        out[at] = '\0';
+        return out;
+    }
     size_t bytes = 1;
     for (int pass = 0; pass < 2; pass++) {
         char *out = NULL;
@@ -2968,12 +2998,17 @@ static inline char *froglet_extern_text_arg(FrogletValue value, bool nullable, F
     if (status->code != NULL || (nullable && value.kind == FROGLET_NULL))
         return NULL;
     const FrogletString *text = froglet_as_text(value);
-    for (int64_t index = 0; index < text->length; index++) {
-        if (froglet_text_unit(text, index) == 0) {
-            froglet_fail(status, FROGLET_EXTERN_CONTRACT,
-                "A String passed to a native function contains U+0000, which a C string cannot hold.");
-            return NULL;
-        }
+    bool has_zero = false;
+    if (!text->wide) {
+        has_zero = text->length > 0 && memchr(froglet_text_bytes(text), 0, (size_t)text->length) != NULL;
+    } else {
+        for (int64_t index = 0; index < text->length && !has_zero; index++)
+            has_zero = froglet_text_unit(text, index) == 0;
+    }
+    if (has_zero) {
+        froglet_fail(status, FROGLET_EXTERN_CONTRACT,
+            "A String passed to a native function contains U+0000, which a C string cannot hold.");
+        return NULL;
     }
     char *bytes = froglet_text_to_cstr(text);
     if (bytes == NULL)

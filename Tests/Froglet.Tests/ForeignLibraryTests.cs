@@ -73,6 +73,33 @@ public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries)
     }
 
     [ForeignFact]
+    public void NarrowStringsCrossToCAsUtf8WhateverTheirLength()
+    {
+        // A narrow String (every unit at most 0xFF) is converted by a copy when it is ASCII and by a Latin-1
+        // expansion when it is not; a wide one by the general encoder. strlen counts the bytes each produced.
+        const string source = """
+            extern "c" fun strlen(text: String): Int
+
+            fun kernel(iterations: Int): Int {
+                var ascii = "";
+                for (i in 0..1000) { ascii = ascii + "ab"; }
+                String latin = "ÿéà${iterations}";
+                String mixed = "${ascii}é";
+                String wide = "${latin}🐸";
+                print("ascii ${strlen(ascii)} latin ${strlen(latin)} mixed ${strlen(mixed)} wide ${strlen(wide)}");
+                print("empty ${strlen("")}");
+                return strlen(latin);
+            }
+            """;
+
+        Assert.Equal("""
+            ascii 2000 latin 7 mixed 2002 wide 11
+            empty 0
+            ok 7
+            """.ReplaceLineEndings("\n"), new ForeignLibraryHarness().RunEverywhere(source, 3));
+    }
+
+    [ForeignFact]
     public void TheNameFreeIsStillAnOrdinaryNameAndExternsMayCallLibcByItsOwnNames()
     {
         // `free` is contextual, like `extern`: only a string literal after a result type makes it the clause.
