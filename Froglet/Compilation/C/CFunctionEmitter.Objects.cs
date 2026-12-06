@@ -787,6 +787,10 @@ internal sealed partial class CFunctionEmitter
             (FletValueKind.Float, "FrogletValue") => $"froglet_from_f64({RenderDouble(constant.AsFloat())})",
             (FletValueKind.Bool, "FrogletValue") => $"froglet_from_bool({(constant.AsBoolean() ? "true" : "false")})",
             (FletValueKind.String, "FrogletValue") => FieldDefaultText(definition, fieldIndex, constant.AsString()),
+            // A struct field has no literal default: every init assigns it on every path (FLET1433), so the
+            // zeroed value only stands until then. The VM holds null there; a read before the assignment is
+            // the one place the two differ.
+            (FletValueKind.Null, _) when cType.StartsWith("flet_struct_", StringComparison.Ordinal) => $"({cType}){{ 0 }}",
             _ => null
         };
         if (value is null)
@@ -931,10 +935,16 @@ internal sealed partial class CFunctionEmitter
         EmitObjectReceiverCheck(receiver!, definition.Id, depth - 1);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
         string access = ObjectFieldLvalue(receiver!, definition.Id, fieldIndex, cType);
-        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal))
+        // The virtual machine's read names the struct the object holds, so that `note.span.start = 10` writes
+        // into it: the field of an object this slot only borrows is lent on, the local it came from being the
+        // loan's root (overwriting it copies the loan out first). An object the slot owns is about to go, so
+        // its struct is copied out, and a write into that copy is refused as before.
+        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal) && IsBorrowed(depth - 1))
         {
-            reason = ObjectsUnsupported("a struct held in a class field");
-            return false;
+            int? root = _loanRoots.TryGetValue(depth - 1, out int owner) ? owner : null;
+            _loanRoots.Remove(depth - 1);
+            PushStructLoan(depth - 1, access, root);
+            return true;
         }
         return TryStore(index, depth - 1, access, cType == "FrogletValue" ? IlValueType.Dynamic : fieldType,
             owned: false, out reason);
@@ -1064,11 +1074,6 @@ internal sealed partial class CFunctionEmitter
         receiver = ObjectReceiver(receiver!);
         EmitObjectReceiverCheck(receiver!, definition.Id, receiverDepth);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
-        if (cType.StartsWith("flet_struct_", StringComparison.Ordinal))
-        {
-            reason = ObjectsUnsupported("a struct held in a class field");
-            return null;
-        }
         int? loanRoot = IsBorrowed(receiverDepth) && _loanRoots.TryGetValue(receiverDepth, out int owner) ? owner : null;
         return new FieldReference(false, receiver!, definition.Id, fieldIndex, cType, fieldType, contract, loanRoot);
     }

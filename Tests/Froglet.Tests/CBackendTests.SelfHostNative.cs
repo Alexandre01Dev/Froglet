@@ -84,4 +84,54 @@ public sealed partial class CBackendTests
         Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
+
+    /// <summary>
+    /// A struct held in a class field, as the self-hosted compiler's Diagnostic.span: set in init, read, copied
+    /// out, written through (<c>note.span.start = 10</c> changes the object's struct, a copy stays apart) and
+    /// replaced. FLETC1511 "a struct held in a class field" before.
+    /// </summary>
+    [Fact]
+    public void AStructHeldInAClassFieldCompilesAsC()
+    {
+        const string source = """
+            struct Span {
+                Int start;
+                Int length;
+                init(start: Int, length: Int) {
+                    this.start = start;
+                    this.length = length;
+                }
+            }
+            class Note {
+                Span span;
+                init(span: Span) {
+                    this.span = span;
+                }
+            }
+            fun end(note: Note): Int {
+                return note.span.start + note.span.length;
+            }
+            fun run() {
+                Span s = Span(3, 4);
+                Note note = Note(s);
+                s.start = 100;
+                Span copy = note.span;
+                note.span.start = 10;
+                copy.length = 50;
+                print(end(note), copy.start, copy.length, s.start, note.span.length);
+                note.span = Span(1, 1);
+                print(end(note));
+            }
+            run();
+            """;
+
+        Assert.Equal("""
+            14 3 50 100 4
+            2
+            status ok
+            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out BytecodeModule module));
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
+        AssertTiersAgree(source);
+    }
 }
