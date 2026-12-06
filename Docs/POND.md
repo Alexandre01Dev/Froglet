@@ -181,25 +181,29 @@ smallest text edit, checked by the compiler, a dry run unless asked otherwise), 
 
 ## For editors: `pond view --serve`
 
-`pond view` starts a local server for tadpole's page and opens it in the browser. An editor extension that shows the
-page beside the code starts it with `--serve` instead: no window opens, and one JSON line on stdout says where it is:
+`pond view` starts a local server for tadpole's page and opens it in the browser. An editor that shows the page
+beside the code starts it with `--serve`, as the pond embed protocol (version 1, `Editors/PondEmbed/protocol-v1` in
+this repository) says: no window opens, and one JSON line on stdout says where it is.
 
 ```text
-$ pond view --serve --json
-{"pond":1,"command":"view","project":"/work/shop","url":"http://127.0.0.1:52114/9f2c…/","embed":"http://127.0.0.1:52114/9f2c…/embed","port":52114,"token":"9f2c…","edits":false,"engine":false,"page":true}
+$ pond view --serve --json --project /home/me/game
+{"pond":1,"url":"http://127.0.0.1:52811/embed#token=3q2-7wAAAAAAAAAAAAAAAA","port":52811,"token":"3q2-7wAAAAAAAAAAAAAAAA","project":"/home/me/game","page":"http://127.0.0.1:52811/#token=3q2-7wAAAAAAAAAAAAAAAA","edits":false}
 ```
 
-- The server listens on 127.0.0.1 only, on a free port (`--port n` picks one). Everything it serves is under a
-  random token, `/<token>/`, and every request must name its port in `Host`: another page in a browser of the same
-  machine cannot read the project through it.
-- It stops when its standard input closes, so it ends with the editor that started it: keep the pipe open while
-  the page is shown.
-- `/<token>/` is the page; `/<token>/embed?host=<origin>` is the same page for a webview, which only that origin
-  (`vscode-webview://…`, `http://127.0.0.1:<port>`) may frame.
-- The page talks to it by posting to `/<token>/api/message` (JSON, at most 1 MiB):
-  `{"channel": "api", "payload": "<request>"}`, the request `{"id": 1, "op": "file", "file": "shop/price.flet"}`.
-  The answer is `{"channel": "api", "payload": "<answer>"}`, the answer `{"id": 1, "ok": …}` or
-  `{"id": 1, "error": "…", "code": "…"}`.
+- `url` is the page for an editor's shell, `page` the whole page; the token (128 random bits, base64url) is in the
+  fragment, so no log and no `Referer` ever sees it. A launch that fails prints one line instead and exits with a
+  non-zero code: `{"pond":1,"error":"not-a-project","message":"…"}` (or `frog-not-found`).
+- The server listens on 127.0.0.1 only and stops when its standard input closes, so it ends with the editor that
+  started it.
+- Every request's `Host`, and its `Origin` when it has one, must name 127.0.0.1, localhost or [::1] (any port: an
+  editor may reach pond through a forwarded port); anything else is refused (403), so another site cannot reach it
+  by rebinding its name.
+- The page and its files need no token; every API request carries it in `X-Pond-Token` (401 without).
+- `/embed?host=<origin>` is the page for a shell whose origin is `vscode-webview://<id>` or
+  `http://froglet-host.localhost`, and only those may frame it.
+- The page posts to `/api/message` (JSON, at most 1 MiB): `{"channel": "api", "payload": "<request>"}`, the
+  request `{"id": 1, "op": "file", "file": "shop/price.flet"}`. The answer is `{"channel": "api", "payload":
+  "<answer>"}`, the answer `{"id": 1, "ok": …}` or `{"id": 1, "error": "…", "code": "…"}`.
 - The ops are `info` (what this server can do), pond's commands (`map`, `show`, `uses`, `calls`, `impact`, `file`,
   `ffi`, `find`, `search`, `check`, `stats`, with the arguments of the MCP tools, answering as `pond <op> --json`),
   and, when the Tadpole engine is installed, its graph (`files`, `graph`, `node`, `palette`; `apply` and `layout`
