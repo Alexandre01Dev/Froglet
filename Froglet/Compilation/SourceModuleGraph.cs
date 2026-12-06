@@ -1109,6 +1109,9 @@ internal sealed class SourceModuleGraphBuilder
     private void ReportCapability(SourceModule module, string capability, string what, TextSpan span)
     {
         string need = $"the '{capability}' capability ({FletCapabilities.Describe(capability)})";
+        // A forbidden capability is the forbid line's to report (FLET1739), with the line that lifts it.
+        if (_projectSettings.Manifest?.Forbids.Capability(capability) is not null)
+            return;
         if (module.Package is { } languagePackage && _languagePackages.ContainsValue(languagePackage))
         {
             Report(
@@ -1122,6 +1125,18 @@ internal sealed class SourceModuleGraphBuilder
         }
         if (module.Package is { } package)
         {
+            if (package.Manifest.Package.OptionalCapabilities.Contains(capability, StringComparer.Ordinal))
+            {
+                Report(
+                    "FLET1736",
+                    $"Package '{package.Name}' {package.Version} reaches {what}, which needs {need}: the package declares " +
+                    $"it optional ('{capability}?') and this project has not granted it, so only the parts of " +
+                    $"'{package.Name}' that do without it can be used. Import those parts only, or grant it: " +
+                    $"'frog install --allow-capability {capability}'.",
+                    module,
+                    span);
+                return;
+            }
             Report(
                 "FLET1736",
                 $"Package '{package.Name}' {package.Version} reaches {what}, which needs {need}, but the package does " +

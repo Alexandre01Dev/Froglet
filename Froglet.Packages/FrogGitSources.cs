@@ -181,7 +181,8 @@ public sealed class FrogGitSources : IFrogRegistry
             metadata.License,
             metadata.Keywords.Count == 0 ? null : metadata.Keywords,
             Capabilities: metadata.Capabilities.Count == 0 ? null : metadata.Capabilities,
-            Registries: registries.Count == 0 ? null : registries);
+            Registries: registries.Count == 0 ? null : registries,
+            OptionalCapabilities: metadata.OptionalCapabilities.Count == 0 ? null : metadata.OptionalCapabilities);
         return new FrogGitPackage(name, source, commit, archive, published) { Metadata = metadata };
     }
 

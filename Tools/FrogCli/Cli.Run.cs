@@ -104,7 +104,8 @@ internal sealed partial class Cli
         // request to this loop, which Serve drains for as long as a server listens.
         FletEventLoop loop = new();
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
-        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http, projectRoot: project?.Directory ?? ProjectRootOf(entry));
+        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http,
+            projectRoot: project?.Directory ?? ProjectRootOf(entry), grants: GrantsOf(project));
         FletCompilationResult compilation = FletCompilation.Create(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
@@ -126,6 +127,25 @@ internal sealed partial class Cli
             RunTier.Native => await RunNative(run),
             _ => RunOnVm(run)
         };
+    }
+
+    /// <summary>
+    /// What a run of <paramref name="project"/>'s code may reach: its <c>capability net|fs|fs-read|env</c> lines, and
+    /// nothing for a file outside any project. A malformed line stops the command before anything runs.
+    /// </summary>
+    private static FletRuntimeGrants GrantsOf(FrogProject? project)
+    {
+        if (project is null)
+            return FletRuntimeGrants.None;
+        FletRuntimeGrants grants = FletRuntimeGrants.FromManifest(project.Manifest, out IReadOnlyList<string> errors);
+        if (errors.Count > 0)
+        {
+            throw new FrogPackageException($"The capability statements of {grants.ManifestName} cannot be granted:\n" +
+                string.Join("\n", errors.Select(error => "  " + error)),
+                "Fix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', " +
+                "'capability env NAME'.");
+        }
+        return grants;
     }
 
     private sealed record RunContext(

@@ -81,7 +81,8 @@ internal static class FletProjectManifestLoader
             state.Diagnostics);
 
         FletPackageMetadata packageMetadata = state.Package.Build();
-        FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics);
+        FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics,
+            platformSettings.Capabilities);
         if (state.Diagnostics.Count > 0)
             return new FletProjectManifestResult(null, [.. state.Diagnostics, .. state.Warnings], format);
 

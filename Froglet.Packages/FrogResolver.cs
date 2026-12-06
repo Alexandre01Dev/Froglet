@@ -402,12 +402,12 @@ public static class FrogResolver
                 FrogPublishedVersion? newest = index.Versions
                     .Where(candidate => !candidate.Yanked && candidate.SemanticVersion.CompareTo(pick.Semantic) > 0 &&
                                         ranges.All(range => range.IsSatisfiedBy(candidate.SemanticVersion)) &&
-                                        options.Forbids.FirstCapability(candidate.DeclaredCapabilities) is not null)
+                                        options.Forbids.FirstCapability(candidate.RequiredCapabilities) is not null)
                     .MaxBy(candidate => candidate.SemanticVersion);
                 if (newest is not null)
                 {
                     kept.Add(new FrogForbiddenVersion(name, pick.Version.Version, newest.Version,
-                        options.Forbids.FirstCapability(newest.DeclaredCapabilities)!));
+                        options.Forbids.FirstCapability(newest.RequiredCapabilities)!));
                 }
             }
             return kept;
@@ -524,7 +524,7 @@ public static class FrogResolver
                 }
                 if (!constraints.All(constraint => constraint.Range.IsSatisfiedBy(semantic)))
                     continue;
-                if (options.Forbids.FirstCapability(candidate.DeclaredCapabilities) is { } capabilityForbid)
+                if (options.Forbids.FirstCapability(candidate.RequiredCapabilities) is { } capabilityForbid)
                 {
                     forbidden ??= capabilityForbid;
                     continue;
