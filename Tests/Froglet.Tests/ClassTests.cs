@@ -29,6 +29,7 @@ public sealed class ClassTests
         Assert.Equal("Counter", declaration.Identifier.Text);
         Assert.IsType<VariableDeclarationSyntax>(declaration.Members[0]);
         FunctionDeclarationSyntax method = Assert.IsType<FunctionDeclarationSyntax>(declaration.Members[1]);
+        Assert.NotNull(method.Body);
         ExpressionStatementSyntax statement = Assert.IsType<ExpressionStatementSyntax>(method.Body.Statements[0]);
         Assert.IsType<MemberAssignmentExpressionSyntax>(statement.Expression);
     }
