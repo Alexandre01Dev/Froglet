@@ -387,7 +387,7 @@ internal sealed class SourceModuleGraphBuilder
 
         object? literal = variable.Initializer switch
         {
-            LiteralExpressionSyntax { Value: long or double or string or bool } value => value.Value,
+            LiteralExpressionSyntax { Value: long or double or string or bool } written => written.Value,
             UnaryExpressionSyntax
             {
                 OperatorToken.Kind: SyntaxKind.MinusToken,
