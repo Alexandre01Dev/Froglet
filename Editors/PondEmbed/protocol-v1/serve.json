@@ -1,0 +1,37 @@
+{
+  "direction": "serve-line",
+  "protocol": 1,
+  "cases": [
+    { "name": "a server on Linux", "message": { "pond": 1, "url": "http://127.0.0.1:52811/embed#token=3q2-7wAAAAAAAAAAAAAAAA", "port": 52811, "token": "3q2-7wAAAAAAAAAAAAAAAA", "project": "/home/me/game" }, "valid": true, "kind": "server" },
+    { "name": "a server on Windows", "message": { "pond": 1, "url": "http://127.0.0.1:61000/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUvWxYz_-0123", "project": "C:\\Users\\me\\game" }, "valid": true, "kind": "server" },
+    { "name": "a server with a field from a later pond", "message": { "pond": 1, "url": "http://127.0.0.1:61000/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g", "pid": 4242 }, "valid": true, "kind": "server" },
+    { "name": "a server that is not on the loopback address", "message": { "pond": 1, "url": "http://0.0.0.0:61000/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:url" },
+    { "name": "a server elsewhere on the network", "message": { "pond": 1, "url": "http://example.com:61000/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:url" },
+    { "name": "a URL whose host only starts like the loopback address", "message": { "pond": 1, "url": "http://127.0.0.1:61000@example.com/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:url" },
+    { "name": "a URL on another port than the one given", "message": { "pond": 1, "url": "http://127.0.0.1:61001/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:url" },
+    { "name": "https on the loopback address", "message": { "pond": 1, "url": "https://127.0.0.1:61000/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:url" },
+    { "name": "a URL with no path", "message": { "pond": 1, "url": "http://127.0.0.1:61000", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:url" },
+    { "name": "port 0", "message": { "pond": 1, "url": "http://127.0.0.1:0/embed", "port": 0, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:port" },
+    { "name": "port 65536", "message": { "pond": 1, "url": "http://127.0.0.1:65536/embed", "port": 65536, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "/g" }, "reason": "bad-field:port" },
+    { "name": "a token shorter than 128 bits", "message": { "pond": 1, "url": "http://127.0.0.1:61000/embed", "port": 61000, "token": "short", "project": "/g" }, "reason": "bad-field:token" },
+    { "name": "a token that is not base64url", "message": { "pond": 1, "url": "http://127.0.0.1:61000/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrSt+/==", "project": "/g" }, "reason": "bad-field:token" },
+    { "name": "a relative project", "message": { "pond": 1, "url": "http://127.0.0.1:61000/embed", "port": 61000, "token": "AbCdEfGhIjKlMnOpQrStUv", "project": "game" }, "reason": "bad-field:project" },
+
+    { "name": "the native code question needs an answer", "message": { "pond": 1, "error": "native-consent", "message": "frogengine.pond runs native code: answer frog's question once in a terminal.", "command": "frog x pond view" }, "valid": true, "kind": "error" },
+    { "name": "not a project", "message": { "pond": 1, "error": "not-a-project", "message": "No project.pad at or above /tmp." }, "valid": true, "kind": "error" },
+    { "name": "an error code from a later pond", "message": { "pond": 1, "error": "disk-full", "message": "No space left on the cache disk." }, "valid": true, "kind": "error" },
+    { "name": "an error code with capitals", "message": { "pond": 1, "error": "NotAProject", "message": "x" }, "reason": "bad-field:error" },
+    { "name": "an error without a message", "message": { "pond": 1, "error": "index-failed" }, "reason": "bad-field:message" },
+    { "name": "an error whose command is not text", "message": { "pond": 1, "error": "native-consent", "message": "x", "command": ["frog", "x", "pond"] }, "reason": "bad-field:command" },
+
+    { "name": "a line from another tool", "message": { "url": "http://127.0.0.1:61000/" }, "reason": "bad-envelope" },
+    { "name": "log text on stdout", "raw": "Indexing 42 files...", "reason": "not-json" },
+    { "name": "a JSON array", "message": [], "reason": "not-an-object" },
+    { "name": "a line longer than 65536 characters", "raw": "@65537", "reason": "too-large" }
+  ],
+  "notes": [
+    "The first line pond view --serve --json prints. Checks, in order: length (more than 65536 characters: too-large), JSON, object, pond === 1 (bad-envelope).",
+    "With an error field, a line is an error: error matches ^[a-z][a-z0-9-]{0,63}$, message is text of 1 to 4096 characters, command (optional) text of at most 4096 characters.",
+    "Otherwise it is a server: port a whole number 1..65535; url starts with exactly http://127.0.0.1:<port>/; token matches ^[A-Za-z0-9_-]{22,}$; project is absolute (starts with /, a drive letter then \\ or /, or \\\\)."
+  ]
+}

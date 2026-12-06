@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New command **Pond: Open Graph to the Side**, with a button in a Froglet file's title bar: Tadpole, pond's graph,
+  in a panel beside the editor that follows the active editor and the cursor (the current file's wires by default;
+  module, project map or symbol in the panel's picker), opens a node's file at its line, and takes the editor's
+  theme. One `pond view --serve` per project, started from the home folder and stopped with VS Code; never in an
+  untrusted folder, never with `--allow-native`. New setting `froglet.pond.path`. The protocol with the page and its
+  shared cases are `Editors/PondEmbed/protocol-v1`.
 - The manifest is `project.pad` (Docs/MANIFEST.md): the language `froglet-project` covers `project.pad`, any `*.pad`
   file and the legacy `froglet.fletproj`, with the frog icon of `.flet` files; its grammar colours the project block.
   A valid project block no longer shows `FLET1501` on every line: the extension's own line-format reader now speaks
