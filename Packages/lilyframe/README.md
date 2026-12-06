@@ -104,5 +104,6 @@ without its folder). A project that installed the package is not concerned: its 
 
 ## Licences
 
-LilyFrame's packages follow LilyFrame's licensing options (each package's `LICENSE`). `lilyframe_jsbridge` is built with quickjs-ng (MIT),
-whose notices are in `jsbridge/LICENSE`.
+LilyFrame's packages follow LilyFrame's licensing options (each package's `LICENSE`). Third-party code keeps its own licence, given in the same file:
+quickjs-ng (MIT) in `jsbridge/LICENSE`, Microsoft's WebView2Loader.dll in `webview/LICENSE`. The deprecated
+`legacy/` packages stay under MIT: they ship the 0.1.0 libraries, published under MIT.
