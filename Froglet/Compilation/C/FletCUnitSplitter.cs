@@ -473,20 +473,27 @@ public static class FletCUnitSplitter
     /// <summary>The text with the words <c>static</c> (and <c>inline</c> if asked) taken out of its specifiers.</summary>
     private static string Unstatic(string text, bool dropInline)
     {
-        // Only in the specifiers: up to the first bracket, where the declarator's own text begins.
-        int limit = text.IndexOfAny(['(', '{', '=']);
-        if (limit < 0)
-            limit = text.Length;
+        // Only in the specifiers: up to the first bracket outside an attribute, where the declarator's own text begins.
+        bool specifiers = true;
         StringBuilder builder = new(text.Length);
         int index = 0;
         while (index < text.Length)
         {
-            if (index < limit && IsIdentifierStart(text[index]) && (index == 0 || !IsIdentifierPart(text[index - 1])))
+            if (specifiers && IsIdentifierStart(text[index]) && (index == 0 || !IsIdentifierPart(text[index - 1])))
             {
                 int end = index;
                 while (end < text.Length && IsIdentifierPart(text[end]))
                     end++;
                 string word = text[index..end];
+                if (word == "__attribute__")
+                {
+                    // `__attribute__((unused)) static long x`: its brackets do not end the specifiers.
+                    int group = SkipBalanced(text, SkipSpaces(text, end));
+                    int stop = group < 0 ? end : group;
+                    builder.Append(text, index, stop - index);
+                    index = stop;
+                    continue;
+                }
                 if (word == "static" || dropInline && word is "inline" or "__inline__" or "__inline")
                 {
                     index = end;
@@ -498,6 +505,8 @@ public static class FletCUnitSplitter
                 index = end;
                 continue;
             }
+            if (text[index] is '(' or '{' or '=')
+                specifiers = false;
             builder.Append(text[index]);
             index++;
         }

@@ -139,10 +139,100 @@ public sealed class FletCUnitSplitterTests
     [InlineData("static const char *broken = \"never closed;")]
     // A directive in the middle of a declaration, outside its braces.
     [InlineData("static const long\n#if 1\nvalue\n#endif\n= 1;")]
+    // An object initialised and declared extern, and brackets after an attribute that are not one.
+    [InlineData("extern long initialised_elsewhere = 3;")]
+    [InlineData("static long g __attribute__((aligned(8))) (long);")]
     public void AUnitWithSomethingTheReaderDoesNotKnowIsNotCut(string item)
     {
         string unit = Unit.Replace("void flet__module_0", item + "\n\nvoid flet__module_0", StringComparison.Ordinal);
         Assert.Null(FletCUnitSplitter.TrySplit(unit, jobs: 4, minimumPartBytes: 1, maximumPartBytes: 1));
+    }
+
+    public static TheoryData<string> Keywords => new(["void", "char", "short", "int", "long", "float", "double", "signed",
+        "unsigned", "const", "volatile", "static", "extern", "inline", "struct", "union", "enum", "typedef", "return",
+        "sizeof", "_Bool", "bool", "restrict"]);
+
+    /// <summary>A keyword before a bracket names no function: <c>static long (*hook)(long);</c> is a pointer, not a prototype.</summary>
+    [Theory]
+    [MemberData(nameof(Keywords))]
+    public void AKeywordBeforeABracketIsNotTakenForAFunctionsName(string keyword)
+    {
+        string unit = Unit.Replace("void flet__module_0", $"static {keyword} (*hook)(long);\n\nvoid flet__module_0",
+            StringComparison.Ordinal);
+        Assert.Null(FletCUnitSplitter.TrySplit(unit, jobs: 4, minimumPartBytes: 1, maximumPartBytes: 1));
+    }
+
+    /// <summary>
+    /// C the backend may write besides <see cref="Unit"/>'s: a directive continued on a second line, tag
+    /// declarations, an extern object, attributes before and after a name, a table naming a function defined after
+    /// it, and a function's name in a comment and a literal, which is no use of it.
+    /// </summary>
+    private const string MoreItems = """
+        // A comment at the top level that names flet_lonely.
+        #define TWICE(x) \
+            ((x) * 2)
+        struct tagged { long a; };
+        enum colour { RED, GREEN };
+        union both { long l; double d; };
+        extern long ext_counter;
+        static long aligned_0 __attribute__((aligned(16))) = 1;
+        __attribute__((unused)) static long grid[2][3];
+        static long flet_late(long v0);
+        static const void *const late_methods[] = { (const void *)flet_late };
+        __attribute__((noinline)) static long flet_late(long v0)
+        {
+            /* flet_lonely, in a comment */ // and flet_lonely again
+            const char *name = "flet_lonely";
+            return v0 + TWICE(1) + name[0] + grid[0][0] + aligned_0;
+        }
+
+        """;
+
+    [Fact]
+    public void DirectivesTagsAttributesAndLateFunctionsGoWhereEachPartNeedsThem()
+    {
+        FletCSplitUnit split = SplitIntoSingleFunctions(Unit.Replace("void flet__module_0", MoreItems + "void flet__module_0",
+            StringComparison.Ordinal));
+
+        Assert.All(split.Parts, part =>
+        {
+            Assert.Equal(1, Count(part, "#define TWICE(x) \\\n    ((x) * 2)\n"));
+            Assert.Equal(1, Count(part, "struct tagged { long a; };"));
+            Assert.Equal(1, Count(part, "enum colour { RED, GREEN };"));
+            Assert.Equal(1, Count(part, "union both { long l; double d; };"));
+            Assert.Equal(1, Count(part, "extern long ext_counter;"));
+            // Named from part 0's table: declared everywhere, static taken out after its attribute too.
+            Assert.Equal(1, Count(part, "__attribute__((noinline)) long flet_late(long v0);"));
+            Assert.DoesNotContain("static long flet_late", part, StringComparison.Ordinal);
+        });
+        Assert.Contains("\nlong aligned_0 __attribute__((aligned(16))) = 1;", split.Parts[0], StringComparison.Ordinal);
+        Assert.Contains("\n__attribute__((unused)) long grid[2][3];", split.Parts[0], StringComparison.Ordinal);
+        Assert.Contains("const void *const late_methods[] = { (const void *)flet_late };", split.Parts[0], StringComparison.Ordinal);
+        foreach (string part in split.Parts.Skip(1))
+        {
+            Assert.Equal(1, Count(part, "extern long aligned_0 __attribute__((aligned(16)));"));
+            Assert.Equal(1, Count(part, "extern __attribute__((unused)) long grid[2][3];"));
+            Assert.Equal(1, Count(part, "extern const void *const late_methods[];"));
+        }
+        // The table comes after the prototype the unit gave flet_late before it, not after its definition.
+        Assert.True(split.Parts[0].IndexOf("long flet_late(long v0);", StringComparison.Ordinal) <
+            split.Parts[0].IndexOf("late_methods[] =", StringComparison.Ordinal));
+        // A shared inline function's definition loses inline with static: an inline definition alone would not link.
+        string hash = Assert.Single(split.Parts, part => part.Contains("{ return v0 * 31; }", StringComparison.Ordinal));
+        Assert.Contains("FROGLET_MAYBE_UNUSED long flet_hash(long v0) { return v0 * 31; }", hash, StringComparison.Ordinal);
+        // flet_lonely is only named in comments and a literal elsewhere: it stays static in its part.
+        string lonely = Assert.Single(split.Parts, part => part.Contains("return v0 <= 0", StringComparison.Ordinal));
+        Assert.Equal(1, Count(lonely, "FROGLET_MAYBE_UNUSED static long flet_lonely(long v0, FrogletStatus *status);"));
+    }
+
+    [Fact]
+    public void ACarriageReturnBeforeADirectivesContinuationKeepsItOneDirective()
+    {
+        string unit = Unit.Replace("void flet__module_0", MoreItems + "void flet__module_0", StringComparison.Ordinal)
+            .ReplaceLineEndings("\r\n");
+        FletCSplitUnit split = Assert.IsType<FletCSplitUnit>(FletCUnitSplitter.TrySplit(unit, jobs: 4, minimumPartBytes: 1,
+            maximumPartBytes: 1));
+        Assert.All(split.Parts, part => Assert.Equal(1, Count(part, "#define TWICE(x) \\\r\n    ((x) * 2)\r\n")));
     }
 
     [Fact]
@@ -151,6 +241,31 @@ public sealed class FletCUnitSplitterTests
         Assert.Null(FletCUnitSplitter.TrySplit(Unit, jobs: 1, minimumPartBytes: 1, maximumPartBytes: 1));
         // About 1.5 KB: less than two parts of the default minimum.
         Assert.Null(FletCUnitSplitter.TrySplit(Unit, jobs: 16));
+        // Bounds that make no sense.
+        Assert.Null(FletCUnitSplitter.TrySplit(Unit, jobs: 4, minimumPartBytes: 0, maximumPartBytes: 1));
+        Assert.Null(FletCUnitSplitter.TrySplit(Unit, jobs: 4, minimumPartBytes: 2, maximumPartBytes: 1));
+    }
+
+    [Fact]
+    public void TwoJobsCutTwoFunctionsAndATooSmallLastPartJoinsTheOneBefore()
+    {
+        // Functions of about a kilobyte and parts of a kilobyte: each function ends a part.
+        static string Sized(string name, int bytes) =>
+            $"long {name}(long v0)\n{{\n    /* {new string('x', bytes)} */\n    return v0;\n}}\n";
+        FletCSplitUnit two = Assert.IsType<FletCSplitUnit>(FletCUnitSplitter.TrySplit(
+            Sized("flet_a", 1000) + Sized("flet_b", 1000), jobs: 2, minimumPartBytes: 1000, maximumPartBytes: 1000));
+        Assert.Equal([1, 1], two.FunctionsPerPart);
+
+        // A last part under a quarter of the target joins the one before it; at a quarter or more it stays.
+        FletCSplitUnit joined = Assert.IsType<FletCSplitUnit>(FletCUnitSplitter.TrySplit(
+            Sized("flet_a", 1000) + Sized("flet_b", 1000) + Sized("flet_c", 0), jobs: 2, minimumPartBytes: 1000,
+            maximumPartBytes: 1000));
+        Assert.Equal([1, 2], joined.FunctionsPerPart);
+        Assert.Contains("long flet_c(long v0)\n{", joined.Parts[1], StringComparison.Ordinal);
+        FletCSplitUnit kept = Assert.IsType<FletCSplitUnit>(FletCUnitSplitter.TrySplit(
+            Sized("flet_a", 1000) + Sized("flet_b", 1000) + Sized("flet_c", 400), jobs: 2, minimumPartBytes: 1000,
+            maximumPartBytes: 1000));
+        Assert.Equal([1, 1, 1], kept.FunctionsPerPart);
     }
 
     [Fact]
