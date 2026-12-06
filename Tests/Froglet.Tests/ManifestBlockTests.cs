@@ -418,6 +418,17 @@ public sealed partial class ManifestBlockTests
     }
 
     [Fact]
+    public void MigrationKeepsASignedNumberAsTheTextItWas()
+    {
+        // Only a run of digits is written bare. "-5" was a word of the old format, so it stays a string and the
+        // migration never turns it into a number the old manifest did not have.
+        FletManifestMigrationResult result = FletManifestMigration.Migrate("app title -5\nweb route /api handler.run -1\n");
+        Assert.True(result.IsSuccess, result.Error + Format(result.Diagnostics));
+        Assert.Contains("title = \"-5\"", result.Text);
+        Assert.Contains("web route \"/api\" handler.run \"-1\"", result.Text);
+    }
+
+    [Fact]
     public void MigrationQuotesWhatIsNotAName()
     {
         FletManifestMigrationResult result = FletManifestMigration.Migrate(

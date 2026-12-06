@@ -841,8 +841,22 @@ Inventory? optionalInventory;
 
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1234" && entry.message.includes("MissingField.name")));
   assert.equal(index.diagnostics.some((entry) => entry.message.includes("Profile.name")), false);
+  // A generic collection field is defaultable through its base type.
+  assert.equal(index.diagnostics.some((entry) => entry.message.includes("Inventory.items")), false);
   // The assertions on collectTypeDiagnostics went away with the home-grown type checker:
   // FLET1234 on a constructor is now produced by the compiler, through froglet-lsp.
+});
+
+test("a field whose generic type is not closed is not taken for that collection", () => {
+  const root = path.resolve("/virtual/froglet-unclosed-generic-field");
+  const source = `
+class Inventory { var items: List<Int>; var broken: List<Int; }
+`;
+  const messages = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
+    .diagnostics.filter((entry) => entry.code === "FLET1234").map((entry) => entry.message);
+
+  assert.equal(messages.some((message) => message.includes("Inventory.items")), false);
+  assert.ok(messages.some((message) => message.includes("Inventory.broken")), messages.join("\n"));
 });
 
 test("const is immutable while readonly is writable inside its declaring class", () => {
