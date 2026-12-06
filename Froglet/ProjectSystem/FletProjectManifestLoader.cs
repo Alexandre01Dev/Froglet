@@ -54,8 +54,15 @@ internal static class FletProjectManifestLoader
     {
         SourceText source = SourceText.From(text, filePath);
         ManifestState state = new(source, IndexProviders(providers), tolerateUnknownDirectives);
-        FletManifestFormat format = FletManifestSyntax.IsBlock(text) ? FletManifestFormat.Block : FletManifestFormat.Lines;
-        if (format == FletManifestFormat.Block)
+        // A manifest of blanks and comments only (a new project.pad) says nothing: it is an empty block, not the line
+        // format with its end-of-support warning, and its '//' comments are not unknown directives.
+        bool empty = FletManifestSyntax.IsEmpty(text);
+        FletManifestFormat format = empty || FletManifestSyntax.IsBlock(text) ? FletManifestFormat.Block : FletManifestFormat.Lines;
+        if (format == FletManifestFormat.Lines)
+        {
+            ReadLines(state, text);
+        }
+        else if (!empty)
         {
             FletManifestDocument? document = FletManifestSyntax.Parse(source, state.Diagnostics);
             if (document is not null)
@@ -63,10 +70,6 @@ internal static class FletProjectManifestLoader
                 foreach (FletManifestEntry entry in FletManifestLowering.Lower(document, state.Diagnostics))
                     ApplyEntry(state, entry);
             }
-        }
-        else
-        {
-            ReadLines(state, text);
         }
 
         FletProjectPlatforms platformSettings = state.Platforms.Finish(state.Diagnostics);
@@ -105,7 +108,8 @@ internal static class FletProjectManifestLoader
     /// <summary>Reads the line format (FROGLET_SPEC.md §15.1), one directive per line.</summary>
     private static void ReadLines(ManifestState state, string text)
     {
-        int lineStart = 0;
+        // A byte order mark is not part of the first word (a file read from disk has it removed; a buffer may not).
+        int lineStart = text.StartsWith('﻿') ? 1 : 0;
         while (lineStart <= text.Length)
         {
             int lineEnd = text.IndexOfAny(['\r', '\n'], lineStart);

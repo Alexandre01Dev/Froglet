@@ -40,7 +40,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         List<FrogletDiagnostic> diagnostics = [.. result.Diagnostics.Select(diagnostic => diagnostic with { FilePath = document.FilePath })];
         if (text.Length <= MaximumLength && FletManifestMigration.LegacyWarning(text, document.FilePath) is { } warning)
         {
-            diagnostics.Add(warning with
+            diagnostics.Add(Migration(document) is null ? warning : warning with
             {
                 Help = "The quick fix rewrites it as frog migrate does: the project block, comments included, in " +
                        $"{FletProjectManifest.DefaultFileName}.",
@@ -75,15 +75,18 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
     /// <summary>
     /// What the quick fix of an old manifest does — what <c>frog migrate</c> does: the converted text (null when the
     /// document is already a block), and whether the file is renamed <see cref="FletProjectManifest.DefaultFileName"/>
-    /// (when it has the legacy name and no manifest of the new name is beside it). Null when there is nothing to do or
-    /// the document cannot be converted (its errors are shown instead).
+    /// (when it has the legacy name). Null when there is nothing to do: a block, or a
+    /// <see cref="FletProjectManifest.DefaultFileName"/> of blanks and comments only (a legacy one is only renamed); a
+    /// legacy file that a manifest of the
+    /// new name beside it replaces (it is not read; converting it would not change that); or a document that cannot be
+    /// converted (its errors are shown instead).
     /// </summary>
     public static ManifestMigration? Migration(TextDocumentState document)
     {
-        if (document.Content.Length > MaximumLength)
+        if (document.Content.Length > MaximumLength || FletManifestMigration.IsShadowed(document.FilePath))
             return null;
         string? text = null;
-        if (!FletManifestSyntax.IsBlock(document.Content))
+        if (!FletManifestSyntax.IsBlock(document.Content) && !FletManifestSyntax.IsEmpty(document.Content))
         {
             FletManifestMigrationResult result = FletManifestMigration.Migrate(document.Content, document.FilePath);
             if (result is not { IsSuccess: true, Changed: true })

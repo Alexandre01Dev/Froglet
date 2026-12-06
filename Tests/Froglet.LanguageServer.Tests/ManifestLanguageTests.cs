@@ -230,6 +230,34 @@ public sealed class ManifestLanguageTests : IDisposable
     }
 
     [Fact]
+    public async Task Comments_only_are_not_converted_and_a_legacy_file_beside_a_pad_file_gets_no_fix()
+    {
+        // A legacy file of comments only has nothing to convert: it is only renamed.
+        (LspTestClient renaming, string uri, JsonElement[] diagnostics) =
+            await OpenAsync("# later\n", FletProjectManifest.LegacyFileName, clientRenamesFiles: true);
+        await using (renaming)
+        {
+            Assert.Equal("FLET1523", Assert.Single(diagnostics).GetProperty("code").GetString());
+            JsonElement action = Assert.Single((await QuickFixesAsync(renaming, uri, diagnostics)).EnumerateArray());
+            Assert.Equal($"Rename to {FletProjectManifest.DefaultFileName}", action.GetProperty("title").GetString());
+        }
+
+        // project.pad of comments only is an empty project: nothing to warn about.
+        (LspTestClient empty, _, JsonElement[] emptyDiagnostics) = await OpenAsync("// later\n");
+        await using (empty)
+            Assert.Empty(emptyDiagnostics);
+
+        // Beside that project.pad, the legacy file is not read: the warning says so, and nothing is offered.
+        (LspTestClient shadowed, string shadowedUri, JsonElement[] shadowedDiagnostics) =
+            await OpenAsync("name demo\n", FletProjectManifest.LegacyFileName, clientRenamesFiles: true);
+        await using LspTestClient owned = shadowed;
+        JsonElement warning = Assert.Single(shadowedDiagnostics);
+        Assert.Contains("is not read", warning.GetProperty("message").GetString());
+        JsonElement none = await QuickFixesAsync(shadowed, shadowedUri, shadowedDiagnostics);
+        Assert.True(none.ValueKind == JsonValueKind.Null || none.GetArrayLength() == 0);
+    }
+
+    [Fact]
     public async Task A_block_gets_no_quick_fix()
     {
         (LspTestClient client, string uri, _) = await OpenAsync("project ecs {\n}\n");

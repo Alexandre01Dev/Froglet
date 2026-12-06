@@ -116,6 +116,49 @@ public sealed class ManifestFileNameTests : IDisposable
     }
 
     [Fact]
+    public void ALegacyFileBesideAPadFileIsNotToldToBeRenamed()
+    {
+        const string block = "project app {\n    version = \"1.0.0\"\n}\n";
+        string both = Folder("shadowed", (FletProjectManifest.DefaultFileName, block), (FletProjectManifest.LegacyFileName, block));
+        string shadowed = Path.Combine(both, FletProjectManifest.LegacyFileName);
+        Assert.True(FletManifestMigration.IsShadowed(shadowed));
+        foreach (string text in new[] { block, "name app\n", "" })
+        {
+            Froglet.Diagnostics.Diagnostic? warning = FletManifestMigration.LegacyWarning(text, shadowed);
+            Assert.Equal("FLET1523", warning?.Code);
+            Assert.Contains("is not read", warning!.Message);
+            Assert.DoesNotContain("Rename", warning.Message);
+            Assert.DoesNotContain("frog migrate", warning.Message);
+        }
+
+        string alone = Path.Combine(Folder("alone", (FletProjectManifest.LegacyFileName, block)), FletProjectManifest.LegacyFileName);
+        Assert.False(FletManifestMigration.IsShadowed(alone));
+        Assert.Contains("Rename it", FletManifestMigration.LegacyWarning(block, alone)!.Message);
+
+        // The new name is never shadowed, nor a bare name whose folder is not known.
+        Assert.False(FletManifestMigration.IsShadowed(Path.Combine(both, FletProjectManifest.DefaultFileName)));
+        Assert.False(FletManifestMigration.IsShadowed(FletProjectManifest.LegacyFileName));
+    }
+
+    [Fact]
+    public void APadFileOfCommentsOnlyIsAnEmptyProject()
+    {
+        string[] texts = ["", "﻿", "\n\n", "// later\n", "/* later */\n", "# later\n", "﻿// later\n"];
+        for (int index = 0; index < texts.Length; index++)
+        {
+            string folder = Folder($"empty-{index}", (FletProjectManifest.DefaultFileName, texts[index]));
+            FrogProject project = FrogProject.Load(folder);
+            Assert.Null(project.LegacyWarning);
+            Assert.Empty(project.Manifest.Dependencies);
+
+            FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(texts[index]);
+            Assert.True(result.IsSuccess);
+            Assert.Equal(FletManifestFormat.Block, result.Format);
+            Assert.False(FletManifestMigration.Migrate(texts[index]).Changed);
+        }
+    }
+
+    [Fact]
     public void TheEditorsRegisterTheNameTheConstantGives()
     {
         string? root = AppContext.BaseDirectory;

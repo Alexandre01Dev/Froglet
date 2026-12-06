@@ -194,8 +194,22 @@ public static class FletManifestSyntax
         return next is ' ' or '\t' or '{' or '\r' or '\n' or '/';
     }
 
-    internal static int SkipBlanksAndComments(string text, int index)
+    /// <summary>
+    /// Whether <paramref name="text"/> holds nothing but blanks and comments (<c>#</c>, <c>//</c>, closed
+    /// <c>/* */</c>): a manifest not written yet, which says nothing in either format. A <c>/*</c> never closed is not
+    /// empty: it would hide what follows it.
+    /// </summary>
+    public static bool IsEmpty(string text)
     {
+        ArgumentNullException.ThrowIfNull(text);
+        return SkipBlanksAndComments(text, 0, out bool unclosed) == text.Length && !unclosed;
+    }
+
+    internal static int SkipBlanksAndComments(string text, int index) => SkipBlanksAndComments(text, index, out _);
+
+    private static int SkipBlanksAndComments(string text, int index, out bool unclosedComment)
+    {
+        unclosedComment = false;
         while (index < text.Length)
         {
             char current = text[index];
@@ -213,6 +227,7 @@ public static class FletManifestSyntax
             if (current == '/' && index + 1 < text.Length && text[index + 1] == '*')
             {
                 int end = text.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                unclosedComment = end < 0;
                 index = end < 0 ? text.Length : end + 2;
                 continue;
             }
