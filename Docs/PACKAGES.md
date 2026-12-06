@@ -610,7 +610,7 @@ step with the language. Each file is compiled as `frog check` compiles it; the u
 code, so a call through an alias, a function passed as a value and a method call all count, and an `include`
 names the file it resolved to. A file that does not compile keeps its declarations and includes, with its first
 diagnostic. `--syntax-only` skips the compile (no uses, no C prototypes), for files whose dependencies did not
-change; `--no-packages` leaves out the declarations of `.frog/packages`. pond (`frog x pond`) builds its index
+change; `--no-packages` leaves out the declarations of `.frog/packages`. [pond](POND.md) (`frog x pond`) builds its index
 from this output.
 
 ```froglet
