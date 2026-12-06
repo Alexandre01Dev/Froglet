@@ -1010,8 +1010,75 @@ internal sealed partial class CFunctionEmitter
             PushStructLoan(depth - 1, access, root);
             return true;
         }
+        // A reference read out of an object that stays alive is lent rather than counted when the very next
+        // operations only look at it: `this.tokens[i]`, `this.tokens.length`, `this.parts.add(text)`. Counting
+        // it cost an increment and a decrement per read, and the decrement made a cell that may be in a cycle
+        // a candidate for the cycle collector each time.
+        if (cType == "FrogletValue" && IsBorrowed(depth - 1) && FieldValueIsUsedAtOnce(index, depth - 1))
+        {
+            // The receiver's loan root becomes the field's: overwriting that local gives the field a count first.
+            int? root = _loanRoots.TryGetValue(depth - 1, out int owner) ? owner : null;
+            return TryBorrow(index, depth - 1, access, IlValueType.Dynamic, out reason, loanRoot: root);
+        }
         return TryStore(index, depth - 1, access, cType == "FrogletValue" ? IlValueType.Dynamic : fieldType,
             owned: false, out reason);
+    }
+
+    // The List methods that neither run code of the program (no callable argument) nor reassign anything but
+    // the list's own items: a field's value lent to them, or lent while they run on values above it, stays
+    // alive throughout.
+    private static readonly HashSet<string> LendingListMethods = ["add", "join", "contains", "indexOf"];
+
+    /// <summary>
+    /// Whether the value a field read leaves in <paramref name="slot"/> is consumed by straight-line code that
+    /// cannot release it first: no label, no call of the program's code, no store, between the read and the one
+    /// operation that pops it, and that operation only reads it (a field, a property, an index, a List method
+    /// above, or the return, which counts what it hands over). Anything else and the read keeps its count.
+    /// </summary>
+    private bool FieldValueIsUsedAtOnce(int index, int slot)
+    {
+        for (int at = index + 1; at < typed.EndPoint && at < module.Instructions.Count; at++)
+        {
+            if (_labels.Contains(at))
+                return false;
+            int stateIndex = at - _function.EntryPoint;
+            if (stateIndex < 0 || stateIndex >= typed.States.Length || typed.States[stateIndex] is not { } before)
+                return false;
+            Instruction next = module.Instructions[at];
+            int count = before.Stack.Count;
+            int popped;
+            switch (next.OpCode)
+            {
+                case OpCode.LoadLocal or OpCode.LoadConstant:
+                    popped = 0;
+                    break;
+                case OpCode.GetObjectField or OpCode.GetNativeProperty or OpCode.Return:
+                    popped = 1;
+                    break;
+                case OpCode.GetIndex:
+                    popped = 2;
+                    break;
+                case OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder or
+                    OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual
+                    when count >= 2 && count - 2 > slot &&
+                         !IsDynamicValue(before.Stack[count - 1]) && !IsDynamicValue(before.Stack[count - 2]):
+                    popped = 2;
+                    break;
+                case OpCode.CallNativeMethod
+                    when next.Operand >= 0 && next.Operand < module.Constants.Count &&
+                         module.Constants[next.Operand].Kind == FletValueKind.String &&
+                         LendingListMethods.Contains(module.Constants[next.Operand].AsString()) &&
+                         count - next.Operand2 - 1 >= 0 &&
+                         FletTypeFacts.IsListType(before.Stack[count - next.Operand2 - 1].DisplayName):
+                    popped = next.Operand2 + 1;
+                    break;
+                default:
+                    return false;
+            }
+            if (count - popped <= slot)
+                return next.OpCode != OpCode.Return || count - 1 == slot;
+        }
+        return false;
     }
 
     /// <summary>
