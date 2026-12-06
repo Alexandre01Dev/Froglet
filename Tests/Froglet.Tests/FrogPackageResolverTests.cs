@@ -56,6 +56,11 @@ public sealed class FrogPackageResolverTests
     [InlineData(">=1.3.0-beta.1 <2.0.0", "1.4.0-beta.1", false)]
     [InlineData("^1.3.0-beta.1", "1.3.0", true)]
     [InlineData("1.2.3+build.5", "1.2.3", true)]
+    // Only an upper bound past the largest number is refused: these need none.
+    [InlineData("=2147483647.0.0", "2147483647.0.0", true)]
+    [InlineData(">=2147483647", "2147483647.1.0", true)]
+    [InlineData("<2147483647", "2147483646.9.9", true)]
+    [InlineData("^1.2147483647.0", "1.2147483647.5", true)]
     public void RangesFollowNpmSemantics(string range, string version, bool expected)
     {
         Assert.True(FletVersionRange.TryParse(range, out FletVersionRange? parsed, out string? error), error);
@@ -74,6 +79,13 @@ public sealed class FrogPackageResolverTests
     [InlineData("1.0.0 ||")]
     [InlineData("1.0.0 - ")]
     [InlineData("abc")]
+    [InlineData("^2147483647")]
+    [InlineData(">2147483647")]
+    [InlineData("~1.2147483647")]
+    [InlineData("^0.0.2147483647")]
+    [InlineData("2147483647.x")]
+    [InlineData("1.0.0 - 2147483647")]
+    [InlineData("<=1.2147483647")]
     public void InvalidRangesAreRejectedWithAReason(string range)
     {
         Assert.False(FletVersionRange.TryParse(range, out _, out string? error));

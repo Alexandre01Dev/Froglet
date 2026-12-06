@@ -152,6 +152,8 @@ public sealed class FletVersionRange
             if (!TryParsePartial(tokens[0], out Partial low, out error) ||
                 !TryParsePartial(tokens[2], out Partial high, out error))
                 return false;
+            if (!high.IsComplete && PartialBumped(high) == int.MaxValue)
+                return TooLarge(tokens[2], out error);
             result.Add(new Comparator(Op.GreaterOrEqual, low.Floor()));
             AddUpperInclusive(result, high);
             comparators = [.. result];
@@ -199,6 +201,8 @@ public sealed class FletVersionRange
         {
             if (!TryParsePartial(token[1..], out Partial caret, out error))
                 return false;
+            if (CaretBumped(caret) == int.MaxValue)
+                return TooLarge(token, out error);
             result.Add(new Comparator(Op.GreaterOrEqual, caret.Floor()));
             FletSemanticVersion upper = caret.Major is null ? Version(int.MaxValue, 0, 0) :
                 caret.Major > 0 || caret.Minor is null ? CeilingMajor(caret.Major.Value) :
@@ -213,6 +217,8 @@ public sealed class FletVersionRange
             string body = token.Length > 1 && token[1] == '>' ? token[2..] : token[1..];
             if (!TryParsePartial(body, out Partial tilde, out error))
                 return false;
+            if (PartialBumped(tilde) == int.MaxValue)
+                return TooLarge(token, out error);
             result.Add(new Comparator(Op.GreaterOrEqual, tilde.Floor()));
             if (tilde.Major is not null)
             {
@@ -228,6 +234,8 @@ public sealed class FletVersionRange
             : token[0] is '>' or '<' or '=' ? token[..1] : "";
         if (!TryParsePartial(token[op.Length..], out Partial partial, out error))
             return false;
+        if (op is "" or "=" or ">" or "<=" && !partial.IsComplete && PartialBumped(partial) == int.MaxValue)
+            return TooLarge(token, out error);
 
         switch (op)
         {
@@ -270,6 +278,23 @@ public sealed class FletVersionRange
         return false;
     }
 
+    /// <summary>The number the upper bound of a caret range adds one to (^1.2.3: the 1), or null without a bound.</summary>
+    private static int? CaretBumped(Partial caret) =>
+        caret.Major is null ? null :
+        caret.Major > 0 || caret.Minor is null ? caret.Major :
+        caret.Minor > 0 || caret.Patch is null ? caret.Minor :
+        caret.Patch;
+
+    /// <summary>The number the upper bound of a partial version adds one to (~1.2, 1.2, &gt;1.2: the 2), or null.</summary>
+    private static int? PartialBumped(Partial partial) =>
+        partial.Major is null ? null : partial.Minor ?? partial.Major;
+
+    private static bool TooLarge(string token, out string? error)
+    {
+        error = $"'{token}' has no upper bound: {int.MaxValue} is the largest version number.";
+        return false;
+    }
+
     private static void AddUpperInclusive(List<Comparator> result, Partial high)
     {
         if (high.IsComplete)
@@ -298,7 +323,8 @@ public sealed class FletVersionRange
     {
         string text = string.Create(CultureInfo.InvariantCulture, $"{major}.{minor}.{patch}") +
             (prerelease is null ? "" : "-" + prerelease);
-        // Built from numbers and a fixed prerelease tag, the text is always a version.
+        // Built from parsed numbers, plus one only below int.MaxValue (TryAddComparators refuses the rest), and a
+        // fixed prerelease tag, the text is always a version.
         return FletSemanticVersion.TryParse(text, out FletSemanticVersion version)
             ? version
             : throw new InvalidOperationException($"'{text}' is not a version.");
