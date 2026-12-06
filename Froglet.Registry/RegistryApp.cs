@@ -702,20 +702,19 @@ public static partial class RegistryApp
             string json = JsonSerializer.Serialize(new { package = name, latest = versions.FirstOrDefault(), versions });
             return (json, versions);
         }
-        app.MapGet("/docs/{name}/versions.json", Run(async context =>
-            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
-                ? Results.Text(found.Json, "application/json; charset=utf-8") : Results.NotFound()));
-        app.MapGet("/docs/{name}/versions.js", Run(async context =>
-            await VersionsOf(context, (string)context.Request.RouteValues["name"]!) is { } found
-                ? Results.Text("window.__FD_VERSIONS__=" + found.Json + ";", "text/javascript; charset=utf-8") : Results.NotFound()));
-        app.MapGet("/docs/{name}/versions.html", Run(async context =>
+        app.MapGet("/docs/{name}/versions.json", async Task<IResult> (HttpContext context, string name) =>
+            await VersionsOf(context, name) is { } found
+                ? Results.Text(found.Json, "application/json; charset=utf-8") : Results.NotFound());
+        app.MapGet("/docs/{name}/versions.js", async Task<IResult> (HttpContext context, string name) =>
+            await VersionsOf(context, name) is { } found
+                ? Results.Text("window.__FD_VERSIONS__=" + found.Json + ";", "text/javascript; charset=utf-8") : Results.NotFound());
+        app.MapGet("/docs/{name}/versions.html", async Task<IResult> (HttpContext context, string name) =>
         {
-            string name = (string)context.Request.RouteValues["name"]!;
             if (await VersionsOf(context, name) is not { } found)
                 return await pages.NotFound(context, "No such package.");
             return await pages.DocsPage(context, name, found.Versions.FirstOrDefault() ?? "", "Versions", Html.Empty, Html.Of(
                 $"<h1>{name}: every version</h1><ul>{Html.Join(found.Versions.Select(v => Html.Of($"<li><a href=\"{SafeUrl.Path("docs", name, v)}/\">{v}</a></li>")))}</ul>"));
-        }));
+        });
         app.MapGet("/docs/{name}/{version}/{**path}", async Task<IResult> (HttpContext context, string name, string version, string? path) =>
         {
             if (!FletPackageMetadata.IsValidName(name))
