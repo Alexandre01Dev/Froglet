@@ -1,0 +1,5 @@
+include shop.price
+
+fun main() {
+    print(price(3))
+}

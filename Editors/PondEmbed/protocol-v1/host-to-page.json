@@ -1,0 +1,33 @@
+{
+  "direction": "host-to-page",
+  "protocol": 1,
+  "cases": [
+    { "name": "hello from VS Code", "message": { "pond": 1, "type": "hello", "protocol": 1, "host": "vscode" }, "valid": true },
+    { "name": "hello from JetBrains", "message": { "pond": 1, "type": "hello", "protocol": 1, "host": "jetbrains" }, "valid": true },
+    { "name": "hello from an unknown host", "message": { "pond": 1, "type": "hello", "protocol": 1, "host": "emacs" }, "reason": "bad-field:host" },
+    { "name": "hello for protocol 2", "message": { "pond": 1, "type": "hello", "protocol": 2, "host": "vscode" }, "reason": "bad-field:protocol" },
+
+    { "name": "view", "message": { "pond": 1, "type": "view", "view": "file" }, "valid": true },
+    { "name": "view with a space", "message": { "pond": 1, "type": "view", "view": "project map" }, "reason": "bad-field:view" },
+
+    { "name": "theme, dark", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "#1e1e1e", "foreground": "#cccccc", "accent": "#0078d4", "border": "#454545", "muted": "#9d9d9d" }, "font": "Segoe UI", "fontSize": 13 }, "valid": true },
+    { "name": "theme, light, short and alpha colours, no font", "message": { "pond": 1, "type": "theme", "kind": "light", "colors": { "background": "#fff", "foreground": "#000000ff", "accent": "#005fb8", "border": "#e5e5e5", "muted": "#616161cc" } }, "valid": true },
+    { "name": "theme, high contrast", "message": { "pond": 1, "type": "theme", "kind": "hc-dark", "colors": { "background": "#000000", "foreground": "#ffffff", "accent": "#f38518", "border": "#6fc3df", "muted": "#ffffff" }, "fontSize": 14.5 }, "valid": true },
+    { "name": "theme with an unknown kind", "message": { "pond": 1, "type": "theme", "kind": "sepia", "colors": { "background": "#fff", "foreground": "#000", "accent": "#00f", "border": "#ccc", "muted": "#888" } }, "reason": "bad-field:kind" },
+    { "name": "theme missing a colour", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "#000", "foreground": "#fff", "accent": "#00f", "border": "#ccc" } }, "reason": "bad-field:colors" },
+    { "name": "theme with a colour that is CSS, not a hex colour", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "red;background:url(http://x)", "foreground": "#fff", "accent": "#00f", "border": "#ccc", "muted": "#888" } }, "reason": "bad-field:colors" },
+    { "name": "theme with a font that closes the declaration", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "#000", "foreground": "#fff", "accent": "#00f", "border": "#ccc", "muted": "#888" }, "font": "x;}body{display:none" }, "reason": "bad-field:font" },
+    { "name": "theme with a font size of 200", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "#000", "foreground": "#fff", "accent": "#00f", "border": "#ccc", "muted": "#888" }, "fontSize": 200 }, "reason": "bad-field:fontSize" },
+
+    { "name": "follow a file and the cursor", "message": { "pond": 1, "type": "follow", "file": "shop/price.flet", "line": 12, "column": 4 }, "valid": true },
+    { "name": "follow with no file: the active editor is outside the project", "message": { "pond": 1, "type": "follow", "line": 1, "column": 1 }, "valid": true },
+    { "name": "follow with an absolute path", "message": { "pond": 1, "type": "follow", "file": "/home/me/game/main.flet", "line": 1, "column": 1 }, "reason": "bad-path" },
+    { "name": "follow without a column", "message": { "pond": 1, "type": "follow", "file": "main.flet", "line": 1 }, "reason": "bad-field:column" },
+
+    { "name": "a message the editor does not send", "message": { "pond": 1, "type": "open", "file": "main.flet", "line": 1 }, "reason": "unknown-type" }
+  ],
+  "notes": [
+    "Same checks and order as page-to-host.json. Every message an editor builds must be valid here; the page applies the same checks.",
+    "A colour is #rgb, #rgba, #rrggbb or #rrggbbaa. A font is 1 to 200 characters without a control character or any of ; { } < > \\ (it goes into CSS). A font size is a number from 6 to 72."
+  ]
+}
