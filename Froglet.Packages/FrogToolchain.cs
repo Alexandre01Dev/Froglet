@@ -36,7 +36,7 @@ public static class FrogToolchain
     /// the user already chose one. Keep it equal to the constant of the same name in install.ps1, install.sh and
     /// installer/windows/frog.iss.
     /// </summary>
-    public const string RegistryUrl = "http://192.168.0.81:8790";
+    public const string RegistryUrl = "http://192.168.0.81:8790"; // NOSONAR: the home-network (LAN) registry serves plain HTTP by design; no TLS endpoint exists there
 
     /// <summary>A release folder or URL to use instead of the forge's newest release.</summary>
     public const string DownloadBaseVariable = "FROG_DOWNLOAD_BASE";

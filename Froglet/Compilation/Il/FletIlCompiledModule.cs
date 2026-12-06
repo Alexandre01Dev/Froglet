@@ -405,7 +405,7 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
         if (_isDisposed)
             return;
         if (Volatile.Read(ref _executionState) != 0)
-            throw new InvalidOperationException("The Froglet IL module cannot be disposed while it is executing.");
+            throw new InvalidOperationException("The Froglet IL module cannot be disposed while it is executing."); // NOSONAR: disposing mid-run would free the state the running code uses; refusing is the contract
 
         _isDisposed = true;
         _isInitialized = false;

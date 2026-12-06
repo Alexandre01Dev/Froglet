@@ -32,7 +32,7 @@ public sealed class WebAuth(RegistryService registry)
     internal static bool IsServedOverHttps(HttpContext context, Uri? publicUrl) =>
         context.Request.IsHttps || string.Equals(publicUrl?.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
 
-    private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new()
+    private CookieOptions Cookie(HttpContext context, TimeSpan? lifetime) => new() // NOSONAR: Secure is set below whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it
     {
         HttpOnly = true,
         Secure = IsServedOverHttps(context, registry.Options.PublicUrl), // NOSONAR: Secure whenever browsers reach the registry over HTTPS; a plain-HTTP LAN registry must omit it or its session cookie is never sent back

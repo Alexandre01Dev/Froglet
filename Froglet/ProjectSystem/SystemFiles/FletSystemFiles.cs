@@ -743,7 +743,7 @@ internal sealed class PlistDict
         XElement plist = new("plist", new XAttribute("version", "1.0"), ToElement(this));
         XDocument document = new(
             new XDeclaration("1.0", "UTF-8", null),
-            new XDocumentType("plist", "-//Apple//DTD PLIST 1.0//EN", "http://www.apple.com/DTDs/PropertyList-1.0.dtd", null),
+            new XDocumentType("plist", "-//Apple//DTD PLIST 1.0//EN", "http://www.apple.com/DTDs/PropertyList-1.0.dtd", null), // NOSONAR: the DTD identifier Apple's plist format requires verbatim; it is never fetched
             plist);
         StringBuilder text = new();
         XmlWriterSettings settings = new()
