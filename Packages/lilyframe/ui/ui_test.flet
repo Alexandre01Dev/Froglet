@@ -1,0 +1,82 @@
+// Tests of lilyframe.ui against the library in native/<platform>/. Run: frog test (after frog install).
+import lilyframe.ui.{SvgSize, svgNaturalSize, renderSvg, svgAbiVersion, abiVersion};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+String square = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='10' height='10' fill='#ff0000'/></svg>";
+
+fun testTheLibraryIsThisPackagesAbi() {
+    check(abiVersion() == 1, "ui abi ${abiVersion()}");
+    check(svgAbiVersion() == 1, "svg abi ${svgAbiVersion()}");
+}
+
+fun testTheNaturalSizeIsTheDocumentsWidthAndHeight() {
+    match (svgNaturalSize(square)) {
+        Ok(size) => { check(size.width == 20.0 && size.height == 10.0, "size ${size.width} x ${size.height}"); },
+        Err(message) => { check(false, message); }
+    }
+}
+
+fun testAViewBoxAloneIsFittedIn300By150() {
+    match (svgNaturalSize("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'/>")) {
+        Ok(size) => { check(size.width == 150.0 && size.height == 150.0, "size ${size.width} x ${size.height}"); },
+        Err(message) => { check(false, message); }
+    }
+}
+
+fun testTheRenderingIsRgbaTopRowFirst() {
+    match (renderSvg(square, 20, 10)) {
+        Ok(rgba) => {
+            check(len(rgba) == 20 * 10 * 4, "length ${len(rgba)}");
+            // The left half is the red square, opaque; the right half is transparent.
+            check(rgba[0] == 255 && rgba[1] == 0 && rgba[2] == 0 && rgba[3] == 255, "pixel (0, 0)");
+            Int right = (5 * 20 + 15) * 4;
+            check(rgba[right + 3] == 0, "pixel (15, 5) alpha ${rgba[right + 3]}");
+        },
+        Err(message) => { check(false, message); }
+    }
+}
+
+fun testWhatIsNotSvgIsAnErr() {
+    match (svgNaturalSize("<html></html>")) {
+        Ok(size) => { check(false, "html had a natural size"); },
+        Err(message) => { check(message == "not an SVG document", "message: " + message); }
+    }
+    match (renderSvg("not even xml", 4, 4)) {
+        Ok(rgba) => { check(false, "text drew a picture"); },
+        Err(message) => { check(message == "not an SVG document", "message: " + message); }
+    }
+}
+
+fun testSizesOutOfBoundsAreRefusedBeforeTheLibrary() {
+    match (renderSvg(square, 0, 10)) {
+        Ok(rgba) => { check(false, "a width of 0 drew"); },
+        Err(message) => { check(message.contains("from 1 to 8192"), "message: " + message); }
+    }
+    match (renderSvg(square, 10, 8193)) {
+        Ok(rgba) => { check(false, "a height of 8193 drew"); },
+        Err(message) => { check(message.contains("from 1 to 8192"), "message: " + message); }
+    }
+    match (renderSvg(square, 8192, 1)) {
+        Ok(rgba) => { check(len(rgba) == 8192 * 4, "length ${len(rgba)}"); },
+        Err(message) => { check(false, "8192 x 1 refused: " + message); }
+    }
+}
+
+fun testAWidthPastTheBoundIsRefusedToo() {
+    match (renderSvg(square, 8193, 10)) {
+        Ok(rgba) => { check(false, "a width of 8193 drew"); },
+        Err(message) => { check(message.contains("from 1 to 8192"), "message: " + message); }
+    }
+}
+
+fun testADocumentWithNeitherSizeNorViewBoxHasNoNaturalSize() {
+    match (svgNaturalSize("<svg xmlns='http://www.w3.org/2000/svg'><rect width='4' height='4'/></svg>")) {
+        Ok(size) => { check(false, "a natural size of ${size.width} x ${size.height}"); },
+        Err(message) => { check(message == "the document has neither a size nor a view box", "message: " + message); }
+    }
+}

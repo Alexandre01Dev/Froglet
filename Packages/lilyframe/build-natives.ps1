@@ -1,0 +1,60 @@
+# Builds LilyFrame's native libraries for Windows x64 and puts each in its package's native\win-x64\, where project.pad
+# names it, for run-tests.sh and frog publish. The libraries are not committed. The same steps as build-natives.sh.
+#
+#   $env:LILYFRAME = 'C:\path\to\lilyframe'; .\Packages\lilyframe\build-natives.ps1
+#   $env:CARGO_TARGET_DIR = 'D:\target'; $env:CARGO_BUILD_JOBS = '6'   # optional
+#   .\Packages\lilyframe\build-natives.ps1 -NoBuild                      # copy what an earlier build left
+#
+# lilyframe.cronet's real library (lfnet.dll, Chromium's //net) is not built here: no build of it exists. LilyFrame's
+# stand-in is built instead and put in cronet\.native-test\win-x64\, which frog publish does not pack.
+param([switch]$NoBuild)
+$ErrorActionPreference = 'Stop'
+
+$here = $PSScriptRoot
+if (-not $env:LILYFRAME) { throw 'set $env:LILYFRAME to a LilyFrame checkout' }
+$lilyframe = $env:LILYFRAME
+if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $lilyframe 'target' }
+$target = $env:CARGO_TARGET_DIR
+$rid = 'win-x64'
+
+$crates = @(
+    @('jsbridge', 'lilyframe-jsbridge', 'lilyframe_jsbridge'),
+    @('compiler', 'lilyframe-compiler', 'lilyframe_compiler'),
+    @('ui', 'lilyframe-ui', 'lilyframe_ui'),
+    @('webview', 'lilyframe-webview', 'lilyframe_webview'),
+    @('host', 'lilyframe-host', 'lilyframe_host')
+)
+
+foreach ($c in $crates) {
+    $folder, $crate, $stem = $c
+    if (-not $NoBuild) {
+        Write-Output "== cargo build --release --lib ($crate)"
+        Push-Location (Join-Path $lilyframe "native\$crate")
+        try {
+            cargo build --release --lib
+            if ($LASTEXITCODE -ne 0) { throw "cargo build failed: $crate" }
+        } finally { Pop-Location }
+    }
+    $built = Join-Path $target "release\$stem.dll"
+    if (-not (Test-Path $built)) { throw "not built: $built" }
+    $dest = Join-Path $here "$folder\native\$rid"
+    New-Item -ItemType Directory -Force $dest | Out-Null
+    # The .pdb stays in the build folder: the package carries the DLL alone.
+    Copy-Item $built $dest -Force
+}
+
+if (-not $NoBuild) {
+    Write-Output '== cargo build --release --example lfnet-stand-in (lilyframe-cronet''s stand-in, for the tests only)'
+    Push-Location (Join-Path $lilyframe 'native\lilyframe-cronet')
+    try {
+        cargo build --release --example lfnet-stand-in
+        if ($LASTEXITCODE -ne 0) { throw 'cargo build failed: lfnet-stand-in' }
+    } finally { Pop-Location }
+}
+$testDest = Join-Path $here "cronet\.native-test\$rid"
+New-Item -ItemType Directory -Force $testDest | Out-Null
+Copy-Item (Join-Path $target 'release\examples\lfnet_stand_in.dll') (Join-Path $testDest 'lfnet.dll') -Force
+
+Write-Output "== native\$rid"
+foreach ($c in $crates) { Get-ChildItem (Join-Path $here "$($c[0])\native\$rid") | Format-Table Name, Length -HideTableHeaders }
+Get-ChildItem $testDest | Format-Table Name, Length -HideTableHeaders

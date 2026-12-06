@@ -1,0 +1,20 @@
+# bind.rules — what frog bind reads to write this package, and the author's overrides of its defaults.
+# Run 'frog bind --out .' after a change; 'frog bind --check --out .' fails when the files are out of date.
+# Rules: handle <C type> <Name> close <fn> | free <fn> <release> | borrowed <fn> | owned <fn> | skip <name>
+#        rename <C name> <name> | param <fn> <parameter> <Froglet type> | implementation <MACRO>
+#        macro NAME(<name>: <C type>, ...): <C type> | instantiate <template<args>> as <name> | overload <signature> <suffix>
+lang c
+lib lfnet
+header include/lfnet.h
+
+# NULL options are every default (lfnet.h): Froglet cannot pass a struct by pointer yet.
+param lfnet_engine_create options Pointer?
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle lfnet_engine LfnetEngine close lfnet_engine_destroy  # default: the one function that takes a lfnet_engine * and is named like a release
+# handle lfnet_request LfnetRequest close lfnet_request_destroy  # default: the one function that takes a lfnet_request * and is named like a release
+# param lfnet_engine_create error List<UInt8>  # default: a char * followed by its size_t count is one list
+# param lfnet_request_read buffer List<UInt8>  # default: a void * followed by its size_t count is one byte list
+# param lfnet_request_read got ref UInt64  # default: a size_t * is an out-parameter
+# param lfnet_request_upload_progress sent ref UInt64  # default: a uint64_t * is an out-parameter
+# param lfnet_request_upload_progress total ref UInt64  # default: a uint64_t * is an out-parameter

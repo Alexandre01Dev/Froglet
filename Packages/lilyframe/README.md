@@ -1,0 +1,84 @@
+# LilyFrame's packages
+
+LilyFrame's six native libraries as Froglet packages, each the library's C API bound by `frog bind` (the raw module,
+regenerated, never edited) under a facade written by hand (the module named after the package), plus a pack that adds
+them all.
+
+| Package | Library (LilyFrame) | What a Froglet program can do with it |
+|---|---|---|
+| [lilyframe.jsbridge](jsbridge/README.md) | `native/lilyframe-jsbridge` | run JavaScript in worlds of its own: QuickJS, the emulated DOM, grants, memory and time limits |
+| [lilyframe.compiler](compiler/README.md) | `native/lilyframe-compiler` | compile a site's page for a window, and measure what came out |
+| [lilyframe.ui](ui/README.md) | `native/lilyframe-ui` | an SVG's natural size and its picture as RGBA |
+| [lilyframe.webview](webview/README.md) | `native/lilyframe-webview` | the life cycle that creates, suspends, unloads and restores web views |
+| [lilyframe.host](host/README.md) | `native/lilyframe-host` | the page host's settings; a page bundle laid out and read back (not drawn) |
+| [lilyframe.cronet](cronet/README.md) | `native/lilyframe-cronet` (`lfnet.h`) | versions, net error names, engines; **no request yet** |
+| [lilyframe.all](all/README.md) | | the six, added together (a pack: no code) |
+
+## What is bound and what is not
+
+| Header | Functions bound | Functions skipped | The facade wraps |
+|---|---|---|---|
+| `lilyframe_jsbridge.h` | 28 | 0 | all of it but the host callbacks (passed NULL) and `lfjs_source_hash` |
+| `lilyframe_compiler.h` | 5 | 0 | all of it; a section's bytes are measured, not read |
+| `lilyframe_ui.h` | 14 | 20 (and 43 structs) | the SVG engine |
+| `lilyframe_webview.h` | 30 | 5 (and 4 structs) | the life cycle and `unavailable`; not the view |
+| `lilyframe_host.h` | 37 | 12 (and 23 structs) | the settings, bundles opened and laid out, texts, scroll, cursor, clock |
+| `lfnet.h` | 13 | 2 (and 6 structs) | versions, error names, engines with the defaults |
+
+What keeps the rest out is the same few things `frog bind` cannot do yet, each listed in the raw module beside the
+function it skipped:
+
+- **A struct by pointer** (`const lfh_site_options *`, `lfnet_request_options *`, `lfh_info *out`): options, and
+  results written into a struct. This alone keeps out cronet's requests, host's site folders and webview's views.
+- **Arrays of structs** (`const lf_ui_node *nodes, uint32_t count`): most of the UI core.
+- **Struct fields that are not numbers** (`const char *url`, nested rects, fixed arrays).
+- **C function pointers** (`lfjs_host`, `lfh_host`, wake callbacks): a library that would call the program back. The
+  facades pass NULL where the header allows it, which the libraries take as "no host".
+- **A pointer with its length as a result** (`lfc_page_bytes`): bound as a bare pointer.
+- **A 64-bit unsigned result past Int64's range** (`lfjs_source_hash`).
+
+They are reported to the `frog bind` work; when it can, `frog bind --out .` in each folder regenerates the raw module
+and the facades grow.
+
+**Regenerating a raw module.** `frog bind --out .` in a package's folder rewrites `<lib>_raw.flet`, `abi_check.c` and
+`bind.rules` (the same bytes as committed, checked on 06/12), and also writes `froglet.fletproj` and `<lib>.flet`, its
+own manifest and facade: delete those two, `project.pad` and the hand-written facade are the package's.
+`frog bind --check` cannot run here yet, because it looks for `froglet.fletproj`.
+
+## Ownership, threads, callbacks
+
+- Every handle is a `Disposable` class (`using var x = … { }`): `World`, `Page`, `Life`, `View`, `Engine`. Each
+  owns what the library made and frees it once.
+- Text and bytes cross by copy: nothing a facade returns points into the library's memory.
+- jsbridge's worlds and host's views belong to the thread that made them, one call at a time; ui's SVG functions keep
+  no state; a webview life is used by one thread at a time; cronet runs its own network thread.
+- No callback reaches Froglet code: see each README.
+
+## Platforms
+
+| Platform | Built where | Notes |
+|---|---|---|
+| linux-x64 | `build-natives.sh` (the agents machine) | the web view has no Linux backend: `unavailable()` says why |
+| win-x64 | `build-natives.ps1` (a Windows PC with Rust's MSVC toolchain) | a web view also needs `WebView2Loader.dll`, not carried yet |
+| macOS | not built yet | the project.pad files name no macOS library |
+
+`liblfnet` (Chromium's `//net`) has no build anywhere: `lilyframe.cronet`'s tests run against LilyFrame's stand-in,
+kept in `cronet/.native-test/`, which `frog publish` does not pack. `lilyframe.cronet` is not to be published until
+the real library is built.
+
+## Testing
+
+```sh
+LILYFRAME=~/src/lilyframe Packages/lilyframe/build-natives.sh   # each library into <package>/native/<platform>/
+Packages/lilyframe/run-tests.sh                                 # frog test in each, then its README example on --vm, --il, --native
+```
+
+`run-tests.sh` works in a temporary folder with its own `FROG_HOME`. Two things it does that a package's user does
+not have to: it writes the compiler tests' site folder as an absolute path (`compiler/testdata/site_folder.flet`
+stays empty here), and it tells the system's loader where the package's own library is, because `frog run` and `frog
+test` do not map a project's own native library yet (FLET3102).
+
+## Licences
+
+LilyFrame's packages follow LilyFrame's licensing options (each package's `LICENSE`). `lilyframe_jsbridge` is built with quickjs-ng (MIT),
+whose notices are in `jsbridge/LICENSE`.

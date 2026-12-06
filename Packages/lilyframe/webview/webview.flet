@@ -1,0 +1,188 @@
+// webview.flet — lilyframe.webview: LilyFrame's native web view (native/lilyframe-webview) for Froglet.
+// lilyframe_webview_raw.flet is the C API as frog bind read it from include/lilyframe_webview.h, with the rules in
+// bind.rules: regenerated, never edited. This file is written by hand.
+//
+// What this version gives: the life cycle that decides when a web view starts, sleeps and goes (pure logic over the
+// caller's clock, the same on every system), and whether a web view can start on this machine. The view itself
+// (lfwv_view_*) is in the raw module but not wrapped yet: showing a page needs lfwv_view_load and reading its events
+// lfwv_view_poll, which pass structs by pointer, which frog bind cannot bind yet (Packages/lilyframe/README.md).
+// Web views run on Windows (WebView2); on macOS and Linux `unavailable()` says why not.
+//
+// Threads: a Life is used by one thread at a time.
+
+import lilyframe_webview_raw.*;
+
+/// The C ABI version the library was built with. This package is written for version 1 (`LFWV_ABI_VERSION`).
+export fun abiVersion(): Int {
+    return Int(lfwv_abi_version());
+}
+
+/// Why no web view can start here (its runtime is missing, or the system has no backend yet); null when one can.
+/// Starts nothing.
+export fun unavailable(): String? {
+    UInt64 length = 0;
+    return lfwv_unavailable(ref length);
+}
+
+/// Where a view is in its life.
+export enum LifeState {
+    Cold,
+    Live,
+    Suspending,
+    Suspended,
+    Unloaded
+}
+
+/// What the host does with its view now.
+export enum Command {
+    /// Nothing to do.
+    Nothing,
+    /// Make the view, size it and load its page (the first time it is shown: before, nothing is spent).
+    Create,
+    /// Suspend it, then tell the life how that went (`LifeEvent.Suspended` or `LifeEvent.SuspendFailed`).
+    Suspend,
+    /// Resume it.
+    Resume,
+    /// Call `remember` with its address and scroll, then free it; keep drawing its last picture.
+    Unload,
+    /// Make it again, load the remembered address, and scroll back once it loaded.
+    Restore
+}
+
+/// What happened to the view, for `Life.note`.
+export enum LifeEvent {
+    /// The user's pointer or keys reached it.
+    Input,
+    /// A new picture came.
+    Frame,
+    /// The suspension succeeded.
+    Suspended,
+    /// It failed: it is tried again later.
+    SuspendFailed,
+    /// The host showed another page in it or called it (a script, a message): it must run.
+    Navigate
+}
+
+fun eventCode(event: LifeEvent): UInt32 {
+    match (event) {
+        LifeEvent.Input => { return 1; },
+        LifeEvent.Frame => { return 2; },
+        LifeEvent.Suspended => { return 3; },
+        LifeEvent.SuspendFailed => { return 4; },
+        LifeEvent.Navigate => { return 5; }
+    }
+    return 0;
+}
+
+fun command(code: UInt32): Command {
+    Int c = Int(code);
+    if (c == LFWV_DO_CREATE) {
+        return Command.Create;
+    }
+    if (c == LFWV_DO_SUSPEND) {
+        return Command.Suspend;
+    }
+    if (c == LFWV_DO_RESUME) {
+        return Command.Resume;
+    }
+    if (c == LFWV_DO_UNLOAD) {
+        return Command.Unload;
+    }
+    if (c == LFWV_DO_RESTORE) {
+        return Command.Restore;
+    }
+    return Command.Nothing;
+}
+
+/// A scroll position in CSS pixels.
+export record Scroll { x: Float, y: Float }
+
+/// A life with the library's defaults: hidden 5 s, suspended; hidden 60 s, unloaded; never suspended while shown.
+/// Err when the library does not start one.
+export fun newLife(): Result<Life, String> {
+    if (lfwv_abi_version() != 1) {
+        return Err("lilyframe_webview has C ABI ${lfwv_abi_version()}, this package is written for 1");
+    }
+    LfwvLife? raw = lfwv_life_new(null);
+    if (raw == null) {
+        return Err("the web view library could not make a life");
+    }
+    return Ok(Life(raw));
+}
+
+export class Life : Disposable {
+    var raw: LfwvLife;
+
+    init(raw: LfwvLife) {
+        this.raw = raw;
+    }
+
+    /// The command to carry out at `now` (seconds, any monotonic origin), the view shown or not on the last frame.
+    /// Call again until it gives `Command.Nothing`.
+    fun step(now: Float, visible: Bool): Command {
+        UInt32 shown = 0;
+        if (visible) {
+            shown = 1;
+        }
+        return command(lfwv_life_step(this.raw, now, shown));
+    }
+
+    /// Tells the life what happened to the view at `now`.
+    fun note(now: Float, event: LifeEvent) {
+        lfwv_life_note(this.raw, now, eventCode(event));
+    }
+
+    fun state(): LifeState {
+        Int s = Int(lfwv_life_state(this.raw));
+        if (s == LFWV_STATE_LIVE) {
+            return LifeState.Live;
+        }
+        if (s == LFWV_STATE_SUSPENDING) {
+            return LifeState.Suspending;
+        }
+        if (s == LFWV_STATE_SUSPENDED) {
+            return LifeState.Suspended;
+        }
+        if (s == LFWV_STATE_UNLOADED) {
+            return LifeState.Unloaded;
+        }
+        return LifeState.Cold;
+    }
+
+    /// When `step` next has something to do if nothing changes; null when nothing will (wake the loop then).
+    fun deadline(): Float? {
+        Float at = lfwv_life_deadline(this.raw);
+        if (at < 0.0) {
+            return null;
+        }
+        return at;
+    }
+
+    /// Whether being shown must still be checked each frame (the view runs or sleeps).
+    fun watching(): Bool {
+        return lfwv_life_watching(this.raw) != 0;
+    }
+
+    /// Keeps the view's address and scroll before it is unloaded, for `Command.Restore`.
+    fun remember(address: String, scroll: Scroll) {
+        lfwv_life_remember(this.raw, toUtf8(address), scroll.x, scroll.y);
+    }
+
+    /// The address `remember` kept ("" before).
+    fun address(): String {
+        UInt64 length = 0;
+        return lfwv_life_address(this.raw, ref length) ?? "";
+    }
+
+    /// The scroll `remember` kept.
+    fun scroll(): Scroll {
+        Float x = 0.0;
+        Float y = 0.0;
+        lfwv_life_scroll(this.raw, ref x, ref y);
+        return Scroll(x: x, y: y);
+    }
+
+    fun dispose() {
+        this.raw.dispose();
+    }
+}

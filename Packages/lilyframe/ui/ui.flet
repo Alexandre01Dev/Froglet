@@ -1,0 +1,82 @@
+// ui.flet — lilyframe.ui: LilyFrame's UI core (native/lilyframe-ui) for Froglet.
+// lilyframe_ui_raw.flet is the C API as frog bind read it from include/lilyframe_ui.h: regenerated, never edited.
+// This file is written by hand.
+//
+// What this version gives: LilyFrame's SVG engine (an SVG document's natural size, and its picture as RGBA pixels).
+// The rest of the C API (layout batches, retained documents, text, paint lists) passes arrays of structs by pointer,
+// which frog bind cannot bind yet (Packages/lilyframe/README.md, "What is not bound yet"); the raw module still
+// declares what it could bind (versions, contexts and documents made and freed, fonts added and removed).
+//
+// Threads: the SVG functions are stateless and may be called from several threads at once.
+
+import lilyframe_ui_raw.*;
+
+/// The C ABI versions the library was built with: the layout core's, the retained document's, text's and SVG's.
+export fun abiVersion(): Int {
+    return Int(lf_ui_abi_version());
+}
+
+export fun svgAbiVersion(): Int {
+    return Int(lf_svg_abi_version());
+}
+
+/// The largest side `renderSvg` draws, in pixels (the library's own bound).
+export fun maxSvgSide(): Int {
+    return 8192;
+}
+
+/// An SVG document's natural size in CSS pixels.
+export record SvgSize { width: Float, height: Float }
+
+/// The library's status as text.
+fun svgStatus(status: UInt32): String {
+    if (status == LF_UI_INVALID_ARGUMENT) {
+        return "invalid argument";
+    }
+    if (status == LF_UI_BUFFER_TOO_SMALL) {
+        return "the picture's buffer is too small";
+    }
+    if (status == LF_UI_PANIC) {
+        return "the SVG engine failed (a panic was caught)";
+    }
+    if (status == 33) {
+        return "the text is not UTF-8";
+    }
+    if (status == LF_SVG_NOT_SVG) {
+        return "not an SVG document";
+    }
+    if (status == LF_SVG_NO_SIZE) {
+        return "the document has neither a size nor a view box";
+    }
+    if (status == LF_SVG_INVALID_SIZE) {
+        return "a side of 0 or over 8192 pixels, or a viewport that is not a finite positive size";
+    }
+    return "the SVG engine answered ${status}";
+}
+
+/// The natural size: its width and height, or with only a view box its ratio fitted in 300 x 150 (CSS Images 3).
+/// Err for a document with neither (it still draws, at the size `renderSvg` is given).
+export fun svgNaturalSize(svg: String): Result<SvgSize, String> {
+    Float width = 0.0;
+    Float height = 0.0;
+    UInt32 status = lf_svg_natural_size(toUtf8(svg), ref width, ref height);
+    if (status != LF_UI_OK) {
+        return Err(svgStatus(status));
+    }
+    return Ok(SvgSize(width: width, height: height));
+}
+
+/// Draws the document at `width` x `height` pixels: straight RGBA, top row first, 4 bytes a pixel. A document with
+/// neither a view box nor a size takes its user units from the pixels.
+export fun renderSvg(svg: String, width: Int, height: Int): Result<List<UInt8>, String> {
+    if (width < 1 || height < 1 || width > maxSvgSide() || height > maxSvgSide()) {
+        return Err("a picture of ${width} x ${height}: each side from 1 to ${maxSvgSide()} pixels");
+    }
+    List<UInt8> rgba = [];
+    rgba.resize(width * height * 4, 0);
+    UInt32 status = lf_svg_render(toUtf8(svg), width, height, 0.0, 0.0, rgba);
+    if (status != LF_UI_OK) {
+        return Err(svgStatus(status));
+    }
+    return Ok(rgba);
+}

@@ -1,0 +1,49 @@
+# Hand mutants of the facades: package<TAB>file<TAB>text<TAB>replacement (each text occurs once in its file).
+# tools/mutants.sh applies each to a copy of its package and expects the package's tests to fail.
+jsbridge	jsbridge.flet	if (lfjs_abi_version() != 1) {	if (lfjs_abi_version() != 2) {
+jsbridge	jsbridge.flet	if (memoryLimit < 0 || stackSize < 0) {	if (memoryLimit < 0) {
+jsbridge	jsbridge.flet	if (memoryLimit < 0 || stackSize < 0) {	if (stackSize < 0) {
+jsbridge	jsbridge.flet	flags = LFJS_DOM;	flags = 0;
+jsbridge	jsbridge.flet	if (status == 0) {	if (status != 0) {
+jsbridge	jsbridge.flet	if (status == -2) {	if (status == -3) {
+jsbridge	jsbridge.flet	return Err("too late: something already ran in this world");	return Ok(true);
+jsbridge	jsbridge.flet	lfjs_set_budget(this.raw, milliseconds);	lfjs_set_budget(this.raw, 0);
+jsbridge	jsbridge.flet	"<froglet>", 0)	"<froglet>", 1)
+jsbridge	jsbridge.flet	filename, 1)	filename, 0)
+jsbridge	jsbridge.flet	if (ran < 0) {	if (ran < -1) {
+jsbridge	jsbridge.flet	return Ok(Int(ran));	return Ok(0);
+jsbridge	jsbridge.flet	return lfjs_pending(this.raw) != 0;	return false;
+jsbridge	jsbridge.flet	return Int(lfjs_memory_used(this.raw));	return 0;
+jsbridge	jsbridge.flet	return Int(lfjs_bytecode_hits(this.raw));	return 0;
+jsbridge	jsbridge.flet	if (status == LFJS_INTERRUPTED) {	if (status == 99) {
+jsbridge	jsbridge.flet	return lfjs_error(world, ref length) ?? "the script threw";	return "the script threw";
+jsbridge	jsbridge.flet	return Ok(lfjs_text(this.raw, ref length) ?? "");	return Ok("");
+compiler	compiler.flet	if (lfc_abi_version() != 2) {	if (lfc_abi_version() != 3) {
+compiler	compiler.flet	if (!isAbsolute(folder)) {	if (false) {
+compiler	compiler.flet	if (path.startsWith("/") || path.startsWith("\\\\")) {	if (path.startsWith("/")) {
+compiler	compiler.flet	if (path.length < 3) {	if (path.length < 2) {
+compiler	compiler.flet	return drive == ":\\" || drive == ":/";	return drive == ":\\";
+compiler	compiler.flet	return drive == ":\\" || drive == ":/";	return drive == ":/";
+compiler	compiler.flet	if (!(width > 0.0) || !(height > 0.0)) {	if (!(width > 0.0)) {
+compiler	compiler.flet	if (!(width > 0.0) || !(height > 0.0)) {	if (!(height > 0.0)) {
+compiler	compiler.flet	Section.Nodes => { return LFC_NODES; },	Section.Nodes => { return LFC_MEDIA; },
+compiler	compiler.flet	+ (page ?? "index.html") + " in " + folder);	);
+compiler	compiler.flet	return lfc_page_compiled(this.raw);	return true;
+compiler	compiler.flet	return Int(length);	return 1;
+ui	ui.flet	if (width < 1 || height < 1 || width > maxSvgSide() || height > maxSvgSide()) {	if (width < 1 || height < 1 || height > maxSvgSide()) {
+ui	ui.flet	if (width < 1 || height < 1 || width > maxSvgSide() || height > maxSvgSide()) {	if (height < 1 || width > maxSvgSide() || height > maxSvgSide()) {
+ui	ui.flet	return 8192;	return 8193;
+ui	ui.flet	rgba.resize(width * height * 4, 0);	rgba.resize(width * height * 3, 0);
+ui	ui.flet	return Ok(SvgSize(width: width, height: height));	return Ok(SvgSize(width: height, height: width));
+ui	ui.flet	if (status == LF_SVG_NO_SIZE) {	if (status == 999) {
+ui	ui.flet	lf_svg_render(toUtf8(svg), width, height, 0.0, 0.0, rgba)	lf_svg_render(toUtf8(svg), height, width, 0.0, 0.0, rgba)
+host	host.flet	if (lfh_abi_version() != 3) {	if (lfh_abi_version() != 4) {
+host	host.flet	if (megabytes < 0) {	if (megabytes < -1) {
+host	host.flet	return Err(statusText(status) + ": " + path);	return Err(statusText(status));
+host	host.flet	ColorScheme.Dark => { return done(lfh_set_color_scheme(2)); }	ColorScheme.Dark => { return done(lfh_set_color_scheme(7)); }
+host	host.flet	return done(lfh_set_device(platform, formFactor, t, m));	return Ok(true);
+host	host.flet	return done(lfh_set_safe_area(top, right, bottom, left));	return Ok(true);
+host	host.flet	if (status == LFH_OPEN_FAILED) {	if (status == 99) {
+host	host.flet	if (status == LFH_OK) {	if (true) {
+host	host.flet	return "the host answered ${status}";	return "";
+host	host.flet	if (status == LFH_INVALID_ARGUMENT) {	if (status == 99) {
