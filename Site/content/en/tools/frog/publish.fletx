@@ -1,0 +1,145 @@
+// covers: packages.publish-pipeline toolchain-cli.publish toolchain-cli.yank toolchain-cli.frog-doc-key-yank
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/packages"]}>
+        <p>
+            Four commands serve whoever publishes a library: <code>frog publish</code> sends a version to a
+            registry, <code>frog doc</code> shows the documentation that goes with it, <code>frog key</code> manages
+            the key that signs it, and <code>frog yank</code> withdraws a version that should no longer be
+            picked. <Xref page="cookbook/publish">Publishing a package</Xref> walks through them in
+            order; <Xref page="tools/frogpkg/publishing">publishing on frogpkg</Xref> is the registry's side.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog publish [--dry-run] [--token <token>] [--no-sign] [--key <file>] [--registry <address>]\nfrog doc [folder] [--json] [-o | --output <path>]\nfrog key generate | show | register [--label <text>] [--key <file>]\nfrog yank <package>@<version> [--undo] [--token <token>] [--registry <address>]"}/>
+
+        <h2>frog publish</h2>
+        <p>
+            Run in a library project, the one <code>frog new name --template lib</code> writes. Before anything is
+            sent, frog:
+        </p>
+        <ol>
+            <li>compiles <code>name.flet</code> as its users will compile it: held to the
+                manifest's <code>capabilities</code>, so code that reaches more fails with <code>FLET1736</code>;</li>
+            <li>builds the documentation package, as <code>frog doc</code> does, and checks it as the registry
+                will;</li>
+            <li>applies the registry's rules: a <code>license</code> entry is required, and a package that ships
+                native binaries or C, C++ or Rust sources is repackaged code, which
+                needs <code>{"upstream { url = …, version = … }"}</code> and the upstream's <code>LICENSE</code> at
+                its root;</li>
+            <li>runs every runnable example of <code>README.md</code> and <code>docs/</code> against the package as it
+                is about to be published, and refuses one that does not compile, fails, or prints something other than
+                its <code>output</code> block (<Xref page="tools/frogpkg/runnable">runnable examples</Xref>);</li>
+            <li>packs the archive, the same bytes for the same files;</li>
+            <li>sends it with the token and, when a signing key exists, an Ed25519 signature.</li>
+        </ol>
+        <p>
+            <code>--dry-run</code> does everything but the sending, and lists the archive:
+        </p>
+        <Code text={"frog publish --dry-run\nReady to publish text 0.1.0 (dry run)\n  8 files · 3 KiB · sha256:86b97d1e17d5…\n  no runnable example\n    README.md\n    docs/api.json\n    docs/frogdoc.json\n    docs/index.md\n    main.flet\n    project.pad\n    text.flet\n    text_test.flet\n  warning: No LICENSE file: license = \"MIT\" is required, the full text is recommended."}/>
+        <Code text={"frog publish\nPublished text 0.1.0\n  to …/reg\n  8 files · 3 KiB · sha256:86b97d1e17d5…\n  signed by ed25519:8840b39a3286c417a92e5d42f35ecf336d739051\n  no runnable example\n  To use it: frog add text\n  warning: No LICENSE file: license = \"MIT\" is required, the full text is recommended."}/>
+        <p>
+            Without a key the line reads <code>unsigned (frog key generate)</code>. Warnings point at a
+            missing <code>froglet</code>, <code>description</code> or <code>license</code> entry, a
+            missing <code>LICENSE</code> file, or a native file declared but absent.
+        </p>
+        <p>
+            A published version never changes. To publish a fix, raise <code>version</code>:
+        </p>
+        <Code text={"frog publish\nerror: Failed\n  text 0.1.0 is already published: a published version never changes.\n  → Raise the version in project.pad, then publish again."}/>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>--dry-run</code></td><td>checks and packs, sends nothing</td><td></td></tr>
+                <tr><td><code>--token token</code></td><td>the publish token of an HTTP registry</td><td><code>FROG_TOKEN</code></td></tr>
+                <tr><td><code>--no-sign</code></td><td>publishes without a signature, even when a key exists</td><td>signed when a key exists</td></tr>
+                <tr><td><code>--key file</code></td><td>the signing key; a file that does not exist is an error</td><td><code>FROG_SIGNING_KEY</code>, else <code>~/.frog/keys/default.ed25519</code></td></tr>
+                <tr><td><code>--registry address</code></td><td>where to publish</td><td>see <Xref page="tools/frog/registry">choosing a registry</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A registry in a folder takes any publish. An HTTP registry asks for a token, may refuse an unsigned
+            publish from an owner who registered a key (<code>Publishing refused</code>), and refuses a signed one if
+            it keeps no signatures, rather than publishing it unsigned.
+        </p>
+
+        <h2>frog doc</h2>
+        <p>
+            Builds the documentation package of a library, as <code>frog publish</code> puts it
+            under <code>docs/</code> in the archive and the registry shows it: <code>docs/frogdoc.json</code> (the
+            pages in order), the pages (<code>README.md</code> as <code>index.md</code> when there is
+            no <code>docs/index.md</code>, then <code>docs/**/*.md</code>), <code>api.json</code> (the symbols, read
+            by the parser: nothing is compiled or run) and <code>docs/examples/</code>. It is written
+            to <code>.frog/doc</code>, or to <code>--output</code>, after the registry's own checks, whose errors are
+            the <code>FD</code> codes.
+        </p>
+        <Code text={"frog doc\nDocumentation package of text 0.1.0\n  in …/text/.frog/doc\n  1 page · 1 module · 1 symbol · 0 examples\n    index.md  text\n  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/."}/>
+        <p>
+            <code>--json</code> prints <code>api.json</code> alone, in the model of frog-docs
+            (<code>frog-docs-model/1</code>):
+        </p>
+        <Code text={"frog doc --json\n{\n  \"$schema\": \"frog-docs-model/1\",\n  \"format_version\": 1,\n  \"package\": { \"name\": \"text\", \"version\": \"0.1.0\", \"summary\": \"A Froglet library\", \"license\": \"MIT\" },\n  \"modules\": [ { \"id\": \"froglet:text\", \"name\": \"text\", \"language\": \"froglet\", \"items\": [\"froglet:text.greet\"], … } ],\n  \"items\": [\n    {\n      \"id\": \"froglet:text.greet\",\n      \"kind\": \"function\",\n      \"signature\": \"fun greet(name: String): String\",\n      \"params\": [ { \"name\": \"name\", \"type\": \"String\" } ],\n      \"returns\": { \"type\": \"String\" },\n      \"source\": { \"path\": \"text.flet\", \"line\": 5 },\n      …\n    }\n  ]\n}"}/>
+        <p>
+            In a page, <code>[`json.quote`]</code> links a
+            symbol. <Xref page="tools/packages/docs">Package documentation</Xref> describes the pages
+            and <code>frogdoc.json</code>.
+        </p>
+
+        <h2>frog key</h2>
+        <table>
+            <thead><tr><th>Action</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>generate</code></td><td>creates an Ed25519 key, readable by its owner only, and prints the public key and its id; an existing key is never overwritten</td></tr>
+                <tr><td><code>show</code></td><td>prints the public key and its id</td></tr>
+                <tr><td><code>register [--label text]</code></td><td>sends the public key to an HTTP registry, with a token that has the <code>keys</code> scope</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog key generate\nCreated a signing key\n  private key …/keys/default.ed25519 (only you can read it; back it up, never share it)\n  public key  hDOJYJS7VL9Wq6OkdXmduK5s3thxOJRawnsqzFHe3B4=\n  key id      ed25519:8840b39a3286c417a92e5d42f35ecf336d739051\n  Register it: frog key register --registry <url> --token <token>, or paste the public key on your account page.\n  Once registered, the registry refuses your unsigned publishes."}/>
+        <Code text={"frog key generate\nerror: Failed\n  …/keys/default.ed25519 already exists: a signing key is never overwritten.\n  → Remove it yourself if you really mean to replace it, then register the new public key."}/>
+        <p>
+            The id is <code>ed25519:</code> and 40 hexadecimal digits. Once a key is registered, the registry refuses
+            the owner's unsigned publishes, and <code>frog.lock</code> pins the signer of each package: a later
+            version signed by another key is refused
+            by <code>frog install</code> and <code>frog update</code> unless <code>--allow-signer-change</code>. On a
+            folder registry, <code>register</code> fails: <code>Keys are registered on an HTTP registry
+            (frogpkg).</code> <Xref page="tools/frogpkg/signing">Signing</Xref> explains what a signature proves.
+        </p>
+        <Warning>
+            The private key never leaves the machine and is never printed. Back it up: a lost key means registering a
+            new one, and every project that pinned the old one must accept the change.
+        </Warning>
+
+        <h2>frog yank</h2>
+        <p>
+            A published version cannot be deleted. Yanked, it is no longer picked by a range,
+            by <code>frog add</code> or as the newest version; a project whose <code>frog.lock</code> holds it still
+            installs it. <code>--undo</code> restores it. Yanking needs an exact version, an HTTP registry, and a
+            token with the <code>yank</code> scope that belongs to an owner of the package:
+        </p>
+        <Code text={"frog yank json@1.0.0\nYanked json 1.0.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
+        <Code text={"frog yank json@1.0.0 --undo\nRestored json 1.0.0\n  Ranges may pick it again."}/>
+        <Code text={"frog yank text@0.1.0\nerror: Failed\n  Yanking goes through an HTTP registry (frogpkg).\n  → Pass --registry <url>."}/>
+        <Code text={"frog yank text\nerror: Invalid command\n  expected 'frog yank <package>@<version>' with an exact version.\n  → Help: frog help yank"}/>
+        <p>
+            When every version of a package is yanked, a project without a lock cannot add it: <code>Every published
+            version is yanked.</code> <Xref page="tools/frogpkg/rules">The registry's rules</Xref> give the details.
+        </p>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>published, written, printed, yanked or restored</td></tr>
+                <tr><td>1</td><td>the library does not compile, an example fails, a rule refuses the archive, the version exists, the registry refuses the publish (<code>Publishing refused</code>), no key for <code>show</code> or <code>--key</code>, a key already exists for <code>generate</code>, <code>yank</code> or <code>register</code> on a folder registry</td></tr>
+                <tr><td>64</td><td>an unknown <code>key</code> action, <code>yank</code> without an exact version</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            The yank and restore outputs above are taken from the sources, since yanking needs an HTTP registry with
+            owners and tokens; the other outputs come from a registry in a folder (<code>FROG_REGISTRY</code>) and a
+            key made for this page.
+        </Note>
+    </Page>;
+}

@@ -1,0 +1,12 @@
+// What the shop computes: the tests in prices_test.flet check it.
+export fun total(prices: List<Int>): Int {
+    var sum = 0
+    for (price in prices) {
+        sum += price
+    }
+    return sum
+}
+
+export fun discount(price: Int, percent: Int): Int {
+    return price - percent
+}

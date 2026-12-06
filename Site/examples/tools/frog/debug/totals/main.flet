@@ -1,0 +1,9 @@
+fun total(prices: List<Int>): Int {
+    var sum = 0
+    for (price in prices) {
+        sum += price
+    }
+    return sum
+}
+
+print(total([3, 4, 5]))

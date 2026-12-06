@@ -1,0 +1,97 @@
+// covers: toolchain-cli.check toolchain-cli.frog-check-test
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog check</code> compiles without running anything and prints every error and warning, each with
+            the line it points at. It is the quickest way to know whether a change compiles, and what an editor or a
+            CI job runs before the tests.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog check [file.flet…] [--target <platform>] [install options]"}/>
+
+        <h2>What it checks</h2>
+        <ul>
+            <li>With files: those files and everything they import. Each must end in <code>.flet</code>; a folder or
+                another file is a usage error.</li>
+            <li>Without a file, in a project: its entry points, in this order: the file <code>frog run</code> starts,
+                the library module <code>name.flet</code>, then every <code>*_test.flet</code>, and everything they
+                import. A module no entry point imports is not checked.</li>
+            <li>Without a file and without a project: nothing to check, exit code 1.</li>
+        </ul>
+        <p>
+            In a project, the dependencies are installed first, as for <code>frog run</code>, with the options
+            of <Xref page="tools/frog/packages">frog install</Xref>. A module imported by two entry points is compiled
+            for each, but its diagnostics are printed once.
+        </p>
+
+        <h2>Output</h2>
+        <p>
+            Each diagnostic gives its severity and code, the message, the file, line and column, and the line itself
+            with the span underlined. Errors stop nothing: every error of every file is printed, then a summary line
+            and the code to explain first.
+        </p>
+        <Example id="tools/frog/check/two-errors"/>
+        <Code text={"frog check main.flet\nerror FLET1216: Argument for parameter 'width' expects 'Int', but received 'String'.\n  --> main.flet:4:12\n  |\n4 | print(area(\"3\", 4))\n  |            ^^^\n\nerror FLET1202: Undefined name 'perimeter'.\n  --> main.flet:5:7\n  |\n5 | print(perimeter)\n  |       ^^^^^^^^^\nerror: 2 errors in 1 file\n  → frog explain FLET1216 shows why, with an example and its fix."}/>
+        <p>
+            The example above is what <code>frog run</code> prints for the same folder: the same diagnostics,
+            with <code>Compilation failed</code> as its
+            summary. <Diag code="FLET1216"/> and <Diag code="FLET1202"/> are explained in the diagnostics reference,
+            and by <Xref page="tools/frog/explain">frog explain</Xref>.
+        </p>
+        <p>
+            Warnings do not fail the check. The summary counts them, and lists the files checked with the time taken:
+        </p>
+        <Example id="tools/frog/check/warning"/>
+        <Code text={"frog check main.flet\nwarning FLET1961: This Future is ignored: nothing awaits it, so its result and any error are lost. Await it, call then or detach on it, or keep it in a variable.\n  --> main.flet:5:1\n  |\n5 | save(\"score: 12\")\n  | ^^^^^^^^^^^^^^^^^\nEverything compiles, with 1 warning\n  1 file checked in 282 ms: main.flet"}/>
+        <p>
+            In the project <code>frog new hello</code> writes, with nothing given, the check reads the startup file
+            and the test file:
+        </p>
+        <Code text={"frog check\nEverything compiles\n  2 files checked in 417 ms: main.flet, greeting_test.flet"}/>
+        <p>
+            A check takes about half a second on a project of a few files, and 5.6 seconds on 92,000 lines
+            (<Xref page="perf/compile-times">compile times</Xref>).
+        </p>
+
+        <h2>Options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>file.flet…</code></td><td>the files to check, with what they import</td><td>the project's entry points</td></tr>
+                <tr><td><code>--target platform</code></td><td>the platform whose source variants are read (<code>native</code>, <code>web</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code>), as for <Xref page="tools/frog/build">frog build</Xref></td><td><code>native</code></td></tr>
+                <tr><td>install options</td><td><code>--frozen</code>, <code>--offline</code>, <code>--allow-capability</code> and the others of <Xref page="tools/frog/packages">frog install</Xref></td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Whatever the target, every platform the manifest's <code>platforms</code> line lists is checked: a call
+            that one of them cannot make is an error even when the check targets another. Colours follow the terminal
+            and <code>NO_COLOR</code> (<Xref page="tools/frog/env">environment variables</Xref>).
+        </p>
+
+        <h2>Errors of the command line</h2>
+        <Code text={"frog check .\nerror: Invalid command\n  '.' is a folder: give .flet files, or run the command inside the project.\n  → Help: frog help check"}/>
+        <Code text={"frog check README.md\nerror: Invalid command\n  'README.md' is not a Froglet file (.flet).\n  → Help: frog help check"}/>
+        <Code text={"frog check\nerror: Failed\n  Nothing to check here: no file given and no Froglet project in this folder.\n  → Check a file directly (frog check hello.flet), or create a project: frog new hello"}/>
+        <p>
+            A file that does not exist is <code>error: Failed</code> with its full path, exit code 1.
+        </p>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>everything compiles, with or without warnings</td></tr>
+                <tr><td>1</td><td>an error in a file, a file missing, nothing to check, or the dependencies could not be installed</td></tr>
+                <tr><td>64</td><td>a folder or a file that is not <code>.flet</code>, a target that does not exist, an unknown option</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            <Xref page="tools/frog/test">frog test</Xref> compiles the test files too, and runs them;
+            a <code>*_test.flet</code> that does not compile fails the tests as well as the check.
+        </Note>
+    </Page>;
+}

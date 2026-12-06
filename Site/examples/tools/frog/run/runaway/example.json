@@ -1,0 +1,1 @@
+{ "id": "tools/frog/run/runaway", "expectCodes": ["FLET5001"], "expectExit": 2 }

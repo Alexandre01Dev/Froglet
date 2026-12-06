@@ -1,0 +1,1 @@
+{ "id": "tools/frog/explain/fails", "expectCodes": ["FLET1202"], "expectExit": 1 }

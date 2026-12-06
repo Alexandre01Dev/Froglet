@@ -1,0 +1,5 @@
+// A loop that never ends: frog run has no instruction cap unless --max-instructions sets one.
+var laps = 0
+while (true) {
+    laps += 1
+}

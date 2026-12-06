@@ -1,0 +1,137 @@
+// covers: toolchain-cli.trace tracing.frog-trace tracing.frog-trace-cli
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog trace</code> prints the report of the black box: the engine keeps the last 30 seconds of every
+            thread in memory, and writes them to a report folder when a frame is slow, when the program crashes, on
+            Ctrl+Alt+F12, or when the program calls <code>trace.report()</code>. <code>frog diagnose</code>, on the
+            same page, makes such a report on purpose, from one run measured with the Tracy profiler.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog trace [app] [--list]\nfrog diagnose [file.flet] [--output <folder>] [--stack-depth <n>] [--seconds <n>] [--entry <function>]\n              [-- <program arguments>…]"}/>
+
+        <h2>frog trace</h2>
+        <p>
+            Without an argument, <code>frog trace</code> prints the path of the newest report and
+            its <code>resume.md</code>, the summary to read first. With an application's name, compared without regard
+            to case, it takes that application's newest report.
+        </p>
+        <Code text={"frog trace game\n…/traces/game-20261206-101500\n# game: slow frame\n\nThe frame 1204 took 48 ms (budget 16.7 ms)."}/>
+        <p>
+            <code>--list</code> prints the five newest reports, each with its name and time:
+        </p>
+        <Code text={"frog trace --list\neditor-20261206-111000  2026-12-06 11:10:00\ngame-20261206-101500  2026-12-06 10:15:00"}/>
+        <p>
+            Only folders that hold a <code>.frog-trace-report</code> marker count as reports. A report also
+            holds <code>trace.json</code> (every thread's events, for Scalpel or Perfetto)
+            and <code>logs.txt</code>; when its <code>resume.md</code> cannot be read, the error points to them:
+        </p>
+        <Code text={"frog trace editor\nerror: The report editor-20261206-111000 has no readable resume.md\n  Could not find file '…\\traces\\editor-20261206-111000\\resume.md'.\n  → Its logs.txt and trace.json are in …\\traces\\editor-20261206-111000."}/>
+        <Code text={"frog trace\nerror: No black box report in …/traces.\n  Only folders holding .frog-trace-report count. The engine writes one on a slow frame,\n  a crash, Ctrl+Alt+F12 or trace.report(), unless the project says 'blackbox off'.\n  → FROG_TRACE_DIR sets the folder the engine writes to and frog trace reads."}/>
+        <p>
+            One application at a time: <code>frog trace a b</code> is a usage error.
+        </p>
+
+        <h3>Where reports are</h3>
+        <table>
+            <thead><tr><th>System</th><th>Folder</th></tr></thead>
+            <tbody>
+                <tr><td>any</td><td><code>FROG_TRACE_DIR</code>, when it is set</td></tr>
+                <tr><td>Windows</td><td><code>%LOCALAPPDATA%\FrogEngine\traces</code></td></tr>
+                <tr><td>macOS</td><td><code>~/Library/Logs/FrogEngine/traces</code></td></tr>
+                <tr><td>Linux</td><td><code>$XDG_STATE_HOME/FrogEngine/traces</code>, else <code>~/.local/state/FrogEngine/traces</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            The engine writes where <code>frog trace</code> reads, so setting <code>FROG_TRACE_DIR</code> for both
+            moves the reports. Reports made on an Android device are pulled to the computer with the
+            engine's <code>frog-trace-pull</code> scripts. A project turns the black box off, or changes the length of
+            a slow frame, with its manifest's <code>blackbox</code> setting
+            (<Xref page="tools/manifest/directives">manifest directives</Xref>); <Xref page="perf/black-box">The black
+            box</Xref> describes what a report holds.
+        </p>
+
+        <h2>frog diagnose</h2>
+        <p>
+            <code>frog diagnose</code> builds the program natively with every Froglet function instrumented for Tracy,
+            runs it while Tracy's capture tool records it, and writes one report folder:
+        </p>
+        <table>
+            <thead><tr><th>File</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>capture.tracy</code></td><td>the whole run, for Tracy's viewer (release 0.14.1): zones with Froglet's names, files and lines, plots, messages, memory events</td></tr>
+                <tr><td><code>trace.json</code></td><td>the same run in the black box's format, for Scalpel and Perfetto</td></tr>
+                <tr><td><code>resume.md</code></td><td>where the time and the memory went, to read first</td></tr>
+                <tr><td><code>logs.txt</code></td><td>what the program wrote</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The folder is a report like the black box's, so <code>frog trace app</code> prints its summary. In the
+            program, <code>std.trace</code> adds named zones (<code>trace.measure</code>), messages
+            (<code>trace.mark</code>), plots (<code>trace.plot</code>) and frames (<code>trace.frame</code>).
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>file.flet</code></td><td>the program, as for <code>frog run</code></td><td>the project's</td></tr>
+                <tr><td><code>-o</code>, <code>--output folder</code></td><td>the report folder</td><td>a new folder where <code>frog trace</code> reads, named after the program and the time</td></tr>
+                <tr><td><code>--stack-depth n</code></td><td>frames of call stack kept for each allocation and free, 0 to 62; 0 keeps none</td><td>16</td></tr>
+                <tr><td><code>--seconds n</code></td><td>stops the program after n seconds, for one that never ends by itself</td><td>until it ends</td></tr>
+                <tr><td><code>--entry function</code></td><td>the function to run, as for <code>frog run</code></td><td></td></tr>
+                <tr><td><code>-- arguments</code></td><td>everything after <code>--</code> is given to the program</td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            The capture listens on <code>127.0.0.1</code>, on a free port given to the program
+            as <code>TRACY_PORT</code>; the program also gets <code>TRACY_NO_EXIT=1</code>, so that it stays alive at
+            its end until the capture has everything. At the end, on standard error:
+        </p>
+        <Code text={"Diagnosis written …/traces/game-20261206-153000\n  capture.tracy  open it in Tracy's viewer (0.14.1)\n  trace.json     for Scalpel and ui.perfetto.dev\n  resume.md      read it first: frog trace game"}/>
+        <p>
+            The first use fetches Tracy 0.14.1 from its official repository, checks the commit, and builds its capture
+            tool and frog's export tool, which needs git, cmake and a C++ compiler and takes a few minutes; both are
+            kept in frog's cache.
+        </p>
+        <table>
+            <thead><tr><th>Variable</th><th>What it names</th></tr></thead>
+            <tbody>
+                <tr><td><code>FROG_TRACY_DIR</code></td><td>a checkout of Tracy at v0.14.1, used instead of fetching one</td></tr>
+                <tr><td><code>FROG_TRACY_CAPTURE</code></td><td>a <code>tracy-capture</code> of that release, used instead of building one</td></tr>
+                <tr><td><code>FROG_TRACY_EXPORT</code></td><td>a <code>frog-tracy-export</code>, used instead of building one</td></tr>
+            </tbody>
+        </table>
+        <p>
+            To watch a program live instead, <code>frog run --native --tracy</code> (or <code>--tracy-wait</code>) and
+            connect Tracy's viewer to <code>127.0.0.1</code>, on port 8086
+            or <code>TRACY_PORT</code>. <Xref page="perf/profiling">Profiling</Xref> walks through both.
+        </p>
+        <Warning>
+            An instrumented program is a profiling build: whatever connects to its port can read its memory. Never
+            ship one.
+        </Warning>
+        <p>
+            The machine this page was written on has no C compiler and no Tracy, so <code>frog diagnose</code> was not
+            run for it: its output above comes from the sources.
+        </p>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Command</th><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog trace</code></td><td>0</td><td>a report was printed or listed</td></tr>
+                <tr><td></td><td>1</td><td>no report, or none of that application, or its <code>resume.md</code> cannot be read</td></tr>
+                <tr><td></td><td>64</td><td>more than one application</td></tr>
+                <tr><td><code>frog diagnose</code></td><td>the program's</td><td>the run was captured; 0 when <code>--seconds</code> stopped it</td></tr>
+                <tr><td></td><td>1</td><td>nothing to run, the program does not compile, Tracy or its tools could not be fetched or built, the capture recorded nothing, or the export failed</td></tr>
+                <tr><td></td><td>64</td><td><code>--vm</code> or <code>--il</code>, a stack depth out of range, <code>--seconds</code> not a positive number</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Scalpel reads <code>trace.json</code> as a timeline (<Xref page="tools/scalpel">Scalpel</Xref>).
+        </Note>
+    </Page>;
+}

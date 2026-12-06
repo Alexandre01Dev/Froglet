@@ -1,0 +1,88 @@
+// covers: toolchain-cli.files-and-folders toolchain-cli.user-config
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Every file and folder frog reads or writes: the user's, shared by every project; the project's; and the
+            temporary ones. <code>~</code> is the user's folder (<code>USERPROFILE</code> on
+            Windows, <code>HOME</code> elsewhere).
+        </p>
+
+        <h2>The user's folder: ~/.frog</h2>
+        <p>
+            <code>FROG_HOME</code> moves it all elsewhere, which is how this site's examples keep their packages apart
+            from the machine's.
+        </p>
+        <table>
+            <thead><tr><th>Path</th><th>What it holds</th><th>Written by</th></tr></thead>
+            <tbody>
+                <tr><td><code>bin/</code></td><td>frog, <code>froglet-lsp</code>, <code>froglight</code></td><td>the installers, <code>frog setup</code>, <code>frog update --self</code></td></tr>
+                <tr><td><code>bin/.installed</code></td><td>the version of each program <code>frog setup</code> installed, so that <code>update --self</code> updates only those</td><td><code>frog setup</code></td></tr>
+                <tr><td><code>share/</code></td><td>the Windows setup's copy of a release: <code>release.json</code> and its archives</td><td>the Windows setup</td></tr>
+                <tr><td><code>config</code></td><td>the user's settings (below)</td><td>the installers, <code>frog setup</code></td></tr>
+                <tr><td><code>cache/sha256.zip</code></td><td>package archives, named by their SHA-256 and checked again when read</td><td>every command that installs</td></tr>
+                <tr><td><code>cache/native/key/</code></td><td>programs built by <code>frog run --native</code>, reused while nothing changed</td><td><code>frog run --native</code></td></tr>
+                <tr><td><code>cache/native-files/</code>, <code>cache/native-builds/</code></td><td>native files downloaded and built for packages</td><td>installs of native packages</td></tr>
+                <tr><td><code>registry/</code></td><td>the default folder registry: <code>packages/name/index.json</code>, <code>packages/name/version.zip</code>, and <code>tokens.json</code> once a token exists</td><td><code>frog publish</code>, <code>frog registry token</code></td></tr>
+                <tr><td><code>keys/default.ed25519</code></td><td>the signing key, readable by its owner only</td><td><code>frog key generate</code></td></tr>
+                <tr><td><code>setup.log</code></td><td>what the installer did</td><td>the installers</td></tr>
+            </tbody>
+        </table>
+
+        <h3>~/.frog/config</h3>
+        <p>
+            A text file of <code>key = value</code> lines. Blank lines and lines starting with <code>#</code> are
+            ignored, spaces around the key and the value are trimmed, and a line without <code>=</code> is ignored.
+            One key is read today:
+        </p>
+        <Code text={"# ~/.frog/config\nregistry = https://your-registry/"}/>
+        <p>
+            <code>registry</code> is the fourth place frog looks for a registry,
+            after <code>--registry</code>, <code>FROG_REGISTRY</code> and the manifest
+            (<Xref page="tools/frog/registry">choosing a registry</Xref>). <code>frog setup</code> sets it by
+            replacing its line, or adding one, and leaves the rest of the file as it
+            was. <code>bin/.installed</code> has the same format, a program's name and its version on each line.
+        </p>
+
+        <h2>The project's</h2>
+        <table>
+            <thead><tr><th>Path</th><th>What it holds</th><th>Commit it</th></tr></thead>
+            <tbody>
+                <tr><td><code>project.pad</code></td><td>the manifest (the old <code>froglet.fletproj</code> is read until 2027-03-31)</td><td>yes</td></tr>
+                <tr><td><code>frog.lock</code></td><td>the exact versions, checksums and grants of every package</td><td>yes</td></tr>
+                <tr><td><code>.gitignore</code></td><td>written by <code>frog new</code> and <code>frog init</code>, with <code>.frog/</code> in it</td><td>yes</td></tr>
+                <tr><td><code>.frog/packages/name/</code></td><td>the installed packages, unpacked</td><td>no</td></tr>
+                <tr><td><code>.frog/state.json</code></td><td>the checksum of each installed package, to see what changed</td><td>no</td></tr>
+                <tr><td><code>.frog/native/</code></td><td>native libraries built or downloaded, and <code>index.json</code>, which remembers <code>--from-source</code></td><td>no</td></tr>
+                <tr><td><code>.frog/doc/</code></td><td>the documentation package <code>frog doc</code> writes</td><td>no</td></tr>
+                <tr><td><code>.frog/build/platform/</code></td><td>the files <code>--print-native-files</code> writes</td><td>no</td></tr>
+                <tr><td><code>build/</code></td><td>what <code>frog build --lib</code> writes, and <code>build/web/</code> for a web module</td><td>no</td></tr>
+                <tr><td><code>site-web/</code></td><td>a site built by <code>frog build --target web site</code>, beside it</td><td>no</td></tr>
+                <tr><td><code>.froglet/languages/id/</code></td><td>the project's workbench languages (<code>frog new language</code>)</td><td>yes</td></tr>
+                <tr><td><code>.agents/skills/froglet/SKILL.md</code>, <code>.mcp.json</code></td><td>the agent skill and the MCP server's registration (<code>frog ai skills</code>)</td><td>yes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A project is the folder that holds <code>project.pad</code>; a command started in a folder below it finds
+            it by looking upward. <code>.frog/</code> can be deleted at any time: <code>frog install</code> makes it
+            again from <code>frog.lock</code> and the
+            cache. <Xref page="tools/manifest/project-pad">project.pad</Xref> and <Xref page="tools/packages/lock">the lock
+            file</Xref> describe the two committed files.
+        </p>
+
+        <h2>Elsewhere</h2>
+        <ul>
+            <li>Black box reports: <code>FROG_TRACE_DIR</code>, else a <code>FrogEngine/traces</code> folder of the
+                system (<Xref page="tools/frog/trace">frog trace</Xref>).</li>
+            <li>A workbench language that frog lowers keeps the generated module in its
+                own <code>.lowered</code> folder (<Xref page="tools/frog/lower">frog lower</Xref>).</li>
+            <li>Temporary folders, deleted when the command ends: <code>frog-examples-…</code> (the runnable examples
+                of <code>frog publish</code>) and <code>frog-…</code> (downloads of <code>frog setup</code>).</li>
+        </ul>
+        <Note>
+            <Xref page="tools/frog/env">Environment variables</Xref> lists the variables that move these folders.
+        </Note>
+    </Page>;
+}

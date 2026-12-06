@@ -1,0 +1,112 @@
+// covers: toolchain-cli.test testing.frog-test-conventions
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/check"]}>
+        <p>
+            <code>frog test</code> runs a project's tests: the functions of its <code>*_test.flet</code> files. It
+            needs no test framework and no configuration. <Xref page="book/ch12-testing">Writing tests</Xref> in the
+            book teaches how to write them, and <Xref page="by-example/testing">Testing by example</Xref> shows short
+            ones; this page is the command.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog test [file_test.flet | folder]… [--max-instructions <n>] [install options]"}/>
+
+        <h2>What a test is</h2>
+        <ul>
+            <li>A test file is a file whose name ends in <code>_test.flet</code>.</li>
+            <li>In a test file, each top-level function whose name starts with <code>test</code> and that takes no
+                parameter is a test: <code>test</code>, <code>testTotal</code>, <code>test_discount</code>.</li>
+            <li>Each test runs on a fresh virtual machine, after the file's top-level code. It passes when it returns
+                and fails when it throws.</li>
+            <li>A test file without such functions is one test, named <code>(top-level code)</code>: it passes when
+                the file runs to its end.</li>
+            <li>A function named <code>test…</code> that takes parameters is not run, and a warning says so.</li>
+        </ul>
+        <p>
+            The standard library has no assertion function yet. A test fails by throwing, and the templates
+            of <Xref page="tools/frog/new">frog new</Xref> define a small <code>expect</code> for it, as the example
+            below does.
+        </p>
+        <Example id="tools/frog/test/prices"/>
+        <p>
+            The program prints 190 for a 10% discount on 200, and the test file says why that is wrong:
+        </p>
+        <Code text={"frog test\nok    prices_test.flet › testTotal (19 ms)\nok    prices_test.flet › testEmptyTotal (1 ms)\nFAIL  prices_test.flet › test_discount\n      error FLET4000: expected 180, got 190\n        --> prices_test.flet:7:9\n        |\n      7 |         throw \"expected \${expected}, got \${actual}\"\n        |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n      printed:\n        checking 10% off 200\n\n  warning: testWithParameter takes parameters: a test takes none, so it was not run.\nerror: 1 of 3 tests failed"}/>
+        <p>
+            Once <code>discount</code> returns <code>price - price * percent / 100</code>:
+        </p>
+        <Code text={"frog test\nok    prices_test.flet › testTotal (18 ms)\nok    prices_test.flet › testEmptyTotal (1 ms)\nok    prices_test.flet › test_discount (2 ms)\n  warning: testWithParameter takes parameters: a test takes none, so it was not run.\n3 tests passed\n  1 file · 242 ms"}/>
+
+        <h2>What it runs</h2>
+        <ul>
+            <li>Without arguments: every <code>*_test.flet</code> of the project, sorted by path. The search skips
+                hidden folders
+                (<code>.frog</code>, <code>.git</code>), <code>bin</code>, <code>obj</code>, <code>node_modules</code>, and
+                links to other folders.</li>
+            <li>With folders: the test files in each, found the same way.</li>
+            <li>With files: those files, whatever their name. A file that does not end in <code>_test.flet</code> runs
+                as one test of its top-level code.</li>
+        </ul>
+        <p>
+            In a project, the dependencies are installed first, with the options
+            of <Xref page="tools/frog/packages">frog install</Xref>.
+        </p>
+
+        <h2>Output</h2>
+        <p>
+            Each test is reported as it finishes. In a terminal, the tests are grouped under their file, with a tick
+            or a cross and the time. When the output goes to a file or a pipe, or
+            under <code>CI</code>, <code>NO_COLOR</code>, <code>TERM=dumb</code> or <code>--plain</code>, each test is
+            one line, <code>ok</code> or <code>FAIL</code>, with its file, as shown on this page.
+        </p>
+        <ul>
+            <li>What a test prints is shown only when it fails, under <code>printed:</code>.</li>
+            <li>A failure shows the error, its code and the line that threw, as <code>frog run</code> would.</li>
+            <li>A test file that does not compile is reported as one failure with its diagnostics; the other files
+                still run.</li>
+            <li>The summary is <code>N tests passed</code> with the number of files and the time, or <code>k of N
+                tests failed</code>.</li>
+        </ul>
+        <Code text={"frog test broken_test.flet\nFAIL  broken_test.flet does not compile\nerror FLET1202: Undefined name 'missing'.\n  --> broken_test.flet:2:11\n  |\n2 |     print(missing)\n  |           ^^^^^^^\nerror: 1 test file does not compile"}/>
+        <Code text={"frog test empty\nNo tests found.\n  A test file ends in _test.flet; in it, each function named test… is a test."}/>
+
+        <h2>Options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>file_test.flet</code>, <code>folder</code></td><td>the files to run, or the folders to search</td><td>the whole project</td></tr>
+                <tr><td><code>--max-instructions n</code></td><td>the budget of each test, in VM instructions; a positive integer</td><td>1,000,000,000</td></tr>
+                <tr><td>install options</td><td>those of <Xref page="tools/frog/packages">frog install</Xref></td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            The budget is per test, so a loop that never ends fails that test instead of hanging the run,
+            with <Diag code="FLET5001"/>:
+        </p>
+        <Code text={"frog test loop_test.flet --max-instructions 100000\nFAIL  loop_test.flet › testForever\n      error FLET5001: Instruction budget of 100000 was exceeded.\n        --> loop_test.flet:4:9\n        |\n      4 |         n += 1\n        |         ^^^^^^\nerror: 1 of 1 test failed"}/>
+
+        <h2>The environment of a test</h2>
+        <ul>
+            <li>Tests run on the bytecode VM, the tier of <code>frog run</code> without options.</li>
+            <li>Each file has its own HTTP module, whose servers listen on a free port (as <code>frog run --port
+                0</code>) and are stopped when the file's tests end, so tests that start a server do not collide.</li>
+        </ul>
+
+        <h2>Exit codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>every test passed, or there was no test</td></tr>
+                <tr><td>1</td><td>a test failed, a test file does not compile, or the dependencies could not be installed</td></tr>
+                <tr><td>64</td><td>a budget that is not a positive integer, an unknown option</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            <code>frog check</code> compiles the test files with the rest of the project, and is quicker when only the
+            compilation matters.
+        </Note>
+    </Page>;
+}

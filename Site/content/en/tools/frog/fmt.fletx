@@ -1,0 +1,46 @@
+// covers: toolchain-cli.fmt tools.tadpole.lossless-fmt
+include std.dom;
+import site.{Page, Code, Note, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            <code>frog fmt</code> is reserved for a formatter that Froglet does not have yet. The command exists so
+            that its name is taken and its behaviour known: today it says it is not available and fails.
+        </p>
+
+        <h2>Synopsis</h2>
+        <Code text={"frog fmt\nfrog format"}/>
+        <p>
+            <code>frog format</code> is the same command. Arguments and options other than <code>--help</code> are
+            ignored; <code>frog fmt --help</code> prints its help and exits with 0.
+        </p>
+
+        <h2>What it does today</h2>
+        <Code text={"frog fmt\nerror: frog fmt is not available yet\n  Froglet has no formatter yet. When the language server gets one, frog fmt will use the same\n  rules, so the editor and the command line never disagree about layout."}/>
+        <p>
+            It changes no file and exits with 1, so a script or a CI job that runs it fails visibly instead of
+            believing the code was formatted. The language server has no formatter either: an editor's "Format
+            Document" does nothing on a <code>.flet</code> file.
+        </p>
+
+        <h2>Exit codes</h2>
+        <p>
+            1, except for <code>--help</code>.
+        </p>
+
+        <Planned>
+            <p>
+                The formatter comes with Tadpole's lossless syntax tree. The lexer will keep the trivia, the spaces,
+                line breaks and comments around each token, so that a file can be parsed and written back byte for
+                byte; the formatter is built on that tree, then served both by the language server and
+                by <code>frog fmt</code>. It is to be idempotent on the corpus (formatting twice changes nothing the
+                second time) and fuzzed. <Xref page="tools/tadpole">Tadpole</Xref> describes the plan.
+            </p>
+        </Planned>
+        <Note>
+            MOSS, LilyFrame's style language, already has a formatter of its own, used by LilyFrame's tools rather
+            than by <code>frog</code>: <Xref page="internals/16-ui-hosting">UI hosting</Xref> describes it.
+        </Note>
+    </Page>;
+}

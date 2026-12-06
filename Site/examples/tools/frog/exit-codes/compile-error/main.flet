@@ -1,0 +1,2 @@
+print("this line never runs")
+var lives: Int = "three"
