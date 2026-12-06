@@ -32,11 +32,12 @@ public static class FrogProjectJson
         writer.WriteString("manifest", manifestPath);
         writer.WriteString("directory", directory);
         writer.WriteStartArray("sections");
-        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
+        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>().Where(section => section != FrogProjectSection.Extension))
             writer.WriteStringValue(Name(section));
         writer.WriteEndArray();
+        WriteExtensionSections(writer);
         writer.WriteStartArray("settings");
-        foreach (FrogProjectSetting setting in FrogProjectSchema.All.Where(setting => includeAdvanced || !setting.Advanced))
+        foreach (FrogProjectSetting setting in FrogProjectSchema.Every.Where(setting => includeAdvanced || !setting.Advanced))
             WriteSetting(writer, setting, values.GetValueOrDefault(setting.Id) ?? FrogProjectValue.Empty);
         writer.WriteEndArray();
         writer.WriteEndObject();
@@ -48,8 +49,9 @@ public static class FrogProjectJson
         writer.WriteStartObject();
         writer.WriteNumber("version", Version);
         WriteChoices(writer, "kinds", FrogProjectSchema.Kinds);
+        WriteExtensionSections(writer);
         writer.WriteStartArray("settings");
-        foreach (FrogProjectSetting setting in FrogProjectSchema.All)
+        foreach (FrogProjectSetting setting in FrogProjectSchema.Every)
             WriteSetting(writer, setting, FrogProjectValue.Empty);
         writer.WriteEndArray();
         writer.WriteEndObject();
@@ -253,7 +255,9 @@ public static class FrogProjectJson
     {
         writer.WriteStartObject();
         writer.WriteString("id", setting.Id);
-        writer.WriteString("section", Name(setting.Section));
+        writer.WriteString("section", SectionOf(setting));
+        if (setting.Extension is { } extension)
+            writer.WriteString("extension", extension);
         writer.WriteString("label", setting.Label);
         writer.WriteString("help", setting.Help);
         writer.WriteString("kind", setting.Kind.ToString().ToLowerInvariant());
@@ -304,6 +308,25 @@ public static class FrogProjectJson
             writer.WriteEndObject();
         }
         writer.WriteEndObject();
+    }
+
+    /// <summary>A setting's section in JSON: its core section's name, or <c>ext.&lt;id&gt;</c> for an extension's.</summary>
+    public static string SectionOf(FrogProjectSetting setting) =>
+        setting.Extension is { } extension ? FrogExtensionManifest.SettingsBlock(extension) : Name(setting.Section);
+
+    /// <summary><c>"extensionSections": [{"id": "ext.lilyframe", "extension": "lilyframe", "label": "LilyFrame"}]</c>, in order.</summary>
+    private static void WriteExtensionSections(Utf8JsonWriter writer)
+    {
+        writer.WriteStartArray("extensionSections");
+        foreach (IGrouping<string?, FrogProjectSetting> group in FrogProjectSchema.Contributed.GroupBy(setting => setting.Extension))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", FrogExtensionManifest.SettingsBlock(group.Key!));
+            writer.WriteString("extension", group.Key);
+            writer.WriteString("label", group.First().SectionLabel ?? group.Key);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
     }
 
     /// <summary>A section's name in JSON and on the command line: <c>general</c>, <c>advanced</c>.</summary>

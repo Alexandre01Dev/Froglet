@@ -150,14 +150,11 @@ internal sealed partial class Cli
         }
         bool advanced = _args.Flag("advanced");
         _out.Line(_out.Bold($"Project {values["name"].Text ?? "(no name)"}") + _out.Dim("  " + DisplayPath(manifestPath)));
-        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
+        foreach ((string title, List<FrogProjectSetting> shown) in SettingGroups(setting =>
+                     setting.IsAvailable && (advanced || !setting.Advanced || !values[setting.Id].IsEmpty)))
         {
-            List<FrogProjectSetting> shown = FrogProjectSchema.In(section)
-                .Where(setting => setting.IsAvailable && (advanced || !setting.Advanced || !values[setting.Id].IsEmpty)).ToList();
-            if (shown.Count == 0)
-                continue;
             _out.Line();
-            _out.Line(_out.Bold(SectionTitle(section)));
+            _out.Line(_out.Bold(title));
             foreach (FrogProjectSetting setting in shown)
                 _out.Line("  " + Terminal.PadVisible(setting.Id, 22) + "  " + Shown(setting, values[setting.Id]));
         }
@@ -171,6 +168,22 @@ internal sealed partial class Cli
         value.IsEmpty
             ? _out.Dim(setting.Default is { } fallback ? $"({fallback}, the default)" : "(not set)")
             : value.Display();
+
+    /// <summary>
+    /// The settings <paramref name="shown"/> keeps, by section: the core sections in order, then one section for each
+    /// enabled extension that contributes settings, titled with its name.
+    /// </summary>
+    private static IEnumerable<(string Title, List<FrogProjectSetting> Settings)> SettingGroups(Func<FrogProjectSetting, bool> shown)
+    {
+        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>().Where(section => section != FrogProjectSection.Extension))
+        {
+            List<FrogProjectSetting> settings = FrogProjectSchema.In(section).Where(shown).ToList();
+            if (settings.Count > 0)
+                yield return (SectionTitle(section), settings);
+        }
+        foreach (IGrouping<string?, FrogProjectSetting> extension in FrogProjectSchema.Contributed.Where(shown).GroupBy(setting => setting.Extension))
+            yield return (extension.First().SectionLabel ?? extension.Key ?? "Extension", extension.ToList());
+    }
 
     private static string SectionTitle(FrogProjectSection section) => section switch
     {
@@ -236,7 +249,7 @@ internal sealed partial class Cli
         IReadOnlyDictionary<string, FrogProjectValue> after, List<string> createdLanguages)
     {
         List<string> lines = [];
-        foreach (FrogProjectSetting setting in FrogProjectSchema.All)
+        foreach (FrogProjectSetting setting in FrogProjectSchema.Every)
         {
             if (!before[setting.Id].Equals(after[setting.Id]))
                 lines.Add(Terminal.PadVisible(setting.Id, 22) + "  " + Shown(setting, after[setting.Id]));
@@ -356,12 +369,9 @@ internal sealed partial class Cli
             List<FrogProjectSetting> shown = [];
             _out.Line();
             _out.Line(_out.Bold($"Project {values["name"].Text}") + _out.Dim("  " + DisplayPath(manifestPath)));
-            foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
+            foreach ((string title, List<FrogProjectSetting> settings) in SettingGroups(setting => setting.IsAvailable && (advanced || !setting.Advanced)))
             {
-                List<FrogProjectSetting> settings = FrogProjectSchema.In(section).Where(setting => setting.IsAvailable && (advanced || !setting.Advanced)).ToList();
-                if (settings.Count == 0)
-                    continue;
-                _out.Line(_out.Bold(" " + SectionTitle(section)));
+                _out.Line(_out.Bold(" " + title));
                 foreach (FrogProjectSetting setting in settings)
                 {
                     shown.Add(setting);

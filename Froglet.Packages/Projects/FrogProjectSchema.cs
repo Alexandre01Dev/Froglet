@@ -23,7 +23,13 @@ public enum FrogProjectSection
     Application,
 
     /// <summary>Native libraries, fine grants, language packages, mod policy, registry.</summary>
-    Advanced
+    Advanced,
+
+    /// <summary>
+    /// A setting an installed extension contributes (<see cref="FrogExtensionManifest"/>), shown in that extension's own
+    /// section and kept in its <c>ext.&lt;id&gt; { … }</c> block.
+    /// </summary>
+    Extension
 }
 
 /// <summary>The shape of a setting's value, which decides the question asked and the control drawn.</summary>
@@ -104,13 +110,18 @@ public sealed record FrogProjectSetting(
     bool Advanced = false,
     bool OpenChoices = false,
     bool Bare = false,
-    string? Pending = null)
+    string? Pending = null,
+    string? Extension = null,
+    string? SectionLabel = null)
 {
     /// <summary>The block a <see cref="FrogProjectStorage.OwnedProperty"/> lives in (<c>app</c> for <c>app.id</c>).</summary>
-    public string? Owner => Storage == FrogProjectStorage.OwnedProperty ? Id[..Id.IndexOf('.')] : null;
+    public string? Owner => Storage == FrogProjectStorage.OwnedProperty ? Id[..OwnerLength] : null;
 
     /// <summary>The manifest key (<c>id</c> for <c>app.id</c>, the id itself otherwise).</summary>
-    public string Key => Storage == FrogProjectStorage.OwnedProperty ? Id[(Id.IndexOf('.') + 1)..] : Id;
+    public string Key => Storage == FrogProjectStorage.OwnedProperty ? Id[(OwnerLength + 1)..] : Id;
+
+    // An extension's block is itself dotted (ext.lilyframe.theme lives in ext.lilyframe { theme = … }).
+    private int OwnerLength => Extension is null ? Id.IndexOf('.') : Id.LastIndexOf('.');
 
     /// <summary>Whether <paramref name="word"/> is one of the choices.</summary>
     public bool IsChoice(string word) => Choices?.Any(choice => choice.Value == word) == true;
@@ -266,12 +277,34 @@ public static class FrogProjectSchema
     private static readonly Dictionary<string, FrogProjectSetting> ById =
         All.ToDictionary(setting => setting.Id, StringComparer.Ordinal);
 
-    /// <summary>The setting <paramref name="id"/>, or null.</summary>
-    public static FrogProjectSetting? Find(string id) => ById.GetValueOrDefault(id);
+    private static IReadOnlyList<FrogProjectSetting> _contributed = [];
+    private static Dictionary<string, FrogProjectSetting> _contributedById = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The settings the enabled extensions contribute (<see cref="FrogExtensions.Settings"/>), after <see cref="All"/>:
+    /// set once by frog when it starts, empty without extensions.
+    /// </summary>
+    public static IReadOnlyList<FrogProjectSetting> Contributed
+    {
+        get => _contributed;
+        set
+        {
+            _contributedById = value.Where(setting => !ById.ContainsKey(setting.Id))
+                .GroupBy(setting => setting.Id, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            _contributed = value.Where(setting => _contributedById.GetValueOrDefault(setting.Id) == setting).ToList();
+        }
+    }
+
+    /// <summary>The core settings, then the contributed ones.</summary>
+    public static IEnumerable<FrogProjectSetting> Every => All.Concat(_contributed);
+
+    /// <summary>The setting <paramref name="id"/>, core or contributed, or null.</summary>
+    public static FrogProjectSetting? Find(string id) => ById.GetValueOrDefault(id) ?? _contributedById.GetValueOrDefault(id);
 
     /// <summary>The settings of one section, in order.</summary>
     public static IEnumerable<FrogProjectSetting> In(FrogProjectSection section) =>
-        All.Where(setting => setting.Section == section);
+        Every.Where(setting => setting.Section == section);
 
     private static List<FrogProjectSetting> Build()
     {
