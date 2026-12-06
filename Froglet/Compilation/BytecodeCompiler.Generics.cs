@@ -122,7 +122,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>The type parameters of a user generic record or enum, looked up by its visible name.</summary>
-    private IReadOnlyList<string> GetDeclaredTypeParameters(ModuleState module, string typeName)
+    private static IReadOnlyList<string> GetDeclaredTypeParameters(ModuleState module, string typeName)
     {
         string baseName = GenericTypeNames.GetBaseName(typeName);
         if (module.Records.TryGetValue(baseName, out RecordBuilder? record))
@@ -503,7 +503,7 @@ internal sealed partial class BytecodeCompiler
         return GenericTypeNames.Substitute(returnType, GetFunctionTypeArguments(call, function, null));
     }
 
-    private string SubstituteParameterType(
+    private static string SubstituteParameterType(
         string parameterType, IReadOnlyDictionary<string, string>? typeArguments) =>
         typeArguments is null || typeArguments.Count == 0
             ? parameterType
@@ -564,7 +564,7 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.Never);
     }
 
-    private string MakeGenericInstanceName(string baseName, IReadOnlyList<string> parameters,
+    private static string MakeGenericInstanceName(string baseName, IReadOnlyList<string> parameters,
         IReadOnlyDictionary<string, string> arguments) =>
         parameters.Count == 0
             ? baseName

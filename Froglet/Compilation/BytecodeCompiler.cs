@@ -1561,7 +1561,7 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
-    private bool HaveMatchingSignatures(MethodBuilder left, MethodBuilder right)
+    private static bool HaveMatchingSignatures(MethodBuilder left, MethodBuilder right)
     {
         if (left.Parameters.Count != right.Parameters.Count ||
             !HaveMatchingTypeNames(left.DeclaringType.Module, left.ReturnType?.Name ?? FletTypeFacts.Any,

@@ -570,7 +570,7 @@ public sealed class WebBuildTests
     }
 
     /// <summary>A page script whose start runs the statement, then logs "not refused"; what it wrote.</summary>
-    private async Task<string> RunDomStatement(string statement)
+    private static async Task<string> RunDomStatement(string statement)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
         try

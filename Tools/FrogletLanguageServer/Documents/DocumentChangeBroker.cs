@@ -186,7 +186,7 @@ public sealed class DocumentChangeBroker
         return completion?.Task ?? Task.CompletedTask;
     }
 
-    private Task RejectAsync(TextDocumentState state, DocumentChangeKind kind, string reason)
+    private static Task RejectAsync(TextDocumentState state, DocumentChangeKind kind, string reason)
     {
         string message = $"rejected buffered {kind} for {state.Uri}: {reason}; no notification was queued";
         ServerLog.Error(message);

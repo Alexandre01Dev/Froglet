@@ -149,7 +149,7 @@ internal sealed class AsyncLowerer
     private sealed class CallNext(AsyncLowerer owner, string name) : Next
     {
         public override List<StatementSyntax> Emit(Context at, TextSpan span) =>
-            [owner.CallStatement(owner.Name(name, span), span), owner.Exit(at, span)];
+            [CallStatement(Name(name, span), span), owner.Exit(at, span)];
     }
 
     /// <summary>A continuation whose statements are small and generated afresh at each use.</summary>
@@ -1197,7 +1197,7 @@ internal sealed class AsyncLowerer
     }
 
     // x += e as x + e, x ??= e as x ?? e: the read of x first, then e.
-    private BinaryExpressionSyntax Compound(ExpressionSyntax current, SyntaxToken compound, ExpressionSyntax value)
+    private static BinaryExpressionSyntax Compound(ExpressionSyntax current, SyntaxToken compound, ExpressionSyntax value)
     {
         (SyntaxKind kind, string text) = compound.Kind switch
         {
@@ -1438,7 +1438,7 @@ internal sealed class AsyncLowerer
     private static SyntaxToken Identifier(string text, TextSpan span) =>
         new(SyntaxKind.IdentifierToken, span.Start, text);
 
-    private NameExpressionSyntax Name(string text, TextSpan span) => new(Identifier(text, span));
+    private static NameExpressionSyntax Name(string text, TextSpan span) => new(Identifier(text, span));
 
     private static LiteralExpressionSyntax IntLiteral(long value, TextSpan span) =>
         new(Token(SyntaxKind.NumberToken, value.ToString(System.Globalization.CultureInfo.InvariantCulture), span,
@@ -1462,12 +1462,12 @@ internal sealed class AsyncLowerer
         statements,
         Token(SyntaxKind.CloseBraceToken, "}", new TextSpan(span.End, 0)));
 
-    private ExpressionStatementSyntax CallStatement(ExpressionSyntax target, TextSpan span,
+    private static ExpressionStatementSyntax CallStatement(ExpressionSyntax target, TextSpan span,
         params ExpressionSyntax[] arguments) =>
         new(new CallExpressionSyntax(target, Token(SyntaxKind.OpenParenthesisToken, "(", span), arguments,
             Token(SyntaxKind.CloseParenthesisToken, ")", span)));
 
-    private ExpressionStatementSyntax Assign(string name, ExpressionSyntax value, TextSpan span) =>
+    private static ExpressionStatementSyntax Assign(string name, ExpressionSyntax value, TextSpan span) =>
         new(new AssignmentExpressionSyntax(Identifier(name, span), Token(SyntaxKind.EqualsToken, "=", span), value));
 
     private static VariableDeclarationSyntax Var(string name, ExpressionSyntax value, TextSpan span) =>

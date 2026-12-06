@@ -185,7 +185,7 @@ public sealed class FrogTestRunnerTests : IDisposable
         Assert.NotNull(test.Error);
     }
 
-    private FrogTestFileResult Run(string file, FrogTestOptions? options = null)
+    private static FrogTestFileResult Run(string file, FrogTestOptions? options = null)
     {
         FrogCapturedOutput output = new();
         FletHost host = new FletHostBuilder()

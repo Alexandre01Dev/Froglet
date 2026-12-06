@@ -118,7 +118,7 @@ internal sealed partial class BytecodeCompiler
 
     private const string RecordSignatureNameSeparator = ".in.";
 
-    private bool TryGetRecordField(RecordBuilder builder, string fieldName, out int index)
+    private static bool TryGetRecordField(RecordBuilder builder, string fieldName, out int index)
     {
         index = builder.Fields.FindIndex(field => field.Name == fieldName);
         return index >= 0;

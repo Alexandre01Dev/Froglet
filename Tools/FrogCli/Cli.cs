@@ -672,7 +672,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     }
 
     /// <summary>Compiles the package's root module so a broken library is never published.</summary>
-    private void CheckCompiles(FrogProject project)
+    private static void CheckCompiles(FrogProject project)
     {
         string? name = project.Package.Name;
         if (name is null)
