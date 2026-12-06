@@ -856,6 +856,39 @@ public sealed class IlTypedRepresentationTests
         """)]
     public void LocalRecords_AllocateNothingPerIteration(string source) => AssertNoAllocationPerIteration(source);
 
+    [Fact]
+    public void AClassReadAsItsBaseClassKeepsTheModuleRefined() => AssertSameAsVm("""
+        // A subclass returned, passed, stored and cast up to a base class: the generated .NET classes derive as the
+        // Froglet ones do, so each is the same reference, and none may make the module fall back to uniform values.
+        class Node {
+            init() { }
+            fun kind(): Int { return 0; }
+        }
+        class Leaf extends Node {
+            Int value;
+            init(value: Int) { this.value = value; }
+            override fun kind(): Int { return this.value; }
+        }
+        class Branch extends Node {
+            Leaf? left;
+            Node? parent;
+            init(left: Leaf?) { this.left = left; }
+            override fun kind(): Int { return 100; }
+            fun first(): Node {
+                if (this.left == null) { return this; }
+                return this.left as Leaf;
+            }
+        }
+        fun widen(leaf: Leaf): Node { return leaf; }
+        fun total(node: Node): Int { return node.kind(); }
+        Node stored = Leaf(3);
+        var branch = Branch(Leaf(5));
+        branch.parent = Leaf(11);
+        Node local = branch;
+        print(branch.first().kind(), Branch(null).first().kind(), total(Leaf(7)), widen(Leaf(9)).kind(), stored.kind());
+        print(local.kind(), (branch.parent ?? stored).kind());
+        """);
+
     internal static void AssertSameAsVm(string source)
     {
         (string vmOutput, string? vmCode) = RunVm(source);
