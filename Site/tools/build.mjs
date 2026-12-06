@@ -1,8 +1,8 @@
 // Builds the documentation site: node Site/tools/build.mjs [--frog <frog>] [--out <folder>] [--lang en] [page ...]
 //
-// For each written page (content/<lang>/<page>.fletx, or the pages named), it writes shell/gen/current.flet, the
-// module the shell reads the page's title, level, neighbours and examples from, then runs
-// `frog build --target web` on the page into <out>/<lang>/. Links are checked against coverage/pages.tsv, examples
+// For each written page (content/<lang>/<page>.fletx, or the pages named), it writes gen/current.flet, the module
+// the shell reads the page's title, level, neighbours and examples from, then runs `frog build --target web` on the
+// page into <out>/<lang>/ (in a staging folder, .stage/<process>/: errors name the staged copies). Links are checked against coverage/pages.tsv, examples
 // against examples/<id>/. It writes <out>/coderun-examples.json, the manifest of every example the site shows, which
 // the code runner's `frog examples check` runs in CI.
 //
@@ -147,8 +147,17 @@ function runExample(example) {
 }
 
 const manifest = [];
-const gen = path.join(site, "shell", "gen");
-fs.mkdirSync(gen, { recursive: true });
+// Each page is built alone in a staging folder of this process (two builds may run at once): a copy of project.pad
+// and shell/, the module gen/current.flet written for the page, and the page at its own path under pages/ (so its
+// links are right). The web build writes an application's page only when it builds a folder, hence pages/.
+const stage = path.join(site, ".stage", String(process.pid));
+fs.rmSync(stage, { recursive: true, force: true });
+try { fs.rmdirSync(path.join(site, ".stage")); } catch { /* another build is still using it */ }
+fs.mkdirSync(path.join(stage, "shell", "gen"), { recursive: true });
+fs.copyFileSync(path.join(site, "project.pad"), path.join(stage, "project.pad"));
+for (const name of fs.readdirSync(path.join(site, "shell"))) {
+    if (fs.statSync(path.join(site, "shell", name)).isFile()) fs.copyFileSync(path.join(site, "shell", name), path.join(stage, "shell", name));
+}
 for (const id of wanted) {
     const page = byId.get(id);
     if (!page) {
@@ -169,16 +178,13 @@ for (const id of wanted) {
         linked.add(target);
     }
     problems.push(...lostSpaces(source).map((line) => `${id}.fletx:${line}: an inline element starts or ends a line of running text; markup drops the line break there, and the space with it: move the break between two words`));
-    fs.writeFileSync(path.join(gen, "current.flet"), moduleFor(page, examples, linked));
-    // The web build writes an application's page only when it builds a folder: the page is built alone in a
-    // staging folder inside Site/ (so project.pad's sources apply), at its own path (so its links are right).
-    const stage = path.join(site, ".stage");
-    fs.rmSync(stage, { recursive: true, force: true });
-    fs.mkdirSync(path.join(stage, path.dirname(id)), { recursive: true });
-    fs.copyFileSync(path.join(content, id + ".fletx"), path.join(stage, id + ".fletx"));
-    const build = spawnSync(frog, ["build", "--target", "web", stage, "-o", path.join(out, lang)],
-        { cwd: site, encoding: "utf8" });
-    fs.rmSync(stage, { recursive: true, force: true });
+    fs.writeFileSync(path.join(stage, "shell", "gen", "current.flet"), moduleFor(page, examples, linked));
+    const pagesDir = path.join(stage, "pages");
+    fs.rmSync(pagesDir, { recursive: true, force: true });
+    fs.mkdirSync(path.join(pagesDir, path.dirname(id)), { recursive: true });
+    fs.copyFileSync(path.join(content, id + ".fletx"), path.join(pagesDir, id + ".fletx"));
+    const build = spawnSync(frog, ["build", "--target", "web", pagesDir, "-o", path.join(out, lang)],
+        { cwd: stage, encoding: "utf8" });
     if (build.status !== 0) problems.push(`${id}: frog build failed\n${build.stdout}${build.stderr}`);
     else console.log(`built ${lang}/${id}`);
     for (const example of examples) {
@@ -186,6 +192,8 @@ for (const id of wanted) {
         if (check) runExample(example);
     }
 }
+fs.rmSync(stage, { recursive: true, force: true });
+try { fs.rmdirSync(path.join(site, ".stage")); } catch { /* another build is still using it */ }
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, "coderun-examples.json"), JSON.stringify({ version: 1, examples: manifest }, null, 2));
 if (problems.length > 0) {

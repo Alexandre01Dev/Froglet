@@ -1,6 +1,6 @@
 // The parts every page of the documentation is made of. A page is a .fletx file under content/<language>/ that
 // exports App() and returns <Page>…</Page>; its title, level and neighbours come from coverage/pages.tsv through the
-// module tools/build.mjs writes for that page (gen/current.flet), so a title is written once.
+// module tools/build.mjs writes for that page (gen/current.flet, in its staging copy), so a title is written once.
 include std.dom;
 include "docs.moss" as s;
 import gen.current.{pageId, pageTitle, pageLevel, titleOf, partPages};
