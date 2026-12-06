@@ -13,7 +13,7 @@ public sealed partial class CBackendTests
     /// <summary>
     /// An if or match expression whose branches are a class and <c>null</c>, either way round and nested, joins two
     /// values the typed tiers hold in different representations. Each such function must compile as typed IL and as
-    /// C (it was refused with FLETIL1305, so FLETC1503) and give the virtual machine's answers.
+    /// part of a C program (it was refused with FLETIL1305, so FLETC1503) and give the virtual machine's answers.
     /// </summary>
     [Fact]
     public void AClassOrNullFromAnIfOrMatchExpressionCompilesOnEveryTier()
@@ -89,10 +89,12 @@ public sealed partial class CBackendTests
         {
             FletIlCompilationResult il = new FletIlCompiler(ilModule, ilHost).CompileFunction(function);
             Assert.True(il.IsSuccess, $"{function}: {il.Reason}");
-            FletCCompilationResult c = new FletCCompiler(module, Host).CompileFunction(function);
-            Assert.True(c.IsSuccess, $"{function}: {c.FailureReason}");
         }
         Assert.True(new FletIlCompiler(ilModule, ilHost).CompileModule().IsSuccess);
+        // Natively a function taking a class compiles as part of a program (CompileFunction takes scalars only): the
+        // program lowers every function its code reaches, so one refused join refuses it with FLETC1503.
+        FletCCompilationResult program = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(program.IsSuccess, program.FailureReason?.ToString());
         AssertTiersAgree(source);
     }
 }
