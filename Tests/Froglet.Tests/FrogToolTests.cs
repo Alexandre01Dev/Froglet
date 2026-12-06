@@ -486,6 +486,7 @@ public sealed class FrogToolTests : IDisposable
         FletDependencyLock plain = new(new Dictionary<string, string> { ["a.b"] = "^1.0.0" },
             [new FletLockedLibrary("a.b", "1.0.0", integrity, null, new Dictionary<string, string>())]);
         Assert.DoesNotContain("\"tools\"", Encoding.UTF8.GetString(plain.ToBytes()));
+        Assert.Contains("\"formatVersion\": 1,", Encoding.UTF8.GetString(plain.ToBytes()));
         FletDependencyLock tool = new(new Dictionary<string, string> { ["alice.fmt"] = "^1.4" },
             [new FletLockedLibrary("alice.fmt", "1.4.2", integrity, null, new Dictionary<string, string>(), ["fs"])]);
         FletDependencyLock both = plain.WithTools(new Dictionary<string, FletDependencyLock> { ["alice.fmt"] = tool });
@@ -493,6 +494,15 @@ public sealed class FrogToolTests : IDisposable
         FletDependencyLock? read = FletDependencyLock.Read(bytes, out string? error);
         Assert.Null(error);
         Assert.Equal(bytes, read!.ToBytes());
+        string text = Encoding.UTF8.GetString(bytes);
+        // Tools need format 2, so that an older frog refuses the lock instead of installing without them; each
+        // tool's own lock has no tools and stays at 1.
+        Assert.StartsWith("{\n  \"formatVersion\": 2,", text);
+        Assert.Contains("\"alice.fmt\": {\n      \"formatVersion\": 1,", text);
+        Assert.Null(FletDependencyLock.Read(Encoding.UTF8.GetBytes(text.Replace("\"formatVersion\": 2,", "\"formatVersion\": 1,")), out error));
+        Assert.Contains("format version 2", error);
+        Assert.Null(FletDependencyLock.Read(Encoding.UTF8.GetBytes(text.Replace("\"formatVersion\": 2,", "\"formatVersion\": 3,")), out error));
+        Assert.Contains("newer frog", error);
         Assert.Equal(["fs"], read.Tools["alice.fmt"].Find("alice.fmt")!.GrantedCapabilities);
         FletPackageMetadata declared = Package("project bob.app {\n    tools { alice.fmt = \"^1.4\" }\n}\n");
         Assert.True(read.MatchesTools(declared.Tools));

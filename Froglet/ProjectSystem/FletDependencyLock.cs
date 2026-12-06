@@ -86,7 +86,18 @@ public sealed record FletLockedNativeFile(string Library, string Platform, strin
 /// </summary>
 public sealed class FletDependencyLock
 {
+    /// <summary>The format of a lock that uses nothing newer: its bytes are those of every earlier frog.</summary>
     public const int FormatVersion = 1;
+
+    /// <summary>
+    /// The format of a lock that holds an optional field older frogs would drop without a word (<c>tools</c>, and the
+    /// fields of the other features that share version 2): written only then, so an older frog refuses that lock
+    /// instead of installing less than it says.
+    /// </summary>
+    public const int ExtendedFormatVersion = 2;
+
+    /// <summary>The format these bytes are written in: <see cref="ExtendedFormatVersion"/> when a field of it is present.</summary>
+    public int WrittenFormatVersion => Tools.Count > 0 ? ExtendedFormatVersion : FormatVersion;
 
     public FletDependencyLock(
         IReadOnlyDictionary<string, string> requires,
@@ -168,7 +179,7 @@ public sealed class FletDependencyLock
                }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("formatVersion", FormatVersion);
+            writer.WriteNumber("formatVersion", WrittenFormatVersion);
             writer.WriteStartObject("requires");
             foreach ((string name, string range) in Requires)
                 writer.WriteString(name, range);
@@ -260,7 +271,8 @@ public sealed class FletDependencyLock
             Expect(root.ValueKind == JsonValueKind.Object, "the lock must be a JSON object");
             Expect(root.TryGetProperty("formatVersion", out JsonElement format) && format.ValueKind == JsonValueKind.Number,
                 "'formatVersion' is missing");
-            Expect(format.GetInt32() == FormatVersion, $"unsupported format version {format.GetInt32()}");
+            int formatVersion = format.GetInt32();
+            Expect(formatVersion is FormatVersion or ExtendedFormatVersion, $"unsupported format version {formatVersion}: a newer frog wrote this lock");
 
             Dictionary<string, string> requires = new(StringComparer.Ordinal);
             if (root.TryGetProperty("requires", out JsonElement requiresElement))
@@ -361,6 +373,7 @@ public sealed class FletDependencyLock
             Dictionary<string, FletDependencyLock> tools = new(StringComparer.Ordinal);
             if (root.TryGetProperty("tools", out JsonElement toolsElement))
             {
+                Expect(formatVersion == ExtendedFormatVersion, $"'tools' needs format version {ExtendedFormatVersion}");
                 Expect(toolsElement.ValueKind == JsonValueKind.Object, "'tools' must be an object");
                 foreach (JsonProperty property in toolsElement.EnumerateObject())
                 {

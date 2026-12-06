@@ -83,6 +83,21 @@ export fun main(args: List<String>): Int {
     if ($LASTEXITCODE -ne 6) { Fail "cmd: exit code $LASTEXITCODE, expected 6" }
     Write-Host 'ok: cmd'
 
+    # A link to frog.exe under a name commands.json does not list runs nothing: one line on stderr, exit 1, and frog's
+    # own commands are not reachable through it.
+    $orphan = Join-Path $bin 'orphan.exe'
+    New-Item -ItemType HardLink -Path $orphan -Target $frog | Out-Null
+    $errFile = Join-Path $work 'orphan.err'
+    $proc = Start-Process -FilePath $orphan -ArgumentList 'tool', 'uninstall', 'alice.argv' -NoNewWindow -Wait -PassThru `
+        -RedirectStandardOutput (Join-Path $work 'orphan.out') -RedirectStandardError $errFile
+    $stderr = [IO.File]::ReadAllText($errFile)
+    if ($proc.ExitCode -ne 1) { Fail "orphan launcher: exit code $($proc.ExitCode), expected 1" }
+    if ([IO.File]::ReadAllText((Join-Path $work 'orphan.out')).Length -ne 0) { Fail 'orphan launcher: it wrote to stdout' }
+    if ($stderr -notmatch 'orphan: no installed tool has this command') { Fail "orphan launcher: unexpected error: $stderr" }
+    if (-not (Test-Path $launcher)) { Fail 'orphan launcher: it ran frog tool uninstall' }
+    Remove-Item $orphan
+    Write-Host 'ok: a launcher commands.json does not list only reports an error'
+
     # frog.exe replaced (as frog update --self does): the old link forwards to the new frog, relink renews it.
     $old = Join-Path $bin 'frog.exe.old-test'
     Move-Item $frog $old
