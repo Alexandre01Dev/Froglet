@@ -97,7 +97,7 @@ export record Meta {
     publisherVerified: Bool, downloads: String, license: String, capabilities: List<Capability>,
     upstreams: List<Upstream>, size: String, integrity: String, integrityShort: String, docs: String, docLinks: List<Link>,
     owners: List<Link>, keywords: List<Link>, repository: Link?, homepage: Link?, weekly: String, weeks: List<Bar>, chart: String,
-    toolInstall: String, commands: List<CommandRow>, sandbox: List<SandboxRow>
+    toolInstall: String, commands: List<CommandRow>, sandbox: List<SandboxRow>, source: Link?
 }
 
 /// One week of the downloads chart: its height from "0" to "8" and what it counts.

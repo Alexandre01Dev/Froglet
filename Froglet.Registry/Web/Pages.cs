@@ -176,7 +176,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             tabs.Add(TabOf(self, "ai", tab, "shield", "AI skills", skills));
         PackageModel model = new(
             chrome, name, shown,
-            versions.AsEnumerable().Reverse().Take(50).Select(v => new VersionLink(v.Version, SafeUrl.Path("packages", name, v.Version), v.Yanked)).ToList(),
+            versions.AsEnumerable().Reverse().Take(50).Select(v => new VersionLink(v.Version, SafeUrl.Path("packages", name, v.Version) + Kept(tab, context.Request.Query["file"].ToString()), v.Yanked)).ToList(),
             Status(record, index), entry.Description ?? "", "frog add " + name + (version is null ? "" : "@" + shown), record.Yanked, tabs,
             SafeUrl.Path("docs", name, shown) + "/", isOwner ? SafeUrl.Path("packages", name, "settings") : "", tab,
             changesTitle, changes, showChanges && tab == "readme", readme, fileLinks, code,
@@ -254,6 +254,13 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     {
         ".flet", ".fleti", ".fletproj", FletProjectManifest.FileExtension, ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".lock", ".c", ".h", ".rs", ".cs", ".js", ".css", ".html", ".svg",
     };
+
+    /// <summary>
+    /// What the version menu keeps of the page: the tab (but the Readme, the default) and, in the Code tab, the file,
+    /// shown in the other version when it has it (else its first file).
+    /// </summary>
+    internal static string Kept(string tab, string file) =>
+        tab == "readme" ? "" : "?tab=" + tab + (tab == "code" && file.Length is > 0 and <= 500 ? "&file=" + Uri.EscapeDataString(file) : "");
 
     /// <summary>The largest image of an archive a README shows (Docs/FROGDOC-MARKDOWN.md, « Images the package ships »).</summary>
     internal const int MaxReadmeImageBytes = 1024 * 1024;
@@ -476,7 +483,47 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             $"Downloads of the last {ChartWeeks} weeks",
             entry.Commands is { Count: > 0 } ? "frog tool install " + record.Package : "",
             (entry.Commands ?? []).Select(command => new CommandRow(command.Name, command.Description ?? "")).ToList(),
-            SandboxRows(SandboxOf(entry)));
+            SandboxRows(SandboxOf(entry)), SourceOf(entry.Repository, entry.Source));
+    }
+
+    /// <summary>
+    /// The side card's Source: the tag and short commit the version was published from (the publisher's word), a
+    /// link to that commit (else that tag) on the repository when it is on a forge whose addresses are known.
+    /// </summary>
+    internal static Link? SourceOf(string? repository, FrogPublishedSource? source)
+    {
+        if (source is null || (source.Commit is null && source.Tag is null))
+            return null;
+        string text = string.Join(" · ", new[] { source.Tag, source.Commit?[..12] }.OfType<string>());
+        return new Link(text, TreeUrl(repository, source) ?? "");
+    }
+
+    /// <summary>
+    /// The address of a commit (or a tag) on a repository of GitHub, GitLab or Codeberg; null elsewhere, where the
+    /// form of the address is not known.
+    /// </summary>
+    internal static string? TreeUrl(string? repository, FrogPublishedSource source)
+    {
+        if (SafeUrl.External(repository) is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
+            return null;
+        string path = uri.AbsolutePath.TrimEnd('/');
+        if (path.EndsWith(".git", StringComparison.Ordinal))
+            path = path[..^4];
+        if (path.Split('/', StringSplitOptions.RemoveEmptyEntries).Length < 2 || path.Contains("/-/", StringComparison.Ordinal))
+            return null;
+        string origin = uri.GetLeftPart(UriPartial.Authority);
+        string? commit = source.Commit is { } hash && FrogSources.IsCommit(hash) ? hash : null;
+        string? tag = source.Tag is { } name && FrogSources.IsTag(name) ? string.Join('/', name.Split('/').Select(Uri.EscapeDataString)) : null;
+        string? reference = commit ?? tag;
+        if (reference is null)
+            return null;
+        return uri.Host.ToLowerInvariant() switch
+        {
+            "github.com" => $"{origin}{path}/tree/{reference}",
+            "gitlab.com" => $"{origin}{path}/-/tree/{reference}",
+            "codeberg.org" => commit is not null ? $"{origin}{path}/src/commit/{commit}" : $"{origin}{path}/src/tag/{tag}",
+            _ => null,
+        };
     }
 
     /// <summary>How many weeks the side card's downloads chart shows.</summary>

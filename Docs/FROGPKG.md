@@ -70,7 +70,10 @@ grants in words (`nothing` when it grants nothing). A version that ships or buil
 libraries) carries a « native code » badge beside its name. Above the README, what changed since the previous
 version also lists the commands added and removed and every sandbox grant the commands gain (`fs cwd`, `net host`):
 an update that reaches further says so before it is installed. Cards carry a « commands » badge, the command names in
-its title. `GET /api/v2/packages/{name}` gives each version's `repository` and `homepage`.
+its title. `GET /api/v2/packages/{name}` gives each version's `repository` and `homepage`. Every tab shows the version
+chosen in the version menu, which keeps the tab (and the Code tab's file) from one version to another; the side card's
+Source is the tag and commit the version was published from (Docs/PACKAGES.md, `source`), a link to that commit on
+GitHub, GitLab or Codeberg, text elsewhere; the v2 API gives it as `source`.
 
 READMEs and docs pages are Frogdoc Markdown (Docs/FROGDOC-MARKDOWN.md): CommonMark with GitHub's tables, the
 package's own images (a README's from `/packages/{name}/{version}/assets/{path}`, checked by their first bytes, served

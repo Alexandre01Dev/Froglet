@@ -914,4 +914,14 @@ public static class FrogPublisher
         byte[] privateSeed, CancellationToken cancellationToken = default) =>
         registry.PublishAsync(preview.Archive, token,
             FrogSignatures.Sign(privateSeed, preview.Name, preview.Version, preview.Integrity), cancellationToken);
+
+    /// <summary>
+    /// Publishes a packed package, signed when <paramref name="privateSeed"/> is given, with the commit and tag it was
+    /// made from when <paramref name="source"/> is (<see cref="FrogSources"/>).
+    /// </summary>
+    public static Task<FrogPublishedVersion> PublishAsync(FrogPackPreview preview, IFrogRegistry registry, string? token,
+        byte[]? privateSeed, FrogPublishedSource? source, CancellationToken cancellationToken = default) =>
+        registry.PublishAsync(preview.Archive, token,
+            privateSeed is null ? null : FrogSignatures.Sign(privateSeed, preview.Name, preview.Version, preview.Integrity),
+            source, cancellationToken);
 }

@@ -322,6 +322,10 @@ MUTANTS = [
     ("M247", "Froglet.Registry/Web/WebAuth.cs", " &&\n            !context.Items.ContainsKey(InertKey))", ")", "a package's images never cached"),
     ("M248", "Froglet.Registry/Security/SafeMarkdownModel.cs", "if (tabs.Count is 0 or > MaxTabs ||", "if (tabs.Count is 0 ||", "a tab group of any size"),
     ("M249", "Froglet.Registry/Security/SafeMarkdownModel.cs", "string text = Label(PlainText(image), MaxBadgeText);", "string text = PlainText(image);", "a badge's text of any length"),
+    # Each version's source (feat/frogpkg-ui item 6): the Frog-Source header checked before it is kept and shown
+    ("M250", "Froglet.Packages/FrogSources.cs", "text is { Length: > 0 and <= MaxTag } && TagShape().IsMatch(text) &&", "text is { Length: > 0 and <= MaxTag } &&", "a tag of any characters kept and shown"),
+    ("M251", "Froglet.Packages/FrogSources.cs", "text is { Length: 40 or 64 } && text.All(", "text is not null && text.All(", "a commit of any length kept"),
+    ("M252", "Froglet.Registry/RegistryService.cs", "FrogSources.FromHeader(sourceHeader) ??\n            throw new RegistryException(400, $\"The {FrogSources.Header} header is malformed.\");", "FrogSources.FromHeader(sourceHeader);", "a malformed source published silently"),
 ]
 
 

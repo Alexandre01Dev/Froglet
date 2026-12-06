@@ -322,7 +322,7 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
     /// records the version in one transaction. A version published twice is a 409, whoever wins the race.
     /// </summary>
     public async Task<FrogPublishedVersion> PublishAsync(Caller caller, byte[] archive, string? signatureHeader, string? ip,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, string? sourceHeader = null)
     {
         if (!caller.May(TokenScopes.Publish))
             throw new RegistryException(403, "This token may not publish (its scopes do not include 'publish').");
@@ -423,8 +423,12 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
                 $"'{caller.User.Name}' signs their packages: this publish carries no signature. Publish with frog and your signing key.");
         }
 
+        // The commit and tag it was published from (Frog-Source): the publisher's word, kept when well formed.
+        FrogPublishedSource? source = sourceHeader is null ? null : FrogSources.FromHeader(sourceHeader) ??
+            throw new RegistryException(400, $"The {FrogSources.Header} header is malformed.");
+
         DateTimeOffset now = _time.GetUtcNow();
-        entry = entry with { Publisher = caller.User.Name, PublishedAt = now, Signature = signature };
+        entry = entry with { Publisher = caller.User.Name, PublishedAt = now, Signature = signature, Source = source };
         // Content-addressed: two racing publishes of the same name and version never overwrite each other's bytes.
         await blobs.PutAsync(ArchiveKey(entry.Integrity), archive, "application/zip", BlobCache.Immutable, cancellation).ConfigureAwait(false);
         string? readme = ReadReadme(archive);

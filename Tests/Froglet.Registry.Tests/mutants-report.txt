@@ -180,3 +180,8 @@ M246 killed by 1 test(s): ADocumentShowsAtMostItsShareOfImagesAndLinksTheRest �
 M247 killed by 1 test(s): AnAssetIsServedInertAndForGoodOnlyWhenItsBytesAreAnImage — a package's images never cached (Froglet.Registry/Web/WebAuth.cs, 11 s)
 M248 killed by 1 test(s): AGroupThatIsNotOnlyTabsOrHasTooManyIsShownAsItsContent — a tab group of any size (Froglet.Registry/Security/SafeMarkdownModel.cs, 11 s)
 M249 killed by 1 test(s): ABadgeIsDrawnFromItsTextAndFetchesNothing — a badge's text of any length (Froglet.Registry/Security/SafeMarkdownModel.cs, 12 s)
+
+# Each version's source, 2026-12-06 (PC, Windows; judged by VersionSourceTests): 3/3 killed
+M250 killed by 1 test(s): AMalformedSourceIsRefused(header: "tag=<script>") — a tag of any characters kept and shown (Froglet.Packages/FrogSources.cs, 80 s)
+M251 killed by 1 test(s): AMalformedSourceIsRefused(header: "commit=abc") — a commit of any length kept (Froglet.Packages/FrogSources.cs, 54 s)
+M252 killed by 3 test(s): AMalformedSourceIsRefused(header: "tag=<script>"); AMalformedSourceIsRefused(header: "commit=abc"); AMalformedSourceIsRefused(header: "branch=main") — a malformed source published silently (Froglet.Registry/RegistryService.cs, 82 s)

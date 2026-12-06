@@ -109,7 +109,8 @@ public static class SiteModels
         bool PublisherVerified, string Downloads, string License, IReadOnlyList<Capability> Capabilities,
         IReadOnlyList<Upstream> Upstreams, string Size, string Integrity, string IntegrityShort, string Docs, IReadOnlyList<Link> DocLinks,
         IReadOnlyList<Link> Owners, IReadOnlyList<Link> Keywords, Link? Repository, Link? Homepage, string Weekly,
-        IReadOnlyList<Bar> Weeks, string Chart, string ToolInstall, IReadOnlyList<CommandRow> Commands, IReadOnlyList<SandboxRow> Sandbox);
+        IReadOnlyList<Bar> Weeks, string Chart, string ToolInstall, IReadOnlyList<CommandRow> Commands, IReadOnlyList<SandboxRow> Sandbox,
+        Link? Source);
 
     /// <summary>One week of the downloads chart: its height from 0 to 8 (of the busiest week shown) and what it counts.</summary>
     public sealed record Bar(string Level, string Title);

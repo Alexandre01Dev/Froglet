@@ -75,6 +75,12 @@ public sealed record FrogPublishedVersion(
     /// <summary>The package's web page (the manifest's <c>homepage</c>), as the archive says; shown, never fetched.</summary>
     public string? Homepage { get; init; }
 
+    /// <summary>
+    /// The commit and tag the version was published from, as the publisher's frog read them (<see cref="FrogSources"/>);
+    /// null when it was not published from a clean Git work tree, or by a frog that predates it.
+    /// </summary>
+    public FrogPublishedSource? Source { get; init; }
+
     /// <summary>Whether this version is a pack's (Docs/DESIGN-PACKS.md).</summary>
     [JsonIgnore]
     public bool IsPack => Kind == PackKind;

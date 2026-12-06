@@ -457,7 +457,11 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             string? signatureHeader = request.Headers[FrogSignatures.Header];
             FrogSignature? signature = signatureHeader is null ? null : FrogSignatures.FromHeader(signatureHeader) ??
                 throw new FrogPackageException($"The {FrogSignatures.Header} header is malformed.");
-            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, signature, cancellation).ConfigureAwait(false);
+            // The commit and tag it was published from, likewise: kept when well formed, refused otherwise.
+            string? sourceHeader = request.Headers[FrogSources.Header];
+            FrogPublishedSource? source = sourceHeader is null ? null : FrogSources.FromHeader(sourceHeader) ??
+                throw new FrogPackageException($"The {FrogSources.Header} header is malformed.");
+            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, signature, cancellation, source).ConfigureAwait(false);
             return await WriteJson(response, 201, FrogJson.Serialize(published)).ConfigureAwait(false);
         }
 

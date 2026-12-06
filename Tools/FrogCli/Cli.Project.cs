@@ -83,7 +83,7 @@ internal sealed partial class Cli
         Section("Registry",
         [
             ("search <text>", "search for a package"),
-            ("publish [--dry-run]", "publish this project as a library"),
+            ("publish [--dry-run] [--no-source]", "publish this project as a library (with its Git commit and tag)"),
             ("registry serve", "host an HTTP registry on this machine"),
             ("registry token add <owner>", "create a publish or read token for that registry"),
             ("login [<url>] / logout", "store or remove your token for a registry"),

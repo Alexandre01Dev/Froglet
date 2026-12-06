@@ -297,6 +297,8 @@ fun MetaCard(model: m.PackageModel): Node {
     if (repository != null) { sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Repository</h3>{Outside(repository)}</section>); }
     const homepage = meta.homepage;
     if (homepage != null) { sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Homepage</h3>{Outside(homepage)}</section>); }
+    const source = meta.source;
+    if (source != null) { sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Source</h3>{Outside(source)}</section>); }
     sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Weekly downloads</h3>{Downloads(meta)}</section>);
     sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Signature</h3>{SignatureOf(meta.signature)}</section>);
     sections.add(<section class={s.metaSection}><h3 class={s.metaTitle}>Published</h3>{Published(meta)}</section>);

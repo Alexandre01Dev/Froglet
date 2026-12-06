@@ -134,13 +134,15 @@ public sealed partial class RegistryFixture : IAsyncDisposable
     public static byte[] Manifest(string name, string version = "1.0.0") =>
         Encoding.UTF8.GetBytes($"name {name}\nversion {version}\nlicense MIT\n");
 
-    public async Task<HttpResponseMessage> PublishAsync(string? token, byte[] archive, FrogSignature? signature = null)
+    public async Task<HttpResponseMessage> PublishAsync(string? token, byte[] archive, FrogSignature? signature = null, string? source = null)
     {
         using HttpRequestMessage request = new(HttpMethod.Put, "v1/packages") { Content = new ByteArrayContent(archive) };
         if (token is not null)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (signature is not null)
             request.Headers.TryAddWithoutValidation(FrogSignatures.Header, FrogSignatures.ToHeader(signature));
+        if (source is not null)
+            request.Headers.TryAddWithoutValidation(FrogSources.Header, source);
         return await Http.SendAsync(request);
     }
 
