@@ -122,6 +122,24 @@ public sealed class FletDependencyLock
     /// </summary>
     public IReadOnlyDictionary<string, string> Aliases { get; }
 
+    /// <summary>
+    /// The project's tools (<c>tools { alice.fmt = "^1.4" }</c>), each locked in a graph of its own — a tool is a
+    /// program of its own, so its dependencies never constrain the project's — that <c>frog x</c> runs at the locked
+    /// version. Written only when present.
+    /// </summary>
+    public IReadOnlyDictionary<string, FletDependencyLock> Tools { get; init; } = new Dictionary<string, FletDependencyLock>();
+
+    /// <summary>This lock with <paramref name="tools"/> as its tools.</summary>
+    public FletDependencyLock WithTools(IReadOnlyDictionary<string, FletDependencyLock> tools) =>
+        new(Requires, Packages, Aliases) { Tools = new SortedDictionary<string, FletDependencyLock>(tools.ToDictionary(), StringComparer.Ordinal) };
+
+    /// <summary>Whether the locked tools are exactly those of <paramref name="tools"/>, at the same ranges.</summary>
+    public bool MatchesTools(IReadOnlyList<FletProjectDependency> tools) =>
+        tools.Count == Tools.Count &&
+        tools.All(tool => Tools.TryGetValue(tool.Name, out FletDependencyLock? locked) &&
+                          locked.Requires.TryGetValue(tool.Name, out string? range) &&
+                          string.Equals(range, tool.Requirement, StringComparison.Ordinal));
+
     /// <summary>The name the lock pins <paramref name="name"/> under: its alias target, or the name itself.</summary>
     public string Canonical(string name) => Aliases.TryGetValue(name, out string? target) ? target : name;
 
@@ -210,6 +228,18 @@ public sealed class FletDependencyLock
                 writer.WriteStartObject("aliases");
                 foreach ((string alias, string target) in Aliases)
                     writer.WriteString(alias, target);
+                writer.WriteEndObject();
+            }
+            // Written only when the project declares tools, so every other lock keeps its exact earlier bytes.
+            if (Tools.Count > 0)
+            {
+                writer.WriteStartObject("tools");
+                foreach ((string name, FletDependencyLock tool) in Tools.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(name);
+                    using JsonDocument nested = JsonDocument.Parse(tool.ToBytes());
+                    nested.RootElement.WriteTo(writer);
+                }
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -328,7 +358,24 @@ public sealed class FletDependencyLock
             foreach (string required in requires.Keys)
                 Expect(names.Contains(aliases.GetValueOrDefault(required, required)), $"required package '{required}' is not pinned");
 
-            return new FletDependencyLock(requires, packages, aliases);
+            Dictionary<string, FletDependencyLock> tools = new(StringComparer.Ordinal);
+            if (root.TryGetProperty("tools", out JsonElement toolsElement))
+            {
+                Expect(toolsElement.ValueKind == JsonValueKind.Object, "'tools' must be an object");
+                foreach (JsonProperty property in toolsElement.EnumerateObject())
+                {
+                    Expect(FletPackageNaming.IsValid(property.Name), $"invalid tool name '{property.Name}'");
+                    Expect(property.Value.ValueKind == JsonValueKind.Object && !property.Value.TryGetProperty("tools", out _),
+                        $"the tool '{property.Name}' must be a lock of its own, without tools");
+                    FletDependencyLock? tool = Read(Encoding.UTF8.GetBytes(property.Value.GetRawText()), out string? toolError);
+                    Expect(tool is not null, $"the tool '{property.Name}': {toolError}");
+                    Expect(tool!.Requires.Count == 1 && tool.Requires.ContainsKey(property.Name),
+                        $"the tool '{property.Name}' must require itself and nothing else");
+                    Expect(tools.TryAdd(property.Name, tool), $"the tool '{property.Name}' is locked twice");
+                }
+            }
+
+            return new FletDependencyLock(requires, packages, aliases) { Tools = tools };
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {

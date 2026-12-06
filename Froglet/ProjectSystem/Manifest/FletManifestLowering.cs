@@ -147,6 +147,15 @@ internal sealed class FletManifestLowering
             case "upstream":
                 LowerUpstream(entry);
                 return;
+            case "commands":
+                LowerCommands(entry);
+                return;
+            case "sandbox":
+                LowerSandbox(entry);
+                return;
+            case "tools":
+                LowerTools(entry);
+                return;
             case "blackbox":
                 LowerBlackbox(entry);
                 return;
@@ -458,6 +467,104 @@ internal sealed class FletManifestLowering
             }
             if (RequireString(child.Value!, "a version range") is { } range)
                 Add([KeyWord(entry, "dependency"), child.Key.ToWord(), range], child.Value!.Span);
+        }
+    }
+
+    /// <summary>
+    /// <c>commands { fmt = main; lint { function = lint.main, description = "…" } }</c>, lowered to
+    /// <c>command fmt main</c> and <c>command lint lint.main "…"</c>.
+    /// </summary>
+    private void LowerCommands(FletManifestEntrySyntax entry)
+    {
+        const string form = "commands { fmt = main }";
+        if (!RequireBlock(entry, form))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            FletManifestWord command = KeyWord(child, "command");
+            if (child.Key.Kind == FletManifestValueKind.String)
+            {
+                Report(child.Key.Span, $"A command's name is a name, not a string: {child.Key.Text}.");
+                continue;
+            }
+            if (child.Shape == FletManifestEntryShape.Property)
+            {
+                if (RequireWord(child.Value!, "the command's function") is { } function)
+                    Add([command, child.Key.ToWord(), function], child.Key.Span);
+                continue;
+            }
+            if (child.Shape != FletManifestEntryShape.Block || child.Arguments.Count > 0)
+            {
+                Report(child.Key.Span,
+                    $"Write '{child.Key.Text} = main', or '{child.Key.Text} {{ function = main, description = \"…\" }}'.");
+                continue;
+            }
+            FletManifestValue? functionValue = null;
+            FletManifestValue? description = null;
+            bool valid = true;
+            foreach (FletManifestEntrySyntax part in child.Entries)
+            {
+                if (part.Shape != FletManifestEntryShape.Property || part.Key.Text is not ("function" or "description"))
+                {
+                    Report(part.Key.Span, "A command block has 'function = <name>' and, optionally, 'description = \"…\"'.");
+                    valid = false;
+                    continue;
+                }
+                if (part.Key.Text == "function")
+                    functionValue = part.Value;
+                else
+                    description = part.Value;
+            }
+            if (!valid)
+                continue;
+            if (functionValue is null)
+            {
+                Report(child.Key.Span, $"The command '{child.Key.Text}' needs 'function = <name>'.");
+                continue;
+            }
+            if (RequireWord(functionValue, "the command's function") is not { } name)
+                continue;
+            List<FletManifestWord> words = [command, child.Key.ToWord(), name];
+            if (description is not null)
+            {
+                if (RequireString(description, "the description") is not { } text)
+                    continue;
+                words.Add(text);
+            }
+            Add(words, child.Key.Span, string.Join(' ', words.Skip(1).Select(word => word.Text)));
+        }
+    }
+
+    /// <summary><c>sandbox { fs = [cwd], env = ["NO_COLOR"] }</c>, lowered to <c>sandbox fs cwd</c>, ….</summary>
+    private void LowerSandbox(FletManifestEntrySyntax entry)
+    {
+        if (!RequireBlock(entry, "sandbox { fs = [cwd], env = [\"NO_COLOR\"] }"))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            if (child.Shape != FletManifestEntryShape.Property || child.Key.Kind == FletManifestValueKind.String)
+            {
+                Report(child.Key.Span, $"Write '{child.Key.Text} = [values]': each sandbox key takes a list.");
+                continue;
+            }
+            Add([KeyWord(entry), KeyWord(child), .. Spread(child.Value!)], child.Value!.Span);
+        }
+    }
+
+    /// <summary><c>tools { alice.fmt = "^1.4" }</c>, lowered to <c>tool alice.fmt ^1.4</c>.</summary>
+    private void LowerTools(FletManifestEntrySyntax entry)
+    {
+        if (!RequireBlock(entry, "tools { alice.fmt = \"^1.4\" }"))
+            return;
+        foreach (FletManifestEntrySyntax child in entry.Entries)
+        {
+            if (child.Shape != FletManifestEntryShape.Property)
+            {
+                Report(child.Key.Span, $"Write '{child.Key.Text} = \"^1.2.0\"': a tool's package and its version range.");
+                continue;
+            }
+            if (RequireString(child.Value!, "a version range") is { } range)
+                Add([KeyWord(entry, "tool"), child.Key.ToWord(), range], child.Value!.Span);
         }
     }
 

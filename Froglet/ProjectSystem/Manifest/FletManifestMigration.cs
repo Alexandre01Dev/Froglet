@@ -335,6 +335,9 @@ public static class FletManifestMigration
         {
             "author" => "authors",
             "dependency" => "dependencies",
+            "tool" => "tools",
+            "command" => "commands",
+            "sandbox" => "sandbox",
             "feature" => "features",
             "package" => "extensions",
             "native" when words.Count > 2 => "native " + words[1].Text,
@@ -444,11 +447,26 @@ public static class FletManifestMigration
 
         string opener;
         Func<OldLine, IEnumerable<OutLine>> children;
-        if (group == "dependencies")
+        if (group is "dependencies" or "tools")
         {
-            opener = "dependencies";
+            opener = group;
             children = member => [new OutLine(2, Bare(member.Words![1].Text),
                 Quote(string.Join(' ', member.Words.Skip(2).Select(word => word.Text))), member.Comment)];
+        }
+        else if (group == "commands")
+        {
+            opener = "commands";
+            children = member => [member.Words!.Count == 4
+                ? new OutLine(2, null, $"{Bare(member.Words[1].Text)} {{ function = {Bare(member.Words[2].Text)}, " +
+                                       $"description = {Quote(member.Words[3].Text)} }}", member.Comment)
+                : new OutLine(2, Bare(member.Words[1].Text), Bare(member.Words[2].Text), member.Comment)];
+        }
+        else if (group == "sandbox")
+        {
+            opener = "sandbox";
+            children = member => [new OutLine(2, Bare(member.Words![1].Text),
+                "[" + string.Join(", ", member.Words.Skip(2).Select(word => word.Quoted ? Quote(word.Text) : Word(word.Text))) + "]",
+                member.Comment)];
         }
         else if (group == "features")
         {

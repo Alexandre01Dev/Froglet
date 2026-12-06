@@ -284,6 +284,15 @@ public static class FrogInstaller
         // verified — all before anything is unpacked.
         FrogNativeInstaller natives = FrogNativeInstaller.Plan(request, current, target, archives);
         target = await CheckSignaturesAsync(request, registry, current, natives.Lock, resolution, cancellationToken).ConfigureAwait(false);
+        // The project's tools are locked apart (FrogProjectTools): kept as they are for the tools the manifest still
+        // declares at the same range.
+        if (current is { Tools.Count: > 0 })
+        {
+            target = target.WithTools(current.Tools
+                .Where(pair => project.Package.Tools.Any(tool => tool.Name == pair.Key &&
+                    pair.Value.Requires.TryGetValue(tool.Name, out string? range) && range == tool.Requirement))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+        }
         byte[] targetBytes = target.ToBytes();
         bool lockChanges = current is null || !targetBytes.AsSpan().SequenceEqual(current.ToBytes());
         if (request.Frozen && lockChanges)

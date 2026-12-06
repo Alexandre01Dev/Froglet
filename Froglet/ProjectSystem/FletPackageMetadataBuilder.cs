@@ -19,7 +19,7 @@ internal sealed partial class FletPackageMetadataBuilder
     public static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry", "capabilities", "upstream"
+        "dependency", "native", "registry", "capabilities", "upstream", "command", "sandbox", "tool"
     };
 
     private string? _name;
@@ -45,7 +45,8 @@ internal sealed partial class FletPackageMetadataBuilder
         _name is null && _version is null && _froglet is null && _description is null && _license is null &&
         _authors.Count == 0 && _repository is null && _keywords.Count == 0 && _dependencies.Count == 0 &&
         _natives.Count == 0 && _nativeNames.Count == 0 && _registry is null && !_declaresCapabilities &&
-        _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0
+        _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0 &&
+        _commands.Count == 0 && _sandbox.Count == 0 && _tools.Count == 0
             ? FletPackageMetadata.Empty
             : new FletPackageMetadata(_name, _version, _froglet, _description, _license, _authors.ToArray(),
                 _repository, _keywords.ToArray(), _dependencies.ToArray(), _natives.ToArray(), _registry,
@@ -54,7 +55,10 @@ internal sealed partial class FletPackageMetadataBuilder
                 DeclaresCapabilities = _declaresCapabilities,
                 OptionalCapabilities = FletCapabilities.Normalize(_optionalCapabilities),
                 NativeDownloads = _downloads.ToArray(),
-                NativeSources = _sources.ToArray()
+                NativeSources = _sources.ToArray(),
+                Commands = _commands.ToArray(),
+                Sandbox = BuildSandbox(),
+                Tools = _tools.ToArray()
             };
 
     /// <summary>
@@ -88,10 +92,11 @@ internal sealed partial class FletPackageMetadataBuilder
         SourceText source,
         TextSpan span,
         DiagnosticBag diagnostics,
-        TextSpan? nameSpan = null)
+        TextSpan? nameSpan = null,
+        IReadOnlyList<FletManifestWord>? words = null)
     {
         string keyword = parts[0];
-        bool repeatable = keyword is "author" or "dependency" or "native" or "upstream";
+        bool repeatable = keyword is "author" or "dependency" or "native" or "upstream" or "command" or "sandbox" or "tool";
         if (!repeatable && !_seen.Add(keyword))
         {
             diagnostics.Report("FLET1517", $"The manifest already declares '{keyword}'.", source, span);
@@ -110,6 +115,9 @@ internal sealed partial class FletPackageMetadataBuilder
                 "registry" => "FLET1518",
                 "capabilities" => "FLET1519",
                 "upstream" => "FLET1520",
+                "command" => CommandCode,
+                "sandbox" => SandboxCode,
+                "tool" => ToolCode,
                 _ => "FLET1517"
             }, keyword == "capabilities"
                 ? $"'capabilities' needs at least one of {string.Join(", ", FletCapabilities.All)}; a package that " +
@@ -203,6 +211,18 @@ internal sealed partial class FletPackageMetadataBuilder
 
             case "upstream":
                 ParseUpstream(parts, line, source, span, diagnostics);
+                return;
+
+            case "command":
+                ParseCommand(words ?? Plain(parts, span), line, source, span, diagnostics);
+                return;
+
+            case "sandbox":
+                ParseSandbox(words ?? Plain(parts, span), source, span, diagnostics);
+                return;
+
+            case "tool":
+                ParseTool(parts, line, source, span, nameSpan ?? span, diagnostics);
                 return;
         }
     }

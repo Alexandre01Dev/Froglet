@@ -65,6 +65,15 @@ internal sealed partial class Cli
             ("install [--frozen]", "install what frog.lock pins, or create it"),
             ("update [package[@version]…]", "move to the newest allowed versions"),
             ("list", "show the dependency tree"),
+            ("x <command> [args…]", "run a command of a tool or dependency, as frog.lock pins it"),
+        ]);
+        Section("Command-line tools",
+        [
+            ("tool install <package>", "add a package's commands to your shell, sandboxed"),
+            ("tool update [package…]", "move tools to their newest versions (--frozen: nothing new)"),
+            ("tool uninstall <package>", "remove a tool and its commands"),
+            ("tool list", "the tools installed, their commands and what they may use"),
+            ("tool relink", "write every tool's command again"),
         ]);
         Section("Registry",
         [
@@ -224,6 +233,31 @@ internal sealed partial class Cli
             "and say how it comes in. No option lifts a 'forbid': only editing that line does.",
         ]),
         ["remove"] = ("remove <package>…", ["Removes the dependency from the manifest and uninstalls what is no longer needed."]),
+        ["tool"] = ("tool install <package>[@range] [--as <command>=<name>]… [--allow-capability <c>]… | update [package…] [--frozen] | uninstall <package> | list [--json] | relink",
+        [
+            "Installs a package's commands for your whole account, like npm i -g: each tool gets its",
+            "own environment in ~/.frog/tools/<package> (its own frog.lock), and each command a small",
+            "launcher in ~/.frog/bin. Nothing of the package runs while it installs.",
+            "",
+            "Before anything is in place frog shows the commands it adds and what they may reach",
+            "when you run them: capabilities (net, fs, env) narrowed by the package's sandbox lines to",
+            "endpoints, folders (the folder you run it in, the project, its own data folder, a",
+            "temporary folder) and variables; process and ffi are outside the sandbox. On a terminal",
+            "it asks; elsewhere --allow-capability <c> must name each capability.",
+            "",
+            "A command named like a program on your PATH, a shell builtin, or another tool's",
+            "command is refused, with the list: --as fmt=afmt installs it under another name.",
+            "",
+            "update asks again when a version wants more; --frozen fails instead. Cooldown,",
+            "signatures and checksums apply as for libraries.",
+        ]),
+        ["x"] = ("x [owner.name:]<command> [arguments…]  |  x --list",
+        [
+            "Runs a command of a tool the project declares (tools { alice.fmt = \"^1.4\" }) or of a",
+            "package it depends on, at the version frog.lock pins; every word after the command is",
+            "the command's. A tool frog.lock does not pin yet needs frog install: frog x never picks",
+            "a version itself. Two packages with the same command: frog x alice.fmt:fmt.",
+        ]),
         ["install"] = ("install [--frozen] [--allow-capability <c>]… [--allow-new] [--from-source | --prebuilt]",
         [
             "Installs exactly the versions in frog.lock; creates or completes the lock when the",

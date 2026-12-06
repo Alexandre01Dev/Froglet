@@ -77,6 +77,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "key" => await Key(),
             "yank" => await Yank(),
             "lower" => Lower(),
+            "tool" => await Tool(),
+            "x" => await X(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
@@ -91,7 +93,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help", "lower"
+        "registry", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help", "lower", "tool", "x"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
@@ -251,6 +253,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             });
             loader.Complete(success: true);
         }
+        // The project's tools (tools { … }), each locked apart in frog.lock.
+        IReadOnlyList<string> toolLines = await InstallProjectTools(project, scope.Registry);
 
         List<string> lines = [.. headline ?? []];
         foreach (FrogInstallChange change in report.Changes)
@@ -278,6 +282,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     _out.Dim("(" + FletCapabilities.Describe(capability) + ")"))));
         }
         lines.AddRange(NativeLines(report));
+        lines.AddRange(toolLines);
         // Where repackaged code comes from, for every package this install added or changed.
         foreach (FrogInstallChange change in report.Changes.Where(change => change.To is not null))
         {
@@ -752,7 +757,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     /// <paramref name="grants"/>: nothing unless given (<see cref="GrantsOf"/> reads the project's lines).
     /// </summary>
     private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
-        HttpFletModule http, string? platform = null, string? projectRoot = null, FletRuntimeGrants? grants = null)
+        HttpFletModule http, string? platform = null, string? projectRoot = null, FletRuntimeGrants? grants = null,
+        Froglet.StandardLibrary.Cli.StandardCliModule? cli = null)
     {
         FletHostBuilder builder = new();
         // include "tavern.dlg" as tavern;  — a file of a language declared as data (Docs/DESIGN-LANG-WORKBENCH.md).
@@ -778,6 +784,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             // std.fs and std.env: files and variables, within the project's 'capability fs|fs-read|env' lines.
             .AddModule(new Froglet.StandardLibrary.Files.StandardFsModule())
             .AddModule(new Froglet.StandardLibrary.Files.StandardEnvModule())
+            // std.cli: the arguments, standard error and input of a command-line program (frog tool, frog x).
+            .AddModule(cli ?? new Froglet.StandardLibrary.Cli.StandardCliModule())
             .AddForyModules()
             .AllowNativeLibraries(options =>
             {

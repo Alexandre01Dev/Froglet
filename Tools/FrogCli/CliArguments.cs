@@ -17,7 +17,7 @@ internal sealed class CliArguments
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
-    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg", "allow-capability" };
+    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg", "allow-capability", "as" };
 
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
@@ -120,6 +120,12 @@ internal sealed class CliArguments
                 result.Command = argument;
             else
                 result.Positionals.Add(argument);
+            // frog x <command> [args…]: what follows the command is the tool's, word for word, never frog's options.
+            if (result.Command == "x" && result.Positionals.Count == 1)
+            {
+                result.Passthrough.AddRange(args[(index + 1)..]);
+                break;
+            }
         }
         return result;
     }
