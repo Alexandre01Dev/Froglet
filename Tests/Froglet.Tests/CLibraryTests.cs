@@ -1984,7 +1984,6 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             ok 0
             ok 2
             status 2 FLET3303
-
             """.ReplaceLineEndings("\n"),
             BuildAndRun(compiler, library, CPrelude("tries") + JsonTryParseCMain).ReplaceLineEndings("\n"));
     }
