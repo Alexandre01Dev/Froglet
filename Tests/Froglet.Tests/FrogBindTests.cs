@@ -449,6 +449,7 @@ public sealed class FrogBindTests : IDisposable
     }
 
     private const string CountTypesHeader = """
+        #include <stddef.h>
         #include <stdint.h>
         #include <stdbool.h>
         int t_i8(char *b, int8_t n);
@@ -462,6 +463,7 @@ public sealed class FrogBindTests : IDisposable
         int t_double(int *v, double size);
         int t_bool(int *v, bool count);
         int t_ruled(int *v, uint32_t len);
+        int t_sized(int *v, size_t n);
         #ifdef T_IMPLEMENTATION
         int t_i8(char *b, int8_t n) { (void)b; return n; }
         int t_i16(char *b, int16_t n) { (void)b; return n; }
@@ -474,6 +476,7 @@ public sealed class FrogBindTests : IDisposable
         int t_double(int *v, double size) { (void)v; return (int)size; }
         int t_bool(int *v, bool count) { (void)v; return count; }
         int t_ruled(int *v, uint32_t len) { (void)v; return (int)len; }
+        int t_sized(int *v, size_t n) { (void)v; return (int)n; }
         #endif
         """;
 
@@ -483,7 +486,7 @@ public sealed class FrogBindTests : IDisposable
         string package = Path.Combine(_root, "types");
         Directory.CreateDirectory(Path.Combine(package, "vendor"));
         File.WriteAllText(Path.Combine(package, "vendor", "t.h"), CountTypesHeader);
-        await Bind(package, "lang c\nlib t\nheader vendor/t.h\nimplementation T_IMPLEMENTATION\nparam t_ruled v List<Int32>\n");
+        await Bind(package, "lang c\nlib t\nheader vendor/t.h\nimplementation T_IMPLEMENTATION\nparam t_ruled v List<Int32>\nparam t_sized v List<Int32>\n");
 
         string shim = Read(package, "shim/shim.c");
         foreach ((string function, string type, string limit) in new[]
@@ -493,7 +496,8 @@ public sealed class FrogBindTests : IDisposable
             ("t_i64", "int64_t", "INT64_MAX")
         })
             Assert.Contains($"    return {function}(b, ({type})(n > (size_t){limit} ? (size_t){limit} : n));\n", shim);
-        // A param rule's list is clamped the same way.
+        // A param rule's list is clamped the same way; a size_t count passes as it is.
+        Assert.Contains("    return t_sized(v, n);\n", shim);
         Assert.Contains("    return t_ruled(v, (uint32_t)(len > (size_t)UINT32_MAX ? (size_t)UINT32_MAX : len));\n", shim);
         string raw = Read(package, "t_raw.flet");
         Assert.Contains("    fun t_ruled(v: List<Int32>): Int32 as \"t_shim_t_ruled\"\n", raw);
@@ -1373,7 +1377,7 @@ public sealed class FrogBindTests : IDisposable
         // CRLF, comments and a compact layout are the same manifest; a missing 'native tally' is missing even beside tally_shim.
         File.Delete(legacy);
         File.WriteAllText(manifest, "project tally {\r\n    capabilities ffi // the binding's\r\n    native tally // the library\r\n" +
-            "    native tally_shim {source=\"shim\" files=[\"shim.c\"]}\r\n}\r\n");
+            "    native tally_shim { // built from shim/\r\n        source = \"shim\"\r\n        files = [\"shim.c\"]\r\n    }\r\n}\r\n");
         Assert.Empty((await bind.CheckAsync(CancellationToken.None)).ManifestProblems);
         File.WriteAllText(manifest, "project tally {\n    capabilities ffi\n    native tally_shim {source=\"shim\" files=[\"shim.c\"]}\n}\n");
         Assert.Equal(["project.pad lacks the library frog bind writes as: native tally"], (await bind.CheckAsync(CancellationToken.None)).ManifestProblems);

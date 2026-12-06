@@ -16,10 +16,14 @@ mutants Stryker ignores (outside the `mutate` list, or in a block another mutant
 |---|---|---|---|---|---|---|---|---|
 | 1 (46806b6…24ad0eb, the first tests) | all of `Bind/` (10 files) | 4739 | 2548 | 1547 | 3 | 998 | 664 | 48.3 % |
 | 2 (golden files, edges and cppedges fixtures, rule errors) | 7 files with the most survivors | 4836 | 2669 | 2125 | 3 | 541 | 240 | 73.2 % |
-| 3 (C and C++ type tables, names, write/check statuses, probe header) | @PASS3FILES@ | @PASS3@ |
+| 3 (project.pad, the package rule, counts; lines changed since 167c636) | the 230 changed lines of 5 files | 5037 | 236 | 189 | 1 | 46 | 10 | 77.2 % |
+| 4 (pass 3's survivor lines and the lines changed since d309e2b) | 54 lines of 4 files | 5046 | 116 | 109 | 1 | 6 | 0 | 94.8 % |
 
-Passes 2 and 3 follow the rule for the VM's shared heavy queue: a later pass mutates only the files that still had
-survivors (the `mutate` list of `stryker-config.json`), and each pass's count is in the table.
+Later passes follow the rules for the VM's shared heavy queue: pass 2 mutated only the files that still had survivors;
+passes 3 and 4 mutate only the lines that changed or still had survivors, each under 20 minutes (15 and 5). Stryker.NET
+takes them as character spans, `Bind/CBindPlanner.cs{12547..14423}{…}`, written into a copy of `stryker-config.json`
+from `git diff -U0 <previous pass>..HEAD`; "Created" counts every mutant of the files before that filter. The `mutate`
+list of `stryker-config.json` (7 files) is for the one full pass at the end of the lot.
 
 Pass 2, file by file:
 
@@ -33,11 +37,42 @@ Pass 2, file by file:
 | BindPlan.cs | 78 | 0 | 55 | 5 | 56.5 % |
 | FrogBind.cs | 108 | 0 | 79 | 41 | 47.4 % |
 
-@PASS3TABLE@
+Passes 3 and 4, file by file:
+
+| File | Pass 3: killed / timeout / survived / not covered | Score | Pass 4: killed / timeout / survived / not covered | Score |
+|---|---|---|---|---|
+| BindWriter.cs | 32 / 0 / 1 / 0 | 97.0 % | 4 / 0 / 0 / 0 | 100 % |
+| CBindPlanner.cs | 104 / 1 / 32 / 8 | 72.4 % | 82 / 1 / 5 / 0 | 94.3 % |
+| CTypes.cs | 2 / 0 / 0 / 0 | 100 % | — | — |
+| FrogBind.cs | 41 / 0 / 11 / 0 | 78.8 % | 17 / 0 / 1 / 0 | 94.4 % |
+| FrogBindRules.cs | 10 / 0 / 2 / 2 | 71.4 % | 6 / 0 / 0 / 0 | 100 % |
+
+Pass 3's 56 survivors and uncovered mutants were the count words and count limits no test named, a float or bool after
+a buffer, two buffers in one function, an unnamed buffer, a `param` rule on another function's parameter of the same
+name, manifests with CRLF, comments or a compact layout, a missing `native lib` beside its shim, two manifest problems,
+two defines, and the `package` rule's errors and settings line; tests now name each (b592810). Three were equivalent
+and the code was simplified instead (the `wrapped` flag, the manifest-name prefix, the compact join).
+
+Pass 4's 6 survivors: 4 are equivalent: `narrowCounts.Count >= 0` (an empty set changes nothing),
+`narrowCounts.Clear()` and `index++` removed (the function is skipped before anything is written, and the count after a
+buffer is never a pointer), and `words.Count >= 1` (the same as `> 0`). The other 2, a `param` rule's list before a
+`size_t` in a shim and a comment inside a manifest block, are killed by two tests added after pass 4; each was checked
+by applying the mutant by hand and running its test, which fails.
 
 ## Defects the new tests found (all fixed)
 
-Found while writing the tests for passes 2 and 3, each now covered by a test:
+Found while writing the tests for passes 2 to 4, each now covered by a test:
+
+- **A buffer and a narrower count could overrun the list** (`char *buffer, uint32_t capacity` became `ref List<UInt8>`
+  beside a free `capacity: UInt32`, found by LilyFrame). It is one list clamped by the shim when the shim is the
+  library, else skipped with the rule that binds it as it is.
+- **A `param … List<T>` rule before a narrower count passed a size_t where the library takes its own type** (wrong on
+  Apple arm64, where stack arguments are packed at their size): the shim clamps it, and without a shim the rule is an
+  error that says to write `ref List<T>`.
+- **A pointer and a size_t limit were merged into a list** (`lfjs_new(void *user, size_t memory_limit)`): a size_t is a
+  count only when named like one. **A typedef of size_t (`z_size_t`) was not a size_t.**
+- **`frog bind --check` looked only for `froglet.fletproj`**, and a `native lib { linux-x64 = … }` block did not count as
+  the library's line.
 
 - **A committed file held a path of the machine that wrote it.** A record with an anonymous member was skipped with
   clang's spelling of the member's type, `(anonymous at /home/…/x.h:3:9)`, so `frog bind --check` failed on any other
@@ -67,8 +102,8 @@ Found while writing the tests for passes 2 and 3, each now covered by a test:
 
 ## The remaining mutants, by class
 
-The survivors left after pass 2 in the files pass 3 did not mutate again (BindWriter, CHeaderReader), and those pass 3
-left, fall into these classes. They were read one by one; none hides a wrong binding.
+The survivors left after pass 2 in the code passes 3 and 4 did not mutate again, and the equivalent ones pass 4 left,
+fall into these classes. They were read one by one; none hides a wrong binding.
 
 - **Equivalent: `ConfigureAwait(false)` → `true`** (about 30). frog bind runs on the CLI, with no synchronization
   context: both continue on the thread pool.
