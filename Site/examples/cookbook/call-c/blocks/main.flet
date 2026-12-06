@@ -1,0 +1,28 @@
+// Read a file in blocks of 8 bytes: C's fread fills a buffer the program sized.
+extern "c" {
+    handle File close fclose
+    fun fopen(path: String, mode: String): File?
+    // A ref List passes the pointer alone; a plain List would pass the pointer and the count.
+    fun fread(ref buffer: List<UInt8>, size: UInt64, count: UInt64, file: File): UInt64
+}
+
+File? opened = fopen("pond.txt", "rb")
+if (opened != null) {
+    using var file = opened {
+        List<UInt8> buffer = []
+        var total = 0
+        var blocks = 0
+        while (true) {
+            buffer.resize(8, 0)
+            var read = Int(fread(ref buffer, 1, 8, file))
+            if (read == 0) {
+                break
+            }
+            buffer.truncate(read)
+            blocks += 1
+            total += read
+            print(blocks, read, "[" + fromUtf8(buffer).replace("\n", "/") + "]")
+        }
+        print(total, "bytes in", blocks, "blocks")
+    }
+}

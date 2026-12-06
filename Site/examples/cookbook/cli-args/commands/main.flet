@@ -1,0 +1,26 @@
+// One event per command; --invoke may be given several times and runs them in order:
+//   frog run main.flet --invoke add --arg "buy flies" --invoke add --arg "clean the pond" --invoke done --arg 1 --invoke list
+event add(task: String)
+event done(number: Int)
+event list()
+
+List<String> tasks = []
+Set<Int> finished = Set<Int>()
+
+on add(task) {
+    tasks.add(task)
+}
+
+on done(number) {
+    if (number < 1 || number > tasks.length) {
+        throw Error("Usage", "there is no task ${number}: the list has ${tasks.length}")
+    }
+    finished.add(number)
+}
+
+on list() {
+    for (i in 0..tasks.length) {
+        var mark = if (finished.contains(i + 1)) "x" else " "
+        print("[${mark}] ${i + 1}. ${tasks[i]}")
+    }
+}

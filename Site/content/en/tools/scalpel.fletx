@@ -1,0 +1,536 @@
+// covers: tools.scalpel tools.scalpel.overview tools.electron.scalpel tools.scalpel.groups-and-roles
+// covers: tools.scalpel.platform-readers tools.froglight.scalpel-proc tools.scalpel.froglight-scalpel-proc
+// covers: tools.scalpel.cli.common tools.scalpel.cli.list tools.scalpel.cli.measure tools.scalpel.cli.watch
+// covers: tools.scalpel.cli.trend tools.scalpel.cli.compare tools.scalpel.cli.read tools.scalpel.cli.help
+// covers: tools.scalpel.cli.schema tools.scalpel.skill tools.scalpel.legacy-cases tools.scalpel.menu
+// covers: tools.scalpel.window.launch tools.scalpel.window.running-trees tools.scalpel.window.tree
+// covers: tools.scalpel.window.beyond-memory tools.scalpel.window.process tools.scalpel.window.heaps
+// covers: tools.scalpel.window.frames tools.scalpel.window.pick tools.scalpel.window.compare tools.scalpel.window.panes
+// covers: tools.scalpel.window.unbound-run tools.scalpel.window.run-log tools.scalpel.window.self
+// covers: tools.scalpel.window.chrome tools.scalpel.window.windows-measures tools.scalpel.history
+// covers: tools.scalpel.v1 tools.scalpel.v3 tools.scalpel.v3.native-std-system
+// covers: tools.scalpel.reports.overview tools.scalpel.reports.inputs tools.scalpel.reports.sections
+// covers: tools.scalpel.reports.bounds tools.scalpel.reports.compare tools.scalpel.reports.example
+// covers: tools.scalpel.reports.saved-pane tools.scalpel.reports.json tools.scalpel.reports.samples
+// covers: tools.scalpel.reports.reader-library tools.scalpel.reports.tracy-menu tools.scalpel.reports.tracy-timeline-bounds
+// covers: tools.scalpel.reports.tracy-converter tools.scalpel.reports.tracy-wasm tools.scalpel.reports.not-yet
+// covers: tracing.scalpel.tracy-json-shape testing.scalpel.reports-tests
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Planned, Term, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Scalpel says what a running program's memory is made of. It finds the process trees worth measuring (an
+            app on LilyFrame's FrogLight or unbound-electron, an Electron app, a Chromium app), gives each process of a
+            tree its role, and cuts each process's memory into groups: JavaScript heap, DOM, native heap, graphics,
+            code and data, mapped files, stacks, page tables. It can measure once, watch what grows, compare two
+            measures, and go beyond memory (CPU, GPU, energy, disk, network, threads). It also reads what a program
+            left behind, with no access to the program: a trace, logs, a black box report, a Tracy capture.
+        </p>
+        <p>
+            Scalpel has a window, a terminal interface, and commands that print text for people or one JSON document
+            for scripts and AI agents. It is also a showcase of Froglet: its report reader is a Froglet library, its
+            third window is an HTML page driven by a Froglet script, and its fourth is written in Froglet's own markup
+            and styles (<Xref page="ui/scalpel-case-study">Case study: Scalpel v4</Xref>). It is a tool, not a part of
+            the language.
+        </p>
+        <Note>
+            Scalpel lives in the LilyFrame repository,
+            in <code>native/unbound-electron/tools/</code>, and runs with Node.js
+            from <code>native/unbound-electron</code>: <code>node tools/scalpel.cjs …</code>. Its package names it as
+            the <code>scalpel</code> command. The window needs FrogLight built; the commands do not.
+        </Note>
+
+        <h2>Ways to run it</h2>
+        <table>
+            <thead><tr><th>Command</th><th>What opens</th></tr></thead>
+            <tbody>
+                <tr><td><code>node tools/scalpel.cjs</code></td><td>the window, when FrogLight is built and there is a terminal to start from; else the terminal interface</td></tr>
+                <tr><td><code>node tools/scalpel.cjs --window [--lang fr] [files…]</code></td><td>the window</td></tr>
+                <tr><td><code>node tools/scalpel.cjs --window --v3 [files…]</code></td><td>the window drawn by an HTML page and a Froglet script; files or folders open report panes</td></tr>
+                <tr><td><code>{"node tools/scalpel.cjs --menu [--pid <pid>] [--every 5] [--json out.json] [--top 4] [--lang fr]"}</code></td><td>the interface in the terminal</td></tr>
+                <tr><td><code>node tools/scalpel.cjs list|measure|watch|compare|read|help …</code></td><td>a command, for scripts and agents</td></tr>
+                <tr><td><code>{"node tools/scalpel.cjs --pid <pid>"}</code></td><td>the tree below a running process, measured now, as a table</td></tr>
+                <tr><td><code>{"node tools/scalpel.cjs --case <name> <command…> …"}</code></td><td>programs started, left to settle, sampled and stopped (below)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Scalpel only reads. It never stops, signals or attaches to a process it measures, and it leaves itself
+            (and what it runs to read) out of a tree it runs inside, such as an agent's shell under its app.
+        </p>
+
+        <h2>What it reads, on each system</h2>
+        <ul>
+            <li><strong>macOS</strong>: each process's footprint as the system's <code>footprint</code> tool charges
+                it, cut into its categories, with <code>ps</code> and <code>lsof</code>; with <code>--hardware</code>,
+                also <code>osascript</code>, <code>ioreg</code> and <code>nettop</code>. Measuring another user's processes
+                needs <code>sudo</code>.</li>
+            <li><strong>Windows</strong>: a footprint is the private bytes and the GPU's memory (dedicated and shared),
+                not cut further, because Windows says no more without reading each region. The process table, command
+                lines, GPU counters and modules come from <code>froglight --scalpel-proc</code> (below), or from a
+                hidden PowerShell with an older FrogLight or <code>SCALPEL_PROC=powershell</code>. No environment is
+                read, so no heap folder.</li>
+            <li><strong>Linux</strong>: <code>/proc</code>, with kernel threads left out, and each
+                process's <code>smaps</code> by category (heap, V8's and PartitionAlloc's mappings, stacks, libraries'
+                data, mapped files, the GPU driver), plus the DRM clients' GPU memory.</li>
+        </ul>
+        <p>
+            A process's <Term id="footprint">footprint</Term> is what it wrote, plus what was compressed or swapped:
+            Activity Monitor's Memory column on macOS. Measured on Windows, a lone Node process is one category:
+        </p>
+        <Code text={"\$ node tools/scalpel.cjs measure --pid 12272\npid 12272 sample 1/1: 1 processes, 15.0 MB\npid 12272: 1 process, 15 MB footprint (MB)\n  role                 ×   total │   other\n  main                 1      15 │      15\n  ────────────────────────────────────────\n  all                  1      15 │      15\n\npid 12272, the biggest categories of each role (MB):\n  main               private memory 15"}/>
+
+        <h3>Groups, categories and roles</h3>
+        <table>
+            <thead><tr><th>Group (key)</th><th>Categories in it</th></tr></thead>
+            <tbody>
+                <tr><td>JS heap (<code>js</code>)</td><td>V8's pages: <code>App-Specific Tag 16</code>, shown as <code>V8 heap [tag 16]</code>; <code>V8 heap</code> on Linux</td></tr>
+                <tr><td>DOM (<code>dom</code>)</td><td>Blink's garbage-collected heap, Oilpan: <code>App-Specific Tag 13</code></td></tr>
+                <tr><td>native heap (<code>native</code>)</td><td><code>malloc</code> zones, Tags 14 and 15, PartitionAlloc</td></tr>
+                <tr><td>graphics (<code>graphics</code>)</td><td>IOSurface, IOAccelerator, textures owned unmapped, Core Animation, Core Graphics, Core Image, Image IO, Core UI, ColorSync; <code>GPU dedicated memory</code> and <code>GPU shared memory</code> on Windows</td></tr>
+                <tr><td>code and data (<code>code</code>)</td><td>binaries' written pages (<code>__DATA</code>…), dyld, Alloc Once, library data</td></tr>
+                <tr><td>mapped files (<code>files</code>)</td><td>files mapped and written to</td></tr>
+                <tr><td>stacks (<code>stacks</code>), page tables (<code>tables</code>), other (<code>other</code>)</td><td>the rest</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Each process gets a role: main, window, renderer, gpu, utility, extension host, launcher… FrogLight's
+            processes are told apart: a window, a view host, an inspector window, and a process started
+            with <code>--app-name X</code> is labelled X. With <code>UNBOUND_ELECTRON_HEAP_STATS</code> set (Scalpel sets
+            it for what it starts), each unbound-electron isolate writes its V8 heap space by space;
+            with <code>FROGLIGHT_STATS</code> each FrogLight window writes how it draws
+            (<Xref page="tools/froglight">FrogLight's variables</Xref>).
+        </p>
+
+        <h2>Commands for scripts and agents</h2>
+        <p>
+            Every command takes <code>--format text|json</code> (text by default) and <code>{"--json <file>"}</code>,
+            which also writes the JSON document to a file (<code>--json -</code> prints it, as <code>--format
+            json</code>). With <code>--format json</code>, standard output holds exactly one JSON document; progress
+            lines go to standard error. Durations are written <code>500ms</code>, <code>5s</code>, <code>2m</code>, <code>1h</code>,
+            or a number of seconds. A first word that is not an option is a command, so a typo is a usage error:
+        </p>
+        <Code text={"\$ node tools/scalpel.cjs mesure\nscalpel: unknown command mesure: list, measure, watch, compare, read, help (node tools/scalpel.cjs help)\n\$ echo \$?\n2"}/>
+        <table>
+            <thead><tr><th>Exit code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>done; also a watch cut short by Ctrl-C, or whose process ended after its first sample (its <code>ended</code> says so)</td></tr>
+                <tr><td>1</td><td>it could not be measured: no such process, it ended, an unsupported system, a file unreadable</td></tr>
+                <tr><td>2</td><td>the command line is wrong</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A failure is a document too when JSON was asked; its <code>code</code> is one
+            of <code>usage</code>, <code>no-process</code>, <code>gone</code>, <code>unsupported</code>, <code>file</code>, <code>failed</code>:
+        </p>
+        <Code text={"\$ node tools/scalpel.cjs measure --pid 999999 --format json\nscalpel: no process 999999\n{\n  \"schema\": \"scalpel/1\",\n  \"command\": \"measure\",\n  \"error\": {\n    \"code\": \"no-process\",\n    \"message\": \"no process 999999\"\n  }\n}\n\$ echo \$?\n1"}/>
+
+        <h3>list</h3>
+        <Code text={"node tools/scalpel.cjs list [--processes] [--filter <text>] [--limit <n>]"}/>
+        <p>
+            The trees running now that are worth measuring, each with its pid, kind
+            (<code>unbound-electron</code>, <code>froglight</code>, <code>electron</code> or <code>chromium</code>), name, number of processes, resident
+            memory (RSS, in MB, from <code>ps</code>) and CPU (percent of one core). <code>--processes</code> lists every
+            process instead (program, role, tree, RSS, CPU), tree by tree, the main process first, at
+            most <code>--limit</code> (50). <code>--filter</code> keeps what matches a pid, name, label, program, role or
+            tree, in any case. In JSON, <code>view</code> is <code>trees</code> (each <code>{"{ pid, kind, name, label, processes, rss, cpu, pids, native, jsBridge, bundle, vscode, except }"}</code>,
+            where <code>except</code> names trees below it listed apart) or <code>processes</code> (with <code>total</code>, <code>shown</code>, and each <code>{"{ pid, program, role, rss, cpu, tree, kind, top }"}</code>). It works
+            wherever <code>ps</code> does, and on Windows.
+        </p>
+
+        <h3>measure</h3>
+        <Code text={"node tools/scalpel.cjs measure --pid <pid>… [--picked] [--samples <n>] [--interval <d>] [--top <n>] [--hardware] [--categories]"}/>
+        <table>
+            <thead><tr><th>Option</th><th>Meaning</th><th>Default</th></tr></thead>
+            <tbody>
+                <tr><td><code>--pid</code></td><td>the process whose tree to measure, its descendants with it; repeat for another tree</td><td>required</td></tr>
+                <tr><td><code>--picked</code></td><td>the <code>--pid</code> processes alone, as one set, without their descendants</td><td></td></tr>
+                <tr><td><code>--samples</code>, <code>--interval</code></td><td>how many samples, how far apart; medians are reported</td><td>1, 2s</td></tr>
+                <tr><td><code>--top</code></td><td>each role's biggest categories</td><td>4</td></tr>
+                <tr><td><code>--hardware</code></td><td>also CPU (performance and efficiency cores apart), GPU, GPU memory, energy, disk, network and threads, by process; a second longer</td><td></td></tr>
+                <tr><td><code>--categories</code></td><td>each process's own categories, not only the tree's</td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            The JSON has <code>groups</code> (each key and label, in order), <code>hardwareUnits</code> with <code>--hardware</code>,
+            and <code>cases</code>, keyed <code>pid 123</code> or <code>picked 1,2,3</code>. A case holds its pid or pids,
+            the command, <code>samples</code>, <code>processes</code>, <code>footprint</code> and <code>groups</code> (medians,
+            MB), <code>roles</code> (count, footprint, groups, biggest categories), <code>heaps</code> (V8 spaces,
+            bytes), <code>lastProcesses</code>, <code>windows</code> (FrogLight frames), <code>categories</code> (summed, biggest
+            first) and <code>hardware</code>.
+        </p>
+
+        <h3>watch</h3>
+        <Code text={"node tools/scalpel.cjs watch --pid <pid> [--for <d>] [--every <d>] [--top <n>] [--hardware]"}/>
+        <p>
+            Samples a tree every <code>--every</code> (5s) for <code>--for</code> (60s), to find a leak. Ctrl-C ends
+            it early and reports what was sampled. The JSON gives <code>ended</code> (<code>done</code>, <code>gone</code> or <code>interrupted</code>), a one-sentence <code>summary</code>, then a fit for the
+            tree's <code>total</code>, each group and each role (a role absent at a sample counts 0), the <code>--top</code> (5)
+            processes and categories that changed most (categories that moved 50 KB at least), the pids that came
+            and went, and the <code>series</code> of samples.
+        </p>
+        <p>
+            A fit is <code>{"{ samples, start, end, min, max, change, slope, r2, trend }"}</code>: <code>change</code> is
+            end minus start, <code>slope</code> a least-squares line's in MB a minute, <code>r2</code> how well the line
+            explains the samples, from 0 to 1. <code>trend</code> is <code>noisy</code> when the value moved (from least to
+            most, 5% of its mean and 1 MB at least) but the line explains it badly (r² under 0.5, from 4
+            samples); else <code>flat</code> when the line's change is under 1 MB or 1% of the mean, whichever is more;
+            else <code>growing</code> or <code>shrinking</code>; <code>unknown</code> with one sample. The same rule,
+            written in Froglet:
+        </p>
+        <Example id="tools/scalpel/trend"/>
+        <p>
+            Four samples at least are needed to tell a trend from noise; one sample is a snapshot.
+        </p>
+
+        <h3>compare</h3>
+        <Code text={"node tools/scalpel.cjs compare <a> <b> [--top <n>]"}/>
+        <p>
+            <code>b</code> against <code>a</code>. Each is a pid, measured now, or a JSON file Scalpel wrote
+            (<code>measure</code>'s, <code>--json</code>'s, the window's); <code>file.json#case</code> picks a case other
+            than the first. The JSON gives where each came from, a <code>summary</code>,
+            then <code>{"{ a, b, change, pct }"}</code> for the total, the number of processes, each group and each
+            role, and the <code>--top</code> (10) categories that changed most, by 50 KB at least. <code>change</code> is
+            b minus a; <code>pct</code> is in percent of a, null when a is under 0.5 MB.
+        </p>
+
+        <h3>read</h3>
+        <Code text={"node tools/scalpel.cjs read <path> [--with <path>]… [--against <path>]… [--rows <n>]"}/>
+        <p>
+            Reads and interprets files (below): <code>--with</code> adds a file or folder to the same
+            report, <code>--against</code> compares another report with it, figure by figure, and <code>--rows</code> is
+            the number of rows shown of each table (12). The JSON holds <code>paths</code>, <code>rows</code>, the
+            reader's <code>report</code>, and <code>sources</code>: the text of every line the report points to,
+            keyed <code>"file:line"</code>. It reads files only, and works on every system. One of the samples, read:
+        </p>
+        <Code text={"\$ node tools/scalpel.cjs read tools/scalpel-report/samples/ScalpelSample-20261203-145403 --rows 4\nScalpelSample — slow frame (logs, black box summary, trace)\n  .frog-trace-report: black-box-marker, 1 line\n  logs.txt: logs, 10 lines\n  resume.md: black-box-summary, 42 lines\n  trace.json: trace, 1067 lines\n\nSummary\n  !  ScalpelSample. The black box wrote this report because of: slow frame — frame of 82.1 ms (threshold 50 ms).  [resume.md:3]\n     What was recorded covers 1.74 s, from 14:54:01.463 to 14:54:03.206, on 2026-12-03.  [trace.json:6, trace.json:850]\n     201 frames: median 2.20 ms, 95 % under 2.21 ms, longest 82.1 ms at 14:54:02.628.  [trace.json:606]\n  !  1 frame is slow: 50.0 ms or more (the black box's threshold).  [trace.json:606]\n  !  pool_mb goes from 80.8 MB to 152.8 MB (+72 MB), highest 152.8 MB at 14:54:03.206.  [trace.json:851, trace.json:1066]\n  !! 2 errors and 6 warnings in 10 log lines, 2 different messages.  [logs.txt:6]\n…\nFrames\n  The slowest frames\n     At | Frame | What ran in it (own time) | Markers and logs in it\n     14:54:02.628 | 82.1 ms | compile water.frag 70.0 ms (85 %), 6.0 MB allocated; outside any zone 9.88 ms (12 %)  [trace.json:606, trace.json:609]\n…"}/>
+
+        <h3>help</h3>
+        <p>
+            <code>help [command]</code> prints the commands, their options with defaults, the units and the exit
+            codes; with <code>--format json</code> the same as data
+            (<code>usage</code>, <code>commands</code>, <code>common</code>, <code>durations</code>, <code>exitCodes</code>, <code>errorCodes</code>, <code>macOS</code>).
+        </p>
+
+        <h3>The scalpel/1 documents</h3>
+        <p>
+            Every document starts with <code>schema</code> (<code>"scalpel/1"</code>), <code>command</code>, <code>taken</code> (ISO
+            8601) and <code>units</code>, which says in words what each kind of number is in. Memory is in MB (1 MB is
+            1,048,576 bytes) of footprint; <code>rss</code> is resident MB; <code>cpu</code> is percent of one
+            core; <code>heaps</code> are bytes; <code>hardware</code> uses <code>hardwareUnits</code> (cores busy, a share of the
+            GPU's time, watts, bytes a second); times are seconds; slopes MB a minute. Numbers that are not whole are
+            rounded to three decimals. <code>scalpel/1</code> changes only by adding a field, a command or an option;
+            renaming, removing or changing a unit would be <code>scalpel/2</code>. A test pins every document's keys.
+        </p>
+        <Note>
+            The documents (docs/scalpel-cli.md) and the agent skill still say
+            that <code>measure</code>, <code>watch</code> and <code>compare</code> are for macOS only. The commands' own help
+            says macOS, Windows and Linux, and <code>measure</code> runs on Windows, as shown above.
+        </Note>
+
+        <h3>The agent skill</h3>
+        <p>
+            <code>native/unbound-electron/skills/scalpel/</code> is a skill for AI agents: a <code>SKILL.md</code> and a
+            runner, <code>scalpel.cjs</code>, that works from wherever the folder is linked (an agent's skills folder,
+            for one). It tells an agent to always pass <code>--format json</code>, what each command costs
+            (<code>list</code> instant, <code>measure</code> about a second, <code>watch</code> its <code>--for</code>, <code>compare</code> about a second a pid), three recipes ("Why does this app use so much memory?", "Does it
+            leak?", "Did my change help?"), how to read the categories, and its rules: read only, no <code>sudo</code> unless
+            asked, footprint rather than RSS, one sample is a snapshot, saved documents in a scratch folder. It does not
+            know <code>read</code> yet.
+        </p>
+
+        <h3>Cases, the first way to run it</h3>
+        <Code text={"node tools/scalpel.cjs [--runs 1] [--at 40000] [--samples 3] [--interval 2000] [--top 4] [--json out.json]\n    --case <name> <command…> [--case <name> <command…>]…"}/>
+        <p>
+            Each case is started, left to settle for <code>--at</code> milliseconds, sampled <code>--samples</code> times,
+            each <code>--interval</code> milliseconds apart, and stopped; the cases take turns, run after run, and the median of
+            all samples is reported, as a table of roles by groups for each case, side by side.
+            The option <code>{"--user-agent <value>"}</code> sets the user agent of every unbound-electron run started from Scalpel; empty, LilyFrame's
+            own.
+        </p>
+        <Warning>
+            Here <code>--at</code> and <code>--interval</code> are milliseconds, while the commands take durations
+            (<code>2s</code>). <code>--interval 2000</code> is two seconds here, and 2,000 seconds to <code>measure</code>.
+        </Warning>
+
+        <h2>The window</h2>
+        <p>
+            The window is an app on unbound-electron drawn by FrogLight (the first version, v1, which lays out every
+            screen). Its model, <code>tools/scalpel-ui.cjs</code>, is shared with the terminal interface. Its own title
+            bar holds the title, an icon and the window buttons (left on macOS, right on Windows), with a glow behind it
+            tinted by where you are: the accent on the list, a tree's colour (purple for unbound-electron, and one each
+            for FrogLight, Electron and Chromium), two colours on a comparison, a warning colour on an experimental
+            run. The footer's keys are buttons: a click presses them. The theme is the system's, light or dark
+            (<code>d</code> cycles). The interface speaks English, French, Spanish, German or Portuguese
+            (<code>--lang</code>, <code>L</code>, or the picker, remembered); names of roles, categories, V8 spaces and
+            units stay as they are, and the printout and the JSON stay English.
+        </p>
+        <table>
+            <thead><tr><th>Variable</th><th>Effect</th></tr></thead>
+            <tbody>
+                <tr><td><code>SCALPEL_WINDOW_V3=1</code></td><td>the v3 window, as <code>--v3</code></td></tr>
+                <tr><td><code>SCALPEL_RENDERER=cpu</code></td><td>FrogLight's CPU renderer for the window only, on Windows (unless <code>FROGLIGHT_RENDERER</code> is set); Direct3D 11 by default</td></tr>
+                <tr><td><code>SCALPEL_WINDOW_SPAWN=1</code></td><td>on Windows, the window's main process in a child process rather than in the command's Node</td></tr>
+                <tr><td><code>SCALPEL_PROC=powershell</code></td><td>Windows' process reader through PowerShell instead of FrogLight</td></tr>
+                <tr><td><code>SCALPEL_TRACE=1</code></td><td>each input and view, with its time, on standard error</td></tr>
+                <tr><td><code>SCALPEL_LOGS</code></td><td>the folder of experimental runs' logs</td></tr>
+                <tr><td><code>SCALPEL_TRACY_EXPORT</code></td><td>the Tracy converter (below)</td></tr>
+                <tr><td><code>SCALPEL_WINDOW_TEST</code></td><td>test steps, for Scalpel's own tests</td></tr>
+            </tbody>
+        </table>
+
+        <h3>Screens and keys</h3>
+        <table>
+            <thead><tr><th>Screen</th><th>What it shows</th><th>Keys</th></tr></thead>
+            <tbody>
+                <tr><td>Running trees</td><td>every tree, biggest first, with its processes and memory: the footprint without GPU memory first, the whole with it in parentheses, in gold. FrogLight shows as <code>FrogLight · native</code> or <code>unbound-electron (FrogLight)</code>; Electron apps (VS Code among them) are named after their bundle. Refreshed every 5 s (2 s at least). On macOS footprints are read every 10 s at most and the GPU part every 30 s; before, and off a Mac, RSS is shown and said so. Under 820 px a row takes two lines</td><td>↑ ↓ and Enter or 1-9 open a tree; <code>p</code> types a pid; <code>s</code> picks processes; <code>n</code> opens in a new pane; <code>x</code> an experimental run; <code>c</code> compares</td></tr>
+                <tr><td>A tree</td><td>the footprint, then by role, process, group, category and V8 space, each line with MB, its share and a bar; cards for the measures, a summary, the change since a mark, role and group tables, the windows' frames; rows with sparklines of the last 60 samples. Narrow panes drop bars, then shares</td><td>Enter or → opens a line, ← closes, <code>e</code> opens all, <code>g</code> groups first, <code>t</code> the role table, <code>v</code>/<code>V</code> beyond memory, <code>i</code> a process, <code>h</code> heaps, <code>f</code> frames, <code>?</code> meanings, <code>r</code> samples now, <code>a</code> auto on or off (on, every 5 s), + and − the interval, <code>m</code> marks a sample (<code>u</code> unmarks), <code>s</code> saves JSON (<code>{"scalpel-<tree>-<time>.json"}</code>), <code>q</code> back</td></tr>
+                <tr><td>Beyond memory</td><td>the same tree sized by CPU (performance and efficiency cores apart), GPU time, GPU memory, energy, disk, network or threads, a tab each, and the whole machine's; tiles of the last minute</td><td><code>v</code>, <code>V</code></td></tr>
+                <tr><td>A process</td><td>every category of one process, biggest first, and its share of the machine, a tile per measure</td><td><code>i</code></td></tr>
+                <tr><td>Heaps</td><td>unbound-electron isolates' V8 heaps, space by space (old, code, large objects, young generation…), and how much of each is live</td><td><code>h</code></td></tr>
+                <tr><td>Frames</td><td>a FrogLight window's frames: frames a second, frames over 16.7 ms, work and gap percentiles, the last interval's work by stage (input, steps, scripts, view, draw, present), the slowest frames against a 16.7 ms line. Read from the <code>{"<pid>-window.json"}</code> files FrogLight writes under <code>FROGLIGHT_STATS</code></td><td><code>f</code></td></tr>
+                <tr><td>Picked by hand</td><td>every process of every tree, filtered (<code>/</code>) and ticked (space), summed as one tree</td><td><code>s</code></td></tr>
+                <tr><td>Compare, split view</td><td>two trees or picks side by side, by group, role and category, in MB and %; <code>w</code> splits them, each side with its own open lines, one side with the keys (Tab or click)</td><td><code>c</code>, <code>w</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Scalpel's own tree comes last, tagged <code>self</code>: from the launcher down to its window, without the
+            readers it runs. Started from a terminal inside another app's tree, it is cut out of that tree.
+        </p>
+
+        <h3>Panes</h3>
+        <p>
+            The window tiles like a tiling window manager. <code>n</code> opens a tree in a new pane beside the one with
+            the keys (side by side when wider than tall, else stacked), with its own model, keys, history and automatic
+            sampling; the title bar's two split buttons split the focused pane. Alt+arrow moves the focus; Alt+Shift+arrow
+            or dragging a divider resizes (a share from 0.12 to 0.88; a double click evens it). A pane moves by its grip,
+            or Ctrl-drag anywhere: dropped on a side it shares that place, in the middle it swaps; Escape puts it back.
+            A pane's × closes it, and closing the last one quits. Under 600 px the bar shrinks; under 400 the split
+            buttons go. Panes are window-only.
+        </p>
+
+        <h3>An experimental run on unbound-electron</h3>
+        <p>
+            <code>x</code> on an Electron app starts it a second time on unbound-electron, from its own bundle (unpacked
+            to a scratch folder, with a scratch home and profile, in its own process group), and compares it with
+            itself; <code>q</code> stops and deletes it. A confirmation says it is not the best way to optimise an app
+            (only the interface is compiled). Chromium apps are told why not. VS Code runs isolated (portable mode, its
+            own data and extensions folders, no extension, no updates or telemetry). A settings card, kept per app,
+            passes FrogLight's options (network mode, zooms, wheel, scrollbar, colour scheme, renderer, folder access,
+            clipboard grants, or free text) and unbound-electron's variables (JS flags, utility threads, locale, quiet,
+            user agent); <code>default</code> passes nothing. The run's log keeps its last 5,000 lines and shows the
+            last 400; lines can be picked (click, Shift-click, drag, Ctrl+A) and copied. The newest ten runs' logs are
+            kept, in <code>SCALPEL_LOGS</code> or a temporary folder.
+        </p>
+
+        <h3>The terminal interface</h3>
+        <p>
+            <code>--menu</code> draws the same interface in the terminal, in raw mode, and gives the terminal back as it
+            was. It has the same keys for the list, a tree, beyond memory, a process, heaps, frames, picking, comparing
+            and the split view; not panes. Scalpel's own tree shows as <code>[self]</code>.
+        </p>
+
+        <h3>Three windows</h3>
+        <ul>
+            <li><strong>v1</strong> (<code>tools/scalpel-window</code>): an HTML page drawn by FrogLight, an Electron main
+                process and a preload script. The only one that lays out every screen.</li>
+            <li><strong>v3</strong> (<code>tools/scalpel-window/v3</code>): v1's page and style sheet, with its logic
+                in a Froglet script of about 2,300 lines using <code>std.dom</code> (<Xref page="web/dom">the DOM API</Xref>), plus the report and Tracy views. The main
+                process sends it views, tiling, theme and words as JSON; it sends input back. It draws only what changed
+                and runs nothing at rest. It is built as a native library, <code>frog build --lib v3/scalpel.flet -o
+                .lily/froglet --shared</code> in <code>tools/scalpel-window</code> (on Windows with
+                MinGW's <code>bin</code> on the path), and the window gets the <code>froglet-native</code> grant. Screens it does not
+                lay out yet say <code>Not laid out by scalpel v3 yet</code>; its captures match v1's at 99.98 to 100%.</li>
+            <li><strong>v4</strong>: the same in <code>.fletx</code> components and MOSS styles, also built as a static
+                site that reads reports. It is on a branch; <Xref page="ui/scalpel-case-study">the case
+                study</Xref> describes it. v2 was dropped (<Xref page="history/tried-and-dropped">Tried and
+                dropped</Xref>).</li>
+        </ul>
+        <Upcoming branch="feat/fletx-moss">
+            In LilyFrame: v3 runs natively without Node. The main process's work moves to a Froglet driver shared with
+            v4, reaching the system through <code>std.system</code>; v3 starts it when FrogLight grants it
+            (<code>froglight --app --grant froglet-native --grant system</code>), else it waits for Electron's messages.
+            The automatic theme follows the system, and the window's button band takes its colour from the page's
+            two <code>theme-color</code> meta elements. On Windows, Scalpel then shows memory as the Task Manager does:
+            trees sorted by private working set ("In RAM now"), the commit charge beside it ("Committed"); on Linux,
+            private memory rather than RSS; and GPU memory as each process's total committed.
+        </Upcoming>
+
+        <h3>History</h3>
+        <p>
+            Each pane keeps its last 60 samples, two minutes at 2 s, oldest dropped first; the sparklines draw them.
+            A paged list kept on disk could replace it
+            (<Xref page="perf/paged-collections">paged collections</Xref>).
+        </p>
+
+        <h2>Reading reports</h2>
+        <p>
+            Scalpel reads what a process left behind and says what happened, first in a sentence, then by section;
+            every statement names the files and lines it comes from. In the window, <code>o</code> opens files with the
+            system's dialog (folders too on macOS), <code>c</code> on a report compares it with another, a button beside
+            a statement shows its source line under the pane's bar (again, or Escape, hides it), <code>q</code> goes
+            back, and <code>t</code> opens the Tracy menu. Two reports side by side are two panes. On the command
+            line, <code>read</code> gives the same as text or JSON.
+        </p>
+
+        <h3>What is read</h3>
+        <p>
+            What a file is comes from its content, never from its name.
+        </p>
+        <table>
+            <thead><tr><th>Kind</th><th>What</th></tr></thead>
+            <tbody>
+                <tr><td><code>trace</code></td><td>Chrome trace events, as an object (<code>traceEvents</code>) or a list: complete zones, begin and end, instants, counters, names. The black box's <code>trace.json</code>, a browser's or Node's trace, a Tracy capture exported as JSON</td></tr>
+                <tr><td><code>logs</code></td><td>text lines that start with a time, as the black box's <code>logs.txt</code> and most programs write them; a line without a time goes with the line above (a stack trace)</td></tr>
+                <tr><td><code>json-logs</code></td><td>one JSON object a line, or a list of them; time, level, message and category found under their usual names</td></tr>
+                <tr><td><code>black-box-summary</code>, <code>black-box-marker</code></td><td>a black box report's <code>resume.md</code> and <code>.frog-trace-report</code></td></tr>
+                <tr><td><code>memory-map</code>, <code>heap-profile</code></td><td>FrogLight's <code>FROG_MEMORY_MAP=1</code> and <code>FROG_HEAP_PROFILE=1</code> output, among the program's other lines</td></tr>
+                <tr><td><code>scalpel-export</code></td><td>a JSON file Scalpel wrote; a saved pane is shown again</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A black box report's folder (<Xref page="perf/black-box">The black box</Xref>) is read whole, on one
+            clock: a log line names the zone and the frame it fell in. A trace and logs without the summary are tied
+            by the log lines both hold; files that share no clock are read apart, with a note.
+        </p>
+
+        <h3>What is said</h3>
+        <table>
+            <thead><tr><th>Section</th><th>What</th></tr></thead>
+            <tbody>
+                <tr><td>Summary</td><td>what happened (the black box's reason, a crash), when, how long, and the first statement of each section</td></tr>
+                <tr><td>Frames</td><td>count, median, 95 %, longest; slow ones (the black box's threshold, else three times the median, 16.7 ms at least); the ten slowest with what ran in each</td></tr>
+                <tr><td>Zones</td><td>the longest, where the time goes by own time (with what was allocated), the most repeated</td></tr>
+                <tr><td>Memory</td><td>each counter from first to last, its highest, its largest step and the zone across it; memory maps as tables</td></tr>
+                <tr><td>Errors and warnings</td><td>grouped by message, with count, first and last</td></tr>
+                <tr><td>Time line</td><td>errors, warnings, markers, slow frames and a crash, in order</td></tr>
+                <tr><td>Processes</td><td>a Scalpel export's cases, by role and process</td></tr>
+                <tr><td>The black box's own summary</td><td><code>resume.md</code>'s sections as written</td></tr>
+                <tr><td>Comparison</td><td>two reports: every figure both have, with the change</td></tr>
+            </tbody>
+        </table>
+        <p>
+            With nothing opened, <code>o</code> shows an example, a small real black box report, under a banner that
+            says it is an example and not your data; the first real report replaces it. <code>s</code> on a live tree
+            saves the pane as drawn; given back, it shows again exactly as it was, with nothing sampled and nothing to
+            unfold; a cut or altered file is refused whole. The reader's sentences are English; the interface around
+            them follows the window's language.
+        </p>
+
+        <h3>Bounds</h3>
+        <p>
+            A file that is cut, malformed or too large gives a note and what could be read before the fault; nothing
+            throws. One file: 32 MiB of text. One report: 64 files, 64 MiB together. JSON: 64 levels of nesting,
+            1,500,000 values. 200,000 trace events; 200,000 log lines of 2,000 characters; 1,000,000 numbered lines; a
+            saved pane's view, 4,000,000 characters. Only regular files are read (not a device, not a folder inside a
+            folder), and a file's size is checked before it is read. Numbers are integers: times in microseconds,
+            sizes in bytes, counters in thousandths, sums under 9e15 so that they are exact in a web build.
+        </p>
+
+        <h3>The report's JSON</h3>
+        <Code text={"{ version: 1, title, subtitle,\n  files: [{ name, kind, size, lines }],\n  notes: [{ level, text, file, line }],\n  sections: [{ id, title,\n              statements: [{ text, tone, refs }],\n              tables: [{ title, columns, numeric, more, rows: [{ cells, share, tone, depth, refs }] }],\n              series: [{ name, first, highest, last, change, times, values, refs }] }],\n  metrics: [{ key, label, value, unit }],\n  pane }"}/>
+        <p>
+            A ref is <code>{"{ file, line }"}</code>, a line from 1 (0 is the whole file). <code>tone</code> and <code>level</code> are <code>error</code>, <code>warning</code>, <code>info</code> or <code>debug</code>. <code>share</code> is a bar's length per
+            thousand, -1 for none. Times are microseconds, a series' values thousandths, a zone's length nanoseconds.
+        </p>
+
+        <h3>Samples</h3>
+        <p>
+            <code>tools/scalpel-report/samples/</code> holds one file of each kind: two real black box reports (a slow
+            frame, 240 frames and a 70 ms shader compile; and a crash by a segmentation fault), a Node trace, a real
+            Linux <code>measure --hardware</code> output, a real Tracy capture (357 KB) and its export, and hand-made
+            files (a trace in list form, JSON logs, text logs, a Tracy export, a FrogLight memory map).
+        </p>
+        <Code text={"\$ node tools/scalpel.cjs read tools/scalpel-report/samples/logs-pino.ndjson --rows 3\nlogs-pino.ndjson (JSON logs)\n  logs-pino.ndjson: json-logs, 50 lines\n\nSummary\n     What was recorded covers 11.00 s, from 13:20:00.000 to 13:20:11.000, on 2026-12-03.  [logs-pino.ndjson:1, logs-pino.ndjson:50]\n  !! 4 errors and 5 warnings in 50 log lines, 3 different messages.  [logs-pino.ndjson:28]\n…"}/>
+
+        <h3>Tracy captures</h3>
+        <p>
+            <code>t</code> opens the Tracy menu, a capture's own screen; a capture given on the command line or
+            with <code>o</code> goes there by itself, and an example capture shows when there is none.
+        </p>
+        <table>
+            <thead><tr><th>View</th><th>What</th></tr></thead>
+            <tbody>
+                <tr><td>1 Time line</td><td>zones by thread, a row per depth, frames above as bars (slow ones marked), lock waits and holds coloured. + and − zoom, ← and → move, 0 shows all; a frame's bar zooms onto it; a block says what, when, and its Froglet source file and line, and zooms when pressed again</td></tr>
+                <tr><td>2 Frames</td><td>count, median, 95 %, the slowest with what ran</td></tr>
+                <tr><td>3 Zones</td><td>statistics by zone (times, total, mean, worst, source), the longest, where the time goes, the most repeated</td></tr>
+                <tr><td>4 Plots and memory</td><td>each plot from first to last with its largest step; what is still allocated at the end, by place, and what grew</td></tr>
+                <tr><td>5 Locks</td><td>waits, time waited, longest wait, time held, source</td></tr>
+                <tr><td>6 Messages</td><td>grouped, and in order with their zone and frame</td></tr>
+                <tr><td>7 Summary</td><td>what the reader says of it all</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The time line never holds more than the pane shows: zones narrower than a column that fall in the same
+            column and row become one block that says how many they are, and a window holds at most 6,000 blocks. Each
+            zoom asks the reader for the new window; the page gets blocks, never the capture. Zone lengths are kept in
+            nanoseconds. Not read: single allocations, call stacks, GPU zones, context switches; the time line is not
+            dragged with the mouse.
+        </p>
+        <p>
+            A capture exported as JSON must be Chrome trace events with <code>otherData.source</code> set
+            to <code>"tracy"</code>: zones <code>ph: "X"</code> with <code>args.file</code> and <code>args.line</code>; frames
+            with <code>cat: "frame"</code>; plots <code>ph: "C"</code>; messages <code>ph: "i"</code>, <code>cat: "log"</code>,
+            with <code>args.level</code> and <code>args.text</code>; a lock waited for <code>cat: "lock-wait"</code> and
+            held <code>cat: "lock-hold"</code>, named after the lock; and a root
+            member <code>{"memory: [{ zone, file, line, bytes, count, grew }]"}</code>, the places still holding memory at
+            the end.
+        </p>
+        <Upcoming branch="feat/froglet-tracy">
+            A capture in Tracy's own format (<code>.tracy</code>) is recognised by its first bytes and handed to a
+            converter, <code>frog-tracy-export</code>, built in the Froglet repository on that branch (Tracy 0.14.1)
+            and not shipped with Scalpel: <code>SCALPEL_TRACY_EXPORT</code> must name it,
+            else <code>tools/scalpel-report/bin/tracy-export</code> is tried. It is run apart from Scalpel's process,
+            as <code>{"tracy-export <capture> [--from <µs>] [--to <µs>] [--max-events <n>]"}</code>, and given two minutes
+            and 32 MiB of output; asked for 150,000 events at most, it keeps the longest, and a zoom asks again. It
+            refuses captures newer than 0.14.1 or older than 0.11, reads no GPU zones, sampling or context switches,
+            and loads the whole capture in its own memory. Without it, the pane says the file is a Tracy capture and
+            what to do.
+        </Upcoming>
+        <Planned>
+            The converter compiled to WebAssembly, so that the site reads <code>.tracy</code> files; until then the site
+            reads JSON exports only and says so. Also planned: files dropped on the window, the reader's sentences in
+            the window's language, the reader built by the C backend, a folder in the Open dialog on Windows and Linux,
+            the Tracy menu's missing views, and the skill knowing <code>read</code>.
+        </Planned>
+
+        <h3>The reader is a Froglet library</h3>
+        <p>
+            <code>tools/scalpel-report/</code> is plain Froglet: text in, typed values out, no file, process or system
+            call. <code>reader.flet</code> recognises and reads (<code>readAll(names, texts)</code> gives a bag of files,
+            notes, zones, markers, counters, log lines, facts, memory rows, cases and panes), <code>interpret.flet</code> works
+            out the report (<code>interpret(bag)</code>, <code>compare(a, b)</code>), <code>report.flet</code> holds its shapes
+            and writes JSON, <code>timeline.flet</code> answers a window of the time line, <code>scan.flet</code> is its own
+            JSON reader, which keeps what it read before a fault, and <code>scalpel_report.flet</code> is the entry other
+            hosts call (<code>read</code>, <code>readOne</code>, <code>compare</code>, <code>limits</code>, <code>open</code>, <code>timeline</code>).
+            Its web build, <code>built/scalpel_report.mjs</code> (126 KiB), is committed and run in Scalpel's main
+            process; <code>node tools/scalpel-report/build.cjs</code> rebuilds it and <code>--check</code> compares. The
+            only part that touches the disk is <code>tools/scalpel-report.cjs</code>.
+        </p>
+        <Warning>
+            The C backend cannot build the reader yet: it has no lists of records that hold text
+            (<code>FLETC1501</code>). The virtual machine and the web build can.
+        </Warning>
+        <p>
+            It is tested by <code>frog test tools/scalpel-report</code> (63 Froglet tests), 30 Node tests (every input
+            kind, figures equal to the engine's <code>resume.md</code>, every reference pointing at a real line, and
+            hostile input: cut files, malformed JSON, nesting of 200,000, 32 MiB, a binary file, a device, a dangling
+            link), hand-made mutants, and off-screen pictures of the pane. The whole Scalpel suite is 189 Node tests.
+        </p>
+
+        <h2>froglight --scalpel-proc</h2>
+        <p>
+            On Windows, Scalpel reads processes through FrogLight run in a mode that opens no window, engine or page.
+            It reads one request a line on standard input, answers each, and ends each answer
+            with <code>{"<<end id>>"}</code>; a verb it does not know, or that fails, answers nothing before that line. It ends
+            with its input. It needs 10 to 11 MB of private memory, where the PowerShell it replaced needed 100 to 125,
+            and reads the process table in 10 to 15 ms. On other systems it exits.
+        </p>
+        <Code text={"froglight --scalpel-proc\n<id> processes          the process table (NtQuerySystemInformation), command lines\n<id> gpu                GPU memory by process (PDH counters)\n<id> engines            GPU engine time by process\n<id> modules <pid>      a process's modules\n<id> machine            the display adapters (SetupAPI)"}/>
+        <p>
+            Command lines are said as <code>ps</code> says them: forward slashes, no <code>.exe</code>, no
+            quotes. <Xref page="tools/froglight">FrogLight's page</Xref> lists its other options.
+        </p>
+    </Page>;
+}

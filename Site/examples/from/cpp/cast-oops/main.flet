@@ -1,0 +1,2 @@
+var ratio = 2.75
+var whole = (Int) ratio

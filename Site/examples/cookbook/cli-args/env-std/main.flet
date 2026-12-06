@@ -1,0 +1,9 @@
+include std.env as env;
+
+var level = env.get("FROG_LEVEL") ?? "1"
+print("level", level)
+try {
+    print("${env.get("PATH")}")
+} catch (e: Error) {
+    print(e.code)
+}

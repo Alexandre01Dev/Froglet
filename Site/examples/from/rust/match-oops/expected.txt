@@ -1,0 +1,7 @@
+error FLET1254: Match on 'Light' is not exhaustive; missing: Amber.
+  --> main.flet:4:12
+  |
+4 |     return match (light) {
+  |            ^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

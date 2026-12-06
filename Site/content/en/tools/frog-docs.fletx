@@ -1,0 +1,339 @@
+// covers: docs-tooling.doc-model docs-tooling.frog-docs.adapters docs-tooling.frog-docs.ai-mode
+// covers: docs-tooling.frog-docs.build docs-tooling.frog-docs.check docs-tooling.frog-docs.config
+// covers: docs-tooling.frog-docs.conventions docs-tooling.frog-docs.doc-tags-question
+// covers: docs-tooling.frog-docs.interface-i18n docs-tooling.frog-docs.mcp docs-tooling.frog-docs.security
+// covers: docs-tooling.frog-docs.site docs-tooling.frog-docs.theme-tokens docs-tooling.frog-docs.tool-install
+// covers: docs-tooling.frog-docs.validate docs-tooling.frogdoc.api-json
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/docs"]}>
+        <p>
+            frog-docs is the documentation tool of the libraries around Froglet, whatever their language: C, Rust,
+            C#, and Froglet through <code>frog doc</code>. It reads a library's Markdown and its sources, and writes
+            a doc package: Markdown pages, an <code>api.json</code> that describes every public symbol, and a
+            small <code>frogdoc.json</code>, in the format <code>frogdoc/1</code>. People, AI tools and the frogpkg
+            registry read that package as it is. frog-docs also checks the documentation for continuous
+            integration, serves it to AI tools, and can export a static site from it.
+        </p>
+        <p>
+            The format itself (its manifest, paths, limits, links, anchors, images and codes) is described
+            in <Xref page="tools/packages/docs">documenting a package</Xref>, with <code>frog doc</code>, which
+            writes a Froglet package's documentation. This page is the tool.
+        </p>
+
+        <h2>Installing it</h2>
+        <p>
+            frog-docs is one Rust program, with no Node and no network at run time. It has no released binaries
+            yet: it is built from its repository with Cargo.
+        </p>
+        <Code text={"cargo build --release                                              # target/release/frog-docs\ndotnet build adapters/csharp -c Release -o target/csharp-adapter   # optional: for C# libraries"}/>
+        <p>
+            The C# adapter, <code>frog-docs-csharp.dll</code>, is its only .NET part; frog-docs calls it only when it
+            finds a C# project. Its tests find it through <code>FROG_DOCS_CSHARP</code>. It was checked on Windows on
+            2026-12-03: checkouts with CRLF and with LF line endings give the same package.
+        </p>
+
+        <h2>Commands</h2>
+        <Code text={"frog-docs build --root path/to/lib --out lib.frogdoc   # the doc package (or --out folder)\nfrog-docs validate lib.frogdoc --json                  # check a package\nfrog-docs check --root path/to/lib --deny              # CI: undocumented symbols, links, examples, package\nfrog-docs mcp lib.frogdoc                              # MCP server on stdio; also a folder of packages\nfrog-docs site --root lib.frogdoc --out site           # optional static site (site/<version>/index.html)\nfrog-docs extract --root path/to/lib                   # api.json only\nfrog-docs schema [--manifest]                          # the JSON Schemas of api.json and frogdoc.json"}/>
+        <table>
+            <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>build --root R --out P</code></td><td>writes the doc package: the folder <code>P</code> (default <code>frogdoc</code>), or an archive when <code>P</code> ends in <code>.frogdoc</code>. The package is validated before it is reported written</td></tr>
+                <tr><td><code>site --root R --out O [--version-name V]</code></td><td>the static site in <code>O/V/</code> (default <code>site</code>, and the package's version or <code>dev</code>); <code>R</code> may be a library, a package folder or a <code>.frogdoc</code></td></tr>
+                <tr><td><code>check --root R [--deny] [--json] [--out folder]</code></td><td>the checks below, on a site built in a temporary folder (or <code>--out</code>)</td></tr>
+                <tr><td><code>validate P [--json]</code></td><td>checks a package folder or a <code>.frogdoc</code> archive</td></tr>
+                <tr><td><code>extract --root R [-o model.json]</code></td><td>the model alone, to standard output or a file</td></tr>
+                <tr><td><code>schema [--manifest]</code></td><td>the JSON Schema of <code>api.json</code>, or of <code>frogdoc.json</code></td></tr>
+                <tr><td><code>mcp P</code></td><td>an MCP server on standard input and output (below)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>build</code>, <code>site</code>, <code>check</code> and <code>extract</code> share these options:
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>--root R</code></td><td>the library's folder, holding <code>README.md</code>, <code>docs/</code> and <code>frog-docs.toml</code>; the current folder by default</td></tr>
+                <tr><td><code>--model M.json</code></td><td>adds a ready-made model, such as the output of <code>frog doc --json</code>; repeatable</td></tr>
+                <tr><td><code>--untrusted</code></td><td>the registry's mode: no toolchain runs (no Cargo, no dotnet, no example compiler) and no SVG is copied. A <code>.frogdoc</code> given as <code>--root</code> is always read this way</td></tr>
+                <tr><td><code>--no-adapters</code></td><td>reads only the Markdown and the <code>--model</code> files</td></tr>
+                <tr><td><code>--no-examples</code></td><td>compiles no example; they are then written "not compiled" (not for <code>extract</code>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>build</code> ends with one line, <code>{"<name> <version>: <n> pages, <n> files, frogdoc/1 → <out>"}</code>,
+            after a warning for each example that does not compile and each warning of the package. Exit codes: 0
+            when done; 1 when <code>check --deny</code> found a problem or <code>validate</code> refused the package;
+            2 on an error, printed as <code>frog-docs: …</code>.
+        </p>
+
+        <h2>What it reads</h2>
+        <p>
+            Nothing has to be configured. frog-docs reads, by convention:
+        </p>
+        <table>
+            <thead><tr><th>Source</th><th>Becomes</th></tr></thead>
+            <tbody>
+                <tr><td><code>README.md</code> (or <code>docs/index.md</code>)</td><td>the home page</td></tr>
+                <tr><td><code>docs/**/*.md</code></td><td>guides, sorted by name (<code>01-install.md</code> before <code>10-faq.md</code>), each titled by its first <code># Title</code></td></tr>
+                <tr><td><code>CHANGELOG.md</code></td><td>the changelog page</td></tr>
+                <tr><td><code>include/**/*.h</code></td><td>the C API, from <code>///</code> or <code>{"/** */"}</code> comments</td></tr>
+                <tr><td><code>Cargo.toml</code> or <code>bindings/rust/Cargo.toml</code></td><td>the Rust API, from rustdoc's JSON (a nightly toolchain; formats 50 to 70)</td></tr>
+                <tr><td>the only <code>.csproj</code> under <code>bindings/csharp</code></td><td>the C# API, from its XML documentation</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A Froglet library is read by frog itself: <code>frog doc --json</code> writes the model, and frog-docs
+            takes it with <code>--model</code> or the <code>models</code> key below.
+        </p>
+
+        <h2>frog-docs.toml</h2>
+        <p>
+            An optional file at the library's root. Every key is optional.
+        </p>
+        <Code text={"[package]\nname = \"pond\"                  # default: Cargo.toml's name, else the folder's\nversion = \"0.1.0\"              # default: a VERSION file, else Cargo.toml, else \"dev\"\nsummary = \"One sentence.\"      # default: Cargo.toml's description, else the docs' first sentence\nlicense = \"…\"\nrepository = \"https://…\"\nsource_url = \"https://…/src/tag/v{version}/{path}#L{line}\"   # links to the source\nchangelog = \"CHANGELOG.md\"\n\n[site]\ntitle = \"pond\"                 # default: the package's name\nlogo = \"docs/logo.png\"         # PNG, JPEG, WebP or SVG, 64 KiB at most, embedded in the pages\naccent = \"#185e3b\"             # brought to WCAG AA contrast in both themes\nlang = \"en\"                    # \"en\" or \"fr\": the interface's language (default: detected)\nbase_url = \"https://…\"         # absolute links in llms.txt (default: relative)\nversioned = true\n\n[nav]\nguides = [\"docs/install.md\", \"docs/concepts.md\"]   # the order (default: all of docs/, by name)\n\n[api.c]\nheaders = [\"include/pond.h\"]   # default: include/**/*.h\ninclude_dirs = [\"include\"]     # to compile the examples\nprefixes = [\"pd_\", \"PD_\"]      # only these names are public (default: all but those starting with _)\ncflags = [\"-DPD_DOCS\"]\n\n[api.rust]\nmanifest = \"bindings/rust/Cargo.toml\"\ntoolchain = \"nightly\"\n\n[api.csharp]\nproject = \"bindings/csharp/Pond.csproj\"\n\n[api]\nmodels = [\"build/froglet-model.json\"]   # ready-made models, such as frog doc --json's\n\n[check]\nexamples = true\npage_budget = 60000            # bytes per HTML page\nexternal_prefixes = []"}/>
+        <p>
+            <code>source_url</code> replaces <code>{"{path}"}</code>, <code>{"{line}"}</code> and <code>{"{version}"}</code>. A
+            logo may be SVG here, where it is embedded in the exported pages; inside a doc package, images are
+            never SVG. <code>site.versioned = false</code> writes a site without the version folders.
+        </p>
+
+        <h2>Writing the comments</h2>
+        <p>
+            An API page has a place for each question: what the symbol does, its parameters, what it returns, how
+            it fails, an example, which threads may call it, who owns the memory, since when it exists, and what
+            replaces it. Empty sections are not shown.
+        </p>
+        <table>
+            <thead><tr><th>Language</th><th>What frog-docs reads</th></tr></thead>
+            <tbody>
+                <tr><td>C (Doxygen)</td><td><code>///</code> comments with <code>@param[in]</code> and <code>@param[out]</code>, <code>@return</code>, <code>@retval</code> (one error per code), <code>@threadsafety</code>, <code>@ownership</code>, <code>@since</code>, <code>@deprecated</code>, <code>@warning</code>, <code>@code</code> … <code>@endcode</code> (compiled by <code>check</code>), <code>{"///<"}</code> after a field or an enum value, <code>@name</code> with <code>{"@{"}</code> and <code>{"@}"}</code> to group declarations, <code>@file</code> or <code>//!</code> for the header, <code>@ref</code>, <code>@internal</code> to hide a symbol</td></tr>
+                <tr><td>Rust</td><td>the sections <code># Errors</code>, <code># Panics</code>, <code># Safety</code>, <code># Examples</code> (doctests), <code># Thread safety</code>, <code># Ownership</code>, <code># Since</code>; <code>Send</code> and <code>Sync</code> from the compiler; <code>#[deprecated]</code> and <code>#[doc(hidden)]</code></td></tr>
+                <tr><td>C#</td><td><code>summary</code>, <code>remarks</code>, <code>param</code>, <code>typeparam</code>, <code>returns</code>, <code>exception cref</code>, <code>example</code> with <code>code</code> (compiled against the library), <code>see cref</code>, <code>seealso</code>, <code>inheritdoc</code>, and <code>threadsafety</code>, <code>ownership</code>, <code>since</code>; <code>[Obsolete]</code>; source lines from the portable PDB</td></tr>
+                <tr><td>Froglet</td><td><code>///</code> comments on exported declarations, read by <code>frog doc</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A symbol is linked by <code>[`name`]</code>, by <code>@ref name</code>, by <code>see cref</code>, or by inline
+            code that is exactly its name (except fields and the current symbol's parameters, which would give too
+            many false links).
+        </p>
+        <Planned>
+            <code>@threadsafety</code>, <code>@ownership</code>, the C# tags <code>threadsafety</code>, <code>ownership</code> and <code>since</code>,
+            and the Rust sections <code># Thread safety</code> and <code># Ownership</code> are
+            frog-docs' own, not part of Doxygen, rustdoc or C#'s documentation comments. Their names are an open
+            question, with these names as the default answer from 2026-12-16.
+        </Planned>
+        <p>
+            For a Froglet library, the comments are those of this module, which its program uses:
+        </p>
+        <Example id="tools/frog-docs/pond"/>
+        <p>
+            In the library's folder, <code>frog doc --json</code> prints its model, which frog-docs takes as it is
+            (shortened):
+        </p>
+        <Code text={"frog doc --json\n{\n  \"\$schema\": \"frog-docs-model/1\",\n  \"format_version\": 1,\n  \"package\": { \"name\": \"pond\", \"version\": \"0.1.0\", \"summary\": \"A Froglet library\", \"license\": \"MIT\" },\n  \"modules\": [ { \"id\": \"froglet:pond\", \"name\": \"pond\", \"language\": \"froglet\",\n                \"items\": [ \"froglet:pond.Pond\", \"froglet:pond.total\" ], \"source\": { \"path\": \"pond.flet\", \"line\": 1 } } ],\n  \"items\": [\n    { \"id\": \"froglet:pond.Pond\", \"name\": \"Pond\", \"qualified_name\": \"pond.Pond\", \"kind\": \"struct\",\n      \"language\": \"froglet\", \"signature\": \"record Pond\", \"summary\": \"A pond and the frogs in it.\",\n      \"children\": [ \"froglet:pond.Pond.name\", \"froglet:pond.Pond.frogs\" ], \"source\": { \"path\": \"pond.flet\", \"line\": 2 } },\n    …\n    { \"id\": \"froglet:pond.total\", \"name\": \"total\", \"qualified_name\": \"pond.total\", \"kind\": \"function\",\n      \"language\": \"froglet\", \"signature\": \"fun total(ponds: List<Pond>): Int\",\n      \"summary\": \"The total number of frogs in several ponds.\", \"doc\": \"An empty list gives 0.\",\n      \"params\": [ { \"name\": \"ponds\", \"type\": \"List<Pond>\" } ], \"returns\": { \"type\": \"Int\" },\n      \"source\": { \"path\": \"pond.flet\", \"line\": 7 } }\n  ]\n}\nfrog doc --json > build/froglet-model.json\nfrog-docs build --root . --model build/froglet-model.json --out pond.frogdoc"}/>
+        <p>
+            frog builds the model with its parser only: nothing is compiled and nothing runs. The first paragraph
+            of a comment is the summary that API pages, search, hovers and completion show; the rest is
+            the <code>doc</code>. frog reads at most 500 modules, 1 MiB per module file, 512 KiB of README and 8 MiB
+            in all. The same model is what <code>frog publish</code> puts in a package and what the registry builds
+            for a package published without documentation.
+        </p>
+        <Note>
+            A field written on the same line as its record, as in <code>{"record Pond { name: String, frogs: Int }"}</code>,
+            takes the record's comment as its own summary. Put the fields on their own lines, each with its
+            own <code>///</code>, to document them one by one.
+        </Note>
+
+        <h2>The model: api.json</h2>
+        <p>
+            <code>api.json</code> follows <code>frog-docs-model/1</code>: <code>package</code>, the <code>modules</code> (headers,
+            modules, namespaces, with their <code>groups</code>), and a flat list of <code>items</code>. Its
+            schema is <code>schema/model.schema.json</code> (<code>frog-docs schema</code> prints it); an unknown field
+            is refused, and so is a greater <code>format_version</code>.
+        </p>
+        <table>
+            <thead><tr><th>Field of an item</th><th>What it holds</th></tr></thead>
+            <tbody>
+                <tr><td><code>id</code></td><td>unique; overloads get <code>~2</code>, <code>~3</code>…</td></tr>
+                <tr><td><code>name</code>, <code>qualified_name</code>, <code>kind</code>, <code>language</code></td><td>what the symbol is</td></tr>
+                <tr><td><code>signature</code></td><td>plain text, always escaped</td></tr>
+                <tr><td><code>summary</code>, <code>doc</code></td><td>Markdown, under the same rules as pages</td></tr>
+                <tr><td><code>params</code></td><td>each with its <code>direction</code> (in or out)</td></tr>
+                <tr><td><code>returns</code>, <code>errors</code>, <code>panics</code>, <code>safety</code></td><td>what it gives back and how it fails</td></tr>
+                <tr><td><code>thread_safety</code>, <code>ownership</code></td><td>which threads may call it; who owns the memory</td></tr>
+                <tr><td><code>examples</code></td><td>each with <code>tested</code>: <code>no</code>, <code>compiled</code> or <code>run</code></td></tr>
+                <tr><td><code>since</code>, <code>deprecated</code>, <code>notes</code>, <code>see_also</code></td><td>its history and neighbours</td></tr>
+                <tr><td><code>children</code>, <code>parent</code>, <code>implements</code>, <code>group</code>, <code>value</code></td><td>its members, its owner, what it implements, its <code>@name</code> group, a constant's value</td></tr>
+                <tr><td><code>source</code>, <code>hidden</code></td><td>its file and line; whether it is hidden</td></tr>
+            </tbody>
+        </table>
+        <p>
+            In a package, <code>api.json</code> holds at most 4 MiB and 50,000 symbols; <code>children</code> form a
+            forest (a symbol is a child once at most, never under itself or a descendant) at most 32 levels deep,
+            else the package is refused with <code>FD008</code>. A model given as input may weigh up to 64 MiB.
+        </p>
+
+        <h2>check: documentation in continuous integration</h2>
+        <Code text={"frog-docs check --root . --deny          # exit code 1 on any problem\nfrog-docs check --root . --deny --json   # for a machine, and for frogpkg"}/>
+        <p>
+            It builds the site in a temporary folder, then reports each problem on one line, its kind first:
+        </p>
+        <table>
+            <thead><tr><th>Kind</th><th>What it found</th></tr></thead>
+            <tbody>
+                <tr><td><code>missing-doc</code></td><td>a public symbol without documentation</td></tr>
+                <tr><td><code>broken-link</code></td><td>a link or a <code>[reference]</code> that leads nowhere, in the HTML or the Markdown</td></tr>
+                <tr><td><code>broken-anchor</code></td><td>a link to an anchor a page does not have</td></tr>
+                <tr><td><code>example</code></td><td>an example that does not compile: C with <code>$CC -fsyntax-only -std=c11</code>, wrapped in a function when it has no <code>main</code>; Rust with <code>cargo test --doc</code>; C# with one throwaway <code>dotnet build</code> against the library's assembly</td></tr>
+                <tr><td><code>markdown-parity</code></td><td>a word of the HTML page missing from its Markdown twin</td></tr>
+                <tr><td><code>budget</code></td><td>an HTML page over the page budget, 60,000 bytes by default</td></tr>
+                <tr><td><code>a11y</code></td><td>a problem of accessibility in the content</td></tr>
+                <tr><td><code>package</code></td><td>the doc package is invalid, or one of its warnings</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The report ends with the counts and sizes, then <code>OK: no problem</code> or the number of problems by
+            kind:
+        </p>
+        <Code text={"missing-doc      …: public function `…` has no documentation\nnote: …\n\n4 pages, 12 symbols (11 documented), 3 examples compiled\npage size: median … B, largest … B (…); static files … B; search index … B\n1 problem(s): 1 missing-doc"}/>
+        <p>
+            Without a C compiler in <code>CC</code>, C examples are left "not compiled", and a note says so.
+        </p>
+
+        <h2>validate</h2>
+        <p>
+            <code>frog-docs validate</code> reads a package folder or a <code>.frogdoc</code> archive as any reader
+            must, and prints one line per error and warning, then <code>valid frogdoc/1 package</code> or <code>invalid package</code>.
+            With <code>--json</code>:
+        </p>
+        <Code text={"{ \"valid\": false, \"errors\": [ { \"code\": \"FD004\", \"path\": \"guide.md\", \"message\": \"…\" } ], \"warnings\": [] }"}/>
+        <p>
+            It exits with 0 for a valid package and 1 for a refused one. The codes are those of frogdoc/1,
+            in <Xref page="tools/packages/docs">documenting a package</Xref>; frogpkg's reader and frog-docs are
+            checked against the same conformance corpus.
+        </p>
+
+        <h2>site: a static site, optional</h2>
+        <p>
+            <code>frog-docs site</code> exports a site in the manner of javadoc. Each version goes to its own folder, <code>{"<out>/<version>/"}</code>,
+            and the command updates <code>versions.json</code>, <code>versions.js</code>, <code>versions.html</code> (the
+            list), <code>index.html</code> (a redirection to the latest version:
+            releases before pre-releases and <code>dev</code>) and <code>llms.txt</code> at the root.
+        </p>
+        <p>
+            What a reader sees: a sticky header with the title, the search, a theme switch and the versions
+            picker; on the left the navigation (home, guides, the API by module, the changelog); in the middle the
+            page; on the right "On this page". An API page shows the signature in a code block, then the sections
+            Parameters, Returns, Errors, Threads, Memory ownership, Examples, with badges for the language, the
+            kind, "Since" and "Deprecated". Code blocks have a copy button; consecutive blocks
+            marked <code>tab</code> become language tabs. On a phone the navigation folds away.
+        </p>
+        <ul>
+            <li>Semantic HTML: a header, two navigation landmarks with different names, the main content, an
+                article, a table of contents, a footer, and a link to skip to the content. axe-core reports no
+                violation on the test packages, light and dark.</li>
+            <li>No outside request: about 13 KB of CSS and 10 KB of JavaScript of its own, no CDN, the system's
+                fonts, the logo embedded. A content security policy in each page enforces
+                it: <code>{"default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: data:; base-uri 'none'; form-action 'none'"}</code>.</li>
+            <li>It works from <code>file://</code>: the search index and the versions list are scripts, because
+                browsers do not let a page fetch files there. Without JavaScript the content and links stay
+                complete and the search is disabled.</li>
+            <li>The search filters on terms, without stemming or tolerance for typing mistakes.</li>
+            <li>The interface is in English or French (<code>site.lang</code>, else detected), with French
+                typography in French. The accent colour is adjusted at build time to a contrast of at least 4.5:1
+                on every surface, light and dark.</li>
+            <li>Measured budgets: an HTML page at most 60,000 bytes (<code>check</code> fails beyond; a real
+                library gave a median of 9.1 KB and a largest page of 33.7 KB); CSS and JavaScript 25.3 KB in all.</li>
+        </ul>
+        <p>
+            The site's look comes from design tokens shared with the frogpkg registry's pages: the system font
+            stacks, sizes from 12 to 40 px, a line height of 1.6, radii, a 150 ms duration, a content width of
+            1200 px and a prose width of 75 characters, and two palettes, light and dark, with a green accent
+            (<code>#15803d</code>, <code>#22c55e</code> in dark), soft pairs for warnings, dangers, information
+            and violet, and colours for syntax. Dark mode follows the system, or the switch. Tadpole's pages reuse
+            the same colours.
+        </p>
+        <Warning>
+            Opened in FrogLight (checked on 2026-12-03), a site shows three gaps: a custom accent stays green, the
+            "On this page" column is empty at 1280 px, and the root page's redirection is not followed.
+        </Warning>
+
+        <h2>For AI tools</h2>
+        <p>
+            A doc package is already readable by an AI: Markdown and JSON. A site export adds, at the root of each
+            version and of the site, an <code>llms.txt</code> in the llmstxt.org convention, an <code>llms-full.txt</code> with
+            every page in one file, a <code>.md</code> twin beside every page, announced by a <code>{"<link rel=\"alternate\" type=\"text/markdown\">"}</code>,
+            and <code>api.json</code> with each
+            symbol's <code>url</code>, <code>markdown_url</code> and <code>source_url</code>. Each page is written in
+            HTML and in Markdown by the same code, so nothing exists only in the HTML. A page's "Copy as Markdown"
+            button fetches the twin over <code>http(s)</code>; from <code>file://</code> the link opens it. The <code>llms.txt</code> of
+            frog-docs' C test library:
+        </p>
+        <Code text={"# demo-pool\n\n> A C11 object pool, to test frog-docs.\n\nVersion 0.3.1. API in C. Every page exists as Markdown (the `.md` links below); `api.json` lists every symbol.\n\n## Docs\n\n- [demo-pool](index.md): A pool of fixed-size objects, in C11. A frog-docs fixture: it's \"small\" on purpose.\n- [Getting started](guide/01-getting-started.md): A pool is created with dp_pool_new and returned with dp_pool_free.\n- [Threads](guide/advanced/threads.md): Every function is safe across threads.\n\n## API\n\n- [pool.h (C)](api/c/pool.h.md): Pool of fixed-size objects.\n\n## Optional\n\n- [Changelog](changelog.md)\n- [llms-full.txt](llms-full.txt): every page in one Markdown file\n- [api.json](api.json): symbols, signatures, documentation and links"}/>
+        <p>
+            The registry does the same for the packages it serves (<Xref page="tools/frogpkg/using">finding and
+            reading packages</Xref>).
+        </p>
+
+        <h3>frog-docs mcp</h3>
+        <p>
+            <code>frog-docs mcp path</code> is a Model Context Protocol server on standard input and output, one
+            JSON-RPC message per line. It reads a package folder, a <code>.frogdoc</code> archive, a folder of them,
+            or an exported site; it only reads, and never outside that folder. It answers <code>initialize</code> (protocol
+            version 2025-06-18 unless the client asks for another), <code>ping</code>, <code>tools/list</code> and <code>tools/call</code>.
+        </p>
+        <table>
+            <thead><tr><th>Tool</th><th>Arguments</th><th>What it returns</th></tr></thead>
+            <tbody>
+                <tr><td><code>search</code></td><td><code>query</code>, <code>limit</code> (10, at most 50), <code>package</code></td><td>the guides and symbols that match, with their kind and Markdown page</td></tr>
+                <tr><td><code>get_page</code></td><td><code>path</code> (such as <code>index.md</code> or <code>api.json</code>), <code>package</code></td><td>one page, in Markdown</td></tr>
+                <tr><td><code>get_symbol</code></td><td><code>name</code> (a name, a qualified name or an id), <code>package</code></td><td>the symbol: signature, parameters, return, errors, examples, threads, memory, since, deprecation, links</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>package</code> chooses one package when several are served; <code>search</code> looks in all of them by
+            default. An AI client registers it as any MCP server:
+        </p>
+        <Code text={"{ \"mcpServers\": { \"frog-docs\": { \"command\": \"frog-docs\", \"args\": [\"mcp\", \"/path/to/packages\"] } } }"}/>
+
+        <h2>Packages from strangers</h2>
+        <p>
+            A registry builds the documentation of packages anyone may publish, so frog-docs treats their content as
+            hostile:
+        </p>
+        <ul>
+            <li>Markdown is turned into HTML through an allow-list: no <code>script</code>, <code>style</code>, <code>iframe</code>, <code>form</code> or <code>svg</code>,
+                no <code>on…</code> or <code>style</code> attribute,
+                only <code>http</code>, <code>https</code>, <code>mailto</code> or relative addresses, no <code>data:</code> image,
+                and no id starting with <code>fd-</code>, the interface's own.</li>
+            <li>File names made from symbols keep <code>[a-z0-9._-]</code>, in lower case, avoid the names Windows
+                reserves (<code>CON</code>, <code>LPT1</code>…), and are bounded and made unique.</li>
+            <li>Paths stay inside the root; symbolic links are ignored; the output folder must be empty or already
+                frog-docs'. Repository and source links are kept only when they
+                are <code>http(s)</code>.</li>
+            <li><code>--untrusted</code> runs no tool and copies no SVG; the C parser and the renderer still run, and
+                only read.</li>
+            <li>Limits refuse rather than truncate: 2 MiB of Markdown per document, 50,000 symbols, 500 guides, 5 MiB
+                per image, 64 KiB of logo, 64 MiB of model.</li>
+        </ul>
+        <p>
+            The Markdown renderer, the model-to-site path, the C header parser, rustdoc's JSON and <code>.frogdoc</code> archives
+            are fuzzed.
+        </p>
+
+        <h2>Limits</h2>
+        <ul>
+            <li>The C parser reads declarations, not the preprocessor: an API made by macros does not show.</li>
+            <li>C#: source lines come from the portable PDB, so interfaces, enums and delegates, which have no
+                code, have no line; the C# blocks of guide pages are not compiled, only those of the XML
+                documentation.</li>
+            <li>Rust needs a nightly toolchain, for rustdoc's JSON.</li>
+            <li>frog reads <code>frogdoc/0</code> today, and refuses a package's <code>docs/</code> written in
+                frogdoc/1 (<Xref page="tools/packages/docs">documenting a package</Xref>).</li>
+        </ul>
+    </Page>;
+}

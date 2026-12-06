@@ -1,0 +1,2 @@
+// Shared store + global keydown shortcut for a command palette.
+import app.{App};

@@ -1,0 +1,42 @@
+fun countInList(items: List<Int>, needles: List<Int>): Int {
+    var hits = 0;
+    for (n in needles) {
+        if (items.contains(n)) {
+            hits = hits + 1;
+        }
+    }
+    return hits;
+}
+
+fun countInSet(items: Set<Int>, needles: List<Int>): Int {
+    var hits = 0;
+    for (n in needles) {
+        if (items.contains(n)) {
+            hits = hits + 1;
+        }
+    }
+    return hits;
+}
+
+var list: List<Int> = [];
+var set: Set<Int> = Set<Int>();
+for (i in 0..400) {
+    list.add(i * 2);
+    set.add(i * 2);
+}
+
+var needles: List<Int> = [];
+for (i in 0..200) {
+    needles.add(i * 3);
+}
+
+const t0 = now();
+const listHits = countInList(list, needles);
+const listElapsed = now() - t0;
+
+const t1 = now();
+const setHits = countInSet(set, needles);
+const setElapsed = now() - t1;
+
+print("same hits: " + str(listHits == setHits) + " (" + str(setHits) + ")");
+print("measured both: " + str(listElapsed >= 0s && setElapsed >= 0s));

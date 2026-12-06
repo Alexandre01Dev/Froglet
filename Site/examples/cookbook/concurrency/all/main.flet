@@ -1,0 +1,26 @@
+// Start every job first, then wait for each: they run together, and the results keep the order of the jobs.
+fun fetchPrice(item: String, delay: Duration): Float {
+    await sleep(delay)
+    print("  answer for", item)
+    return item.length * 1.5
+}
+
+fun main() {
+    var started = now()
+    List<String> items = ["fly", "moth", "dragonfly"]
+    List<Duration> delays = [300ms, 100ms, 200ms]
+    List<Future<Float>> pending = []
+    for (i in 0..items.length) {
+        pending.add(fetchPrice(items[i], delays[i]))
+    }
+    var total = 0.0
+    for (i in 0..items.length) {
+        var price = await pending[i]
+        print(items[i], price)
+        total += price
+    }
+    var took = now() - started
+    print("total", total, "in about the longest delay:", took < 550ms)
+}
+
+main().detach()

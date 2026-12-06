@@ -1,0 +1,7 @@
+// extern "C" in the other direction: Froglet declares the C functions it calls.
+extern "c" {
+    fun strlen(text: String): Int
+    fun abs(n: Int32): Int32
+}
+
+print(strlen("frogs"), abs(-42))

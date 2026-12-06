@@ -1,0 +1,38 @@
+import append_log.{AppendLog, LogOptions};
+import block_storage.{MemoryStorage};
+
+// A chat's messages, appended with their time as key; later, "everything since 10:30".
+record Message { minute: Int, text: String }
+
+fun at(hour: Int, minute: Int): Int {
+    return hour * 60 + minute
+}
+
+var storage = MemoryStorage()
+var log = AppendLog(storage, "chat", LogOptions())
+log.open()
+List<Message> messages = [
+    Message(minute: at(10, 2), text: "hello pond"),
+    Message(minute: at(10, 17), text: "who has flies?"),
+    Message(minute: at(10, 31), text: "me, two"),
+    Message(minute: at(10, 45), text: "thanks!")
+]
+for (m in messages) {
+    log.appendWithKey(toUtf8(m.text), m.minute)
+}
+log.flush()
+log.close()
+
+// Opened again, as after a restart: the index by key is read back from the storage.
+var reopened = AppendLog(storage, "chat", LogOptions())
+reopened.open()
+var first = reopened.seekKey(at(10, 30))
+print(reopened.length, "messages; the first since 10:30 is number", first)
+match (reopened.readRange(first, reopened.length)) {
+    Ok(records) => {
+        for (r in records) {
+            print(" ", fromUtf8(r))
+        }
+    }
+    Err(e) => { print("unreadable:", e.message); }
+}

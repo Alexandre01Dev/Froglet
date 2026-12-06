@@ -1,0 +1,32 @@
+// Entries that expire: each keeps the time it was stored, and a read past its age is a miss.
+record Entry { value: Int, storedAt: Duration }
+
+var maxAge = 300ms
+Map<String, Entry> cache = {}
+
+fun lookup(key: String): Int? {
+    Entry? entry = cache.get(key)
+    if (entry == null) {
+        return null
+    }
+    if (now() - entry.storedAt > maxAge) {
+        cache.remove(key)
+        return null
+    }
+    return entry.value
+}
+
+fun store(key: String, value: Int) {
+    cache[key] = Entry(value: value, storedAt: now())
+}
+
+fun main() {
+    store("price:fly", 3)
+    print("at once:", "${lookup("price:fly")}")
+    await sleep(100ms)
+    print("after 100 ms:", "${lookup("price:fly")}")
+    await sleep(400ms)
+    print("after 500 ms:", "${lookup("price:fly")}", "- entries left:", cache.length)
+}
+
+main().detach()

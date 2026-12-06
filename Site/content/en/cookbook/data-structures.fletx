@@ -1,0 +1,94 @@
+// covers: examples.data-structures
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/collections"]}>
+        <p>
+            Ten collections are built into Froglet, with no import. Each recipe below is a problem one of them
+            solves well. The members of each are in <Xref page="std/collections">collections</Xref>; what each
+            operation costs and how much memory an element takes are in <Xref page="perf/memory">memory in
+            practice</Xref>, with the chooser and the tables of complexity. Every program here gives the same output
+            on the virtual machine and with <code>frog run --il</code>.
+        </p>
+
+        <h2>Which one</h2>
+        <table>
+            <thead><tr><th>The job</th><th>The collection</th></tr></thead>
+            <tbody>
+                <tr><td>a sequence read by position, or a stack</td><td><code>List</code></td></tr>
+                <tr><td>a queue, or work at both ends</td><td><code>Deque</code></td></tr>
+                <tr><td>find by key; "seen it already?"</td><td><code>Map</code>; <code>Set</code></td></tr>
+                <tr><td>always the smallest or most urgent next</td><td><code>PriorityQueue</code></td></tr>
+                <tr><td>keys in order, the nearest key, a range</td><td><code>SortedMap</code>, <code>SortedSet</code></td></tr>
+                <tr><td>references to things that come and go</td><td><code>SlotMap</code></td></tr>
+                <tr><td>versions that never change, cheap to copy</td><td><code>PersistentList</code>, <code>PersistentMap</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            There is no linked list, Stack or Queue type: a List and a Deque do those jobs in contiguous memory.
+        </p>
+
+        <h2>Undo and redo: two stacks</h2>
+        <Example id="cookbook/data-structures/undo"/>
+        <p>
+            Each edit pushes the state it replaces onto <code>undo</code>; undoing moves the current state
+            to <code>redo</code> and pops the previous one. A new edit empties <code>redo</code>, since the states
+            it held no longer follow from the current one. <code>add</code> and <code>pop</code> at the end of a List
+            take constant time.
+        </p>
+
+        <h2>The shortest path on a grid: a queue</h2>
+        <Example id="cookbook/data-structures/bfs"/>
+        <p>
+            A breadth-first search visits the cells in the order they were discovered, so the first time it reaches
+            the exit is by the fewest steps. A <code>Deque</code> used with <code>pushBack</code> and <code>popFront</code> is the queue, both in constant time; a List's <code>removeAt(0)</code> would
+            move every element. Each cell is one Int, <code>row * cols + column</code>, which keys the map of
+            distances; that map also says which cells were seen.
+        </p>
+
+        <h2>The earliest event first: a priority queue</h2>
+        <Example id="cookbook/data-structures/events"/>
+        <p>
+            <code>push(item, priority)</code> files an event under its time, and <code>pop</code> always gives the
+            lowest priority; two events at the same time come out in the order they were pushed. An event handled
+            may schedule new ones, which take their place among the rest. Both operations take logarithmic time.
+        </p>
+
+        <h2>The nearest key: a sorted map</h2>
+        <Example id="cookbook/data-structures/checkpoints"/>
+        <p>
+            <code>floor(key)</code> gives the largest key not above, which is the last checkpoint passed,
+            and <code>ceiling</code> the smallest not below; both answer null when there is none. <code>range(from,
+            to)</code> gives the keys from <em>from</em> included to <em>to</em> excluded. The keys were added out of
+            order and come out sorted. A Map would be faster when the order does not matter.
+        </p>
+
+        <h2>Handles that notice a removal: a slot map</h2>
+        <Example id="cookbook/data-structures/handles"/>
+        <p>
+            A handle is an Int that names its value until the value is removed. The new frog <code>ana</code> takes
+            the slot <code>max</code> left, but the old handle carries a generation, so it does not lead to
+            her: <code>contains</code> answers false and <code>get</code> null. An index into a List would silently name
+            the wrong frog.
+        </p>
+
+        <h2>Every version kept: a persistent map</h2>
+        <Example id="cookbook/data-structures/history"/>
+        <p>
+            <code>set</code> and <code>remove</code> return a new map and leave the old one as it was, sharing most of
+            its structure, so keeping every version costs little. <code>versions[-1]</code> is the last one. A
+            persistent value can also be a Map key or a record field, since it compares by content.
+        </p>
+
+        <Note>
+            The repository has one longer program per collection
+            in <code>Examples/Froglet/data_structures</code>: undo and redo in an editor, a maze and a sliding window,
+            word counts and stop words, Dijkstra's shortest routes and a timer scheduler, a race's checkpoints and
+            leaderboard, enemies held by handle, a document's history. Each gives the same output on the virtual
+            machine and on typed IL, checked by the test corpus; the native C backend runs the first, and names the
+            construct it does not compile yet for the others.
+        </Note>
+        <Code text={"frog run Examples/Froglet/data_structures/02_deque_maze_bfs.flet           # the virtual machine\nfrog run --il Examples/Froglet/data_structures/02_deque_maze_bfs.flet      # typed IL\nfrog run --native Examples/Froglet/data_structures/01_list_undo_redo.flet  # native C, with a C compiler"}/>
+    </Page>;
+}

@@ -1,0 +1,4 @@
+86400 readings; memory under the ceiling: true
+stored under the ceiling: true - oldest kept: 59904
+last three: [23.7, 23.8, 23.9]
+the first reading is gone: Err(Error(PagedListError): this part of the log was dropped (-17))

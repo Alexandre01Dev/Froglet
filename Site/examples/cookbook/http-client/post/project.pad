@@ -1,0 +1,4 @@
+project client {
+    include std
+    capability process "Starts curl to call HTTP APIs."
+}

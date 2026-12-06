@@ -1,0 +1,29 @@
+include std.fs as fs;
+
+// The lines of a text file, whether they end with \n or \r\n.
+fun lines(text: String): List<String> {
+    List<String> result = []
+    var rest = text.replace("\r\n", "\n")
+    var end = rest.indexOf("\n")
+    while (end >= 0) {
+        result.add(rest.substring(0, end))
+        rest = rest.substring(end + 1)
+        end = rest.indexOf("\n")
+    }
+    if (!rest.isEmpty) {
+        result.add(rest)
+    }
+    return result
+}
+
+var number = 0
+var blank = 0
+for (line in lines(fs.readText("texts/poem.txt"))) {
+    number += 1
+    if (line.trim().isEmpty) {
+        blank += 1
+    } else {
+        print(number, line)
+    }
+}
+print(number, "lines,", blank, "blank")

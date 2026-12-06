@@ -1,0 +1,85 @@
+// The system's SQLite, behind a small class: the program never sees a pointer.
+extern "sqlite3" {
+    handle Db close sqlite3_close_v2
+    handle Stmt close sqlite3_finalize
+    const SQLITE_OK: Int32 = 0
+    const SQLITE_ROW: Int32 = 100
+    const SQLITE_DONE: Int32 = 101
+    const SQLITE_TRANSIENT: Pointer = -1
+    fun sqlite3_open(path: String, ref db: Db): Int32
+    fun sqlite3_errmsg(db: Db): String
+    fun sqlite3_prepare_v2(db: Db, sql: String, length: Int32, ref stmt: Stmt, tail: Pointer?): Int32
+    fun sqlite3_bind_text(stmt: Stmt, index: Int32, text: String, length: Int32, destructor: Pointer): Int32
+    fun sqlite3_bind_int64(stmt: Stmt, index: Int32, value: Int): Int32
+    fun sqlite3_step(stmt: Stmt): Int32
+    fun sqlite3_column_text(stmt: Stmt, column: Int32): String?
+    fun sqlite3_column_int64(stmt: Stmt, column: Int32): Int
+}
+
+record Frog { name: String, jumps: Int }
+
+class Pond : Disposable {
+    var db: Db
+
+    init(path: String) {
+        this.db = Db()
+        if (sqlite3_open(path, this.db) != SQLITE_OK) {
+            throw Error("SQLITE", "cannot open " + path)
+        }
+    }
+
+    // One statement, its ? places bound to values: a value never becomes SQL text.
+    fun run(sql: String, texts: List<String>, numbers: List<Int>): Stmt {
+        Stmt stmt = Stmt()
+        if (sqlite3_prepare_v2(this.db, sql, -1, stmt, null) != SQLITE_OK) {
+            throw Error("SQLITE", sqlite3_errmsg(this.db))
+        }
+        for (i in 0..texts.length) {
+            sqlite3_bind_text(stmt, i + 1, texts[i], -1, SQLITE_TRANSIENT)
+        }
+        for (i in 0..numbers.length) {
+            sqlite3_bind_int64(stmt, texts.length + i + 1, numbers[i])
+        }
+        return stmt
+    }
+
+    fun execute(sql: String, texts: List<String>, numbers: List<Int>) {
+        using var stmt = this.run(sql, texts, numbers) {
+            if (sqlite3_step(stmt) != SQLITE_DONE) {
+                throw Error("SQLITE", sqlite3_errmsg(this.db))
+            }
+        }
+    }
+
+    fun frogs(minimum: Int): List<Frog> {
+        List<Frog> found = []
+        List<String> none = []
+        using var stmt = this.run("SELECT name, jumps FROM frogs WHERE jumps >= ? ORDER BY jumps DESC", none, [minimum]) {
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                found.add(Frog(name: sqlite3_column_text(stmt, 0) ?? "", jumps: sqlite3_column_int64(stmt, 1)))
+            }
+        }
+        return found
+    }
+
+    fun dispose() {
+        this.db.dispose()
+    }
+}
+
+List<String> none = []
+List<Int> noNumbers = []
+using var pond = Pond(":memory:") {
+    pond.execute("CREATE TABLE frogs (name TEXT, jumps INTEGER)", none, noNumbers)
+    for (name in ["lily", "max", "Robert'); DROP TABLE frogs;--"]) {
+        pond.execute("INSERT INTO frogs VALUES (?, ?)", [name], [name.length])
+    }
+    for (frog in pond.frogs(4)) {
+        print(frog.name, frog.jumps)
+    }
+    try {
+        pond.execute("INSERT INTO toads VALUES (1)", none, noNumbers)
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+}

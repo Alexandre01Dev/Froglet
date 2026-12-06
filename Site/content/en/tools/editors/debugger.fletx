@@ -1,0 +1,52 @@
+// covers: debugger.adapter debugger.breakpoints debugger.capabilities debugger.dap
+// covers: debugger.evaluate debugger.exceptions debugger.launch-configuration debugger.launch-targets
+// covers: debugger.limits debugger.output-and-exit debugger.requests debugger.stepping
+// covers: debugger.variables docs-tooling.guide.debugging docs-tooling.guide.debugging-dap
+// covers: editors.feature.debugging
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview", "tools/frog/debug"]}>
+        <p>Froglet ships one Debug Adapter Protocol (DAP) adapter, <code>frog debug</code>, shared by every editor that speaks DAP. It compiles and runs a program on the bytecode VM on a single thread (<code>Froglet (VM)</code>, id 1), pausing at breakpoints, stepping statement by statement, inspecting variables and evaluating read-only expressions. For the CLI invocation, raw protocol exchange and exit codes, see <Xref page="tools/frog/debug">frog debug</Xref>; for the adapter's internal design, see <Xref page="internals/13-tooling">Language server, debugger and editors</Xref>.</p>
+
+        <h2>Editor support</h2>
+        <ul>
+            <li><strong>VS Code (verified end to end):</strong> built into the <Xref page="tools/editors/vscode">VS Code</Xref> extension under debugger type <code>froglet</code>. Press <code>F5</code> on any open <code>.flet</code> or <code>project.pad</code> file without a <code>launch.json</code> to start debugging immediately, or press <code>Ctrl+F5</code> to run without the debugger (<code>noDebug: true</code>).</li>
+            <li><strong>Neovim (documented, unverified):</strong> no plugin code is required; configure <code>nvim-dap</code> to launch <code>frog debug</code> over stdio. See <Xref page="tools/editors/neovim">Neovim</Xref>.</li>
+            <li><strong>JetBrains IDEs (planned):</strong> the platform LSP API has no DAP client, so no debug run configuration ships. An unverified workaround uses LSP4IJ's generic DAP configuration; see <Xref page="tools/editors/jetbrains">JetBrains IDEs</Xref>.</li>
+        </ul>
+        <Note>Older guides and scripts refer to <code>froglet debug</code> or <code>FrogletCli debug</code>. Both still forward to <code>frog debug</code> silently; prefer <code>frog debug</code> in new configurations.</Note>
+
+        <h2>Launch configuration and targets</h2>
+        <p>The adapter supports <code>type: "froglet"</code> and <code>request: "launch"</code> only (no attach). VS Code also provides two <code>launch.json</code> snippets: <em>Froglet: Debug the current file</em> and <em>Froglet: Debug a project</em>:</p>
+        <Code text={"{\n  \"type\": \"froglet\",\n  \"request\": \"launch\",\n  \"name\": \"Debug Froglet project\",\n  \"program\": \"\${workspaceFolder}/project.pad\",\n  \"stopOnEntry\": false,\n  \"maxInstructions\": 0\n}"}/>
+        <p><code>program</code> (required) accepts a <code>.flet</code> file, a <code>project.pad</code> (or legacy <code>froglet.fletproj</code>), a folder containing a manifest, or a folder containing <code>main.flet</code>. For a project, the adapter parses the manifest, runs the startup file's module, and then runs the declared <code>startup</code> function or event with no arguments (or falls back to <code>main.flet</code>). Relative <code>program</code> paths resolve against <code>cwd</code> (VS Code defaults <code>cwd</code> to <code>{"\${workspaceFolder}"}</code>). <code>stopOnEntry</code> stops before the first statement; <code>maxInstructions</code> sets a per-execution instruction budget (<code>0</code> means unlimited).</p>
+        <p>If compilation fails, diagnostics are sent to the Debug Console as <code>stderr</code> output and launch fails with <code>'&lt;file&gt;' did not compile (N diagnostic(s)): see the debug console.</code> At launch, the Debug Console always notes that debugging runs on the bytecode VM (never the IL or native C tier). The debugger host provides the global standard library and the <code>http</code> module with an event loop: a program that starts an HTTP server stays alive until you stop debugging.</p>
+
+        <h2>Breakpoints</h2>
+        <p>Click the editor gutter to set line breakpoints in any <code>.flet</code> file. The adapter verifies each breakpoint against the compiler's sequence points: a breakpoint on a blank line or comment moves down to the next line that starts a statement, and a breakpoint on a loop header stops on every iteration. Breakpoints sent before a program launches return unverified (<code>No program is being debugged.</code>); after launch, the adapter waits up to 30 seconds for <code>configurationDone</code> so breakpoints on the first lines are never missed.</p>
+        <ul>
+            <li><strong>Conditional breakpoints:</strong> attach any read-only Froglet expression (for example <code>i == 3</code> inside a loop body).</li>
+            <li><strong>Hit count conditions:</strong> stop on an exact hit (<code>3</code>), comparison (<code>&gt;= 3</code>, <code>&lt; 10</code>) or modulus (<code>% 2</code>).</li>
+            <li><strong>Log points:</strong> print a message with <code>{"{expr}"}</code> interpolations to the Debug Console without pausing execution.</li>
+        </ul>
+        <p>In this program, a breakpoint on <code>total += scores[i]</code> with condition <code>i == 2</code> pauses once when <code>total</code> is <code>30</code>, and watching <code>scores[-1]</code> evaluates to <code>50</code>:</p>
+        <Example id="tools/editors/debugger/loop-watch"/>
+
+        <h2>Stepping, stack and variables</h2>
+        <p>Stepping always lands at the start of a statement: <em>Continue</em>, <em>Step Over</em> (<code>next</code>), <em>Step Into</em> (<code>stepIn</code> — enters Froglet functions, methods, constructors and function values), <em>Step Out</em> (<code>stepOut</code>) and <em>Pause</em> (<code>pause</code> — stops at the next statement, including runaway loops). Stepping past the last statement of a module stops at the next Froglet code that runs, such as a startup function or event handler. Stop reasons are <code>entry</code>, <code>breakpoint</code>, <code>step</code>, <code>pause</code> and <code>exception</code>.</p>
+        <p>While paused, the Call Stack pane lists each Froglet frame with its function name, source path, line and column, with top-level code shown as <code>(module)</code>. In the Variables pane, a function frame shows two scopes — <em>Locals</em> (<code>this</code>, parameters, in-scope locals and captured closure variables) and <em>Globals</em> — while <code>(module)</code> shows a single <em>Module</em> scope. Every value displays its declared Froglet type (or runtime type when untyped). Records, objects (showing fields without calling <code>toString</code>), lists, maps, sets, deques, priority queues, enum payloads, errors and closures expand on demand with paged indexed children and <code>evaluateName</code> support. Variable handles expire as soon as the program resumes.</p>
+
+        <h2>Watch, hover and the Debug Console</h2>
+        <p>While paused, the Watch pane, Debug Console, conditional breakpoints and editor hover all use the same read-only evaluator against the selected frame (or the top frame). It supports names, literals, field access, indexing (including negative list indexes and map keys), <code>length</code>, <code>isEmpty</code>, arithmetic, comparisons, <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>, <code>??</code>, <code>?.</code> and string interpolation. Objects compare by identity in <code>==</code>.</p>
+        <p>To prevent side effects while inspecting state, the evaluator refuses function or method calls, assignments, anonymous functions, <code>throw</code>, and list or map literals (<code>Calls are not allowed in an expression the debugger evaluates: they could change the program.</code>). In VS Code, hovering over a field name evaluates the full dotted expression ending at that word (for example, hovering <code>x</code> in <code>player.position.x</code> evaluates <code>player.position.x</code>).</p>
+
+        <h2>Runtime errors</h2>
+        <p>The Breakpoints pane offers two exception filters: <em>Uncaught errors</em> (<code>uncaught</code>, enabled by default) pauses right where an unhandled <code>FLET2xxx</code>, <code>FLET3xxx</code> or <code>throw</code> error is raised, with every frame still inspectable; <em>All errors</em> (<code>all</code>, off by default) also pauses on errors that a <code>catch</code> block will handle. When stopped on an error, the editor highlights the throwing line with <code>Error &lt;code&gt;</code> and <code>exceptionInfo</code> reports the error code, message, break mode and Froglet stack trace. Continuing from an uncaught error ends the program with exit code 2.</p>
+
+        <h2>Capabilities and limits</h2>
+        <p>The adapter advertises <code>supportsConfigurationDoneRequest</code>, <code>supportsEvaluateForHovers</code>, <code>supportsConditionalBreakpoints</code>, <code>supportsHitConditionalBreakpoints</code>, <code>supportsLogPoints</code>, <code>supportsTerminateRequest</code>, <code>supportsExceptionInfoRequest</code> and <code>supportTerminateDebuggee</code>. Detached debugger hooks in the VM add only +0.4% to +1.1% overhead (within measurement noise).</p>
+        <Warning><strong>Current limits:</strong> bytecode VM only (no IL or native C debugging); single thread; <code>launch</code> only (no <code>attach</code> or <code>restart</code>); no editing variables (<code>setVariable</code> / <code>setExpression</code>); no function, data or instruction breakpoints; no reverse stepping, disassembly or memory view; no virtual <code>source</code> request; startup functions and events run with no arguments; and the debugger host registers only <code>std</code> and <code>http</code> (FrogEngine <code>Core</code> modules and contracts are not registered, so engine scripts do not compile under <code>frog debug</code>).</Warning>
+    </Page>;
+}

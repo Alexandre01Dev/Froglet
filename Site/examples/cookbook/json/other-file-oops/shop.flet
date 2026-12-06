@@ -1,0 +1,1 @@
+export record Item { name: String, price: Float }

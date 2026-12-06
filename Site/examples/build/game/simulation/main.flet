@@ -1,0 +1,32 @@
+import world.{Arena};
+import items.{Kind, Falling};
+import sim.{Input, newGame, phaseName, tick};
+
+const arena = Arena(width: 800.0, height: 600.0, margin: 20.0);
+const idle = Input(left: false, right: false, restart: false);
+
+// Place two fireflies and one stone directly above the player to test scoring and lives.
+var staged: List<Falling> = [
+    Falling(id: 1, kind: Kind.Firefly, x: 400.0, y: 510.0, speed: 140.0, halfSize: 14.0),
+    Falling(id: 2, kind: Kind.Firefly, x: 400.0, y: 490.0, speed: 140.0, halfSize: 14.0),
+    Falling(id: 3, kind: Kind.Stone,   x: 400.0, y: 460.0, speed: 190.0, halfSize: 14.0)
+];
+var state = newGame(arena, 7) with { items: staged, spawnTimer: 10.0 };
+
+for (step in 1..6) {
+    state = tick(state, arena, idle, 0.1);
+}
+print("after catches and hit: phase=${phaseName(state.phase)} score=${state.score} combo=${state.combo} lives=${state.lives}");
+
+// Two more stone hits end the game.
+var lethal: List<Falling> = [
+    Falling(id: 4, kind: Kind.Stone, x: 400.0, y: 525.0, speed: 190.0, halfSize: 14.0),
+    Falling(id: 5, kind: Kind.Stone, x: 400.0, y: 525.0, speed: 190.0, halfSize: 14.0)
+];
+state = state with { items: lethal };
+state = tick(state, arena, idle, 0.05);
+print("after lethal hits: phase=${phaseName(state.phase)} lives=${state.lives}");
+
+// Restart resets score and lives.
+state = tick(state, arena, Input(left: false, right: false, restart: true), 0.05);
+print("after restart: phase=${phaseName(state.phase)} score=${state.score} lives=${state.lives}");

@@ -1,0 +1,3 @@
+lily 3
+max 5
+ana 2

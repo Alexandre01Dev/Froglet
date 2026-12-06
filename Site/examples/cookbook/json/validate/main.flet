@@ -1,0 +1,18 @@
+include std.json as json;
+
+// Decode each element apart, so that one bad order does not refuse the whole batch.
+record Order { id: Int, item: String, quantity: Int }
+
+var batch = "[{\"id\": 1, \"item\": \"fly\", \"quantity\": 3}, {\"id\": 2, \"item\": \"moth\", \"quantity\": \"two\"}, {\"id\": 3, \"quantity\": 1}, {\"id\": 4, \"item\": \"reed\", \"quantity\": 5}]"
+
+List<Order> accepted = []
+var position = 0
+for (element in json.parse(batch).items()) {
+    try {
+        accepted.add(json.decode<Order>(element))
+    } catch (e: Error) {
+        print("order at", position, "refused:", e.message)
+    }
+    position += 1
+}
+print(accepted.length, "accepted:", accepted)

@@ -1,0 +1,5 @@
+import json.{field, decoratedField};
+import json.format.{object};
+
+var report = object(field("city", "Lyon"), decoratedField("sky", "sunny"));
+print(report);

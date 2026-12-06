@@ -1,0 +1,197 @@
+// covers: ffi.c-abi-classes ffi.c-abi-exports-naming ffi.c-abi-not-yet ffi.c-abi-records-enums-handles
+// covers: ffi.c-abi-result ffi.c-abi-runtime-lifecycle ffi.c-abi-status-errors ffi.c-abi-strings
+// covers: ffi.c-abi-type-mapping ffi.symbol-annotation perf-memory.c-abi-memory-api web.c-abi-dom-pages
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/c-library"]}>
+        <p>
+            This page is the ABI version 2 contract of every library built by <code>frog build --lib</code>. For how
+            the compiler emits and tests this layer internally, see <Xref page="internals/15-ffi">FFI glue</Xref> and <Xref page="internals/18-testing">Testing Froglet</Xref>.
+        </p>
+
+        <h2>Exports, naming and @symbol</h2>
+        <p>
+            A library exports every <code>export fun</code>, every exported class and interface (its constructors,
+            methods, static members and public fields), and every exported record and enum (declared in the header even
+            if unused). Non-exported functions are compiled in if needed and hidden; <code>export extern</code> declarations are already C functions and are not wrapped.
+        </p>
+        <p>
+            Every exported name is prefixed with the library name (<code>scoring_score</code>, <code>scoring_Jump</code>, <code>scoring_Medal_Gold</code>). Froglet casing is preserved; parameters whose
+            names collide with C keywords or wrapper parameters (<code>runtime</code>, <code>result</code>) receive a
+            trailing <code>_</code>. Overloaded functions, constructors and methods receive readable suffixes built from
+            their parameter types (<code>geo_area_circle</code>, <code>geo_area_float_float</code>), and the header
+            comment shows each overload's Froglet signature.
+        </p>
+        <p>
+            Only exported functions, handle <code>_retain</code>/<code>_release</code> functions and the runtime's
+            lifecycle functions have external visibility; everything else — including CCMEL — is <code>static</code> (<code>FROGLET_RT_PRIVATE</code>) inside one translation unit, so two Froglet libraries linked into the same
+            process never clash.
+        </p>
+        <p>
+            To choose an explicit C symbol name on an <code>export fun</code>, constructor or method, annotate it with <code>@symbol("name")</code>:
+        </p>
+        <Code text={"@symbol(\"geo_area_of_circle\")\nexport fun area(radius: Float): Float { return radius * radius * 3.0; }"}/>
+        <p>
+            The VM and IL tiers ignore <code>@symbol</code>. The name is used verbatim (no automatic prefix) and must be
+            a C identifier of at most 128 characters, not a C keyword, not starting with <code>__</code>, <code>flet</code> or <code>froglet</code>, and not colliding with any other exported symbol, handle helper
+            or upcast. Any violation — including placing <code>@symbol</code> on a field or private function, passing
+            other than one string argument, or repeating it — fails the build with <Diag code="FLETC1516"/>.
+        </p>
+
+        <h2>Type mapping</h2>
+        <table>
+            <thead>
+                <tr><th>Froglet type</th><th>C parameter</th><th>C result (last parameter)</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>Int</code></td><td><code>int64_t</code></td><td><code>int64_t *result</code></td></tr>
+                <tr><td><code>Float</code></td><td><code>double</code></td><td><code>double *result</code></td></tr>
+                <tr><td><code>Bool</code></td><td><code>bool</code></td><td><code>bool *result</code></td></tr>
+                <tr><td><code>Int8</code> … <code>Int64</code>, <code>UInt8</code> … <code>UInt64</code></td><td><code>int8_t</code> … <code>uint64_t</code></td><td>same, by pointer</td></tr>
+                <tr><td><code>Float32</code>, <code>Float64</code></td><td><code>float</code>, <code>double</code></td><td>same, by pointer</td></tr>
+                <tr><td><code>String</code></td><td><code>const char *name, size_t name_length</code></td><td><code>{"<lib>_string *result"}</code></td></tr>
+                <tr><td>scalar <code>record</code> (including nested scalar records)</td><td><code>{"<lib>_Point"}</code> by value</td><td><code>{"<lib>_Point *result"}</code></td></tr>
+                <tr><td>payload-less <code>enum</code></td><td><code>{"<lib>_Color"}</code> (<code>int32_t</code>)</td><td><code>{"<lib>_Color *result"}</code></td></tr>
+                <tr><td>class, list, map, other record or enum</td><td><code>{"<lib>_Counter *"}</code></td><td><code>{"<lib>_Counter **result"}</code></td></tr>
+                <tr><td><code>{"Result<T, E>"}</code> (return only)</td><td>—</td><td><code>T</code>'s result; <code>Err</code> returns <code>{"<LIB>_ERR"}</code></td></tr>
+                <tr><td><code>Void</code></td><td>—</td><td>no result parameter</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Every function takes <code>{"<lib>_runtime *runtime"}</code> first and the result pointer last. Passing <code>NULL</code> for the result pointer ignores the result (releasing any returned string or handle at
+            once). The result slot is zeroed before anything can fail, so a failed call never leaves garbage to free.
+        </p>
+
+        <h2>Status codes and errors</h2>
+        <p>
+            Every function returns <code>{"<lib>_status"}</code> (<code>int32_t</code>):
+        </p>
+        <table>
+            <thead>
+                <tr><th>Status</th><th>Value</th><th>Meaning</th><th><code>{"<lib>_error_code()"}</code></th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>{"<LIB>_OK"}</code></td><td>0</td><td>call succeeded</td><td><code>""</code></td></tr>
+                <tr><td><code>{"<LIB>_ERR"}</code></td><td>1</td><td>returned <code>Result.Err(e)</code></td><td><code>e</code>'s code if an <code>Error</code>, else <code>""</code></td></tr>
+                <tr><td><code>{"<LIB>_FAILED"}</code></td><td>2</td><td><code>throw</code> or runtime error</td><td>VM code (<code>FLET2002</code>, <code>FLET2003</code>) or thrown code</td></tr>
+                <tr><td><code>{"<LIB>_MISUSE"}</code></td><td>3</td><td>caller broke the ABI contract</td><td><Diag code="FLETC1517"/></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>{"<lib>_error_message(runtime)"}</code> returns a NUL-terminated UTF-8 string valid until the next call
+            on that runtime. <code>{"<LIB>_MISUSE"}</code> catches every detectable contract violation without undefined
+            behaviour: a <code>NULL</code>, foreign or destroyed runtime; a <code>NULL</code>, foreign, released or
+            destroyed-runtime handle; invalid UTF-8 (or <code>NULL</code> with non-zero length); an out-of-range enum
+            value; or creating a second runtime while one is alive. Freed caller pointers and undersized buffers remain
+            the caller's responsibility.
+        </p>
+
+        <h2>Strings</h2>
+        <p>
+            Incoming strings are UTF-8 byte slices (<code>const char *</code> + <code>size_t</code>): they need not be
+            NUL-terminated and may contain NUL bytes. The decoder is strict and refuses overlong encodings, surrogates,
+            code points above <code>U+10FFFF</code> and truncated sequences with <code>{"<LIB>_MISUSE"}</code>.
+        </p>
+        <p>
+            Outgoing strings are returned in <code>{"typedef struct { char *utf8; size_t length; } <lib>_string;"}</code>,
+            also NUL-terminated for convenience (lone surrogates become U+FFFD). Always release them with <code>{"<lib>_string_free(&s)"}</code> — never with your own <code>free()</code>, because on Windows the
+            library may use a different heap. <code>NULL</code> and empty strings are ignored by <code>string_free</code>.
+        </p>
+
+        <h2>Records, enums and handles</h2>
+        <ul>
+            <li><strong>Scalar records:</strong> records whose fields are scalars (or nested scalar records) become plain
+                C structs with Froglet field names and standard C layout (matching Rust <code>#[repr(C)]</code> and
+                Python <code>ctypes.Structure</code>). A record with a <code>String</code>, list, nullable or class field
+                becomes an opaque handle instead.</li>
+            <li><strong>Enums:</strong> payload-less enums become <code>{"typedef int32_t <lib>_Medal;"}</code> with
+                0-based constants (<code>{"<lib>_Medal_Gold = 0"}</code>); out-of-range values return <code>{"<LIB>_MISUSE"}</code>. Payload enums become opaque handles.</li>
+            <li><strong>Opaque handles:</strong> each handle type is a pointer to an incomplete struct with
+                reference-counted ownership: <code>{"<lib>_T_retain(h)"}</code> increments the count and returns <code>h</code>, and <code>{"<lib>_T_release(h)"}</code> decrements it and frees on zero. Returned handles
+                give the caller one count; passed handles are lent for the call and keep Froglet reference semantics.
+                Destroying the runtime releases all Froglet values, leaving any surviving handles as shells that only <code>_release</code> frees (using them returns <code>{"<LIB>_MISUSE"}</code>).</li>
+        </ul>
+
+        <h2>Classes and interfaces</h2>
+        <p>
+            An exported class or interface becomes a handle type <code>{"<lib>_<Class>"}</code> with functions for each
+            member:
+        </p>
+        <ul>
+            <li><code>init(...)</code> (or default constructor) becomes <code>{"<lib>_<Class>_new"}</code>; a named
+                constructor <code>init polar(...)</code> becomes <code>{"<lib>_<Class>_polar"}</code>. Abstract classes
+                and interfaces have no constructor.</li>
+            <li>Instance methods take <code>self</code> after <code>runtime</code> (<code>{"<lib>_<Class>_<m>(runtime, self, ...)"}</code>); <code>static fun</code> omits <code>self</code>.</li>
+            <li>Public <code>var x</code> gets <code>_get_x</code> and <code>_set_x</code> (setters enforce field
+                contracts); <code>readonly</code> and <code>const</code> fields get a getter only;
+                <code>static var</code> omits <code>self</code>; private fields are omitted.</li>
+            <li>Overloaded constructors and methods carry type suffixes (<code>geo_Point_new_float_float</code>, <code>geo_Point_new_point</code>).</li>
+            <li><strong>Inheritance:</strong> a subclass handle is accepted wherever its base class or implemented
+                interface is expected. The header provides zero-cost upcast helpers such as <code>{"static inline geo_Point *geo_Point3_as_Point(geo_Point3 *)"}</code> (no reference count change).
+                Inherited members are called through the base's functions; passing a base where a subclass is required
+                returns <code>{"<LIB>_MISUSE"}</code>.</li>
+        </ul>
+        <p>
+            Internally, each class member is exposed through a generated Froglet glue function named <code>__flet_c_N</code> (the <code>__flet_c_</code> prefix is reserved). Class members that cannot cross the
+            ABI, exported structs and exported global variables are skipped with a <Diag code="FLETC1518"/> warning
+            rather than failing the build (<Xref page="reference/diagnostics/native">Native diagnostics</Xref>).
+        </p>
+
+        <h2>Result returns</h2>
+        <p>
+            An exported function returning <code>{"Result<T, E>"}</code> writes <code>T</code> to the result pointer on <code>Ok</code> and returns <code>{"<LIB>_ERR"}</code> on <code>Err(e)</code> with <code>e</code>'s code and <code>str(e)</code> in the runtime. <code>Result</code> parameters are refused (<Diag code="FLETC1515"/>).
+            Note that <code>{"Result<T, String>"}</code> is supported natively, while <code>{"Result<T, Error>"}</code> is still refused on <code>main</code> by the native backend (<Diag code="FLETC1501"/>).
+        </p>
+        <Code text={"int64_t value = 0;\nswitch (parse_number(runtime, \"\", 0, &value)) {\ncase PARSE_OK:  printf(\"%lld\\n\", (long long)value); break;\ncase PARSE_ERR: printf(\"refused: %s\\n\", parse_error_message(runtime)); break;\ndefault:        printf(\"failed: %s\\n\", parse_error_code(runtime)); break;\n}"}/>
+
+        <h2>Runtime lifecycle and memory API</h2>
+        <Code text={"scoring_status scoring_runtime_create(scoring_runtime **runtime);\nscoring_status scoring_runtime_create_with(scoring_runtime **runtime, const FrogletWorldConfig *config);\nvoid scoring_runtime_destroy(scoring_runtime *runtime);\nconst char *scoring_error_code(const scoring_runtime *runtime);\nconst char *scoring_error_message(const scoring_runtime *runtime);\nint32_t scoring_abi_version(void);  /* SCORING_ABI_VERSION == 2 */"}/>
+        <ul>
+            <li><code>create</code> runs top-level initialisers. On failure it still sets <code>*runtime</code> (unless
+                out of memory) holding the error and refusing calls: read the error, then call <code>destroy</code>.</li>
+            <li><strong>One runtime at a time per library:</strong> a second <code>create</code> before <code>destroy</code> returns <code>{"<LIB>_MISUSE"}</code>; after <code>destroy</code>, a new <code>create</code> re-runs top-level code.</li>
+            <li><strong>One thread at a time:</strong> CCMEL reference counts are non-atomic. Any thread may call, but
+                only one thread may be inside a runtime at once.</li>
+            <li>Cycles are collected after every call by default. Compiling with <code>-DFROGLET_TRACK_ALLOCATIONS</code> exports <code>{"<lib>_debug_live_cells()"}</code>, which returns 0 after <code>destroy</code>.</li>
+            <li>Untrusted code does not belong in a native library; run untrusted scripts on the VM under an instruction
+                budget or in WASM.</li>
+        </ul>
+        <p>
+            Every library also exports its runtime world's memory controls (additive, still ABI 2; uses system <code>malloc</code> or a dedicated mimalloc heap with <code>frog build --lib --malloc mimalloc</code>):
+        </p>
+        <Code text={"scoring_status scoring_memory_stats(const scoring_runtime *rt, FrogletMemoryStats *stats); /* size first */\nscoring_status scoring_memory_configure(scoring_runtime *rt, const FrogletWorldConfig *config);\nuint64_t scoring_memory_collect(scoring_runtime *rt, uint64_t budget_ns); /* 0 = all; returns waiting */\nuint64_t scoring_memory_trim(scoring_runtime *rt, uint64_t max_bytes);\nscoring_status scoring_memory_on_pressure(scoring_runtime *rt,\n    void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);"}/>
+        <p>
+            <code>FrogletWorldConfig</code> and <code>FrogletMemoryStats</code> are versioned by their leading <code>size</code> field; <code>gc_budget_ns</code> bounds post-call collection and <code>gc_idle_only</code> defers collection until <code>memory_collect</code> is called.
+        </p>
+
+        <h2>Pages and std.dom (ABI 2)</h2>
+        <p>
+            A library that includes <code>std.dom</code> (or <code>std.json</code>, or calls <code>std.trace</code>)
+            exports four additional page-host functions and the <code>FROGLET_DOM_TYPES</code>-guarded structs <code>FrogletDomCall</code>, <code>FrogletDomResult</code> and <code>FrogletDomHostFn</code> (<Xref page="internals/16-ui-hosting">How LilyFrame hosts fletx and MOSS</Xref>):
+        </p>
+        <Code text={"logic_status logic_dom_attach(logic_runtime *rt, FrogletDomHostFn host, void *ctx);\nlogic_status logic_dom_dispatch(logic_runtime *rt, int64_t listener, int64_t event);\nlogic_status logic_dom_message(logic_runtime *rt, int64_t listener,\n    const char *channel, size_t channel_len, const char *payload, size_t payload_len);\nlogic_status logic_dom_forget(logic_runtime *rt, int64_t listener);"}/>
+        <p>
+            Each page call invokes the host callback with an operation id <code>op</code>, receiver <code>node</code>, <code>text</code>/<code>text2</code>, <code>other</code> and <code>number</code> (<code>Bool</code> as 0/1,
+            -1 when omitted). The host returns status 0 (ok), 1 (refused, <Diag code="FLET3305"/>), 2 (no such node, <Diag code="FLET3304"/>) or 3 (bound exceeded, <Diag code="FLET3306"/>) along with <code>value</code>, <code>text</code>/<code>has_text</code> or <code>nodes</code>. Page values are uncounted <code>FROGLET_HANDLE</code> values (kind 12). Up to 65,536 closures live in the listener table, handed to
+            the host as 1-based indices and freed with <code>dom_forget</code>; a failing listener returns <code>{"<LIB>_FAILED"}</code>. <code>std.json</code> documents are freed when the host call returns
+            (<Diag code="FLET3302"/> if retained). <code>std.trace</code> uses ops 180 (<code>mark</code>), 181/182
+            (<code>measure</code> begin/end; nesting above 64 ignored) and 183 (<code>report</code>), and never fails a
+            script.
+        </p>
+
+        <h2>Not yet in the C ABI</h2>
+        <Planned>
+            <ul>
+                <li>Nullable types (<code>T?</code>), C function-pointer callbacks (beyond numbered DOM listeners),
+                    reading fields of non-class record handles or list elements from C, exported global variables
+                    (<Diag code="FLETC1518"/>), subclass-owned wrappers for inherited members, and payload enums as C
+                    tagged unions.</li>
+                <li>Native backend limits on <code>main</code>: <code>{"Result<T, Error>"}</code> and <code>Int(Float)</code> (<Diag code="FLETC1501"/>, <Diag code="FLETC1502"/>), function-value
+                    parameters taking dynamic maps such as <code>{"Map<String, Any>"}</code> (<Diag code="FLETC1501"/>),
+                    context-only typed <code>List</code>/<code>Map</code> literals (<Diag code="FLETC1510"/>, <Diag code="FLETC1512"/> — declare a typed variable first), last-bit <code>Float32</code> differences vs the VM, and untested Windows cross-builds.</li>
+            </ul>
+        </Planned>
+    </Page>;
+}

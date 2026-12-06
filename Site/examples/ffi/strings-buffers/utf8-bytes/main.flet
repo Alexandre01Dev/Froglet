@@ -1,0 +1,13 @@
+extern "c" fun memset(ref buffer: List<UInt8>, value: Int32, count: UInt64): Pointer
+
+String greeting = "café";
+print(greeting.utf8Length);
+
+List<UInt8> bytes = toUtf8(greeting);
+print(bytes.length);
+
+List<UInt8> out = [];
+out.resize(8, 0);
+memset(ref out, 65, 4);
+out.truncate(4);
+print(fromUtf8(out));

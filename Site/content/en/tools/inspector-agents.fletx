@@ -1,0 +1,239 @@
+// covers: tools.inspector.agent-context tools.inspector.agents tools.inspector.mcp.bridge
+// covers: tools.inspector.mcp.inspect-changes tools.inspector.mcp.inspect-console tools.inspector.mcp.inspect-context
+// covers: tools.inspector.mcp.inspect-describe tools.inspector.mcp.inspect-device tools.inspector.mcp.inspect-eval
+// covers: tools.inspector.mcp.inspect-events tools.inspector.mcp.inspect-hide tools.inspector.mcp.inspect-highlight
+// covers: tools.inspector.mcp.inspect-network tools.inspector.mcp.inspect-open tools.inspector.mcp.inspect-paint-at
+// covers: tools.inspector.mcp.inspect-query tools.inspector.mcp.inspect-remove tools.inspector.mcp.inspect-request
+// covers: tools.inspector.mcp.inspect-select tools.inspector.mcp.inspect-set-attribute tools.inspector.mcp.inspect-set-class
+// covers: tools.inspector.mcp.inspect-set-style tools.inspector.mcp.inspect-sources tools.inspector.mcp.inspect-stats
+// covers: tools.inspector.mcp.inspect-storage tools.inspector.mcp.inspect-toggle-style tools.inspector.mcp.inspect-tree
+// covers: tools.inspector.mcp.inspect-undo tools.inspector.protocol tools.inspector.protocol.events
+// covers: tools.inspector.protocol.requests
+include std.dom;
+import site.{Page, Code, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/inspector"]}>
+        <p>
+            FrogLight can serve its inspector to programs as well as to people. An AI agent connected to it sees what
+            the user picked, reads the element's rules and boxes, and tries a fix on the live page while the user
+            watches; every change lands on the inspector's undo stack. This page describes the endpoint, the protocol
+            it speaks, and the <Term id="mcp">MCP</Term> bridge that turns it into tools for an agent such as Claude
+            Code. For Froglet code itself, agents have <Xref page="tools/frog/mcp">frog mcp</Xref>.
+        </p>
+
+        <h2>The endpoint</h2>
+        <Code text={"froglight --site examples/Inspector/site --size 1280x760 --inspect-port 0\ninspector: agents at ws://127.0.0.1:<port>/inspector?token=<token>\ninspector: agent endpoint written to …/inspector/agent.json"}/>
+        <p>
+            <code>{"--inspect-port <port>"}</code>, or <code>LILY_INSPECT_PORT</code>, serves the inspector's protocol
+            on <code>{"ws://127.0.0.1:<port>/inspector"}</code>; 0 takes any free port. The endpoint is up whether the
+            inspector is open or not, and stays up when it closes. A port that cannot be taken is reported as <code>{"froglight: --inspect-port: no agent endpoint (<reason>)"}</code> and FrogLight goes on without it.
+        </p>
+        <p>
+            FrogLight writes the address to <code>agent.json</code> in the inspector's folder, which is <code>LILYFRAME_CACHE/inspector</code>, else LilyFrame's <code>inspector</code> folder in the local application data on
+            Windows, else <code>~/.cache/lilyframe/inspector</code>. The file is readable by its owner only and removed when
+            FrogLight ends; when several FrogLights run, the last one started wins.
+        </p>
+        <Code text={"{\"url\":\"ws://127.0.0.1:<port>/inspector?token=<token>\",\"port\":<port>,\"token\":\"<token>\",\"pid\":<pid>}"}/>
+
+        <h3>Who may connect</h3>
+        <ul>
+            <li>Only from the loopback interface, and the handshake's <code>Host</code> header must name it.</li>
+            <li>Only with the token FrogLight made at start, 128 random bits in hexadecimal, given
+                as <code>?token=</code> or as <code>{"Authorization: Bearer <token>"}</code>. A wrong token is answered 401.</li>
+            <li>Never from a browser: a handshake with an <code>Origin</code> header is refused (403), so no web page can
+                reach the inspector even if it guessed the port.</li>
+            <li>At most 8 connections at once. A message is at most 4 MB, all its fragments together.</li>
+        </ul>
+        <p>
+            An agent may name itself with <code>{"&name=<name>"}</code> (letters, digits, spaces and <code>-_.</code>, 40
+            characters at most); the interface shows a green "agent" pill while one is connected, and selects in its
+            tree what an agent selects.
+        </p>
+        <Warning>
+            The token is all that stands between the page and any program of the machine's user that reads it. It is
+            printed on standard output and written in a file only the user can read; do not paste it into logs or
+            shared places.
+        </Warning>
+
+        <h3>With the inspector closed</h3>
+        <p>
+            Agents are answered all the same, against the page as it was just drawn: a model can read, query and change
+            the page without the panel. What would show the user something opens the inspector, which then shows
+            it: <code>node.select</code>, <code>overlay.highlight</code> of a node, <code>paint.highlight</code>, <code>overlay.pick</code>, device
+            mode turned on, <code>dock</code> and <code>open</code>. While an agent is connected, FrogLight keeps which element drew
+            each item, so <code>paint.at</code> works with the inspector closed; with none connected this costs nothing. The
+            endpoint also installs the Network recorder before the page's scripts run, as <code>--inspect</code> does.
+        </p>
+
+        <h2>The protocol</h2>
+        <p>
+            Messages are JSON in WebSocket text frames. A frame holds one request or an array of them; the answers come
+            in an array, at the host's next frame. A request is <code>{"{\"id\": n, \"op\": \"…\", …}"}</code>; its answer
+            is <code>{"{\"id\": n, \"result\": …}"}</code> or <code>{"{\"id\": n, \"error\": \"…\"}"}</code>. An operation the
+            host does not know is answered <code>{"unknown request <op>"}</code>. Events are pushed
+            as <code>{"{\"event\": \"…\", …}"}</code>, with no id.
+        </p>
+        <p>
+            Nodes are named by strings that stay valid across compilations wherever the host can keep them so:
+        </p>
+        <table>
+            <thead><tr><th>Name</th><th>What it names</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"e<id>"}</code></td><td>a DOM node, by the id the JS bridge gives it</td></tr>
+                <tr><td><code>{"n<index>"}</code></td><td>a core node, by its index (a bundle, a lilyframe-ui document)</td></tr>
+                <tr><td><code>{"f<id>"}</code></td><td>a FrogUI element (planned host)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>hello</code> answers <code>host</code>, <code>title</code>, <code>url</code>, <code>kind</code> (<code>page</code> or <code>core</code>), the
+            changes' labels, the selection, the number of agents, the settings, device mode's state,
+            and <code>features</code>: what this page offers. A page always offers <code>tree</code>, <code>overlay</code>, <code>pick</code>, <code>describe</code>, <code>paint</code>, <code>stats</code>, <code>prefs</code> and <code>performance</code>;
+            one with a DOM adds <code>rules</code> and <code>query</code>, and <code>edit</code>, <code>hide</code>, <code>remove</code> and <code>undo</code> when
+            it can be changed; one with scripts adds <code>console</code> and <code>storage</code>; <code>network</code>, <code>sources</code> and <code>device</code> follow.
+            The interface shows only what <code>features</code> lists.
+        </p>
+
+        <h3>Requests</h3>
+        <table>
+            <thead><tr><th>Request</th><th>Answer or effect</th></tr></thead>
+            <tbody>
+                <tr><td><code>hello</code></td><td>the host's description, above</td></tr>
+                <tr><td><code>tree.root</code></td><td>the root node and its first levels</td></tr>
+                <tr><td><code>{"tree.children {node}"}</code></td><td><code>{"[{node, kind, tag, id, classes, attrs, text, children, hidden, box}]"}</code>, <code>children</code> being a count</td></tr>
+                <tr><td><code>{"tree.path {node}"}</code></td><td>the ancestors' names, root first</td></tr>
+                <tr><td><code>{"overlay.highlight {node, show}"}</code></td><td>draws or clears the node's boxes on the page</td></tr>
+                <tr><td><code>{"overlay.pick {on}"}</code></td><td>pick mode: events <code>hovered</code> and <code>picked</code></td></tr>
+                <tr><td><code>{"node.select {node}"}</code></td><td>the selection</td></tr>
+                <tr><td><code>{"node.query {text, limit}"}</code></td><td>a CSS selector's matches, else every element and text containing the text, ignoring case: <code>{"{nodes: [{node, label}], count, how}"}</code></td></tr>
+                <tr><td><code>{"node.describe {node}"}</code></td><td><code>{"{box, layout, computed, rules, inline, classes}"}</code>, as the inspector's page describes</td></tr>
+                <tr><td><code>{"style.toggle {node, rule, decl, on}"}</code></td><td>a rule's declaration switched off or on</td></tr>
+                <tr><td><code>{"style.set {node, rule, decl, property, value}"}</code></td><td>a declaration edited; <code>decl</code> -1 adds one</td></tr>
+                <tr><td><code>{"inline.set {node, text}"}</code></td><td>the element's <code>style</code> attribute</td></tr>
+                <tr><td><code>{"class.toggle {node, name, on}"}</code></td><td>a class added or removed</td></tr>
+                <tr><td><code>{"attr.set {node, name, value}"}</code></td><td>an attribute set; without <code>value</code>, removed</td></tr>
+                <tr><td><code>{"node.hide {node, how}"}</code></td><td><code>display</code>, <code>visibility</code> or <code>opacity</code>; again to show it</td></tr>
+                <tr><td><code>{"node.remove {node}"}</code></td><td>the element taken out</td></tr>
+                <tr><td><code>undo</code>, <code>changes</code></td><td>the last change undone; the changes' labels</td></tr>
+                <tr><td><code>{"paint.at {x, y}"}</code></td><td>every draw item covering the point, topmost first: <code>{"{index, kind, rgba, rect, clip, layer, node}"}</code></td></tr>
+                <tr><td><code>{"paint.highlight {rect}"}</code></td><td>a draw item's rectangle outlined; none clears it</td></tr>
+                <tr><td><code>stats</code></td><td>frame times, nodes, draw items, layers and masks, textures, memory, the Network log's length</td></tr>
+                <tr><td><code>{"console.eval {code}"}</code>, <code>{"console.read {from}"}</code></td><td>JavaScript run in the page; its console</td></tr>
+                <tr><td><code>device.get</code>, <code>{"device.set {on, device, width, height, rotate, zoom, menu}"}</code></td><td>device mode's state with its <code>presets</code>; any of them set, in that order</td></tr>
+                <tr><td><code>{"network.list {since, epoch}"}</code>, <code>{"network.body {request}"}</code>, <code>network.clear</code>, <code>{"network.record {on}"}</code></td><td>the Network log: what changed since a sequence number (read everything again when <code>epoch</code> moved), one request's body, emptying it, pausing it</td></tr>
+                <tr><td><code>{"storage.list {kind}"}</code>, <code>storage.usage</code>, <code>{"storage.set {kind, key, value, old}"}</code>, <code>{"storage.remove {kind, key}"}</code>, <code>{"storage.clear {kind}"}</code></td><td>local storage, session storage or cookies (<code>kind</code>: <code>local</code>, <code>session</code>, <code>cookies</code>)</td></tr>
+                <tr><td><code>{"idb.start {action, db, store, …}"}</code>, <code>{"idb.result {ticket}"}</code></td><td>IndexedDB: a ticket, then its result, asked again until it is done</td></tr>
+                <tr><td><code>sources.list</code>, <code>{"sources.read {path}"}</code> or <code>{"{node}"}</code></td><td>the site's files and inline code; one file's text</td></tr>
+                <tr><td><code>{"prefs.set {key, value}"}</code>, <code>{"dock {side}"}</code>, <code>close</code>, <code>open</code></td><td>the interface's settings; docking (<code>right</code>, <code>bottom</code>, <code>window</code>); closing and opening it</td></tr>
+                <tr><td><code>{"agent.context {node}"}</code></td><td>what a model needs in one call (below)</td></tr>
+            </tbody>
+        </table>
+
+        <h3>Events</h3>
+        <table>
+            <thead><tr><th>Event</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"hovered {node}"}</code>, <code>{"picked {node}"}</code></td><td>in pick mode, the element under the pointer; the one clicked</td></tr>
+                <tr><td><code>{"select {node, by}"}</code></td><td>an agent selected an element (the interface's own selections raise nothing)</td></tr>
+                <tr><td><code>{"changed {label, count}"}</code></td><td>a change made or undone</td></tr>
+                <tr><td><code>device</code></td><td>device mode's state changed</td></tr>
+                <tr><td><code>{"docked {side}"}</code>, <code>{"pick {on}"}</code></td><td>the inspector moved; pick mode turned on or off by the host</td></tr>
+                <tr><td><code>{"agent {connected, name}"}</code></td><td>an agent came or left; <code>connected</code> says whether one still is</td></tr>
+            </tbody>
+        </table>
+
+        <h3>agent.context</h3>
+        <p>
+            One call that gives a model what it needs, kept small: the page's title and address; the selection's path,
+            its outer HTML cut to a few kilobytes, its box, its rules with the overridden declarations marked and those
+            switched off commented, and its main computed values; its parent and children, one line each; the console's
+            last errors and warnings; and the changes made so far.
+        </p>
+
+        <h2>The MCP bridge</h2>
+        <p>
+            <code>scripts/inspector-mcp.py</code>, in the LilyFrame repository, is an MCP server on standard input and output,
+            written with Python's standard library only. It turns each tool call into requests on the endpoint: the same
+            requests as the inspector's interface, the same undo stack, the same change list. Claude Code takes it with:
+        </p>
+        <Code text={"claude mcp add lily-inspector -- python3 <lilyframe>/scripts/inspector-mcp.py"}/>
+        <table>
+            <thead><tr><th>Argument</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"--url ws://…"}</code></td><td>the endpoint, with its token; also <code>LILY_INSPECT_URL</code></td></tr>
+                <tr><td><code>{"--info <agent.json>"}</code></td><td>another <code>agent.json</code> to read</td></tr>
+                <tr><td><code>-h</code>, <code>--help</code></td><td>prints its description</td></tr>
+            </tbody>
+        </table>
+        <p>
+            An unknown argument stops it with exit code 2:
+        </p>
+        <Code text={"python3 scripts/inspector-mcp.py --port 1\ninspector-mcp: unknown argument --port (--url <ws://…>, --info <agent.json>)"}/>
+        <p>
+            Without <code>--url</code>, it reads <code>agent.json</code> where FrogLight writes it, in the order given above. It
+            connects at its first tool call, not at start, so it can be started before FrogLight; and it connects again,
+            reading <code>agent.json</code> again, when FrogLight was restarted with a new token. A request waits 15 seconds
+            for its answer. An answer is cut at 60,000 characters, so one call cannot flood the model's context.
+        </p>
+        <p>
+            It speaks MCP's JSON-RPC 2.0, one message per line, answers <code>initialize</code>, <code>ping</code>, <code>tools/list</code> and <code>tools/call</code>,
+            and accepts protocol versions 2025-06-18, 2025-03-26 and 2024-11-05. Here is a real session with no FrogLight
+            running (<code>{">>"}</code> to the bridge, <code>{"<<"}</code> from it):
+        </p>
+        <Code text={">> {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},…}}\n<< {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\n     \"serverInfo\":{\"name\":\"lily-inspector\",\"version\":\"0.1.0\"},\n     \"instructions\":\"The LilyFrame inspector of a FrogLight window: call inspect_context first to see what the user selected;\n       changes are live and go on the inspector's undo stack.\"}}\n>> {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n<< {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"inspect_context\",…}, … 25 tools]}}\n>> {\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect_context\",\"arguments\":{}}}\n<< {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"no inspector to connect to: start FrogLight with\n     `--inspect-port 0` (or LILY_INSPECT_PORT=0), or give this bridge `--url` (FrogLight prints it: \\\"inspector: agents at\n     ws://…\\\"). Looked for …/inspector/agent.json\"}],\"isError\":true}}\n>> {\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect_paint_at\",\"arguments\":{\"x\":10}}}\n<< {\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"inspect_paint_at: missing argument y\"}],\"isError\":true}}\n>> {\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"resources/list\"}\n<< {\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32601,\"message\":\"no method resources/list\"}}"}/>
+        <p>
+            A tool's failure comes back as a result marked <code>isError</code>, with the reason as text; a method the bridge
+            does not have is a JSON-RPC error.
+        </p>
+
+        <h3>Tools</h3>
+        <p>
+            Where a tool takes <code>node</code> or <code>selector</code>, <code>node</code> is a node's name (<code>e12</code>), <code>selector</code> a
+            CSS selector or a text whose first match is used, and neither means the current selection.
+        </p>
+        <table>
+            <thead><tr><th>Tool</th><th>Arguments</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>inspect_context</code></td><td><code>node</code></td><td><code>agent.context</code>: what the user is looking at; call it first, and again after a pick</td></tr>
+                <tr><td><code>inspect_events</code></td><td><code>wait_seconds</code> (120 at most), <code>include_hover</code></td><td>the events since the last call: <code>picked</code>, <code>select</code>, <code>changed</code>, <code>device</code>, <code>agent</code>; with <code>wait_seconds</code>, waits for the user to pick an element (Cmd+Shift+C, then a click); <code>hovered</code> only with <code>include_hover</code></td></tr>
+                <tr><td><code>inspect_select</code></td><td><code>node</code> or <code>selector</code></td><td>selects the element as if the user had picked it (the inspector opens) and answers its context</td></tr>
+                <tr><td><code>inspect_highlight</code></td><td><code>node</code> or <code>selector</code>, <code>clear</code></td><td>draws the element's boxes over the page for the user; <code>clear: true</code> takes them away</td></tr>
+                <tr><td><code>inspect_query</code></td><td><code>text</code> (required), <code>limit</code> (1 to 500, 20 by default)</td><td>a CSS selector's matches, else every element and text containing the text; names and labels</td></tr>
+                <tr><td><code>inspect_tree</code></td><td><code>node</code></td><td>the root and its first levels, or a node's children</td></tr>
+                <tr><td><code>inspect_describe</code></td><td><code>node</code> or <code>selector</code></td><td>box, layout, computed style, rules (each declaration with <code>overridden</code> and <code>disabled</code>), inline style, classes</td></tr>
+                <tr><td><code>inspect_set_style</code></td><td><code>property</code>, <code>value</code> (required), <code>where</code> (<code>inline</code> or <code>rule</code>), <code>rule</code>, <code>decl</code></td><td>sets a property live: in the <code>style</code> attribute by default; <code>where: "rule"</code> edits the declaration that applies now; or a named <code>rule</code> and <code>decl</code> (-1 adds one); an empty value removes an inline property</td></tr>
+                <tr><td><code>inspect_toggle_style</code></td><td><code>on</code> (required), <code>property</code>, or <code>rule</code> and <code>decl</code></td><td>switches a declaration off or back on</td></tr>
+                <tr><td><code>inspect_set_class</code></td><td><code>name</code> (required), <code>on</code> (true by default)</td><td>adds or removes a class</td></tr>
+                <tr><td><code>inspect_set_attribute</code></td><td><code>name</code> (required), <code>value</code></td><td>sets an attribute; without a value, removes it</td></tr>
+                <tr><td><code>inspect_hide</code></td><td><code>how</code>: <code>display</code> (default), <code>visibility</code>, <code>opacity</code></td><td>hides an element; again to show it</td></tr>
+                <tr><td><code>inspect_remove</code></td><td><code>node</code> or <code>selector</code></td><td>takes an element out of the document</td></tr>
+                <tr><td><code>inspect_undo</code></td><td><code>steps</code> (1 to 100)</td><td>undoes the last changes, whoever made them, and answers the changes left</td></tr>
+                <tr><td><code>inspect_changes</code></td><td></td><td>the changes so far, oldest first</td></tr>
+                <tr><td><code>inspect_paint_at</code></td><td><code>x</code>, <code>y</code> (required; CSS pixels from the page's top left)</td><td>every item drawn there, topmost first: kind, colour, rectangle, clip, layer, element</td></tr>
+                <tr><td><code>inspect_eval</code></td><td><code>code</code> (required)</td><td>runs JavaScript in the page as its console does (<code>$0</code> is the selection) and answers its value</td></tr>
+                <tr><td><code>inspect_console</code></td><td><code>from</code> (0: all kept)</td><td>the console's messages from there on, with <code>next</code> for the next read</td></tr>
+                <tr><td><code>inspect_device</code></td><td><code>on</code>, <code>device</code>, <code>width</code>, <code>height</code>, <code>rotate</code>, <code>zoom</code></td><td>without arguments, device mode's state and presets; else sets them</td></tr>
+                <tr><td><code>inspect_network</code></td><td><code>since</code>, <code>request</code>, <code>clear</code></td><td>the requests since <code>since</code>; one request's headers and body; or empties the log</td></tr>
+                <tr><td><code>inspect_storage</code></td><td><code>action</code> (<code>list</code>, <code>usage</code>, <code>set</code>, <code>remove</code>, <code>clear</code>), <code>kind</code> (<code>local</code>, <code>session</code>, <code>cookies</code>), <code>key</code>, <code>value</code></td><td>the page's storage</td></tr>
+                <tr><td><code>inspect_sources</code></td><td><code>path</code> or <code>node</code></td><td>the site's files and inline code, or one file's text</td></tr>
+                <tr><td><code>inspect_stats</code></td><td></td><td>frame times, nodes, draw items, layers, textures, memory, requests</td></tr>
+                <tr><td><code>inspect_open</code></td><td><code>dock</code>: <code>right</code>, <code>bottom</code>, <code>window</code></td><td>opens the inspector for the user</td></tr>
+                <tr><td><code>inspect_request</code></td><td><code>op</code> (required), <code>args</code> (an object)</td><td>any other request of the protocol: <code>idb.start</code>, <code>idb.result</code>, <code>tree.path</code>, <code>paint.highlight</code>…</td></tr>
+            </tbody>
+        </table>
+
+        <h2>A session</h2>
+        <p>
+            Start FrogLight with an endpoint, add the bridge to the agent, pick an element, and ask: "look at what I
+            selected in the inspector and make the cards' corners square". The agent
+            calls <code>inspect_context</code>, sees the rule that sets <code>border-radius</code>, and
+            calls <code>inspect_set_style</code> with <code>where: "rule"</code> or <code>inspect_toggle_style</code>. The change shows at
+            once and is listed in the Changes view, where Undo takes it back.
+        </p>
+        <Note>
+            The bridge has its own tests in the LilyFrame repository (<code>scripts/inspector-mcp.test.py</code>): its frames
+            and MCP messages, each tool against a stand-in endpoint, a restart with another token, seeded random input;
+            and, with <code>FROGLIGHT</code> naming a FrogLight binary, a session against FrogLight itself.
+        </Note>
+    </Page>;
+}

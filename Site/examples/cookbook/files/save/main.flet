@@ -1,0 +1,26 @@
+include std.fs as fs;
+include std.json as json;
+
+// The game's state, kept in saves/state.json between two runs.
+record State { runs: Int, best: Int, player: String }
+
+var path = "saves/state.json"
+
+fun load(): State {
+    if (!fs.exists(path)) {
+        return State(runs: 0, best: 0, player: "guest")
+    }
+    return json.decode<State>(fs.readText(path))
+}
+
+fun save(state: State) {
+    var text = "{\"runs\": ${state.runs}, \"best\": ${state.best}, \"player\": " + json.quote(state.player) + "}"
+    fs.writeText(path, text)
+}
+
+var state = load()
+var score = 40 + state.runs * 25
+var best = if (score > state.best) score else state.best
+var next = State(runs: state.runs + 1, best: best, player: state.player)
+save(next)
+print("run", next.runs, "score", score, "best", next.best)

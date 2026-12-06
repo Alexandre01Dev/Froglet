@@ -1,0 +1,32 @@
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float),
+    Empty
+}
+
+fun area(shape: Shape): Float {
+    return match (shape) {
+        Shape.Circle(r) => 3.14159 * r * r,
+        Shape.Rect(w, h) => w * h,
+        Shape.Empty => 0.0
+    }
+}
+
+// Option<T> is T?: null is the None, and the type says when it may be there.
+fun largest(shapes: List<Shape>): Shape? {
+    Shape? best = null
+    var bestArea = -1.0
+    for (shape in shapes) {
+        if (area(shape) > bestArea) {
+            best = shape
+            bestArea = area(shape)
+        }
+    }
+    return best
+}
+
+List<Shape> shapes = [Shape.Rect(2.0, 3.0), Shape.Circle(1.0), Shape.Empty]
+print("${largest(shapes)}")
+List<Shape> none = []
+// unwrap_or
+print(largest(none) ?? Shape.Empty)

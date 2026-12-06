@@ -1,0 +1,3 @@
+List<String> colors = ["green", "brown"]
+// In JavaScript, colors[5] is undefined. Here it stops the program.
+print(colors[5])

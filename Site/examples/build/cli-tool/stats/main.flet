@@ -1,0 +1,19 @@
+import query.{parseQuery};
+import stats.{runQuery};
+import source.{sampleLog};
+
+fun invoke(cmd: String, flags: String) {
+    print("--- logstat ${cmd} ${flags} ---");
+    match (parseQuery(cmd, flags)) {
+        Ok(q) => {
+            for (line in runQuery(sampleLog(), q)) {
+                print(line);
+            }
+        }
+        Err(err) => print("error: ${err.message}")
+    }
+}
+
+invoke("summary", "--format text");
+invoke("filter", "--level error --format csv");
+invoke("slow", "--min-ms 100 --format json");

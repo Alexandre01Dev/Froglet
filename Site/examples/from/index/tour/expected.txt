@@ -1,0 +1,3 @@
+found Frog(Mo, 5)
+5 0
+untyped: takes any value 2

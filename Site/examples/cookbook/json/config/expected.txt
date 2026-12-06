@@ -1,0 +1,3 @@
+Pond 1920x1080 fullscreen true volume 0.5 mods 1
+Pond 800x720 fullscreen false volume 0.8 mods 0
+Pond 1280x720 fullscreen false volume 0.8 mods 0

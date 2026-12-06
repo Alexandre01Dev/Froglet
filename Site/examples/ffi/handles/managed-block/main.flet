@@ -1,0 +1,19 @@
+extern "c" {
+    handle Block close free
+    fun malloc(size: UInt64): Block
+    fun memset(dest: Block, value: Int32, count: UInt64): Pointer
+}
+
+using buf = malloc(16) {
+    memset(buf, 0, 16);
+    print("allocated and zeroed");
+}
+
+Block b = malloc(8);
+b.dispose();
+b.dispose();
+try {
+    memset(b, 0, 8);
+} catch (e) {
+    print("caught: ${e.code}");
+}

@@ -1,0 +1,30 @@
+include std.json as json;
+
+// Some senders write a quantity as a number, others as a string of digits: accept both.
+fun quantity(value: Json?): Int? {
+    if (value == null) {
+        return null
+    }
+    if (value.isNumber) {
+        return value.int
+    }
+    if (value.isString) {
+        var text = value.text.trim()
+        var n = 0
+        for (i in 0..text.length) {
+            var digit = "0123456789".indexOf(text.substring(i, 1))
+            if (digit < 0) {
+                return null
+            }
+            n = n * 10 + digit
+        }
+        return if (text.isEmpty) null else n
+    }
+    return null
+}
+
+var lines = json.parse("[{\"q\": 3}, {\"q\": \"12\"}, {\"q\": \"a dozen\"}, {\"q\": null}, {}]")
+for (line in lines.items()) {
+    var q = quantity(line.get("q"))
+    print(if (q == null) "unreadable" else "quantity ${q}")
+}

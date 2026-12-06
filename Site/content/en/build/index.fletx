@@ -1,0 +1,58 @@
+// covers:
+include std.dom;
+import site.{Page, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch12-testing"]}>
+        <p>
+            These four tutorials each build a complete, multi-module Froglet project from start to finish. Every step
+            is a working program that you can run and test before moving to the next. They pick up right where
+            the guide in <Xref page="book/index">the Book</Xref> leaves off: <Xref page="book/ch13-cli-project">chapter 13</Xref>,
+            the UI tour in <Xref page="book/ch16-ui">chapter 16</Xref> and <Xref page="book/ch21-final-project">chapter 21</Xref> introduce
+            small single-feature projects, while the pages here build fuller applications with clean boundaries between
+            pure logic and the host environment.
+        </p>
+
+        <h2>Choose a project</h2>
+        <ul>
+            <li>
+                <Xref page="build/game">Build a small game on FrogEngine</Xref>: builds <em>Pond Catch</em>, a 2D
+                arcade game with fixed-step simulation, deterministic spawning, AABB collision detection, combo scoring,
+                lives and restart. Tests every rule in plain Froglet, then connects the simulation to FrogEngine's
+                sprite and keyboard bindings.
+            </li>
+            <li>
+                <Xref page="build/desktop-app">Build a desktop app with fletx and MOSS</Xref>: builds <em>Field Notes</em>,
+                a multi-pane desktop note application with a shared reactive store, tag filtering, live search, pinned
+                notes, typed MOSS style variants and a live word count, built for both the web target and LilyFrame's
+                native desktop host.
+            </li>
+            <li>
+                <Xref page="build/cli-tool">Build a command-line tool</Xref>: builds <code>logstat</code>, a structured
+                log analyser with subcommands, typed options, <code>Result</code> error handling, latency aggregation,
+                text/CSV/JSON formatters, a <code>frog run --invoke</code> entry point and a replaceable file boundary
+                ready for <code>std.fs</code>.
+            </li>
+            <li>
+                <Xref page="build/library">Build and publish a library on frogpkg</Xref>: builds a three-package graph
+                (<code>text</code>, <code>json</code> with sub-modules and doc comments, and the two sample apps <code>weather</code> and <code>report</code>),
+                tests it with <code>frog test</code>, builds docs with <code>frog doc</code>, publishes to a local
+                server with <code>frog registry serve</code> and walks through <code>frog add</code> and <code>frog update</code>.
+            </li>
+        </ul>
+
+        <Note>
+            Every project keeps its core rules in plain <code>.flet</code> modules that run under <code>frog run</code> and
+            test under <code>frog test</code>. Parts that need a display, a browser, a local registry server or an
+            upcoming branch are clearly marked and isolated in a thin outer layer.
+        </Note>
+
+        <h2>Where to go alongside these projects</h2>
+        <p>
+            Keep <Xref page="by-example/index">By Example</Xref> open for short syntax reminders,
+            check <Xref page="cookbook/index">the Cookbook</Xref> for focused recipes, and open
+            the <Xref page="reference/diagnostics/index">diagnostics index</Xref> whenever the compiler reports a code
+            you have not seen before.
+        </p>
+    </Page>;
+}

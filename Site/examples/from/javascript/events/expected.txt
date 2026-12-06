@@ -1,0 +1,3 @@
+Kat scores 3
+Mo scores 7
+total 10

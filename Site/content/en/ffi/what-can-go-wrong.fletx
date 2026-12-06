@@ -1,0 +1,84 @@
+// covers: ffi.foreign-errors-cpp-rust
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/ownership", "ffi/handles", "ffi/c-abi"]}>
+        <p>
+            Once execution crosses into a native library, Froglet's runtime checks stop at the boundary. A wrong C
+            signature, an uncaught C++ exception, a Rust panic or a dangling pointer can crash the entire process or
+            corrupt memory silently. This page catalogues the main failure modes, the diagnostics Froglet does catch
+            (<Xref page="reference/diagnostics/runtime">Runtime diagnostics</Xref>), and how to catch the rest before
+            shipping.
+        </p>
+
+        <h2>Errors Froglet catches at the boundary</h2>
+        <p>
+            Every boundary check that Froglet can perform without reading C's mind turns into a catchable runtime error
+            on all three tiers:
+        </p>
+        <ul>
+            <li><Diag code="FLET3101"/> — the host did not allow native libraries.</li>
+            <li><Diag code="FLET3102"/> — the library file could not be loaded (the message lists every path tried).</li>
+            <li><Diag code="FLET3103"/> — the symbol (or a <code>free</code> release symbol) was not found in the
+                library.</li>
+            <li><Diag code="FLET3104"/> — the runtime cannot generate a native call stub.</li>
+            <li><Diag code="FLET3105"/> — the library returned <code>NULL</code> for a non-nullable <code>String</code>, <code>Pointer</code> or handle, or wrote <code>NULL</code> into a <code>ref Pointer</code>.</li>
+            <li><Diag code="FLET3106"/> — a Kotlin/Java or Swift foreign function threw an exception.</li>
+            <li><Diag code="FLET3107"/> — an empty or already-disposed handle was passed to a native function.</li>
+            <li><Diag code="FLET2005"/> / <Diag code="FLET2003"/> — an out-of-range scalar argument, an embedded <code>U+0000</code> in a <code>String</code> argument, or a <code>UInt64</code> result above <code>Int64.MaxValue</code>.</li>
+        </ul>
+        <Example id="ffi/what-can-go-wrong/catch-errors"/>
+
+        <h2>C++ exceptions and Rust panics</h2>
+        <p>
+            Unwinding a C++ exception or a Rust panic across a C ABI frame into Froglet (VM, IL or native C) is
+            undefined behaviour or aborts the process. Never let either cross the boundary:
+        </p>
+        <ul>
+            <li><strong>C++ shims:</strong> mark every <code>extern "C"</code> function <code>noexcept</code>, wrap
+                its body in <code>catch (...)</code>, record the error message per handle or thread (for example <code>wordbag_last_error</code> in <code>Examples/Froglet/interop/cpp/wordbag.cpp</code>), and return a
+                sentinel code or <code>NULL</code>. When <code>frog</code> builds C++ package sources, it supplies <code>froglet_boundary.hpp</code> with <code>FROGLET_EXPORT</code>, <code>FROGLET_ERRORS(prefix)</code> and <code>froglet::guard(body, fallback)</code> so every exception is caught automatically.</li>
+            <li><strong>Rust crates:</strong> wrap every <code>#[no_mangle] pub extern "C"</code> body in <code>std::panic::catch_unwind</code> and return an error code
+                (<code>Examples/Froglet/interop/rust/src/lib.rs</code>). Keep <code>panic = "unwind"</code> in your
+                release profile so panics can actually be caught instead of aborting.</li>
+        </ul>
+        <Code text={"// Rust: catch panics before returning across extern \"C\"\n#[no_mangle]\npub extern \"C\" fn frs_divide(a: i64, b: i64, quotient: *mut i64) -> i32 {\n    match std::panic::catch_unwind(|| a / b) {\n        Ok(value) => { unsafe { *quotient = value }; 0 }\n        Err(_) => -1,\n    }\n}"}/>
+        <p>
+            On the Froglet side, translate those error codes into a <code>Result.Err</code> (for expected failures) or a
+            thrown <code>Error</code> (for programmer mistakes).
+        </p>
+
+        <h2>Wrong declarations and ABI mismatches</h2>
+        <p>
+            C libraries do not carry parameter types in their symbol tables, so Froglet cannot verify your <code>extern</code> signature against the compiled library. The most common mistakes are:
+        </p>
+        <ul>
+            <li><strong><code>Int</code> vs <code>Int32</code> and <code>CLong</code>:</strong> Froglet's <code>Int</code> is 64-bit (<code>int64_t</code>), while C's <code>int</code> is <code>Int32</code> and
+                C's <code>long</code> is <code>CLong</code> (32-bit on Windows, 64-bit on Unix).</li>
+            <li><strong><code>List</code> vs <code>ref List</code>:</strong> a plain <code>{"List<T>"}</code> parameter
+                passes two C arguments (<code>T *, size_t</code>). Passing a plain list to a pointer-only C function
+                shifts every subsequent argument; use <code>{"ref xs: List<T>"}</code> when C expects a pointer alone.</li>
+            <li><strong>Struct field order and padding:</strong> a scalar record must list fields in the exact C header
+                order with matching widths.</li>
+        </ul>
+
+        <h2>Memory leaks, double-free and threads</h2>
+        <ul>
+            <li><strong>Missing <code>free</code> or wrong allocator:</strong> an owned C string without a <code>free "release"</code> clause leaks on every call; freeing a C ABI <code>{"<lib>_string"}</code> with your own <code>free()</code> instead of <code>{"<lib>_string_free"}</code> corrupts the heap on
+                Windows.</li>
+            <li><strong>Dangling pointers and double-free:</strong> never declare a borrowed return as a <code>handle</code> (two handles over one pointer double-free it), and never let C store a pointer to a
+                Froglet <code>String</code> or <code>List</code> past the return of the call.</li>
+            <li><strong>Threading:</strong> in a Froglet C library (<code>frog build --lib</code>), CCMEL's reference
+                counts are non-atomic. Any thread may call the runtime, but only one thread at a time; concurrent calls
+                on the same runtime are a data race.</li>
+        </ul>
+
+        <h2>How to catch mistakes early</h2>
+        <Note>
+            Build and test native boundaries with AddressSanitizer and UndefinedBehaviorSanitizer
+            (<code>-fsanitize=address,undefined -fno-sanitize-recover</code>), compile C libraries with <code>-DFROGLET_TRACK_ALLOCATIONS</code> and assert that <code>{"<lib>_debug_live_cells()"}</code> is <code>0</code> after <code>runtime_destroy</code>, and compare native results against the VM on the same
+            inputs.
+        </Note>
+    </Page>;
+}

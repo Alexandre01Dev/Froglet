@@ -1,0 +1,8 @@
+project map {
+    include std
+    dependencies {
+        block_storage = "^0.1.0"
+        paged_list = "^0.1.0"
+        paged_map = "^0.1.0"
+    }
+}

@@ -1,0 +1,5 @@
+import validate.{normalizeTag, formatReceipt};
+
+print(normalizeTag("  Release-2  "));
+print(normalizeTag("   "));
+print(formatReceipt("Total", 1205));

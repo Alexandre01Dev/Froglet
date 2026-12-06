@@ -1,0 +1,14 @@
+// Generic functions and records work; generic classes and interfaces do not yet.
+record Box<T> { item: T }
+
+fun firstOr<T>(items: List<T>, fallback: T): T {
+    if (items.length == 0) {
+        return fallback
+    }
+    return items[0]
+}
+
+List<String> names = ["Kat", "Mo"]
+List<Int> none = []
+print(firstOr(names, "nobody"), firstOr(none, -1))
+print(Box(item: 3.5))

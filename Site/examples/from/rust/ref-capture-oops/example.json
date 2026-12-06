@@ -1,0 +1,1 @@
+{"id":"from/rust/ref-capture-oops","expectExit":1,"expectCodes":["FLET1287"]}

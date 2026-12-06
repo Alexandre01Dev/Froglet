@@ -1,0 +1,8 @@
+// In C#, var infers a type and keeps it. Here, var without a type is untyped:
+var answer = 42
+answer = "forty-two"
+print(answer)
+
+// It is the written type that is enforced.
+Int checked = 42
+checked = "forty-two"

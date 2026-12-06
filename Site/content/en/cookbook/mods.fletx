@@ -1,0 +1,92 @@
+// covers:
+include std.dom;
+import site.{Page, Code, Diag, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["security/capabilities"]}>
+        <Upcoming branch="feat/caps-fletmod">
+            <code>.fletmod</code> archives, verified <code>.fletbc</code> bytecode, the game <code>mods</code> policy
+            and confined native mod execution live on this branch.
+        </Upcoming>
+        <p>
+            A Froglet mod is distributed as a <code>.fletmod</code> archive containing verified bytecode
+            (<code>code.fletbc</code>), a manifest (<code>manifest.json</code>), optional assets and an optional
+            Ed25519 signature. The host game decides which API a mod can see, which runner executes it and what
+            budgets bound it. Full design and loader rules are in <Xref page="security/mods">Mods: .fletmod and
+            .fletbc</Xref> and <Xref page="security/sandboxes">sandboxes and confinement</Xref>.
+        </p>
+
+        <h2>Package a mod with frog build --mod</h2>
+        <p>
+            A mod author builds against the game's mod API stubs and packages the result as a <code>.fletmod</code> zip
+            archive. Pass <code>--strip</code> to omit debug names from the bytecode:
+        </p>
+        <Code text={"frog build --mod\nfrog build --mod --strip"}/>
+        <p>
+            The archive contains <code>manifest.json</code> (mod id, version, target game and version, requested
+            rights, digest), <code>code.fletbc</code> (versioned bytecode) and any <code>assets/</code> files.
+            Modules that declare <code>extern</code> functions cannot be emitted to bytecode (<Diag code="FLET6004"/>),
+            and any native binary placed inside the archive is refused at load time (<Diag code="FLET6022"/>).
+            Calling a game API stub outside the host game fails with <Diag code="FLET6028"/>.
+        </p>
+
+        <h2>Configure a game's mod policy in project.pad</h2>
+        <p>
+            The game declares its mod rules through <code>mods</code> lines in <code>project.pad</code>. A mod starts
+            with no access to files, the network, processes or globals—it can call only the host API the game
+            exposes, and requesting any right the game does not grant is refused with <Diag code="FLET6027"/>:
+        </p>
+        <Code text={"// Inside the game's project.pad\nmods runner vm              // or native, with fallback to vm\nmods limit batch=256        // max host calls batched per round trip (default 256)"}/>
+        <p>
+            An invalid <code>mods</code> setting in <code>project.pad</code> is reported with <Diag code="FLET6020"/>.
+        </p>
+
+        <h2>Choose between VM and confined native execution</h2>
+        <p>
+            The game chooses the runner per its policy, and both runners produce the same results (including
+            floating-point arithmetic compiled with <code>-ffp-contract=off</code>) so multiplayer sessions stay in
+            sync:
+        </p>
+        <table>
+            <thead><tr><th>Runner</th><th>Isolation and limits</th><th>Best for</th></tr></thead>
+            <tbody>
+                <tr><td>VM</td><td>fuzzed load-time bytecode verifier and per-call instruction budget</td><td>general client mods and untrusted scripts</td></tr>
+                <tr><td>Native (compiled locally by the game)</td><td>compiled from verified <code>.fletbc</code> into a cache keyed by mod hash, compiler version, target and options; runs in a confined child process with a wall-clock time limit (<Diag code="FLET6030"/>)</td><td>heavy simulation mods and player-hosted servers</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A native mod process confines itself before running mod code: on Linux with a memory limit, <code>no_new_privs</code>,
+            Landlock and a seccomp allow-list; on Windows inside an AppContainer with no capabilities and a job
+            object. If the OS refuses confinement, the loader refuses the mod with <Diag code="FLET6031"/> rather than
+            running it unconfined. Host calls cross pipes in batches, carrying <code>null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code> and <code>String</code>;
+            a mod using other boundary types falls back
+            to the VM (<Diag code="FLETC1502"/>) or is refused if fallback is disabled (<Diag code="FLET6029"/>).
+        </p>
+
+        <h2>Verify signatures and handle rejected mods</h2>
+        <p>
+            Before a single instruction executes, the loader checks the archive structure, digest, optional Ed25519
+            signature, manifest and bytecode tables, returning a specific <code>FLET60xx</code> code when a mod is
+            rejected (<Xref page="reference/diagnostics/mods">mod diagnostics</Xref>):
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>What failed</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET6001"/>, <Diag code="FLET6002"/></td><td>truncated, malformed or unsupported <code>.fletbc</code> format version</td></tr>
+                <tr><td><Diag code="FLET6010"/>, <Diag code="FLET6011"/>, <Diag code="FLET6012"/></td><td>bytecode verifier rejected tables, instructions or a disallowed module import</td></tr>
+                <tr><td><Diag code="FLET6021"/>, <Diag code="FLET6023"/></td><td>invalid <code>.fletmod</code> archive or digest mismatch</td></tr>
+                <tr><td><Diag code="FLET6024"/></td><td>missing or invalid Ed25519 signature</td></tr>
+                <tr><td><Diag code="FLET6025"/>, <Diag code="FLET6026"/></td><td>invalid manifest, or mod built for a different game or game version</td></tr>
+            </tbody>
+        </table>
+
+        <Warning>
+            Never load untrusted user code as a native C library via <code>frog build --lib</code>: a C library runs
+            in-process with no sandbox and no instruction budget. Use <code>.fletmod</code> for untrusted plugins.
+        </Warning>
+        <Note>
+            For capability restrictions on regular dependencies in your own application, see <Xref page="security/forbid">forbid</Xref> and <Xref page="security/grants">fine-grained
+            grants</Xref>.
+        </Note>
+    </Page>;
+}

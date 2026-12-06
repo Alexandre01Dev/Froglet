@@ -9,7 +9,7 @@ export fun App(): Node {
             Every word this site uses with a meaning of its own, in alphabetical order. A word in a page that links
             here is defined below; the page named after it explains it in full.
         </p>
-        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-N">N</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a> <a href="#letter-W">W</a> <a href="#letter-Y">Y</a></p>
+        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-J">J</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-N">N</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a> <a href="#letter-W">W</a> <a href="#letter-Y">Y</a></p>
         <h2 id="letter-A">A</h2>
         <section id="actor">
             <h3>{"actor"}</h3>
@@ -211,6 +211,16 @@ export fun App(): Node {
             <p>{"The type "}<code>{"Float"}</code>{": a number written with a decimal point, such as "}<code>{"3.5"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>.</p>
         </section>
+        <section id="footprint">
+            <h3>{"footprint"}</h3>
+            <p>{"The memory a process holds as its system charges it: what it wrote, plus what was compressed or swapped out (Activity Monitor's Memory column on macOS; private bytes and GPU memory on Windows). Scalpel measures memory as footprint, not as resident memory."}</p>
+            <p>Explained in <Xref page="tools/scalpel">{"Scalpel"}</Xref>.</p>
+        </section>
+        <section id="froglight">
+            <h3>{"froglight"}</h3>
+            <p>{"FrogLight: LilyFrame's native host, a Rust program that shows a LilyFrame page (HTML, CSS and scripts) in a FrogEngine window, with no .NET in its process."}</p>
+            <p>Explained in <Xref page="tools/froglight">{"froglight: options, captures and environment variables"}</Xref>.</p>
+        </section>
         <section id="function">
             <h3>{"function"}</h3>
             <p>{"A piece of work that has a name, run by calling it."}</p>
@@ -263,6 +273,12 @@ export fun App(): Node {
             <p>{"One pass through the block of a loop."}</p>
             <p>Explained in <Xref page="learn/07-repeating">{"Repeating: loops"}</Xref>.</p>
         </section>
+        <h2 id="letter-J">J</h2>
+        <section id="js-bridge">
+            <h3>{"js bridge"}</h3>
+            <p>{"The optional library (lilyframe_jsbridge) that runs a LilyFrame page's scripts in an emulated DOM; FrogLight loads it at run time, from a project's package or beside the program."}</p>
+            <p>Explained in <Xref page="tools/froglight">{"froglight: options, captures and environment variables"}</Xref>.</p>
+        </section>
         <h2 id="letter-K">K</h2>
         <section id="key">
             <h3>{"key"}</h3>
@@ -310,6 +326,11 @@ export fun App(): Node {
             <h3>{"map"}</h3>
             <p>{"A value holding key and value pairs, which finds a value by its key."}</p>
             <p>Explained in <Xref page="learn/10-maps">{"Looking things up: maps"}</Xref>.</p>
+        </section>
+        <section id="mcp">
+            <h3>{"mcp"}</h3>
+            <p>{"Model Context Protocol: the way an AI agent such as Claude Code starts a server and calls the tools it offers, as JSON-RPC messages on its standard input and output."}</p>
+            <p>Explained in <Xref page="tools/inspector-agents">{"The inspector for agents: endpoint, protocol and MCP tools"}</Xref>.</p>
         </section>
         <section id="method">
             <h3>{"method"}</h3>

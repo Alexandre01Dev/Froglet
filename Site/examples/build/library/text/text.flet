@@ -1,0 +1,15 @@
+/// Puts `word` between square brackets.
+export fun bracket(word: String): String {
+    return "[" + word + "]";
+}
+
+/// `word` written `times` times, one after the other.
+export fun repeat(word: String, times: Int): String {
+    var result = "";
+    var i = 0;
+    while (i < times) {
+        result = result + word;
+        i = i + 1;
+    }
+    return result;
+}

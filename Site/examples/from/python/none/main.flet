@@ -1,0 +1,22 @@
+fun find(names: List<String>, start: String): String? {
+    for (name in names) {
+        if (name.startsWith(start)) {
+            return name
+        }
+    }
+    return null
+}
+
+List<String> names = ["Kat", "Mo"]
+String? found = find(names, "Z")
+// Interpolation shows a missing value as null.
+print("found: ${found}")
+// ?? gives a fallback, as `found or "nobody"` would (but only for null: "" and 0 stay).
+print(found ?? "nobody")
+// After a test, the checker knows the value is there.
+String? mo = find(names, "M")
+if (mo != null) {
+    print(mo.toUpper())
+}
+// ?. reads a member only when the value is there.
+print(found?.length ?? 0)

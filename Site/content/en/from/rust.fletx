@@ -1,0 +1,150 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/ch01-02-hello-world"]}>
+        <p>
+            This page is for Rust programmers. Several of Rust's best ideas are in Froglet: enums that carry data,
+            exhaustive <code>match</code>, <code>Result</code> with the <code>?</code> operator, no null unless the type
+            says so, a package tool with a lock file, and a native build. The big difference is memory: Froglet has
+            no ownership, no borrow checker and no lifetimes. Values are shared or copied by rules of the type,
+            and memory is reclaimed for you. Each section shows the Rust habit, then the Froglet program, which runs.
+        </p>
+
+        <h2>Tools</h2>
+        <table>
+            <thead><tr><th>Rust</th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>cargo new</code>, <code>Cargo.toml</code>, <code>Cargo.lock</code></td><td><code>frog new</code>, <code>project.pad</code>, <code>frog.lock</code></td></tr>
+                <tr><td><code>cargo run</code>, <code>cargo check</code>, <code>cargo test</code></td><td><code>frog run</code>, <code>frog check</code>, <code>frog test</code></td></tr>
+                <tr><td><code>cargo add</code>, crates.io, <code>cargo publish</code></td><td><code>frog add</code>, a frogpkg registry, <code>frog publish</code></td></tr>
+                <tr><td><code>rustc --explain E0382</code></td><td><code>frog explain FLET1216</code></td></tr>
+                <tr><td><code>cargo build --release</code></td><td><code>frog run --native</code> or <code>frog build --lib</code>, through C</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog run</code> without a flag compiles to bytecode and runs it at once, with no build step. A
+            program has no <code>fn main</code>: the top level of the entry file runs. <code>println!</code> is <code>print</code>,
+            and <code>{"format!(\"{x}\")"}</code> is <code>{"\"\${x}\""}</code> in any string literal.
+        </p>
+
+        <h2>No ownership, no borrowing</h2>
+        <p>
+            Nothing moves. The type decides what assignment does: numbers, strings, records and enums are immutable
+            values; structs are copied, like <code>Copy</code> types; class instances and mutable collections are
+            objects, and assigning one shares it, like an <code>{"Rc<RefCell<T>>"}</code> that needs no borrow:
+        </p>
+        <Example id="from/rust/sharing"/>
+        <p>
+            So two variables can change one list, which Rust would refuse at compile time. Froglet accepts it; the
+            discipline is yours, and immutable records and persistent collections make it easy to keep.
+            See <Xref page="book/ch04-01-values-and-references">Values and references</Xref>.
+        </p>
+        <p>
+            Memory is reclaimed without <code>drop</code> or lifetimes. The virtual machine and the IL tier use
+            .NET's garbage collector; the native tier counts references and finds cycles with a cycle collector.
+            Records, enums and persistent collections cannot form a cycle, so only objects ever need it
+            (<Xref page="reference/memory/reference-counting">Reference counting</Xref>). Deterministic cleanup
+            is <code>using</code> with a <code>Disposable</code>, or <code>defer</code>, rather than <code>Drop</code>.
+        </p>
+
+        <h2>ref, the one borrow</h2>
+        <p>
+            A <code>ref</code> parameter is Froglet's <code>&amp;mut</code>: the function writes the caller's variable,
+            list element, field or map entry, and the call says <code>ref</code> too.
+        </p>
+        <Example id="from/rust/ref"/>
+        <p>
+            Its rules replace lifetimes by making a reference impossible to keep. It cannot be returned, stored or
+            captured by a closure, and two refs of one call cannot alias, as two <code>&amp;mut</code> could not:
+        </p>
+        <Example id="from/rust/ref-alias-oops"/>
+        <Example id="from/rust/ref-capture-oops"/>
+        <p>
+            These are compile-time checks with no annotation to write; what the call site cannot see is checked at
+            run time instead, and an index past the end is an error, never a stray write.
+        </p>
+
+        <h2>Enums and match</h2>
+        <Example id="from/rust/enums"/>
+        <ul>
+            <li>Variants carry values; a match takes them apart, and the compiler refuses one that misses a variant.</li>
+            <li><code>{"Option<T>"}</code> is <code>T?</code>: <code>null</code> is <code>None</code>, a value is <code>Some</code>,
+                and <code>unwrap_or</code> is <code>??</code>. <code>{"Optional<T>"}</code> gives the same thing
+                methods (<code>hasValue</code>, <code>orElse</code>).</li>
+            <li>Patterns are literals, variants, records, types and <code>_</code>. There are no guards
+                (<code>if</code> after a pattern), no ranges and no <code>|</code> between patterns.</li>
+        </ul>
+        <Example id="from/rust/match-oops"/>
+
+        <h2>Result and ?</h2>
+        <p>
+            <code>{"Result<T, E>"}</code>, <code>Ok</code>, <code>Err</code> and the postfix <code>?</code> work as in
+            Rust, and the error type can be an enum:
+        </p>
+        <Example id="from/rust/result"/>
+        <ul>
+            <li>A <code>Result</code> has no methods (<code>is_ok</code>, <code>map</code>, <code>unwrap</code>):
+                read it with <code>match</code> or <code>?</code>, or write a helper.</li>
+            <li><code>?</code> does not convert error types: an <code>Err</code> must already fit the function's
+                error type (<Diag code="FLET1269"/>). There is no <code>From</code>.</li>
+            <li><code>?</code> takes a <code>Result</code> only; on a nullable value it is an error:</li>
+        </ul>
+        <Example id="from/rust/question-oops"/>
+        <p>
+            Froglet also has exceptions: <code>throw</code>, <code>try</code>, <code>catch</code>. Every runtime failure
+            is one, with its code, so what would be a panic in Rust can be caught. Overflow is checked in every
+            build, never wrapped:
+        </p>
+        <Example id="from/rust/errors"/>
+        <p>See <Xref page="book/ch09-01-errors">Errors</Xref> and <Xref page="book/ch09-02-result-optional">Result and Optional</Xref>.</p>
+
+        <h2>Traits are interfaces</h2>
+        <Example id="from/rust/interfaces"/>
+        <ul>
+            <li>A type implements an interface in its own declaration (<code>{"struct Point : Describe"}</code>).
+                There is no separate <code>impl</code> block, so a type you did not write cannot be given an
+                interface.</li>
+            <li>A parameter of an interface type is dynamic dispatch, like <code>&amp;dyn Describe</code>.</li>
+            <li>Generic functions and records exist (<code>{"fun first<T>(items: List<T>): T"}</code>), but type
+                parameters take no bounds, and classes, structs and interfaces cannot have type parameters yet.</li>
+            <li>There are no macros, no derive: records compare, hash and print themselves; a class or a struct
+                declares <code>equals</code>, <code>hashCode</code> and <code>toString</code> when it wants them.</li>
+        </ul>
+
+        <h2>Strings and numbers</h2>
+        <ul>
+            <li>A <code>String</code> is immutable, and its <code>length</code> counts UTF-16 code units, not bytes; <code>utf8Length</code> gives
+                the bytes. There is no <code>char</code>: <code>s.substring(i, 1)</code> is a one-character String.
+                There is no <code>&amp;str</code> either: strings are shared, never copied.</li>
+            <li>Strings have no <code>split</code>, no <code>parse</code> and no iteration yet (the example above parses
+                by hand). See <Xref page="book/ch04-03-strings">Strings and text</Xref>.</li>
+            <li><code>Int</code> is <code>i64</code> and <code>Float</code> is <code>f64</code>; <code>Int32</code>, <code>UInt8</code> and the
+                other exact widths exist for storage. An Int widens to a Float by itself, never the other way.</li>
+        </ul>
+
+        <h2>Threads</h2>
+        <p>
+            Froglet code runs on one thread per runtime, and async functions take turns on it. Parallel work goes to
+            workers, each a thread with its own runtime, and the values that cross are copied, as with
+            channels of <code>Send</code> data: there is no shared memory to lock
+            (<Xref page="book/ch15-02-workers-actors">Workers and actors</Xref>).
+        </p>
+
+        <h2>Native code</h2>
+        <p>
+            <code>frog run --native</code> translates a program to C and compiles it with a C compiler on your
+            machine. <code>frog build --lib</code> makes a C library of the exported functions, with its header, which
+            Rust can call through its own <code>extern "C"</code>. In the other direction, an <code>extern</code> block
+            declares C functions for Froglet to call (<Xref page="ffi/index">FFI</Xref>, <Xref page="backends/native">the native backend</Xref>).
+        </p>
+
+        <h2>Read next</h2>
+        <ul>
+            <li>The Book chapters where Froglet departs from Rust: <Xref page="book/ch03-01-variables">Variables</Xref> (gradual typing), <Xref page="book/ch04-01-values-and-references">Values and references</Xref>, <Xref page="book/ch05-02-classes">Classes</Xref>.</li>
+            <li>The reference for the <Xref page="reference/memory/model">memory model</Xref>, <Xref page="reference/memory/safety">reference safety</Xref>, <Xref page="reference/types/optional-result">Optional and Result</Xref> and <Xref page="reference/patterns">patterns</Xref>.</li>
+            <li><Xref page="build/library">Build and publish a library</Xref>, the counterpart of a crate.</li>
+        </ul>
+    </Page>;
+}

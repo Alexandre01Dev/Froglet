@@ -1,0 +1,13 @@
+error FLET1214: Unknown type 'let'.
+  --> main.flet:1:1
+  |
+1 | let count = 0
+  | ^^^
+
+error FLET1215: Cannot assign a value of type 'Int' to variable 'count' of type 'let'.
+  --> main.flet:1:13
+  |
+1 | let count = 0
+  |             ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

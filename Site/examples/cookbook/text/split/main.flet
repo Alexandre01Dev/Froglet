@@ -1,0 +1,20 @@
+// Split a line at each separator. Empty fields are kept, as in "a,,b".
+fun split(line: String, separator: String): List<String> {
+    List<String> fields = []
+    var rest = line
+    var at = rest.indexOf(separator)
+    while (at >= 0) {
+        fields.add(rest.substring(0, at))
+        rest = rest.substring(at + separator.length)
+        at = rest.indexOf(separator)
+    }
+    fields.add(rest)
+    return fields
+}
+
+var fields = split("lily,3,,green", ",")
+print(fields.length, fields)
+print(split("no separator here", ";"))
+for (part in split("key = value = more", " = ")) {
+    print("[" + part + "]")
+}

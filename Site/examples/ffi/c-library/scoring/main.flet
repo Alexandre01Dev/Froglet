@@ -1,0 +1,27 @@
+record Jump { distance: Int, height: Int, clean: Bool }
+enum Medal { Gold, Silver, Bronze, None }
+
+export fun score(jump: Jump): Int {
+    if (jump.distance < 0) {
+        throw Error("JUMP_FOUL", "A jump cannot go backwards.");
+    }
+    Int points = jump.distance + jump.height * 2;
+    if (jump.clean) { return points * 2; }
+    return points;
+}
+
+export fun medal(points: Int): Medal {
+    if (points >= 300) { return Medal.Gold; }
+    if (points >= 200) { return Medal.Silver; }
+    if (points >= 100) { return Medal.Bronze; }
+    return Medal.None;
+}
+
+export fun banner(name: String, points: Int): String {
+    return name.trim().toUpper() + ": " + str(points) + " points";
+}
+
+var pts = score(Jump(distance: 120, height: 30, clean: true));
+print(pts);
+print(medal(pts));
+print(banner("  froggy  ", pts));

@@ -1,0 +1,37 @@
+// An exception class extends Error.
+class PondFull extends Error {
+    var capacity: Int
+
+    init(capacity: Int) {
+        this.code = "PondFull"
+        this.message = "the pond holds ${capacity} frogs"
+        this.capacity = capacity
+    }
+}
+
+class Pond : Disposable {
+    var frogs: Int = 0
+
+    fun add(count: Int) {
+        if (this.frogs + count > 5) {
+            throw PondFull(5)
+        }
+        this.frogs += count
+    }
+
+    fun dispose() {
+        print("pond closed with", this.frogs, "frogs")
+    }
+}
+
+// using (var pond = new Pond()) { ... }
+using Pond pond = Pond() {
+    try {
+        pond.add(4)
+        pond.add(4)
+    } catch (full: PondFull) {
+        print("caught:", full.message, full.capacity)
+    } finally {
+        print("finally")
+    }
+}

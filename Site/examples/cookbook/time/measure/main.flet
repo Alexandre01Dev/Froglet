@@ -1,0 +1,32 @@
+// Time a piece of work several times and keep the best run: the others include pauses of the machine.
+record Timing { best: Duration, worst: Duration, runs: Int }
+
+fun timeIt(runs: Int, work: fun(): Int): Timing {
+    var best = 1min
+    var worst = 0s
+    for (i in 0..runs) {
+        var started = now()
+        work()
+        var elapsed = now() - started
+        if (elapsed < best) {
+            best = elapsed
+        }
+        if (elapsed > worst) {
+            worst = elapsed
+        }
+    }
+    return Timing(best: best, worst: worst, runs: runs)
+}
+
+fun sumOfSquares(): Int {
+    var sum = 0
+    for (i in 0..20000) {
+        sum += i * i
+    }
+    return sum
+}
+
+var timing = timeIt(5, sumOfSquares)
+// The figures change from run to run; print(timing) shows them in seconds.
+print(timing.runs, "runs, best <= worst:", timing.best <= timing.worst, "under a second:", timing.worst < 1s)
+print("result", sumOfSquares())

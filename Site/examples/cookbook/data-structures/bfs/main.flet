@@ -1,0 +1,39 @@
+// The fewest steps from S to E on a grid, # being walls: a breadth-first search with a Deque as its queue.
+List<String> grid = [
+    "S..#....",
+    ".#.#.##.",
+    ".#...#..",
+    ".####.#.",
+    "......#E"
+]
+var rows = grid.length
+var cols = grid[0].length
+
+fun cell(r: Int, c: Int): String {
+    return grid[r].substring(c, 1)
+}
+
+Map<Int, Int> distance = {}
+Deque<Int> queue = Deque<Int>()
+queue.pushBack(0)
+distance[0] = 0
+var steps = -1
+while (queue.length > 0) {
+    var at = queue.popFront()
+    var r = at / cols
+    var c = at % cols
+    if (cell(r, c) == "E") {
+        steps = distance[at]
+        break
+    }
+    for (move in [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+        var nr = r + move[0]
+        var nc = c + move[1]
+        var next = nr * cols + nc
+        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && cell(nr, nc) != "#" && !distance.containsKey(next)) {
+            distance[next] = distance[at] + 1
+            queue.pushBack(next)
+        }
+    }
+}
+print("shortest path:", steps, "steps;", distance.length, "cells reached")

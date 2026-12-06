@@ -1,0 +1,6 @@
+[FROG, GREEN]
+frog 4
+bird 2
+snake 0
+-1 true 3
+[20, 30] 40

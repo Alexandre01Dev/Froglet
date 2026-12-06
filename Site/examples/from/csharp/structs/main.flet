@@ -1,0 +1,22 @@
+// A struct is copied, as in C#.
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+
+    init(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+}
+
+var a = Vec2(1.0, 2.0)
+var b = a
+b.x = 10.0
+print(a.x, b.x, a == Vec2(1.0, 2.0))
+
+// ref is written at the parameter and at the call, as in C#. There is no out.
+fun nudge(ref v: Vec2, dx: Float) {
+    v.x += dx
+}
+nudge(ref a, 0.5)
+print(a.x)

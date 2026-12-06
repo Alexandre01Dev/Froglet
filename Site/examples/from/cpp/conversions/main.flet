@@ -1,0 +1,12 @@
+var ratio = 2.75
+// static_cast<long>(ratio): Int(x) converts, truncating toward zero.
+print(Int(ratio), Int(-ratio))
+// An Int widens to a Float by itself; never the other way.
+Float half = 1
+print(half / 2.0)
+
+// dynamic_cast: `is` tests, and `as` casts or fails with an error (never a null pointer).
+Any thing = "ribbit"
+if (thing is String text) {
+    print(text.length)
+}

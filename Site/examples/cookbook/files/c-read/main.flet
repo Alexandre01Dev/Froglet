@@ -1,0 +1,32 @@
+// The release has no file module: the C library's stdio reads a file today.
+extern "c" {
+    handle File close fclose
+    fun fopen(path: String, mode: String): File?
+    fun fgetc(file: File): Int32
+}
+
+// The whole file as UTF-8 text, or null when it cannot be opened.
+fun readText(path: String): String? {
+    File? opened = fopen(path, "rb")
+    if (opened == null) {
+        return null
+    }
+    List<UInt8> bytes = []
+    using var file = opened {
+        var c = fgetc(file)
+        while (c >= 0) {
+            bytes.add(c as UInt8)
+            c = fgetc(file)
+        }
+    }
+    return fromUtf8(bytes)
+}
+
+var text = readText("scores.txt")
+if (text == null) {
+    print("scores.txt cannot be opened")
+} else {
+    print(text.length, "characters")
+    print(text.trim())
+}
+print(readText("missing.txt") == null)

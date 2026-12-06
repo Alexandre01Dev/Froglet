@@ -1,0 +1,42 @@
+include std.dom;
+include std.json as json;
+
+record SaveRequest { theme: String, autoSave: Bool }
+record SaveReply { ok: Bool, path: String }
+
+export fun App(): Node {
+    state theme = "light";
+    state status = "Ready";
+
+    onMessage(fun(channel: String, payload: String) {
+        if (channel == "settings:saved") {
+            const reply = json.decode<SaveReply>(payload);
+            if (reply.ok) {
+                status = "Saved to " + reply.path;
+            } else {
+                status = "Save failed";
+            }
+        }
+    });
+
+    fun save(e: Event): Void {
+        status = "Saving...";
+        const req = SaveRequest(theme: theme, autoSave: true);
+        send("settings:save", json.encode<SaveRequest>(req));
+    }
+
+    return <section>
+        <h1>Preferences</h1>
+        <button onClick={fun(e: Event) {
+            if (theme == "light") {
+                theme = "dark";
+            } else {
+                theme = "light";
+            }
+        }}>
+            Theme: {theme}
+        </button>
+        <button onClick={save}>Save</button>
+        <p>{status}</p>
+    </section>;
+}

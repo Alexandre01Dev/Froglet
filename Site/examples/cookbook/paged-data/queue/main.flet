@@ -1,0 +1,41 @@
+import paged_queue.{PagedQueue};
+import paged_list.{PageCodec, PagedListOptions};
+import block_storage.{MemoryStorage};
+include std.json as json;
+
+// Jobs are records; a page of them is stored as JSON text in UTF-8.
+record Job { id: Int, url: String, tries: Int }
+
+fun encodeJobs(items: List<Job>): List<UInt8> {
+    var text = "["
+    for (i in 0..items.length) {
+        var job = items[i]
+        text += (if (i > 0) "," else "") + "{\"id\":${job.id},\"url\":" + json.quote(job.url) + ",\"tries\":${job.tries}}"
+    }
+    return toUtf8(text + "]")
+}
+
+fun decodeJobs(bytes: List<UInt8>): List<Job> {
+    return json.decode<List<Job>>(fromUtf8(bytes))
+}
+
+var storage = MemoryStorage()
+var options = PagedListOptions()
+options.name = "jobs"
+options.maxMemoryBytes = 16384
+var codec = PageCodec(encodeJobs, decodeJobs)
+
+var queue = PagedQueue(storage, codec, options)
+for (i in 0..5000) {
+    queue.pushBack(Job(id: i, url: "https://example.org/page/${i}", tries: 0))
+}
+for (i in 0..3) {
+    Job job = queue.popFront()
+    print("done", job.id, job.url)
+}
+queue.close()
+
+// Later, or after a restart with real files: the backlog is where it was left.
+var again = PagedQueue(storage, codec, options)
+Job next = again.front()
+print(again.length, "jobs left, next", next.id)

@@ -1,0 +1,5 @@
+frog length 4 characters 4 bytes 4
+été length 3 characters 3 bytes 5
+🐸 pond length 7 characters 6 bytes 9
+[caf] [café]
+[🐸]

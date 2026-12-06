@@ -1,0 +1,3 @@
+caught: the pond holds 5 frogs 5
+finally
+pond closed with 4 frogs

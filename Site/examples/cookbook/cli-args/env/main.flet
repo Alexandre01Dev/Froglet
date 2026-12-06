@@ -1,0 +1,6 @@
+// Run it with: FROG_LEVEL=3 frog run main.flet   (PowerShell: $env:FROG_LEVEL = "3"; frog run main.flet)
+extern "c" fun getenv(name: String): String?
+
+var level = getenv("FROG_LEVEL") ?? "1"
+var player = getenv("FROG_PLAYER") ?? "guest"
+print("level", level, "for", player)

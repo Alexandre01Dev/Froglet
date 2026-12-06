@@ -1,0 +1,5 @@
+{
+  "id": "cookbook/desktop-app/timer",
+  "run": false,
+  "reason": "a desktop/web page component (std.dom + MOSS); built with frog build --lib or frog build --target web"
+}

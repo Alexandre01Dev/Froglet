@@ -1,0 +1,18 @@
+// Every 200 ms, five times. Each deadline is counted from the start, so small delays do not add up.
+fun every(interval: Duration, times: Int, tick: fun(Int): Void) {
+    var start = now()
+    for (n in 1..times + 1) {
+        var deadline = start + n * interval
+        await sleep(deadline - now())
+        tick(n)
+    }
+}
+
+var started = now()
+fun report(n: Int) {
+    var late = now() - started - n * 200ms
+    print("tick", n, "on time:", late < 150ms)
+}
+
+every(200ms, 5, report).detach()
+print("the ticks start after this line")

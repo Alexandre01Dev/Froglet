@@ -1,0 +1,19 @@
+// Every version of a document is kept: a PersistentMap change returns a new map and leaves the old one as it was.
+PersistentMap<String, String> empty = PersistentMap<String, String>()
+List<PersistentMap<String, String>> versions = [empty]
+
+fun change(key: String, value: String) {
+    versions.add(versions[-1].set(key, value))
+}
+
+change("title", "Pond notes")
+change("author", "a frog")
+change("title", "Notes from the pond")
+var removed = versions[-1].remove("author")
+versions.add(removed)
+
+for (i in 0..versions.length) {
+    var v = versions[i]
+    print("version", i, v.length, "fields, title:", v.get("title", "-"))
+}
+print("version 2 unchanged:", versions[2].get("title", "-") == "Pond notes")

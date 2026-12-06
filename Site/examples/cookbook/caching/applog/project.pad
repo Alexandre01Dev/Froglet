@@ -1,0 +1,7 @@
+project applog {
+    include std
+    dependencies {
+        block_storage = "^0.1.0"
+        append_log = "^0.1.0"
+    }
+}

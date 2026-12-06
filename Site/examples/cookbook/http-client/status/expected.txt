@@ -1,0 +1,5 @@
+/notes/1 200 {"id":1,"text":"feed the frogs","done":false}
+/notes/42 404 {"error":"no note 42"}
+/nowhere 404 Not found.
+
+DELETE 204 []

@@ -1,0 +1,20 @@
+export fun normalizeTag(raw: String): Result<String, Error> {
+    const trimmed = raw.trim().toLower();
+    if (trimmed.isEmpty) {
+        return Err(Error("TAG_EMPTY", "tag cannot be empty"));
+    }
+    if (trimmed.contains(" ")) {
+        return Err(Error("TAG_SPACE", "tag cannot contain spaces"));
+    }
+    return Ok(trimmed);
+}
+
+export fun formatReceipt(label: String, cents: Int): String {
+    const whole = cents / 100;
+    const rem = cents % 100;
+    var pad = str(rem);
+    if (rem < 10) {
+        pad = "0" + pad;
+    }
+    return label + ": " + str(whole) + "." + pad;
+}

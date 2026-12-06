@@ -1,0 +1,43 @@
+// Count the words of a text, whatever their case and the punctuation around them.
+fun isLetter(c: String): Bool {
+    return c.toLower() != c.toUpper() || c == "'"
+}
+
+fun words(text: String): List<String> {
+    List<String> found = []
+    var current = ""
+    for (i in 0..text.length) {
+        var c = text.substring(i, 1)
+        if (isLetter(c)) {
+            current += c.toLower()
+        } else if (!current.isEmpty) {
+            found.add(current)
+            current = ""
+        }
+    }
+    if (!current.isEmpty) {
+        found.add(current)
+    }
+    return found
+}
+
+var text = "The frog saw the pond. The pond saw the frog; the frog jumped!"
+Map<String, Int> counts = {}
+for (word in words(text)) {
+    counts[word] = counts.get(word, 0) + 1
+}
+print(counts)
+
+// The three most frequent, ties in the order the words first appeared.
+for (round in 0..3) {
+    var best = ""
+    var bestCount = 0
+    for (word in counts) {
+        if (counts[word] > bestCount) {
+            best = word
+            bestCount = counts[word]
+        }
+    }
+    print(best, bestCount)
+    counts.remove(best)
+}

@@ -1,0 +1,34 @@
+// Line up a table: text on the left of its column, numbers on the right.
+fun padRight(text: String, width: Int): String {
+    var result = text
+    while (result.length < width) {
+        result += " "
+    }
+    return result
+}
+
+fun padLeft(text: String, width: Int): String {
+    var result = text
+    while (result.length < width) {
+        result = " " + result
+    }
+    return result
+}
+
+record Line { item: String, quantity: Int, price: Float }
+
+List<Line> lines = [
+    Line(item: "flies", quantity: 12, price: 0.25),
+    Line(item: "lily pad", quantity: 1, price: 14.5),
+    Line(item: "pond water (litre)", quantity: 30, price: 0.1)
+]
+
+print(padRight("Item", 20) + padLeft("Qty", 5) + padLeft("Total", 9))
+var sum = 0.0
+for (line in lines) {
+    var total = line.quantity * line.price
+    sum += total
+    print(padRight(line.item, 20) + padLeft(str(line.quantity), 5) + padLeft(total.toFixed(2), 9))
+}
+print(padRight("", 34).replace(" ", "-"))
+print(padRight("Sum", 25) + padLeft(sum.toFixed(2), 9))

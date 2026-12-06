@@ -1,0 +1,4 @@
+project scores {
+    include std
+    native c
+}

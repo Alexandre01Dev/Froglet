@@ -1,0 +1,12 @@
+// A Float out of text with the C library, which Froglet's strings cannot do yet.
+extern "c" fun strtod(text: String, end: Pointer?): Float
+// An out-parameter: frexp writes the exponent through a ref and returns the fraction.
+extern "m" fun frexp(x: Float, ref exponent: Int32): Float
+
+for (text in ["3.25", "-0.5", "1e3", "2.5 kg", "frog"]) {
+    print("[" + text + "]", strtod(text, null))
+}
+
+Int32 exponent = 0
+var fraction = frexp(48.0, ref exponent)
+print("48 =", fraction, "* 2 ^", exponent)

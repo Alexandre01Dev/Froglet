@@ -1,0 +1,30 @@
+import bounded_cache.{BoundedCache, CacheOptions};
+import block_storage.{MemoryStorage};
+
+// Downloaded pictures kept in a folder of at most 1000 bytes and one hour: the oldest go first.
+var storage = MemoryStorage()
+var options = CacheOptions()
+options.maxBytes = 1000
+options.maxAgeSeconds = 3600
+var cache = BoundedCache(storage, options)
+cache.open()
+
+fun picture(size: Int): List<UInt8> {
+    List<UInt8> bytes = []
+    bytes.resize(size, 0)
+    return bytes
+}
+
+storage.clock = 0                          // seconds; with real files, the system's clock
+cache.put("map.png", picture(400))
+storage.clock = 10
+cache.put("frog.png", picture(300))
+storage.clock = 20
+cache.put("pond.png", picture(500))        // 1200 bytes: the oldest picture leaves
+print(storage.names(), cache.totalBytes())
+
+List<UInt8> into = []
+print("frog.png:", cache.get("frog.png", into), "bytes; map.png:", cache.get("map.png", into))
+
+storage.clock = 5000                       // more than an hour later
+print("removed at close:", cache.close(), storage.names())

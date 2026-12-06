@@ -1,0 +1,4 @@
+{the: 5, frog: 3, saw: 2, pond: 2, jumped: 1}
+the 5
+frog 3
+saw 2

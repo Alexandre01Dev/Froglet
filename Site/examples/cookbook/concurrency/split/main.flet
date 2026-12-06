@@ -1,0 +1,42 @@
+import std.workers.{ Band, bands }
+
+// Count the primes below a bound, each band of numbers on its own thread.
+fun isPrime(n: Int): Bool {
+    if (n < 2) {
+        return false
+    }
+    var d = 2
+    while (d * d <= n) {
+        if (n % d == 0) {
+            return false
+        }
+        d += 1
+    }
+    return true
+}
+
+fun countPrimes(from: Int, to: Int): Int {
+    var count = 0
+    for (n in from..to) {
+        if (isPrime(n)) {
+            count += 1
+        }
+    }
+    return count
+}
+
+fun main() {
+    var limit = 200000
+    List<Worker<Int>> workers = []
+    for (band in bands(limit, cpuCount())) {
+        workers.add(Worker.spawn(countPrimes, band.start, band.end))
+    }
+    var total = 0
+    for (worker in workers) {
+        total += await worker.join()
+    }
+    print("primes below", limit, "=", total)
+    print("same as one thread:", total == countPrimes(0, limit))
+}
+
+main().detach()

@@ -1,0 +1,15 @@
+// Fill the {name} places of a template from a map; a name the map lacks is left as it is.
+fun fill(template: String, values: Map<String, String>): String {
+    var result = template
+    for (name in values) {
+        result = result.replace("{" + name + "}", values[name])
+    }
+    return result
+}
+
+Map<String, String> values = {}
+values["player"] = "Lily"
+values["score"] = str(1200)
+values["level"] = "the Pond"
+print(fill("{player} reached {level} with {score} points.", values))
+print(fill("{player}, your rank is {rank}.", values))

@@ -1,0 +1,98 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/ch13-cli-project", "book/ch09-02-result-optional", "book/ch12-testing"]}>
+        <p>
+            <Xref page="book/ch13-cli-project">Chapter 13 of the Book</Xref> built <code>seek</code>, a single-flag
+            line finder. This project goes further and builds <code>logstat</code>, a structured log analyser with
+            subcommands (<code>summary</code>, <code>filter</code>, <code>slow</code>), named options
+            (<code>--level</code>, <code>--service</code>, <code>--min-ms</code>, <code>--format</code>),
+            multiple output formats (plain text, CSV and JSON) and explicit error reporting.
+        </p>
+        <Warning>
+            <code>frog run</code> does not pass raw command-line arguments or read standard input yet, and
+            file reading (<code>std.fs</code>) lives on the <code>feat/caps-grants</code> branch. As in chapter 13,
+            we isolate input behind one tiny module (<code>source.flet</code>) and drive the command line
+            through <code>frog run --invoke</code> so the core logic runs and tests cleanly today.
+        </Warning>
+
+        <h2>Project layout</h2>
+        <p>
+            Split the tool into five files in a <code>logstat</code> folder:
+        </p>
+        <ul>
+            <li><code>parser.flet</code>: splits lines, parses <code>key=value</code> fields and validates numbers.</li>
+            <li><code>query.flet</code>: parses the subcommand and flags into a typed <code>Query</code> record.</li>
+            <li><code>stats.flet</code>: filters entries, aggregates latency and level counts, and formats output.</li>
+            <li><code>source.flet</code>: supplies the log text (the one file that changes when reading files).</li>
+            <li><code>cli.flet</code>: declares the <code>run</code> event for <code>frog run --invoke</code>.</li>
+        </ul>
+
+        <h2>Step 1: Parsing structured log lines</h2>
+        <p>
+            Each log line carries <code>level</code>, <code>service</code>, <code>ms</code> and an optional trailing
+            message: <code>level=ERROR service=auth ms=142 msg=token expired</code>. Because Froglet 0.1 strings have
+            no <code>split</code> or built-in integer parser, <code>parser.flet</code> provides both
+            using <code>indexOf</code> and <code>substring</code>. Invalid lines return an <code>Err</code> with the
+            line number rather than crashing the whole run, and <code>?</code> forwards integer parsing failures:
+        </p>
+        <Example id="build/cli-tool/parser"/>
+
+        <h2>Step 2: Subcommands and typed options</h2>
+        <p>
+            <code>query.flet</code> represents the subcommand and output format as <Term id="enum">enums</Term> named <code>Command</code> and <code>Format</code> so downstream code cannot misspell a mode. Every option
+            takes a value; missing values, bad numbers and unknown flags return an <code>Err</code> explaining how to
+            fix the invocation:
+        </p>
+        <Example id="build/cli-tool/query"/>
+
+        <h2>Step 3: Filtering, aggregation and three output formats</h2>
+        <p>
+            <code>stats.flet</code> loads all valid entries while counting skipped malformed lines, filters them by
+            level, service and minimum latency, and formats the result as human-readable text, CSV or JSON lines.
+            Counts per level live in a <code>{"Map<String, Int>"}</code> read with <code>byLevel.get(e.level, 0)</code>.
+        </p>
+        <Example id="build/cli-tool/stats"/>
+        <Note>
+            When splitting a long string concatenation across lines (as in <code>source.flet</code>), put
+            the <code>+</code> operator at the <em>end</em> of each line. Putting <code>+</code> at the start of the
+            next line lets Froglet terminate the <code>return</code> statement at the line break and ignore the rest.
+        </Note>
+
+        <h2>Step 4: Driving the tool from the command line</h2>
+        <p>
+            <code>cli.flet</code> wires the modules to a Froglet <Term id="event">event</Term> that
+            the <code>frog run --invoke</code> option dispatches from the terminal. On an <code>Err</code>, the handler
+            throws the error so the process ends with <Term id="exit-code">exit code</Term> 2 and prints a clear
+            diagnostic (<Diag code="FLET4000"/>):
+        </p>
+        <Code text={"import query.{parseQuery};\nimport stats.{runQuery};\nimport source.{sampleLog};\n\nevent run(command: String, flags: String)\n\non run(command: String, flags: String) {\n    match (parseQuery(command, flags)) {\n        Ok(q) => {\n            for (line in runQuery(sampleLog(), q)) {\n                print(line);\n            }\n        }\n        Err(err) => {\n            throw err;\n        }\n    }\n}"}/>
+        <p>Run it from the terminal with a valid query and with an invalid format:</p>
+        <Code text={"frog run cli.flet --invoke run --arg summary --arg \"--format json\"\n{\"count\":5,\"skipped\":1,\"minMs\":18,\"avgMs\":101,\"maxMs\":210}\n\nfrog run cli.flet --invoke run --arg filter --arg \"--format xml\"\nerror FLET4000: unknown format 'xml': use text, json, or csv\n   --> query.flet:84:28\n   |\n84 |                 return Err(Error(\"unknown format '\${val}': use text, json, or csv\"));\n   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nerror: Runtime error"}/>
+
+        <h2>Step 5: Reading real log files</h2>
+        <Upcoming branch="feat/caps-grants">
+            <code>std.fs</code> (<code>readText</code>, <code>writeText</code>, <code>exists</code>, <code>list</code>)
+            and <code>std.env</code> are on the <code>feat/caps-grants</code> branch. A project must declare the
+            folders it reads in <code>project.pad</code>; touching any path outside that grant stops at run time
+            with <Diag code="FLET3006"/>.
+        </Upcoming>
+        <p>
+            Because every parsing and formatting function takes a plain <code>String</code>, moving from the built-in
+            sample to real files changes only <code>project.pad</code> and <code>source.flet</code>:
+        </p>
+        <Code text={"project logstat {\n    include std\n    capability fs-read \"logs\"\n}"}/>
+        <Code text={"include std.fs as fs;\n\nexport fun sampleLog(): String {\n    return fs.readText(\"logs/service.log\");\n}"}/>
+
+        <h2>Going further</h2>
+        <ul>
+            <li>Add a <code>parser_test.flet</code> and <code>query_test.flet</code> suite and run them
+                with <code>frog test</code> (<Xref page="book/ch12-testing">chapter 12</Xref>).</li>
+            <li>Add a <code>--top N</code> option to <code>slow</code> that keeps only the slowest N requests.</li>
+            <li>See <Xref page="cookbook/cli-args">command-line arguments</Xref> and <Xref page="cookbook/files">files</Xref> in
+                the Cookbook, and <Xref page="book/ch20-capabilities">chapter 20</Xref> for capability grants.</li>
+        </ul>
+    </Page>;
+}

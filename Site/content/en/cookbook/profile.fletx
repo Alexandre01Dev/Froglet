@@ -1,0 +1,81 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["cookbook/time", "tools/frog/trace"]}>
+        <p>
+            When a Froglet program feels slow or uses too much memory, measure before rewriting. Froglet ships
+            three layers of measurement: <code>std.trace</code> for named phases, counters and frames; <code>frog
+            diagnose</code> and Tracy for full native CPU and allocation profiles; and the engine's black box
+            with <code>frog trace</code> for post-mortem slow frames and crashes. Full references are
+            in <Xref page="perf/profiling">profiling with Tracy</Xref>, <Xref page="perf/black-box">the black
+            box</Xref>, <Xref page="std/trace">std.trace</Xref> and <Xref page="tools/frog/trace">frog trace and frog
+            diagnose</Xref>.
+        </p>
+
+        <h2>Name phases, counters and frames with std.trace</h2>
+        <Example id="cookbook/profile/instrument"/>
+        <p>
+            <code>trace.measure</code> wraps a block in a named zone that closes even on an early return or thrown
+            error; <code>trace.plot</code> records a numeric series; <code>trace.mark</code> logs a named instant;
+            and <code>trace.frame()</code> marks a frame boundary. Under plain <code>frog run</code> these calls do
+            nothing and cost almost zero, so you can leave them in the program: they feed Tracy under <code>frog
+            diagnose</code>, the black box in FrogEngine or LilyFrame, and <code>performance.measure</code> in a
+            browser.
+        </p>
+
+        <h2>Capture a native CPU and allocation profile with frog diagnose</h2>
+        <p>
+            One command builds the program natively with every Froglet function instrumented as a Tracy zone, runs
+            it under <code>tracy-capture</code>, and writes a complete report folder:
+        </p>
+        <Code text={"frog diagnose sim.flet\nfrog diagnose sim.flet --stack-depth 0          # lowest overhead, no alloc stacks\nfrog diagnose server.flet --seconds 15          # stop after 15 seconds\nfrog trace sim                                  # print resume.md"}/>
+        <p>
+            Each report folder holds <code>capture.tracy</code> (open in Tracy 0.14.1, where clicking any zone or
+            allocation stack opens the Froglet file and line), <code>trace.json</code> (Chrome trace format
+            for <Xref page="tools/scalpel">Scalpel</Xref> or Perfetto), <code>resume.md</code> (top self-time zones,
+            peak memory and frame percentiles) and <code>logs.txt</code>. To watch a live session instead:
+        </p>
+        <Code text={"frog run sim.flet --native --tracy --tracy-wait\n# Connect Tracy 0.14.1 to 127.0.0.1:8086 (or forward over SSH:\n# ssh -L 8086:127.0.0.1:8086 <host>)"}/>
+        <Warning>
+            Tracy's protocol has no authentication: any local process connecting to its port can inspect the
+            program's memory. Never ship a build compiled with <code>--tracy</code>. Also note that function zones
+            disable some C inlining, so use Tracy to find hotspots and an uninstrumented native build to measure
+            final wall time.
+        </Warning>
+
+        <h2>Compare two algorithms with now()</h2>
+        <Example id="cookbook/profile/compare"/>
+        <p>
+            Before switching data structures, verify both versions return the same answer and time them with the
+            monotonic clock <code>now()</code>. Lookups in a <code>List</code> scan linearly in O(n), whereas a <code>Set</code> or <code>Map</code> checks
+            membership in O(1) expected time (<Xref page="cookbook/data-structures">Pick a data structure</Xref>).
+            Run several iterations and compare the best times (<Xref page="cookbook/time">Measure time</Xref>) on
+            the target tier you care about (<code>frog run --il</code> or <code>frog run --native</code>).
+        </p>
+
+        <h2>Watch memory and bound cycle-collector pauses</h2>
+        <Example id="cookbook/profile/memory"/>
+        <p>
+            <code>std.memory</code> lets a program inspect its current memory usage (<code>memory.bytes()</code>),
+            check whether it crossed its world's pressure mark (<code>memory.underPressure()</code>), and spend a
+            bounded slice of microseconds collecting reference cycles at the end of a frame
+            (<code>memory.collectFor(500)</code>). On the native backend, combine this with <Xref page="perf/allocators">allocators</Xref> and <Xref page="perf/native">fast
+            native code</Xref> to keep frame pauses predictable.
+        </p>
+
+        <h2>Inspect black-box reports after a hitch or crash</h2>
+        <p>
+            In FrogEngine and LilyFrame, the black box keeps the last 30 seconds of every thread in memory and
+            writes a report on a slow frame, a crash, Ctrl+Alt+F12, or a call to <code>trace.report("reason")</code>.
+            Tune the hitch threshold in <code>project.pad</code> and inspect saved reports from the command line:
+        </p>
+        <Code text={"// In project.pad\nblackbox on hitch 33\n\n# List the 5 newest reports and read the latest summary\nfrog trace --list\nfrog trace game"}/>
+
+        <Note>
+            For collection memory overhead and real-time safety rules, see <Xref page="perf/memory">Memory in
+            practice</Xref>; for compile-time profiling, see <Xref page="perf/compile-times">Compile times</Xref>.
+        </Note>
+    </Page>;
+}

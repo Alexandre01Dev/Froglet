@@ -1,0 +1,4 @@
+5
+caught Ratio cannot share 10 among nobody
+done
+Ok(5) Err(5 is odd)

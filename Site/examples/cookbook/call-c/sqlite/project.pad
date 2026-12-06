@@ -1,0 +1,4 @@
+project pond {
+    include std
+    native sqlite3
+}

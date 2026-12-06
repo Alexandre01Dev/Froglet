@@ -1,0 +1,10 @@
+// Run it with: frog run main.flet --invoke start --arg lily --arg 3
+event start(name: String, rounds: Int)
+
+on start(name, rounds) {
+    for (round in 1..rounds + 1) {
+        print("round", round, "for", name)
+    }
+}
+
+print("ready: frog run main.flet --invoke start --arg <name> --arg <rounds>")

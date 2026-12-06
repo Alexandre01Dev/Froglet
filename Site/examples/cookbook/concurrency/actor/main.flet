@@ -1,0 +1,42 @@
+import std.actors.{ ActorRef, Reply, spawn, send, call, answer }
+
+// The stock of a shop: only the actor touches it, one message at a time.
+enum Stock { Add(String, Int), Take(String, Int, Reply<Bool>), Count(String, Reply<Int>) }
+
+async fun handle(stock: Map<String, Int>, message: Stock): Map<String, Int> {
+    match (message) {
+        Stock.Add(item, n) => {
+            stock[item] = stock.get(item, 0) + n
+        }
+        Stock.Take(item, n, reply) => {
+            var have = stock.get(item, 0)
+            if (have >= n) {
+                stock[item] = have - n
+            }
+            answer(reply, have >= n)
+        }
+        Stock.Count(item, reply) => {
+            answer(reply, stock.get(item, 0))
+        }
+    }
+    return stock
+}
+
+fun customer(shop: ActorRef<Stock>, name: String, wanted: Int) {
+    Bool ok = await call<Stock, Bool>(shop, fun(reply) => Stock.Take("fly", wanted, reply), timeout: 1s)
+    print(name, if (ok) "got ${wanted}" else "found too few")
+}
+
+fun main() {
+    Map<String, Int> empty = {}
+    var shop = spawn(name: "shop", initial: empty, handle: handle)
+    await send(shop, Stock.Add("fly", 5))
+    var a = customer(shop, "ana", 3)
+    var b = customer(shop, "bo", 3)
+    await a
+    await b
+    Int left = await call<Stock, Int>(shop, fun(reply) => Stock.Count("fly", reply), timeout: 1s)
+    print("flies left:", left)
+}
+
+main().detach()

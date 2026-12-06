@@ -1,0 +1,7 @@
+  answer for moth
+  answer for dragonfly
+  answer for fly
+fly 4.5
+moth 6
+dragonfly 13.5
+total 24 in about the longest delay: true

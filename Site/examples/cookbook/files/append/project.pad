@@ -1,0 +1,4 @@
+project journal {
+    include std
+    capability fs "logs"
+}

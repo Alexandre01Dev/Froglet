@@ -1,0 +1,25 @@
+enum Command {
+    Move(Int, Int),
+    Say(String),
+    Quit
+}
+
+// A switch expression is a match; it must cover every case.
+fun describe(command: Command): String {
+    return match (command) {
+        Command.Move(dx, dy) => "move by ${dx}, ${dy}",
+        Command.Say(text) => "say '${text}'",
+        Command.Quit => "quit"
+    }
+}
+
+List<Command> script = [Command.Move(1, 0), Command.Say("hi"), Command.Quit]
+for (command in script) {
+    print(describe(command))
+}
+
+// `is T name` tests and binds, as in C#.
+Any value = "ribbit"
+if (value is String text) {
+    print(text.toUpper())
+}
