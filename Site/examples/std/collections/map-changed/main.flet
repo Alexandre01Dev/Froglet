@@ -1,0 +1,4 @@
+Map<String, Int> ages = {"lily": 3, "max": 5}
+for (name in ages) {
+    ages.remove(name)
+}

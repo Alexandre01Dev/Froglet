@@ -1,0 +1,15 @@
+include std.memory as memory;
+
+// The end of a frame in a game: collect for half a millisecond at most, drop a cache under pressure.
+fun endOfFrame(cache: Map<String, String>) {
+    var waiting = memory.collectFor(500)
+    if (memory.underPressure()) {
+        cache.clear()
+        print("cache dropped")
+    }
+    print("candidates still waiting:", waiting)
+}
+
+Map<String, String> textures = {"grass": "..."}
+endOfFrame(textures)
+print("holds bytes:", memory.bytes() > 0)

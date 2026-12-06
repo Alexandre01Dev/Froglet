@@ -220,7 +220,7 @@ export fun App(): Node {
         <section id="interface">
             <h3>{"interface"}</h3>
             <p>{"A named set of method signatures without bodies, which classes and structs declare that they implement."}</p>
-            <p>Explained in <Xref page="book/ch10-02-interfaces">{"Interfaces"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch10-02-interfaces">{"Interfaces"}</Xref>; also used in <Xref page="reference/items/interfaces">{"Interfaces"}</Xref>.</p>
         </section>
         <section id="interpolation">
             <h3>{"interpolation"}</h3>
@@ -299,7 +299,7 @@ export fun App(): Node {
         <section id="newtype">
             <h3>{"newtype"}</h3>
             <p>{"A distinct type declared as "}<code>{"type Name = Underlying"}</code>{", holding a value of the underlying type that the checker never mixes with other types."}</p>
-            <p>Explained in <Xref page="book/ch10-01-generics">{"Generic types and functions"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch10-01-generics">{"Generic types and functions"}</Xref>; also used in <Xref page="reference/items/type-aliases">{"Type aliases and newtypes"}</Xref>.</p>
         </section>
         <h2 id="letter-O">O</h2>
         <section id="output">

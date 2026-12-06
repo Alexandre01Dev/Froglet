@@ -1,0 +1,34 @@
+import std.actors.{ ActorRef, Reply, Supervisor, Strategy, SupervisorEvent, spawn, send, call, answer, restartCount }
+
+enum Tank { Fill(Int), Spill, Level(Reply<Int>) }
+
+async fun tank(level: Int, message: Tank): Int {
+    match (message) {
+        Tank.Fill(n) => { return level + n; }
+        Tank.Spill => { throw Error("Spilled", "the tank overflowed"); }
+        Tank.Level(reply) => {
+            answer(reply, level)
+            return level
+        }
+    }
+}
+
+fun level(t: ActorRef<Tank>): Int {
+    Int n = await call<Tank, Int>(t, fun(reply) => Tank.Level(reply))
+    return n
+}
+
+fun main() {
+    var pond = Supervisor("pond", Strategy.OneForOne, maxRestarts: 2, period: 10s)
+    pond.onEvent(fun(happened) { print("supervisor:", happened); })
+    var t = spawn(name: "tank", initial: 0, handle: tank, supervisor: pond)
+    await send(t, Tank.Fill(5))
+    print("level:", await level(t))
+    await send(t, Tank.Spill)
+    print("level after the restart:", await level(t), "restarts:", restartCount(t))
+    print(pond.childNames(), pond.restarts(), pond.isRunning())
+    await pond.stop()
+    print("supervisor running:", pond.isRunning())
+}
+
+main().detach()

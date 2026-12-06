@@ -1,0 +1,1 @@
+{ "id": "std/http/server", "run": false, "reason": "listens on a TCP port until stopped, which a page cannot do; the curl session below the example shows its answers" }

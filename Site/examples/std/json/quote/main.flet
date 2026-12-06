@@ -1,0 +1,6 @@
+include std.json as json;
+
+var name = "Lily \"the\" frog\n"
+var text = "{\"name\": " + json.quote(name) + "}"
+print(text)
+print(json.parse(text).get("name").text.trim())

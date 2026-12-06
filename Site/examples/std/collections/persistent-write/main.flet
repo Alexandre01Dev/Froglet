@@ -1,0 +1,3 @@
+var p = PersistentList()
+p = p.add(1)
+p[0] = 2

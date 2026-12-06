@@ -1,0 +1,64 @@
+// covers: std.list.utf8-resize std.utf8 std.utf8-bytes-helpers
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/core"]}>
+        <p>
+            A Froglet String is UTF-16 text. A C library, a file format or a network protocol wants bytes, most often
+            UTF-8. Two global functions convert between them, a property counts the bytes without converting, and two
+            List methods size a byte buffer. All of them are in <code>std</code>, with no include, and give the same
+            results on the virtual machine, typed IL and native C.
+        </p>
+
+        <h2>The functions</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"toUtf8(text: String): List<UInt8>"}</code></td><td>a new list of the text's UTF-8 bytes</td></tr>
+                <tr><td><code>{"fromUtf8(bytes: List<UInt8>): String"}</code></td><td>a new String decoded from UTF-8</td></tr>
+                <tr><td><code>{"String.utf8Length: Int"}</code></td><td>the number of bytes <code>toUtf8</code> would give, without building them</td></tr>
+                <tr><td><code>{"List.resize(length: Int, fill: Any): Void"}</code></td><td>appends <em>fill</em> until the list has <em>length</em> values, or removes those past it</td></tr>
+                <tr><td><code>{"List.truncate(length: Int): Void"}</code></td><td>removes the values from position <em>length</em> on; a shorter list is left as it is</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The two conversions allocate a new value, so they are not real-time safe; <code>utf8Length</code> allocates
+            nothing. <code>text.utf8Length == toUtf8(text).length</code> always holds.
+        </p>
+
+        <h2>Encoding and decoding</h2>
+        <Example id="std/utf8/round-trip"/>
+        <p>
+            <code>toUtf8</code> gives exactly the bytes a C function declared in an <code>extern</code> block receives
+            for a String parameter (<Xref page="ffi/strings-buffers">strings and buffers</Xref>). A character
+            U+0000 is kept as a zero byte, so the list can hold zeros that a C string could not.
+        </p>
+        <Example id="std/utf8/zero"/>
+        <p>
+            A lone surrogate, half of a UTF-16 pair without its other half, cannot be written in
+            UTF-8: <code>toUtf8</code> writes U+FFFD (bytes EF BF BD) in its place, and <code>utf8Length</code> counts it as 3.
+        </p>
+
+        <h2>Ill-formed input</h2>
+        <p>
+            <code>fromUtf8</code> never fails on bad bytes. Each maximal ill-formed subpart becomes one U+FFFD, as the
+            Unicode standard recommends: the three bytes of an encoded surrogate (237, 160, 128) give three, a
+            sequence cut short (240, 159, 144) gives one, a stray byte gives one.
+        </p>
+        <Example id="std/utf8/ill-formed"/>
+        <p>
+            An element outside 0 to 255 in the list, which unchecked arithmetic on the virtual machine can produce,
+            is <code>FLET2005</code>.
+        </p>
+
+        <h2>Byte buffers</h2>
+        <p>
+            A C function that writes into a buffer needs it sized first: <code>resize(n, 0)</code> before the call,
+            then <code>truncate(written)</code> to keep what it wrote. <code>truncate</code> to a length beyond the
+            list changes nothing. The Froglet aliases <code>CLong</code> and <code>CULong</code>, the platform's
+            C <code>long</code>, came with these helpers (<Xref page="ffi/types">type mapping</Xref>).
+        </p>
+        <Example id="std/utf8/buffer"/>
+    </Page>;
+}

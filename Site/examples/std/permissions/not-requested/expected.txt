@@ -1,0 +1,7 @@
+error FLET4205: 'camera' is not requested by project.pad: add 'capability camera "<why your app uses it>"'.
+  --> main.flet:3:26
+  |
+3 | print(permissions.status("camera"))
+  |                          ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

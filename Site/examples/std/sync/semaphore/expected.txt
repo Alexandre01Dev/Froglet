@@ -1,0 +1,7 @@
+waiting for a permit: 1
+start a free permits: 0
+start b free permits: 0
+end b
+start c free permits: 0
+end c
+end a

@@ -1,0 +1,17 @@
+import std.streams.{ Sink, generate, push, forEach }
+
+fun main() {
+    var ticks = generate(fun(sink: Sink<Int>) {
+        for (i in 0..3) {
+            print("producing", i)
+            await push(sink, i)
+        }
+    }, capacity: 1)
+    await forEach(ticks, fun(n: Int) {
+        print("consuming", n)
+        await sleep(5ms)
+    })
+    print("done")
+}
+
+main().detach()

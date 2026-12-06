@@ -1,0 +1,22 @@
+import std.actors.{ spawn, send, stop, exited }
+
+async fun log(lines: Int, message: String): Int {
+    print("log:", message)
+    return lines + 1
+}
+
+fun main() {
+    var logger = spawn(name: "log", initial: 0, handle: log)
+    await send(logger, "first")
+    var ended = stop(logger)
+    await ended
+    try {
+        await send(logger, "too late")
+    } catch (e: Error) {
+        print(e.code, e.message)
+    }
+    await exited(logger)
+    print("ended normally")
+}
+
+main().detach()

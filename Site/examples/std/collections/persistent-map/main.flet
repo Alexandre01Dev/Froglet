@@ -1,0 +1,5 @@
+var before = PersistentMap()
+var after = before.set("lily", 3).set("max", 5)
+var fewer = after.remove("lily")
+print(before.length, after.length, fewer.length)
+print(after.get("lily"), after.get("newt", 0), fewer.containsKey("lily"))

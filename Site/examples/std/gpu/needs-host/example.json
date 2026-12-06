@@ -1,0 +1,7 @@
+{
+  "id": "std/gpu/needs-host",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1712"
+  ]
+}

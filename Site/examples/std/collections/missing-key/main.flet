@@ -1,0 +1,2 @@
+Map<String, Int> ages = {"lily": 3}
+print(ages["newt"])

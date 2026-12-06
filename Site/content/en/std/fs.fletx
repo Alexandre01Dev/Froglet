@@ -1,0 +1,66 @@
+// covers: std.fs-env
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <Upcoming branch="feat/caps-grants">
+            Both modules of this page exist only on that branch. In the release, <code>include std.fs</code> is read
+            as a file <code>std/fs.flet</code> of the project and fails with <code>FLET1302</code>, and a program has
+            no file or environment access of its own: a host gives it what it needs, or an <code>extern</code> block
+            calls the C library (<Xref page="ffi/extern-blocks">extern blocks</Xref>).
+        </Upcoming>
+        <p>
+            <code>std.fs</code> reads and writes text files, and <code>std.env</code> reads environment variables,
+            within what the application's manifest grants. Every call is checked when it runs, on the virtual machine
+            and on typed IL alike; a call outside the grants fails with <code>FLET3006</code>, whose message names
+            the line to add to <code>project.pad</code>. The grants are described
+            in <Xref page="security/grants">run-time grants</Xref>.
+        </p>
+
+        <h2>std.fs</h2>
+        <Code text={"include std.fs as fs;"}/>
+        <table>
+            <thead><tr><th>Signature</th><th>Returns</th><th>Grant needed</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"readText(path: String): String"}</code></td><td>the whole file, decoded as UTF-8; at most 64 MiB</td><td>read</td></tr>
+                <tr><td><code>{"writeText(path: String, text: String): Void"}</code></td><td>writes the file in UTF-8 without a byte order mark, replacing it</td><td>write</td></tr>
+                <tr><td><code>{"exists(path: String): Bool"}</code></td><td>whether a file or a folder is there</td><td>read</td></tr>
+                <tr><td><code>{"list(folder: String): List<String>"}</code></td><td>the names in a folder, sorted by code unit</td><td>read</td></tr>
+            </tbody>
+        </table>
+        <Code text={"// project.pad: capability fs ./saves\ninclude std.fs as fs;\n\nfs.writeText(\"saves/slot1.txt\", \"level 3\")\nprint(fs.readText(\"saves/slot1.txt\"))     // level 3\nprint(fs.list(\"saves\"))                   // [slot1.txt]\nprint(fs.exists(\"saves/slot2.txt\"))       // false"}/>
+        <p>
+            A relative path is taken from the folder of the manifest, not from the folder the program was started in.
+            Links, junctions and dangling links are resolved before the check, so a link inside a granted folder that
+            leads outside it is refused. A device or a network share is never granted.
+        </p>
+        <p>
+            Failures: <code>FLET3006</code> outside the grants; <code>FLET3005</code> for a file that cannot be read,
+            written or listed (missing, locked, larger than 64 MiB), with the system's reason; <code>FLET3002</code> for
+            an empty path or one holding a NUL character. The module exists on Windows, macOS, Linux and Android.
+        </p>
+
+        <h2>std.env</h2>
+        <Code text={"include std.env as env;\n\n// project.pad: capability env HOME FROG_*\nprint(env.get(\"HOME\") ?? \"no home\")"}/>
+        <p>
+            <code>{"get(name: String): String?"}</code> returns the variable's value, or null when it is not set. A name
+            the manifest does not grant fails with <code>FLET3006</code>, whether the variable is set or not, so a
+            program cannot even learn which variables exist. A name that is empty or holds <code>=</code> or a NUL
+            character is <code>FLET3002</code>. The module exists on Windows, macOS, Linux, Android and iOS.
+        </p>
+
+        <h2>The grants</h2>
+        <Code text={"project saves {\n    include std\n    capability fs ./saves            // read and write under saves/\n    capability fs-read ./assets      // read only under assets/\n    capability env HOME FROG_*       // these names; a trailing * is a prefix\n    capability net localhost:8080    // http's listen (std/http)\n}"}/>
+        <p>
+            <code>frog run</code> and <code>frog test</code> grant exactly what these lines write, and nothing to a
+            file that belongs to no project. A program embedded in a host stays unrestricted unless the host
+            calls <code>FletHostBuilder.UseGrants</code>. The compiler knows <code>fs</code>, <code>fs-read</code>, <code>env</code> and <code>net</code> itself.
+        </p>
+        <p>
+            A package whose code reaches one of these modules declares the capability in its <code>capabilities</code> line (<code>FLET1736</code> otherwise); <code>capabilities fs?</code> makes it optional, and only the code
+            that reaches it is refused when the application does not grant it (<code>FLET1739</code>). An application
+            can refuse it outright with <code>forbid fs</code>; a <code>forbid</code> and a <code>capability</code> line for the same capability are <code>FLET1522</code> (<Xref page="security/forbid">forbid</Xref>).
+        </p>
+    </Page>;
+}

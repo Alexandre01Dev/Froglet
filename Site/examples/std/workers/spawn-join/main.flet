@@ -1,0 +1,17 @@
+fun total(from: Int, to: Int): Int {
+    var sum = 0
+    for (i in from..to) {
+        sum += i
+    }
+    return sum
+}
+
+fun main() {
+    var low = Worker.spawn(total, 1, 50001)
+    var high = Worker.spawn(total, 50001, 100001)
+    var sum = await low.join() + await high.join()
+    print("sum of 1..100000:", sum)
+    print(low.isRunning(), low.tier())
+}
+
+main().detach()

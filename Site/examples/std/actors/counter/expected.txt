@@ -1,0 +1,3 @@
+trySend: true
+total: 10
+running: false

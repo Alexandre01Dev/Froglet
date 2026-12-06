@@ -1,0 +1,1 @@
+&lt;script&gt;alert(&quot;hi&quot;)&lt;/script&gt; &amp; &#39;friends&#39;

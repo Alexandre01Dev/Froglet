@@ -1,0 +1,12 @@
+import std.streams.{ streamOf, mapAsync, collect }
+
+fun slowSquare(n: Int): Int {
+    await sleep((40 - n * 10) * 1ms)   // the later items finish first
+    return n * n
+}
+
+fun main() {
+    print(await collect(mapAsync(streamOf([1, 2, 3]), slowSquare, concurrency: 3)))
+}
+
+main().detach()

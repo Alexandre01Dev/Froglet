@@ -1,0 +1,4 @@
+42! 1.5 [1, 2]
+Int Float String Null Frog Result
+Float Float Function
+4 3 1

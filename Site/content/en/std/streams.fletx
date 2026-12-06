@@ -1,0 +1,103 @@
+// covers: std.streams std.streams~b std.streams~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/sync"]}>
+        <p>
+            <code>std.streams</code> gives typed asynchronous sequences, <code>{"Stream<T>"}</code>, built on bounded
+            channels: sources make them, operators transform them, readers consume them. Backpressure is real: a
+            producer waits while the stream ahead of it is full, so nothing piles up and nothing is dropped except
+            by an operator made to drop (filter, debounce, throttle). Errors travel downstream, after the items
+            already delivered; cancellation travels upstream.
+        </p>
+        <Code text={"import std.streams.{ Stream, Sink, streamOf, generate, push, map, filter, collect }"}/>
+        <p>
+            The module is Froglet source (<code>Froglet/StandardLibrary/Streams/streams.flet</code>) served
+            with <code>std</code>. It runs on the virtual machine only, like <Xref page="std/sync">std.sync</Xref>,
+            on which it is built. Because records are generic and classes are not yet, <code>Stream</code> and <code>Sink</code> are records and every operator is a module function, not a method. Time
+            (<code>debounce</code>, <code>throttle</code>) is the host clock's, so a test clock makes them exact
+            (<Xref page="std/clock">clock</Xref>).
+        </p>
+
+        <h2>Types</h2>
+        <ul>
+            <li><code>{"record Stream<T>"}</code>: an asynchronous sequence of T. Two places reading the same stream share
+                its items, as two receivers share a Channel.</li>
+            <li><code>{"record Sink<T>"}</code>: the producing end that <code>generate</code> hands its producer.</li>
+            <li><code>StreamCell</code>: the state behind a stream. Use the module's functions, not its members.</li>
+        </ul>
+
+        <h2>Sources</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it makes</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"streamOf<T>(items: List<T>, capacity: Int = 16): Stream<T>"}</code></td><td>the items of a list, in order</td></tr>
+                <tr><td><code>{"generate<T>(producer: fun(Sink<T>): Future<Any>, capacity: Int = 16): Stream<T>"}</code></td><td>what an async producer pushes; the stream ends when it returns and fails with its error</td></tr>
+                <tr><td><code>{"push<T>(sink: Sink<T>, value: T)"}</code></td><td>puts a value in, waiting while the stream holds <em>capacity</em> items; fails with <code>StreamCancelled</code> once nothing reads</td></tr>
+                <tr><td><code>{"fromChannel<T>(channel: Channel): Stream<T>"}</code></td><td>what is sent on a channel, until it is closed; cancelling the stream closes the channel</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/streams/generate"/>
+        <p>
+            With a capacity of 1 the producer runs at most one item ahead of the consumer. A capacity below 1 is
+            a <code>StreamError</code>, like every other bad setting.
+        </p>
+        <Example id="std/streams/from-channel"/>
+
+        <h2>Readers</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>for await (item in stream)</code></td><td>reads each item; import <code>Received</code> from <code>std.sync</code> with it</td></tr>
+                <tr><td><code>{"collect<T>(stream: Stream<T>): List<T>"}</code></td><td>reads the whole stream into a list; fails with its error</td></tr>
+                <tr><td><code>{"forEach<T>(stream: Stream<T>, action: fun(T): Future<Any>)"}</code></td><td>calls the action with each item in order; an async action is awaited before the next item is read, so a slow action slows the producer</td></tr>
+                <tr><td><code>{"cancel<T>(stream: Stream<T>)"}</code></td><td>stops reading: whatever produces the stream stops at its next push</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/streams/map-collect"/>
+        <p>
+            The loop <code>for await</code> itself, over a stream, a channel or any async source, is described
+            in <Xref page="reference/concurrency/async">async and await</Xref>.
+        </p>
+        <Example id="std/streams/for-await"/>
+
+        <h2>Operators</h2>
+        <p>
+            Each operator runs in a task of its own, with a buffer of 16 items, and returns a new stream.
+        </p>
+        <table>
+            <thead><tr><th>Function</th><th>Items out</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"map<A, B>(source: Stream<A>, transform: fun(A): B): Stream<B>"}</code></td><td>each item transformed, in order</td></tr>
+                <tr><td><code>{"filter<T>(source: Stream<T>, keep: fun(T): Bool): Stream<T>"}</code></td><td>the items <em>keep</em> accepts</td></tr>
+                <tr><td><code>{"mapAsync<A, B>(source: Stream<A>, transform: fun(A): Future<B>, concurrency: Int): Stream<B>"}</code></td><td>each item through an async transform, at most <em>concurrency</em> at once; results in the order of the items</td></tr>
+                <tr><td><code>{"take<T>(source: Stream<T>, count: Int): Stream<T>"}</code></td><td>the first <em>count</em> items; then the source is cancelled</td></tr>
+                <tr><td><code>{"merge<T>(sources: List<Stream<T>>): Stream<T>"}</code></td><td>the items of every source as they come; ends when all have, fails with the first failure and cancels the others</td></tr>
+                <tr><td><code>{"debounce<T>(source: Stream<T>, quiet: Duration): Stream<T>"}</code></td><td>an item once <em>quiet</em> passed without another: a burst gives its last item; at the end, the waiting item comes out at once</td></tr>
+                <tr><td><code>{"throttle<T>(source: Stream<T>, interval: Duration): Stream<T>"}</code></td><td>the first item, then only items at least <em>interval</em> after the last one let through; the others are dropped</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/streams/filter-take"/>
+        <Example id="std/streams/map-async"/>
+        <Example id="std/streams/merge"/>
+        <p>
+            <code>debounce</code> suits a search box (act when the typing stops), <code>throttle</code> a stream of
+            moves (at most one every interval):
+        </p>
+        <Example id="std/streams/debounce"/>
+        <Example id="std/streams/throttle"/>
+
+        <h2>Errors and cancellation</h2>
+        <p>
+            A failure at the source reaches the reader after the items delivered before it, through every operator
+            on the way. Cancellation goes the other way: <code>take</code>, <code>cancel</code>, or a failed merge stop
+            the streams they read, and a <code>generate</code> producer that pushes into a cancelled stream ends
+            quietly. Bad settings (a capacity or a concurrency below 1, a negative count, a quiet period or an interval that is not above 0s)
+            are <code>StreamError</code>; a failure nothing awaits ends the program with <code>FLET2032</code>.
+        </p>
+        <Example id="std/streams/errors"/>
+        <Example id="std/streams/cancel"/>
+        <Example id="std/streams/bad-settings"/>
+    </Page>;
+}

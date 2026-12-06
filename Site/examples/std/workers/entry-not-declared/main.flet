@@ -1,0 +1,6 @@
+fun main() {
+    var job = fun(): Int => 1
+    var worker = Worker.spawn(job)
+}
+
+main().detach()

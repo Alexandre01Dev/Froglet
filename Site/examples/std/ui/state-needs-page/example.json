@@ -1,0 +1,7 @@
+{
+  "id": "std/ui/state-needs-page",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET3301"
+  ]
+}

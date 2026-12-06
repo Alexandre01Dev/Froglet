@@ -1,0 +1,4 @@
+var line = "frog, toad, frog"
+print(line.indexOf("frog"), line.indexOf("toad"), line.indexOf("newt"), line.indexOf("Frog"))
+print(line.replace("frog", "newt"))
+print("ÉTANG".toLower(), "straße".toUpper())

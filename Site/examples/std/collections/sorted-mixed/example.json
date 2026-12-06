@@ -1,0 +1,7 @@
+{
+  "id": "std/collections/sorted-mixed",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2508"
+  ]
+}

@@ -1,0 +1,15 @@
+import std.streams.{ Stream, Sink, generate, push, debounce, collect }
+
+fun main() {
+    // Two bursts of keys: "f", "fr", "fro", a pause, then "frog".
+    var typed = generate(fun(sink: Sink<String>) {
+        await push(sink, "f")
+        await push(sink, "fr")
+        await push(sink, "fro")
+        await sleep(200ms)
+        await push(sink, "frog")
+    })
+    print(await collect(debounce(typed, 100ms)))
+}
+
+main().detach()
