@@ -423,6 +423,31 @@ public sealed class FletBytecodeVerifierRefusalTests
 
     // ───────────────────────────── control flow ─────────────────────────────
 
+    /// <summary>A valid instruction lets its path go on: what comes after it is still checked.</summary>
+    [Theory]
+    [InlineData(OpCode.CreateFuture, 0)]
+    [InlineData(OpCode.LeaveTry, 0)]
+    [InlineData(OpCode.LeaveCatch, 0)]
+    [InlineData(OpCode.CreateObject, 0)]
+    [InlineData(OpCode.FreshLocalCell, 2)]
+    public void AValidInstructionLetsItsPathBeCheckedOn(OpCode opCode, int operand)
+    {
+        int start = ProbeStart;
+        int end = start + 3;
+        Assert.Equal([Code(start + 1, $"a jump to {end}, outside its function ({start}..{end - 1}).")],
+            VerifyProbe(I(opCode, operand), I(OpCode.Jump, end), I(OpCode.Return)));
+    }
+
+    [Fact]
+    public void TheBodyOfATryIsCheckedAsWellAsItsHandler()
+    {
+        // EnterTry goes on into the body and to the handler, which starts with the error caught on the stack.
+        int start = ProbeStart;
+        int end = start + 3;
+        Assert.Equal([Code(start + 1, $"a jump to {end}, outside its function ({start}..{end - 1}).")],
+            VerifyProbe(I(OpCode.EnterTry, start + 2, Name), I(OpCode.Jump, end), I(OpCode.Return)));
+    }
+
     [Fact]
     public void JumpsStayInsideTheirFunction()
     {
