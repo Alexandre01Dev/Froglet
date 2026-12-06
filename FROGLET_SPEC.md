@@ -1050,7 +1050,9 @@ so it is allowed in real-time code, and a change to the map in the body stops it
 does. Anything that yields one item per step names one variable: two names over a List, Set, Deque, SortedSet,
 PersistentList, an integer range or a `for await` source, or the same name twice (`for (k, k in map)`), are
 `FLET1473`. An untyped `Map` or `Any` is accepted and checked at run time: a value that is not a map stops the loop
-with `FLET2503`.
+with `FLET2503`. The header parses any number of comma-separated names, `for (a, b, c in source)`, so that
+destructuring a step's item by position can use the same form; today no source takes three names or more, and such a
+loop is `FLET1473`, which names the supported forms.
 
 A conditional can also be used as a value:
 

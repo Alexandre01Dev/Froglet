@@ -2591,7 +2591,7 @@ export class BytecodeCompiler {
         String collectionItemType = iterableItemType ?? FletTypeFacts.any;
         if (runtimeCollectionType != FletTypeFacts.any && runtimeCollectionType != FletTypeFacts.list && runtimeCollectionType != FletTypeFacts.map && !isIterableElementCollection) {
             this.report("FLET1219", "Cannot iterate over '${collectionType}'. A for-in collection must be a List, Map, Set or Deque.", forStatement.collection.span());
-        } else if (forStatement.valueIdentifier != null && BytecodeCompiler.tryGetIterationValueType(collectionType) == null) {
+        } else if (forStatement.getValueIdentifier() != null && BytecodeCompiler.tryGetIterationValueType(collectionType) == null) {
             this.reportTwoNamesOverItems(collectionType, forStatement.collection.span());
         }
 
@@ -2643,7 +2643,7 @@ export class BytecodeCompiler {
         this.emitCopyIfStruct(itemType, forStatement.identifier.span());
         this.reserveFreshLoopCell(item, forStatement.identifier.span(), includeGlobal: true);
         this.emitStore(item, forStatement.identifier.span());
-        SyntaxToken? valueIdentifier = forStatement.valueIdentifier;
+        SyntaxToken? valueIdentifier = forStatement.getValueIdentifier();
         if (valueIdentifier != null) {
             // for (key, value in map): the entry's value is read at the same position, against the same version,
             // without looking the key up again.
@@ -19139,7 +19139,7 @@ class RefAliasLifetimeWalker {
             this.discover(loop.collection, scope);
             RefScope loopScope = RefScope(scope);
             loopScope.declare(RefBinding(loop.identifier.text));
-            SyntaxToken? loopValue = loop.valueIdentifier;
+            SyntaxToken? loopValue = loop.getValueIdentifier();
             if (loopValue != null) {
                 loopScope.declare(RefBinding(loopValue.text));
             }
@@ -19278,7 +19278,7 @@ class RefAliasFlow {
         }
         if (statement is ForStatementSyntax forLoop) {
             return this.loop(null, forLoop.body, forLoop.identifier.text, scope, this.expression(forLoop.collection, scope, flow),
-                forLoop.valueIdentifier?.text);
+                forLoop.getValueIdentifier()?.text);
         }
         if (statement is ReturnStatementSyntax returnStatement) {
             ExpressionSyntax? returned = returnStatement.expression;
@@ -20118,7 +20118,7 @@ class MoveFlow {
             MoveState afterCollection = this.expression(forLoop.collection, scope, state, MoveUse.Inspect);
             // `for await` over a WorkerChannel receives each item: it crossed by move, or is immutable.
             Bool freshItems = forLoop.awaitKeyword != null && this.compiler.forAwaitChannelStarts.containsKey(forLoop.collection.span().start);
-            return this.loop(null, forLoop.body, forLoop.identifier.text, scope, afterCollection, freshItems, forLoop.valueIdentifier?.text);
+            return this.loop(null, forLoop.body, forLoop.identifier.text, scope, afterCollection, freshItems, forLoop.getValueIdentifier()?.text);
         }
         if (statement is ReturnStatementSyntax returnStatement) {
             ExpressionSyntax? returned = returnStatement.expression;
@@ -20528,7 +20528,7 @@ class MoveFlow {
                 declaredInside.add(variable.identifier.text);
             } else if (node is ForStatementSyntax forLoop) {
                 declaredInside.add(forLoop.identifier.text);
-                SyntaxToken? loopValue = forLoop.valueIdentifier;
+                SyntaxToken? loopValue = forLoop.getValueIdentifier();
                 if (loopValue != null) {
                     declaredInside.add(loopValue.text);
                 }

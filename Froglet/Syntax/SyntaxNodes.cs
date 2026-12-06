@@ -414,8 +414,8 @@ public sealed class ForStatementSyntax(
     SyntaxToken closeParenthesisToken,
     BlockStatementSyntax body,
     SyntaxToken? awaitKeyword = null,
-    SyntaxToken? commaToken = null,
-    SyntaxToken? valueIdentifier = null) : StatementSyntax
+    IReadOnlyList<SyntaxToken>? commaTokens = null,
+    IReadOnlyList<SyntaxToken>? additionalIdentifiers = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.ForStatement;
 
@@ -429,16 +429,21 @@ public sealed class ForStatementSyntax(
 
     public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
 
+    /// <summary>The first (often the only) name the loop binds at each step.</summary>
     public SyntaxToken Identifier { get; } = identifier;
 
-    /// <summary>The comma of <c>for (key, value in map)</c>; null when the loop names one variable.</summary>
-    public SyntaxToken? CommaToken { get; } = commaToken;
+    /// <summary>
+    /// The commas before each of <see cref="AdditionalIdentifiers"/>, in order: one per name after the first; empty
+    /// when the loop names one variable.
+    /// </summary>
+    public IReadOnlyList<SyntaxToken> CommaTokens { get; } = commaTokens ?? [];
 
     /// <summary>
-    /// The second name of <c>for (key, value in map)</c>, bound to each entry's value while <see cref="Identifier"/>
-    /// is bound to its key; null when the loop names one variable.
+    /// The names after the first, in order: <c>for (a, b, c in source)</c> holds b and c. The header takes any count,
+    /// so that destructuring a step's item by position plugs in here; the language accepts two names over a Map,
+    /// SortedMap or PersistentMap (the key, then the value) and reports FLET1473 for anything else.
     /// </summary>
-    public SyntaxToken? ValueIdentifier { get; } = valueIdentifier;
+    public IReadOnlyList<SyntaxToken> AdditionalIdentifiers { get; } = additionalIdentifiers ?? [];
 
     public SyntaxToken InKeyword { get; } = inKeyword;
 
@@ -449,6 +454,12 @@ public sealed class ForStatementSyntax(
     public BlockStatementSyntax Body { get; } = body;
 
     public override TextSpan Span => TextSpan.FromBounds(ForKeyword.Span.Start, Body.Span.End);
+
+    /// <summary>
+    /// The value's name of <c>for (key, value in map)</c>: the second name when the loop names exactly two, null
+    /// otherwise (one name, or a count the parser has already reported).
+    /// </summary>
+    public SyntaxToken? GetValueIdentifier() => AdditionalIdentifiers.Count == 1 ? AdditionalIdentifiers[0] : null;
 }
 
 public sealed class BreakStatementSyntax(SyntaxToken breakKeyword) : StatementSyntax

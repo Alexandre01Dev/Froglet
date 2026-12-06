@@ -194,7 +194,7 @@ internal sealed partial class BytecodeCompiler
                     Discover(loop.Collection, scope);
                     RefScope loopScope = new(scope);
                     loopScope.Declare(new RefBinding(loop.Identifier.Text));
-                    if (loop.ValueIdentifier is { } loopValue)
+                    if (loop.GetValueIdentifier() is { } loopValue)
                         loopScope.Declare(new RefBinding(loopValue.Text));
                     Discover(loop.Body, loopScope);
                     return;
@@ -308,7 +308,7 @@ internal sealed partial class BytecodeCompiler
                     return Loop(loop.Condition, loop.Body, null, scope, flow);
                 case ForStatementSyntax loop:
                     return Loop(null, loop.Body, loop.Identifier.Text, scope, Expression(loop.Collection, scope, flow),
-                        loop.ValueIdentifier?.Text);
+                        loop.GetValueIdentifier()?.Text);
                 case ReturnStatementSyntax returnStatement:
                     if (returnStatement.Expression is not null)
                         Expression(returnStatement.Expression, scope, flow);

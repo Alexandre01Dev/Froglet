@@ -477,7 +477,7 @@ internal sealed partial class BytecodeCompiler
                 case ForStatementSyntax loop:
                     return Loop(null, loop.Body, loop.Identifier.Text, scope,
                         Expression(loop.Collection, scope, state, MoveUse.Inspect),
-                        valueVariable: loop.ValueIdentifier?.Text,
+                        valueVariable: loop.GetValueIdentifier()?.Text,
                         // `for await` over a WorkerChannel receives each item: it crossed by move, or is immutable.
                         freshItems: loop.AwaitKeyword is not null &&
                             compiler._forAwaitChannelStarts.Contains(loop.Collection.Span.Start));
@@ -850,7 +850,7 @@ internal sealed partial class BytecodeCompiler
                         break;
                     case ForStatementSyntax loop:
                         declaredInside.Add(loop.Identifier.Text);
-                        if (loop.ValueIdentifier is { } loopValue)
+                        if (loop.GetValueIdentifier() is { } loopValue)
                             declaredInside.Add(loopValue.Text);
                         break;
                 }

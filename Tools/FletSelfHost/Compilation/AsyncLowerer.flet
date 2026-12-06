@@ -475,7 +475,7 @@ export class AsyncLowerer {
                 LoweredIterationExpressionSyntax(LoweredIterationPart.Count, collection, null, version, loop.collection.span(), loop.identifier.span()));
             LoweredIterationExpressionSyntax item = LoweredIterationExpressionSyntax(LoweredIterationPart.Item, collection, index, version, loop.collection.span(), loop.identifier.span());
             prologue.add(LoweredTypedDeclarationSyntax(loop.identifier, item, item));
-            SyntaxToken? valueIdentifier = loop.valueIdentifier;
+            SyntaxToken? valueIdentifier = loop.getValueIdentifier();
             if (valueIdentifier != null) {
                 // for (key, value in map): the value at the same index, against the same version.
                 LoweredIterationExpressionSyntax value = LoweredIterationExpressionSyntax(LoweredIterationPart.Value, collection, index, version, loop.collection.span(), valueIdentifier.span());
@@ -754,7 +754,7 @@ export class AsyncLowerer {
                 }
                 before.add(ForStatementSyntax(forLoop.forKeyword, forLoop.openParenthesisToken, forLoop.identifier,
                     forLoop.inKeyword, collection as ExpressionSyntax, forLoop.closeParenthesisToken, forLoop.body, null,
-                    forLoop.commaToken, forLoop.valueIdentifier));
+                    forLoop.commaTokens, forLoop.additionalIdentifiers));
                 return before;
             }
         }
@@ -1251,7 +1251,7 @@ export class AsyncLowerer {
             return ForStatementSyntax(forLoop.forKeyword, forLoop.openParenthesisToken, forLoop.identifier,
                 forLoop.inKeyword, this.rewriteExpression(forLoop.collection, context, state), forLoop.closeParenthesisToken,
                 this.rewriteStatement(forLoop.body, context, state.inLoop()) as BlockStatementSyntax, forLoop.awaitKeyword,
-                forLoop.commaToken, forLoop.valueIdentifier);
+                forLoop.commaTokens, forLoop.additionalIdentifiers);
         }
         if (statement is TryStatementSyntax tryStatement) {
             List<CatchClauseSyntax> clauses = [];

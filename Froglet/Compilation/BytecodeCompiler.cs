@@ -2852,7 +2852,7 @@ internal sealed partial class BytecodeCompiler
                 $"Cannot iterate over '{collectionType}'. A for-in collection must be a List, Map, Set or Deque.",
                 forStatement.Collection.Span);
         }
-        else if (forStatement.ValueIdentifier is not null &&
+        else if (forStatement.GetValueIdentifier() is not null &&
                  !TryGetIterationValueType(collectionType, out _))
         {
             ReportTwoNamesOverItems(collectionType, forStatement.Collection.Span);
@@ -2898,7 +2898,7 @@ internal sealed partial class BytecodeCompiler
         EmitCopyIfStruct(itemType, forStatement.Identifier.Span);
         ReserveFreshLoopCell(item, forStatement.Identifier.Span, includeGlobal: true);
         EmitStore(item, forStatement.Identifier.Span);
-        if (forStatement.ValueIdentifier is { } valueIdentifier)
+        if (forStatement.GetValueIdentifier() is { } valueIdentifier)
         {
             // for (key, value in map): the entry's value is read at the same position, against the same version,
             // without looking the key up again.

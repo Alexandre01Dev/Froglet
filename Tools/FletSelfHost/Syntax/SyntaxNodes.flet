@@ -536,22 +536,26 @@ export class ForStatementSyntax extends StatementSyntax {
     var awaitKeyword: SyntaxToken?;
     var forKeyword: SyntaxToken;
     var openParenthesisToken: SyntaxToken;
+    /// The first (often the only) name the loop binds at each step.
     var identifier: SyntaxToken;
-    /// The comma of `for (key, value in map)`; null when the loop names one variable.
-    var commaToken: SyntaxToken?;
-    /// The second name of `for (key, value in map)`, given each entry's value; null when the loop names one variable.
-    var valueIdentifier: SyntaxToken?;
+    /// The commas before each of additionalIdentifiers, in order; empty when the loop names one variable.
+    var commaTokens: List<SyntaxToken>;
+    /// The names after the first, in order: `for (a, b, c in source)` holds b and c. The language accepts two names
+    /// over a Map, SortedMap or PersistentMap (the key, then the value) and reports FLET1473 for anything else.
+    var additionalIdentifiers: List<SyntaxToken>;
     var inKeyword: SyntaxToken;
     var collection: ExpressionSyntax;
     var closeParenthesisToken: SyntaxToken;
     var body: BlockStatementSyntax;
 
-    init(forKeyword: SyntaxToken, openParenthesisToken: SyntaxToken, identifier: SyntaxToken, inKeyword: SyntaxToken, collection: ExpressionSyntax, closeParenthesisToken: SyntaxToken, body: BlockStatementSyntax, awaitKeyword: SyntaxToken? = null, commaToken: SyntaxToken? = null, valueIdentifier: SyntaxToken? = null) {
+    init(forKeyword: SyntaxToken, openParenthesisToken: SyntaxToken, identifier: SyntaxToken, inKeyword: SyntaxToken, collection: ExpressionSyntax, closeParenthesisToken: SyntaxToken, body: BlockStatementSyntax, awaitKeyword: SyntaxToken? = null, commaTokens: List<SyntaxToken>? = null, additionalIdentifiers: List<SyntaxToken>? = null) {
         this.forKeyword = forKeyword;
         this.openParenthesisToken = openParenthesisToken;
         this.identifier = identifier;
-        this.commaToken = commaToken;
-        this.valueIdentifier = valueIdentifier;
+        List<SyntaxToken> noCommas = [];
+        List<SyntaxToken> noNames = [];
+        this.commaTokens = commaTokens ?? noCommas;
+        this.additionalIdentifiers = additionalIdentifiers ?? noNames;
         this.inKeyword = inKeyword;
         this.collection = collection;
         this.closeParenthesisToken = closeParenthesisToken;
@@ -566,7 +570,12 @@ export class ForStatementSyntax extends StatementSyntax {
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("AwaitKeyword", this.awaitKeyword), property("ForKeyword", this.forKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("Identifier", this.identifier), property("CommaToken", this.commaToken), property("ValueIdentifier", this.valueIdentifier), property("InKeyword", this.inKeyword), property("Collection", this.collection), property("CloseParenthesisToken", this.closeParenthesisToken), property("Body", this.body)];
+        return [property("AwaitKeyword", this.awaitKeyword), property("ForKeyword", this.forKeyword), property("OpenParenthesisToken", this.openParenthesisToken), property("Identifier", this.identifier), property("CommaTokens", this.commaTokens), property("AdditionalIdentifiers", this.additionalIdentifiers), property("InKeyword", this.inKeyword), property("Collection", this.collection), property("CloseParenthesisToken", this.closeParenthesisToken), property("Body", this.body)];
+    }
+
+    /// The value's name of `for (key, value in map)`: the second name when the loop names exactly two, null otherwise.
+    fun getValueIdentifier(): SyntaxToken? {
+        return if (this.additionalIdentifiers.length == 1) this.additionalIdentifiers[0] else null;
     }
 }
 

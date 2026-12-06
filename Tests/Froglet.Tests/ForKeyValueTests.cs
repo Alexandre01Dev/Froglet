@@ -25,8 +25,9 @@ public sealed class ForKeyValueTests
         Assert.Empty(tree.Diagnostics);
         ForStatementSyntax loop = Assert.IsType<ForStatementSyntax>(tree.Root.Statements[0]);
         Assert.Equal("name", loop.Identifier.Text);
-        Assert.Equal(SyntaxKind.CommaToken, loop.CommaToken!.Kind);
-        Assert.Equal("score", loop.ValueIdentifier!.Text);
+        Assert.Equal(SyntaxKind.CommaToken, Assert.Single(loop.CommaTokens).Kind);
+        Assert.Equal("score", Assert.Single(loop.AdditionalIdentifiers).Text);
+        Assert.Equal("score", loop.GetValueIdentifier()!.Text);
         Assert.IsType<NameExpressionSyntax>(loop.Collection);
     }
 
@@ -37,8 +38,37 @@ public sealed class ForKeyValueTests
 
         Assert.Empty(tree.Diagnostics);
         ForStatementSyntax loop = Assert.IsType<ForStatementSyntax>(tree.Root.Statements[0]);
-        Assert.Null(loop.CommaToken);
-        Assert.Null(loop.ValueIdentifier);
+        Assert.Empty(loop.CommaTokens);
+        Assert.Empty(loop.AdditionalIdentifiers);
+        Assert.Null(loop.GetValueIdentifier());
+    }
+
+    [Fact]
+    public void AnyCountOfNamesParsesInOrder()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("for (a, b, c, d in rows) { }");
+
+        ForStatementSyntax loop = Assert.IsType<ForStatementSyntax>(tree.Root.Statements[0]);
+        Assert.Equal("a", loop.Identifier.Text);
+        Assert.Equal(["b", "c", "d"], loop.AdditionalIdentifiers.Select(name => name.Text));
+        Assert.Equal(3, loop.CommaTokens.Count);
+        Assert.Null(loop.GetValueIdentifier());
+        Assert.IsType<BlockStatementSyntax>(loop.Body);
+    }
+
+    [Theory]
+    [InlineData("for (a, b, c in rows) { }", 3)]
+    [InlineData("for (a, b, c, d in rows) { }", 4)]
+    public void MoreThanTwoNamesAreFlet1473NamingWhatIsSupported(string source, int count)
+    {
+        SyntaxTree tree = SyntaxTree.Parse(source);
+
+        Diagnostic diagnostic = Assert.Single(tree.Diagnostics);
+        Assert.Equal("FLET1473", diagnostic.Code);
+        Assert.Contains($"names {count} variables", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("for (key, value in map)", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(source.IndexOf('a'), diagnostic.Span.Start);
+        Assert.Equal(source.IndexOf(" in ", StringComparison.Ordinal), diagnostic.Span.End);
     }
 
     [Theory]
@@ -46,11 +76,20 @@ public sealed class ForKeyValueTests
     [InlineData("for (i, x in 0..10 step 2) { }")]
     [InlineData("async fun f(source) { for await (a, b in source) { } }")]
     [InlineData("for (k, k in scores) { }")]
-    public void TwoNamesWhereTheTreeShowsThemWrongAreFlet1473(string source)
+    [InlineData("for (a, b, c in 0..3) { }")]
+    public void SeveralNamesWhereTheTreeShowsThemWrongAreFlet1473(string source)
     {
         SyntaxTree tree = SyntaxTree.Parse(source);
 
         Assert.Equal(new[] { "FLET1473" }, tree.Diagnostics.Select(diagnostic => diagnostic.Code));
+    }
+
+    [Fact]
+    public void ThreeNamesOverAMapCompileToTheParserErrorAlone()
+    {
+        FletCompilationResult compilation = Compile("Map<String, Int> m = {a: 1};\nfor (a, b, c in m) { print(a); }");
+
+        Assert.Equal(new[] { "FLET1473" }, compilation.Diagnostics.Select(diagnostic => diagnostic.Code));
     }
 
     [Fact]

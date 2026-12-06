@@ -559,7 +559,7 @@ internal sealed class AsyncLowerer
             LoweredIterationExpressionSyntax item = new(LoweredIterationPart.Item, collection, index, version,
                 loop.Collection.Span, loop.Identifier.Span);
             prologue.Add(new LoweredTypedDeclarationSyntax(loop.Identifier, item, item));
-            if (loop.ValueIdentifier is { } valueIdentifier)
+            if (loop.GetValueIdentifier() is { } valueIdentifier)
             {
                 // for (key, value in map): the value at the same index, against the same version.
                 LoweredIterationExpressionSyntax value = new(LoweredIterationPart.Value, collection, index, version,
@@ -818,8 +818,8 @@ internal sealed class AsyncLowerer
                         range.Step is null ? null : Linearize(range.Step, before))
                     : Linearize(loop.Collection, before);
                 before.Add(new ForStatementSyntax(loop.ForKeyword, loop.OpenParenthesisToken, loop.Identifier,
-                    loop.InKeyword, collection, loop.CloseParenthesisToken, loop.Body, null, loop.CommaToken,
-                    loop.ValueIdentifier));
+                    loop.InKeyword, collection, loop.CloseParenthesisToken, loop.Body, null, loop.CommaTokens,
+                    loop.AdditionalIdentifiers));
                 return before;
             }
             case UsingStatementSyntax usingStatement when usingStatement.Declaration.Initializer is { } resource &&
@@ -1284,7 +1284,7 @@ internal sealed class AsyncLowerer
                 return new ForStatementSyntax(loop.ForKeyword, loop.OpenParenthesisToken, loop.Identifier,
                     loop.InKeyword, RewriteExpression(loop.Collection, context, state), loop.CloseParenthesisToken,
                     (BlockStatementSyntax)RewriteStatement(loop.Body, context, state.InLoop), loop.AwaitKeyword,
-                    loop.CommaToken, loop.ValueIdentifier);
+                    loop.CommaTokens, loop.AdditionalIdentifiers);
             case TryStatementSyntax tryStatement:
                 return new TryStatementSyntax(tryStatement.TryKeyword,
                     (BlockStatementSyntax)RewriteStatement(tryStatement.TryBody, context, state),
