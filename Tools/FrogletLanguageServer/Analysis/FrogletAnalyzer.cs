@@ -511,7 +511,14 @@ public sealed class FrogletAnalyzer
 
         try
         {
-            return Path.GetFullPath(diagnosticPath);
+            string fullDiagnosticPath = Path.GetFullPath(diagnosticPath);
+            string fullDocumentPath = Path.GetFullPath(documentPath);
+            StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            return string.Equals(fullDiagnosticPath, fullDocumentPath, comparison)
+                ? documentPath
+                : fullDiagnosticPath;
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {

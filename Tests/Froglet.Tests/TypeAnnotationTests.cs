@@ -216,11 +216,12 @@ public sealed class TypeAnnotationTests
     public void Compile_ReportsUnsupportedCoalescingTargetsWithoutLosingOtherErrors()
     {
         FletCompilationResult compilation = FletCompilation.Create("""
-            Map<String, String> values = {};
-            values["key"] ??= "value";
-            class Box { var value: String? = null; }
+            List<Int> nums = [1];
+            nums[0] ??= 2;
+            class Box { var fixedValue: String = "a"; }
             Box box = Box();
-            box.value ??= "value";
+            box.fixedValue ??= "value";
+            Map<String, String> values = {};
             fun take(value: Int) {}
             take(values["key"]);
             """).Compile(CreateHost());

@@ -49,6 +49,8 @@ public sealed class AnalyzerAnalysisTests
         const string source = """
             Map<String, String>? greetings = null;
             greetings["world"] ??= "hello";
+            List<Int> items = [1];
+            items[0] ??= 2;
             fun test(value: Int) {}
             test(greetings["world"]);
             missing();

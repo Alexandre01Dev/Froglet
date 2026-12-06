@@ -365,12 +365,18 @@ public sealed class AutoImportTests : IDisposable
         Assert.DoesNotContain("greet,", withoutUnused);
 
         JsonElement[] accessFixes = await RequestFixesAsync(client, uri, diagnostics, "FLET1245");
-        string guardedAccess = ApplyFix(main, uri, Assert.Single(accessFixes));
-        string guardedPath = Path.Combine(_workspace, "main.flet");
-        TextDocumentState guardedDocument = new(uri, guardedPath, "froglet", 2, guardedAccess, PositionEncoding.Utf16);
-        var guardedResult = new FrogletAnalyzer().Analyze(guardedDocument, CancellationToken.None);
-        Assert.DoesNotContain(guardedResult.DiagnosticsByFile[guardedPath], diagnostic =>
-            diagnostic.Code is "FLET1245" or "FROG2103");
+        Assert.Equal(2, accessFixes.Length);
+        Assert.Contains(accessFixes, fix => fix.GetProperty("title").GetString() == "Use optional indexing '?['");
+        Assert.Contains(accessFixes, fix => fix.GetProperty("title").GetString()!.StartsWith("Guard with", StringComparison.Ordinal));
+        foreach (JsonElement fix in accessFixes)
+        {
+            string fixedSource = ApplyFix(main, uri, fix);
+            string fixedPath = Path.Combine(_workspace, "main.flet");
+            TextDocumentState fixedDocument = new(uri, fixedPath, "froglet", 2, fixedSource, PositionEncoding.Utf16);
+            var fixedResult = new FrogletAnalyzer().Analyze(fixedDocument, CancellationToken.None);
+            Assert.DoesNotContain(fixedResult.DiagnosticsByFile[fixedPath], diagnostic =>
+                diagnostic.Code is "FLET1245" or "FROG2103");
+        }
     }
 
     private static async Task<JsonElement[]> RequestFixesAsync(

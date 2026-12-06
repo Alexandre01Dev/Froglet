@@ -230,7 +230,22 @@ public sealed class CodeActionRequestHandler(RequestContext context, WorkspaceIn
         }
         else if (diagnostic.Code?.String == "FLET1245")
         {
-            receiver = SyntaxNavigator.NearestAncestor<IndexExpressionSyntax>(path)?.Receiver as NameExpressionSyntax
+            IndexExpressionSyntax? index = SyntaxNavigator.NearestAncestor<IndexExpressionSyntax>(path);
+            if (index is { IsSafe: false } && !policy.Forbids("safe-access"))
+            {
+                IndexAssignmentExpressionSyntax? indexAssignment =
+                    SyntaxNavigator.NearestAncestor<IndexAssignmentExpressionSyntax>(path);
+                ReferenceExpressionSyntax? referenceExpression =
+                    SyntaxNavigator.NearestAncestor<ReferenceExpressionSyntax>(path);
+                bool canUseSafeIndex =
+                    (indexAssignment is null ||
+                     !ReferenceEquals(indexAssignment.Target, index) ||
+                     indexAssignment.OperatorToken.Kind == Froglet.Syntax.SyntaxKind.QuestionQuestionEqualsToken) &&
+                    (referenceExpression is null || !ReferenceEquals(referenceExpression.Target, index));
+                if (canUseSafeIndex)
+                    Add("Use optional indexing '?['", index.OpenBracketToken.Span, "?[");
+            }
+            receiver = index?.Receiver as NameExpressionSyntax
                 ?? SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(path)?.Receiver as NameExpressionSyntax;
         }
         if (receiver is null)

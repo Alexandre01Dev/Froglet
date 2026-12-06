@@ -1009,6 +1009,12 @@ internal sealed partial class BytecodeCompiler
 
         if (target is IndexExpressionSyntax index)
         {
+            if (index.IsSafe)
+            {
+                Report("FLET1244", "A safe index access cannot be used as a ref target.", index.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), index.Span);
+                return;
+            }
             ValidateReadOnlyIndexWrite(index.Receiver, index.Span);
             ValidateIndexType(index.Receiver, index.Index);
             CompileExpression(index.Receiver);
@@ -3447,6 +3453,11 @@ internal sealed partial class BytecodeCompiler
         MemberAssignmentExpressionSyntax assignment,
         bool valueRequired = true)
     {
+        if (assignment.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken)
+        {
+            CompileMemberCoalescingAssignment(assignment, valueRequired);
+            return;
+        }
         MemberAccessExpressionSyntax target = assignment.Target;
         if (RejectUnsupportedCoalescingAssignment(target, assignment.OperatorToken, assignment.Expression, valueRequired))
             return;
@@ -3630,6 +3641,19 @@ internal sealed partial class BytecodeCompiler
         IndexAssignmentExpressionSyntax assignment,
         bool valueRequired = true)
     {
+        if (assignment.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken)
+        {
+            CompileIndexCoalescingAssignment(assignment, valueRequired);
+            return;
+        }
+        if (assignment.Target.IsSafe)
+        {
+            Report("FLET1244", "A safe index access cannot be assigned.", assignment.Target.Span);
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
+            return;
+        }
         ValidatePersistentIndexAssignment(assignment);
         ValidateReadOnlyIndexWrite(assignment.Target.Receiver, assignment.Target.Span);
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
@@ -3691,6 +3715,11 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileIndexExpression(IndexExpressionSyntax index)
     {
+        if (index.IsSafe)
+        {
+            CompileSafeIndexExpression(index);
+            return;
+        }
         ValidateIndexType(index.Receiver, index.Index);
         CompileExpression(index.Receiver);
         CompileExpression(index.Index);
@@ -6055,8 +6084,8 @@ internal sealed partial class BytecodeCompiler
         AssignmentExpressionSyntax assignment
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? InferExpressionType(assignment.Expression),
-        MemberAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
-        IndexAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
+        MemberAssignmentExpressionSyntax assignment => InferMemberAssignmentType(assignment),
+        IndexAssignmentExpressionSyntax assignment => InferIndexAssignmentType(assignment),
         ParenthesizedExpressionSyntax parenthesized => InferExpressionType(parenthesized.Expression),
         IfExpressionSyntax conditional => InferIfExpressionType(conditional),
         MatchExpressionSyntax match => InferMatchExpressionType(match.Subject, match.Arms),
@@ -6349,7 +6378,7 @@ internal sealed partial class BytecodeCompiler
             "FLET1245",
             allowSafeMemberAccess
                 ? $"Optional receiver '{receiverType}' requires '?.' or a non-null check."
-                : $"Optional receiver '{receiverType}' requires a non-null check before indexing.",
+                : $"Optional receiver '{receiverType}' requires '?[' or a non-null check.",
             span);
     }
 
@@ -6426,11 +6455,11 @@ internal sealed partial class BytecodeCompiler
     {
         string receiverType = InferExpressionType(index.Receiver);
         if (FletTypeFacts.TryGetListElementType(receiverType, out string elementType))
-            return elementType;
+            return TypeAnalysisFacts.MakeSafeResultType(elementType, index.IsSafe);
         if (TryInferCollectionIndexType(receiverType, out string collectionElementType))
-            return collectionElementType;
+            return TypeAnalysisFacts.MakeSafeResultType(collectionElementType, index.IsSafe);
         return FletTypeFacts.TryGetMapTypes(receiverType, out _, out string valueType)
-            ? valueType
+            ? TypeAnalysisFacts.MakeSafeResultType(valueType, index.IsSafe)
             : FletTypeFacts.Any;
     }
 
@@ -6440,9 +6469,10 @@ internal sealed partial class BytecodeCompiler
         return FletTypeFacts.IsListType(receiverType) ? GetSliceResultType(receiverType) : FletTypeFacts.Any;
     }
 
-    private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index)
+    private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index, bool allowSafeReceiver = false)
     {
-        ValidateNonNullableReceiver(receiver, receiver.Span);
+        if (!allowSafeReceiver)
+            ValidateNonNullableReceiver(receiver, receiver.Span);
         if (TryValidateCollectionIndex(receiver, index))
             return;
         string receiverType = InferExpressionType(receiver);

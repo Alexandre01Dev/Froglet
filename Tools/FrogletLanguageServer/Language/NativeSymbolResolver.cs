@@ -160,6 +160,14 @@ public static class NativeSymbolResolver
         new Inference(tree, library, declarations).TypeOf(expression, 0);
 
     /// <summary>
+    /// The full type text of an expression when the syntax states it, including type arguments and
+    /// nullable suffix (<c>List&lt;Int&gt;?</c>), or <see langword="null"/>.
+    /// </summary>
+    internal static string? InferFullType(
+        SyntaxTree tree, ExpressionSyntax expression, StandardLibraryIndex library, IReadOnlyList<Declaration> declarations) =>
+        new Inference(tree, library, declarations).FullTypeOf(expression, 0);
+
+    /// <summary>
     /// The type the name at <paramref name="offset"/> has or produces, as a type name: a variable's or
     /// parameter's type, a call's or member's result, a type reference's own type.
     /// </summary>
@@ -448,56 +456,145 @@ public static class NativeSymbolResolver
     private sealed class Inference(SyntaxTree tree, StandardLibraryIndex library, IReadOnlyList<Declaration> declarations)
     {
         private Dictionary<int, VariableDeclarationSyntax>? _variablesByNameStart;
+        private Froglet.Compilation.Semantics.FletNarrowingAnalysis? _narrowing;
 
         public bool IsNativeType(string name) =>
             library.MembersByType.ContainsKey(name) ||
             library.Globals.Any(entry => entry.Kind == LibraryEntryKind.Type && string.Equals(entry.Name, name, StringComparison.Ordinal));
 
-        public string? TypeOf(ExpressionSyntax expression, int depth)
+        public string? TypeOf(ExpressionSyntax expression, int depth) =>
+            BaseTypeName(FullTypeOf(expression, depth));
+
+        public string? FullTypeOf(ExpressionSyntax expression, int depth)
         {
             if (depth > MaximumInferenceDepth)
                 return null;
 
             return expression switch
             {
-                ParenthesizedExpressionSyntax parenthesized => TypeOf(parenthesized.Expression, depth + 1),
+                ParenthesizedExpressionSyntax parenthesized => FullTypeOf(parenthesized.Expression, depth + 1),
                 LiteralExpressionSyntax literal => literal.Value switch
                 {
                     string => "String",
                     bool => "Bool",
                     double or float => "Float",
                     long or int => "Int",
+                    null when literal.LiteralToken.Kind == SyntaxKind.NullKeyword => "Null",
                     _ => null,
                 },
                 InterpolatedStringExpressionSyntax => "String",
                 ListExpressionSyntax => "List",
                 MapExpressionSyntax => "Map",
-                GenericConstructionExpressionSyntax construction => BaseTypeName(construction.Type.Name),
-                CastExpressionSyntax cast => BaseTypeName(cast.Type.Name),
-                CallExpressionSyntax call => CallResult(call, depth),
-                MemberAccessExpressionSyntax access => MemberResult(access, depth),
-                NameExpressionSyntax name => NameType(name, depth),
+                GenericConstructionExpressionSyntax construction => construction.Type.Name,
+                CastExpressionSyntax cast => cast.IsSafe && !cast.Type.Name.EndsWith('?')
+                    ? cast.Type.Name + "?"
+                    : cast.Type.Name,
+                CallExpressionSyntax call => CallFullResult(call, depth),
+                MemberAccessExpressionSyntax access => MemberFullResult(access, depth),
+                IndexExpressionSyntax index => IndexFullResult(index, depth),
+                BinaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.QuestionQuestionToken } coalesce =>
+                    CoalesceFullResult(coalesce, depth),
+                MemberAssignmentExpressionSyntax memberAssign =>
+                    memberAssign.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken
+                        ? MakeSafeIfNeeded(
+                            CoalescedFullType(
+                                MakeSafeIfNeeded(MemberFullResult(memberAssign.Target, depth + 1), true),
+                                FullTypeOf(memberAssign.Expression, depth + 1)),
+                            memberAssign.Target.IsSafe)
+                        : FullTypeOf(memberAssign.Expression, depth + 1),
+                IndexAssignmentExpressionSyntax indexAssign =>
+                    indexAssign.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken
+                        ? MakeSafeIfNeeded(
+                            CoalescedFullType(
+                                MakeSafeIfNeeded(IndexFullResult(indexAssign.Target, depth + 1), true),
+                                FullTypeOf(indexAssign.Expression, depth + 1)),
+                            indexAssign.Target.IsSafe)
+                        : FullTypeOf(indexAssign.Expression, depth + 1),
+                NameExpressionSyntax name => NameFullType(name, depth),
                 _ => null,
             };
         }
 
-        public string? MemberResult(MemberAccessExpressionSyntax access, int depth)
+        public string? MemberResult(MemberAccessExpressionSyntax access, int depth) =>
+            BaseTypeName(MemberFullResult(access, depth));
+
+        private string? MemberFullResult(MemberAccessExpressionSyntax access, int depth)
         {
-            string? receiver = TypeOf(access.Receiver, depth + 1);
-            if (receiver is null || !library.MembersByType.TryGetValue(receiver, out IReadOnlyList<LibraryEntry>? members))
+            string? receiver = BaseTypeName(FullTypeOf(access.Receiver, depth + 1));
+            if (receiver is null)
+                return null;
+
+            Declaration? typeDecl = declarations.FirstOrDefault(declaration =>
+                declaration.Kind is DeclarationKind.Class or DeclarationKind.Struct or DeclarationKind.Record or DeclarationKind.Interface &&
+                string.Equals(declaration.Name, receiver, StringComparison.Ordinal));
+            if (typeDecl is not null)
+            {
+                Declaration? memberDecl = typeDecl.Children.FirstOrDefault(child =>
+                    string.Equals(child.Name, access.NameToken.Text, StringComparison.Ordinal));
+                if (memberDecl is not null)
+                {
+                    string? memberType = memberDecl.Kind is DeclarationKind.Function or DeclarationKind.Method
+                        ? FullReturnTypeOf(memberDecl.Detail)
+                        : memberDecl.Detail;
+                    return MakeSafeIfNeeded(memberType, access.IsSafe);
+                }
+            }
+
+            if (!library.MembersByType.TryGetValue(receiver, out IReadOnlyList<LibraryEntry>? members))
                 return null;
 
             LibraryEntry? member = members.FirstOrDefault(
                 entry => string.Equals(entry.Name, access.NameToken.Text, StringComparison.Ordinal));
-            return BaseTypeName(member?.ReturnTypeName);
+            return MakeSafeIfNeeded(member?.ReturnTypeName, access.IsSafe);
         }
 
-        private string? CallResult(CallExpressionSyntax call, int depth)
+        private string? IndexFullResult(IndexExpressionSyntax index, int depth)
+        {
+            string? receiver = FullTypeOf(index.Receiver, depth + 1);
+            if (receiver is null)
+                return null;
+
+            string? elementType = null;
+            if (Froglet.Runtime.FletTypeFacts.TryGetListElementType(receiver, out string listElement))
+                elementType = listElement;
+            else if (Froglet.Runtime.FletTypeFacts.TryGetMapTypes(receiver, out _, out string mapValue))
+                elementType = mapValue;
+            else if (Froglet.Runtime.FletTypeFacts.TryGetElementCollectionType(receiver, out _, out string collectionElement))
+                elementType = collectionElement;
+            else if (Froglet.Runtime.FletTypeFacts.TryGetKeyedCollectionType(receiver, out _, out _, out string keyedValue))
+                elementType = keyedValue;
+
+            return MakeSafeIfNeeded(elementType, index.IsSafe);
+        }
+
+        private string? CoalesceFullResult(BinaryExpressionSyntax coalesce, int depth) =>
+            CoalescedFullType(FullTypeOf(coalesce.Left, depth + 1), FullTypeOf(coalesce.Right, depth + 1));
+
+        private static string? CoalescedFullType(string? left, string? right)
+        {
+            if (left is null or "Null")
+                return right;
+            if (right is null)
+                return left;
+            if (right is "Any" || left is "Any")
+                return "Any";
+            string nonNullLeft = left.TrimEnd('?');
+            return right == "Null" || right.EndsWith('?') ? nonNullLeft + "?" : nonNullLeft;
+        }
+
+        private static string? MakeSafeIfNeeded(string? typeName, bool isSafe)
+        {
+            if (typeName is null || !isSafe || typeName is "Any" or "Void" || typeName.EndsWith('?'))
+                return typeName;
+            return typeName + "?";
+        }
+
+        private string? CallFullResult(CallExpressionSyntax call, int depth)
         {
             switch (call.Target)
             {
                 case MemberAccessExpressionSyntax access:
-                    return MemberResult(access, depth);
+                    return MemberFullResult(access, depth);
 
                 case NameExpressionSyntax name:
                 {
@@ -508,7 +605,7 @@ public static class NativeSymbolResolver
                         return declared.Kind switch
                         {
                             DeclarationKind.Class or DeclarationKind.Struct or DeclarationKind.Record => declared.Name,
-                            DeclarationKind.Function or DeclarationKind.Method => ReturnTypeOf(declared.Detail),
+                            DeclarationKind.Function or DeclarationKind.Method => FullReturnTypeOf(declared.Detail),
                             _ => null,
                         };
                     }
@@ -516,7 +613,7 @@ public static class NativeSymbolResolver
                     LibraryEntry? function = library.Globals.FirstOrDefault(entry =>
                         entry.Kind == LibraryEntryKind.Function && string.Equals(entry.Name, text, StringComparison.Ordinal));
                     if (function is not null)
-                        return function.DeclaringTypeName ?? BaseTypeName(function.ReturnTypeName);
+                        return function.DeclaringTypeName ?? function.ReturnTypeName;
 
                     return IsNativeType(text) ? text : null;
                 }
@@ -526,7 +623,7 @@ public static class NativeSymbolResolver
             }
         }
 
-        private string? NameType(NameExpressionSyntax name, int depth)
+        private string? NameFullType(NameExpressionSyntax name, int depth)
         {
             string text = name.IdentifierToken.Text;
             Declaration? declared = Innermost(text, name.Span.Start);
@@ -534,16 +631,16 @@ public static class NativeSymbolResolver
             if (declared is null)
                 return IsNativeType(text) ? text : null;
 
+            string? fullType = null;
             switch (declared.Kind)
             {
                 case DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter or DeclarationKind.Field:
                     if (declared.Detail is not null)
-                        return BaseTypeName(declared.Detail);
-
-                    return Variables().TryGetValue(declared.NameSpan.Start, out VariableDeclarationSyntax? variable) &&
-                           variable.Initializer is not null
-                        ? TypeOf(variable.Initializer, depth + 1)
-                        : null;
+                        fullType = declared.Detail;
+                    else if (Variables().TryGetValue(declared.NameSpan.Start, out VariableDeclarationSyntax? variable) &&
+                             variable.Initializer is not null)
+                        fullType = FullTypeOf(variable.Initializer, depth + 1);
+                    break;
 
                 case DeclarationKind.Class or DeclarationKind.Struct or DeclarationKind.Record or DeclarationKind.Enum:
                     return declared.Name;
@@ -551,6 +648,30 @@ public static class NativeSymbolResolver
                 default:
                     return null;
             }
+
+            if (declared.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter)
+            {
+                _narrowing ??= Froglet.Compilation.Semantics.FletNarrowingAnalysis.Analyze(tree);
+                IReadOnlyList<Froglet.Compilation.Semantics.FletNarrowingFact> facts =
+                    _narrowing.FindFacts(text, name.Span.Start);
+                if (facts.Count > 0)
+                {
+                    string? tested = facts.LastOrDefault(fact => fact.TypeName is not null)?.TypeName;
+                    fullType = tested is not null ? tested.TrimEnd('?') : fullType?.TrimEnd('?');
+                }
+            }
+
+            return fullType;
+        }
+
+        private static string? FullReturnTypeOf(string? detail)
+        {
+            if (detail is null)
+                return null;
+
+            int close = detail.LastIndexOf(')');
+            int colon = close < 0 ? -1 : detail.IndexOf(':', close);
+            return colon < 0 ? null : detail[(colon + 1)..].Trim();
         }
 
         /// <summary>The innermost declaration of a name in scope at an offset: the last one scope yields.</summary>

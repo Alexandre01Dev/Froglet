@@ -1187,6 +1187,12 @@ internal sealed class AsyncLowerer
         MemberAccessExpressionSyntax target = assignment.Target;
         ExpressionSyntax receiver = LinearizeReceiver(target.Receiver, before, true);
         MemberAccessExpressionSyntax savedTarget = new(receiver, target.DotToken, target.NameToken);
+        if (assignment.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken &&
+            !ContainsAwait(assignment.Expression))
+        {
+            return new MemberAssignmentExpressionSyntax(savedTarget, assignment.OperatorToken,
+                Linearize(assignment.Expression, before));
+        }
         ExpressionSyntax value = assignment.OperatorToken.Kind == SyntaxKind.EqualsToken
             ? Linearize(assignment.Expression, before)
             : Linearize(Compound(savedTarget, assignment.OperatorToken, assignment.Expression), before);
@@ -1202,6 +1208,12 @@ internal sealed class AsyncLowerer
         ExpressionSyntax receiver = LinearizeSpilled(target.Receiver, before, true);
         ExpressionSyntax index = LinearizeSpilled(target.Index, before, true);
         IndexExpressionSyntax savedTarget = new(receiver, target.OpenBracketToken, index, target.CloseBracketToken);
+        if (assignment.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken &&
+            !ContainsAwait(assignment.Expression))
+        {
+            return new IndexAssignmentExpressionSyntax(savedTarget, assignment.OperatorToken,
+                Linearize(assignment.Expression, before));
+        }
         ExpressionSyntax value = assignment.OperatorToken.Kind == SyntaxKind.EqualsToken
             ? Linearize(assignment.Expression, before)
             : Linearize(Compound(savedTarget, assignment.OperatorToken, assignment.Expression), before);

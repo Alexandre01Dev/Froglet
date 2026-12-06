@@ -105,7 +105,7 @@ public sealed class FletValidationPolicy
                 ImportDeclarationSyntax { IsWildcard: true } => "wildcard-import",
                 VariableDeclarationSyntax { IsTypeFirst: true } => "type-first-declaration",
                 VariableDeclarationSyntax => "name-first-declaration",
-                MemberAccessExpressionSyntax { IsSafe: true } => "safe-access",
+                MemberAccessExpressionSyntax { IsSafe: true } or IndexExpressionSyntax { IsSafe: true } => "safe-access",
                 CastExpressionSyntax => "cast",
                 _ => null,
             };
