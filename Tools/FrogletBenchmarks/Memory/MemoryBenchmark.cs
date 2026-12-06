@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.Tracing;
 using System.Globalization;
 using System.Text;
@@ -32,8 +33,14 @@ internal static class MemoryBenchmark
 
     public static int Run(string[] args)
     {
-        int elements = 1_000_000;
-        double scale = 1;
+        // By default a run stays within a minute: smaller inputs, and no row started once a minute has passed.
+        // --full measures every row at the full sizes (a million elements, kernels at their suite iterations).
+        bool full = args.Contains("--full");
+        int elements = full ? 1_000_000 : 100_000;
+        int literalLists = full ? 100_000 : 10_000;
+        double scale = full ? 1 : 0.1;
+        Stopwatch clock = Stopwatch.StartNew();
+        bool OutOfTime() => !full && clock.Elapsed > TimeSpan.FromMinutes(1);
         string? report = null;
         bool types = true;
         HashSet<string>? only = null;
@@ -49,6 +56,8 @@ internal static class MemoryBenchmark
                     break;
                 case "--report":
                     report = args[++index];
+                    break;
+                case "--full":
                     break;
                 case "--no-types":
                     types = false;
@@ -70,7 +79,8 @@ internal static class MemoryBenchmark
 
         Line($"# Memory on the VM and the IL tier, {DateTime.Now:yyyy-MM-dd}");
         Line();
-        Line($"Elements per list: {elements:N0}. Kernel scale: {scale}.");
+        Line($"Elements per list: {elements:N0}. Kernel scale: {scale}." +
+            (full ? "" : " Limited to about a minute; --full measures every row at full size."));
         Line();
         if (only is null || only.Contains("elements"))
         {
@@ -80,21 +90,25 @@ internal static class MemoryBenchmark
             Line("|---|---|---|");
             foreach (string type in ElementTypes)
             {
+                if (OutOfTime())
+                    break;
                 string source = ElementProgram(type);
                 double vm = RetainedPerItem(source, elements, Tier.Vm);
                 double il = RetainedPerItem(source, elements, Tier.Il);
                 Line($"| {type} | {vm:F2} | {il:F2} |");
             }
             Line();
-            Line("## Bytes per list element (retained, list literal of 8 elements, 100 000 lists)");
+            Line($"## Bytes per list element (retained, list literal of 8 elements, {literalLists:N0} lists)");
             Line();
             Line("| T | VM | IL |");
             Line("|---|---|---|");
             foreach (string type in ElementTypes)
             {
+                if (OutOfTime())
+                    break;
                 string source = LiteralProgram(type);
-                double vm = RetainedPerItem(source, 100_000, Tier.Vm) / 8;
-                double il = RetainedPerItem(source, 100_000, Tier.Il) / 8;
+                double vm = RetainedPerItem(source, literalLists, Tier.Vm) / 8;
+                double il = RetainedPerItem(source, literalLists, Tier.Il) / 8;
                 Line($"| {type} | {vm:F2} | {il:F2} |");
             }
             Line();
@@ -108,6 +122,8 @@ internal static class MemoryBenchmark
             Line("|---|---|---|---|");
             foreach ((string label, string expression, double characters) in StringShapes(elements))
             {
+                if (OutOfTime())
+                    break;
                 string source = StringProgram(expression);
                 double vm = RetainedPerItem(source, elements, Tier.Vm) - ListSlotBytes;
                 double il = RetainedPerItem(source, elements, Tier.Il) - ListSlotBytes;
@@ -125,6 +141,12 @@ internal static class MemoryBenchmark
         Line("|---|---|---|---|---|---|---|---|");
         foreach ((string name, string source, int iterations, bool kernel) in Programs(scale, only))
         {
+            if (OutOfTime())
+            {
+                Line();
+                Line("Stopped at the one-minute limit; `memory --full` measures every row.");
+                break;
+            }
             Measurement vm = MeasureAllocations(name, source, Tier.Vm, kernel, iterations, types);
             Measurement il = MeasureAllocations(name, source, Tier.Il, kernel, iterations, types);
             Line($"| {name} | {iterations:N0} | {vm.Bytes} | {vm.PerIteration(iterations)} | {il.Bytes} | " +
