@@ -491,6 +491,7 @@ public sealed class WebBuildTests
     [Theory]
     [InlineData("todo")]
     [InlineData("bind")]
+    [InlineData("rect")]
     public async Task DomScript_RunsOnAPageAsJavaScriptWould(string name)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;

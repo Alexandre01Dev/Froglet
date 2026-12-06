@@ -149,6 +149,8 @@ internal sealed class JsTypes(BytecodeModule module)
                 return "v=>v instanceof Event";
             case "DOMTokenList":
                 return "v=>v instanceof DOMTokenList";
+            case "DOMRect":
+                return "v=>v!=null&&typeof v.left==\"number\"&&typeof v.width==\"number\"";
             case "CSSStyleDeclaration":
                 return "v=>v instanceof CSSStyleDeclaration";
             case "Window":

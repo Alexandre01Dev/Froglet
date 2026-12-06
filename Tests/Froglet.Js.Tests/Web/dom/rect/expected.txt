@@ -1,0 +1,12 @@
+log: canvas left 12 top 31 x 12 y 31 width 641 height 480 right 653 bottom 511
+log: out left 0 top 0 x 0 y 0 width 0 height 0 right 0 bottom 0
+dump:
+<html>
+  <head>
+    <title>
+      "Rect"
+  <body>
+    <div id="canvas" data-mini-rect="12.4,30.5,640.6,480">
+    <p id="out">
+      "at 88,19"
+    <script type="application/froglet" src="logic.flet">
