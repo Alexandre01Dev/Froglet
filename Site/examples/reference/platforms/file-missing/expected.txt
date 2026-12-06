@@ -1,0 +1,7 @@
+error FLET4121: Module 'device.storage' has no file for this platform: add storage.web.flet (or a file for its family, storage.native.flet, storage.flet), or remove web from 'platforms' (on web).
+  --> main.flet:1:8
+  |
+1 | import device.storage.{root};
+  |        ^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

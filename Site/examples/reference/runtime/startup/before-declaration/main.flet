@@ -1,0 +1,6 @@
+fun show() {
+    print(count)
+}
+show()                               // count is not initialised yet
+var count = 3
+show()

@@ -1,0 +1,2 @@
+fun first<T>(xs: List<T>): T { return xs[0] }
+print(first([5, 6]))

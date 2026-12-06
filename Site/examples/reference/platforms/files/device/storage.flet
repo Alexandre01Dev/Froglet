@@ -1,0 +1,2 @@
+// The contract, and the code of every platform without a file of its own.
+export fun root(): String { return "the user's home folder" }

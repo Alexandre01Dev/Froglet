@@ -1,0 +1,13 @@
+error FLET1294: Named argument 'code' is not supported: 'Error' takes positional arguments only.
+  --> main.flet:1:15
+  |
+1 | var e = Error(code: "IO", message: "disk full")
+  |               ^^^^
+
+error FLET1294: Named argument 'message' is not supported: 'Error' takes positional arguments only.
+  --> main.flet:1:27
+  |
+1 | var e = Error(code: "IO", message: "disk full")
+  |                           ^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

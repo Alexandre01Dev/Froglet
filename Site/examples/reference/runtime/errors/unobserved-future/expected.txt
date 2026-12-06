@@ -1,0 +1,7 @@
+the top-level code ends
+error FLET2032: A Future failed and nothing awaited it: LOAD: file missing
+  --> main.flet:2:11
+  |
+2 |     throw Error("LOAD", "file missing")
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

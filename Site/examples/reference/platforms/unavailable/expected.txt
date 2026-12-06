@@ -1,0 +1,13 @@
+error FLET4101: 'tablet' is a form, decided at run time (platform.form()), not a platform: a tablet runs android or ios, whose family is 'mobile'.
+  --> main.flet:4:11
+  |
+4 | @platform(tablet)
+  |           ^^^^^^
+
+error FLET4123: 'vibrate' is not available here: it is declared for web (main.flet:2). Reach it through an abstract function, a per-platform file or a 'when platform' arm (on windows, macos, linux).
+  --> main.flet:7:1
+  |
+7 | vibrate(10)
+  | ^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

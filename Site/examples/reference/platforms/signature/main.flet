@@ -1,0 +1,3 @@
+export abstract fun scale(factor: Int): Int
+@platform(desktop)
+export fun scale(amount: Int): Int { return amount * 2 }

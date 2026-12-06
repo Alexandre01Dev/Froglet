@@ -1,0 +1,31 @@
+error FLET1103: Expected IdentifierToken, found UsingKeyword.
+  --> main.flet:1:5
+  |
+1 | var using = 1
+  |     ^^^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:5
+  |
+1 | var using = 1
+  |     ^^^^^
+
+error FLET1103: Expected IdentifierToken, found EqualsToken.
+  --> main.flet:1:11
+  |
+1 | var using = 1
+  |           ^
+
+error FLET1104: Expected a block after 'using'.
+  --> main.flet:2:1
+  |
+2 | 
+  | ^
+
+error FLET1102: Expected an expression, found ''.
+  --> main.flet:2:1
+  |
+2 | 
+  | ^
+error: Compilation failed: 5 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

@@ -1,0 +1,7 @@
+fun addTen(ref value: Int) { value += 10 }
+record Score { points: Int }
+const limit = 3
+var s = Score(points: 1)
+addTen(ref limit)                    // a constant
+addTen(ref s.points)                 // a record field
+addTen(ref 4)                        // a value

@@ -1,0 +1,2 @@
+error FLET1928: `print` performs input/output, which does not exist in a GPU kernel: write the result into a list, and print it after the call.
+  --> main.flet:6

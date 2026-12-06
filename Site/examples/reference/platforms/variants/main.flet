@@ -1,0 +1,12 @@
+export abstract fun storageRoot(): String
+
+@platform(mobile)
+export fun storageRoot(): String { return "the app's sandbox" }
+
+@platform(desktop)
+export fun storageRoot(): String { return "the user's home folder" }
+
+@platform(web)
+export fun storageRoot(): String { return "the origin's storage" }
+
+print(storageRoot())

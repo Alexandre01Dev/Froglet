@@ -1,0 +1,101 @@
+// covers: backends.instruction-budget perf-memory.instruction-budget
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/runtime/startup"]}>
+        <p>
+            A budget bounds what one run of Froglet code may spend, so that a loop without end stops with an error
+            instead of freezing its host. The instruction budget counts work; the memory quota of the native runtime
+            counts bytes. Neither changes what a program computes when it stays within them.
+        </p>
+
+        <h2>The instruction budget</h2>
+        <ul>
+            <li>The VM counts every bytecode instruction it executes. The count is exact and deterministic: the same
+                program and the same inputs run out at the same instruction, on every machine. A clock is not used,
+                since wall time is not.</li>
+            <li>A budget belongs to one entry point: the top-level code, an entry function, one event dispatch, one
+                call from a host. The queue the scheduler runs after it (the callbacks of <code>then</code>, the code after
+                each <code>await</code>) spends what is left of the same budget. All the handlers of one event share
+                one budget.</li>
+            <li>When it runs out, the code stops with <Diag code="FLET5001"/> at the instruction it was executing,
+                whose place the message gives. No <code>catch</code> sees it and no <code>finally</code> runs. The run
+                exits with status 2; a host gets the error back and stays responsive.</li>
+            <li>A worker runs under a budget of the same size as the entry point that spawned it, counted apart
+                (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+        </ul>
+        <table>
+            <thead><tr><th>Where the code runs</th><th>Budget</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog run</code></td><td>none, unless <code>--max-instructions n</code></td></tr>
+                <tr><td>a .NET host (<code>FletExecutionOptions.InstructionBudget</code>)</td><td>1,000,000 per execution by default; a host may give each callback a lower one</td></tr>
+                <tr><td>the code runner of this site</td><td>10,000,000, or the <code>budget</code> of the example</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog run --max-instructions 100000 main.flet"}/>
+        <Example id="reference/runtime/budgets/runaway"/>
+        <Example id="reference/runtime/budgets/shared"/>
+        <Example id="reference/runtime/budgets/continuation"/>
+        <p>
+            Each <code>--invoke</code> is an entry point of its own, with the whole budget: here 1,500 instructions are
+            not enough for the three ticks together, but enough for each.
+        </p>
+        <Example id="reference/runtime/budgets/per-entry"/>
+        <Warning>
+            Under <code>frog run</code> without <code>--max-instructions</code>, a loop without end runs until it is
+            stopped, and a recursion without end grows the VM's frames, kept on the heap, until memory runs out. The
+            specification's default of 1,000,000 instructions is the default of a .NET host, not of the command.
+        </Warning>
+
+        <h2>Budgets on the other tiers</h2>
+        <ul>
+            <li>typed IL: no budget by default. <code>frog run --il --max-instructions</code> is refused ("caps the VM
+                only"). A host chooses a mode, <code>FletIlBudgetMode</code>: <code>Off</code>; <code>Safe</code>, which
+                charges each function entry 1 and each loop back edge taken the length of its loop in bytecode
+                instructions; <code>Exact</code>, which counts every instruction in batches per basic block. Both
+                stop with <Diag code="FLET5001"/>; a call nesting too deep is <Diag code="FLET5002"/>. Safe counting
+                is not the VM's: a budget that is enough on the VM may not be under Safe.</li>
+            <li>native C: off unless the program is compiled with <code>-DFROGLET_FUEL</code>; it then charges as the IL
+                tier's Safe mode, at the same places, so both run out at the same back edge. The fuel is given per
+                tick (an entry point, or a library's exported call) by <code>FROGLET_FUEL</code> or the host's
+                configuration. Past it, <code>FLET5001</code>, which no handler catches; the next tick starts with
+                its whole fuel. Without the flag a charge compiles to nothing.</li>
+            <li>web: no budget.</li>
+        </ul>
+
+        <h2>Memory</h2>
+        <ul>
+            <li>VM and typed IL: memory is .NET's, reclaimed by its collector. There is no quota; running out of
+                memory is a .NET <code>OutOfMemoryException</code>, which ends the run and which no Froglet handler
+                catches.</li>
+            <li>native C: each world (a program, a library's runtime, a worker thread) counts its bytes and may have
+                a quota, <code>FROGLET_MEMORY_QUOTA</code> (<code>64M</code>, <code>512K</code>, <code>1G</code>). Past
+                it an allocation fails with <code>FLET9030</code>, which can be caught in a world that has a quota or
+                injected failures, so that a program can be tested running out; without one it cannot. Before the
+                quota, crossing <code>FROGLET_MEMORY_PRESSURE</code> percent of it (80 by default) runs the cycle
+                collector and the host's pressure handler at the next safe point.</li>
+            <li>A program reads its memory and asks for a collection through <Xref page="std/memory">std.memory</Xref>.</li>
+        </ul>
+        <Example id="reference/runtime/budgets/memory"/>
+        <p>
+            The native runtime can also run a fast machine as a smaller device would. <code>FROGLET_DEVICE_PROFILE</code> sets
+            what is not set otherwise:
+        </p>
+        <table>
+            <thead><tr><th>Profile</th><th>Quota</th><th>Fuel per tick</th><th>Slowdown</th></tr></thead>
+            <tbody>
+                <tr><td><code>phone-low</code></td><td>16 MiB</td><td>2,000,000</td><td>300 %</td></tr>
+                <tr><td><code>phone</code></td><td>64 MiB</td><td>10,000,000</td><td>100 %</td></tr>
+                <tr><td><code>tablet</code></td><td>128 MiB</td><td>20,000,000</td><td>50 %</td></tr>
+                <tr><td><code>desktop</code></td><td>none</td><td>none</td><td>none</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The fuel of a profile applies only to a build with <code>-DFROGLET_FUEL</code>. The other settings of the
+            simulated machine (injected allocation failures, the collector's threshold and time budget, the cell
+            pool) are in <Xref page="perf/memory">Memory in practice</Xref>, and the codes FLET50xx
+            in <Xref page="reference/diagnostics/packages">FLET50xx and FLET90xx</Xref>.
+        </p>
+    </Page>;
+}

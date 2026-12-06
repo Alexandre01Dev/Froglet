@@ -1,0 +1,9 @@
+class SaveError extends Error {
+    String slot
+}
+try {
+    throw SaveError("slot-1")
+} catch (error: SaveError) {
+    print(error.code, "/", error.message, "/", error.slot)
+    print(error is Error)
+}

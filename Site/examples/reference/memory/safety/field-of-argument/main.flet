@@ -1,0 +1,10 @@
+class Point {
+    var x = 1
+    var y = 2
+}
+fun touch(p: Point, ref coordinate: Int) {
+    coordinate += p.y                // the object stays alive, a field cannot move
+}
+var p = Point()
+touch(p, ref p.x)
+print(p.x)

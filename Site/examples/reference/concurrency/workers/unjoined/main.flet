@@ -1,0 +1,5 @@
+fun risky(): Int {
+    throw Error("LOST", "nobody joins this worker")
+}
+var worker = Worker.spawn(risky)
+print("the top-level code ends")

@@ -1,0 +1,7 @@
+error FLET1601: Feature manifest 'frog.gpu' is not installed in this host.
+  --> main.flet:2:1
+  |
+2 | use frog.gpu;
+  | ^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

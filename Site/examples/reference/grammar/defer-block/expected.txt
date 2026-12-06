@@ -1,0 +1,19 @@
+error FLET1103: Expected ColonToken, found CloseBraceToken.
+  --> main.flet:2:24
+  |
+2 |     defer { print("x") }   // a brace after defer starts a map literal
+  |                        ^
+
+error FLET1102: Expected an expression, found '}'.
+  --> main.flet:2:24
+  |
+2 |     defer { print("x") }   // a brace after defer starts a map literal
+  |                        ^
+
+error FLET1103: Expected CloseBraceToken, found EndOfFileToken.
+  --> main.flet:5:1
+  |
+5 | 
+  | ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

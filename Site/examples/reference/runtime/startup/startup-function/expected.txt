@@ -1,0 +1,3 @@
+top-level code
+main() called
+main's result is printed

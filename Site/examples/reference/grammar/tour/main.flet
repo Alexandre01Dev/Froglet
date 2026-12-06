@@ -1,0 +1,57 @@
+record Point { x: Int, y: Int }
+enum Shape { Dot, Box(Int, Int) }
+type Meters = Int
+
+interface Named {
+    fun name(): String
+}
+
+class Counter : Named {
+    private var count = 0
+    init() { }
+    fun add(ref by: Int) { this.count += by; by = 0 }
+    fun name(): String { return "counter ${this.count}" }
+}
+
+event ticked(n: Int)
+on ticked(n) {
+    print("tick ${n}")
+}
+
+fun area(s: Shape): Int {
+    return match (s) {
+        Shape.Dot => 0,
+        Shape.Box(w, h) => w * h
+    }
+}
+
+fun main() {
+    const p = Point(x: 1, y: 2)
+    var q = p with { y: 5 }
+    List<Int> xs = [3, 1, 2]
+    var ages = {"ana": 31}
+    Int? missing = null
+    var c = Counter()
+    var step = 2
+    c.add(ref step)
+    for (i in 0..6 step 2) {
+        if (i == 4) { continue }
+        xs.add(i)
+    }
+    var total = 0
+    while (total < 3) { total += 1 }
+    try {
+        throw Error("E1", "bad")
+    } catch (e) {
+        print(e.message)
+    } finally {
+        print("finally")
+    }
+    defer print("deferred")
+    var twice = fun(n: Int): Int => n * 2
+    var size = if (xs.length > 3) "long" else "short"
+    emit ticked(1)
+    print(q.y, xs[1:3], ages["ana"], missing ?? -1, c.name(), step, area(Shape.Box(2, 3)), twice(4), size,
+        Meters(7).value, total is Int)
+}
+main()

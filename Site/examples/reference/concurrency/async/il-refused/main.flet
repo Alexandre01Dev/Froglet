@@ -1,0 +1,4 @@
+async fun ready(): Int {
+    return 1
+}
+ready().then(fun(r) { print(r) })

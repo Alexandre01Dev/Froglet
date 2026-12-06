@@ -1,0 +1,15 @@
+export abstract fun corner(): Int
+@platform(ios)
+export fun corner(): Int { return 12 }
+@platform(ios, android)
+export fun corner(): Int { return 10 }      // ios twice at the same level
+@platform(desktop)
+export fun corner(): Int { return 4 }
+
+export abstract fun font(): String
+@platform(apple)
+export fun font(): String { return "SF" }
+@platform(mobile)
+export fun font(): String { return "system" }   // ios: apple or mobile?
+@platform(desktop, android)
+export fun font(): String { return "default" }

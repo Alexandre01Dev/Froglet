@@ -1,0 +1,2 @@
+Team(frogs, [ana, bo])
+frogs toads true

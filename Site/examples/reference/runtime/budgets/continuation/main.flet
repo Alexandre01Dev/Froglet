@@ -1,0 +1,10 @@
+fun spin() {
+    var i = 0
+    while (i < 100) { i += 1 }
+}
+Future.resolved(1).then(fun(r) {
+    spin()                           // runs on what the top-level code left
+    print("callback done")
+})
+spin()
+print("top-level done")

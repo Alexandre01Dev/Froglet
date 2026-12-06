@@ -1,0 +1,6 @@
+error: The IL tier cannot compile this program yet
+  The IL tier covers typed code; a program it refuses runs unchanged on
+  the VM.
+  Detail: [FLETIL1407] Opcode 'FutureThen' belongs to Futures and async
+  functions, which run on the virtual machine only, in function '$module'.
+  → The VM runs every Froglet program: frog run main.flet --vm

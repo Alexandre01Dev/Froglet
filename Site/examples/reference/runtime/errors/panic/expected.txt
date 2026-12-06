@@ -1,0 +1,7 @@
+1
+error FLET2010: unknown mode nightmare
+  --> main.flet:2:39
+  |
+2 |     return if (name == "easy") 1 else panic("unknown mode " + name)
+  |                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

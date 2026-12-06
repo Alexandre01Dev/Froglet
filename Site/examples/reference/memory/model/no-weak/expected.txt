@@ -1,0 +1,7 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:3:6
+  |
+3 | weak var seen = room
+  |      ^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1101 shows why, with an example and its fix.

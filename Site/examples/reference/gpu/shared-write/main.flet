@@ -1,0 +1,9 @@
+use frog.gpu;
+
+@gpu
+fun total(xs: List<Float32>) {
+    var t = 0.0;
+    for (i in 0..xs.length) {
+        t += 1.0;
+    }
+}

@@ -1,0 +1,6 @@
+use frog.gpu;
+
+@gpu
+fun k(xs: List<Float64>) {
+    for (i in 0..1) { }
+}

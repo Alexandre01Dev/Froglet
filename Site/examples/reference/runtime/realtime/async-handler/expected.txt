@@ -1,0 +1,5 @@
+error FLET1967: Event 'game.update' runs in real time, so its handler cannot be async: a real-time handler finishes within its frame.
+  --> main.flet:1:20
+  |
+1 | on game.update(dt) async {
+  |                    ^^^^^

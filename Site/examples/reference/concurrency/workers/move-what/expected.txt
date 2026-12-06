@@ -1,0 +1,13 @@
+error FLET1986: 'grid' cannot move: its elements are 'List<Int>', a mutable List; a move hands over one mutable object and nothing it could share with the sender. Move the elements one by one, or flatten them into a list of records or numbers.
+  --> main.flet:7:33
+  |
+7 |     var w2 = Worker.spawn(rows, move grid)           // its rows could be shared
+  |                                 ^^^^^^^^^
+
+error FLET1985: 'shared' is not a local variable of this function: it is a static, or belongs to an enclosing function, so other code can reach it. Move a local declared in this function.
+  --> main.flet:5:34
+  |
+5 |     var w1 = Worker.spawn(total, move shared)        // a top-level variable
+  |                                  ^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,1 @@
+{"id":"reference/concurrency/workers/capture-var","expectExit":1,"expectCodes":["FLET1982"]}

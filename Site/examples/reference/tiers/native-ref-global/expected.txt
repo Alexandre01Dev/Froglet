@@ -1,0 +1,4 @@
+error: FLETC1511: The C backend does not emit a ref to a global passed as a value or to a function yet.
+  The native backend does not compile this program yet at line 3; the VM
+  runs it as written. frog explain FLETC1511 says what the code covers.
+  → The VM runs every Froglet program: frog run main.flet --vm

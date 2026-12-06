@@ -1,0 +1,3 @@
+class Room { var name = "hall" }
+var room = Room()
+weak var seen = room

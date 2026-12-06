@@ -1,0 +1,27 @@
+var balance = 0
+fun deposit(amount: Int): Int {
+    var read = balance               // read...
+    await sleep(1ms)                 // ...another task runs here...
+    balance = read + amount          // ...and this write loses its update
+    return balance
+}
+fun safeDeposit(amount: Int): Int {
+    balance += amount                // no await inside: nothing interleaves
+    await sleep(1ms)
+    return balance
+}
+fun main() {
+    balance = 0
+    var a = deposit(10)
+    var b = deposit(20)
+    await a
+    await b
+    print("with an await in the middle:", balance)
+    balance = 0
+    var c = safeDeposit(10)
+    var d = safeDeposit(20)
+    await c
+    await d
+    print("without:", balance)
+}
+main().detach()

@@ -1,0 +1,1 @@
+Future.resolved(1).then(fun(value: Int) { print(value) })

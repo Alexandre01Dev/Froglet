@@ -1,0 +1,13 @@
+error FLET1988: 'numbers' was moved to another worker on line 4 and is used here. After 'move' the variable holds nothing until it is assigned again; read what you need before moving it, or assign it a new value.
+  --> main.flet:5:11
+  |
+5 |     print(numbers.length)                            // moved away
+  |           ^^^^^^^
+
+error FLET1989: 'batch' may already have been moved, on line 8: a value moves once. Assign the variable a new value before moving it again.
+  --> main.flet:8:37
+  |
+8 |         var w = Worker.spawn(total, move batch)      // moved again on the next turn
+  |                                     ^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1988 shows why, with an example and its fix.

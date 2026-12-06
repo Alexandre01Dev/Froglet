@@ -1,0 +1,6 @@
+fun main() {
+    var factor = 2
+    var worker = Worker.spawn(fun(): Int => factor * 21)
+    print(await worker.join())
+}
+main().detach()

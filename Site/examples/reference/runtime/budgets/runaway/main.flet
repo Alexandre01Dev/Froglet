@@ -1,0 +1,5 @@
+var ticks = 0
+print("starting")
+while (ticks >= 0) {
+    ticks += 1
+}

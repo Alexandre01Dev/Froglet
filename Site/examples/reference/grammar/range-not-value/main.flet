@@ -1,0 +1,2 @@
+// A range exists only in the header of a for loop.
+var r = 0..3

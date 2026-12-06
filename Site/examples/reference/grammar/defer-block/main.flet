@@ -1,0 +1,4 @@
+fun f() {
+    defer { print("x") }   // a brace after defer starts a map literal
+}
+f()

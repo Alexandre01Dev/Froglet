@@ -1,0 +1,1 @@
+{"id":"reference/tiers/web-class","run":false,"reason":"the page's runner runs the VM and typed IL; the output shown is frog build --target web main.flet, the result run with Node.js","expectExit":1,"expectCodes":["FLETJS002"]}

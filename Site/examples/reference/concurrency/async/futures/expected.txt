@@ -1,0 +1,3 @@
+callbacks run after the current code
+ready: Ok(42)
+broken: LOAD not found

@@ -1,0 +1,6 @@
+error FLET2501: List index must be an Int within bounds.
+  --> main.flet:4:5
+  |
+4 |     slot = 9                         // the element is gone: checked, never a stray write
+  |     ^^^^^^^^
+error: Runtime error

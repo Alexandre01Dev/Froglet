@@ -1,0 +1,88 @@
+// covers: perf-memory.memory-model
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            A Froglet program never frees memory and never names how it is reclaimed. A value lives while something
+            can reach it; once nothing can, the running backend reclaims it. The language is defined so that a backend
+            can do that without a tracing collector, and the reference implementation also runs on one. This page
+            gives the model; the next ones give the counting, what copies and what shares, and the rules
+            of <code>ref</code>.
+        </p>
+
+        <h2>What a program can rely on</h2>
+        <ul>
+            <li>No <code>free</code>, <code>delete</code>, destructor or finaliser. A resource that must be released at a
+                known point implements <code>Disposable</code> and is held by <code>using</code>,
+                or released by <code>defer</code> (<Xref page="reference/statements/using">using</Xref>). Dropping
+                the last reference runs no code.</li>
+            <li>No weak reference, and no keyword for one.</li>
+            <li>No reference outlives what it names: <code>ref</code> is checked
+                (<Xref page="reference/memory/safety">Reference safety</Xref>), a list element is reached through a
+                checked index, and a value cannot be used after it was reclaimed.</li>
+            <li>No mutable value is shared between threads: workers pass values by copy or by <code>move</code> (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+            <li>A program cannot start a collection from a real-time handler, and a collection never changes what a
+                program computes.</li>
+        </ul>
+        <Example id="reference/memory/model/lifetime"/>
+        <Example id="reference/memory/model/no-weak"/>
+
+        <h2>The heap, partitioned by type</h2>
+        <p>
+            Each value's type says how a backend without a tracing collector may reclaim it. No syntax names this
+            partition, opts into it or works against it: the backend reads it from the types.
+        </p>
+        <table>
+            <thead><tr><th>Values</th><th>Reclaimed by</th><th>Why it is enough</th></tr></thead>
+            <tbody>
+                <tr><td>records, enums, persistent collections</td><td>reference counts alone</td><td>they cannot form a cycle (<Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref>)</td></tr>
+                <tr><td>values that live within one frame of a game</td><td>a bump arena, reset when the frame ends</td><td>nothing keeps them past it</td></tr>
+                <tr><td>objects (their <code>var</code> fields), mutable collections, cells of captured variables</td><td>reference counts and a cycle collector</td><td>the only part of the heap that can hold a cycle</td></tr>
+                <tr><td>numbers, Bools, structs in locals</td><td>nothing: they live in the frame or the slot that holds them</td><td>copied, never shared</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Value and reference semantics, the other side of the same types, are in <Xref page="reference/memory/value-semantics">Value and reference semantics</Xref>.
+        </p>
+
+        <h2>Per backend</h2>
+        <table>
+            <thead><tr><th>Tier</th><th>Values</th><th>Reclaimed by</th></tr></thead>
+            <tbody>
+                <tr><td>VM</td><td>a 24-byte value slot; objects and collections are .NET objects</td><td>.NET's collector; no second collector. The host chooses its latency mode: collect while loading, low latency while playing</td></tr>
+                <tr><td>typed IL</td><td>numbers unboxed on CLR types, records as .NET structs</td><td>.NET's collector</td></tr>
+                <tr><td>native C</td><td>a 16-byte tagged value; counted cells from a pool; values that do not escape a function on the C stack</td><td>counts and trial deletion, per world (a program, a library runtime, a worker thread)</td></tr>
+                <tr><td>web</td><td>JavaScript values</td><td>the JavaScript engine's collector</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The frame arena is the model's allowance for a game engine's backend; none of the tiers above uses one
+            today. What each tier does in detail, with measurements, is
+            in <Xref page="internals/10-memory">Memory across tiers</Xref> and <Xref page="perf/memory">Memory in practice</Xref>.
+        </p>
+
+        <h2>What the runtime aims at</h2>
+        <ul>
+            <li>Numeric operations, local variables and jumps do not allocate once the program is warm.</li>
+            <li>Stacks, call frames and argument storage are reused; the scheduler's collections and event queues
+                are pooled.</li>
+            <li>A game can prepare pools before play starts, and its editor shows the allocations of each frame.</li>
+        </ul>
+
+        <h2>Reading and steering memory</h2>
+        <p>
+            <Xref page="std/memory">std.memory</Xref> collects cycles now or for a bounded time, reads the bytes held,
+            and says whether a quota's pressure mark was crossed. A backend that cannot measure a number answers -1;
+            it never makes one up.
+        </p>
+        <Planned>
+            A <code>Memory</code> namespace with <code>Memory.stats()</code> (bytes held, bytes allocated this frame,
+            collection counts and the last pause, each null where the backend does not measure it), <code>Memory.snapshot(name)</code> and <code>Memory.collect()</code> returning
+            a Result, refused in a real-time handler. Caller-owned buffers (<code>Buffer(capacity: 128)</code>,
+            APIs taking <code>into:</code>) and object pools whose exhaustion is an error rather than growth are
+            planned with it.
+        </Planned>
+    </Page>;
+}

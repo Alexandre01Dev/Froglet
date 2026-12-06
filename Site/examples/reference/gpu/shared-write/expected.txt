@@ -1,0 +1,2 @@
+error FLET1929: 't' is declared outside the parallel loop: all iterations would write it at the same time (a race). Declare it inside the loop, or write the result into a list at the iteration's index.
+  --> main.flet:7

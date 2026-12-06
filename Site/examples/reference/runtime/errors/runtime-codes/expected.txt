@@ -1,0 +1,7 @@
+FLET2501 List index must be an Int within bounds.
+FLET2502 Map does not contain key 'bo'.
+FLET2002 Division by zero.
+FLET2003 Integer arithmetic overflow.
+FLET2012 Cannot cast a 'String' to 'Int'.
+FLET2011 three items expected
+FLET2010 unreachable state

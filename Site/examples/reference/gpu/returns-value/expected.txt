@@ -1,0 +1,2 @@
+error FLET1922: A @gpu function does not return a value (type 'Int'): it writes its results into its lists.
+  --> main.flet:4

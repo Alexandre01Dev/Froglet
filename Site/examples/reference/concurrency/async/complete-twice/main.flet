@@ -1,0 +1,9 @@
+var f = Future.from(fun(complete: fun(Result<Int, Error>): Void) {
+    complete(Ok(1))
+    try {
+        complete(Ok(2))
+    } catch (e) {
+        print("second completion:", e.code)
+    }
+})
+f.then(fun(r) { print(r) })

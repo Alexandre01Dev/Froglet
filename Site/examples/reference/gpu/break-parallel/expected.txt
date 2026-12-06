@@ -1,0 +1,2 @@
+error FLET1920: `break` cannot stop the parallel loop: its iterations run at the same time.
+  --> main.flet:6

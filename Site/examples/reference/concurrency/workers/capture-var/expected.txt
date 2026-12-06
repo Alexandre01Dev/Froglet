@@ -1,0 +1,7 @@
+error FLET1982: The function given to Worker.spawn captures 'factor', a variable the spawning code can still change: the worker would run on a copy that silently diverges. Copy it into a const first ('const factorNow = factor;'), or pass it as an argument.
+  --> main.flet:3:31
+  |
+3 |     var worker = Worker.spawn(fun(): Int => factor * 21)
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

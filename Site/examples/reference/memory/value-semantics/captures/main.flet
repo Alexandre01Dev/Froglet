@@ -1,0 +1,21 @@
+fun makeCounter(): fun(): Int {
+    var count = 0
+    var next = fun(): Int {
+        count += 1                   // the variable itself, not a copy
+        return count
+    }
+    var peek = fun(): Int => count   // shares the same cell
+    next()
+    next()
+    print("peek:", peek())
+    return next
+}
+var counter = makeCounter()
+print(counter(), counter())
+List<fun(): Int> readers = []
+for (i in 0..3) {
+    readers.add(fun(): Int => i)     // each turn has its own i
+}
+for (r in readers) {
+    print(r())
+}

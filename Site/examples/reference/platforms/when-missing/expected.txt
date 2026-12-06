@@ -1,0 +1,7 @@
+error FLET4140: 'when platform' has no arm for android: add one, or '_' (on android).
+  --> main.flet:1:14
+  |
+1 | var corner = when platform {
+  |              ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

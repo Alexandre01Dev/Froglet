@@ -1,0 +1,7 @@
+error FLET1274: Record field 'name' is immutable; use 'with' to copy-update it.
+  --> main.flet:3:6
+  |
+3 | team.name = "toads"
+  |      ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.
