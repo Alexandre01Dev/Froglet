@@ -278,7 +278,7 @@ the publish: 400 with each code and line, and an `ai-refused` entry in the audit
 
 **Visible.** `GET /api/v2/packages/{name}/{version}/ai` lists the skills with their review, whether they are held
 back and why, the number of reports, and — when the previous version had a skill of that name with other bytes —
-that version and a line diff. `GET /api/v2/packages/{name}/{version}/ai/{skill}` serves a skill's text as
+that version and the difference as typed lines (`[{"kind": "added"|"removed"|"context", "text"}]`). `GET /api/v2/packages/{name}/{version}/ai/{skill}` serves a skill's text as
 `text/plain; charset=utf-8` with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none';
 sandbox`: read as its bytes, never rendered. (The AI tab of the package page comes with the new site.)
 

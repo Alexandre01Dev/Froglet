@@ -18,7 +18,22 @@ public sealed record AiSkillView(
     string? QuarantineReason,
     int Reports,
     string? PreviousVersion,
-    string? Diff);
+    IReadOnlyList<AiDiffLine>? Diff);
+
+/// <summary>One line of a skill's difference with the previous version: <c>added</c>, <c>removed</c> or <c>context</c>.</summary>
+public sealed record AiDiffLine(string Kind, string Text)
+{
+    /// <summary>The typed lines of a difference; texts too large to compare are shown whole, removed then added.</summary>
+    public static IReadOnlyList<AiDiffLine> Of(string before, string after) =>
+        FrogAiDiff.Lines(before, after) is { } lines
+            ? lines.Select(line => new AiDiffLine(line.Kind switch
+            {
+                FrogAiDiff.Kind.Added => "added",
+                FrogAiDiff.Kind.Removed => "removed",
+                _ => "context",
+            }, line.Line)).ToArray()
+            : [.. before.Split('\n').Select(line => new AiDiffLine("removed", line)), .. after.Split('\n').Select(line => new AiDiffLine("added", line))];
+}
 
 /// <summary>
 /// The AI skills of published versions (Docs/FROGPKG.md, "AI skills"): their reviews kept at publication, the index's
@@ -256,7 +271,7 @@ public sealed partial class RegistryService
             JsonElement root = review.RootElement.Clone();
             SkillQuarantine? held = quarantines.FirstOrDefault(item => item.Active && item.Version == version && item.Skill == skill.Name);
             string? previousVersion = null;
-            string? diff = null;
+            IReadOnlyList<AiDiffLine>? diff = null;
             if (earlier.FirstOrDefault(item => item.Entry.Ai?.Any(other => other.Name == skill.Name) == true) is { } previous)
             {
                 previousVersion = previous.Version;
@@ -264,7 +279,7 @@ public sealed partial class RegistryService
                 if (before.Sha256 != skill.Sha256 &&
                     await ReadSkillAsync(previous, before, cancellation).ConfigureAwait(false) is { } oldText &&
                     await ReadSkillAsync(record, skill, cancellation).ConfigureAwait(false) is { } newText)
-                    diff = FrogAiDiff.Format(oldText, newText);
+                    diff = AiDiffLine.Of(oldText, newText);
             }
             views.Add(new AiSkillView(skill.Name, skill.Origin, skill.Sha256,
                 root.TryGetProperty("description", out JsonElement description) ? description.GetString() ?? "" : "",

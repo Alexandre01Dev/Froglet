@@ -95,7 +95,10 @@ public sealed class AiSkillRegistryTests
             Assert.Equal(HttpStatusCode.Created, second.StatusCode);
             JsonElement skill = Assert.Single((await GetJson(registry, "api/v2/packages/greet/1.1.0/ai")).GetProperty("skills").EnumerateArray());
             Assert.Equal("1.0.0", skill.GetProperty("previousVersion").GetString());
-            Assert.Contains("+ Use it often.", skill.GetProperty("diff").GetString());
+            JsonElement[] diff = skill.GetProperty("diff").EnumerateArray().ToArray();
+            Assert.Contains(diff, line => line.GetProperty("kind").GetString() == "added" && line.GetProperty("text").GetString() == "Use it often.");
+            Assert.Contains(diff, line => line.GetProperty("kind").GetString() == "context");
+            Assert.All(diff, line => Assert.Contains(line.GetProperty("kind").GetString(), new[] { "added", "removed", "context" }));
 
             HttpResponseMessage third = await registry.PublishAsync(token, registry.Archive("greet", "1.2.0", files: Skill(Usage + "\nUse it often.\n")));
             Assert.Equal(HttpStatusCode.Created, third.StatusCode);

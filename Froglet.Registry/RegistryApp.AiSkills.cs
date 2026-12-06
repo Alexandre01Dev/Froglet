@@ -37,7 +37,7 @@ public static partial class RegistryApp
                     quarantineReason = skill.QuarantineReason,
                     reports = skill.Reports,
                     previousVersion = skill.PreviousVersion,
-                    diff = skill.Diff,
+                    diff = skill.Diff?.Select(line => new { kind = line.Kind, text = line.Text }),
                     text = $"/api/v2/packages/{Uri.EscapeDataString(name)}/{Uri.EscapeDataString(version)}/ai/{skill.Name}",
                 }),
             }));
