@@ -1,0 +1,85 @@
+// A mixed load for the virtual machines: calls, arithmetic, lists, maps, strings, objects and closures.
+fun fib(n: Int): Int {
+    if (n < 2) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+class Particle {
+    var x: Float;
+    var v: Float;
+
+    init(x: Float, v: Float) {
+        this.x = x;
+        this.v = v;
+    }
+
+    fun step(dt: Float) {
+        this.x = this.x + this.v * dt;
+        if (this.x > 100.0 || this.x < 0.0) {
+            this.v = -this.v;
+        }
+    }
+}
+
+fun sieve(limit: Int): Int {
+    List<Bool> composite = [];
+    for (i in 0..limit) {
+        composite.add(false);
+    }
+    var count = 0;
+    for (i in 2..limit) {
+        if (!composite[i]) {
+            count += 1;
+            var j = i * i;
+            while (j < limit) {
+                composite[j] = true;
+                j += i;
+            }
+        }
+    }
+    return count;
+}
+
+fun words(rounds: Int): Int {
+    Map<String, Int> counts = {};
+    List<String> vocabulary = ["frog", "pond", "lily", "fly", "reed", "moss", "toad", "newt"];
+    for (round in 0..rounds) {
+        String word = vocabulary[round % vocabulary.length] + str(round % 13);
+        counts.set(word, counts.get(word, 0) + 1);
+    }
+    return counts.length;
+}
+
+fun particles(count: Int, steps: Int): Float {
+    List<Particle> all = [];
+    for (i in 0..count) {
+        all.add(Particle(Float(i), Float(i % 7) - 3.0));
+    }
+    for (s in 0..steps) {
+        for (p in all) {
+            p.step(0.5);
+        }
+    }
+    var total = 0.0;
+    for (p in all) {
+        total = total + p.x;
+    }
+    return total;
+}
+
+fun closures(n: Int): Int {
+    var total = 0;
+    var add = fun(value: Int): Int => value * 2 + 1;
+    for (i in 0..n) {
+        total += add(i % 10);
+    }
+    return total;
+}
+
+print("fib", fib(24));
+print("sieve", sieve(200000));
+print("words", words(100000));
+print("particles", particles(500, 200));
+print("closures", closures(200000));

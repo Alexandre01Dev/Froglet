@@ -1,9 +1,13 @@
 // The entry point of FletVm: runs the bytecode file named by FLETVM_FILE (Froglet gives a program no arguments,
 // GAPS.md §2) with Driver.flet's runFile.
+//
+// The top level calls `start` rather than declaring a `main`: `frog run --native` takes a parameterless `main` of the
+// entry file as the program's entry function and runs it after the top level, printing its result, where the
+// virtual machine and IL tiers run the top level only.
 import Host.Files.{environmentVariable};
 import Driver.{runFile};
 
-fun main(): Int {
+fun start(): Int {
     String? path = environmentVariable("FLETVM_FILE");
     if (path == null) {
         print("FLETVM_FILE is not set.");
@@ -12,4 +16,4 @@ fun main(): Int {
     return runFile(path);
 }
 
-main();
+start();
