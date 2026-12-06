@@ -1,0 +1,106 @@
+// The parts every page of the documentation is made of. A page is a .fletx file under content/<language>/ that
+// exports App() and returns <Page>…</Page>; its title, level and neighbours come from coverage/pages.tsv through the
+// module tools/build.mjs writes for that page (gen/current.flet, in its staging copy), so a title is written once.
+include std.dom;
+include "docs.moss" as s;
+import gen.current.{pageId, pageTitle, pageLevel, titleOf, partPages};
+import gen.current.{exampleFiles, exampleText, exampleExpected, exampleRunsOff, exampleReason};
+
+// The way from this page back to the language's root folder: "" for "index", "../" for "learn/03-first-program".
+fun toRoot(): String {
+    var rest: String = pageId();
+    var prefix: String = "";
+    var slash: Int = rest.indexOf("/");
+    while (slash >= 0) {
+        prefix = prefix + "../";
+        rest = rest.substring(slash + 1);
+        slash = rest.indexOf("/");
+    }
+    return prefix;
+}
+
+// The address of another page of the site, relative to this one (the build checks that it exists).
+export fun href(page: String): String {
+    return toRoot() + page + ".html";
+}
+
+// A whole page: the site's header, the pages of the same part on the side, the title, level and prerequisites.
+export fun Page(needs: List<String>, children: List<Node>): Node {
+    return <div>
+        <header class={s.topbar}>
+            <a class={s.brand} href={href("index")}>Froglet</a>
+            <nav class={s.parts}>
+                <a href={href("learn/index")}>Learn</a>
+                <a href={href("book/index")}>Book</a>
+                <a href={href("by-example/index")}>By example</a>
+                <a href={href("reference/index")}>Reference</a>
+                <a href={href("std/index")}>std</a>
+                <a href={href("tools/index")}>Tools</a>
+                <a href={href("glossary")}>Glossary</a>
+            </nav>
+        </header>
+        <div class={s.layout}>
+            <nav class={s.sidebar} aria-label="Pages of this part">
+                <ol class={s.toc}>
+                    {for (page in partPages()) key(page) <li><a class={s.tocLink(current: page == pageId())} href={href(page)}>{titleOf(page)}</a></li>}
+                </ol>
+            </nav>
+            <main class={s.article}>
+                <h1>{pageTitle()}</h1>
+                <p class={s.meta}>
+                    <span class={s.badge(tone: BadgeTone.level)}>{pageLevel()}</span>
+                    {for (need in needs) key(need) <a class={s.badge} href={href(need)}>Needs: {titleOf(need)}</a>}
+                </p>
+                <div>{children}</div>
+            </main>
+        </div>
+    </div>;
+}
+
+// A link to another page, its text the page's title unless given.
+export fun Xref(page: String, children: List<Node>): Node {
+    return <a href={href(page)}>{children}</a>;
+}
+
+// A word of the glossary: the glossary's entry is named after the word, lower case, spaces as dashes.
+export fun Term(id: String, children: List<Node>): Node {
+    return <a class={s.term} href={href("glossary") + "#" + id}>{children}</a>;
+}
+
+export fun Note(children: List<Node>): Node {
+    return <aside class={s.callout}>{children}</aside>;
+}
+
+export fun Warning(children: List<Node>): Node {
+    return <aside class={s.callout(tone: CalloutTone.warning)}><strong>Careful. </strong>{children}</aside>;
+}
+
+// A feature pushed on a branch that main does not have yet (status branch:<name> in the coverage matrix).
+export fun Upcoming(branch: String, children: List<Node>): Node {
+    return <aside class={s.callout(tone: CalloutTone.upcoming)}>
+        <span class={s.badge(tone: BadgeTone.upcoming)}>Upcoming</span> On the branch <code>{branch}</code>, not in a release yet. {children}
+    </aside>;
+}
+
+// Decided or designed, with no code yet.
+export fun Planned(children: List<Node>): Node {
+    return <aside class={s.callout(tone: CalloutTone.upcoming)}>
+        <span class={s.badge(tone: BadgeTone.planned)}>Planned</span> {children}
+    </aside>;
+}
+
+// A runnable example: the folder examples/<id>/ (main.flet, other files, example.json). The markup is the code
+// runner's (data-coderun="2"): its script makes it runnable where the page is served with a run origin; elsewhere it
+// is the code and the output it gives, which the site's build checked by running it.
+export fun Example(id: String): Node {
+    return <figure class={s.example} data-coderun="2" data-example={id} data-run={exampleRunsOff(id)} data-reason={exampleReason(id)}>
+        {for (file in exampleFiles(id)) key(file) <pre class={s.code} data-file={file}><code>{exampleText(id, file)}</code></pre>}
+        <figcaption class={s.outputLabel}>Output</figcaption>
+        <pre class={s.output} data-expected="">{exampleExpected(id)}</pre>
+    </figure>;
+}
+
+// Code shown but not run: a command line, a manifest, a fragment. Its text is a string, written with \n.
+export fun Code(text: String): Node {
+    return <pre class={s.code}><code>{text}</code></pre>;
+}
