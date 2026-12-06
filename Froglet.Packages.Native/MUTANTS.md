@@ -5,7 +5,7 @@ check), with the tests of `Tests/Froglet.Tests/FrogBindTests.cs`, on the Linux V
 per-test coverage, concurrency 4, `test-case-filter FullyQualifiedName~FrogBindTests`.
 
 ```bash
-cd Froglet.Packages.Native   # stryker-config.json is there; its mutate list is the last pass's
+cd Froglet.Packages.Native   # stryker-config.json is there; a targeted pass narrows its mutate list to spans
 LD_LIBRARY_PATH=<folder with libsqlite3.so> dotnet stryker --config-file stryker-config.json
 ```
 
@@ -23,7 +23,8 @@ Later passes follow the rules for the VM's shared heavy queue: pass 2 mutated on
 passes 3 and 4 mutate only the lines that changed or still had survivors, each under 20 minutes (15 and 5). Stryker.NET
 takes them as character spans, `Bind/CBindPlanner.cs{12547..14423}{…}`, written into a copy of `stryker-config.json`
 from `git diff -U0 <previous pass>..HEAD`; "Created" counts every mutant of the files before that filter. The `mutate`
-list of `stryker-config.json` (7 files) is for the one full pass at the end of the lot.
+list of `stryker-config.json` (7 files) is where a targeted pass starts: replace each file by its spans. There is no full
+pass: under the queue's rules, the targeted passes 3 and 4 are the lot's last.
 
 Pass 2, file by file:
 
