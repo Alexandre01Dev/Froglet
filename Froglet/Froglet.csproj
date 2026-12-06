@@ -5,8 +5,7 @@
     <Version>0.2.0-preview.1</Version>
     <Authors>FrogEngine</Authors>
     <Description>Froglet compiler, runtime, hosting APIs and standard library.</Description>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
-    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- Extern functions marshal Froglet values into native memory and call through unmanaged function
@@ -46,7 +45,8 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <Link>Froglet/Interfaces/%(Filename)%(Extension)</Link>
     </Content>
-    <None Include="../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../LICENSE-MIT" Pack="true" PackagePath="" />
+    <None Include="../LICENSE-APACHE" Pack="true" PackagePath="" />
   </ItemGroup>
   <!-- NuGet normally writes a minimum version for project dependencies. Keep this pair in lockstep. -->
   <Target Name="PinInterfaceModelPackageDependency" AfterTargets="_GetProjectReferenceVersions">

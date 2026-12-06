@@ -1,8 +1,8 @@
 # Froglet local preview packages
 
 This opt-in workflow produces packages for local evaluation, not a release or publication. It does not configure a
-feed, push packages, or modify LillyFrame. The repository's `LICENSE` is proprietary and requires author permission;
-all three packages carry that exact license file and require acceptance. Do not redistribute without permission.
+feed, push packages, or modify LillyFrame. Froglet is dual-licensed under MIT OR Apache-2.0; all three packages
+declare that expression and carry the repository's `LICENSE-MIT` and `LICENSE-APACHE` files.
 
 ## Build and check
 
