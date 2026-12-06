@@ -1,0 +1,18 @@
+// project.pad — lilyframe.all, the pack of LilyFrame's six native libraries for Froglet (Docs/DESIGN-PACKS.md).
+// A pack carries no code: `frog add lilyframe.all` adds each member, and a program imports the members
+// (`import lilyframe.jsbridge.{World, open};`), never the pack.
+pack lilyframe.all {
+    version      = "0.1.0"
+    froglet      = "0.1"
+    description  = "LilyFrame from Froglet: JavaScript worlds, the site compiler, the UI core's SVG engine, web views' life cycle, the page host and Chromium's network stack"
+    license      = "AGPL-3.0-only"
+    capabilities ffi
+    packages {
+        lilyframe.jsbridge = "^0.1.0"
+        lilyframe.compiler = "^0.1.0"
+        lilyframe.ui       = "^0.1.0"
+        lilyframe.webview  = "^0.1.0"
+        lilyframe.host     = "^0.1.0"
+        lilyframe.cronet   = "^0.1.0"
+    }
+}
