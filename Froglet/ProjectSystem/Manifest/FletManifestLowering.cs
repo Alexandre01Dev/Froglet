@@ -73,7 +73,7 @@ internal sealed class FletManifestLowering
     private void Report(TextSpan span, string message) =>
         _diagnostics.Report(FletManifestSyntax.ShapeCode, message, _source, span);
 
-    private void Add(IReadOnlyList<FletManifestWord> words, TextSpan span, string? rest = null)
+    private void Add(List<FletManifestWord> words, TextSpan span, string? rest = null)
     {
         int line = _source.GetPosition(words[0].Span.Start).Line;
         _entries.Add(new FletManifestEntry(words, rest ?? string.Join(' ', words.Skip(1).Select(word => word.Text)),

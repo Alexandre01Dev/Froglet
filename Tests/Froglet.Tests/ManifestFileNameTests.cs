@@ -94,7 +94,7 @@ public sealed class ManifestFileNameTests : IDisposable
         Assert.Throws<FrogPackageException>(() => FrogArchive.Pack(Folder("none", ("lib.flet", "1\n"))));
     }
 
-    private static IEnumerable<string> ZipNames(byte[] archive)
+    private static string[] ZipNames(byte[] archive)
     {
         using ZipArchive zip = new(new MemoryStream(archive), ZipArchiveMode.Read);
         return zip.Entries.Select(entry => entry.FullName).ToArray();

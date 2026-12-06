@@ -89,7 +89,7 @@ public sealed class FletProjectManifest
 
     /// <summary>
     /// How the file is written: the project block, or the line format read until its end of support
-    /// (Docs/MANIFEST.md §5). Tools warn about the line format with <see cref="FletManifestMigration.LineFormatWarning"/>.
+    /// (Docs/MANIFEST.md §5). Tools warn about the line format with <see cref="FletManifestMigration.LegacyWarning"/>.
     /// </summary>
     public FletManifestFormat Format { get; init; } = FletManifestFormat.Lines;
 

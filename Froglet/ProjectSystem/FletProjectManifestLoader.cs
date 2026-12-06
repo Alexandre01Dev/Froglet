@@ -462,7 +462,7 @@ internal static class FletProjectManifestLoader
         return line[start..end];
     }
 
-    private static IReadOnlyList<FletManifestWord> Tokenize(string line, int lineStart)
+    private static List<FletManifestWord> Tokenize(string line, int lineStart)
     {
         string content = line.TrimEnd();
         if (content.EndsWith(';'))
@@ -562,7 +562,7 @@ internal static class FletProjectManifestLoader
     }
 
     private static void ParseEdition(
-        IReadOnlyList<string> parts,
+        string[] parts,
         SourceText source,
         TextSpan span,
         ref FletEdition? edition,
@@ -574,7 +574,7 @@ internal static class FletProjectManifestLoader
             return;
         }
 
-        FletEdition? parsed = parts.Count == 2
+        FletEdition? parsed = parts.Length == 2
             ? parts[1] switch
             {
                 "gradual" => FletEdition.Gradual,
@@ -591,7 +591,7 @@ internal static class FletProjectManifestLoader
     }
 
     private static void ParseFeature(
-        IReadOnlyList<string> parts,
+        string[] parts,
         TextSpan nameSpan,
         SourceText source,
         TextSpan span,
@@ -599,7 +599,7 @@ internal static class FletProjectManifestLoader
         HashSet<string> authorizedFeatures,
         DiagnosticBag diagnostics)
     {
-        if (parts.Count < 2 || !IsQualifiedName(parts[1]))
+        if (parts.Length < 2 || !IsQualifiedName(parts[1]))
         {
             ReportInvalidFeature(source, span, diagnostics);
             return;
@@ -617,7 +617,7 @@ internal static class FletProjectManifestLoader
         }
 
         FletFeaturePermission permissions = FletFeaturePermission.Declarative;
-        for (int index = 2; index < parts.Count; index++)
+        for (int index = 2; index < parts.Length; index++)
         {
             if (!FletFeaturePermissionFacts.TryParse(parts[index], out FletFeaturePermission permission))
             {
@@ -643,7 +643,7 @@ internal static class FletProjectManifestLoader
             span);
 
     private static void ParseStartup(
-        IReadOnlyList<string> parts,
+        string[] parts,
         SourceText source,
         TextSpan span,
         ref FletProjectStartup? startup,
@@ -655,7 +655,7 @@ internal static class FletProjectManifestLoader
             return;
         }
 
-        if (parts.Count < 3 || parts.Count > 4)
+        if (parts.Length < 3 || parts.Length > 4)
         {
             ReportInvalidStartup(source, span, diagnostics);
             return;
@@ -686,7 +686,7 @@ internal static class FletProjectManifestLoader
             return;
         }
 
-        string? target = parts.Count == 4 ? parts[3] : null;
+        string? target = parts.Length == 4 ? parts[3] : null;
         bool validTarget = kind switch
         {
             FletProjectStartupKind.Root => target is null,
