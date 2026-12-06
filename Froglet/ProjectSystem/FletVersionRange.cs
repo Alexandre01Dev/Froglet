@@ -298,8 +298,10 @@ public sealed class FletVersionRange
     {
         string text = string.Create(CultureInfo.InvariantCulture, $"{major}.{minor}.{patch}") +
             (prerelease is null ? "" : "-" + prerelease);
-        FletSemanticVersion.TryParse(text, out FletSemanticVersion version);
-        return version;
+        // Built from numbers and a fixed prerelease tag, the text is always a version.
+        return FletSemanticVersion.TryParse(text, out FletSemanticVersion version)
+            ? version
+            : throw new InvalidOperationException($"'{text}' is not a version.");
     }
 
     private static bool TryParsePartial(string text, out Partial partial, out string? error)

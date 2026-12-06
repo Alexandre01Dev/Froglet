@@ -370,7 +370,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     string gitName = await GitPackageName(spec);
                     if (gitName == project.Package.Name)
                         throw new FrogPackageException($"Project '{gitName}' cannot depend on itself.");
-                    FletGitSource.TryParse(spec, out FletGitSource? source, out _);
+                    // TryParse sets error whenever it returns false, and source whenever it returns true.
+                    if (!FletGitSource.TryParse(spec, out FletGitSource? source, out string? error))
+                        throw new CliUsageException(error!);
                     text = FrogManifestEditor.SetDependency(text, gitName, source!.Spec);
                     added.Add($"{gitName} {source.Spec}");
                     names.Add(gitName);
