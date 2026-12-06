@@ -38,6 +38,11 @@ export fun App(): Node {
 - **Elements.** HTML's own, lower-case, and SVG's inside `<svg>`. An element is closed: `<br/>`, `<div></div>`.
   A name the standard does not have is an error (FLET1913). `script`, `style`, `iframe`, `frame`, `object`, `embed`,
   `base`, `meta`, `link`, `template` and the document's own parts are refused (FLET1912).
+- **SVG components.** A root only SVG has (`<g>`, `<path>`, `<rect>`, `<text>`, `<marker>`…) is read as inside an
+  `<svg>`: a component may return one, for an `<svg>` elsewhere to show (a graph's node: `<g transform={…}><rect/>
+  <text>{label}</text></g>`). Its template is written inside an `<svg data-fx-svg>`, so that the page's parser makes
+  SVG elements, and the clone leaves that wrapper out. A name both have (`<a>`, `<title>`) is HTML's at a root. The
+  runtimes refuse a `<title>` in the page, SVG's included (a tooltip is then an element of the page's own).
 - **Components.** A tag whose name starts with an upper-case letter (or holds a dot: `<ui.Button/>`) is a call:
   `<TreeItem it={x} onOpen={f}/>` is `TreeItem(it: x, onOpen: f)`. A component is a function that returns a `Node`
   (or an `Element`); an attribute without a value is `true`; content between its tags is passed as

@@ -214,11 +214,17 @@ public sealed partial class Lexer
 
         bool isRoot = template is null;
         template ??= new TemplateBuilder();
+        // A root only SVG has (<g>, <path>, <text>…: a component an <svg> elsewhere shows) is SVG's: its template is
+        // written inside an <svg>, which an HTML parser needs to make SVG elements, and which fx_open leaves out. A name
+        // both have (<a>, <title>, <style>) stays HTML's at a root.
+        bool svgRoot = isRoot && FletMarkupFacts.IsSvgElement(name) && !FletMarkupFacts.IsHtmlElement(name.ToLowerInvariant());
+        if (svgRoot)
+            template.InSvg = true;
         ScanHtmlElement(template, name, nameSpan, start, depth);
         if (!isRoot)
             return;
 
-        string html = template.Html.ToString();
+        string html = svgRoot ? "<svg data-fx-svg>" + template.Html + "</svg>" : template.Html.ToString();
         string id = "fx-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html)), 0, 6).ToLowerInvariant();
         Markup.Templates[id] = html;
         if (template.Operations.Count > MaxNestedOperations)
