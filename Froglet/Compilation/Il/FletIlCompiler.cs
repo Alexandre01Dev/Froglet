@@ -131,6 +131,10 @@ public sealed class FletIlCompiler
         {
             LastRefinementFailure = exception.ToString();
         }
+        // FROGLET_IL_REFINEMENT_LOG=1 says why: the unrefined compilation is much slower (every value boxed, every
+        // method called by name), so a refinement lost is the first thing to look for when the IL tier is slow.
+        if (Environment.GetEnvironmentVariable("FROGLET_IL_REFINEMENT_LOG") == "1")
+            Console.Error.WriteLine($"IL refinement abandoned: {LastRefinementFailure}");
         return compile(null);
     }
 

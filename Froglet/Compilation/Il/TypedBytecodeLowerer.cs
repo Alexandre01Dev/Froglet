@@ -2439,7 +2439,10 @@ internal sealed partial class TypedBytecodeLowerer(
         if (source.IsNominal || target.IsNominal)
         {
             if (source.IsNominal && target.IsNominal)
-                return ReferenceEquals(source.Nominal, target.Nominal);
+                return ReferenceEquals(source.Nominal, target.Nominal) || IsClassUpcast(source, target) ||
+                    // A base class passed where a class deriving from it is expected: where the virtual machine
+                    // checks the contract, the emitter repeats that check (EmitCheckedToNominal).
+                    (isChecked && IsClassUpcast(target, source));
             if (source.IsNominal)
                 return target.IsDynamic;
             return isChecked && source.IsDynamic;
@@ -2458,6 +2461,15 @@ internal sealed partial class TypedBytecodeLowerer(
             source.NumericType!.CanonicalName,
             target.NumericType!.CanonicalName);
     }
+
+    /// <summary>
+    /// An object of a generated class held as one of its base classes: the generated types derive as the classes
+    /// do, so the reference is already of the base type and the conversion emits nothing.
+    /// </summary>
+    internal static bool IsClassUpcast(IlValueType source, IlValueType target) =>
+        source.IsNominal && target.IsNominal &&
+        source.Nominal is IlClassLayout derived && target.Nominal is IlClassLayout baseLayout &&
+        derived.DerivesFrom(baseLayout);
 
     private static FletNumericType GetRequiredNumericType(string typeName)
     {

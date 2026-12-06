@@ -576,6 +576,77 @@ public sealed class IlTypedRepresentationTests
     }
 
     /// <summary>
+    /// An object of a generated class held as its base class (returned, passed, cast with <c>as</c>), and a base
+    /// class passed where a class deriving from it is expected: the refined compilation keeps them, the upcast
+    /// emitting nothing and the downcast repeating the virtual machine's contract, its error included. Before, one
+    /// such conversion anywhere in a module made the whole module compile unrefined: the self-hosted compiler's
+    /// parser called every method by name.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        abstract class Node {
+            abstract fun describe(): String;
+        }
+        abstract class Expr extends Node { }
+        class Num extends Expr {
+            var value: Int;
+            init(value: Int) { this.value = value; }
+            override fun describe(): String { return "num " + str(this.value); }
+        }
+        class Name extends Expr {
+            var text: String;
+            init(text: String) { this.text = text; }
+            override fun describe(): String { return "name " + this.text; }
+        }
+        class Assign extends Node {
+            var target: Name;
+            var value: Expr;
+            init(target: Name, value: Expr) { this.target = target; this.value = value; }
+            override fun describe(): String { return this.target.describe() + " = " + this.value.describe(); }
+        }
+        class Arm {
+            var value: Expr?;
+            init(value: Expr?) { this.value = value; }
+            fun result(): Node { return this.value as Expr; }
+            fun asExpr(): Expr { return Num(7); }
+        }
+        fun build(left: Expr, right: Expr): Node {
+            if (left is Name name) { return Assign(name, right); }
+            return right;
+        }
+        print(Arm(Num(3)).result().describe());
+        print(Arm(null).asExpr().describe());
+        print(build(Name("x"), Num(1)).describe());
+        print(build(Num(2), Num(1)).describe());
+        """, null)]
+    [InlineData("""
+        abstract class Expr { abstract fun describe(): String; }
+        class Num extends Expr {
+            var value: Int;
+            init(value: Int) { this.value = value; }
+            override fun describe(): String { return "num " + str(this.value); }
+        }
+        class Name extends Expr {
+            var text: String;
+            init(text: String) { this.text = text; }
+            override fun describe(): String { return "name " + this.text; }
+        }
+        class Assign {
+            var target: Name;
+            init(target: Name) { this.target = target; }
+        }
+        fun build(left: Expr): Assign { return Assign(left as Name); }
+        print(build(Name("x")).target.describe());
+        print(build(Num(1)).target.describe());
+        """, "FLET2012")]
+    public void ClassUpcastsAndCheckedDowncasts_StayRefined(string source, string? code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
+    /// <summary>
     /// A List of Ints is held as longs: building, rewriting and iterating one allocates what a
     /// <c>List&lt;long&gt;</c> does, and storing anything else in it moves it to the general form, invisibly.
     /// </summary>

@@ -58,7 +58,7 @@ internal sealed partial class DynamicMethodEmitter
         }
         if (source.IsNominal && target.IsNominal)
         {
-            if (!ReferenceEquals(source.Nominal, target.Nominal))
+            if (!ReferenceEquals(source.Nominal, target.Nominal) && !TypedBytecodeLowerer.IsClassUpcast(source, target))
                 throw new InvalidOperationException(
                     $"Typed IL accepted a conversion from '{source.DisplayName}' to '{target.DisplayName}'.");
             return;
@@ -133,8 +133,11 @@ internal sealed partial class DynamicMethodEmitter
         IlValueType target,
         Action<ILGenerator> emitContractCheck)
     {
-        if (source.IsNominal && ReferenceEquals(source.Nominal, target.Nominal))
+        if (source.IsNominal && (ReferenceEquals(source.Nominal, target.Nominal) ||
+                TypedBytecodeLowerer.IsClassUpcast(source, target)))
+        {
             return;
+        }
         if (source.IsNominalReference && ReferenceEquals(source.Nominal, target.Nominal))
         {
             EmitConversion(il, source, target);
