@@ -12,7 +12,7 @@ internal sealed class CliArguments
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
         "registry", "token", "read-token", "scope", "packages", "root", "port", "host", "max-instructions", "entry", "server-command", "template",
-        "output", "name", "cc", "cxx", "cargo", "target", "extension", "malloc", "key", "label",
+        "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "key", "label",
         "from", "only"
     };
 
@@ -22,7 +22,7 @@ internal sealed class CliArguments
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
-        "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list",
+        "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
         "no-sign", "undo", "allow-signer-change", "print-native-files",
         "yes", "self", "recursive", "check", "map"
     };

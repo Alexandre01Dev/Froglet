@@ -73,6 +73,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "ai" => Ai(),
             "debug" => Debug(),
             "trace" => Trace(),
+            "diagnose" => await Diagnose(),
             "doc" => Doc(),
             "key" => await Key(),
             "yank" => await Yank(),
@@ -93,7 +94,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "migrate", "run", "build", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
-        "registry", "login", "logout", "mcp", "ai", "debug", "trace", "doc", "key", "yank", "setup", "doctor", "help", "lower"
+        "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "setup", "doctor", "help", "lower"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
