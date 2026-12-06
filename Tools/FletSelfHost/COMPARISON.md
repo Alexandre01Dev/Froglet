@@ -253,8 +253,10 @@ steadier than the times. The whole run took 118 seconds.
   28,600 lines to bytecode, the VM's start, reading the inputs, and the compile phase's choice of files. The C# side
   spends 0.3 s a process. Each `frog run` of the port paid it again: both processes compiled the port anew.
 - **IL and native refuse the port** (GAPS.md, Bugs found): `T? t = if (c) next() else null;` stops the IL tier with
-  FLETIL1305 and so the native tier with FLETC1503. They are recorded as refused and not run; fix/il-nullable-if-join
-  fixes it, and the two tiers are to be timed when it lands (`TIERS="vm il native"`).
+  FLETIL1305 and so the native tier with FLETC1503. They are recorded as refused and not run. fix/il-nullable-if-join
+  (07906f3) gets past that function; the tiers then stop at FunctionBuilder.toFunction, an `if` of two Strings
+  assigned to a String? (GAPS.md, Bugs found). The two tiers are to be timed once they compile the port
+  (`TIERS="vm il native"`).
 - **Read with care:** these are the VM's interpreter against a JIT-compiled C# compiler. Why lexing is the furthest
   behind (×38 to ×91) and compiling the closest (×18 to ×24) has not been profiled.
 - Not run: `--full`, and CT 211 (the agents VM was loaded when this was measured; the script is written for Linux too,

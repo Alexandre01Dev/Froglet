@@ -618,3 +618,18 @@ is fixed.
 
   print(f(true));
   ```
+
+  fix/il-nullable-if-join (07906f3) gets past this one: the else branch of such an `if` now jumps to the join, and
+  Parser.parseBinaryExpression compiles. The next refusal, with that frog, is another shape: both branches of type
+  String (one smart-cast from String?) assigned to a String?, in FunctionBuilder.toFunction
+  (Compilation/BytecodeCompiler.flet, `returnType = if (written != null) written.name() else this.inferredReturnTypeName;`).
+  Sent to the VM/IL session. Its repro:
+
+  ```
+  fun pick(written: String?, inferred: String): String? {
+      String? returnType = null;
+      returnType = if (written != null) written else inferred;
+      return returnType;
+  }
+  print(pick(null, "Void") ?? "none");
+  ```
