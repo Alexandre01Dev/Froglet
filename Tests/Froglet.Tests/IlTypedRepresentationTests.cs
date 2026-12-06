@@ -711,6 +711,66 @@ public sealed class IlTypedRepresentationTests
         }
         """);
 
+    private const string CapturedReceiver = """
+        class Counter {
+            var total: Int = 0;
+            var label: String = "c";
+            fun add(k: Int): Int { this.total += k; return this.total; }
+            fun scaled(f: Float, loud: Bool): String {
+                if (loud) { return this.label + str(f * 2.0); }
+                return this.label;
+            }
+            fun reset() { this.total = 0; }
+        }
+        """;
+
+    /// <summary>
+    /// A local a closure captures is a shared cell, so a method called on it goes by name through the runtime
+    /// helper: the arguments and the result converted as the method's wrapper takes and gives them.
+    /// </summary>
+    [Fact]
+    public void CapturedReceiver_CallsByNameLikeTheVm() => AssertSameAsVm(CapturedReceiver + "\n" + """
+        Counter counter = Counter();
+        var peek = fun(): Int { return counter.total; };
+        print(str(counter.add(3)));
+        print(str(counter.add(4)));
+        print(counter.scaled(1.5, true));
+        print(counter.scaled(1.5, false));
+        counter.reset();
+        print(str(peek()));
+        """);
+
+    /// <summary>
+    /// A call by name allocates its argument array, and boxes only what its wrapper takes or gives as a scalar
+    /// (here the Int argument and result): 152 bytes. It used to box every argument, copy the method's parameter
+    /// list for each of them and build an object array too: 448 bytes.
+    /// </summary>
+    [Fact]
+    public void CapturedReceiver_CallByNameAllocatesLittle()
+    {
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create(CapturedReceiver + "\n" + """
+            fun kernel(iterations: Int): Int {
+                Counter counter = Counter();
+                var peek = fun(): Int { return counter.total; };
+                Int index = 0;
+                while (index < iterations) {
+                    counter.add(index % 7);
+                    index += 1;
+                }
+                return peek();
+            }
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileFunction("kernel");
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        Func<long, long> kernel = il.Function!.CreateDelegate<Func<long, long>>();
+        Assert.Equal(RunVmKernel(compilation, host, 1000), kernel(1000));
+        kernel(2000);
+        long perCall = (Allocated(() => kernel(2000)) - Allocated(() => kernel(1000))) / 1000;
+        Assert.True(perCall <= 160, $"A call by name allocated {perCall} bytes.");
+    }
+
     /// <summary>
     /// A List of Ints is held as longs: building, rewriting and iterating one allocates what a
     /// <c>List&lt;long&gt;</c> does, and storing anything else in it moves it to the general form, invisibly.
