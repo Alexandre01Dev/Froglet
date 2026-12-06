@@ -9,7 +9,7 @@ using Xunit;
 namespace Froglet.Mcp.Tests;
 
 /// <summary>frog ai skills: SKILL.md and .mcp.json, regenerated without losing hand edits.</summary>
-public sealed class AgentSkillsTests : IDisposable
+public sealed partial class AgentSkillsTests : IDisposable
 {
     private readonly TestFolder _folder = new();
 
@@ -143,7 +143,7 @@ public sealed class AgentSkillsTests : IDisposable
     {
         WriteProject();
         Generate();
-        string edited = Regex.Replace(Skill, "description: [^\n]*", "description: Our own description.");
+        string edited = DescriptionLine().Replace(Skill, "description: Our own description.");
         File.WriteAllText(_folder.Full(AgentSkills.SkillRelativePath), edited);
 
         AgentSkillsReport report = Generate();
@@ -156,10 +156,8 @@ public sealed class AgentSkillsTests : IDisposable
     {
         WriteProject();
         Generate();
-        string withoutModules = Regex.Replace(Skill, @"<!-- frog:begin modules .*?<!-- frog:end modules -->\n\n?", "",
-            RegexOptions.Singleline);
-        string emptiedWorkflow = Regex.Replace(withoutModules,
-            @"(<!-- frog:begin workflow sha256:[0-9a-f]+ -->\n).*?(<!-- frog:end workflow -->)", "$1$2", RegexOptions.Singleline);
+        string withoutModules = ModulesSection().Replace(Skill, "");
+        string emptiedWorkflow = WorkflowSectionBody().Replace(withoutModules, "$1$2");
         File.WriteAllText(_folder.Full(AgentSkills.SkillRelativePath), emptiedWorkflow);
 
         AgentSkillsReport report = Generate();
@@ -235,7 +233,7 @@ public sealed class AgentSkillsTests : IDisposable
     [Fact]
     public void EveryFrogletBlockOfTheSkillCompilesAndRuns()
     {
-        MatchCollection blocks = Regex.Matches(AgentSkills.Language, "```froglet\n(?<code>.*?)```", RegexOptions.Singleline);
+        MatchCollection blocks = FrogletBlock().Matches(AgentSkills.Language);
         Assert.True(blocks.Count >= 4);
         foreach (Match block in blocks)
         {
@@ -249,8 +247,7 @@ public sealed class AgentSkillsTests : IDisposable
     [Fact]
     public void TheTwoFileModuleExampleOfTheSkillWorks()
     {
-        Match example = Regex.Match(AgentSkills.Language,
-            @"// game/math.flet\n(?<math>.*?)\n// main.flet\n(?<main>.*?)```", RegexOptions.Singleline);
+        Match example = TwoFileExample().Match(AgentSkills.Language);
         Assert.True(example.Success);
         _folder.Write("game/math.flet", example.Groups["math"].Value);
         string main = _folder.Write("main.flet", example.Groups["main"].Value);
@@ -260,4 +257,19 @@ public sealed class AgentSkillsTests : IDisposable
             Froglet.Compilation.FletCompilation.Create(File.ReadAllText(main), main).Compile(host);
         Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
     }
+
+    [GeneratedRegex("description: [^\n]*")]
+    private static partial Regex DescriptionLine();
+
+    [GeneratedRegex(@"<!-- frog:begin modules .*?<!-- frog:end modules -->\n\n?", RegexOptions.Singleline)]
+    private static partial Regex ModulesSection();
+
+    [GeneratedRegex(@"(<!-- frog:begin workflow sha256:[0-9a-f]+ -->\n).*?(<!-- frog:end workflow -->)", RegexOptions.Singleline)]
+    private static partial Regex WorkflowSectionBody();
+
+    [GeneratedRegex("```froglet\n(?<code>.*?)```", RegexOptions.Singleline)]
+    private static partial Regex FrogletBlock();
+
+    [GeneratedRegex(@"// game/math.flet\n(?<math>.*?)\n// main.flet\n(?<main>.*?)```", RegexOptions.Singleline)]
+    private static partial Regex TwoFileExample();
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Froglet.Mcp.Tests.Harness;
 using Xunit;
 
@@ -8,7 +9,7 @@ namespace Froglet.Mcp.Tests;
 /// <c>frog run</c> on the typed tiers, through the real <c>frog</c>: the native tier's refusal names the backend's own
 /// reason, the IL tier starts on an entry function, and the native program's entry function sees its globals.
 /// </summary>
-public sealed class FrogRunTierTests : IDisposable
+public sealed partial class FrogRunTierTests : IDisposable
 {
     private readonly TestFolder _folder = new();
 
@@ -28,7 +29,7 @@ public sealed class FrogRunTierTests : IDisposable
         string all = output + error;
         Assert.Contains("FLETC1513: The C backend does not emit a SortedSet", all);
         // The message is wrapped to the terminal's width, so it is read with its whitespace collapsed.
-        Assert.Contains("in 'count' at line 2", System.Text.RegularExpressions.Regex.Replace(all, @"\s+", " "));
+        Assert.Contains("in 'count' at line 2", Whitespace().Replace(all, " "));
         Assert.Contains("frog explain FLETC1513", all);
         Assert.DoesNotContain("no strings", all);
         Assert.DoesNotContain("strings and print are not", all);
@@ -93,4 +94,7 @@ public sealed class FrogRunTierTests : IDisposable
         }
         return (frog.ExitCode, await output, await error);
     }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
 }

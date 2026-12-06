@@ -64,7 +64,7 @@ public sealed partial class WebSecurityTests
     internal static void AssertStrictPolicy(string csp)
     {
         // A page may frame the run origin (runnable examples), and nothing else from elsewhere.
-        System.Text.RegularExpressions.Match frames = System.Text.RegularExpressions.Regex.Match(csp, "frame-src ([^;]*);");
+        Match frames = FrameSources().Match(csp);
         Assert.True(frames.Success, csp);
         Assert.Matches("^('none'|https?://run\\.[a-z0-9.-]+(:[0-9]+)?)$", frames.Groups[1].Value);
         csp = csp.Replace(frames.Value, "", StringComparison.Ordinal);
@@ -88,18 +88,18 @@ public sealed partial class WebSecurityTests
         main = OwnIcon().Replace(main, "");
         main = main.Replace("<details class=\"menu\">", "", StringComparison.Ordinal); // the version menu, the site's own
         // Every script of a page is one of the site's own files.
-        foreach (Match script in Regex.Matches(page, "<script\\b[^>]*>"))
+        foreach (Match script in ScriptTag().Matches(page))
             Assert.Matches("^<script src=\"/static/[a-z-]+\\.js\\?v=[0-9a-f]{12}\"( defer)?>$", script.Value);
-        foreach (Match form in Regex.Matches(main, "<form\\b[^>]*>"))
+        foreach (Match form in FormTag().Matches(main))
             Assert.Matches("action=\"/", form.Value);
-        AssertInert(Regex.Replace(main, "<form\\b[^>]*action=\"/[^\"]*\"[^>]*>", "<form>"), allowForms: true);
+        AssertInert(OwnFormTag().Replace(main, "<form>"), allowForms: true);
     }
 
     private static void AssertInert(string html, bool allowForms = false)
     {
-        string checkedHtml = allowForms ? Regex.Replace(html, "<form>", "") : html;
+        string checkedHtml = allowForms ? html.Replace("<form>", "", StringComparison.Ordinal) : html;
         Assert.DoesNotMatch(DangerousTag(), checkedHtml);
-        foreach (Match tag in Regex.Matches(html, "<[a-zA-Z][^>]*>"))
+        foreach (Match tag in OpeningTag().Matches(html))
             Assert.DoesNotMatch(EventHandler(), tag.Value);
         foreach (Match href in Href().Matches(html))
         {
@@ -537,4 +537,19 @@ public sealed partial class WebSecurityTests
         context.Request.Headers["X-Forwarded-For"] = "not an address";
         Assert.Equal("10.0.0.5", Web.WebAuth.ClientAddress(context, "10.0.0.5"));
     }
+
+    [GeneratedRegex("frame-src ([^;]*);")]
+    private static partial Regex FrameSources();
+
+    [GeneratedRegex("<script\\b[^>]*>")]
+    private static partial Regex ScriptTag();
+
+    [GeneratedRegex("<form\\b[^>]*>")]
+    private static partial Regex FormTag();
+
+    [GeneratedRegex("<form\\b[^>]*action=\"/[^\"]*\"[^>]*>")]
+    private static partial Regex OwnFormTag();
+
+    [GeneratedRegex("<[a-zA-Z][^>]*>")]
+    private static partial Regex OpeningTag();
 }
