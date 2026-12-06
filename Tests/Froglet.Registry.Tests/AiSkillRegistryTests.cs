@@ -77,6 +77,7 @@ public sealed class AiSkillRegistryTests
             Assert.Equal(HttpStatusCode.OK, text.StatusCode);
             Assert.Equal("text/plain", text.Content.Headers.ContentType!.MediaType);
             Assert.Equal("nosniff", text.Headers.GetValues("X-Content-Type-Options").Single());
+            Assert.Equal("default-src 'none'; sandbox", text.Headers.GetValues("Content-Security-Policy").Single());
             Assert.StartsWith(Usage, await text.Content.ReadAsStringAsync());
 
             Assert.Equal(HttpStatusCode.NotFound, (await registry.Http.GetAsync("api/v2/packages/greet/1.0.0/ai/other")).StatusCode);
@@ -190,6 +191,14 @@ public sealed class AiSkillRegistryTests
             // The owner cannot report their own skill.
             RegistryException own = await Assert.ThrowsAsync<RegistryException>(() => Report(registry, alice, "10.0.3.1"));
             Assert.Equal(403, own.Status);
+
+            // A report of an owner that is in the store anyway (made before the account became an owner) does not
+            // count: with it, three addresses would hold the skill back; without it, two do not.
+            long old = DateTimeOffset.UtcNow.AddDays(-30).ToUnixTimeMilliseconds();
+            await registry.Store.Db.WriteAsync(s => s.ExecuteAsync("UPDATE users SET created_at = @t WHERE id = @u", "@t", old, "@u", alice.Id));
+            Assert.True(await registry.Store.AddSkillReportAsync("greet", "1.0.0", "usage", (await registry.Store.UserByIdAsync(alice.Id))!, "10.0.3.1", "x"));
+            Assert.False(await Report(registry, await AccountAsync(registry, "o4", 30), "10.0.4.1"));
+            Assert.False(Assert.Single((await registry.Client().GetIndexAsync("greet"))!.Versions[0].Ai!).Quarantined);
         }
     }
 

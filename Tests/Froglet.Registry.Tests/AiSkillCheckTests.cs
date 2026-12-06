@@ -346,6 +346,19 @@ public sealed class AiSkillCheckTests
         Assert.Contains("FAI012", refusal.Message);
     }
 
+    /// <summary>A frog block refuses frog's own permission flags itself (FAI008), whatever FAI011 also finds.</summary>
+    [Theory]
+    [InlineData("frog test --allow-net")]
+    [InlineData("frog run --force")]
+    [InlineData("frog x tidy --yes")]
+    [InlineData("frog x tidy --accept-findings")]
+    public void AFrogBlock_RefusesPermissionFlags(string command)
+    {
+        (IReadOnlyList<FrogAiFinding> findings, bool refused) = Body($"Run it:\n\n```frog\n{command}\n```");
+        Assert.True(refused);
+        Assert.Contains(findings, finding => finding.Code == "FAI008");
+    }
+
     /// <summary>The example skill of Docs/PACKAGES.md ("Writing a skill") passes the checks with nothing flagged.</summary>
     [Fact]
     public void TheDocumentedExampleSkill_Passes()

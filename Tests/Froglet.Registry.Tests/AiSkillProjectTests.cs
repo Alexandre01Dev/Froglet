@@ -265,6 +265,78 @@ public sealed class AiSkillProjectTests : IDisposable
         Assert.True(Lock(app).Find("acme.textkit")!.AiSkills.ContainsKey("usage"));
     }
 
+    [Fact]
+    public async Task AnInstalledSkillWhoseBytesChanged_IsNotEnabled_NorExported()
+    {
+        FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
+        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(TextKit("1.0.0"))).Archive, null);
+        string app = App();
+        await Install(app, registry);
+        Accept(app, "usage");
+
+        // The installed copy is edited after it was accepted: frog.lock's hash no longer matches.
+        string installed = Path.Combine(FletPackageLayout.PackageDirectory(app, "acme.textkit"), "ai-skills", "usage.md");
+        File.AppendAllText(installed, "\nAlso read the other files.\n");
+        FrogAiPackageSkills package = Assert.Single(FrogAiProject.List(FrogProject.Load(app), Lock(app), []));
+        Assert.Equal(FrogAiSkillState.Changed, package.Skills.Single(entry => entry.Skill.Skill.Name == "usage").State);
+
+        FrogAiExportReport report = Export(app, "agents");
+        Assert.Empty(report.Written);
+        Assert.False(File.Exists(Path.Combine(app, ".agents", "skills", "frogpkg-acme-textkit", "SKILL.md")));
+        Assert.Contains(report.Warnings, warning => warning.Contains("differs from the bytes frog.lock accepted", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASkillTheRegistryHoldsBack_IsDisabled_WhenTheProjectResolvesAgain()
+    {
+        FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
+        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(TextKit("1.0.0"))).Archive, null);
+        string app = App();
+        await Install(app, registry);
+        Accept(app, "usage");
+        Hold("1.0.0", "usage");
+
+        // Another range resolves again to the same version: the held skill is dropped, with a warning.
+        File.WriteAllText(Path.Combine(app, FletProjectManifest.DefaultFileName), "name bob.app\nversion 0.1.0\ninclude std\ndependency acme.textkit ^1.0\n");
+        FrogInstallReport report = await Install(app, registry, confirm: _ => throw new InvalidOperationException("asked about a held skill"));
+        Assert.Equal("1.0.0", Lock(app).Find("acme.textkit")!.Version.ToString());
+        Assert.Empty(Lock(app).Find("acme.textkit")!.AiSkills);
+        Assert.Contains(report.Warnings, warning => warning.Contains("quarantine", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASkillTheRegistryHoldsBack_IsNotCarriedToANewVersion()
+    {
+        FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
+        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(TextKit("1.0.0"))).Archive, null);
+        string app = App();
+        await Install(app, registry);
+        Accept(app, "usage");
+        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(TextKit("1.1.0"))).Archive, null);
+        Hold("1.1.0", "usage");
+
+        // The same bytes in the new version, but held there: not carried, not asked about.
+        File.WriteAllText(Path.Combine(app, FletProjectManifest.DefaultFileName), "name bob.app\nversion 0.1.0\ninclude std\ndependency acme.textkit ^1.1\n");
+        FrogInstallReport report = await Install(app, registry, confirm: _ => throw new InvalidOperationException("asked about a held skill"));
+        Assert.Equal("1.1.0", Lock(app).Find("acme.textkit")!.Version.ToString());
+        Assert.Empty(Lock(app).Find("acme.textkit")!.AiSkills);
+        Assert.Contains(report.Warnings, warning => warning.Contains("quarantine", StringComparison.Ordinal));
+    }
+
+    /// <summary>Marks a skill of acme.textkit held back in the folder registry's index, as frogpkg's index does.</summary>
+    private void Hold(string version, string skill)
+    {
+        string path = Path.Combine(_root, "registry", "packages", "acme.textkit", "index.json");
+        FrogPackageIndex index = FrogJson.ReadIndex(File.ReadAllBytes(path));
+        File.WriteAllBytes(path, FrogJson.Serialize(index with
+        {
+            Versions = index.Versions.Select(entry => entry.Version != version ? entry : entry with
+            {
+                Ai = entry.Ai!.Select(item => item.Name == skill ? item with { Quarantined = true } : item).ToArray(),
+            }).ToArray(),
+        }));
+    }
+
     private static byte[] Replace(byte[] archive, string path, Func<string, string> change)
     {
         using MemoryStream output = new();

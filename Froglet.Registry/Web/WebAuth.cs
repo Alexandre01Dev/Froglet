@@ -160,6 +160,17 @@ public static class SecurityHeaders
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; " +
         "frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
+    /// <summary>
+    /// The policy of third-party text served as is (an AI skill's raw text): nothing loads, nothing runs, and a browser
+    /// that rendered it anyway would show it in a sandbox. A route asks for it with <see cref="UseInertPolicy"/>.
+    /// </summary>
+    public const string InertPolicy = "default-src 'none'; sandbox";
+
+    private const string InertKey = "frogpkg.inert-policy";
+
+    /// <summary>Marks the answer as third-party text: <see cref="Apply"/> gives it <see cref="InertPolicy"/>.</summary>
+    public static void UseInertPolicy(HttpContext context) => context.Items[InertKey] = true;
+
     /// <summary>A page's policy, framing only the run origin (runnable examples' frames), if there is one.</summary>
     public static string PagePolicyFor(string? runOrigin) =>
         runOrigin is null ? PagePolicy : PagePolicy.Replace("frame-src 'none'", $"frame-src {runOrigin}", StringComparison.Ordinal);
@@ -194,7 +205,8 @@ public static class SecurityHeaders
         bool runFrame = runHost || path.StartsWith("/run/", StringComparison.Ordinal);
         headers.ContentSecurityPolicy = runHost
             ? RunHostPolicy(RunOrigins.Ancestors(context, options), options.ArchiveBase is { } cdn ? RunOrigins.Origin(cdn) : null)
-            : runFrame ? RunFramePolicy : PagePolicyFor(RunOrigins.For(context, options));
+            : runFrame ? RunFramePolicy
+            : context.Items.ContainsKey(InertKey) ? InertPolicy : PagePolicyFor(RunOrigins.For(context, options));
         headers.XContentTypeOptions = "nosniff";
         if (!runHost)
             headers.XFrameOptions = runFrame ? "SAMEORIGIN" : "DENY";   // the run host is framed cross-origin: frame-ancestors says by whom

@@ -46,10 +46,10 @@ public static partial class RegistryApp
         app.MapGet("/api/v2/packages/{name}/{version}/ai/{skill}", async (HttpContext context, string name, string version, string skill) =>
         {
             string text = await registry.SkillTextAsync(name, version, skill, context.RequestAborted);
-            // Plain text, never sniffed nor rendered: a skill is read as its bytes, the way an agent reads it.
+            // Plain text, never sniffed nor rendered: a skill is read as its bytes, the way an agent reads it. The
+            // headers every answer gets are set as the response starts (SecurityHeaders.Apply): asked for, not set here.
             context.Response.ContentType = "text/plain; charset=utf-8";
-            context.Response.Headers.XContentTypeOptions = "nosniff";
-            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+            SecurityHeaders.UseInertPolicy(context);
             context.Response.Headers.CacheControl = BlobKeys.CacheControl(BlobCache.Immutable);
             await context.Response.WriteAsync(text, context.RequestAborted);
         });
