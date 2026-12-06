@@ -1,0 +1,110 @@
+error FLET1103: Expected OpenBraceToken, found LessToken.
+  --> main.flet:1:14
+  |
+1 | interface Box<T> {
+  |              ^
+
+error FLET1106: An interface body can contain only methods.
+  --> main.flet:1:14
+  |
+1 | interface Box<T> {
+  |              ^
+
+error FLET1102: Expected an expression, found '<'.
+  --> main.flet:1:14
+  |
+1 | interface Box<T> {
+  |              ^
+
+error FLET1101: Expected ';' or a line break between interface members.
+  --> main.flet:1:15
+  |
+1 | interface Box<T> {
+  |               ^
+
+error FLET1106: An interface body can contain only methods.
+  --> main.flet:1:15
+  |
+1 | interface Box<T> {
+  |               ^
+
+error FLET1103: Expected OpenParenthesisToken, found IdentifierToken.
+  --> main.flet:2:9
+  |
+2 |     fun get(): T
+  |         ^^^
+
+error FLET1103: Expected CloseParenthesisToken, found OpenParenthesisToken.
+  --> main.flet:2:12
+  |
+2 |     fun get(): T
+  |            ^
+
+error FLET1103: Expected OpenBraceToken, found OpenParenthesisToken.
+  --> main.flet:2:12
+  |
+2 |     fun get(): T
+  |            ^
+
+error FLET1102: Expected an expression, found ')'.
+  --> main.flet:2:13
+  |
+2 |     fun get(): T
+  |             ^
+
+error FLET1103: Expected CloseParenthesisToken, found ColonToken.
+  --> main.flet:2:14
+  |
+2 |     fun get(): T
+  |              ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:14
+  |
+2 |     fun get(): T
+  |              ^
+
+error FLET1102: Expected an expression, found ':'.
+  --> main.flet:2:14
+  |
+2 |     fun get(): T
+  |              ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:16
+  |
+2 |     fun get(): T
+  |                ^
+
+error FLET1103: Expected ColonToken, found NewLineToken.
+  --> main.flet:3:2
+  |
+3 | }
+  |  ^
+
+error FLET1102: Expected an expression, found '
+'.
+  --> main.flet:3:2
+  |
+3 | }
+  |  ^
+
+error FLET1103: Expected CloseBraceToken, found EndOfFileToken.
+  --> main.flet:4:1
+  |
+4 | 
+  | ^
+
+error FLET1101: Expected ';' or a line break between interface members.
+  --> main.flet:4:1
+  |
+4 | 
+  | ^
+
+error FLET1103: Expected CloseBraceToken, found EndOfFileToken.
+  --> main.flet:4:1
+  |
+4 | 
+  | ^
+error: Compilation failed: 18 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

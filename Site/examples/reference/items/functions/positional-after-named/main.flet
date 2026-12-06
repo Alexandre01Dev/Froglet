@@ -1,0 +1,2 @@
+fun area(width: Float, height: Float): Float { return width * height }
+print(area(width: 2.0, 3.0))

@@ -1,0 +1,4 @@
+include player as models;
+
+models.Player p = models.Player("frog")
+print(p.name)

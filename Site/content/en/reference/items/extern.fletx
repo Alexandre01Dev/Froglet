@@ -1,0 +1,163 @@
+// covers: ffi.extern-block ffi.extern-blocks ffi.extern-fun lang.extern-c-abi
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            An <code>extern</code> declaration gives a Froglet name and signature to a function exported by a native
+            library through the C ABI: a C library, or one in Rust, Zig, Go or C++ that exports C symbols. A block
+            declares several functions of one library, its handle types and its constants. This page gives the rules
+            of the declarations; how values cross is in <Xref page="ffi/types">Type mapping across the boundary</Xref>,
+            and a guided tour in <Xref page="ffi/extern-blocks">extern blocks</Xref>.
+        </p>
+        <Code text={"externDecl      = [ \"export\" ] 'extern' STRING ( externFun | \"{\" { externMember SEP } \"}\" ) ;\nexternFun       = \"fun\" IDENT \"(\" [ parameters ] \")\" [ \":\" typeRef ] [ 'as' STRING ] [ 'free' STRING ] ;\nexternMember    = [ \"export\" ] ( externFun\n                             | 'handle' IDENT 'close' IDENT\n                             | \"const\" IDENT \":\" typeRef \"=\" constantLiteral ) ;\nconstantLiteral = [ \"-\" ] ( INT | FLOAT ) | STRING | \"true\" | \"false\" ;"}/>
+
+        <h2>extern functions</h2>
+        <ul>
+            <li><code>extern</code> is a contextual word: it starts a declaration only before a string literal, the
+                library's name. The name is resolved when the program runs
+                (<Xref page="ffi/native-libraries">Linking native libraries</Xref>).</li>
+            <li>An extern has no body, and is declared at the top level of a module ({diag("FLET1854")} for both).</li>
+            <li>Every parameter has a type with a C representation; an untyped parameter is <code>Any</code>, which has
+                none ({diag("FLET1852")}). An omitted result type is <code>Void</code>.</li>
+            <li><code>as "symbol"</code> binds the function to a C symbol with another name. The symbol is a C
+                identifier, letters, digits and <code>_</code> ({diag("FLET1853")}).</li>
+            <li><code>free "release"</code> after a <code>String</code> or <code>String?</code> result names the
+                library function that frees the returned buffer, called once after the string is copied. Any other
+                result is {diag("FLET1857")}.</li>
+            <li>An extern is a Froglet function: named arguments, constant defaults, checks of arity and types at
+                compile time and at run time, use as a function value. Overloads are allowed over different C symbols,
+                under the rules of <Xref page="reference/items/functions">Functions</Xref>.</li>
+            <li>Two externs may bind one symbol only with the same C signature ({diag("FLET1856")}).</li>
+        </ul>
+        <Example id="reference/items/extern/declare"/>
+        <Example id="reference/items/extern/overloads"/>
+        <Example id="reference/items/extern/body"/>
+        <Example id="reference/items/extern/in-function"/>
+        <Example id="reference/items/extern/untyped"/>
+        <Example id="reference/items/extern/no-c-type"/>
+        <Example id="reference/items/extern/symbol-name"/>
+        <Example id="reference/items/extern/free-clause"/>
+        <Example id="reference/items/extern/one-symbol"/>
+
+        <h2>Types</h2>
+        <p>
+            Parameters and results take <code>Bool</code>, the integer and float types at their exact width, <code>CLong</code> and <code>CULong</code>, text
+            as <code>String</code> and <code>String?</code> (NUL-terminated UTF-8), <code>Pointer</code> and <code>Pointer?</code>, a
+            record of scalar fields (a C struct by value), the block's handles, a <code>List</code> of a scalar type as
+            a parameter (a pointer and a count), and <code>ref</code> parameters for out-values. Anything else, a map,
+            an object, a list of strings, a record with a String field among them, is {diag("FLET1852")}; a <code>ref</code> String or
+            record is {diag("FLET1855")}. The full table is in <Xref page="ffi/types">Type mapping across the boundary</Xref>.
+        </p>
+        <Example id="reference/items/extern/ref-string"/>
+
+        <h2>Blocks</h2>
+        <ul>
+            <li><code>extern "lib" {"{ … }"}</code> declares members of one library, separated by line breaks
+                or <code>;</code>. A <code>fun</code> there is the one-line extern of that library; declaring the same
+                function both ways is {diag("FLET1207")}.</li>
+            <li><code>export extern "lib" {"{ … }"}</code> exports every member; <code>export</code> before a member
+                exports that one.</li>
+            <li><code>handle</code>, <code>close</code> and <code>const</code> are member keywords only inside a block.
+                Anything other than a member there is {diag("FLET1103")}. A block inside a function
+                is {diag("FLET1854")}.</li>
+        </ul>
+        <Example id="reference/items/extern/block"/>
+
+        <h3>Constants</h3>
+        <p>
+            <code>const NAME: Type = literal</code> names a value the library defines. Its type is <code>Bool</code>, a
+            number type, <code>String</code> or <code>Pointer</code>; its value is a literal of that type in range, a
+            negated number included. It is written in at each use and is never a variable: assigning it
+            is {diag("FLET1206")}, and a local of the same name hides it. An expression, a value out of range, another
+            type, two constants of one name, and <code>export const</code> are {diag("FLET1861")}. A <code>Pointer</code> constant
+            is a non-zero integer naming a sentinel address; <code>null</code> stands for <code>NULL</code>.
+        </p>
+        <Example id="reference/items/extern/const-literal"/>
+        <Example id="reference/items/extern/const-assign"/>
+
+        <h3>Handles</h3>
+        <p>
+            <code>handle File close fclose</code> declares <code>File</code>, a <code>Disposable</code> class that holds
+            one pointer of the library. The block's externs take and return it in place of a <code>Pointer</code>; a
+            result is a new owner, <code>dispose()</code> calls the release function once, and a handle that holds no
+            pointer passed to the library is {diag("FLET3107")}, on every backend. Handles of two names or two
+            libraries are different types. A handle of another library, <code>ref h: H?</code>, a handle in a type
+            argument, a handle result with <code>free</code>, two handles of one name and a handle named after a
+            built-in type are {diag("FLET1860")}; a record with a handle field is {diag("FLET1852")}. The full rules
+            are in <Xref page="ffi/handles">Handles</Xref> and <Xref page="ffi/ownership">Ownership across the boundary</Xref>.
+        </p>
+        <Example id="reference/items/extern/handle"/>
+
+        <h2>Permission</h2>
+        <p>
+            Native code runs outside Froglet's guarantees, so it is allowed twice. The host allows native libraries
+            (<code>frog run</code> does; an embedding host opts in), or every extern is {diag("FLET1850")}. A
+            project governed by <code>project.pad</code> lists each library with a <code>native</code> line, or the
+            extern is {diag("FLET1851")}; a library package also declares the <code>ffi</code> capability, which
+            the project grants (<Xref page="ffi/native-libraries">Linking native libraries</Xref>).
+        </p>
+        <Example id="reference/items/extern/not-listed"/>
+
+        <h2>When the program runs</h2>
+        <p>
+            The library is loaded and the symbol resolved at the first call, so an extern that is never called costs
+            nothing where its library is absent. A failure is a runtime error at the declaration, and the next call
+            tries again; libraries are never unloaded.
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td>{diag("FLET3101")}</td><td>the running host does not allow native libraries</td></tr>
+                <tr><td>{diag("FLET3102")}</td><td>the library could not be loaded; the message lists every file tried</td></tr>
+                <tr><td>{diag("FLET3103")}</td><td>the library does not export the symbol</td></tr>
+                <tr><td>{diag("FLET3104")}</td><td>the runtime cannot generate the call stub (no dynamic code)</td></tr>
+                <tr><td>{diag("FLET3105")}</td><td>the library returned <code>NULL</code> where a String, a Pointer or a handle was promised</td></tr>
+                <tr><td>{diag("FLET3107")}</td><td>a handle holding no pointer was passed to the library</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/items/extern/missing-symbol"/>
+        <Warning>
+            A declaration whose signature does not match the library's, or a bad pointer inside the library, is not
+            caught: it can take the process down. Check each signature against the library's header, or generate it
+            with <Xref page="ffi/bind">frog bind</Xref>.
+        </Warning>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM, IL and native C call the same symbol with the same C signature, and are tested against each
+                other bit for bit.</li>
+            <li>IL calls a signature of scalars directly and the others through the VM's marshalling.</li>
+            <li>native C binds each extern under a name of its own, so a program may bind C library names such
+                as <code>strlen</code>; a missing library or symbol is then a link error, and a symbol that collides
+                with a runtime name is {diag("FLETC1509")}.</li>
+            <li>web: extern functions are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
+        </ul>
+    </Page>;
+}

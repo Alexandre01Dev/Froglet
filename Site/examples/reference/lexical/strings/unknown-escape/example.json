@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/strings/unknown-escape", "expectCodes": ["FLET1003"], "expectExit": 1 }

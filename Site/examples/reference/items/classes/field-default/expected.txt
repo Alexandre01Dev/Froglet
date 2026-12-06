@@ -1,0 +1,13 @@
+error FLET1405: Class field defaults must be literals or empty collection expressions.
+  --> main.flet:3:22
+  |
+3 |     var lives: Int = start()        // a field default must be a literal
+  |                      ^^^^^^^
+
+error FLET1433: Field 'Game.lives' requires an initializer or an init() assignment.
+  --> main.flet:2:7
+  |
+2 | class Game {
+  |       ^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

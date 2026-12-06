@@ -1,0 +1,7 @@
+error FLET1855: Extern parameter 'text' cannot be a ref String: a string written back through 'char **' has an owner the declaration cannot name. Return the string instead, or receive it as a Pointer.
+  --> main.flet:1:21
+  |
+1 | extern "c" fun fill(ref text: String): Int
+  |                     ^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

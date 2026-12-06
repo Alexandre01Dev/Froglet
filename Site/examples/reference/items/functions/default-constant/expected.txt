@@ -1,0 +1,7 @@
+error FLET1295: The default value of parameter 'factor' must be a constant expression (a literal, null, or a list or map of literals).
+  --> main.flet:2:33
+  |
+2 | fun scale(x: Int, factor: Int = base * 2): Int { return x * factor }
+  |                                 ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

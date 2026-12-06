@@ -1,0 +1,7 @@
+record Point { x: Float, y: Float }
+type Position = Point
+type Meters = Float
+
+Position p = Position(Point(x: 1.0, y: 2.0))
+Meters m = Meters(p.value.x + p.value.y)
+print(p.value.y, m.value * 2.0)

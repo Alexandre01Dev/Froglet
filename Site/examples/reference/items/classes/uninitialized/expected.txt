@@ -1,0 +1,7 @@
+error FLET1433: Constructor 'Account.init' must initialize field 'owner' on every path.
+  --> main.flet:4:19
+  |
+4 |     init(id: Int) {
+  |                   ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

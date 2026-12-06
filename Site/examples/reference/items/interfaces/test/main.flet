@@ -1,0 +1,18 @@
+interface Named { fun label(): String }
+interface Sized { fun size(): Int }
+
+class Box : Named, Sized {
+    fun label(): String { return "box" }
+    fun size(): Int { return 3 }
+}
+
+fun show(x: Any, n: Named) {
+    if (x is Sized) {
+        print(x.size())
+    }
+    if (n is Sized s) {
+        print(n.label(), s.size())
+    }
+}
+
+show(Box(), Box())

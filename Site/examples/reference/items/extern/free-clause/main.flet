@@ -1,0 +1,2 @@
+extern "m" fun cos(x: Float): Float free "free"
+print(cos(0.0))

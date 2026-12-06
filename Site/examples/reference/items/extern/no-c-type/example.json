@@ -1,0 +1,1 @@
+{ "id": "reference/items/extern/no-c-type", "expectCodes": ["FLET1852"], "expectExit": 1 }

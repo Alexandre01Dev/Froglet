@@ -1,0 +1,10 @@
+var lives = 3                   // name first, type inferred
+var player: String = "frog"     // name first, annotated
+var String enemy = "toad"       // type first, with var
+Float speed = 2.5               // type first, var left out
+const limit = 10                // constants: inferred,
+const Int top = 99              // type first,
+const bottom: Int = 0           // or annotated
+List<List<Int>> grid = [[1, 2], [3]]
+lives = lives - 1
+print(lives, player, enemy, speed, limit, top, bottom, grid)

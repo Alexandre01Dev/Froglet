@@ -1,0 +1,3 @@
+enum Light { Red, Green }
+Light l = Light.Blue
+print(l)

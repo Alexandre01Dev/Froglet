@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'Float' to variable 'lives' of type 'Int'.
+  --> main.flet:2:9
+  |
+2 | lives = 2.5
+  |         ^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

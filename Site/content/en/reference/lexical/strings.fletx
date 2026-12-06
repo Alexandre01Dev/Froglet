@@ -1,0 +1,108 @@
+// covers: lang.literals.interpolation lang.literals.strings language.grammar.string-literals language.string-interpolation
+include std.dom;
+import site.{Page, Example, Code, Note, Term, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/literals"]}>
+        <p>
+            A string literal is text between double quotes. It may hold escapes and <Term id="interpolation">interpolations</Term>,
+            expressions whose values are written into the text when it is built. Its value is
+            a <code>String</code>, immutable (<Xref page="reference/types/text">String and Char</Xref>).
+        </p>
+        <Code text={"STRING        = '\"' { character | escape | interpolation } '\"' ;\ncharacter     = (* any character but '\"', '\\' and a line break; '$' only when no '{' follows *) ;\nescape        = \"\\n\" | \"\\r\" | \"\\t\" | '\\\"' | \"\\\\\" | \"\\$\" ;\ninterpolation = \"\${\" expression \"}\" ;"}/>
+
+        <h2>Escapes</h2>
+        <table>
+            <thead><tr><th>Escape</th><th>Character</th></tr></thead>
+            <tbody>
+                <tr><td><code>\n</code></td><td>line feed, U+000A</td></tr>
+                <tr><td><code>\r</code></td><td>carriage return, U+000D</td></tr>
+                <tr><td><code>\t</code></td><td>tab, U+0009</td></tr>
+                <tr><td><code>\"</code></td><td>double quote</td></tr>
+                <tr><td><code>\\</code></td><td>backslash</td></tr>
+                <tr><td><code>\$</code></td><td>dollar sign, so that <code>{"\\\${"}</code> is text and not an interpolation</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Any other backslash sequence is {diag("FLET1003")}. There is no <code>\u</code> or <code>\x</code> escape:
+                write the character itself, since a file is UTF-8.</li>
+            <li>A <code>$</code> not followed by <code>{"{"}</code> is an ordinary character.</li>
+            <li>An escape is one character of the value: <code>"a\tb".length</code> is 3.</li>
+        </ul>
+        <Example id="reference/lexical/strings/escapes"/>
+        <Example id="reference/lexical/strings/unknown-escape"/>
+
+        <h2>One line only</h2>
+        <p>
+            A string literal ends on the line it starts: a line break before the closing quote
+            is {diag("FLET1004")}, and so is the end of the file. Froglet has no multi-line string, no raw string,
+            no single-quoted string and no character literal (a <code>'</code> is {diag("FLET1001")}). Longer text
+            is built with <code>\n</code> and <code>+</code>, an operator after which the expression goes on to the
+            next line.
+        </p>
+        <Example id="reference/lexical/strings/line-break"/>
+        <Example id="reference/lexical/strings/long-text"/>
+        <Example id="reference/lexical/strings/single-quotes"/>
+
+        <h2>Interpolation</h2>
+        <ul>
+            <li><code>{"\${expression}"}</code> takes any expression: arithmetic, calls, an <code>if</code> expression, an
+                index into a map, another string, even one with interpolations of its own. Braces inside it are
+                counted, so a map literal or a lambda body does not close it early.</li>
+            <li>Each interpolation is evaluated once, from left to right, when the literal is evaluated.</li>
+            <li>Each value is turned into text as <code>str</code> does: <code>null</code> as <code>null</code>,
+                numbers in the invariant culture (<code>3.0</code> as <code>3</code>), records and lists as
+                they print, and an object through its <code>toString()</code> method when its class declares one.
+                Unlike <code>print</code>, interpolation accepts a nullable value.</li>
+            <li>The expression and its closing <code>{"}"}</code> must be on the line where <code>{"\${"}</code> is.</li>
+            <li><code>{"\${}"}</code> with nothing inside is {diag("FLET1109")}; a missing <code>{"}"}</code> is {diag("FLET1006")}.</li>
+        </ul>
+        <Example id="reference/lexical/strings/interpolation"/>
+        <Example id="reference/lexical/strings/order"/>
+        <p>
+            The message of <code>assert(condition, message)</code> is evaluated only when the condition is false, so
+            an interpolated message costs nothing while the assertion holds.
+        </p>
+        <Example id="reference/lexical/strings/empty-interpolation"/>
+        <Example id="reference/lexical/strings/unclosed-interpolation"/>
+
+        <h2>Limits and tiers</h2>
+        <ul>
+            <li>Building an interpolated string allocates, so it is refused in real-time code such as a game's frame
+                handlers (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
+            <li><code>length</code> and indexing count UTF-16 code units: a character outside the Basic Multilingual
+                Plane, such as an emoji, counts 2.</li>
+            <li>Every tier builds the same text. On the web, numbers are written with .NET's
+                general format as on the VM (<code>1E+20</code>), not with JavaScript's.</li>
+        </ul>
+        <p>
+            String operations and members are in <Xref page="reference/types/text">String and Char</Xref> and the
+            standard library; an introduction is in <Xref page="book/ch04-03-strings">Strings and text</Xref>.
+        </p>
+    </Page>;
+}

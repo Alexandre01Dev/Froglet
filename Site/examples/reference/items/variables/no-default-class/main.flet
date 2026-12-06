@@ -1,0 +1,5 @@
+class Account {
+    var id: Int
+    init(id: Int) { this.id = id }
+}
+Account current                 // no init() without arguments

@@ -1,0 +1,2 @@
+rectangle of area 6 true false
+tile, square of area 4 true true

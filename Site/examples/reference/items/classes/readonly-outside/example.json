@@ -1,0 +1,1 @@
+{ "id": "reference/items/classes/readonly-outside", "expectCodes": ["FLET1412"], "expectExit": 1 }

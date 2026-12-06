@@ -1,0 +1,17 @@
+enum Direction { North, East, South, West }
+
+record Move { towards: Direction, count: Int }
+
+fun turn(d: Direction): Direction {
+    return match (d) {
+        .North => .East,
+        .East => .South,
+        .South => .West,
+        .West => .North
+    }
+}
+
+Direction d = .North
+d = turn(d)
+var m = Move(towards: .West, count: 2)
+print(d, turn(.West), m)

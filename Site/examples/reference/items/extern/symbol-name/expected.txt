@@ -1,0 +1,7 @@
+error FLET1853: 'square root' is not a C symbol name; an extern binds to an identifier of letters, digits and underscores.
+  --> main.flet:1:41
+  |
+1 | extern "m" fun root(x: Float): Float as "square root"
+  |                                         ^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,7 @@
+error FLET1288: Newtype 'UserId' is built from exactly one value: UserId(value), but received 2 argument(s).
+  --> main.flet:2:7
+  |
+2 | print(UserId(1, 2).value)
+  |       ^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

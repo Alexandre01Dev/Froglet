@@ -1,0 +1,1 @@
+9 Node(Leaf(4), Node(Leaf(5), Empty))

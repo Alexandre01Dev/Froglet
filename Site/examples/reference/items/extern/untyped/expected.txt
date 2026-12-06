@@ -1,0 +1,7 @@
+error FLET1852: Extern parameter 'x' has type 'Any', which has no C representation; declare Bool, an Int or Float type, String, Pointer, or a List of a number type or Bool.
+  --> main.flet:1:20
+  |
+1 | extern "m" fun cos(x): Float
+  |                    ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

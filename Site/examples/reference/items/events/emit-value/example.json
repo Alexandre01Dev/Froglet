@@ -1,0 +1,1 @@
+{ "id": "reference/items/events/emit-value", "expectCodes": ["FLET1101","FLET1102"], "expectExit": 1 }

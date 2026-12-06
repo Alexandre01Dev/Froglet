@@ -1,0 +1,2 @@
+record Person { name: String, age: Int }
+var ada = Person("Ada", 37)         // every field is named

@@ -1,0 +1,8 @@
+fun first<T>(items: List<T>): T {
+    return items[0]
+}
+fun pair<A, B>(a: A, b: B): String {
+    return "${a} and ${b}"
+}
+print(first([3, 4]), first(["frog", "toad"]), first<Float>([1.5]))
+print(pair(1, "one"))

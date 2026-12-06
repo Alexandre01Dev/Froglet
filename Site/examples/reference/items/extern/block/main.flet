@@ -1,0 +1,8 @@
+extern "m" {
+    const TWO: Int32 = 2
+    const HALF: Float = 0.5
+    fun cos(x: Float): Float
+    fun floor(x: Float): Float
+}
+
+print(cos(0.0), TWO, floor(HALF + 2.0))

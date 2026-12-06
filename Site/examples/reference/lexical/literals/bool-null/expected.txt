@@ -1,0 +1,2 @@
+true false Bool Null
+nickname: null, nothing(): null

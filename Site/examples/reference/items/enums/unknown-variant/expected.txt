@@ -1,0 +1,13 @@
+error FLET1202: Undefined name 'Light'.
+  --> main.flet:2:11
+  |
+2 | Light l = Light.Blue
+  |           ^^^^^
+
+error FLET1213: Undefined native property 'Blue'.
+  --> main.flet:2:17
+  |
+2 | Light l = Light.Blue
+  |                 ^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1202 shows why, with an example and its fix.

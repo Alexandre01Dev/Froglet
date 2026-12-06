@@ -1,0 +1,6 @@
+first handler 7
+second handler, total 7
+argument evaluated
+first handler 5
+second handler, total 12
+0

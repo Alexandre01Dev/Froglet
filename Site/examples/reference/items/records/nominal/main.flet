@@ -1,0 +1,3 @@
+record Meters { value: Float }
+record Feet { value: Float }
+Meters height = Feet(value: 3.0)    // same fields, different types

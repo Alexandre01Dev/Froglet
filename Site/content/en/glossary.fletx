@@ -24,6 +24,7 @@ export fun App(): Node {
         <section id="annotation">
             <h3>{"annotation"}</h3>
             <p>{"A line starting with "}<code>{"@"}</code>{" before a declaration, such as "}<code>{"@allow(...)"}</code>{", that tells the compiler or a tool something about it."}</p>
+            <p>Explained in <Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>.</p>
         </section>
         <section id="argument">
             <h3>{"argument"}</h3>
@@ -85,7 +86,12 @@ export fun App(): Node {
         <section id="command">
             <h3>{"command"}</h3>
             <p>{"One line typed in a terminal and confirmed with Enter."}</p>
-            <p>Explained in <Xref page="learn/02-install">{"Installing Froglet"}</Xref>.</p>
+            <p>Explained in <Xref page="learn/02-install">{"Installing Froglet"}</Xref>; also used in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
+        </section>
+        <section id="command-line-option">
+            <h3>{"command line option"}</h3>
+            <p>{"A word that starts with -- (or one -) given to a command to change what it does: a flag such as --plain, or an option with a value such as --port 8080."}</p>
+            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
         </section>
         <section id="comment">
             <h3>{"comment"}</h3>
@@ -154,6 +160,11 @@ export fun App(): Node {
             <p>{"A type whose values are one of a closed list of named cases, its variants, declared with "}<code>{"enum"}</code>{"."}</p>
             <p>Explained in <Xref page="book/ch06-01-enums">{"Enums"}</Xref>.</p>
         </section>
+        <section id="environment-variable">
+            <h3>{"environment variable"}</h3>
+            <p>{"A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option."}</p>
+            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
+        </section>
         <section id="escape">
             <h3>{"escape"}</h3>
             <p>{"A backslash and a character inside a String that stand for a special character, such as "}<code>{"\\n"}</code>{" for a line break."}</p>
@@ -168,6 +179,11 @@ export fun App(): Node {
             <h3>{"exhaustive"}</h3>
             <p>{"Said of a match that has an arm for every value its subject can have, which the compiler checks."}</p>
             <p>Explained in <Xref page="book/ch06-02-match">{"Pattern matching with match"}</Xref>.</p>
+        </section>
+        <section id="exit-code">
+            <h3>{"exit code"}</h3>
+            <p>{"The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as \$? (or \$LASTEXITCODE in PowerShell)."}</p>
+            <p>Explained in <Xref page="tools/frog/overview">{"frog: overview, arguments and output"}</Xref>.</p>
         </section>
         <section id="extern">
             <h3>{"extern"}</h3>
@@ -353,6 +369,10 @@ export fun App(): Node {
             <h3>{"record"}</h3>
             <p>{"A value that groups named fields describing one thing, declared with "}<code>{"record"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/12-records">{"Grouping data: records"}</Xref>; also used in <Xref page="reference/items/records">{"Records"}</Xref>.</p>
+        </section>
+        <section id="registry">
+            <h3>{"registry"}</h3>
+            <p>{"A place packages are published to and downloaded from: a frogpkg server reached over HTTP, or a folder. frog picks one with --registry, FROG_REGISTRY, the manifest, ~/.frog/config, or the local folder ~/.frog/registry."}</p>
         </section>
         <section id="runtime-error">
             <h3>{"runtime error"}</h3>

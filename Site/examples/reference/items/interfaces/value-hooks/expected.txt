@@ -1,0 +1,7 @@
+error FLET1440: Interface 'Keyed' cannot declare value method contract 'equals'; equals and hashCode belong to concrete classes and structs.
+  --> main.flet:2:9
+  |
+2 |     fun equals(other: Any): Bool
+  |         ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

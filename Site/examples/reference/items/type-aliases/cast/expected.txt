@@ -1,0 +1,7 @@
+error FLET1470: This cast can never succeed: an 'UserId' is never an 'Int'. Read its value with '.value'.
+  --> main.flet:3:7
+  |
+3 | print(id as Int)
+  |       ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1470 shows why, with an example and its fix.

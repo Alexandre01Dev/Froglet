@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/comments/unterminated", "expectCodes": ["FLET1005"], "expectExit": 1 }

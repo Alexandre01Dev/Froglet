@@ -1,0 +1,1 @@
+record Settings { volume: Int = 5 }

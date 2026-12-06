@@ -1,0 +1,3 @@
+type UserId = Int
+UserId id = UserId(3)
+print(id as Int)

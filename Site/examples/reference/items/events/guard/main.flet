@@ -1,0 +1,5 @@
+event scored(points: Int)
+on scored(points) when points > 5 {
+    print(points)
+}
+emit scored(7)

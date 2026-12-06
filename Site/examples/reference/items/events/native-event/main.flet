@@ -1,0 +1,3 @@
+on game.update(dt) {
+    print(dt)
+}

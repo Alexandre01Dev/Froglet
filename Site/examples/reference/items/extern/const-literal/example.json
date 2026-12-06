@@ -1,0 +1,1 @@
+{ "id": "reference/items/extern/const-literal", "expectCodes": ["FLET1202","FLET1861"], "expectExit": 1 }

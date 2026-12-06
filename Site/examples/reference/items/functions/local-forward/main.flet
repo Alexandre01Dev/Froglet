@@ -1,0 +1,6 @@
+fun outer(): Int {
+    fun a(): Int { return b() }     // b is declared after a
+    fun b(): Int { return 1 }
+    return a()
+}
+print(outer())

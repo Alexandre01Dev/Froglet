@@ -14,6 +14,7 @@ capture-cell	capture cell	The shared storage a captured variable lives in, so th
 class	class	A type whose values are objects with an identity and fields that can change; variables share an object rather than copy it.
 closure	closure	A function value together with the variables it captured from the code around it, which it shares with that code.
 command	command	One line typed in a terminal and confirmed with Enter.
+command-line-option	command line option	A word that starts with -- (or one -) given to a command to change what it does: a flag such as --plain, or an option with a value such as --port 8080.
 comment	comment	A note for people in a program, starting with `//`, which the computer skips.
 compile-error	compile error	A mistake the compiler finds before the program runs; nothing runs, and its code starts with FLET1.
 compiler	compiler	The part of `frog` that reads and checks the whole program before it runs.
@@ -27,9 +28,11 @@ diagnostic-code	diagnostic code	The code at the start of an error message, such 
 edition	edition	The set of rules a file is checked under: gradual, the default, or strict.
 element	element	One of the values held in a list.
 enum	enum	A type whose values are one of a closed list of named cases, its variants, declared with `enum`.
+environment-variable	environment variable	A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option.
 escape	escape	A backslash and a character inside a String that stand for a special character, such as `\n` for a line break.
 event	event	A typed signal declared with event, sent with emit, and received by every on handler for it.
 exhaustive	exhaustive	Said of a match that has an arm for every value its subject can have, which the compiler checks.
+exit-code	exit code	The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as $? (or $LASTEXITCODE in PowerShell).
 extern	extern	A declaration of a function of a C library: its Froglet signature, with no body.
 field	field	One named value inside a record, such as the `name` of a `Pet`.
 float	float	The type `Float`: a number written with a decimal point, such as `3.5`.
@@ -65,6 +68,7 @@ program	program	A list of instructions for a computer, written in a file.
 programming-language	programming language	A written language with strict rules in which people write programs.
 range	range	The numbers from a start up to an end left out, written `1..5`, used by `for` loops.
 record	record	A value that groups named fields describing one thing, declared with `record`.
+registry	registry	A place packages are published to and downloaded from: a frogpkg server reached over HTTP, or a folder. frog picks one with --registry, FROG_REGISTRY, the manifest, ~/.frog/config, or the local folder ~/.frog/registry.
 runtime-error	runtime error	A mistake found while the program runs; the program stops at that line, and its code starts with FLET2 or higher.
 scope	scope	The part of a program where a name can be used.
 source-code	source code	The text of a program as a person writes it.

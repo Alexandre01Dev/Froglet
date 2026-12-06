@@ -1,0 +1,3 @@
+on scored(points) {
+    print(points)
+}

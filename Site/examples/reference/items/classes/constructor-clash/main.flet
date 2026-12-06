@@ -1,0 +1,4 @@
+class Point {
+    static var origin: Int = 0
+    init origin() { }               // shares the static namespace
+}
