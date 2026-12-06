@@ -16,7 +16,13 @@ public enum FrogTemplateKind
     Game,
 
     /// <summary>A web site served by the <c>http</c> module.</summary>
-    Web
+    Web,
+
+    /// <summary>
+    /// A pack (Docs/DESIGN-PACKS.md): no code, a manifest whose <c>packages { }</c> lists the packages it brings,
+    /// filled by <c>frog add</c>. It has nothing to run or test; <c>frog publish</c> refuses it while it brings nothing.
+    /// </summary>
+    Pack
 }
 
 /// <summary>One file of a template: its path relative to the project, its text, and what it is for.</summary>
@@ -26,13 +32,14 @@ public enum FrogTemplateKind
 public sealed record FrogTemplateFile(string Path, string Content, string Description);
 
 /// <summary>
-/// The project templates. Each one compiles without a diagnostic, runs with <c>frog run</c> and passes
-/// <c>frog test</c> exactly as generated (asserted by <c>FrogTemplateTests</c>).
+/// The project templates. Each one with code compiles without a diagnostic, runs with <c>frog run</c> and passes
+/// <c>frog test</c> exactly as generated; the pack, which has no code, loads without a diagnostic (asserted by
+/// <c>FrogTemplateTests</c>).
 /// </summary>
 public static class FrogTemplates
 {
     /// <summary>Template names as typed after <c>--template</c>, in the order the help lists them.</summary>
-    public static IReadOnlyList<string> Names { get; } = ["app", "lib", "game", "web"];
+    public static IReadOnlyList<string> Names { get; } = ["app", "lib", "game", "web", "pack"];
 
     public const string GitIgnoreText = "# Installed packages: frog install recreates them from frog.lock.\n.frog/\n";
 
@@ -52,6 +59,9 @@ public static class FrogTemplates
             case "web" or "site":
                 kind = FrogTemplateKind.Web;
                 return true;
+            case "pack":
+                kind = FrogTemplateKind.Pack;
+                return true;
             default:
                 kind = default;
                 return false;
@@ -63,6 +73,7 @@ public static class FrogTemplates
         FrogTemplateKind.Lib => "lib",
         FrogTemplateKind.Game => "game",
         FrogTemplateKind.Web => "web",
+        FrogTemplateKind.Pack => "pack",
         _ => "app"
     };
 
@@ -72,6 +83,7 @@ public static class FrogTemplates
         FrogTemplateKind.Lib => "a library to publish, with a try-out and a test",
         FrogTemplateKind.Game => "a game loop in the terminal, rules kept apart and tested",
         FrogTemplateKind.Web => "a web site served by the http module",
+        FrogTemplateKind.Pack => "a pack: no code, packages brought together under one name",
         _ => "a program, a reusable module and its test"
     };
 
@@ -88,6 +100,7 @@ public static class FrogTemplates
             FrogTemplateKind.Lib => Library(name),
             FrogTemplateKind.Game => Game(name),
             FrogTemplateKind.Web => Web(name),
+            FrogTemplateKind.Pack => Pack(name),
             _ => Application(name)
         };
     }
@@ -100,6 +113,8 @@ public static class FrogTemplates
     {
         if (!FletPackageMetadata.IsValidName(name))
             throw new ArgumentException($"'{name}' is not a valid package name.", nameof(name));
+        if (kind == FrogTemplateKind.Pack)
+            return PackManifest(name, Description(kind), "MIT");
         return Manifest(name, Description(kind), startup && kind != FrogTemplateKind.Lib);
     }
 
@@ -108,8 +123,36 @@ public static class FrogTemplates
         FrogTemplateKind.Lib => "A Froglet library",
         FrogTemplateKind.Game => "A Froglet game",
         FrogTemplateKind.Web => "A web site in Froglet",
+        FrogTemplateKind.Pack => "A Froglet pack",
         _ => "A Froglet program"
     };
+
+    /// <summary>
+    /// A pack's manifest (Docs/DESIGN-PACKS.md §1): the <c>pack</c> header, what describes it, and an empty
+    /// <c>packages { }</c> that <c>frog add</c> fills. It has no <c>include</c> or <c>startup</c>: a pack has no code.
+    /// </summary>
+    /// <param name="name">A valid package name; publishing wants it in full, owner first (<c>frogengine.gamekit</c>).</param>
+    /// <param name="description">One sentence.</param>
+    /// <param name="license">An SPDX id, or null for no license line (a registry then refuses it).</param>
+    public static FrogTemplateFile PackManifest(string name, string description, string? license) => new(
+        FletProjectManifest.DefaultFileName,
+        $$"""
+        // {{FletProjectManifest.DefaultFileName}} — the manifest of the pack '{{name}}' (Docs/PACKAGES.md, "Packs").
+        // A pack has no code: it brings packages, which a project that adds it imports by their own names.
+        pack {{name}} {
+            version     = "0.1.0"
+            froglet     = "{{FletLanguageVersion.Current.ToString(2)}}"
+            description = {{FletManifestMigration.Quote(description)}}
+        {{(license is null ? "" : $"    license     = {FletManifestMigration.Quote(license)}\n")}}
+            // What its packages may use, all together: a package that wants more is refused at publish and at
+            // install. frog publish --dry-run says the line to write, for example: capabilities net fs
+
+            // The packages it brings, each owner first, added by 'frog add <owner.name>':
+            packages { }
+        }
+
+        """,
+        "the manifest: name, version, the packages it brings");
 
     // ───────────────────────────── shared pieces ─────────────────────────────
 
@@ -287,6 +330,44 @@ public static class FrogTemplates
             "configured registry. A published version never changes: raise `version` in the manifest to publish " +
             $"again. Other projects use it with `frog add {name}`.",
         ]),
+        GitIgnore(),
+    ];
+
+    // ───────────────────────────── pack ─────────────────────────────
+
+    private static IReadOnlyList<FrogTemplateFile> Pack(string name) =>
+    [
+        PackManifest(name, Description(FrogTemplateKind.Pack), "MIT"),
+        new("README.md",
+            $$"""
+            # {{name}}
+
+            A Froglet pack created by `frog new --kind pack`: no code, a list of packages brought together under one
+            name. A project that adds `{{name}}` gets every package it brings, and imports each by its own name
+            (`import frogengine.gpu.{Window};`); `import {{name}}` itself is an error (`FLET1748`).
+
+            ## Commands
+
+            | Command | What it does |
+            |---|---|
+            | `frog add <owner.name>` | brings a package: writes it in `packages { }` |
+            | `frog remove <owner.name>` | stops bringing it |
+            | `frog update` | moves the packages within their ranges, and says which have moved past them |
+            | `frog publish --dry-run` | checks the packages against the registry and shows what publishing would send |
+
+            ## Files
+
+            - `{{FletProjectManifest.DefaultFileName}}` — the manifest: name, version, `capabilities`, `packages { }`
+            - `.gitignore` — ignores `.frog/`, where `frog install` unpacks packages
+
+            ## Publishing
+
+            A pack is published once it brings at least one package, each written in full, owner first, published
+            and not yanked. Its `capabilities` line bounds what its packages may use together: `frog publish` and the
+            registry refuse a package that wants more, and so does `frog install` when a new version of one does.
+
+            """,
+            "how to fill the pack and publish it"),
         GitIgnore(),
     ];
 

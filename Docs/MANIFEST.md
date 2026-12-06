@@ -143,7 +143,7 @@ form (quoted in `project.pad`, bare in `froglet.fletproj`).
 | `FLET1524` | error | a known key in the wrong shape (`dependencies = …`, `version = 1.2`), an unknown key in a nested block |
 | `FLET1525` | error | a limit of §2 exceeded (also a pack's 64 packages) |
 | `FLET1526` | error | a project folder (`sources`, `site`, `public`) that is not a relative folder inside the project, or one named twice |
-| `FLET1749` | error | a pack holds what a pack cannot (code, native libraries, `forbid`, `dependencies`) or brings no package; a project has `packages { }` |
+| `FLET1749` | error | a pack holds what a pack cannot (code, native libraries, `forbid`, `dependencies`); a project has `packages { }` |
 
 Every check of a setting keeps its code (`FLET1513` name, `FLET1516` dependency, `FLET4206` capability…), anchored at
 the value's span.

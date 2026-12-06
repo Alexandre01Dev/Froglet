@@ -11,8 +11,8 @@ using Xunit;
 namespace Froglet.Tests;
 
 /// <summary>
-/// The promise of <c>frog new</c>: every template compiles without a diagnostic, runs, and passes its own
-/// tests exactly as generated.
+/// The promise of <c>frog new</c>: every template with code compiles without a diagnostic, runs, and passes its own
+/// tests exactly as generated; the pack, which has no code, loads without a diagnostic and waits for its packages.
 /// </summary>
 public sealed class FrogTemplateTests : IDisposable
 {
@@ -26,7 +26,8 @@ public sealed class FrogTemplateTests : IDisposable
             Directory.Delete(_root, recursive: true);
     }
 
-    public static TheoryData<FrogTemplateKind> Kinds => new(Enum.GetValues<FrogTemplateKind>());
+    /// <summary>The templates with code; the pack has its own tests below.</summary>
+    public static TheoryData<FrogTemplateKind> Kinds => new(Enum.GetValues<FrogTemplateKind>().Where(kind => kind != FrogTemplateKind.Pack));
 
     [Theory]
     [MemberData(nameof(Kinds))]
@@ -170,11 +171,76 @@ public sealed class FrogTemplateTests : IDisposable
         Assert.Contains(files, file => file.Path == "text_test.flet" && file.Content.Contains("import text.{greet};"));
     }
 
+    [Fact]
+    public void ThePackTemplateIsAnEmptyPackThatLoadsWithoutADiagnostic()
+    {
+        IReadOnlyList<FrogTemplateFile> files = FrogTemplates.Files(FrogTemplateKind.Pack, "demo");
+        Assert.Equal([FletProjectManifest.DefaultFileName, "README.md", ".gitignore"], files.Select(file => file.Path));
+        Assert.All(files, file =>
+        {
+            Assert.DoesNotContain('\r', file.Content);
+            Assert.EndsWith("\n", file.Content);
+            Assert.False(file.Content.EndsWith("\n\n", StringComparison.Ordinal), file.Path);
+            Assert.False(string.IsNullOrWhiteSpace(file.Description));
+        });
+
+        string directory = Scaffold(FrogTemplateKind.Pack);
+        FletProjectManifestResult parsed = FletProjectManifest.Parse(File.ReadAllText(Path.Combine(directory, FletProjectManifest.DefaultFileName)));
+        Assert.Empty(parsed.Diagnostics);
+        FrogProject project = FrogProject.LoadExact(directory);
+        Assert.True(project.Package.IsPack);
+        Assert.Equal("demo", project.Package.Name);
+        Assert.Equal("0.1.0", project.Package.Version?.ToString());
+        Assert.Equal("MIT", project.Package.License);
+        Assert.Empty(project.Manifest.Dependencies);
+        Assert.Null(project.Manifest.Startup);
+        Assert.Empty(FrogTestRunner.Discover(directory));
+    }
+
+    [Fact]
+    public void ThePackTemplateIsFilledByFrogAddAndNotPublishedEmpty()
+    {
+        string directory = Scaffold(FrogTemplateKind.Pack);
+        string manifest = Path.Combine(directory, FletProjectManifest.DefaultFileName);
+        FrogProject empty = FrogProject.LoadExact(directory);
+        FrogPackageException refusal = Assert.Throws<FrogPackageException>(() => FrogPublishRules.Validate(empty.Package, [FletProjectManifest.DefaultFileName]));
+        Assert.Equal("'demo' is a pack that brings no package yet.", refusal.Message);
+        Assert.Contains("frog add <owner.name>", refusal.Hint);
+
+        // frog add writes the member in the template's packages { }, its comments kept.
+        File.WriteAllText(manifest, FrogManifestEditor.SetDependency(File.ReadAllText(manifest), "frogengine.gpu", "^0.3.0"));
+        string written = File.ReadAllText(manifest);
+        Assert.Contains("packages {", written);
+        Assert.DoesNotContain("dependencies", written);
+        Assert.Contains("// The packages it brings", written);
+        FrogProject filled = FrogProject.LoadExact(directory);
+        Assert.Equal("frogengine.gpu", Assert.Single(filled.Manifest.Dependencies).Name);
+        FrogPublishRules.Validate(filled.Package, [FletProjectManifest.DefaultFileName, "README.md"]);
+    }
+
+    [Fact]
+    public void ThePackManifestHasNoProjectSettings()
+    {
+        string text = FrogTemplates.PackManifest("frogengine.gamekit", "Games, together", license: null).Content;
+        Assert.StartsWith("// ", text);
+        Assert.Contains("\npack frogengine.gamekit {\n", text);
+        Assert.Contains("description = \"Games, together\"", text);
+        Assert.DoesNotContain(text.Split('\n'), line => line.Contains("license", StringComparison.Ordinal) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
+        foreach (string setting in new[] { "include", "startup", "dependencies", "forbid" })
+            Assert.DoesNotContain(setting, text);
+        FletProjectManifestResult parsed = FletProjectManifest.Parse(text);
+        Assert.Empty(parsed.Diagnostics);
+        Assert.Null(parsed.Manifest!.Package.License);
+        // frog init has no folder of code to adopt as a pack: its manifest is the template's.
+        Assert.Equal(FrogTemplates.Files(FrogTemplateKind.Pack, "demo")[0], FrogTemplates.Manifest(FrogTemplateKind.Pack, "demo", startup: true));
+    }
+
     [Theory]
     [InlineData("app", FrogTemplateKind.App)]
     [InlineData("LIB", FrogTemplateKind.Lib)]
     [InlineData("Game", FrogTemplateKind.Game)]
     [InlineData(" web ", FrogTemplateKind.Web)]
+    [InlineData("pack", FrogTemplateKind.Pack)]
     public void TemplateNamesParse(string name, FrogTemplateKind expected)
     {
         Assert.True(FrogTemplates.TryParse(name, out FrogTemplateKind kind));

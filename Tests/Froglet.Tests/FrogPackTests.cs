@@ -126,12 +126,17 @@ public sealed class FrogPackTests : IDisposable
     }
 
     [Fact]
-    public void APackBringsAtLeastOnePackage()
+    public void AnEmptyPackLoadsButIsNotPublished()
     {
-        FletProjectManifestResult result = FletProjectManifest.Parse("pack frogengine.gamekit {\n    version = \"0.1.0\"\n}\n");
-        Diagnostic refusal = Assert.Single(result.Diagnostics);
-        Assert.Equal(FletPackManifest.Code, refusal.Code);
-        Assert.Contains("at least one", refusal.Message);
+        // frog new --kind pack makes one, frog add fills it: loading it is fine, publishing it is not.
+        FletProjectManifestResult result = FletProjectManifest.Parse(
+            "pack frogengine.gamekit {\n    version = \"0.1.0\"\n    license = \"MIT\"\n    packages { }\n}\n");
+        Assert.Empty(result.Diagnostics);
+        FletPackageMetadata pack = result.Manifest!.Package;
+        Assert.True(pack.IsPack);
+        Assert.Empty(pack.Dependencies);
+        FrogPackageException refusal = Assert.Throws<FrogPackageException>(() => FrogPublishRules.Validate(pack, [FletProjectManifest.DefaultFileName]));
+        Assert.Equal("'frogengine.gamekit' is a pack that brings no package yet.", refusal.Message);
     }
 
     [Fact]

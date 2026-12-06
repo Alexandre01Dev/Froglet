@@ -90,7 +90,7 @@ public static class FrogPackRules
             throw new FrogPackageException(
                 $"The pack '{name}' brings packages that use {string.Join(", ", missing.Select(capability => $"'{capability}'"))}, " +
                 $"which its capabilities line does not declare: {who}.",
-                $"Write 'capabilities {string.Join(", ", brought)}' in the pack: whoever adds it sees what it brings before installing.");
+                $"Write 'capabilities {string.Join(" ", brought)}' in the pack: whoever adds it sees what it brings before installing.");
         }
         return resolution;
     }

@@ -87,6 +87,24 @@ internal sealed partial class Cli
             string? languageLicense = AskLicense(ask, defaults.License);
             return Confirm(ask, defaults with { Name = name, Kind = kind, LanguageExtension = extension, License = languageLicense, Targets = ["vm"] });
         }
+        if (kind == "pack")
+        {
+            // A pack has no code: no targets, window, platforms or forbid to ask about, only what it brings.
+            string? packLicense = AskLicense(ask, defaults.License);
+            FrogProjectSpec pack = defaults with { Name = name, Kind = kind, Targets = ["vm"], Ui = false, Platforms = [], Forbid = [], License = packLicense };
+            string members = ask.Text("Packages it brings", "each in full, owner first (frogengine.gpu, or frogengine.gpu@^0.3.0), separated by commas; - for none yet",
+                defaults.Dependencies.Count == 0 ? "-" : string.Join(",", defaults.Dependencies),
+                answer => answer == "-" || answer.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .All(member => FrogProjectCreator.Check(pack with { Dependencies = [member] }) is null)
+                    ? null
+                    : "each package in full, owner first (frogengine.gpu, or frogengine.gpu@^0.3.0), separated by commas.");
+            return Confirm(ask, pack with
+            {
+                Dependencies = members == "-"
+                    ? []
+                    : members.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+            });
+        }
 
         IReadOnlyList<string> targets = ask.ChooseMany("Where does it run?", FrogProjectSchema.Targets,
             kind == "site" && defaults.Targets is ["vm"] ? ["web"] : defaults.Targets, allowNone: false);
@@ -151,6 +169,10 @@ internal sealed partial class Cli
         {
             yield return ("extension", spec.LanguageExtension ?? "." + spec.Name);
         }
+        else if (spec.Kind == "pack")
+        {
+            yield return ("packages", spec.Dependencies.Count == 0 ? "none yet (frog add)" : string.Join(", ", spec.Dependencies));
+        }
         else
         {
             yield return ("targets", string.Join(", ", spec.Targets));
@@ -172,6 +194,11 @@ internal sealed partial class Cli
         {
             if (spec.LanguageExtension is { } extension && extension != "." + spec.Name)
                 line.Append(" --extension ").Append(extension);
+        }
+        else if (spec.Kind == "pack")
+        {
+            foreach (string dependency in spec.Dependencies)
+                line.Append(" --dep ").Append(ShellWord(dependency));
         }
         else
         {
@@ -256,7 +283,8 @@ internal sealed partial class Cli
         if (spec.Ui)
             _out.Line("The window: " + Code("frog build --target web ui -o out") + " for a browser, " +
                       Code("frog build --lib ui/app.fletx --shared") + " for FrogLight.");
-        _out.Line(_out.Dim("Change any setting later: ") + Code("frog config") + _out.Dim(" (or frog config --gui)."));
+        if (spec.Kind != "pack")
+            _out.Line(_out.Dim("Change any setting later: ") + Code("frog config") + _out.Dim(" (or frog config --gui)."));
         if (dependencyError is not null)
         {
             Fail("The project was created, its packages were not added", dependencyError,

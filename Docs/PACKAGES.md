@@ -218,7 +218,9 @@ pack frogengine.gamekit {
   and `packages { }` in a project). It holds what describes it, its `capabilities` line and its packages; a README
   and `docs/` are welcome. The line format has no packs: a pack is written in the block.
 * **Its packages** are named in full (`owner.name`: an old name is refused, it is an alias that will go away), from
-  any owner, with a version range; a Git source is refused. At least one, at most 64 (`FLET1525`). A pack may bring
+  any owner, with a version range; a Git source is refused. At most 64 (`FLET1525`); none is fine while it is made
+  (`frog new kit --kind pack` writes an empty `packages { }` that `frog add` fills), but `frog publish` and every
+  registry refuse a pack that brings nothing. A pack may bring
   packs, four deep at most.
 * **A project imports the packages, never the pack**: `frog add frogengine.gamekit` writes one line, and the code
   says `import frogengine.gpu.{Window}`. `import frogengine.gamekit` is `FLET1748`, which names the packages to
@@ -685,7 +687,7 @@ downloads anything:
 | `FLET1739` | code of the project or of a package reaches a capability or a host module the project's `forbid` lines forbid |
 | `FLET1747` | an installed package is forbidden by the project's `forbid` lines (by name, or by a capability it declares or is granted) |
 | `FLET1748` | a module imports a pack, which has no code: import its packages |
-| `FLET1749` | a pack's manifest holds what a pack cannot (code, native libraries, `forbid`, `dependencies`), or brings no package; a project has `packages { }` |
+| `FLET1749` | a pack's manifest holds what a pack cannot (code, native libraries, `forbid`, `dependencies`); a project has `packages { }` |
 | `FLET3006` | at run time, an endpoint, a file or a variable that the project's `capability` lines (net, fs, fs-read, env) do not grant |
 
 Each message ends with what to run (`frog install`, `frog add …`). Projects without dependencies and without a
@@ -703,7 +705,7 @@ natives".
 
 | Command | What it does |
 |---------|--------------|
-| `frog new <name> [--template app\|lib\|game\|web]` | Creates a project in a new folder from a template: the manifest, `main.flet`, a module with its `*_test.flet`, a README and a `.gitignore` with `.frog/`. It runs and passes its tests as created. `--lib` is `--template lib`. |
+| `frog new <name> [--template app\|lib\|game\|web\|pack]` | Creates a project in a new folder from a template: the manifest, `main.flet`, a module with its `*_test.flet`, a README and a `.gitignore` with `.frog/`. It runs and passes its tests as created. `--lib` is `--template lib`. `--template pack` (or `--kind pack`) makes a pack instead: its manifest with an empty `packages { }`, a README and the `.gitignore`, no code; `--dep owner.name` brings a package, and a pack refuses `--ui`, `--targets`, `--platforms` and `--forbid`. |
 | `frog new` (no name, in a terminal) | Asks what to make, step by step, each question with a default, and prints the same command without questions (`frog new marsh --kind game --targets vm,native --ui …`). Every answer is also a flag: `--kind`, `--targets`, `--ui`, `--platforms`, `--forbid`, `--license`, `--description`, `--dep`; `--from-json` reads them as JSON. See [PROJECTS.md](PROJECTS.md). |
 | `frog config [list\|get\|set\|unset\|add\|remove\|apply\|schema]` | Reads and changes a project's settings afterwards, advanced ones included, through the same model as `frog new`: your comments and layout stay. Without a verb in a terminal, a menu. `frog project` is the same command. See [PROJECTS.md](PROJECTS.md). |
 | `frog init [folder] [--template …]` | Makes a project of the current (or named) folder: one that already holds `.flet` files only gains a manifest and a `.gitignore`; an empty one gets the whole template. |

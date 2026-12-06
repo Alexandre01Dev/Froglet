@@ -82,12 +82,8 @@ internal static class FletProjectManifestLoader
 
         state.Package.FinishCommands(source, state.Diagnostics);
         FletPackageMetadata packageMetadata = state.Package.Build();
-        if (state.IsPack && packageMetadata.Dependencies.Count == 0 && state.Diagnostics.Count == 0)
-        {
-            state.Diagnostics.Report(FletPackManifest.Code,
-                "A pack brings at least one package: packages { frogengine.gpu = \"^0.3.0\" }.",
-                source, new TextSpan(FletManifestSyntax.SkipBlanksAndComments(text, 0), FletManifestSyntax.PackHeader.Length));
-        }
+        // A pack that brings nothing yet loads: frog new makes one and frog add fills it. Publishing refuses it
+        // (FrogPublishRules.Validate), so no registry ever holds an empty pack.
         FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics,
             platformSettings.Capabilities);
         if (state.Diagnostics.Count > 0)
