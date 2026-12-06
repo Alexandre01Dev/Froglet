@@ -325,7 +325,7 @@ internal sealed class SourceModuleGraphBuilder
         foreach (ExcludeDeclarationSyntax exclude in
                  module.SyntaxTree.Root.Statements.OfType<ExcludeDeclarationSyntax>())
         {
-            module.ExcludedAutoIncludes.Add(exclude.ModuleQualifiedName);
+            module.ExcludedAutoIncludes.Add(_host.CanonicalModuleName(exclude.ModuleQualifiedName));
         }
 
         foreach (ImportDeclarationSyntax import in module.SyntaxTree.Root.Statements.OfType<ImportDeclarationSyntax>())
@@ -822,8 +822,11 @@ internal sealed class SourceModuleGraphBuilder
                     if (capability is not null && !allowed.Contains(capability, StringComparer.Ordinal) &&
                         reported.Add(capability + "|" + nativeModule))
                     {
+                        // The manifest line is quoted as written: 'include http' reaches module 'std.http'.
+                        string written = AutoIncludesOf(module).FirstOrDefault(include =>
+                            _host.CanonicalModuleName(include) == nativeModule) ?? nativeModule;
                         string what = import.IsAutomatic
-                            ? $"module '{nativeModule}' (the 'include {nativeModule}' line of its manifest)"
+                            ? $"module '{nativeModule}' (the 'include {written}' line of its manifest)"
                             : $"module '{nativeModule}'";
                         ReportCapability(module, capability, what, import.Span);
                     }
@@ -1315,7 +1318,7 @@ internal sealed class SourceModuleGraphBuilder
         HashSet<string> automaticNames = new(StringComparer.Ordinal);
         foreach (string includeName in AutoIncludesOf(module))
         {
-            if (module.ExcludedAutoIncludes.Contains(includeName))
+            if (module.ExcludedAutoIncludes.Contains(_host.CanonicalModuleName(includeName)))
                 continue;
 
             IReadOnlyList<NativeFunctionDescriptor> functions = _host.GetFunctionsForModule(includeName);
@@ -1359,7 +1362,9 @@ internal sealed class SourceModuleGraphBuilder
 
             _diagnostics.Report(
                 "FLET1504",
-                $"Auto-included native module '{include.ModuleName}' is not registered by the host.",
+                NotProvidedHere(include.ModuleName) is { } bundled
+                    ? $"Auto-included native module '{include.ModuleName}' is not registered by the host. {bundled}"
+                    : $"Auto-included native module '{include.ModuleName}' is not registered by the host.",
                 include.Source,
                 include.Span);
         }
@@ -1398,12 +1403,12 @@ internal sealed class SourceModuleGraphBuilder
     {
         HashSet<string> availableModules = module.SyntaxTree.Root.Statements
             .OfType<IncludeDeclarationSyntax>()
-            .Select(include => include.ModuleQualifiedName)
+            .Select(include => _host.CanonicalModuleName(include.ModuleQualifiedName))
             .ToHashSet(StringComparer.Ordinal);
         foreach (string includeName in AutoIncludesOf(module))
         {
-            if (!module.ExcludedAutoIncludes.Contains(includeName))
-                availableModules.Add(includeName);
+            if (!module.ExcludedAutoIncludes.Contains(_host.CanonicalModuleName(includeName)))
+                availableModules.Add(_host.CanonicalModuleName(includeName));
         }
 
         foreach (UseDeclarationSyntax use in module.SyntaxTree.Root.Statements.OfType<UseDeclarationSyntax>())
@@ -1453,7 +1458,7 @@ internal sealed class SourceModuleGraphBuilder
             }
 
             string? missingModule = manifest.RequiredModules.FirstOrDefault(
-                required => !availableModules.Contains(required));
+                required => !availableModules.Contains(_host.CanonicalModuleName(required)));
             if (missingModule is not null)
             {
                 Report(
@@ -1616,7 +1621,13 @@ internal sealed class SourceModuleGraphBuilder
                 pathSpan.Length > 0 ? pathSpan : span, out path);
         }
         FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
-        if (!installed.TryResolveImport(segments, out FletInstalledPackage? target, out int consumed) || target is null ||
+        bool isPackage = installed.TryResolveImport(segments, out FletInstalledPackage? target, out int consumed);
+        if (!isPackage && NotProvidedHere(string.Join('.', segments)) is { } notProvided)
+        {
+            Report("FLET1725", notProvided, module, pathSpan.Length > 0 ? pathSpan : span);
+            return false;
+        }
+        if (!isPackage || target is null ||
             ReferenceEquals(target, owner))
             return true;
 
@@ -1655,6 +1666,22 @@ internal sealed class SourceModuleGraphBuilder
         return TryResolvePlatformFile(
             FletInstalledPackageSet.ModuleBasePath(target.RootDirectory, target.Name, segments.Skip(consumed)) + ".flet", module,
             segments, pathSpan.Length > 0 ? pathSpan : span, out path);
+    }
+
+    /// <summary>
+    /// Why a module path that is neither registered nor a file names a bundled package's module
+    /// (Docs/DESIGN-BUNDLED-PACKAGES.md §4.1): it ships with Froglet, but the host compiling this program does not
+    /// provide it. Null when no bundled package claims the path.
+    /// </summary>
+    private string? NotProvidedHere(string moduleName)
+    {
+        if (Froglet.ProjectSystem.Bundled.FletBundledCatalog.Shipped.PackageOfModule(moduleName) is not { } package)
+            return null;
+        string build = _host.BuildTarget == FletBuildTarget.Web ? "web" : "native";
+        string platform = _platforms?.Platform ?? _host.Platform;
+        string runsOn = package.Platforms.Count > 0 ? $" It runs on {string.Join(", ", package.Platforms)}." : "";
+        return $"Module '{moduleName}' ships with Froglet in package '{package.Name}', but the host compiling this " +
+               $"program does not provide it (a {build} build for {platform}).{runsOn}";
     }
 
     /// <summary>

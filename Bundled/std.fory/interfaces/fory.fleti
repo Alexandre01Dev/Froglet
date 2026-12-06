@@ -1,4 +1,4 @@
-module fory;
+module std.fory;
 
 /// Library version: 0.1.0
 /// Froglet API: V1

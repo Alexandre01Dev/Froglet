@@ -1,4 +1,4 @@
-module codec;
+module std.codec;
 
 /// Library version: 0.1.0
 /// Froglet API: V1

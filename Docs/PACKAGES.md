@@ -621,6 +621,7 @@ downloads anything:
 | `FLET1733` | a locked package is missing from `.frog/packages` or differs from the lock |
 | `FLET1734` | a module imports a package it does not declare |
 | `FLET1735` | a package auto-includes a native module the host does not register |
+| `FLET1725` | a module of a package that ships with Froglet (`std.process`, `std.dom`…) the host compiling the program does not provide |
 | `FLET1736` | a package's code reaches a host module or an `extern` beyond its `capabilities` (also a project that declares the line, and every library at `frog publish`) |
 | `FLET1737` | an installed package declares a capability `frog.lock` does not grant it |
 | `FLET1738` | a package's path include (`include "../x.flet"`) leaves the package folder |

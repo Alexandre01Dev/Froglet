@@ -76,6 +76,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "trace" => Trace(),
             "diagnose" => await Diagnose(),
             "doc" => Doc(),
+            "bundled" => BundledCommand(),
             "key" => await Key(),
             "yank" => await Yank(),
             "login" => Login(),
@@ -96,7 +97,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "config", "migrate", "run", "build", "check", "test", "explain", "bind", "add", "remove", "install", "update", "publish", "search",
-        "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "key", "yank", "setup", "doctor", "help", "lower"
+        "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "bundled", "key", "yank", "setup", "doctor", "help", "lower"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project";
@@ -390,6 +391,10 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         if (_args.Positionals.Count == 0)
             throw new CliUsageException("name at least one package: frog add json  (or json@^1.2)");
+        // A package that ships with Froglet is explained, not added (Docs/DESIGN-BUNDLED-PACKAGES.md §4.4).
+        IReadOnlyList<string> specs = ExplainBundledAdds(_args.Positionals);
+        if (specs.Count == 0)
+            return 0;
         _ = AllowedCapabilities();
 
         FrogProject project = LoadProject(Environment.CurrentDirectory);
@@ -405,7 +410,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         using (RegistryScope scope = new(OpenRegistry(project)))
         {
             TimeSpan cooldown = allowNew ? TimeSpan.Zero : FrogCooldown.For(scope.Registry);
-            foreach (string spec in _args.Positionals)
+            foreach (string spec in specs)
             {
                 if (IsFolderSpec(spec))
                 {
@@ -579,6 +584,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         string text = original;
         foreach (string name in _args.Positionals)
         {
+            RefuseBundledRemove(name);
             text = FrogManifestEditor.RemoveDependency(text, name, out bool removed);
             if (!removed)
             {
@@ -688,6 +694,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private async Task<int> Search()
     {
         string query = string.Join(' ', _args.Positionals);
+        int bundled = PrintBundledMatches(query);
         string? projectRoot = FrogProject.FindRoot(Environment.CurrentDirectory);
         FrogProject? project = projectRoot is null ? null : TryLoad(projectRoot);
         using RegistryScope scope = new(OpenRegistry(project));
@@ -708,6 +715,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         if (hits.Count == 0)
         {
+            if (bundled > 0)
+                return 0;
             _out.Line(query.Length == 0
                 ? $"The registry {DisplayRegistry(scope.Registry)} is empty so far."
                 : $"No package matches '{query}' in {DisplayRegistry(scope.Registry)}.");

@@ -405,7 +405,7 @@ public sealed class NativeNavigationTests : IDisposable
             ["textDocument"] = new JsonObject { ["uri"] = contractUri },
         });
         JsonElement module = Assert.Single(symbols.EnumerateArray());
-        Assert.Equal("http", module.GetProperty("name").GetString());
+        Assert.Equal("std.http", module.GetProperty("name").GetString());
         JsonElement server = module.GetProperty("children").EnumerateArray()
             .Single(symbol => symbol.GetProperty("name").GetString() == "HttpServer");
         Assert.Contains(server.GetProperty("children").EnumerateArray(), member => member.GetProperty("name").GetString() == "listen");

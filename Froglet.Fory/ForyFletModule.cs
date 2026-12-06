@@ -26,7 +26,7 @@ namespace Froglet.Fory;
 /// </remarks>
 public sealed class ForyFletModule : IFletModule
 {
-    public const string ModuleName = "fory";
+    public const string ModuleName = "std.fory";
 
     /// <summary>A value that has no XLang form, or a registration that is refused.</summary>
     public const string EncodeFailed = "FLET3301";

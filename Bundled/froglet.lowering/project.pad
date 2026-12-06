@@ -1,0 +1,10 @@
+// The first-party lowering handlers that language-feature packages name in their features (spec §15.1).
+project froglet.lowering {
+    bundled
+    kind          feature
+    description = "The built-in lowering handlers: lazyInstance and generateEquality"
+    license     = "Froglet"
+    implementation {
+        lowering = ["Froglet.Extensions.FletLazyInstanceLoweringHandler", "Froglet.Extensions.FletGenerateEqualityLoweringHandler"]
+    }
+}
