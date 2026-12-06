@@ -26,6 +26,10 @@
     <PublishSingleFile>true</PublishSingleFile>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Precompiled code, so a command does not start by compiling the compiler: linux-x64, the IL tier lexing the
+         self-hosted compiler's 4 files, 2.33 s to 1.97 s, the front end 0.94 s to 0.78 s. The file grows from
+         43.9 MB to 57.7 MB. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <DebugType>none</DebugType>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <UseAppHost>true</UseAppHost>
