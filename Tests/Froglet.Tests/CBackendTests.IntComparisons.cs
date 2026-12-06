@@ -78,9 +78,10 @@ public sealed partial class CBackendTests
             print(twoToTheFiftyThree < big, twoToTheFiftyThree <= big, twoToTheFiftyThree == big,
                 9223372036854775807.0 > top, 9223372036854775807.0 <= top);
             print(dynamic(big, twoToTheFiftyThree), dynamic(twoToTheFiftyThree, big));
+            print(dynamic(1, 1.5), dynamic(1.5, 1));
             """;
 
-        Assert.Equal("""
+        string expected = """
             false false true true false true
             false false true true false true
             true true false false false true
@@ -91,13 +92,36 @@ public sealed partial class CBackendTests
             3 12
             false true true false true
             26 26
+            35 44
             status ok
-            """.ReplaceLineEndings("\n"), RunWholeProgramOnVm(source, out _));
+            """.ReplaceLineEndings("\n");
+        Assert.Equal(expected, RunWholeProgramOnVm(source, out _));
+        // The reference loop compares on its own, apart from the fast path.
+        Assert.Equal(expected, RunWholeProgramOnVm(source, out _, fastPath: false));
 
         // The comparison helper below skips the IL tier when it cannot compile the program; this one must.
         FletHost ilHost = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
         Assert.True(new FletIlCompiler(FletCompilation.Create(source, "program.flet").Compile(ilHost).Module!, ilHost)
             .CompileModule().IsSuccess);
         AssertTiersAgree(source);
+    }
+
+    /// <summary>
+    /// A value that is not a number on either side of an ordering is an error on the virtual machine, with the
+    /// fast path on or off, never a comparison of whatever bits the value holds.
+    /// </summary>
+    [Theory]
+    [InlineData("\"x\"", "1")]
+    [InlineData("1", "\"x\"")]
+    [InlineData("1.5", "true")]
+    public void OrderingANonNumberIsAnErrorOnTheVirtualMachine(string left, string right)
+    {
+        string source = $$"""
+            fun less(a: Any, b: Any): Bool { return a < b; }
+            print(less({{left}}, {{right}}));
+            """;
+
+        Assert.Equal("status FLET2001", RunWholeProgramOnVm(source, out _));
+        Assert.Equal("status FLET2001", RunWholeProgramOnVm(source, out _, fastPath: false));
     }
 }
