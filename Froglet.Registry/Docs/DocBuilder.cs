@@ -69,6 +69,22 @@ public sealed class DocBuilder(RegistryService registry)
         RunnableClosure closure = await registry.RunnableAsync(name, version, cancellation).ConfigureAwait(false);
         DocSite site = new(package, $"/docs/{name}/{version}/", new RunnableExample(name, version, closure.Runnable, closure.Reason));
 
+        (Dictionary<string, (byte[] Bytes, string Type)> files, byte[] listing) = Render(package, site, registry.Options.PublicUrl);
+        foreach ((string path, (byte[] bytes, string type)) in files)
+            await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, path), bytes, type, BlobCache.Immutable, cancellation).ConfigureAwait(false);
+        await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, "_files.json"), listing,
+            "application/json; charset=utf-8", BlobCache.Immutable, cancellation).ConfigureAwait(false);
+        await registry.Repository.SetDocStatusAsync(name, version, "built", cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Every file of a version's docs (the AI mode's Markdown and JSON, the site's models) and its <c>_files.json</c>:
+    /// what <see cref="BuildAsync"/> stores, and what <see cref="BundledDocs"/> keeps in memory for the packages that
+    /// ship with Froglet.
+    /// </summary>
+    public static (Dictionary<string, (byte[] Bytes, string Type)> Files, byte[] Listing) Render(
+        FrogDocPackage package, DocSite site, Uri? publicUrl)
+    {
         Dictionary<string, (byte[] Bytes, string Type)> files = new(StringComparer.Ordinal);
         // The AI mode, from the package as is.
         foreach (FrogDocPage page in package.Pages)
@@ -80,7 +96,7 @@ public sealed class DocBuilder(RegistryService registry)
         if (package.ApiJson is not null)
             files["api.json"] = (package.ApiJson, "application/json; charset=utf-8");
         files["api.md"] = (Encoding.UTF8.GetBytes(site.ApiMarkdown()), "text/markdown; charset=utf-8");
-        files["llms.txt"] = (Encoding.UTF8.GetBytes(LlmsTxt.ForVersion(package, registry.Options.PublicUrl)), "text/plain; charset=utf-8");
+        files["llms.txt"] = (Encoding.UTF8.GetBytes(LlmsTxt.ForVersion(package, publicUrl, site.UseLine)), "text/plain; charset=utf-8");
 
         // The registry's own models of the pages (Web/SiteModels), drawn in the site's frame when served (ui/docs.fletx).
         void Model(string key, SiteModels.DocBody body) =>
@@ -95,18 +111,14 @@ public sealed class DocBuilder(RegistryService registry)
         files["_nav.json"] = (JsonSerializer.SerializeToUtf8Bytes(site.Navigation(), ModelJson), "application/json; charset=utf-8");
         files["_search.json"] = (site.SearchIndex(), "application/json; charset=utf-8");
 
-        foreach ((string path, (byte[] bytes, string type)) in files)
-            await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, path), bytes, type, BlobCache.Immutable, cancellation).ConfigureAwait(false);
-        string listing = JsonSerializer.Serialize(new
+        byte[] listing = JsonSerializer.SerializeToUtf8Bytes(new
         {
             format = DocListing.CurrentFormat,
             files = files.Keys.Where(path => !IsReserved(path)).Order(StringComparer.Ordinal).ToArray(),
             first = package.Pages.FirstOrDefault()?.Path,
             modules = package.Modules.Select(module => module.Name).ToArray(),
         });
-        await registry.Blobs.PutAsync(BlobKeys.Doc(name, version, "_files.json"), Encoding.UTF8.GetBytes(listing),
-            "application/json; charset=utf-8", BlobCache.Immutable, cancellation).ConfigureAwait(false);
-        await registry.Repository.SetDocStatusAsync(name, version, "built", cancellation).ConfigureAwait(false);
+        return (files, listing);
     }
 
     /// <summary>How the models are written: as the site's pages read them (camelCase), nulls left out.</summary>
@@ -148,6 +160,9 @@ public sealed class DocSite
     private readonly Dictionary<string, FrogDocSymbol> _byName = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pages;
     private readonly MarkdownLinks _links;
+
+    /// <summary>What the AI pages say instead of the install line (a package that ships with Froglet), or null.</summary>
+    public string? UseLine { get; init; }
 
     public DocSite(FrogDocPackage package, string basePath, RunnableExample? runnable = null)
     {
@@ -331,7 +346,10 @@ public sealed class DocSite
     {
         StringBuilder text = new();
         text.Append("# API of ").Append(_package.Name).Append(' ').Append(_package.Version).Append("\n\n");
-        text.Append("Install: `frog add ").Append(_package.Name).Append('@').Append(_package.Version).Append("`\n\n");
+        if (UseLine is not null)
+            text.Append(UseLine).Append("\n\n");
+        else
+            text.Append("Install: `frog add ").Append(_package.Name).Append('@').Append(_package.Version).Append("`\n\n");
         foreach (FrogDocApiModule module in _package.Modules)
         {
             text.Append("## Module `").Append(module.Name).Append("`\n\n");
@@ -418,12 +436,12 @@ public static class LlmsTxt
 
     private static string Url(Uri? publicUrl, string path) => publicUrl is null ? path : new Uri(publicUrl, path).AbsoluteUri;
 
-    public static string ForVersion(FrogDocPackage package, Uri? publicUrl)
+    public static string ForVersion(FrogDocPackage package, Uri? publicUrl, string? use = null)
     {
         string root = $"/docs/{package.Name}/{package.Version}/";
         StringBuilder text = new();
         text.Append("# ").Append(package.Name).Append(' ').Append(package.Version).Append('\n');
-        text.Append("\nA Froglet library. Install it with `frog add ").Append(package.Name).Append("`.\n\n## Docs\n\n");
+        text.Append('\n').Append(use ?? $"A Froglet library. Install it with `frog add {package.Name}`.").Append("\n\n## Docs\n\n");
         foreach (FrogDocPage page in package.Pages.Take(200))
             text.Append("- [").Append(DocBuilder.OneLine(page.Title)).Append("](").Append(Url(publicUrl, root + page.Path)).Append(")\n");
         text.Append("- [API reference](").Append(Url(publicUrl, root + "api.md")).Append("): every module and symbol, with signatures\n");

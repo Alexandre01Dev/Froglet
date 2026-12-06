@@ -4,6 +4,7 @@ project std.process {
     license     = "Froglet"
     capabilities  process
     platforms     windows, macos, linux, android
+    tiers         vm, il
     modules       std.process
     implementation {
         module = "Froglet.StandardLibrary.Process.StandardProcessModule"

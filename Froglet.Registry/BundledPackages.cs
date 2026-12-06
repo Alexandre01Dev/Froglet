@@ -87,10 +87,12 @@ public sealed class BundledPackages
         ["keywords"] = package.Keywords,
         ["capabilities"] = package.Capabilities,
         ["platforms"] = package.Platforms,
+        ["tiers"] = package.Tiers,
         ["modules"] = package.Modules,
         ["aliases"] = package.Aliases,
         ["include"] = IncludeLine(package),
         ["page"] = "/packages/" + package.Name,
+        ["docs"] = Docs.BundledDocs.Url(package.Name, FrogletVersion),
     };
 
     /// <summary>What v1 answers for a toolchain name: frog explains it, an older frog fails as for any unknown name.</summary>

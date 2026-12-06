@@ -2,6 +2,7 @@ project std.actors {
     bundled
     description = "Actors with typed mailboxes, send and call, supervisors with restart strategies, a registry by name"
     license     = "Froglet"
+    tiers         vm
     modules       std.actors
     implementation {
         generated = "Froglet.StandardLibrary.Actors.StandardActorsModule"

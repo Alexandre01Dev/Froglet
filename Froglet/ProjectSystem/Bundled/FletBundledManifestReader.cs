@@ -29,6 +29,7 @@ public static class FletBundledManifestReader
     private const string KeywordsKey = "keywords";
     private const string CapabilitiesKey = "capabilities";
     private const string PlatformsKey = "platforms";
+    private const string TiersKey = "tiers";
     private const string ModulesKey = "modules";
     private const string InternalKey = "internal";
     private const string AliasesKey = "aliases";
@@ -93,6 +94,7 @@ public static class FletBundledManifestReader
         List<string> keywords = [];
         List<string> capabilities = [];
         List<string> platforms = [];
+        List<string> tiers = [];
         List<string> modules = [];
         List<string> internalModules = [];
         List<string> aliases = [];
@@ -139,6 +141,10 @@ public static class FletBundledManifestReader
                     break;
                 case PlatformsKey:
                     platforms = context.Names(entry, IsSegment, "a platform is a lowercase word");
+                    break;
+                case TiersKey:
+                    tiers = context.Names(entry, FletBundledTiers.IsKnown,
+                        "not a tier (" + string.Join(", ", FletBundledTiers.All) + ")");
                     break;
                 case ModulesKey:
                     modules = context.Names(entry, IsModuleName, "a module path is lowercase words joined by '.'");
@@ -189,6 +195,7 @@ public static class FletBundledManifestReader
             keywords,
             FletCapabilities.Normalize(capabilities),
             platforms,
+            FletBundledTiers.Normalize(tiers),
             modules,
             internalModules,
             aliases,
