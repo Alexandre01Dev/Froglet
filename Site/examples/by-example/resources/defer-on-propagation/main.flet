@@ -1,0 +1,13 @@
+fun check(n: Int): Result<Int, String> {
+    return if (n > 0) Ok(n) else Err("not positive")
+}
+
+fun both(a: Int, b: Int): Result<Int, String> {
+    defer print("both() is done")
+    var x = check(a)?
+    var y = check(b)?
+    return Ok(x + y)
+}
+
+print(both(1, 2))
+print(both(1, -2))

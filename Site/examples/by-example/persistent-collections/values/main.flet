@@ -1,0 +1,10 @@
+var a = PersistentList([1, 2, 3])
+var b = PersistentList<Int>().add(1).add(2).add(3)
+print(a == b)
+var seen = {}
+seen[a] = "first"
+print(seen[b])
+record Snapshot { turn: Int, cells: PersistentList<Int> }
+var s1 = Snapshot(turn: 1, cells: a)
+var s2 = Snapshot(turn: 1, cells: b)
+print(s1 == s2)

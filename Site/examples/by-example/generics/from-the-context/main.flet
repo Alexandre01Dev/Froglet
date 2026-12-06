@@ -1,0 +1,9 @@
+enum Maybe<T> { Some(T), Nothing }
+
+Maybe<Int> nothing = Maybe.Nothing
+fun parseDigit(text: String): Maybe<Int> {
+    var digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+    var at = digits.indexOf(text)
+    return if (at >= 0) Maybe.Some(at) else Maybe.Nothing
+}
+print(nothing, parseDigit("7"), parseDigit("x"))

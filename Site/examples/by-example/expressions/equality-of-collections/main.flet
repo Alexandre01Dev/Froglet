@@ -1,0 +1,6 @@
+var a = [1, 2]
+var b = [1, 2]
+var c = a
+print(a == b, a == c)
+c.add(3)
+print(a)

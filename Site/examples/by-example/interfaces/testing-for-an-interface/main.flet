@@ -1,0 +1,15 @@
+interface Swimmer { fun swim(): String }
+
+class Frog : Swimmer {
+    fun swim(): String { return "frog swims" }
+}
+class Rock {}
+
+List<Any> things = [Frog(), Rock(), "water"]
+for (thing in things) {
+    if (thing is Swimmer swimmer) {
+        print(swimmer.swim())
+    } else {
+        print("cannot swim")
+    }
+}

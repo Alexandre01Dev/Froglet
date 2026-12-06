@@ -1,0 +1,12 @@
+class Lamp {
+    var lit: Bool = false
+}
+
+fun switchOn(lamp: Lamp) {
+    lamp.lit = true
+}
+
+var desk = Lamp()
+var same = desk
+switchOn(same)
+print(desk.lit)

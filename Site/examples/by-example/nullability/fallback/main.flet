@@ -1,0 +1,4 @@
+Int? lives = 0
+String? title = ""
+Int? missing = null
+print(lives ?? 3, "[${title ?? "untitled"}]", missing ?? 3)

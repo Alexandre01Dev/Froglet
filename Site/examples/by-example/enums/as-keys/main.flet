@@ -1,0 +1,9 @@
+enum Suit { Hearts, Spades }
+
+var counts = {}
+counts[Suit.Hearts] = 3
+counts[Suit.Spades] = 1
+print(counts[Suit.Hearts], counts.length)
+var seen = Set<Suit>()
+seen.add(Suit.Hearts)
+print(seen.add(Suit.Hearts), seen.add(Suit.Spades))

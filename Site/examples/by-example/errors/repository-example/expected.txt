@@ -1,0 +1,5 @@
+Save failed: saves/slot-1.json
+Save attempt finished
+Required score: 7
+Missing score: SCORE_REQUIRED A score is required
+Narrowed save path: saves/slot-2.json

@@ -1,0 +1,4 @@
+class Pet { var name: String = "Kat" }
+
+Pet? pet = Pet()
+pet?.name = "Mo"

@@ -1,0 +1,13 @@
+fun double(n: Int): Int { return n * 2 }
+fun square(n: Int): Int { return n * n }
+
+fun applyAll(n: Int, steps: List<fun(Int): Int>): Int {
+    var value = n
+    for (step in steps) {
+        value = step(value)
+    }
+    return value
+}
+
+print(applyAll(3, [double, square]))
+print(applyAll(3, [square, double]))

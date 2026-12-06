@@ -1,0 +1,14 @@
+class Owner { var name: String = "Ada" }
+class Pet {
+    var name: String = "Kat"
+    var owner: Owner? = null
+}
+
+Pet? pet = Pet()
+print("${pet?.owner?.name}")
+var owned = Pet()
+owned.owner = Owner()
+pet = owned
+print("${pet?.owner?.name}")
+pet = null
+print("${pet?.name}", pet?.name ?? "no pet")

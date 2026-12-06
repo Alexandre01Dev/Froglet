@@ -1,0 +1,7 @@
+error FLET1472: 'as' does not convert numbers: a 'Float' never becomes an 'Int' by a cast. Convert it with Int(x), which truncates toward zero.
+  --> main.flet:2:13
+  |
+2 | Int whole = price as Int
+  |             ^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1472 shows why, with an example and its fix.

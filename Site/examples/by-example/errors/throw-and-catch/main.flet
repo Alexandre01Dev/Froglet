@@ -1,0 +1,14 @@
+fun divide(a: Int, b: Int): Int {
+    if (b == 0) {
+        throw Error("DIV_ZERO", "cannot divide ${a} by zero")
+    }
+    return a / b
+}
+
+try {
+    print(divide(10, 2))
+    print(divide(1, 0))
+    print("not reached")
+} catch (error: Error) {
+    print(error.code, "-", error.message)
+}

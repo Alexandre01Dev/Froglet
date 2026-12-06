@@ -1,0 +1,6 @@
+Duration blink = 250ms
+Duration wait = 2s + blink
+print(wait, wait > 2s, wait * 2)
+Angle quarter = 90deg
+print(quarter, 1turn)
+print(32px, 50%, 2em, typeOf(32px))

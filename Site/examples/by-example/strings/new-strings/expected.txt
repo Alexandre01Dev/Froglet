@@ -1,0 +1,4 @@
+[frog and toad]
+and toad
+fr0g and t0ad FROG AND TOAD mixed
+true false 17 13

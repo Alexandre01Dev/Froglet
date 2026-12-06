@@ -1,0 +1,5 @@
+record Point { x: Int, y: Int }
+
+var a = Point(x: 1, y: 2)
+var copy = a with {}
+print(copy, copy == a)

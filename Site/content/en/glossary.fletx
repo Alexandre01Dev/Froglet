@@ -66,7 +66,7 @@ export fun App(): Node {
         <section id="capability">
             <h3>{"capability"}</h3>
             <p>{"A permission a project must state before its program may reach something outside it, such as files or the network."}</p>
-            <p>Explained in <Xref page="learn/13-files-and-input">{"Reading input and files"}</Xref>; also used in <Xref page="learn/15-next-steps">{"Where to go next"}</Xref>, <Xref page="book/ch07-02-projects">{"Projects, packages and visibility"}</Xref>, <Xref page="book/ch20-capabilities">{"Capabilities: what a program may do"}</Xref>.</p>
+            <p>Explained in <Xref page="learn/13-files-and-input">{"Reading input and files"}</Xref>; also used in <Xref page="learn/15-next-steps">{"Where to go next"}</Xref>, <Xref page="book/ch07-02-projects">{"Projects, packages and visibility"}</Xref>, <Xref page="book/ch20-capabilities">{"Capabilities: what a program may do"}</Xref>, <Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>.</p>
         </section>
         <section id="capture-cell">
             <h3>{"capture cell"}</h3>
@@ -127,6 +127,11 @@ export fun App(): Node {
             <h3>{"contextual word"}</h3>
             <p>{"An identifier that the language reads as a word in one position only, such as "}<code>{"record"}</code>{" before a type name, and that stays a name everywhere else."}</p>
             <p>Explained in <Xref page="reference/lexical/tokens">{"Tokens, identifiers and keywords"}</Xref>.</p>
+        </section>
+        <section id="contract">
+            <h3>{"contract"}</h3>
+            <p>{"A type written on a variable, parameter, result or field, which every value reaching that place is checked against, when the program compiles and, for a value of unknown type, when it runs."}</p>
+            <p>Explained in <Xref page="reference/types/numbers">{"Numeric types"}</Xref>.</p>
         </section>
         <h2 id="letter-D">D</h2>
         <section id="declaration">
@@ -215,7 +220,7 @@ export fun App(): Node {
         <section id="gradual-typing">
             <h3>{"gradual typing"}</h3>
             <p>{"A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used."}</p>
-            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/ch02-guessing-game">{"Programming a guessing game"}</Xref>, <Xref page="book/ch03-01-variables">{"Variables, constants and scope"}</Xref>.</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/ch02-guessing-game">{"Programming a guessing game"}</Xref>, <Xref page="book/ch03-01-variables">{"Variables, constants and scope"}</Xref>, <Xref page="reference/types/overview">{"The type system"}</Xref>, <Xref page="reference/types/any">{"Any and dynamic values"}</Xref>.</p>
         </section>
         <h2 id="letter-I">I</h2>
         <section id="index">
@@ -317,6 +322,11 @@ export fun App(): Node {
             <p>{"A distinct type declared as "}<code>{"type Name = Underlying"}</code>{", holding a value of the underlying type that the checker never mixes with other types."}</p>
             <p>Explained in <Xref page="book/ch10-01-generics">{"Generic types and functions"}</Xref>; also used in <Xref page="reference/items/type-aliases">{"Type aliases and newtypes"}</Xref>.</p>
         </section>
+        <section id="nullable">
+            <h3>{"nullable"}</h3>
+            <p>{"Said of a type written with "}<code>{"?"}</code>{", such as "}<code>{"String?"}</code>{", whose variables may hold "}<code>{"null"}</code>{" as well as a value of the type."}</p>
+            <p>Explained in <Xref page="reference/types/nullable">{"Nullable types"}</Xref>.</p>
+        </section>
         <h2 id="letter-O">O</h2>
         <section id="output">
             <h3>{"output"}</h3>
@@ -414,12 +424,17 @@ export fun App(): Node {
         <section id="tier">
             <h3>{"tier"}</h3>
             <p>{"One of the ways a Froglet program can run: the virtual machine, typed IL, native C or the web build, each with its own speed and limits."}</p>
-            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/ch01-01-installation">{"Installation"}</Xref>, <Xref page="book/ch01-02-hello-world">{"Hello, world"}</Xref>, <Xref page="book/ch04-01-values-and-references">{"Values, references and memory"}</Xref>.</p>
+            <p>Explained in <Xref page="book/introduction">{"Introduction: who Froglet is for"}</Xref>; also used in <Xref page="book/ch01-01-installation">{"Installation"}</Xref>, <Xref page="book/ch01-02-hello-world">{"Hello, world"}</Xref>, <Xref page="book/ch04-01-values-and-references">{"Values, references and memory"}</Xref>, <Xref page="tools/frog/run">{"frog run"}</Xref>.</p>
         </section>
         <section id="token">
             <h3>{"token"}</h3>
             <p>{"The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break."}</p>
             <p>Explained in <Xref page="reference/lexical/tokens">{"Tokens, identifiers and keywords"}</Xref>.</p>
+        </section>
+        <section id="truthiness">
+            <h3>{"truthiness"}</h3>
+            <p>{"Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true."}</p>
+            <p>Explained in <Xref page="reference/types/bool">{"Bool"}</Xref>.</p>
         </section>
         <section id="type">
             <h3>{"type"}</h3>

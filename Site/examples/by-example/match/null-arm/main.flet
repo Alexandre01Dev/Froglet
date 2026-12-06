@@ -1,0 +1,8 @@
+fun shout(name: String?): String {
+    return match (name) {
+        null => "nobody",
+        _ => name.toUpper()
+    }
+}
+
+print(shout("kat"), shout(null))

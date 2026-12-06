@@ -1,0 +1,6 @@
+enum Mood { Calm, Hungry }
+record Toad { name: String, mood: Mood }
+
+var t = Toad(name: "Mo", mood: .Calm)
+var later = t with { mood: .Hungry }
+print(t, later)

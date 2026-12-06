@@ -1,0 +1,27 @@
+class DryPondError extends Error {
+    String pond
+}
+
+class FrozenPondError extends Error {}
+
+fun visit(pond: String) {
+    if (pond == "desert") {
+        throw DryPondError(pond)
+    }
+    if (pond == "tundra") {
+        throw FrozenPondError()
+    }
+    throw Error("UNKNOWN_POND", "no pond called " + pond)
+}
+
+for (pond in ["desert", "tundra", "lake"]) {
+    try {
+        visit(pond)
+    } catch (error: DryPondError) {
+        print("dry:", error.pond, "code", error.code)
+    } catch (error: FrozenPondError) {
+        print("frozen, code", error.code)
+    } catch (error: Error) {
+        print("other:", error.message)
+    }
+}

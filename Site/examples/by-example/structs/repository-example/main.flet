@@ -1,0 +1,43 @@
+struct Vec2 {
+    Float x = 0.0;
+    Float y = 0.0;
+
+    fun translate(dx: Float, dy: Float): Void {
+        this.x += dx;
+        this.y += dy;
+    }
+}
+
+class Counter {
+    private static Int value = 0;
+
+    static fun next(): Int {
+        Counter.value += 1;
+        return Counter.value;
+    }
+}
+
+fun translateCopy(value: Vec2): Void {
+    value.translate(100.0, 100.0);
+}
+
+fun translateOriginal(ref value: Vec2): Void {
+    value.translate(3.0, 4.0);
+}
+
+Vec2 first = Vec2();
+first.translate(1.0, 2.0);
+Vec2 second = first;
+Vec2 lookup = first;
+Map labels = {(first): "first position"};
+second.translate(10.0, 20.0);
+
+translateCopy(first);
+print("after copy:", first.x, first.y);
+
+translateOriginal(ref first);
+print("after ref:", first.x, first.y);
+print("second:", second.x, second.y);
+print("map key:", labels[lookup]);
+print("equal:", first == second);
+print("counter:", Counter.next(), Counter.next());

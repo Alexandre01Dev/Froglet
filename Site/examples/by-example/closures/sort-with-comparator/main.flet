@@ -1,0 +1,6 @@
+var words = ["newt", "frog", "axolotl", "toad"]
+words.sort(fun(a: String, b: String): Int => a.length - b.length)
+print(words)
+var numbers = [5, 3, 9, 1]
+numbers.sort(fun(a: Int, b: Int): Int => b - a)
+print(numbers)

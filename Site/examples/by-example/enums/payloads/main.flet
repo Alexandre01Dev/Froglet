@@ -1,0 +1,5 @@
+enum Shape { Dot, Circle(Float), Rect(Float, Float) }
+
+var shapes = [Shape.Dot, Shape.Circle(2.0), Shape.Rect(3.0, 4.0)]
+print(shapes)
+print(Shape.Circle(2.0) == Shape.Circle(2.0), Shape.Circle(2.0) == Shape.Circle(3.0))

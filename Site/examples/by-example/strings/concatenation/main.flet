@@ -1,0 +1,4 @@
+var first = "lily"
+var second = "pad"
+print(first + " " + second)
+print("level " + str(3) + ", speed " + String(2.5))

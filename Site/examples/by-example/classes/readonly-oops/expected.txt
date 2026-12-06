@@ -1,0 +1,7 @@
+error FLET1412: Readonly field 'id' can be written only inside class 'Badge'.
+  --> main.flet:7:7
+  |
+7 | badge.id = 7
+  |       ^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

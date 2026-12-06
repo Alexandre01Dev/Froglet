@@ -1,0 +1,6 @@
+var numbers = [5, 3, 9, 1]
+numbers.sort()
+print(numbers)
+var words = ["toad", "Frog", "axolotl"]
+words.sort()
+print(words)

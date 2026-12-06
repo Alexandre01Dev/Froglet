@@ -1,0 +1,80 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/primitives"]}>
+        <p>
+            A String is immutable Unicode text between double quotes. Its methods return new strings; none
+            changes the one it is called on.
+        </p>
+
+        <h2>Escapes</h2>
+        <Example id="by-example/strings/escapes"/>
+        <p>
+            A backslash starts an escape: <code>{"\\t"}</code>, <code>{"\\n"}</code>, <code>{"\\r"}</code>, a quote and a
+            backslash. Any other letter after a backslash is a compile error.
+        </p>
+
+        <h2>Interpolation</h2>
+        <Example id="by-example/strings/interpolation"/>
+        <p>
+            Any expression fits between <code>{"$"}{"{"}</code> and <code>{"}"}</code>, a nested string included,
+            and its value is shown as the function <code>print</code> would show it. Each expression is evaluated
+            once, from left to right. Write <code>{"\\\$"}</code> for a dollar sign before a brace; a dollar sign alone
+            stays as it is. The <Xref page="reference/lexical/strings">Reference page on strings</Xref> gives
+            every rule.
+        </p>
+
+        <h2>Joining strings</h2>
+        <Example id="by-example/strings/concatenation"/>
+        <p>
+            The operator <code>+</code> joins two strings. Another value is turned into text first with the
+            function <code>str</code>, or <code>String</code>, its other name.
+        </p>
+        <Example id="by-example/strings/concatenation-runtime-oops"/>
+        <p>
+            The operator <code>+</code> never turns a number into text. Here the compiler lets the line through,
+            and the program stops when it reaches it; with a typed <code>Int count</code> the same mistake is
+            refused before the program runs.
+        </p>
+
+        <h2>Searching</h2>
+        <Example id="by-example/strings/searching"/>
+        <p>
+            Searches compare characters exactly, case included. The method <code>indexOf</code> answers -1 when
+            the text is absent.
+        </p>
+
+        <h2>Making new strings</h2>
+        <Example id="by-example/strings/new-strings"/>
+        <p>
+            The method <code>substring</code> takes a start and a count of characters, or only a start to go to
+            the end. The method <code>replace</code> replaces every occurrence. The properties <code>isEmpty</code> and <code>length</code> are
+            read without parentheses.
+        </p>
+        <Example id="by-example/strings/substring-bounds"/>
+        <p>
+            A substring that would run past the end stops the program instead of being cut short.
+        </p>
+
+        <h2>Length and bytes</h2>
+        <Example id="by-example/strings/length-and-bytes"/>
+        <p>
+            The property <code>length</code> counts UTF-16 code units, so the frog emoji counts 2. The
+            property <code>utf8Length</code> counts the bytes of the UTF-8 form, which the
+            functions <code>toUtf8</code> and <code>fromUtf8</code> convert to and from.
+        </p>
+
+        <h2>Formatting</h2>
+        <Example id="by-example/strings/formatting"/>
+        <p>
+            There is no format function or padding method: build the text yourself. Strings have no indexing, no
+            ordering with <code>{"<"}</code> and no split either, so a loop over the text uses the methods above.
+        </p>
+
+        <p>
+            More: <Xref page="book/ch04-03-strings">Strings</Xref> in the Book; <Xref page="reference/lexical/strings">String literals</Xref> and <Xref page="reference/types/text">Text</Xref> in the Reference; <Xref page="std/utf8">std.utf8</Xref>.
+        </p>
+    </Page>;
+}

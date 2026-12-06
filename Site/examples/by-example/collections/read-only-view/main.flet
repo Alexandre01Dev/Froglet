@@ -1,0 +1,12 @@
+fun sum(values: ReadList<Int>): Int {
+    var total = 0
+    for (v in values) {
+        total += v
+    }
+    return total
+}
+
+List<Int> scores = [3, 4]
+ReadList<Int> view = scores
+scores.add(5)
+print(sum(view), view.length, view[:])

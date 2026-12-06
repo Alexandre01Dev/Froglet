@@ -1,0 +1,103 @@
+// covers: examples.casts-constructors
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/classes"]}>
+        <p>
+            Froglet keeps two operations apart. A conversion such as <code>Int(x)</code> makes a new value of
+            another type. A cast such as <code>x as Frog</code> makes no new value: it checks that the value
+            already is a Frog, and lets the compiler treat it as one.
+        </p>
+
+        <h2>Conversions</h2>
+        <Example id="by-example/casts/conversions"/>
+        <p>
+            The function <code>Int</code> truncates a Float toward zero, the function <code>Float</code> turns any
+            number into a Float, and the function <code>String</code> gives the text that <code>print</code> shows.
+        </p>
+        <Example id="by-example/casts/number-cast-oops"/>
+        <p>
+            A cast never converts a number, so a cast between two number types is refused and the message names
+            the conversion to write instead.
+        </p>
+
+        <h2>Casting down with as</h2>
+        <Example id="by-example/casts/downcast"/>
+        <p>
+            The variable <code>pet</code> is declared as an Animal and holds a Frog. The cast checks the value
+            when the program runs and gives it the static type Frog.
+        </p>
+        <Example id="by-example/casts/downcast-fails"/>
+        <p>
+            When the value is not a Frog, the cast stops the program with <Diag code="FLET2012"/>: it never hands over a value of
+            the wrong class. The error can be caught like any other:
+        </p>
+        <Example id="by-example/casts/catch-failed-cast"/>
+
+        <h2>as? gives null instead</h2>
+        <Example id="by-example/casts/safe-cast"/>
+        <p>
+            The cast <code>as?</code> gives the value or null, so its type is nullable. The parentheses are
+            needed: the operator <code>?.</code> reads the field only when the cast succeeded, and the
+            operator <code>??</code> supplies the default.
+        </p>
+
+        <h2>Values of type Any</h2>
+        <Example id="by-example/casts/from-any"/>
+        <p>
+            A raw Map holds values of type Any, as a decoded document does. Each read is cast to the type the
+            program expects, and the cast <code>as?</code> tests without failing.
+        </p>
+
+        <h2>is narrows a variable</h2>
+        <Example id="by-example/casts/is-narrows"/>
+        <p>
+            After <code>animal is Frog</code> is true, the variable is a Frog inside the branch: no cast is needed.
+            A branch that returns when the test fails narrows the rest of the function. The
+            form <code>pet is Frog frog</code> tests and binds a new name in one step.
+        </p>
+
+        <h2>Type patterns</h2>
+        <Example id="by-example/casts/type-patterns"/>
+        <p>
+            In a match, an arm such as <code>Frog f</code> matches a value of that type and binds it. Arms are
+            tried in order, so the most specific class comes first; a match on types always needs the
+            arm <code>_</code>, since a class may gain subclasses.
+        </p>
+
+        <h2>Casts the compiler refuses</h2>
+        <Example id="by-example/casts/impossible-oops"/>
+        <p>
+            A cast that can never succeed is a compile error. So is the C-style cast, which Froglet does not have:
+        </p>
+        <Example id="by-example/casts/c-style-oops"/>
+        <Example id="by-example/casts/redundant-warning"/>
+        <p>
+            A cast that cannot fail compiles and runs, and the compiler warns that it is redundant
+            with <Diag code="FLET1471"/> on the error output.
+        </p>
+
+        <h2>Overloads chosen when the program runs</h2>
+        <Example id="by-example/casts/overload-choice"/>
+        <p>
+            Two functions may share a name when no argument fits both. A typed argument picks its overload when
+            the program is compiled; a value of type Any is tested when the call runs. A cast picks the overload
+            in advance.
+        </p>
+
+        <h2>Constructors and overloads</h2>
+        <Example id="by-example/casts/constructors"/>
+        <p>
+            A class may have several unnamed <code>init</code> constructors that take different arguments, and
+            named constructors such as <code>Point.onAxis</code>. A constructor may first run one of its base
+            class's constructors with <code>super(…)</code>. Methods overload as functions do, and a named
+            constructor is also a function value. The page <Xref page="by-example/classes">Classes</Xref> shows
+            each of these alone.
+        </p>
+
+        <p>
+            More: <Xref page="book/ch10-03-overloads">Overloads</Xref> in the Book; <Xref page="reference/expressions/casts">Casts</Xref>, <Xref page="reference/types/conversions">Conversions</Xref> and <Xref page="reference/patterns">Patterns</Xref> in the Reference.
+        </p>
+    </Page>;
+}

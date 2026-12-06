@@ -1,0 +1,6 @@
+class Ticket {
+    var number: Int = 0
+    static fun show(): Int {
+        return this.number
+    }
+}

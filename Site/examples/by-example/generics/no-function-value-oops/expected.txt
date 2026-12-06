@@ -1,0 +1,7 @@
+error FLET1279: Generic function 'identity' cannot be used as a value; call it, or wrap the call in a non-generic function.
+  --> main.flet:5:9
+  |
+5 | var f = identity
+  |         ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

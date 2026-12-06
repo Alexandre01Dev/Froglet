@@ -1,0 +1,9 @@
+event rang(times: Int)
+
+on rang(times) {
+    print("handler sees", times)
+}
+
+print("before emit")
+emit rang(2)
+print("after emit")

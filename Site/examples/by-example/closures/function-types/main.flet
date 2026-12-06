@@ -1,0 +1,6 @@
+fun combine(a: Int, b: Int, how: fun(Int, Int): Int): Int {
+    return how(a, b)
+}
+
+print(combine(6, 3, fun(a: Int, b: Int): Int => a - b))
+print(combine(6, 3, fun(a: Int, b: Int): Int => a / b))

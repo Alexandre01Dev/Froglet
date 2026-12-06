@@ -1,0 +1,8 @@
+fun jump(name: String, height: Int = 1, times: Int = 1): String {
+    return "${name} jumps ${height} up, ${times} times"
+}
+
+print(jump("Kat"))
+print(jump("Kat", 3))
+print(jump("Kat", times: 2))
+print(jump(times: 4, name: "Mo", height: 2))

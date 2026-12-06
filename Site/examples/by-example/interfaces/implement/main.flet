@@ -1,0 +1,16 @@
+interface Speaker {
+    fun speak(): String
+}
+
+class Frog : Speaker {
+    fun speak(): String { return "croak" }
+}
+
+class Duck : Speaker {
+    fun speak(): String { return "quack" }
+}
+
+List<Speaker> choir = [Frog(), Duck(), Frog()]
+for (singer in choir) {
+    print(singer.speak())
+}

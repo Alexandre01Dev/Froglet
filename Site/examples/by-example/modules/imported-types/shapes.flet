@@ -1,0 +1,8 @@
+export enum Shape { Square(Float), Circle(Float) }
+
+export fun area(shape: Shape): Float {
+    return match (shape) {
+        Shape.Square(side) => side * side,
+        Shape.Circle(r) => 3.0 * r * r
+    }
+}

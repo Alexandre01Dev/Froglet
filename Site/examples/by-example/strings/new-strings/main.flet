@@ -1,0 +1,6 @@
+var text = "  frog and toad  "
+var clean = text.trim()
+print("[" + clean + "]")
+print(clean.substring(5, 3), clean.substring(9))
+print(clean.replace("o", "0"), clean.toUpper(), "MiXeD".toLower())
+print("".isEmpty, clean.isEmpty, text.length, clean.length)

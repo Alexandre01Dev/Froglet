@@ -22,6 +22,7 @@ component	component	In a .fletx file, a function that returns a Node, written as
 condition	condition	A question whose answer is a Bool, such as `age >= 18`, that decides what an `if` or a `while` does.
 constant	constant	A name declared with `const`, whose value cannot change.
 contextual-word	contextual word	An identifier that the language reads as a word in one position only, such as `record` before a type name, and that stays a name everywhere else.
+contract	contract	A type written on a variable, parameter, result or field, which every value reaching that place is checked against, when the program compiles and, for a value of unknown type, when it runs.
 declaration	declaration	The line that creates a name, such as `var score = 0` or `fun greet() { }`.
 diagnostic	diagnostic	A message from the compiler or the runtime with a severity, a stable code such as FLET1202, a position in the source and an explanation.
 diagnostic-code	diagnostic code	The code at the start of an error message, such as `FLET1202`, which names the kind of mistake.
@@ -58,6 +59,7 @@ method	method	A function that belongs to a value and is called after it and a do
 module	module	One source file of a program; its declarations are private to it unless marked export.
 named-constructor	named constructor	A constructor with its own name, declared `init name(...)` and called as `Type.name(...)`.
 newtype	newtype	A distinct type declared as `type Name = Underlying`, holding a value of the underlying type that the checker never mixes with other types.
+nullable	nullable	Said of a type written with `?`, such as `String?`, whose variables may hold `null` as well as a value of the type.
 output	output	What a program shows or writes when it runs.
 overload	overload	One of several functions, methods or constructors that share a name and differ in parameters so that no call fits two of them.
 package	package	A project published to a registry under a name and a version, which other projects can depend on and import.
@@ -78,6 +80,7 @@ terminal	terminal	A window where you type commands instead of clicking.
 test	test	A function whose name starts with test in a file whose name ends in _test.flet; frog test runs it, and it fails when it throws.
 tier	tier	One of the ways a Froglet program can run: the virtual machine, typed IL, native C or the web build, each with its own speed and limits.
 token	token	The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break.
+truthiness	truthiness	Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true.
 type	type	The kind of a value, such as `Int`, `String` or `Bool`, which decides what can be done with it.
 type-parameter	type parameter	A name such as T, declared between angle brackets by a generic function, record or enum, that stands for a type each use supplies.
 value	value	A piece of data a program works on, such as `42`, `"frog"` or `true`.

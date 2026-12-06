@@ -1,0 +1,6 @@
+print(7 + 2, 7 - 2, 7 * 2)
+print(7 / 2, -7 / 2)
+print(7 % 2, -7 % 2)
+Int largest = 9223372036854775807
+Int smallest = -9223372036854775807 - 1
+print(largest, smallest)

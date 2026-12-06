@@ -1,0 +1,13 @@
+error FLET1101: 'fun' is a keyword and cannot name a record field.
+  --> main.flet:4:5
+  |
+4 |     fun sum(): Int { return this.x + this.y }
+  |     ^^^
+
+error FLET1102: Expected an expression, found '}'.
+  --> main.flet:5:1
+  |
+5 | }
+  | ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1101 shows why, with an example and its fix.

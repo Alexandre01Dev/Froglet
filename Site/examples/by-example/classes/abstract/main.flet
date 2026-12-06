@@ -1,0 +1,13 @@
+abstract class Shape {
+    abstract fun area(): Float
+    fun report(): String { return "area ${this.area()}" }
+}
+
+class Square extends Shape {
+    var side: Float = 1.0
+    init(side: Float) { this.side = side }
+    override fun area(): Float { return this.side * this.side }
+}
+
+Shape s = Square(3.0)
+print(s.report())

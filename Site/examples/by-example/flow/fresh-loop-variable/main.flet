@@ -1,0 +1,7 @@
+var getters = []
+for (i in 0..3) {
+    getters.add(fun() => i)
+}
+for (getter in getters) {
+    print(getter())
+}
