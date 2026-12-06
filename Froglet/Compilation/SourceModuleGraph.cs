@@ -4,6 +4,7 @@ using Froglet.Compilation.Platforms;
 using Froglet.Extensions;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
+using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -75,26 +76,57 @@ internal sealed class SourceModule
 
     public Dictionary<string, FletFeatureManifest> ActiveFeatures { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Constant modules included by string path, by alias.</summary>
+    /// <summary>
+    /// Constants by the name the module reads them under: constant modules included by string path, by alias; a
+    /// source module's exported constants, by its alias (<see cref="ConstantModuleBinding.IsSourceModuleAlias"/>) or,
+    /// included or imported without one, each by its own name, and the module's own constants by theirs.
+    /// </summary>
     public Dictionary<string, ConstantModuleBinding> ConstantModules { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The constants this imported module exports (<c>export const NAME: Type = literal;</c>), by name. They are not
+    /// in <see cref="Exports"/>: each use is the literal itself, not a reference to a declaration.
+    /// </summary>
+    public Dictionary<string, FletConstantExport> ConstantExports { get; } = new(StringComparer.Ordinal);
 }
 
-/// <summary>A constant module bound to an alias by <c>include "file.ext" as alias</c>.</summary>
+/// <summary>
+/// Constants bound to a name: a constant module bound to an alias by <c>include "file.ext" as alias</c>, the exported
+/// constants of a source module bound to its alias, or one exported constant bound to its own name.
+/// </summary>
 internal sealed class ConstantModuleBinding
 {
     public ConstantModuleBinding(string alias, FletConstantModule module, string filePath, TextSpan includeSpan)
+        : this(alias, module, filePath, includeSpan, isSourceModuleAlias: false)
+    {
+    }
+
+    private ConstantModuleBinding(
+        string alias, FletConstantModule module, string filePath, TextSpan includeSpan, bool isSourceModuleAlias,
+        FletConstantExport? root = null)
     {
         Alias = alias;
         Module = module;
         FilePath = filePath;
         IncludeSpan = includeSpan;
-        Root = new FletConstantExport(
+        IsSourceModuleAlias = isSourceModuleAlias;
+        Root = root ?? new FletConstantExport(
             alias,
             module.Exports.Count == 0 ? FletConstantValue.FromMap([]) : null,
             module.TypeName,
             includeSpan,
             module.Exports);
     }
+
+    /// <summary>The exported constants of a source module included as <paramref name="alias"/>.</summary>
+    public static ConstantModuleBinding ForSourceModule(
+        string alias, IEnumerable<FletConstantExport> constants, string filePath, TextSpan includeSpan) =>
+        new(alias, new FletConstantModule(constants), filePath, includeSpan, isSourceModuleAlias: true);
+
+    /// <summary>One exported constant, read by its own name.</summary>
+    public static ConstantModuleBinding ForConstant(FletConstantExport constant, string filePath) =>
+        new(constant.Name, new FletConstantModule([constant]), filePath, constant.Span, isSourceModuleAlias: false,
+            root: constant);
 
     public string Alias { get; }
 
@@ -103,6 +135,12 @@ internal sealed class ConstantModuleBinding
     public string FilePath { get; }
 
     public TextSpan IncludeSpan { get; }
+
+    /// <summary>
+    /// Whether the alias names a source module, whose constants are only some of its members: the alias alone is no
+    /// value, and a member that is not a constant (a function) is resolved as the module's.
+    /// </summary>
+    public bool IsSourceModuleAlias { get; }
 
     /// <summary>The module itself as an export whose members are the module exports.</summary>
     public FletConstantExport Root { get; }
@@ -268,7 +306,8 @@ internal sealed class SourceModuleGraphBuilder
                     bool overload = export.Declaration is FunctionDeclarationSyntax &&
                         module.Exports.TryGetValue(exportName, out StatementSyntax? exported) &&
                         exported is FunctionDeclarationSyntax;
-                    if (!overload && !module.Exports.TryAdd(exportName, export.Declaration))
+                    if (module.ConstantExports.ContainsKey(exportName) ||
+                        !overload && !module.Exports.TryAdd(exportName, export.Declaration))
                     {
                         Report(
                             "FLET1304",
@@ -284,11 +323,28 @@ internal sealed class SourceModuleGraphBuilder
                     continue;
                 }
 
+                // `export const NAME: Type = literal;` in an imported module is a compile-time constant: each use
+                // is the literal itself (FROGLET_SPEC.md §15, "Exported constants").
+                if (export.Declaration is VariableDeclarationSyntax variable &&
+                    TryReadExportedConstant(variable, out FletConstantExport? constant))
+                {
+                    if (module.Exports.ContainsKey(constant!.Name) || module.ConstantExports.ContainsKey(constant.Name))
+                    {
+                        Report("FLET1304", $"Export '{constant.Name}' is already declared.", module, variable.Span);
+                        continue;
+                    }
+                    module.ConstantExports.Add(constant.Name, constant);
+                    // The module's own code reads it by its name, as an includer without an alias does.
+                    module.ConstantModules[constant.Name] =
+                        ConstantModuleBinding.ForConstant(constant, module.SyntaxTree.Text.FilePath);
+                    continue;
+                }
+
                 Report(
                     "FLET1305",
-                    "Only functions, event contracts, classes, structs, records, enums, newtypes, and interfaces " +
-                    "can be exported between source modules; variables can be exported from the entry module for " +
-                    "C# interop.",
+                    "Only functions, event contracts, classes, structs, records, enums, newtypes, interfaces, and " +
+                    "constants (`export const NAME: Type = literal;`, an Int, Float, String or Bool literal) can be " +
+                    "exported between source modules; variables can be exported from the entry module for C# interop.",
                     module,
                     export.Span);
                 continue;
@@ -315,6 +371,60 @@ internal sealed class SourceModuleGraphBuilder
                 Report("FLET1307", message, module, statement.Span);
             }
         }
+    }
+
+    /// <summary>
+    /// An exported constant of an imported module: <c>const</c>, a type of <c>Int</c>, <c>Float</c>, <c>String</c> or
+    /// <c>Bool</c> (written, or the literal's own), and a literal of that type, a number possibly negated. An Int
+    /// literal is a Float constant's exact value when the Float can hold it, as <c>Float x = 3;</c> converts it.
+    /// </summary>
+    private static bool TryReadExportedConstant(VariableDeclarationSyntax variable, out FletConstantExport? constant)
+    {
+        constant = null;
+        if (variable.Keyword?.Kind != SyntaxKind.ConstKeyword || variable.IsReference || variable.IsStatic ||
+            variable.IsPrivate || variable.IsReadonly)
+            return false;
+
+        object? literal = variable.Initializer switch
+        {
+            LiteralExpressionSyntax { Value: long or double or string or bool } value => value.Value,
+            UnaryExpressionSyntax
+            {
+                OperatorToken.Kind: SyntaxKind.MinusToken,
+                Operand: LiteralExpressionSyntax { Value: long or double } operand
+            } => operand.Value switch
+            {
+                long integer when integer != long.MinValue => -integer,
+                double number => -number,
+                _ => null
+            },
+            _ => null
+        };
+        if (literal is null)
+            return false;
+
+        string? declared = null;
+        if (variable.Type is { } type)
+        {
+            if (type.TypeArguments.Count != 0 || type.QuestionToken is not null || type.PathSegments.Count != 1)
+                return false;
+            declared = type.NameToken.Text;
+        }
+
+        FletConstantValue? value = (declared ?? Semantics.TypeAnalysisFacts.InferLiteralType(literal), literal) switch
+        {
+            (FletTypeFacts.Int, long integer) => FletConstantValue.FromInteger(integer),
+            (FletTypeFacts.Float, double number) => FletConstantValue.FromFloat(number),
+            (FletTypeFacts.Float, long integer) => FletConstantValue.FromFloat(integer),
+            (FletTypeFacts.String, string text) => FletConstantValue.FromString(text),
+            (FletTypeFacts.Bool, bool flag) => FletConstantValue.FromBoolean(flag),
+            _ => null
+        };
+        if (value is null)
+            return false;
+
+        constant = new FletConstantExport(variable.Identifier.Text, value, value.InferTypeName(), variable.Span);
+        return true;
     }
 
     private void VisitModule(SourceModule module, string key)
@@ -392,10 +502,16 @@ internal sealed class SourceModuleGraphBuilder
             return;
 
         IEnumerable<string> symbols = import.IsWildcard
-            ? target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal)
+            ? target.Exports.Keys.Concat(target.ConstantExports.Keys).OrderBy(name => name, StringComparer.Ordinal)
             : GetRequestedSymbols(import);
         foreach (string symbolName in symbols)
         {
+            if (target.ConstantExports.TryGetValue(symbolName, out FletConstantExport? constant))
+            {
+                AddConstantImport(module, import.Span, constant, target, importedNames);
+                continue;
+            }
+
             if (!target.Exports.ContainsKey(symbolName))
             {
                 Report(
@@ -520,6 +636,36 @@ internal sealed class SourceModuleGraphBuilder
                 null,
                 importedNames);
         }
+
+        if (target.ConstantExports.Count == 0)
+            return;
+        if (alias is not null)
+        {
+            // `alias.NAME` is the constant; the alias's other members are the module's functions and types.
+            module.ConstantModules[alias] = ConstantModuleBinding.ForSourceModule(
+                alias, target.ConstantExports.Values, target.SyntaxTree.Text.FilePath, include.Span);
+            return;
+        }
+        foreach (FletConstantExport constant in target.ConstantExports.Values.OrderBy(
+                     constant => constant.Name, StringComparer.Ordinal))
+            AddConstantImport(module, include.Span, constant, target, importedNames);
+    }
+
+    /// <summary>An exported constant read by its own name: imported, or included without an alias.</summary>
+    private void AddConstantImport(
+        SourceModule module,
+        TextSpan span,
+        FletConstantExport constant,
+        SourceModule target,
+        HashSet<string> importedNames)
+    {
+        if (!importedNames.Add(constant.Name) || module.ConstantModules.ContainsKey(constant.Name))
+        {
+            Report("FLET1308", $"Import name '{constant.Name}' is already declared.", module, span);
+            return;
+        }
+        module.ConstantModules[constant.Name] =
+            ConstantModuleBinding.ForConstant(constant, target.SyntaxTree.Text.FilePath);
     }
 
     /// <summary>Resolves <c>include "relative/path.ext" [as alias]</c>, relative to the including file.</summary>

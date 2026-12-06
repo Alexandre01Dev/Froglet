@@ -64,6 +64,12 @@ return g+(s>17||s<-3?d[0]+(d.length>1?"."+d.slice(1):"")+"E"+(e<0?"-":"+")+Strin
 const $fI=v=>{if(typeof v=="bigint")return v;const x=$fn(v);if(x===undefined)$E("FLET3002",`Int expects a number, but received '${$tn(v)}'.`);if(!(x>=-9223372036854775808&&x<9223372036854775808))$E("FLET2009",x!==x||x===Infinity||x===-Infinity?`Cannot convert ${$fs(x)} to Int.`:`Cannot convert ${$fs(x)} to Int: it is outside the Int range -9223372036854775808..9223372036854775807.`);const t=Math.trunc(x);return Number.isSafeInteger(t)?t+0:$B(BigInt(t))};
 //# fc fs E
 const $fc=(v,a,b)=>a!==a||b!==b||a>b?$E("FLET3002",`clamp requires minimum <= maximum, neither of them NaN, but received ${$fs(a)} and ${$fs(b)}.`):Math.min(Math.max(v,a),b);
+// std.math where the browser's Math is not C's: rn rounds a half away from zero (Math.round rounds -2.5 to -2) and keeps
+// -0 (round(-0.4) is -0); pw is pow with C's pow(1, y) = 1 and pow(-1, +-Infinity) = 1 (Math.pow gives NaN).
+//# rn
+const $rn=x=>x<0?-Math.round(-x):Math.round(x);
+//# pw
+const $pw=(x,y)=>x===1||x===-1&&(y===Infinity||y===-Infinity)?1:Math.pow(x,y);
 //# tf E
 const $tf=(x,d)=>{if(typeof d!="number"||d<0||d>20)$E("FLET3002","toFixed expects a number of digits from 0 to 20.");if(x!==x)return"NaN";if(x===Infinity)return"Infinity";if(x===-Infinity)return"-Infinity";if(Math.abs(x)<1e21)return x.toFixed(d);return BigInt(x).toString()+(d?"."+"0".repeat(d):"")};
 //# X I a s m d r E tn F fn fd fr

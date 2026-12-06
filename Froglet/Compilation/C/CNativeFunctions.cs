@@ -43,11 +43,12 @@ internal static class CNativeFunctions
 
     private static readonly ConcurrentDictionary<(string QualifiedName, int Arguments), Native> s_natives = new();
 
-    /// <summary>std.dom and std.json are entries of this table, declared by FletCDom; std's UTF-8 by FletCUtf8.</summary>
+    /// <summary>std.dom and std.json are entries of this table, declared by FletCDom; std's UTF-8 by FletCUtf8; std.math by FletCMath.</summary>
     static CNativeFunctions()
     {
         FletCDom.Register();
         FletCUtf8.Register();
+        FletCMath.Register();
     }
 
     /// <summary>

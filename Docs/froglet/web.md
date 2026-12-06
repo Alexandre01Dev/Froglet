@@ -231,7 +231,9 @@ JavaScript (blocks, loops, `if`/`else`; no interpreter loop, no `switch` on a pr
   - of Float and Int: `toFixed(digits)`;
   - of List: `length`, `last`, `add`, `removeAt`, `contains`, `indexOf`, `clear`, `pop`;
   - of Map: `length`, `containsKey`, `get`, `set`, `remove`, `clear`;
-- `std.platform`.
+- `std.platform`;
+- `std.math` (FROGLET_SPEC.md §13.8): the browser's `Math`, but for `round` (half away from zero, as on every backend)
+  and `pow` (C's: `pow(1.0, NaN)` and `pow(-1.0, Infinity)` are 1.0).
 
 The run-time errors are the VM's, with their codes:
 - overflow `FLET2003`;

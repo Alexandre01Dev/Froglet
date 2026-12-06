@@ -687,6 +687,43 @@ public sealed class WebBuildTests
         }
         """, expectedError: "FLET2009");
 
+    /// <summary>
+    /// std.math in a browser: Math's functions, with round half away from zero ($rn) and C's pow ($pw) where Math
+    /// differs. The exact functions are printed; the others, whose last bit two math libraries may disagree on, are
+    /// compared within a few ulps.
+    /// </summary>
+    [Fact]
+    public async Task StdMath_ComputesAndPrintsAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        include std.math as math;
+        fun near(a: Float, b: Float): Bool { return math.abs(a - b) <= math.abs(b) * 0.000000000000001; }
+        export fun main() {
+            const nan = math.sqrt(-1.0);
+            const inf = math.exp(1000.0);
+            const ninf = -inf;
+            print(math.PI, math.E, math.sqrt(2.25), math.sqrt(16), nan, math.sqrt(-0.0), math.sqrt(inf));
+            print(math.abs(-2.5), math.abs(-3), math.abs(-0.0), math.floor(-2.5), math.ceil(-2.5), math.ceil(-0.5), math.floor(ninf));
+            print(math.round(2.5), math.round(-2.5), math.round(0.5), math.round(1.5), math.round(-1.5), math.round(-0.4),
+                math.round(-0.5), math.round(0.49999999999999994), math.round(4503599627370497.0), math.round(nan), math.round(ninf));
+            print(math.sin(0.0), math.sin(-0.0), math.cos(0.0), math.atan2(0.0, -1.0), math.atan2(-0.0, -1.0), math.exp(0.0),
+                math.exp(ninf), math.log(1.0), math.log(0.0), math.log(-1.0), math.isNaN(math.sin(inf)));
+            print(math.log10(1000.0), math.log10(0.0), math.pow(2.0, 10.0), math.pow(2, 10), math.pow(1.0, nan), math.pow(nan, 0.0),
+                math.pow(-1.0, inf), math.pow(-1.0, ninf), math.pow(-8.0, 1.0 / 3.0), math.pow(0.0, -1.0), math.pow(-2.0, 3.0));
+            print(math.hypot(3.0, 4.0), math.hypot(3, 4), math.hypot(inf, nan), math.hypot(nan, ninf), math.hypot(nan, 1.0),
+                math.isNaN(nan), math.isNaN(1.0), math.isFinite(1.0), math.isFinite(inf), math.isFinite(nan));
+            print(near(math.sin(1.0), 0.8414709848078965), near(math.cos(1.0), 0.5403023058681398),
+                near(math.tan(1.0), 1.5574077246549023), near(math.atan2(1.0, 1.0), math.PI / 4.0), near(math.exp(1.0), math.E),
+                near(math.log(10.0), 2.302585092994046), near(math.log10(2.0), 0.3010299956639812),
+                near(math.pow(2.0, 0.5), math.sqrt(2.0)), math.atan2(1.0, 0.0) == math.PI / 2.0, math.sqrt(2.0) == 1.4142135623730951);
+            var xs: List<Float> = [2.25, -2.5];
+            const i = 9;
+            print(math.sqrt(xs[0]), math.round(xs[1]), math.sqrt(i), str(math.round(2.5)), "pi ${math.PI}", Int(math.round(-2.5)),
+                typeOf(math.abs(-3)), 2.0 * math.PI);
+            if (math.isNaN(nan)) { print("nan tested"); }
+            if (!math.isFinite(inf)) { print("inf tested"); }
+        }
+        """);
+
     [Fact]
     public async Task FloatDivisionByZero_FailsAsTheVirtualMachine() => await AssertSamePrints(
         """
