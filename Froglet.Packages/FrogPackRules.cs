@@ -21,13 +21,14 @@ public static class FrogPackRules
     public static void ValidateFiles(FletPackageMetadata pack, IReadOnlyList<string> files)
     {
         string name = pack.Name ?? "the pack";
-        string? code = files.FirstOrDefault(file => file.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) ||
-                                                    file.EndsWith(".fleti", StringComparison.OrdinalIgnoreCase)) ??
-                       FrogPublishRules.ForeignCodeExample(pack, files);
+        string? flet = files.FirstOrDefault(file => file.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) ||
+                                                    file.EndsWith(".fleti", StringComparison.OrdinalIgnoreCase));
+        // ForeignCodeExample says what it found in its own words, quotes included.
+        string? code = flet is null ? FrogPublishRules.ForeignCodeExample(pack, files) : $"'{flet}'";
         if (code is not null)
         {
             throw new FrogPackageException(
-                $"'{name}' is a pack, and a pack has no code, but its archive holds '{code}'.",
+                $"'{name}' is a pack, and a pack has no code, but its archive holds {code}.",
                 "Put the code in a package of its own and add that package to the pack's packages { }.");
         }
     }

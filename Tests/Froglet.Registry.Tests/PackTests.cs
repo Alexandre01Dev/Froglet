@@ -52,9 +52,15 @@ public sealed class PackTests
         Assert.Equal("^1.0.0", members[0].GetProperty("range").GetString());
         Assert.True(pack.GetProperty("error").ValueKind == JsonValueKind.Null, pack.GetProperty("error").ToString());
         JsonElement weather = members[1].GetProperty("resolved");
+        Assert.Equal("frogengine.weather", weather.GetProperty("name").GetString());
         Assert.Equal("1.0.0", weather.GetProperty("version").GetString());
         Assert.Equal("frogengine", weather.GetProperty("owner").GetString());
+        Assert.Equal("alice", weather.GetProperty("publisher").GetString());
+        Assert.Equal(JsonValueKind.Null, weather.GetProperty("kind").ValueKind);
+        Assert.Equal(JsonValueKind.Null, weather.GetProperty("signer").ValueKind);
+        Assert.False(weather.GetProperty("yanked").GetBoolean());
         Assert.True(weather.GetProperty("young").GetBoolean()); // published seconds ago: frog add would ask first
+        Assert.Equal("frogengine.shout", members[0].GetProperty("resolved").GetProperty("name").GetString());
         JsonElement brought = Assert.Single(pack.GetProperty("brings").EnumerateArray());
         Assert.Equal("frogengine.geo", brought.GetProperty("name").GetString());
         Assert.Equal(["net"], brought.GetProperty("capabilities").EnumerateArray().Select(item => item.GetString()));
@@ -101,6 +107,21 @@ public sealed class PackTests
 
         // Nothing was stored.
         Assert.Null(await registry.Client().GetIndexAsync("frogengine.kit"));
+    }
+
+    [Fact]
+    public async Task APackWhosePackagesNoLongerResolveSaysWhy()
+    {
+        (RegistryFixture registry, string token, User alice) = await StartAsync();
+        await using RegistryFixture running = registry;
+        await Created(registry, token, registry.Archive("frogengine.shout"));
+        await Created(registry, token, Pack(registry, "frogengine.kit", "1.0.0", null, ("frogengine.shout", "^1.0.0")));
+        await registry.Registry.YankAsync(new Caller(alice, null), "frogengine.shout", "1.0.0", true, null);
+
+        using JsonDocument page = JsonDocument.Parse(await registry.Http.GetStringAsync("api/v2/packages/frogengine.kit"));
+        JsonElement pack = page.RootElement.GetProperty("pack");
+        Assert.Contains("the pack frogengine.kit", pack.GetProperty("error").GetString());
+        Assert.Equal(JsonValueKind.Null, Assert.Single(pack.GetProperty("members").EnumerateArray()).GetProperty("resolved").ValueKind);
     }
 
     [Fact]

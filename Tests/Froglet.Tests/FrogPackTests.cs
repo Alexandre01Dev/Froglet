@@ -63,16 +63,57 @@ public sealed class FrogPackTests : IDisposable
     [InlineData("    dependencies { frogengine.audio = \"^1.0.0\" }\n", "A pack lists what it brings")]
     [InlineData("    packages { json = \"^1.0.0\" }\n", "owner first")]
     [InlineData("    packages { frogengine.audio = \"git+https://example.com/audio.git\" }\n", "Git source")]
+    [InlineData("    features { core.ecs = [runtime] }\n", "has no code")]
+    [InlineData("    extensions = [\"ext/units\"]\n", "has no code")]
+    [InlineData("    upstream { url = \"https://example.com/x\", version = \"1.0.0\" }\n", "no native code")]
+    [InlineData("    edition = strict\n", "has no place in a pack")]
     public void APackRefusesWhatItCannotHold(string line, string reason)
     {
         string text = "pack frogengine.gamekit {\n    version = \"0.1.0\"\n    packages { frogengine.gpu = \"^0.3.0\" }\n" + line + "}\n";
         FletProjectManifestResult result = FletProjectManifest.Parse(text);
 
         Assert.False(result.IsSuccess);
-        Diagnostic refusal = Assert.Single(result.Diagnostics, diagnostic => diagnostic.Code == FletPackManifest.Code);
+        // One refusal, and nothing read past it.
+        Diagnostic refusal = Assert.Single(result.Diagnostics);
+        Assert.Equal(FletPackManifest.Code, refusal.Code);
         Assert.Contains(reason, refusal.Message);
         // On the offending line, where a person (and the language server) looks.
         Assert.Equal(4, refusal.Position.Line);
+    }
+
+    [Fact]
+    public void APackDescribesItselfWithEveryDescribingSetting()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("""
+            pack frogengine.kit {
+                version     = "1.0.0"
+                froglet     = "0.1"
+                description = "A kit"
+                license     = "MIT"
+                authors     = ["Ada", "Bea"]
+                repository  = "https://example.com/kit"
+                keywords    = ["games", "kit"]
+                registry    = "https://frogpkg.example/"
+                capabilities net, fs
+                packages { frogengine.gpu = "^0.3.0" }
+            }
+            """);
+
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal(["net", "fs"], result.Manifest!.Package.Capabilities);
+        Assert.Equal("A kit", result.Manifest.Package.Description);
+        Assert.Equal(["frogengine.gpu"], result.Manifest.Dependencies.Select(member => member.Name));
+    }
+
+    [Theory]
+    [InlineData("pack \"frogengine.kit\" {\n    packages { frogengine.gpu = \"^0.3.0\" }\n}\n", "The pack's name is written without quotes: pack frogengine.gamekit")]
+    [InlineData("project \"weather\" {\n}\n", "The project's name is written without quotes: project weather")]
+    [InlineData("pack frogengine.kit\n    version = \"1.0.0\"\n}\n", "Expected '{' after 'pack frogengine.kit'.")]
+    [InlineData("pack\n", "Expected '{' after 'pack'.")]
+    public void AMalformedHeaderSaysWhichHeader(string text, string message)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(text);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Message.Contains(message, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -119,7 +160,9 @@ public sealed class FrogPackTests : IDisposable
     {
         FletProjectManifestResult result = FletProjectManifest.Parse("name frogengine.gamekit\npack\ndependency frogengine.gpu ^0.3.0\n",
             FletProjectManifest.LegacyFileName);
-        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == FletPackManifest.Code);
+        Diagnostic refusal = Assert.Single(result.Diagnostics, diagnostic => diagnostic.Code == FletPackManifest.Code);
+        Assert.Contains("written in the project block", refusal.Message);
+        Assert.Equal(2, refusal.Position.Line);
     }
 
     [Fact]
@@ -129,8 +172,21 @@ public sealed class FrogPackTests : IDisposable
         string added = FrogManifestEditor.SetDependency(text, "frogengine.audio", "^1.0.0");
         Assert.Contains("frogengine.audio = \"^1.0.0\"", added);
         Assert.DoesNotContain("dependencies", added);
+        Assert.Single(added.Split("packages {")[1..]); // into the block that is there
         FletProjectManifest manifest = FletProjectManifest.Parse(added).Manifest!;
         Assert.Equal(["frogengine.audio", "frogengine.gpu"], manifest.Dependencies.Select(member => member.Name).Order(StringComparer.Ordinal));
+
+        string removed = FrogManifestEditor.RemoveDependency(added, "frogengine.gpu", out bool found);
+        Assert.True(found);
+        Assert.Equal(["frogengine.audio"], FletProjectManifest.Parse(removed).Manifest!.Dependencies.Select(member => member.Name));
+
+        // A pack without its block gets one, named for a pack.
+        string bare = "pack frogengine.gamekit {\n    version = \"0.1.0\"\n}\n";
+        string first = FrogManifestEditor.SetDependency(bare, "frogengine.audio", "^1.0.0");
+        Assert.Contains("packages { frogengine.audio = \"^1.0.0\" }", first);
+        Assert.True(FletProjectManifest.Parse(first).IsSuccess);
+        // And a project keeps its dependencies.
+        Assert.Contains("dependencies {", FrogManifestEditor.SetDependency("project alice.app {\n}\n", "frogengine.audio", "^1.0.0"));
     }
 
     // ───────────────────────────── resolution and the lock ─────────────────────────────
@@ -204,7 +260,11 @@ public sealed class FrogPackTests : IDisposable
         // A kind this frog does not know is refused rather than taken for a library.
         string unknown = Encoding.UTF8.GetString(bytes).Replace("\"kind\": \"pack\"", "\"kind\": \"bundle\"");
         Assert.Null(FletDependencyLock.Read(Encoding.UTF8.GetBytes(unknown), out string? refusal));
-        Assert.NotNull(refusal);
+        Assert.Contains("invalid kind for 'frogengine.gamekit'", refusal);
+        // So is a kind that is not a string.
+        string number = Encoding.UTF8.GetString(bytes).Replace("\"kind\": \"pack\"", "\"kind\": 1");
+        Assert.Null(FletDependencyLock.Read(Encoding.UTF8.GetBytes(number), out string? notText));
+        Assert.Contains("invalid kind", notText);
     }
 
     // ───────────────────────────── install, visibility, the bound ─────────────────────────────
@@ -230,9 +290,10 @@ public sealed class FrogPackTests : IDisposable
 
         // The pack itself has no code.
         File.WriteAllText(Path.Combine(app, "pack.flet"), "import frogengine.voices.{voices};\nprint(1);\n");
-        Diagnostic pack = Assert.Single(Compile(Path.Combine(app, "pack.flet")).Diagnostics, diagnostic => diagnostic.Code == "FLET1748");
-        Assert.Contains("frogengine.shout", pack.Message);
-        Assert.Contains("frogengine.whisper", pack.Message);
+        Diagnostic pack = Assert.Single(Compile(Path.Combine(app, "pack.flet")).Diagnostics);
+        Assert.Equal("FLET1748", pack.Code);
+        Assert.Equal("'frogengine.voices' is a pack and has no code: import its packages (frogengine.shout, frogengine.whisper) " +
+                     "by their own names.", pack.Message);
     }
 
     [Fact(Timeout = Timeout)]
@@ -257,7 +318,10 @@ public sealed class FrogPackTests : IDisposable
         for (int level = 1; level <= 5; level++)
         {
             string name = $"frogengine.p{level}";
-            await Publish(registry, Pack(name, "1.0.0", null, (inner, "^1.0.0")));
+            // The outermost also brings a library directly: the deepest chain is what counts.
+            await Publish(registry, level == 5
+                ? Pack(name, "1.0.0", null, (inner, "^1.0.0"), ("frogengine.shout", "^1.0.0"))
+                : Pack(name, "1.0.0", null, (inner, "^1.0.0")));
             inner = name;
         }
 
@@ -294,11 +358,27 @@ public sealed class FrogPackTests : IDisposable
         await Publish(registry, Lib("frogengine.shout", "1.0.0", null));
         await Publish(registry, Pack("frogengine.kit", "1.0.0", "net", ("frogengine.weather", "^1.0.0"), ("frogengine.shout", "^1.0.0")));
 
-        FrogInstallReport report = await Install(App("frogengine.kit", "print(1);\n"), registry, allowed: ["net"]);
+        string app = App("frogengine.kit", "import frogengine.shout.{shout};\nprint(shout(\"a\"));\n");
+        FrogInstallReport report = await Install(app, registry, allowed: ["net"]);
 
         Assert.Equal(["net"], report.Lock.Find("frogengine.weather")!.GrantedCapabilities);
         Assert.Empty(report.Lock.Find("frogengine.shout")!.GrantedCapabilities);
         Assert.Null(report.Lock.Find("frogengine.kit")!.Capabilities);
+        // The pack declares net and is granted nothing: it has no code to hold to it, so that is no FLET1737.
+        Assert.Equal("[a]\n", Run(Path.Combine(app, "main.flet")));
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task AnIndexThatHidesAPacksKindIsCaughtByItsArchive()
+    {
+        FrogFolderRegistry registry = Registry();
+        await Publish(registry, Lib("frogengine.shout", "1.0.0", null));
+        await Publish(registry, Pack("frogengine.kit", "1.0.0", null, ("frogengine.shout", "^1.0.0")));
+
+        FrogPackageException refused = await Assert.ThrowsAsync<FrogPackageException>(() =>
+            Install(App("frogengine.kit", "print(1);\n"), new KindHidingRegistry(registry)));
+        Assert.Contains("The registry index says frogengine.kit 1.0.0 is a library, but its archive is a pack.", refused.Message);
+        Assert.Contains("tampered with", refused.Hint);
     }
 
     [Fact(Timeout = Timeout)]
@@ -320,16 +400,19 @@ public sealed class FrogPackTests : IDisposable
 
     // ───────────────────────────── publishing ─────────────────────────────
 
-    [Fact(Timeout = Timeout)]
-    public async Task APackWithCodeIsNotPublished()
+    [Theory]
+    [InlineData("kit.flet")]
+    [InlineData("kit.fleti")]
+    [InlineData("native/kit.c")]
+    public void APackWithCodeIsNotPublished(string file)
     {
         string pack = Pack("frogengine.kit", "1.0.0", null, ("frogengine.shout", "^1.0.0"));
-        File.WriteAllText(Path.Combine(pack, "kit.flet"), "export fun f(): Int { return 1; }\n");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(pack, file))!);
+        File.WriteAllText(Path.Combine(pack, file), "export fun f(): Int { return 1; }\n");
 
         FrogPackageException refused = Assert.Throws<FrogPackageException>(() => FrogPublisher.Pack(FrogProject.Load(pack)));
-        Assert.Contains("a pack has no code", refused.Message);
-        Assert.Contains("kit.flet", refused.Message);
-        await Task.CompletedTask;
+        Assert.Contains($"'frogengine.kit' is a pack, and a pack has no code, but its archive holds '{file}'", refused.Message);
+        Assert.Contains("a package of its own", refused.Hint);
     }
 
     [Fact(Timeout = Timeout)]
@@ -356,24 +439,36 @@ public sealed class FrogPackTests : IDisposable
             .Add("frogengine.gpu", "0.3.0", capabilities: ["ffi"])
             .Add("frogengine.old", "1.0.0", yanked: true)
             .Add("paged_map", "1.0.0").Move("paged_map", "frogengine.paged_map")
-            .Add("frogengine.audio", "1.0.0")
+            .Add("frogengine.audio", "0.9.0", yanked: true).Add("frogengine.audio", "1.0.0")
             .Add("frogengine.mixer", "1.0.0", capabilities: ["fs"], dependencies: [])
-            .Add("frogengine.sound", "1.0.0", dependencies: [("frogengine.mixer", "^1.0.0")]);
+            .Add("frogengine.sound", "1.0.0", dependencies: [("frogengine.mixer", "^1.0.0")])
+            .Add("frogengine.geo", "1.0.0").Add("frogengine.geo", "2.0.0")
+            .Add("frogengine.left", "1.0.0", dependencies: [("frogengine.geo", "^1.0.0")])
+            .Add("frogengine.right", "1.0.0", dependencies: [("frogengine.geo", "^2.0.0")]);
 
+        // A yanked version beside one that fits is no obstacle.
         FrogResolution fine = await FrogPackRules.CheckMembersAsync("frogengine.kit",
-            Version(["ffi"], ("frogengine.gpu", "^0.3.0"), ("frogengine.audio", "^1.0.0")), index);
+            Version(["ffi"], ("frogengine.gpu", "^0.3.0"), ("frogengine.audio", ">=0.9.0")), index);
         Assert.Equal(["ffi"], FrogPackRules.Union(fine));
+        Assert.Equal("1.0.0", fine.Packages.Single(package => package.Name == "frogengine.audio").Version);
 
-        await Refused("not a version range", Version(null, ("frogengine.audio", "^^1")));
-        await Refused("does not have", Version(null, ("frogengine.ghost", "^1.0.0")));
-        await Refused("no published version that is not yanked fits", Version(null, ("frogengine.old", "^1.0.0")));
-        await Refused("an old name of 'frogengine.paged_map'", Version(null, ("paged_map", "^1.0.0")));
+        await Refused("asks 'frogengine.audio' for '^^1', which is not a version range", Version(null, ("frogengine.audio", "^^1")));
+        FrogPackageException ghost = await Refused("brings 'frogengine.ghost', which this registry does not have", Version(null, ("frogengine.ghost", "^1.0.0")));
+        Assert.Contains("frog search frogengine.ghost", ghost.Hint);
+        await Refused("asks 'frogengine.old' for ^1.0.0, and no published version that is not yanked fits", Version(null, ("frogengine.old", "^1.0.0")));
+        FrogPackageException moved = await Refused("brings 'paged_map', an old name of 'frogengine.paged_map'", Version(null, ("paged_map", "^1.0.0")));
+        Assert.Contains("Write 'frogengine.paged_map'", moved.Hint);
         await Refused("no published version that is not yanked fits", Version(null, ("frogengine.audio", "^2.0.0")));
-        FrogPackageException capabilities = await Refused("which its capabilities line does not declare", Version(null, ("frogengine.gpu", "^0.3.0")));
-        Assert.Contains("capabilities ffi", capabilities.Hint);
+        FrogPackageException capabilities = await Refused("brings packages that use 'ffi', which its capabilities line does not declare: " +
+            "frogengine.gpu 0.3.0 [ffi].", Version(null, ("frogengine.gpu", "^0.3.0"), ("frogengine.audio", "^1.0.0")));
+        Assert.StartsWith("Write 'capabilities ffi' in the pack", capabilities.Hint);
         // The bound covers a member's own dependencies.
         FrogPackageException deep = await Refused("'fs'", Version(null, ("frogengine.sound", "^1.0.0")));
         Assert.Contains("frogengine.mixer 1.0.0", deep.Message);
+        // Members that cannot be installed together say so, and who asks for what.
+        FrogPackageException together = await Refused("The packages of the pack 'frogengine.kit' cannot be installed together.",
+            Version(null, ("frogengine.left", "^1.0.0"), ("frogengine.right", "^1.0.0")));
+        Assert.Contains("frogengine.geo", together.Message.Split("together.")[1]);
         return;
 
         async Task<FrogPackageException> Refused(string expected, FrogPublishedVersion pack)
@@ -409,24 +504,42 @@ public sealed class FrogPackTests : IDisposable
         Assert.StartsWith($"{after} after {before}", warning);
     }
 
+    [Theory]
+    [InlineData("a = ^1.0.0; b = ^1.0.0; c = ^1.0.0", "a = ^1.0.0", FrogPackRules.Bump.Major, "b is no longer in the pack, so code that imports it stops compiling")]
+    [InlineData("a = ^0.3.0; b = ^1.0.0", "a = ^0.4.0; b = ^2.0.0", FrogPackRules.Bump.Major, "a moves from ^0.3.0 to ^0.4.0, another line of versions whose API may differ")]
+    [InlineData("a = ^1.0.0", "a = ^1.0.0; c = ^1.0.0; d = ^1.0.0", FrogPackRules.Bump.Minor, "c joins the pack")]
+    [InlineData("a = *", "a = *", FrogPackRules.Bump.Patch, null)]
+    [InlineData("a = ^0", "a = ^1", FrogPackRules.Bump.Major, "a moves from ^0 to ^1, another line of versions whose API may differ")]
+    [InlineData("a = ^0.3.0", "a = ~0.3.2", FrogPackRules.Bump.Patch, null)]
+    public void TheBumpAPackNeedsNamesItsFirstChange(string previous, string next, FrogPackRules.Bump bump, string? reason)
+    {
+        Assert.Equal((bump, reason), FrogPackRules.Needed(VersionOf("1.0.0", previous).Dependencies, VersionOf("1.0.0", next).Dependencies));
+    }
+
     [Fact]
     public async Task UpdateInAPacksFolderListsPackagesPastTheirRange()
     {
         Index index = new Index()
             .Add("frogengine.gpu", "0.3.0").Add("frogengine.gpu", "0.4.0")
             .Add("frogengine.audio", "1.2.0").Add("frogengine.audio", "1.3.0")
-            .Add("frogengine.net", "1.0.0").Add("frogengine.net", "2.0.0", yanked: true);
+            .Add("frogengine.net", "1.0.0").Add("frogengine.net", "2.0.0", yanked: true)
+            .Add("frogengine.anim", "1.2.0").Add("frogengine.anim", "1.3.0");
 
         IReadOnlyList<FrogPackRules.Outdated> outdated = await FrogPackRules.OutsideRangesAsync(new Dictionary<string, string>
         {
             ["frogengine.gpu"] = "^0.3.0",
             ["frogengine.audio"] = "^1.0.0",
             ["frogengine.net"] = "^1.0.0",
-            ["frogengine.ghost"] = "^1.0.0"
+            ["frogengine.ghost"] = "^1.0.0",
+            ["frogengine.anim"] = "~1.2.0",
+            ["frogengine.broken"] = "^^1"
         }, index);
 
-        FrogPackRules.Outdated gpu = Assert.Single(outdated);
-        Assert.Equal(new FrogPackRules.Outdated("frogengine.gpu", "^0.3.0", "0.4.0", FrogPackRules.Bump.Major), gpu);
+        // In name order; a range on the same line of versions (~1.2 → ^1.3.0) is no breaking change.
+        Assert.Equal([
+            new FrogPackRules.Outdated("frogengine.anim", "~1.2.0", "1.3.0", FrogPackRules.Bump.Patch),
+            new FrogPackRules.Outdated("frogengine.gpu", "^0.3.0", "0.4.0", FrogPackRules.Bump.Major)
+        ], outdated);
     }
 
     // ───────────────────────────── the example ─────────────────────────────
@@ -560,6 +673,16 @@ public sealed class FrogPackTests : IDisposable
         FletExecutionResult result = vm.Execute();
         Assert.True(result.IsSuccess, result.Error?.ToString());
         return output.ToString().Replace("\r\n", "\n");
+    }
+
+    /// <summary>A registry whose index says nothing of kinds, as an older or a dishonest one may.</summary>
+    private sealed class KindHidingRegistry(IFrogRegistry inner) : DelegatingRegistry(inner)
+    {
+        public override async Task<FrogPackageIndex?> GetIndexAsync(string name, CancellationToken cancellationToken = default)
+        {
+            FrogPackageIndex? index = await base.GetIndexAsync(name, cancellationToken);
+            return index is null ? null : index with { Versions = index.Versions.Select(version => version with { Kind = null }).ToArray() };
+        }
     }
 
     /// <summary>An index in memory, with what a registry records of each version: capabilities, kind, yanks and moves.</summary>
