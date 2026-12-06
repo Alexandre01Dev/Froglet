@@ -198,6 +198,7 @@ internal sealed class SourceModuleGraphBuilder
             return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules) { SourceMaps = builder._sourceMaps };
 
         builder.CheckCapabilities();
+        builder.CheckForbidden();
         if (builder._diagnostics.Count > 0)
             return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules) { SourceMaps = builder._sourceMaps };
 
@@ -854,6 +855,145 @@ internal sealed class SourceModuleGraphBuilder
                     $"native code (extern \"{handle.LibraryName}\" handle {handle.Identifier.Text})", handle.Span);
             }
         }
+    }
+
+    /// <summary>
+    /// Holds every module of the build — the project's own, every package's, direct or transitive — to the project's
+    /// <c>forbid</c> lines: no host module of a forbidden capability, no forbidden host module, no <c>extern</c> under
+    /// <c>forbid ffi</c>, no module of a forbidden package. Host-generated modules are charged where they are imported,
+    /// with everything they reach. The installer refuses such packages before they are downloaded; this is the guard
+    /// that holds whatever put the code here, on every backend, since every build goes through this graph. FLET1739.
+    /// </summary>
+    private void CheckForbidden()
+    {
+        FletProjectForbids forbids = _projectSettings.Manifest?.Forbids ?? FletProjectForbids.None;
+        if (forbids.IsEmpty)
+            return;
+
+        HashSet<string> reportedPackages = new(StringComparer.Ordinal);
+        Dictionary<SourceModule, (IReadOnlySet<string> Capabilities, IReadOnlySet<string> Modules)> reaches =
+            new(ReferenceEqualityComparer.Instance);
+        foreach (SourceModule module in _dependencyOrder)
+        {
+            if (_generatedModules.Contains(module))
+                continue;
+            if (module.Package is { } package && forbids.Package(package.Name) is { } packageForbid)
+            {
+                if (reportedPackages.Add(package.Name))
+                {
+                    ReportForbidden(module, packageForbid,
+                        $"Package '{package.Name}' {package.Version} is part of this build", new TextSpan(0, 0));
+                }
+                continue;
+            }
+
+            HashSet<string> reported = new(StringComparer.Ordinal);
+            foreach (ResolvedModuleImport import in module.Imports)
+            {
+                string? nativeModule = import.NativeFunction?.ModuleName ?? import.NativeEvent?.ModuleName;
+                if (nativeModule is not null)
+                {
+                    CheckHostModule(module, nativeModule, null, import, forbids, reported);
+                    continue;
+                }
+                if (import.SourceModule is not { } target || !_generatedModules.Contains(target))
+                    continue;
+                string generated = DisplayName(target);
+                if (forbids.Module(generated) is { } generatedForbid && reported.Add("module|" + generated))
+                    ReportForbidden(module, generatedForbid, $"{Who(module)} imports module '{generated}'", import.Span);
+                (IReadOnlySet<string> capabilities, IReadOnlySet<string> modules) = GeneratedReach(target, reaches, []);
+                foreach (string reached in modules.Order(StringComparer.Ordinal))
+                    CheckHostModule(module, reached, generated, import, forbids, reported);
+                foreach (string capability in FletCapabilities.Normalize(capabilities))
+                {
+                    if (forbids.Capability(capability) is { } capabilityForbid && reported.Add("capability|" + capability))
+                    {
+                        ReportForbidden(module, capabilityForbid,
+                            $"{Who(module)} imports module '{generated}', which needs the '{capability}' capability " +
+                            $"({FletCapabilities.Describe(capability)})", import.Span);
+                    }
+                }
+            }
+
+            if (forbids.Capability(FletCapabilities.Ffi) is not { } ffiForbid)
+                continue;
+            foreach (FunctionDeclarationSyntax extern_ in TopLevelExterns(module))
+            {
+                TextSpan span = TextSpan.FromBounds(extern_.ExternKeyword!.Span.Start,
+                    extern_.ExternLibrary?.Span.End ?? extern_.ExternKeyword.Span.End);
+                ReportForbidden(module, ffiForbid,
+                    $"{Who(module)} declares native code (extern \"{extern_.ExternLibraryName}\" fun {extern_.Identifier.Text})",
+                    span);
+            }
+        }
+    }
+
+    private void CheckHostModule(SourceModule module, string hostModule, string? through, ResolvedModuleImport import,
+        FletProjectForbids forbids, HashSet<string> reported)
+    {
+        string via = through is null ? "" : $" through module '{through}'";
+        string how = import.IsAutomatic && through is null ? " (an 'include' line of its manifest)" : "";
+        if (forbids.Module(hostModule) is { } moduleForbid && reported.Add("module|" + hostModule))
+            ReportForbidden(module, moduleForbid, $"{Who(module)} reaches module '{hostModule}'{via}{how}", import.Span);
+        if (CapabilityOf(hostModule) is { } capability && forbids.Capability(capability) is { } capabilityForbid &&
+            reported.Add("capability|" + capability))
+        {
+            ReportForbidden(module, capabilityForbid,
+                $"{Who(module)} reaches module '{hostModule}'{via}{how}, which needs the '{capability}' capability " +
+                $"({FletCapabilities.Describe(capability)})", import.Span);
+        }
+    }
+
+    /// <summary>The host modules and capabilities a host-generated module reaches, through the generated modules it imports.</summary>
+    private (IReadOnlySet<string> Capabilities, IReadOnlySet<string> Modules) GeneratedReach(
+        SourceModule module,
+        Dictionary<SourceModule, (IReadOnlySet<string> Capabilities, IReadOnlySet<string> Modules)> memo,
+        HashSet<SourceModule> visiting)
+    {
+        if (memo.TryGetValue(module, out (IReadOnlySet<string>, IReadOnlySet<string>) known))
+            return known;
+        HashSet<string> capabilities = new(StringComparer.Ordinal);
+        HashSet<string> modules = new(StringComparer.Ordinal);
+        if (!visiting.Add(module))
+            return (capabilities, modules);
+        foreach (ResolvedModuleImport import in module.Imports)
+        {
+            string? nativeModule = import.NativeFunction?.ModuleName ?? import.NativeEvent?.ModuleName;
+            if (nativeModule is not null)
+            {
+                modules.Add(nativeModule);
+                if (CapabilityOf(nativeModule) is { } capability)
+                    capabilities.Add(capability);
+            }
+            else if (import.SourceModule is { } target && _generatedModules.Contains(target))
+            {
+                modules.Add(DisplayName(target));
+                (IReadOnlySet<string> innerCapabilities, IReadOnlySet<string> innerModules) = GeneratedReach(target, memo, visiting);
+                capabilities.UnionWith(innerCapabilities);
+                modules.UnionWith(innerModules);
+            }
+        }
+        if (TopLevelExterns(module).Any())
+            capabilities.Add(FletCapabilities.Ffi);
+        visiting.Remove(module);
+        memo[module] = (capabilities, modules);
+        return (capabilities, modules);
+    }
+
+    private static string Who(SourceModule module) =>
+        module.Package is { } package ? $"Package '{package.Name}' {package.Version}" : "This project";
+
+    private void ReportForbidden(SourceModule module, FletForbid forbid, string what, TextSpan span)
+    {
+        string fix = module.Package is { } package
+            ? $"remove the dependency that brings '{package.Name}' in ('frog list' shows the chain), or lift the ban by " +
+              "editing that line"
+            : "remove that code, or lift the ban by editing that line";
+        Report(
+            "FLET1739",
+            $"{what}, but the project forbids it ({forbid.Origin}): {fix}. No command-line option overrides a 'forbid'.",
+            module,
+            span);
     }
 
     /// <summary>

@@ -45,23 +45,31 @@ public sealed class ManifestBlockTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ForbidIsReadAndRefusedUntilItIsEnforced(bool tolerant)
+    public void ForbidIsReadInBothFormatsAndNeverSkipped(bool tolerant)
     {
-        // The grammar knows 'forbid' (a statement of names); with nothing to enforce it, the manifest is refused at its
-        // keyword — never skipped, not even by the tolerant reader the package manager and the editor use.
-        const string text = "project ecs {\n    version = \"0.1.0\"\n    forbid net, process\n}\n";
+        // The grammar knows 'forbid' (a statement of names); it is read by the strict reader and by the tolerant one
+        // the package manager and the editor use, never skipped.
+        const string text = "project ecs {\n    version = \"0.1.0\"\n    forbid net, process\n    forbid module std.fs\n}\n";
         FletProjectManifestResult result = tolerant
             ? FletProjectManifest.ParsePackageManifest(text)
             : FletProjectManifest.Parse(text);
-        Assert.False(result.IsSuccess);
-        Diagnostic refused = Assert.Single(result.Diagnostics);
-        Assert.Equal("FLET1501", refused.Code);
-        Assert.Contains("not enforced", refused.Message);
-        Assert.Equal("forbid", Underlined(text, refused));
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        FletProjectForbids forbids = result.Manifest!.Forbids;
+        Assert.Equal("forbid net, process", forbids.Capability("process")!.Text);
+        Assert.Equal(3, forbids.Capability("net")!.Line);
+        Assert.Equal("forbid module std.fs", forbids.Module("std.fs")!.Text);
 
-        // The line format reaches the same check.
-        Diagnostic line = Assert.Single(FletProjectManifest.Parse("forbid net\n").Diagnostics);
-        Assert.Equal("FLET1501", line.Code);
+        // The line format gives the same.
+        FletProjectForbids lines = FletProjectManifest.Parse("forbid net process\n").Manifest!.Forbids;
+        Assert.Equal("forbid net process", lines.Capability("net")!.Text);
+
+        // A wrong name is FLET1526 on the word itself, in both formats.
+        const string wrong = "project ecs {\n    forbid net, gpu\n}\n";
+        Diagnostic refused = Assert.Single(FletProjectManifest.Parse(wrong).Diagnostics);
+        Assert.Equal("FLET1526", refused.Code);
+        Assert.Equal("gpu", Underlined(wrong, refused));
+        Diagnostic line = Assert.Single(FletProjectManifest.Parse("forbid net gpu\n").Diagnostics);
+        Assert.Equal("FLET1526", line.Code);
 
         // A statement of names: written as a property, it is a shape error first.
         ParseError("project ecs {\n    forbid = net\n}\n", "FLET1524");
@@ -91,7 +99,7 @@ public sealed class ManifestBlockTests
                 forbid net, process
             }
             """;
-        // forbid's meaning belongs to session froglet-caps-mods; here a host stands in for it, to show what it receives.
+        // A host that would claim 'forbid' receives nothing: the word is the manifest's own, always enforced.
         Recorder forbid = new("forbid");
         FletProjectManifest manifest = ParseOk(text, [forbid]);
 
@@ -104,10 +112,10 @@ public sealed class ManifestBlockTests
         Assert.Equal(("json", "^1.2.0"), (json.Name, json.Range.Text));
         Assert.Equal(5, json.Line);
 
-        FletManifestDirective line = Assert.Single(forbid.Lines);
-        Assert.Equal(["forbid", "net", "process"], line.Tokens.Select(token => token.Text));
-        Assert.Equal("process", text.Substring(line.Tokens[2].Span.Start, line.Tokens[2].Span.Length));
-        Assert.Equal(6, line.Line);
+        Assert.Empty(forbid.Lines);
+        Assert.Equal(
+            [(FletForbidKind.Capability, "net", 6), (FletForbidKind.Capability, "process", 6)],
+            manifest.Forbids.Entries.Select(item => (item.Kind, item.Name, item.Line)));
     }
 
     [Fact]

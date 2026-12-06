@@ -1,0 +1,35 @@
+program, captured with Tracy 0.14.1: 216.8 ms, 18807 zones
+
+Froglet functions, the most time in their own code first:
+  fib        Examples/Froglet/tracy/diagnose.flet:10   18600 calls      1.180 ms in itself
+  labels     Examples/Froglet/tracy/diagnose.flet:34       4 calls      0.122 ms in itself
+  spawn      Examples/Froglet/tracy/diagnose.flet:15       1 calls      0.047 ms in itself
+  main       Examples/Froglet/tracy/diagnose.flet:42       1 calls      0.032 ms in itself
+  step       Examples/Froglet/tracy/diagnose.flet:23      40 calls      0.004 ms in itself
+  $lambda:6  Examples/Froglet/tracy/diagnose.flet:48      40 calls      0.003 ms in itself
+  $lambda:7  Examples/Froglet/tracy/diagnose.flet:52      40 calls      0.002 ms in itself
+  <top level> Examples/Froglet/tracy/diagnose.flet:1       1 calls      0.001 ms in itself
+
+trace.measure:
+  simulate     40 times      0.012 ms
+  think        40 times      1.183 ms
+
+trace.frame:
+  frame        40 frames, median 0.030 ms, longest 0.150 ms
+
+trace.plot:
+  farthest     40 points, from 1.608 to 64.32
+
+Messages (trace.mark and what the program printed):
+    215.383 ms  start: 40 frames of 200 particles
+    215.522 ms  frame 0 labels 50
+    215.880 ms  frame 10 labels 50
+    216.193 ms  frame 20 labels 50
+    216.497 ms  frame 30 labels 50
+    216.774 ms  done
+    216.777 ms  5760
+
+Memory: 130 allocations, 11888 bytes at the peak, 5744 bytes still held at the end by:
+  main       Examples/Froglet/tracy/diagnose.flet:48    5600 bytes in 100 blocks
+  labels     Examples/Froglet/tracy/diagnose.flet:35      96 bytes in 2 blocks
+  spawn      Examples/Froglet/tracy/diagnose.flet:16      48 bytes in 1 blocks

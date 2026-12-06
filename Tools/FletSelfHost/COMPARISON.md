@@ -12,7 +12,19 @@ Froglet could not express.
 | Text and diagnostics | Froglet/Text, Froglet/Diagnostics (Diagnostic, DiagnosticBag) | yes | through the lexer and parser dumps |
 | Lexer | Froglet/Lexing | yes | identical tokens and diagnostics on every corpus below |
 | Parser and syntax tree | Froglet/Parsing, Froglet/Syntax, Extensions/FletActiveSyntaxSet, FletPackageModel, FletPackageLimits | yes | identical trees and diagnostics on every corpus below |
-| Bytecode compiler | Froglet/Compilation (BytecodeCompiler*), SourceModuleGraph, FletExternGlueSynthesis, Froglet/Bytecode | not yet | — |
+| Bytecode compiler | Froglet/Compilation (BytecodeCompiler*), SourceModuleGraph, FletExternGlueSynthesis, Froglet/Bytecode | in progress on feat/selfhost | — |
+| A native `frog` | Froglet/Cli's check and build | not started | — |
+
+**Next stage, after the bytecode compiler runs end to end with parity:** a `frog` that Froglet's native backend builds
+(Froglet → C → gcc), and that checks and compiles without .NET. It needs:
+
+- the whole pipeline in Froglet: the front end and the bytecode compiler above, plus the command line's check and build;
+- the native backend accepting every construct the port uses (each refusal, such as FLETC1511, goes into GAPS.md);
+- the standard library pieces the port calls (files, paths, environment, process exit) available in the C runtime;
+- its check and build times measured against the C# `frog` on the same corpus (§Speed).
+
+A virtual machine without .NET (the bytecode interpreter itself in Froglet or C) is a possible later step. It is not
+decided.
 
 Not ported from the front end: FletAnalyzerDiagnostic, FletProviderDiagnostic and FletProviderDiagnosticMapper (the
 analyzer and module-provider plumbing), FletActiveSyntaxSet.Create (it needs the package reader, which comes with the
@@ -33,16 +45,70 @@ agree.
 | Corpus | Files | Lex | Parse |
 |---|---|---|---|
 | Every .flet file of the repository (examples, corpus programs, the port itself) | 384 | 384 identical | 384 identical |
-| Every string literal of Tests/Froglet.Tests, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,504 | 6,504 identical | 6,504 identical |
+| Every string literal of Tests/Froglet.Tests outside SelfHost, as a source file (regular, verbatim and raw literals; 8 characters or more; deduplicated) | 6,641 | 6,641 identical | 6,641 identical |
 | Edge cases for the lexer, plus one file per line of them | 30 | 30 identical | 30 identical |
 | FletSelfHostParityTests.MalformedSources: an input per error path of the lexer and the parser | 48 | 48 identical | 48 identical |
 
 No divergence was left unexplained, because there was none at the end. The divergences found during the port were
 mistakes in the port, fixed in the port.
 
-`FletSelfHostParityTests` (xUnit) keeps the repository corpus, the malformed inputs and a check of the Unicode tables
-(§7 of GAPS.md) in the test suite. It compiles a call of Driver.flet's `runList` and runs it in the test process on the
-virtual machine.
+`FletSelfHostParityTests` (xUnit) keeps the repository corpus, the malformed inputs, the test literals and a check of
+the Unicode tables (§7 of GAPS.md) in the test suite. It compiles a call of Driver.flet's `runList` and runs it in the
+test process on the virtual machine. A failure names the first differing line and column of each file that differs,
+with the text around that column on both sides.
+
+The test literals are extracted when the test runs (FletSelfHostTestLiterals.cs, which skips Tests/Froglet.Tests/SelfHost
+itself), so a literal a new test adds is compared at the next run. They run in four shards, under their own trait:
+
+```
+dotnet test Tests/Froglet.Tests --filter "Category=SelfHostLiterals"
+dotnet test Tests/Froglet.Tests --filter "FullyQualifiedName~SelfHost&Category!=SelfHostLiterals"
+```
+
+The first runs only the literals; the second runs every other self-host test.
+
+One thing is compared through UTF-8 rather than exactly: a lone surrogate in a dump. The lexer cuts a character
+outside the BMP (a 🐸 in ten of the test literals) into two one-unit BadTokens, whose texts are the two halves. The port
+reads a String's code units through UTF-8 (GAPS.md §1), where a lone surrogate is U+FFFD, so its dump cannot hold one.
+The test therefore compares the C# dump as it reads back from a UTF-8 file. The tokens' kinds, positions and lengths
+are compared as they are.
+
+## Porting rule
+
+The port follows the C# compiler; the C# compiler does not wait for the port.
+
+- **A branch that changes a part already ported** (Froglet/Lexing, Froglet/Parsing, Froglet/Syntax, Froglet/Text,
+  Froglet/Diagnostics, Froglet/Extensions' ported files, and the bytecode compiler once it lands) ports the change into
+  Tools/FletSelfHost on the same branch. It also adds a .flet file, or a MalformedSources entry, that exercises the
+  change, so that the parity tests compare it.
+- **A branch that changes a part not yet ported** (the rest of Froglet/Compilation, Froglet/Bytecode, the virtual
+  machine, the extern and FFI glue, the manifest, capabilities) tells the self-host session when it starts what it
+  changes. The change goes into §Port backlog, and is ported once it lands on main.
+- **The port takes changes from main only,** never from a branch still in flight. An in-flight change stays a note in
+  the backlog until it lands.
+
+## Port backlog
+
+The port matches main at **f33f3455** (5 December 2026): the lexer and the parser on main, and the bytecode compiler on
+feat/selfhost, which merged f33f3455.
+
+Changes on main since then, in a part ported or to be ported:
+
+| Commit | Change | Ported |
+|---|---|---|
+| 4e4cc2d3 | Language workbench: FletSourceMap (new); SourceModuleGraph compiles a provider's Froglet source as a module of its own; FletCompilation moves its diagnostics back into the user's file | no: the port refuses module providers (FLETSH04, GAPS.md) |
+| b9c6c498 | feat/froglet-tracy merged: std.trace's plot and frame natives (StandardTraceModule); the C backend's Tracy instrumentation (CFunctionEmitter, FletCCompiler, FletCDom, froglet-tracy.h) | nothing to port: the port reads native functions from the host's surface, and the C backend is not part of it |
+
+Announced by branches in flight, not on main yet:
+
+| Branch | What it changes in a ported or to-be-ported part |
+|---|---|
+| fix/ffi-review | The parser's FLET1114, ported on that branch. Not yet ported: SourceText.AppendedAt; FLET1860 for user code naming `__ffi_*`; glue spans mapped in Emit and in SourceModuleGraph; GlueStart and OwnerSpan hardened; FLET1861 for a Float32 extern constant out of range; the C backend's FLETC1511 fallback; hosting (DLL version order on Windows, CRT aliases); FLET1114 in the code lists |
+| feat/manifest-froglet-block | Three fixes to FletManifestSyntax, Lowering and Migration |
+| perf/vm-il-memory | BytecodeCompiler gives CreateList's Operand2 an element-form hint from List&lt;T&gt; (changes the bytecode dump); BytecodeModule and FletClass cache metadata; the VM, IL, externs, std |
+| fix/vm-int-compare | Ints compared as Ints in the VM (removes a workaround of §What was hard) |
+| feat/owner-names | FletPackageNaming (new); SourceModuleGraph and FletInstalledPackages: owner.name imports, short-name file layout, lock aliases; FletDependencyLock aliases; FLET1513 and FLET1516 messages and spans |
+| fix/lang-workbench-review | SourceModuleGraph and FletModuleProviders: OwnerDirectory, a synthetic "language:&lt;folder&gt;" package, FLET1738 and FLET1736 variants; the Lexer's range constructor made public; FletSourceMap's lookups half-open |
 
 ## Size
 
