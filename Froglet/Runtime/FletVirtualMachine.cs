@@ -40,10 +40,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _loweredModule = FletLoweredModule.Create(_module);
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        if (initialStackCapacity <= 0)
-            throw new ArgumentOutOfRangeException(nameof(initialStackCapacity));
-        if (initialCallFrameCapacity <= 0)
-            throw new ArgumentOutOfRangeException(nameof(initialCallFrameCapacity));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialStackCapacity);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialCallFrameCapacity);
 
         _globals = new FletValue[module.GlobalNames.Count];
         _globalCells = new FletReferenceCell?[module.GlobalNames.Count];

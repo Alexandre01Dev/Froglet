@@ -167,7 +167,7 @@ public sealed class DocumentChangeBroker
                     ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
                     : null;
                 LinkedListNode<PendingNotification> node = _pending.AddLast(
-                    new PendingNotification(state, effectiveKind, cancellationToken, completion));
+                    new PendingNotification(state, effectiveKind, completion, cancellationToken));
                 AddNodeLocked(node);
 
                 if (effectiveKind is DocumentChangeKind.Opened or DocumentChangeKind.Changed)
@@ -273,6 +273,6 @@ public sealed class DocumentChangeBroker
     private sealed record PendingNotification(
         TextDocumentState Document,
         DocumentChangeKind Kind,
-        CancellationToken CancellationToken,
-        TaskCompletionSource? Completion);
+        TaskCompletionSource? Completion,
+        CancellationToken CancellationToken);
 }

@@ -97,9 +97,7 @@ public sealed class ClassTests
         InterfaceDeclarationSyntax interfaceDeclaration =
             Assert.IsType<InterfaceDeclarationSyntax>(tree.Root.Statements[0]);
         Assert.Equal("Named", interfaceDeclaration.Identifier.Text);
-        Assert.Collection(
-            interfaceDeclaration.BaseInterfaces,
-            type => Assert.Equal("Tagged", type.Name));
+        Assert.Equal("Tagged", Assert.Single(interfaceDeclaration.BaseInterfaces).Name);
 
         ClassDeclarationSyntax classDeclaration = Assert.IsType<ClassDeclarationSyntax>(tree.Root.Statements[1]);
         Assert.True(classDeclaration.IsAbstract);

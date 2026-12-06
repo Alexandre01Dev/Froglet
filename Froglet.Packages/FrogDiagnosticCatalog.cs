@@ -69,7 +69,7 @@ public static class FrogDiagnosticCatalog
         string code = text.Trim().ToUpperInvariant();
         if (code.Length > 0 && code.All(char.IsAsciiDigit))
             code = "FLET" + code;
-        else if (code.StartsWith("IL", StringComparison.Ordinal) || code.StartsWith("C", StringComparison.Ordinal))
+        else if (code.StartsWith("IL", StringComparison.Ordinal) || code.StartsWith('C'))
             code = "FLET" + code;
         return code.StartsWith("FLET", StringComparison.Ordinal) && code.Length >= 8 && code.All(char.IsAsciiLetterOrDigit)
             ? code

@@ -311,6 +311,17 @@ public sealed class FrogPackageResolverTests
     }
 
     [Fact]
+    public void AnIntegrityIsSha256AndSixtyFourLowercaseHexDigits()
+    {
+        string hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        Assert.True(FletDependencyLock.IsIntegrity("sha256:" + hex));
+        Assert.False(FletDependencyLock.IsIntegrity("sha256:" + hex.ToUpperInvariant()));
+        Assert.False(FletDependencyLock.IsIntegrity("sha256:" + hex[..^1] + "g"));
+        Assert.False(FletDependencyLock.IsIntegrity("sha256:" + hex[1..]));
+        Assert.False(FletDependencyLock.IsIntegrity("sha512:" + hex));
+    }
+
+    [Fact]
     public async Task LockRoundTripsByteForByte()
     {
         MemoryRegistry registry = new MemoryRegistry().Add("a", "1.0.0", ("b", "^2")).Add("b", "2.3.4+meta", froglet: "0.1");

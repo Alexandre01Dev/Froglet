@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -63,7 +64,7 @@ public sealed class FrogRegistryTokens
                 string hex = hash.GetString()!;
                 if (!IsValidOwner(ownerName))
                     throw new FormatException($"invalid owner '{ownerName}'");
-                if (hex.Length != 64 || hex.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0)
+                if (hex.Length != 64 || hex.AsSpan().ContainsAnyExcept(LowerHexDigits))
                     throw new FormatException($"the sha256 of '{ownerName}' is not 64 lowercase hex digits");
                 entries.Add(new Entry(ownerName, Convert.FromHexString(hex),
                     token.TryGetProperty("created", out JsonElement created) && created.ValueKind == JsonValueKind.String
@@ -82,6 +83,8 @@ public sealed class FrogRegistryTokens
     /// <summary>Tokens held only in memory, such as the one <c>--token</c> gives; each publishes as <paramref name="owner"/>.</summary>
     public static FrogRegistryTokens InMemory(string token, string? owner) =>
         new(null, [new Entry(owner ?? "", Hash(token), null)]);
+
+    private static readonly SearchValues<char> LowerHexDigits = SearchValues.Create("0123456789abcdef");
 
     /// <summary>Whether <paramref name="name"/> can own packages: what a package name allows, plus '-' and '.'.</summary>
     public static bool IsValidOwner(string? name) =>

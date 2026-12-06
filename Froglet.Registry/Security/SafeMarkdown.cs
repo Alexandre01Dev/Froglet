@@ -21,7 +21,7 @@ namespace Froglet.Registry.Security;
 /// becomes a link to it;</item>
 /// <item>links get <c>rel="nofollow noopener noreferrer ugc"</c>;</item>
 /// <item>the input is bounded, and the output is checked once more against the tags Markdig is known to write
-/// (<see cref="IsWithinAllowedTags"/>): an unexpected tag fails closed to escaped text.</item>
+/// (<see cref="IsWithinAllowedTags(string)"/>): an unexpected tag fails closed to escaped text.</item>
 /// </list>
 /// The page's Content-Security-Policy forbids inline script as a last net.
 /// </summary>

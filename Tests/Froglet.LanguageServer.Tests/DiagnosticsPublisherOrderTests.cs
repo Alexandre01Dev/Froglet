@@ -113,7 +113,7 @@ public sealed class DiagnosticsPublisherOrderTests
 
         async Task SendAsync(PublishDiagnosticsParams parameters, CancellationToken _)
         {
-            if (parameters.Uri.ToString() == imported.Uri && parameters.Diagnostics.Count() > 0)
+            if (parameters.Uri.ToString() == imported.Uri && parameters.Diagnostics.Any())
             {
                 importedReachedBoundary.TrySetResult();
                 await releaseImported.Task;

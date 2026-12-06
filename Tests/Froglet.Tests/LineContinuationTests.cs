@@ -93,7 +93,7 @@ public sealed partial class LineContinuationTests
             .Compile(CreateHost(TextWriter.Null));
 
         Assert.False(compilation.IsSuccess);
-        string first = compilation.Diagnostics.First().ToString();
+        string first = compilation.Diagnostics[0].ToString();
         Assert.Matches(UnclosedCallDiagnostic(), first);
     }
 

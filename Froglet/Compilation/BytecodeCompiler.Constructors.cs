@@ -33,10 +33,7 @@ internal sealed partial class BytecodeCompiler
 
     private CallExpressionSyntax? FindLeadingSuperConstructorCall(FunctionBuilder constructor)
     {
-        if (constructor.Body.Statements.FirstOrDefault() is not ExpressionStatementSyntax
-            {
-                Expression: CallExpressionSyntax call
-            })
+        if (constructor.Body.Statements is not [ExpressionStatementSyntax { Expression: CallExpressionSyntax call }, ..])
         {
             return null;
         }

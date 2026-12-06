@@ -141,7 +141,7 @@ public sealed class Lexer
     {
         if (!hasUnit)
         {
-            if (numberText.IndexOf('.') >= 0)
+            if (numberText.Contains('.'))
                 return new SyntaxToken(SyntaxKind.NumberToken, start, numberText, originalValue);
 
             long integerValue = long.Parse(numberText, NumberStyles.Integer, CultureInfo.InvariantCulture);

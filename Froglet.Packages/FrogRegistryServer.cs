@@ -406,7 +406,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             string? signatureHeader = request.Headers[FrogSignatures.Header];
             FrogSignature? signature = signatureHeader is null ? null : FrogSignatures.FromHeader(signatureHeader) ??
                 throw new FrogPackageException($"The {FrogSignatures.Header} header is malformed.");
-            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, cancellation, signature).ConfigureAwait(false);
+            FrogPublishedVersion published = await _storage.PublishAsAsync(body, publisher, signature, cancellation).ConfigureAwait(false);
             return await WriteJson(response, 201, FrogJson.Serialize(published)).ConfigureAwait(false);
         }
 

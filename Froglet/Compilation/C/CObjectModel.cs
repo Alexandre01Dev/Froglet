@@ -880,7 +880,7 @@ internal sealed partial class CObjectModel
                 {
                     work.Push((node, edge + 1));
                     string target = outgoing[edge].Target;
-                    if (!indexOf.ContainsKey(target))
+                    if (!indexOf.TryGetValue(target, out int targetIndex))
                     {
                         indexOf[target] = low[target] = counter++;
                         stack.Push(target);
@@ -889,7 +889,7 @@ internal sealed partial class CObjectModel
                     }
                     else if (onStack.Contains(target))
                     {
-                        low[node] = Math.Min(low[node], indexOf[target]);
+                        low[node] = Math.Min(low[node], targetIndex);
                     }
                     continue;
                 }

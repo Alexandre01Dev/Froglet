@@ -29,11 +29,10 @@ public sealed class LanguageCorpusTests : IDisposable
 
     private static string LanguagesFolder => Path.Combine(RepositoryLayout.Root, "Editors", "Languages");
 
-    public static IEnumerable<object[]> Corpora() => Directory
+    public static TheoryData<string> Corpora() => new(Directory
         .EnumerateFiles(LanguagesFolder, "expect.json", SearchOption.AllDirectories)
         .Select(path => Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(path)))!)
-        .Order(StringComparer.Ordinal)
-        .Select(id => new object[] { id });
+        .Order(StringComparer.Ordinal));
 
     private static JsonElement Expectations(string id) =>
         JsonDocument.Parse(File.ReadAllText(Path.Combine(LanguagesFolder, id, "corpus", "expect.json"))).RootElement;

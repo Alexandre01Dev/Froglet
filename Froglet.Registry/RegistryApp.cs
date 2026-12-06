@@ -185,6 +185,10 @@ public static partial class RegistryApp
 
     // ───────────────────────────── protocol v1 and v2 ─────────────────────────────
 
+    // What /.well-known/frogpkg.json announces.
+    private static readonly string[] Protocols = ["v1", "v2"];
+    private static readonly string[] Features = ["signatures-ed25519", "yank", "scoped-tokens", "docs", "llms.txt", "static-mirror"];
+
     private static void MapProtocol(WebApplication app, RegistryService registry)
     {
         Limits limits = app.Services.GetRequiredService<Limits>();
@@ -192,10 +196,10 @@ public static partial class RegistryApp
         app.MapGet("/.well-known/frogpkg.json", (HttpContext context) => Json(context, 200, JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?>
         {
             ["name"] = "frogpkg",
-            ["protocols"] = new[] { "v1", "v2" },
+            ["protocols"] = Protocols,
             ["v1"] = "/v1/",
             ["v2"] = "/api/v2/",
-            ["features"] = new[] { "signatures-ed25519", "yank", "scoped-tokens", "docs", "llms.txt", "static-mirror" },
+            ["features"] = Features,
             ["signatureHeader"] = FrogSignatures.Header,
             ["cooldownHours"] = 24,
             ["archiveBase"] = registry.Options.ArchiveBase?.AbsoluteUri,

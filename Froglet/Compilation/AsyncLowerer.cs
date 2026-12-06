@@ -187,7 +187,12 @@ internal sealed class AsyncLowerer
             _current.Clear();
         }
 
-        public bool Declare(string name) => !_beforeSplit.Contains(name) & _current.Add(name);
+        public bool Declare(string name)
+        {
+            // The name is recorded in any case; it is a new declaration only if the split had not seen it either.
+            bool added = _current.Add(name);
+            return added && !_beforeSplit.Contains(name);
+        }
 
         public bool WasDeclaredBeforeSplit(string name) => _beforeSplit.Contains(name);
     }

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 
@@ -352,9 +353,11 @@ public sealed class FletDependencyLock
     public static string FormatIntegrity(ReadOnlySpan<byte> sha256) =>
         "sha256:" + Convert.ToHexString(sha256).ToLowerInvariant();
 
+    private static readonly SearchValues<char> LowerHexDigits = SearchValues.Create("0123456789abcdef");
+
     public static bool IsIntegrity(string text) =>
         text.Length == 7 + 64 && text.StartsWith("sha256:", StringComparison.Ordinal) &&
-        text.AsSpan(7).IndexOfAnyExcept("0123456789abcdef") < 0;
+        !text.AsSpan(7).ContainsAnyExcept(LowerHexDigits);
 
     private static string RequiredString(JsonElement element, string property, string owner)
     {
