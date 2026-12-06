@@ -176,6 +176,14 @@ internal sealed class FletList : IReadOnlyList<FletValue>
     internal ReadOnlySpan<long> IntegerSpan =>
         _form == FletListForm.Int64 ? Integers.AsSpan(0, _count) : default;
 
+    /// <summary>
+    /// The elements of the Int form, for what a native function wrote back through the pointer it was given:
+    /// like <see cref="SetFromNative"/>, not a Froglet mutation, so the version is unchanged. Empty in any other
+    /// form.
+    /// </summary>
+    internal Span<long> IntegerSpanForNative =>
+        _form == FletListForm.Int64 ? Integers.AsSpan(0, _count) : default;
+
     /// <summary>The elements of the UInt8 form, for a bulk copy; empty in any other form.</summary>
     internal ReadOnlySpan<byte> ByteSpan =>
         _form == FletListForm.UInt8 ? Unsafe.As<byte[]>(_storage).AsSpan(0, _count) : default;

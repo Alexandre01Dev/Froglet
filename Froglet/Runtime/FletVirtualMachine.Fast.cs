@@ -128,6 +128,12 @@ public sealed partial class FletVirtualMachine
         /// <summary>A CreateIndexReference whose ref provably reaches only the store that follows it.</summary>
         CreateIndexReferenceDeferred,
 
+        /// <summary>GetNativeProperty or CallNativeMethod: a few standard members run here (<see cref="NativeDirect"/>).</summary>
+        NativeMember,
+
+        /// <summary>CopyValue: a struct object is copied, any other value is left as it is.</summary>
+        CopyValue,
+
         /// <summary>Runs the reference handler of the instruction without leaving this loop.</summary>
         Handler,
 
@@ -241,6 +247,30 @@ public sealed partial class FletVirtualMachine
         public FletRecordDefinition? Record;
         /// <summary>The one value of a payload-free enum variant built at this site, made at its first use.</summary>
         public FletValue? EmptyVariant;
+
+        /// <summary>A native member site: its arguments after the receiver, and whether it reads a property.</summary>
+        public int NativeArgumentCount;
+        public bool NativeIsProperty;
+
+        /// <summary>The receiver kind <see cref="Direct"/> was learned for; null before the first run.</summary>
+        public FletValueKind? NativeReceiverKind;
+
+        /// <summary>What this site runs in the fast loop for <see cref="NativeReceiverKind"/>.</summary>
+        public NativeDirect Direct;
+    }
+
+    /// <summary>
+    /// The standard members a native member site runs without its reference handler: each is the member the
+    /// host resolves for the receiver's type, cannot fail, takes no ref, and is one line of the standard module.
+    /// </summary>
+    private enum NativeDirect : byte
+    {
+        /// <summary>The reference handler runs the member.</summary>
+        None,
+        ListAdd,
+        ListLength,
+        StringLength,
+        MapLength
     }
 
     /// <summary>
@@ -514,7 +544,8 @@ public sealed partial class FletVirtualMachine
             }
             else if (fast.Op is FastOp.GetObjectField or FastOp.SetObjectField or FastOp.CreateObjectFieldReference or
                 FastOp.StoreReference or FastOp.StoreReferenceDiscard or FastOp.CallObjectMethod or
-                FastOp.MakeEnum or FastOp.IsEnumVariant or FastOp.MakeRecord or FastOp.UpdateRecordField)
+                FastOp.MakeEnum or FastOp.IsEnumVariant or FastOp.MakeRecord or FastOp.UpdateRecordField or
+                FastOp.NativeMember)
             {
                 fast.C = sites.Count;
                 sites.Add(CreateSite(fast.Op, instruction));
@@ -780,9 +811,71 @@ public sealed partial class FletVirtualMachine
                 site.Check = CheckFor(field.RuntimeTypeName ?? field.TypeName);
                 break;
             }
+            case FastOp.NativeMember:
+                // An invalid name stays null, and the site then never runs a member here: the reference handler
+                // reports FLET9014.
+                if ((uint)instruction.Operand < (uint)_fastConstants.Length &&
+                    _fastConstants[instruction.Operand].Kind == FletValueKind.String)
+                {
+                    site.Name = _fastConstants[instruction.Operand].AsString();
+                }
+                site.NativeIsProperty = instruction.OpCode == OpCode.GetNativeProperty;
+                site.NativeArgumentCount = site.NativeIsProperty ? 0 : instruction.Operand2;
+                break;
         }
         return site;
     }
+
+    /// <summary>
+    /// Fills a native member site's cache for a receiver of <paramref name="kind"/>: which standard member, if
+    /// any, the reference handler would call for it, with this site's name and argument count.
+    /// </summary>
+    /// <remarks>
+    /// Only List, String and Map receivers are learned: their type name is a constant of their kind, so the
+    /// member the host resolves depends on nothing else, and none of the handler's special receivers (Length,
+    /// a worker step, an Error object) is one of them. The member must be the standard module's own function,
+    /// compared as a delegate, so a host that registers another one keeps its member.
+    /// </remarks>
+    private void LearnNativeMemberSite(FastSite site, FletValueKind kind)
+    {
+        site.NativeReceiverKind = kind;
+        site.Direct = NativeDirect.None;
+        string? typeName = kind switch
+        {
+            FletValueKind.List => FletTypeFacts.List,
+            FletValueKind.String => FletTypeFacts.String,
+            FletValueKind.Map => FletTypeFacts.Map,
+            _ => null
+        };
+        if (typeName is null || site.Name is null ||
+            !_host.TryResolveMember(typeName, site.Name, out NativeMemberDescriptor? member) || member is null ||
+            member.Kind != (site.NativeIsProperty ? NativeMemberKind.Property : NativeMemberKind.Method) ||
+            site.NativeArgumentCount < member.MinimumArguments || site.NativeArgumentCount > member.MaximumArguments)
+        {
+            return;
+        }
+        foreach (FletNativeParameterInfo parameter in member.Parameters)
+        {
+            if (parameter.IsReference)
+                return;
+        }
+
+        FletNativeFunction implementation = member.Implementation;
+        site.Direct = (kind, site.NativeArgumentCount) switch
+        {
+            (FletValueKind.List, 1) when implementation == StandardListAdd => NativeDirect.ListAdd,
+            (FletValueKind.List, 0) when implementation == StandardListLength => NativeDirect.ListLength,
+            (FletValueKind.String, 0) when implementation == StandardStringLength => NativeDirect.StringLength,
+            (FletValueKind.Map, 0) when implementation == StandardMapLength => NativeDirect.MapLength,
+            _ => NativeDirect.None
+        };
+    }
+
+    // The standard module's functions, as delegates: a delegate equals another over the same static method.
+    private static readonly FletNativeFunction StandardListAdd = StandardLibrary.StandardFletModule.ListAdd;
+    private static readonly FletNativeFunction StandardListLength = StandardLibrary.StandardFletModule.ListLength;
+    private static readonly FletNativeFunction StandardStringLength = StandardLibrary.StandardFletModule.StringLength;
+    private static readonly FletNativeFunction StandardMapLength = StandardLibrary.StandardFletModule.MapLength;
 
     /// <summary>
     /// Fills an object site's cache for <paramref name="definition"/>: whether the instruction's field
@@ -1318,6 +1411,38 @@ public sealed partial class FletVirtualMachine
                 return sp - 1;
             }
 
+            case FastOp.NativeMember:
+            {
+                // ExecuteNativeMember, for the standard members LearnNativeMemberSite found for this receiver kind:
+                // the same member, called with the same values, leaving the same stack.
+                FastSite site = _fastSites[instruction.C];
+                int receiverIndex = sp - 1 - site.NativeArgumentCount;
+                if (receiverIndex < 0)
+                    return -1;
+                ref FletValue receiver = ref stack[receiverIndex];
+                if (site.NativeReceiverKind != receiver.Kind)
+                    LearnNativeMemberSite(site, receiver.Kind);
+                switch (site.Direct)
+                {
+                    case NativeDirect.ListAdd:
+                        ((FletList)receiver.RawReference!).Add(stack[sp - 1]);
+                        stack[sp - 1] = default;
+                        receiver = FletValue.Null;
+                        return receiverIndex + 1;
+                    case NativeDirect.ListLength:
+                        receiver = FletValue.FromInteger(((FletList)receiver.RawReference!).Count);
+                        return receiverIndex + 1;
+                    case NativeDirect.StringLength:
+                        receiver = FletValue.FromInteger(((string)receiver.RawReference!).Length);
+                        return receiverIndex + 1;
+                    case NativeDirect.MapLength:
+                        receiver = FletValue.FromInteger(((FletMap)receiver.RawReference!).Count);
+                        return receiverIndex + 1;
+                    default:
+                        return -1;
+                }
+            }
+
             case FastOp.LoadUpvalue:
             {
                 if (_callFramePointer == 0 || sp == stack.Length ||
@@ -1502,12 +1627,13 @@ public sealed partial class FletVirtualMachine
                 return FastOp.StoreUpvalue;
             case OpCode.FreshLocalCell:
                 return FastOp.FreshLocalCell;
+            case OpCode.CopyValue:
+                return FastOp.CopyValue;
             case OpCode.CreateGlobalReference:
             case OpCode.CreateNativePropertyReference:
             case OpCode.CreateIndexReference:
             case OpCode.TypeIs:
             case OpCode.CastType:
-            case OpCode.CopyValue:
             case OpCode.MakeClosure:
             case OpCode.CreateUpvalueReference:
             case OpCode.FreshGlobalCell:
@@ -1523,9 +1649,11 @@ public sealed partial class FletVirtualMachine
             case OpCode.SliceList:
             case OpCode.GetIterationVersion:
             case OpCode.CheckRangeStep:
-            case OpCode.GetNativeProperty:
-            case OpCode.CallNativeMethod:
                 return FastOp.Handler;
+            case OpCode.GetNativeProperty:
+                return FastOp.NativeMember;
+            case OpCode.CallNativeMethod:
+                return instruction.Operand2 >= 0 ? FastOp.NativeMember : FastOp.Handler;
             default:
                 // Halt, the exception opcodes, and any opcode this loop does not know yet.
                 return FastOp.Slow;
@@ -1723,6 +1851,18 @@ public sealed partial class FletVirtualMachine
                         goto Exit;
                     break;
 
+                case FastOp.CopyValue:
+                {
+                    // Push(CopyValue(Pop())) in place: only a struct object is copied (with the next identity, as
+                    // there); every other value is itself.
+                    if (sp == 0)
+                        goto InvokeHandler;
+                    ref FletValue top = ref stack[sp - 1];
+                    if (top.Kind == FletValueKind.Object)
+                        top = CopyValue(top);
+                    break;
+                }
+
                 case FastOp.GetRecordField:
                 {
                     if (sp == 0)
@@ -1805,6 +1945,7 @@ public sealed partial class FletVirtualMachine
                 case FastOp.StoreUpvalue:
                 case FastOp.FreshLocalCell:
                 case FastOp.CreateIndexReferenceDeferred:
+                case FastOp.NativeMember:
                 {
                     // Out of line, so their temporaries are not this loop's: each returns the new stack
                     // pointer, or -1 to hand the instruction to its reference handler unchanged.
@@ -2477,9 +2618,36 @@ public sealed partial class FletVirtualMachine
     }
 
     /// <summary>
+    /// <see cref="FletValue.Equals(FletValue)"/> for two enum values that are one object or that both carry no
+    /// payload, the comparison of a tag such as <c>token.kind == SyntaxKind.X</c>. Equals answers those from the
+    /// identity or the two names, but only after building a stack and two sets for each operand's cycle check and
+    /// another stack and set for its traversal: about a kilobyte per comparison, which made the self-hosted
+    /// parser's tag tests (half a million a run) a fifth of its time, GC included. A value with no payload has no
+    /// structural child, so it can be in no cycle and its traversal compares nothing but the names. A payload
+    /// leaves the comparison to the reference handler.
+    /// </summary>
+    private static bool TryPayloadFreeEnumEquals(FletEnumValue left, FletEnumValue right, out bool equal)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            equal = true;
+            return true;
+        }
+        if (left.Payload.Count != 0 || right.Payload.Count != 0)
+        {
+            equal = false;
+            return false;
+        }
+        equal = string.Equals(left.EnumName, right.EnumName, StringComparison.Ordinal) &&
+            string.Equals(left.VariantName, right.VariantName, StringComparison.Ordinal);
+        return true;
+    }
+
+    /// <summary>
     /// <see cref="FletValue.Equals(FletValue)"/> for the operands whose comparison cannot run Froglet code:
-    /// two scalars of one kind, two numbers, or two values of different kinds (never equal unless both are
-    /// numbers). False leaves objects, collections, records and the rest to the reference handler.
+    /// two scalars of one kind, two numbers, two values of different kinds (never equal unless both are
+    /// numbers), or two payload-free enum values. False leaves objects, collections, records and the rest to the
+    /// reference handler.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryScalarEquals(in FletValue left, in FletValue right, out bool equal)
@@ -2505,6 +2673,9 @@ public sealed partial class FletVirtualMachine
                     equal = string.Equals(
                         (string)left.RawReference!, (string)right.RawReference!, StringComparison.Ordinal);
                     return true;
+                case FletValueKind.Enum:
+                    return TryPayloadFreeEnumEquals(
+                        (FletEnumValue)left.RawReference!, (FletEnumValue)right.RawReference!, out equal);
                 default:
                     equal = false;
                     return false;

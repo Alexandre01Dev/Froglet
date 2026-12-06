@@ -518,6 +518,79 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
         Assert.Equal(expected, RunOnIl(module, host, argument));
     }
 
+    [Theory]
+    [InlineData("UInt8", "ft_sum_u8", "fun ft_sum_u8(bytes: List<UInt8>): Int", -1L, "ok 0")]
+    [InlineData("UInt8", "ft_sum_u8", "fun ft_sum_u8(bytes: List<UInt8>): Int", 256L, "ok 0")]
+    [InlineData("Int16", "ft_negate_i16", "fun ft_negate_i16(values: List<Int16>)", 32768L, "ok 0")]
+    [InlineData("Int16", "ft_negate_i16", "fun ft_negate_i16(values: List<Int16>)", -32768L, "ok 4")]
+    [InlineData("Int32", "ft_sum_i32", "fun ft_sum_i32(values: List<Int32>): Int", -2147483649L, "ok 0")]
+    [InlineData("Int32", "ft_sum_i32", "fun ft_sum_i32(values: List<Int32>): Int", 2147483647L, "ok 4")]
+    public void AnIntListIsCheckedElementByElementAndTheFirstMisfitIsNamed(
+        string elementType, string function, string signature, long misfit, string fits)
+    {
+        // An Int list crosses in one copy per width; the range is still each element's, and the first element
+        // outside it is the error, with its own index and value: here the third of five, after two that fit.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile($$"""
+            extern "frogtest" {{signature}}
+            fun kernel(iterations: Int): Int {
+                List<{{elementType}}> values = [1, 2];
+                values.add(iterations);
+                values.add(iterations);
+                values.add(3);
+                {{function}}(values);
+                return values.length - 1;
+            }
+            """, host);
+
+        using FletVirtualMachine machine = new(module, host);
+        Assert.True(machine.Execute().IsSuccess);
+        FletExecutionResult call = machine.InvokeFunction("kernel", [FletValue.FromInteger(misfit)]);
+        if (fits == "ok 4")
+        {
+            Assert.True(call.IsSuccess, call.Error?.ToString());
+            Assert.Equal(fits, RunOnIl(module, host, misfit));
+            return;
+        }
+        Assert.False(call.IsSuccess);
+        Assert.Equal("FLET2005", call.Error!.Code);
+        Assert.Equal(
+            $"Extern function '{function}' was given a 'List<{elementType}>' whose element 2 is {misfit}, " +
+            "outside its C type.",
+            call.Error.Message);
+        Assert.Equal("error FLET2005", RunOnIl(module, host, misfit));
+    }
+
+    [Fact]
+    public void AnIntListWrittenBackByTheLibraryKeepsItsVersion()
+    {
+        // What the library writes through the pointer is not a Froglet mutation: an iteration that was over
+        // the list when the call was made goes on without FLET3001, on the bulk read-back as element by element.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_negate_i16(values: List<Int16>)
+            fun kernel(iterations: Int): Int {
+                List<Int16> values = [1, -2, 300];
+                Int total = 0;
+                for (value in values) {
+                    ft_negate_i16(values);
+                    total = total * 1000 + value + 500;
+                }
+                return total * 10 + iterations;
+            }
+            """, host);
+
+        string vm = RunOnVirtualMachine(module, host, 7);
+        Assert.Equal("ok 5015028007", vm);
+        Assert.Equal(vm, RunOnIl(module, host, 7));
+    }
+
     [Fact]
     public void ABoolALibraryWroteAsAnyNonZeroByteIsTrueAndCrossesBackAsOne()
     {
