@@ -352,6 +352,7 @@ public sealed class FrogSupplyChainTests : IDisposable
             new Froglet.StandardLibrary.Process.StandardProcessModule().Info.Capability);
         Assert.Equal(FletCapabilities.Fs, new Froglet.StandardLibrary.Files.StandardFsModule().Info.Capability);
         Assert.Equal(FletCapabilities.Env, new Froglet.StandardLibrary.Files.StandardEnvModule().Info.Capability);
+        Assert.Null(new Froglet.StandardLibrary.Cli.StandardCliModule().Info.Capability);
     });
 
     // ───────────────────────────── cooldown ─────────────────────────────

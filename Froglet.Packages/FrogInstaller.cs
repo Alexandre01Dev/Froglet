@@ -787,6 +787,7 @@ public static class FrogPublisher
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);
         // The registry applies the same rules to what it receives; checking here first means nothing is sent.
         FrogPublishRules.Validate(package, files);
+        FrogPublishRules.ValidateCommands(package, archive);
         if (!FrogPublishRules.HasLicenseFile(files))
             warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),

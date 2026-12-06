@@ -647,6 +647,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             string description = Terminal.Truncate(hit.Description ?? "", descriptionWidth);
             _out.Line("  " + Terminal.PadVisible(_out.Bold(_out.Green(hit.Name)), nameWidth) + "  " +
                 Terminal.PadVisible(_out.Dim(hit.Version), versionWidth) + "  " + description);
+            // A package that provides commands says which, and what they may use: frog tool install puts them in a shell.
+            if (hit.Commands is { Count: > 0 } commands)
+            {
+                _out.Line("  " + new string(' ', nameWidth + versionWidth + 4) + _out.Cyan("commands: " + string.Join(", ", commands)) +
+                    (hit.Capabilities is { Count: > 0 } capabilities ? _out.Dim(" · may use " + string.Join(", ", capabilities)) : ""));
+            }
         }
         if (_out.Interactive)
         {
