@@ -37,8 +37,92 @@ public sealed class FrogPrivateDependencyTests : IDisposable
     [InlineData("https://work.example:443/frog/", "https://work.example/frog")]
     [InlineData("http://192.168.0.78:8080", "http://192.168.0.78:8080")]
     [InlineData("HTTPS://work.example/a/b", "https://work.example/a/b")]
+    // IDN: the Unicode spelling, in any case, and the punycode one are one host.
+    [InlineData("https://BÜCHER.example/", "https://xn--bcher-kva.example")]
+    [InlineData("https://bücher.example", "https://xn--bcher-kva.example")]
+    [InlineData("https://XN--BCHER-KVA.example", "https://xn--bcher-kva.example")]
+    // IPv6: brackets kept, zeros compressed, lowercase, default port dropped.
+    [InlineData("http://[0:0:0:0:0:0:0:1]:8790/", "http://[::1]:8790")]
+    [InlineData("https://[FD00::AB]:443/frog", "https://[fd00::ab]/frog")]
+    // A path keeps its case: /Team and /team are two registries on many servers.
+    [InlineData("https://work.example/Team/", "https://work.example/Team")]
+    // A trailing dot is another spelling to DNS, but kept apart here: a token stored for one is not sent to the
+    // other (the safe side; frog login again if you use both).
+    [InlineData("https://work.example./", "https://work.example.")]
     public void AnAddressHasOneNormalForm(string text, string normal) =>
         Assert.Equal(normal, FrogRegistryAddress.Normalize(text, out _));
+
+    [Theory]
+    [InlineData("https://work.example/Team", "https://work.example/team")]
+    [InlineData("https://work.example.", "https://work.example")]
+    [InlineData("https://work.example:8443", "https://work.example")]
+    [InlineData("http://[fd00::1]", "http://[fd00::2]")]
+    public void TwoSpellingsThatMayBeTwoRegistriesShareNoToken(string stored, string asked)
+    {
+        string path = Path.Combine(_root, "spellings-" + Guid.NewGuid().ToString("N"), FrogCredentials.FileName);
+        FrogCredentials.Load(path).Set(stored, Token);
+        Assert.Null(FrogCredentials.Load(path).TokenFor(asked));
+    }
+
+    [Theory]
+    [InlineData("frog_" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789")]
+    [InlineData("ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789")]
+    [InlineData("not-an-address")]
+    public void LoginNeverEchoesAnArgumentThatMayBeAToken(string argument)
+    {
+        FrogPackageException error = Assert.Throws<FrogPackageException>(() => FrogCredentials.LoginAddress(argument));
+        Assert.DoesNotContain(argument, error.Message);
+        Assert.DoesNotContain(argument, error.Hint ?? "");
+        if (FrogCredentials.LooksLikeToken(argument))
+            Assert.Contains("looks like a token", error.Message);
+    }
+
+    [Theory]
+    [InlineData("frog_secretsecret://x")]
+    [InlineData("frog_secretsecretsecret")]
+    [InlineData("https://")]
+    public void AnInvalidAddressNeverEchoesWhatMayBeAToken(string text)
+    {
+        Assert.Null(FrogRegistryAddress.Normalize(text, out string? error));
+        Assert.DoesNotContain("secret", error);
+        FrogPackageException thrown = Assert.Throws<FrogPackageException>(() => FrogRegistryAddress.NormalizeOrThrow(text));
+        Assert.DoesNotContain("secret", thrown.Message);
+    }
+
+    [Fact]
+    public void LoginStillNamesAFolderRegistry()
+    {
+        string folder = Path.Combine(_root, "a-folder-registry");
+        Directory.CreateDirectory(folder);
+        FrogPackageException error = Assert.Throws<FrogPackageException>(() => FrogCredentials.LoginAddress(folder));
+        Assert.Contains("folder registry", error.Message);
+        Assert.Equal("https://work.example/team", FrogCredentials.LoginAddress("https://WORK.example/team/"));
+    }
+
+    [Fact]
+    public void ASecretFileIsPrivateFromItsCreation()
+    {
+        string folder = Path.Combine(_root, "fresh-home-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(folder, FrogCredentials.FileName);
+        FrogPrivateFile.WriteAtomically(path, "first"u8.ToArray());
+        FrogPrivateFile.WriteAtomically(path, "second"u8.ToArray());
+        Assert.Equal("second", File.ReadAllText(path));
+        Assert.Single(Directory.GetFiles(folder));
+        if (OperatingSystem.IsWindows())
+        {
+            System.Security.AccessControl.FileSecurity security = new FileInfo(path).GetAccessControl();
+            Assert.True(security.AreAccessRulesProtected);
+            System.Security.Principal.SecurityIdentifier user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+            Assert.All(security.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
+                    .Cast<System.Security.AccessControl.FileSystemAccessRule>(),
+                rule => Assert.Equal(user, rule.IdentityReference));
+        }
+        else
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(folder));
+        }
+    }
 
     [Theory]
     [InlineData("https://user:secret@work.example")]
@@ -302,6 +386,111 @@ public sealed class FrogPrivateDependencyTests : IDisposable
     }
 
     [Theory]
+    [InlineData("https://work.example/teamA", "https://work.example/teamB/v1/packages/json", false)]
+    [InlineData("https://work.example/teamA", "https://work.example/teamAB/v1/packages/json", false)]
+    [InlineData("https://work.example/teamA", "https://work.example/teamA/../teamB/v1/packages/json", false)]
+    [InlineData("https://work.example/teamA", "https://work.example/TEAMA/v1/packages/json", false)]
+    [InlineData("https://work.example/teamA", "https://work.example/teamA/mirror/json", true)]
+    public async Task ARedirectKeepsTheTokenOnlyUnderTheRegistrysOwnPath(string address, string location, bool kept)
+    {
+        RecordingHandler handler = new(request => request.RequestUri!.AbsolutePath.StartsWith("/teamA/v1/", StringComparison.Ordinal)
+            ? Redirect(location)
+            : Index("json"));
+        using FrogHttpRegistry registry = new(new Uri(address), handler, Token);
+        Assert.NotNull(await registry.GetIndexAsync("json"));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal("Bearer " + Token, handler.Requests[0].Authorization);
+        Assert.Equal(kept ? "Bearer " + Token : null, handler.Requests[1].Authorization);
+    }
+
+    private static Func<string, IPAddress[]> Resolving(string addresses) => host =>
+        addresses.Length == 0
+            ? throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.HostNotFound)
+            : [.. addresses.Split(',').Select(IPAddress.Parse)];
+
+    [Theory]
+    [InlineData("http://registry.lan", "203.0.113.5", FrogTokenTransport.Refused)]
+    [InlineData("http://registry.lan", "192.168.1.5", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://registry", "8.8.8.8", FrogTokenTransport.Refused)]
+    [InlineData("http://registry.internal", "192.168.1.5,203.0.113.5", FrogTokenTransport.Refused)]
+    [InlineData("http://public.example", "10.1.2.3", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://public.example", "172.20.0.4", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://public.example", "172.32.0.4", FrogTokenTransport.Refused)]
+    [InlineData("http://vpn", "100.100.1.2", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://vpn", "100.128.1.2", FrogTokenTransport.Refused)]
+    [InlineData("http://box.local", "169.254.3.4", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://me", "127.0.0.1,::1", FrogTokenTransport.Loopback)]
+    [InlineData("http://me", "127.0.0.1,192.168.1.5", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://v6.lan", "fd00::1", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://v6.lan", "fe80::1", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://v6.lan", "2001:db8::1", FrogTokenTransport.Refused)]
+    [InlineData("http://v6.lan", "::ffff:192.168.1.5", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://nothing.lan", "", FrogTokenTransport.Refused)]
+    [InlineData("http://203.0.113.5", "", FrogTokenTransport.Refused)]
+    [InlineData("http://192.168.1.5", "", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://[fd00::1]:8790", "", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://127.0.0.1:8790", "", FrogTokenTransport.Loopback)]
+    [InlineData("https://registry.lan", "203.0.113.5", FrogTokenTransport.Secure)]
+    public void PlainHttpIsJudgedOnTheAddressesTheHostResolvesTo(string address, string resolved, FrogTokenTransport expected) =>
+        Assert.Equal(expected, FrogRegistryAddress.TransportFor(new Uri(address), Resolving(resolved), allowed: ""));
+
+    [Theory]
+    [InlineData("http://registry.example.com", "http://registry.example.com/team", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://REGISTRY.example.com/team/", "http://registry.example.com/team", FrogTokenTransport.LocalNetwork)]
+    [InlineData("http://registry.example.com/teamX", "http://registry.example.com/team", FrogTokenTransport.Refused)]
+    [InlineData("http://registry.example.com/te", "http://registry.example.com/team", FrogTokenTransport.Refused)]
+    [InlineData("http://other.example, http://registry.example.com:8080", "http://registry.example.com/team", FrogTokenTransport.Refused)]
+    [InlineData("frog_not-an-address", "http://registry.example.com/team", FrogTokenTransport.Refused)]
+    public void APublicPlainHttpRegistryGetsATokenOnlyWhenTheUserListsIt(string allowed, string address, FrogTokenTransport expected) =>
+        Assert.Equal(expected, FrogRegistryAddress.TransportFor(new Uri(address), Resolving("203.0.113.5"), allowed));
+
+    [Fact]
+    public async Task ALanNameResolvingToAPublicAddressGetsNoToken()
+    {
+        RecordingHandler handler = new(_ => Index("json"));
+        using FrogHttpRegistry registry = new(new Uri("http://registry.lan"), handler, Token, resolve: Resolving("203.0.113.5"));
+        FrogPackageException error = await Assert.ThrowsAsync<FrogPackageException>(() => registry.GetIndexAsync("json"));
+        Assert.Contains("plain HTTP", error.Message);
+        Assert.Contains(FrogRegistryAddress.AllowHttpTokenVariable, error.Hint);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task TheDefaultHandlerFollowsNoRedirectByItself()
+    {
+        // The real handler, not a test one: had it followed redirects itself, the server would see dozens of requests
+        // and frog's own checks (origin, path, scheme, count) would never run.
+        int hops = 0;
+        using CapturingServer server = new(context =>
+        {
+            context.Response.StatusCode = 302;
+            context.Response.RedirectLocation = $"/hop/{Interlocked.Increment(ref hops)}";
+        });
+        using FrogHttpRegistry registry = new(new Uri(server.Address), token: Token);
+        FrogPackageException error = await Assert.ThrowsAsync<FrogPackageException>(() => registry.GetIndexAsync("json"));
+        Assert.Contains("redirects without end", error.Message);
+        lock (server.Authorizations)
+            Assert.Equal(6, server.Authorizations.Count);
+    }
+
+    [Fact]
+    public async Task TheDefaultHandlerDropsTheTokenAtAnotherOrigin()
+    {
+        using CapturingServer elsewhere = new();
+        using CapturingServer bound = new(context =>
+        {
+            context.Response.StatusCode = 302;
+            context.Response.RedirectLocation = elsewhere.Address + "/v1/packages/json";
+        });
+        using FrogHttpRegistry registry = new(new Uri(bound.Address), token: Token);
+        Assert.Null(await registry.GetIndexAsync("json"));
+        lock (bound.Authorizations)
+            Assert.Equal(new string?[] { "Bearer " + Token }, bound.Authorizations);
+        lock (elsewhere.Authorizations)
+            Assert.Equal(new string?[] { null }, elsewhere.Authorizations);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.Unauthorized, false, "needs a token to read")]
     [InlineData(HttpStatusCode.Unauthorized, true, "refused the token")]
     [InlineData(HttpStatusCode.Forbidden, true, "may not read")]
@@ -553,6 +742,73 @@ public sealed class FrogPrivateDependencyTests : IDisposable
         Assert.DoesNotContain("registries", text);
     }
 
+    private static string PlainLockText() => Encoding.UTF8.GetString(new FletDependencyLock(
+        new Dictionary<string, string> { ["json"] = "^1.2.0" },
+        [new FletLockedLibrary("json", "1.2.0", "sha256:" + new string('c', 64), null, new Dictionary<string, string>())]).ToBytes());
+
+    [Fact]
+    public void AFormatTwoLockWithoutAnySourceReadsAndIsWrittenBackInFormatOne()
+    {
+        // Format 2 is shared with a project's tools and a package's AI skills: a lock may be in format 2 because of
+        // fields this frog does not know, or none at all. Without any, it is written back exactly as format 1.
+        string plain = PlainLockText();
+        string two = plain.Replace("\"formatVersion\": 1", "\"formatVersion\": 2", StringComparison.Ordinal);
+        FletDependencyLock read = FletDependencyLock.Read(Encoding.UTF8.GetBytes(two), out string? error)
+                                  ?? throw new Xunit.Sdk.XunitException(error);
+        Assert.False(FletDependencyLock.WrittenByNewerFrog(Encoding.UTF8.GetBytes(two)));
+        Assert.Empty(read.Registries);
+        Assert.Equal(FletDependencyLock.FormatVersion, read.Format);
+        Assert.Equal(plain, Encoding.UTF8.GetString(read.ToBytes()));
+    }
+
+    [Fact]
+    public void AFormatTwoLockWithAnotherFeaturesFieldsStillReads()
+    {
+        string two = PlainLockText()
+            .Replace("\"formatVersion\": 1", "\"formatVersion\": 2, \"tools\": { \"fmt\": \"fmt@1.0.0\" }", StringComparison.Ordinal)
+            .Replace("\"version\": \"1.2.0\"", "\"version\": \"1.2.0\", \"aiSkills\": { \"review\": \"sha256:" + new string('e', 64) + "\" }",
+                StringComparison.Ordinal);
+        Assert.NotNull(FletDependencyLock.Read(Encoding.UTF8.GetBytes(two), out string? error));
+        Assert.Null(error);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(17)]
+    [InlineData(4294967296L)]
+    public void ALockFromANewerFrogAsksToUpdateFrog(long format)
+    {
+        string newer = PlainLockText().Replace("\"formatVersion\": 1", $"\"formatVersion\": {format}", StringComparison.Ordinal);
+        byte[] bytes = Encoding.UTF8.GetBytes(newer);
+        Assert.Null(FletDependencyLock.Read(bytes, out string? error));
+        Assert.Contains("newer frog", error);
+        Assert.Contains("update frog", error);
+        Assert.True(FletDependencyLock.WrittenByNewerFrog(bytes));
+
+        string app = Path.Combine(_root, "newer-" + format);
+        Directory.CreateDirectory(app);
+        File.WriteAllText(Path.Combine(app, FletProjectManifest.DefaultFileName), "project app {\n    dependencies { json = \"^1.2.0\" }\n}\n");
+        File.WriteAllBytes(Path.Combine(app, FletPackageLayout.LockFileName), bytes);
+        FrogPackageException refused = Assert.Throws<FrogPackageException>(() => FrogProject.Load(app).ReadLock());
+        Assert.Equal(FletDependencyLock.UpdateFrogHint, refused.Hint);
+        Assert.DoesNotContain("Delete", refused.Hint);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-2")]
+    [InlineData("1.5")]
+    [InlineData("\"2\"")]
+    public void ALockWithAnImpossibleFormatIsRefusedWithoutBlamingFrog(string format)
+    {
+        string bad = PlainLockText().Replace("\"formatVersion\": 1", $"\"formatVersion\": {format}", StringComparison.Ordinal);
+        byte[] bytes = Encoding.UTF8.GetBytes(bad);
+        Assert.Null(FletDependencyLock.Read(bytes, out string? error));
+        Assert.NotNull(error);
+        Assert.DoesNotContain("newer frog", error);
+        Assert.False(FletDependencyLock.WrittenByNewerFrog(bytes));
+    }
+
     [Theory]
     [InlineData("\"formatVersion\": 2", "\"formatVersion\": 1")]
     [InlineData("\"path\": \"../mylib\"", "\"path\": \"../mylib\", \"integrity\": \"sha256:" + "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"")]
@@ -800,7 +1056,90 @@ public sealed class FrogPrivateDependencyTests : IDisposable
         Assert.Equal("../libs/base", report.Lock.Find("base")!.Path);
     }
 
+    [Theory]
+    [InlineData("json", "../evil")]       // a registry package switched to a folder holding a package of its name
+    [InlineData("mylib", "../evil")]      // a declared folder package moved to another folder
+    [InlineData("json", "../mylib")]      // a registry package taken from the folder of another package
+    public async Task ALockCannotTakeAPackageFromAFolderTheManifestsDoNotName(string package, string folder)
+    {
+        Publish(PublicRegistry(), Library("json", "1.0.0"));
+        Library("mylib", "0.1.0", "dependency json ^1.0.0\n", folderName: "mylib");
+        Library(package, package == "json" ? "1.0.0" : "0.1.0", package == "json" ? "" : "dependency json ^1.0.0\n", folderName: "evil");
+        string app = App("dependency mylib path ../mylib\n");
+        await Install(app);
+
+        string lockPath = Path.Combine(app, FletPackageLayout.LockFileName);
+        System.Text.Json.Nodes.JsonObject edited = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(lockPath))!.AsObject();
+        System.Text.Json.Nodes.JsonObject entry = edited["packages"]![package]!.AsObject();
+        entry.Remove("integrity");
+        entry["path"] = folder;
+        File.WriteAllText(lockPath, edited.ToJsonString());
+        // The lock alone is well formed: only the manifests can say the folder is not one of theirs.
+        Assert.NotNull(FletDependencyLock.Read(File.ReadAllBytes(lockPath), out string? error));
+        Assert.Null(error);
+
+        DiagnosticBag diagnostics = new();
+        Assert.Null(FletInstalledPackageSet.Load(FrogProject.Load(app).Manifest, diagnostics));
+        Assert.Contains(diagnostics, diagnostic => diagnostic.Code == "FLET1732" && diagnostic.Message.Contains(folder));
+
+        // --frozen trusts the lock as it stands: here it is out of date with the manifests, so it is refused.
+        FrogPackageException frozen = await Assert.ThrowsAsync<FrogPackageException>(() => FrogInstaller.InstallAsync(new FrogInstallRequest
+        {
+            Project = FrogProject.Load(app),
+            Registry = PublicRegistry(),
+            Cache = new FrogCache(Path.Combine(_root, "cache")),
+            Frozen = true
+        }));
+        Assert.Contains("--frozen", frozen.Message);
+
+        FrogInstallReport repaired = await Install(app);
+        Assert.Null(repaired.Lock.Find("json")!.Path);
+        Assert.Equal("../mylib", repaired.Lock.Find("mylib")!.Path);
+        DiagnosticBag after = new();
+        Assert.NotNull(FletInstalledPackageSet.Load(FrogProject.Load(app).Manifest, after));
+        Assert.Empty(after);
+    }
+
+    [Fact]
+    public async Task AnInstallChecksTheFolderNamesEvenWhenTheLockIsUpToDate()
+    {
+        string folder = Library("mylib", "0.1.0", folderName: "mylib");
+        string app = App("dependency mylib path ../mylib\n");
+        await Install(app);
+        File.WriteAllText(Path.Combine(folder, FletProjectManifest.DefaultFileName), "name intruder\nversion 0.1.0\nlicense MIT\n");
+        FrogPackageException error = await Assert.ThrowsAnyAsync<FrogPackageException>(() => Install(app));
+        Assert.Contains("holds the package 'intruder'", error.Message);
+    }
+
     // ───────────────────────────── git+ssh ─────────────────────────────
+
+    [Fact]
+    public async Task AFetchTakesNoSshCommandFromARepositoryAboveTheCheckout()
+    {
+        // Before `git init`, the checkout is no repository: a git that looked upward would take a foreign .git's
+        // core.sshCommand (a shared /tmp/.git, say) and run it.
+        if (OperatingSystem.IsWindows() || FrogNativeTools.ResolveExecutable("git") is not { } git)
+            return;
+        string outer = Path.Combine(_root, "outer");
+        Directory.CreateDirectory(outer);
+        string marker = Path.Combine(outer, "ran");
+        Assert.Equal(0, (await FrogProcess.RunAsync(git, ["init", "-q", outer], outer, TimeSpan.FromSeconds(30), null, default)).ExitCode);
+        Assert.Equal(0, (await FrogProcess.RunAsync(git, ["-C", outer, "config", "core.sshCommand", $"touch '{marker}' #"], outer,
+            TimeSpan.FromSeconds(30), null, default)).ExitCode);
+
+        Assert.True(FletGitSource.TryParse("git+ssh://git@127.0.0.1:9/team/lib.git@" + new string('a', 40), out FletGitSource? source, out _));
+        using FrogGitFetcher fetcher = new(git, TimeSpan.FromSeconds(30), Path.Combine(outer, "checkouts"));
+        await Assert.ThrowsAnyAsync<FrogPackageException>(() => fetcher.CheckoutAsync(source!, null, default));
+        Assert.False(File.Exists(marker), "a git run for the fetch took core.sshCommand from a repository above the checkout");
+    }
+
+    [Fact]
+    public void EveryGitRunStopsLookingForARepositoryAtTheCheckout()
+    {
+        string checkout = Path.Combine(_root, "frog-git-x", "000");
+        Assert.Equal(Path.Combine(_root, "frog-git-x"), FrogGitFetcher.CeilingOf(checkout));
+        Assert.Equal(Path.Combine(_root, "frog-git-x"), FrogGitFetcher.CeilingOf(checkout + Path.DirectorySeparatorChar));
+    }
 
     [Theory]
     [InlineData("git+ssh://git@forge.example/team/lib.git@v1.2.0", "ssh://git@forge.example/team/lib.git")]
@@ -1053,7 +1392,7 @@ public sealed class FrogPrivateDependencyTests : IDisposable
         private readonly HttpListener _listener;
         private readonly Task _loop;
 
-        public CapturingServer()
+        public CapturingServer(Action<HttpListenerContext>? respond = null)
         {
             for (int attempt = 0; ; attempt++)
             {
@@ -1086,7 +1425,10 @@ public sealed class FrogPrivateDependencyTests : IDisposable
                     }
                     lock (Authorizations)
                         Authorizations.Add(context.Request.Headers["Authorization"]);
-                    context.Response.StatusCode = 404;
+                    if (respond is null)
+                        context.Response.StatusCode = 404;
+                    else
+                        respond(context);
                     context.Response.Close();
                 }
             });

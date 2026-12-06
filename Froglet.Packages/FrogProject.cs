@@ -89,10 +89,13 @@ public sealed class FrogProject
     {
         if (!File.Exists(LockPath))
             return null;
-        FletDependencyLock? packageLock = FletDependencyLock.Read(File.ReadAllBytes(LockPath), out string? error);
+        byte[] bytes = File.ReadAllBytes(LockPath);
+        FletDependencyLock? packageLock = FletDependencyLock.Read(bytes, out string? error);
         return packageLock ?? throw new FrogPackageException(
             $"{FletPackageLayout.LockFileName} is unreadable: {error}.",
-            $"Delete {FletPackageLayout.LockFileName}, then run: frog install");
+            FletDependencyLock.WrittenByNewerFrog(bytes)
+                ? FletDependencyLock.UpdateFrogHint
+                : $"Delete {FletPackageLayout.LockFileName}, then run: frog install");
     }
 
     /// <summary>Rewrites the manifest with <paramref name="text"/> and returns the reloaded project.</summary>

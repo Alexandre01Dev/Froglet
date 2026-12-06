@@ -135,6 +135,18 @@ public sealed class FletInstalledPackageSet
             return null;
         }
 
+        // A folder entry has no integrity: the lock may name only the folders the manifests lead to, each under its name.
+        if (packageLock.Packages.Any(package => package.Path is not null) &&
+            FletPathDependencies.Unreached(packageLock, FletPathDependencies.Reachable(projectDirectory, manifest.Package.Dependencies))
+                is { } stray)
+        {
+            diagnostics.Report("FLET1732",
+                $"{FletPackageLayout.LockFileName} takes '{stray.Name}' from the folder {stray.Path}, which no folder dependency " +
+                $"of {FletProjectManifest.DefaultFileName} leads to; run 'frog install'.",
+                lockSource, anchor);
+            return null;
+        }
+
         int errors = diagnostics.Count;
         List<FletInstalledPackage> packages = [];
         foreach (FletLockedLibrary locked in packageLock.Packages)

@@ -59,7 +59,7 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--backup-every` | — | minutes between SQLite backups to the blob store |
 | `--open-registration` | off | accounts are created by an administrator until moderation exists |
 | `--no-worker`, `--no-mirror` | | a node that serves only; no static copy of v1 in the bucket |
-| `--private` | off | reading needs a token: see [Private registries](#private-registries); implies `--no-mirror`, refuses `--archive-base` and `--playground` |
+| `--private` | off | reading needs a token: see [Private registries](#private-registries); implies `--no-mirror`, refuses `--archive-base`, `--playground` and `--open-registration` |
 
 Every option also reads `FROGPKG_<OPTION>` (`FROGPKG_DB`, `FROGPKG_BLOBS`…). `frogpkg help` lists the admin
 commands: `user add`, `token add`, `verify`, `reserve`, `jobs`, `audit`, and `frogpkg backup`. `reserve` takes a name or
@@ -217,6 +217,11 @@ frogpkg admin token add alice --scopes publish,yank,keys         # publishes, an
 * Nothing hands an archive out behind the gate: `--private` turns the static mirror off, and refuses `--archive-base`
   (a public bucket) and `--playground` (runnable examples load archives without a token). Answers carry
   `Cache-Control: private` and no CORS header.
+* `--private` refuses `--open-registration`: every account reads, so an account anyone may create would open the
+  registry to anyone.
+* The site's session cookies are HttpOnly and SameSite=Strict, unsafe methods check the origin, and the protocol
+  routes take a token only (never a cookie): another site can neither read a private page nor act for a signed-in
+  reader.
 
 On the reader's side, `frog login https://pkg.example.com` stores the token for that address only, and a project names
 the registry under `registries` (PACKAGES.md, [Private libraries](PACKAGES.md#private-libraries)). `frog registry

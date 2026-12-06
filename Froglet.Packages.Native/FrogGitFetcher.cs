@@ -10,9 +10,10 @@ namespace Froglet.Packages.Native;
 /// conversion, no submodules — and nothing in the repository runs: a fetch and a checkout execute no hook of it.
 /// Checkouts live in a temporary folder until the fetcher is disposed; the same source is checked out once.
 /// </summary>
-public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null) : IFrogGitFetcher, IDisposable
+/// <param name="root">Where the checkouts go (tests); a new temporary folder by default.</param>
+public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null, string? root = null) : IFrogGitFetcher, IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "frog-git-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = root ?? Path.Combine(Path.GetTempPath(), "frog-git-" + Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, FrogGitCheckout> _checkouts = new(StringComparer.Ordinal);
     private readonly TimeSpan _timeout = timeout ?? TimeSpan.FromMinutes(5);
     private FrogTool? _git;
@@ -82,6 +83,9 @@ public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null)
     {
         string scheme = Scheme(source);
         Dictionary<string, string> environment = FetchEnvironment(scheme);
+        // git never looks above the checkout for a repository (before `init`, a foreign .git in a parent folder, such as
+        // /tmp/.git, would otherwise lend it its config: core.sshCommand, hooks, fsmonitor).
+        environment["GIT_CEILING_DIRECTORIES"] = CeilingOf(directory);
         if (scheme == "ssh" && await SshCommandAsync(tool, directory, cancellationToken).ConfigureAwait(false) is { } ssh)
             environment["GIT_SSH_COMMAND"] = ssh;
         string hooks = Path.Combine(_root, ".no-hooks");
@@ -136,12 +140,26 @@ public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null)
         {
             if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GIT_SSH")))
                 return null;
-            FrogProcessResult configured = await FrogProcess.RunAsync(tool.Path, ["config", "--get", "core.sshCommand"], directory,
-                _timeout, new Dictionary<string, string> { ["GIT_CONFIG_NOSYSTEM"] = "1" }, cancellationToken).ConfigureAwait(false);
+            // The user's own setting only (--global: ~/.gitconfig and its XDG twin), never a repository's: this runs
+            // before the checkout is a repository, where git would otherwise look for one in the parent folders.
+            FrogProcessResult configured = await FrogProcess.RunAsync(tool.Path, ["config", "--global", "--get", "core.sshCommand"],
+                directory, _timeout, new Dictionary<string, string>
+                {
+                    ["GIT_CONFIG_NOSYSTEM"] = "1",
+                    ["GIT_CEILING_DIRECTORIES"] = CeilingOf(directory)
+                }, cancellationToken).ConfigureAwait(false);
             command = configured.ExitCode == 0 && configured.Output.Trim().Length > 0 ? configured.Output.Trim() : "ssh";
         }
         return _sshCommand = WithBatchMode(command);
     }
+
+    /// <summary>
+    /// The <c>GIT_CEILING_DIRECTORIES</c> for a git run in <paramref name="directory"/>: its parent, so git looks for a
+    /// repository in the checkout itself and nowhere above it.
+    /// </summary>
+    public static string CeilingOf(string directory) =>
+        Path.GetDirectoryName(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        ?? Path.GetFullPath(directory);
 
     /// <summary>The ssh command with <c>-o BatchMode=yes</c> after it (ssh takes the first value an option is given).</summary>
     public static string WithBatchMode(string command) => command.Trim() + " -o BatchMode=yes";

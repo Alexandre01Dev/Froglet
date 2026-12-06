@@ -23,6 +23,7 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
     private readonly Uri _base;
     private readonly string? _token;
     private readonly Action<string>? _warn;
+    private readonly Func<string, IPAddress[]>? _resolve;
 
     /// <param name="baseUri">The registry's address.</param>
     /// <param name="handler">The HTTP handler (tests); by default one that follows no redirect by itself.</param>
@@ -32,12 +33,15 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
     /// network, nor along a redirect to another origin.
     /// </param>
     /// <param name="warn">Receives the warning about a token sent over plain HTTP on a local network (once per run).</param>
-    public FrogHttpRegistry(Uri baseUri, HttpMessageHandler? handler = null, string? token = null, Action<string>? warn = null)
+    /// <param name="resolve">The host-name resolver that decides whether plain HTTP keeps to a local network (tests).</param>
+    public FrogHttpRegistry(Uri baseUri, HttpMessageHandler? handler = null, string? token = null, Action<string>? warn = null,
+        Func<string, IPAddress[]>? resolve = null)
     {
         ArgumentNullException.ThrowIfNull(baseUri);
         _base = baseUri.AbsoluteUri.EndsWith('/') ? baseUri : new Uri(baseUri.AbsoluteUri + "/");
         _token = string.IsNullOrEmpty(token) ? null : token;
         _warn = warn;
+        _resolve = resolve;
         // Redirects are followed by Send, which decides what may travel along with them.
         _client = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false });
         _client.Timeout = TimeSpan.FromSeconds(100);
@@ -142,11 +146,11 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
     {
         token ??= _token;
         Uri target = new(_base, relative);
-        string origin = FrogRegistryAddress.Origin(target);
         for (int redirects = 0; ; redirects++)
         {
-            // The token goes only where it was meant to: the registry's own origin, over a transport that keeps it.
-            string? presented = token is not null && FrogRegistryAddress.Origin(target) == origin ? token : null;
+            // The token goes only where it was meant to: under the registry's own address (its origin and its path, so
+            // https://h/teamA's token never follows a redirect to https://h/teamB), over a transport that keeps it.
+            string? presented = token is not null && UnderBase(target) ? token : null;
             if (presented is not null)
                 CheckTransport(target);
             HttpResponseMessage response;
@@ -189,6 +193,11 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         }
     }
 
+    /// <summary>Whether <paramref name="target"/> is the registry's origin and lies under its path.</summary>
+    private bool UnderBase(Uri target) =>
+        FrogRegistryAddress.Origin(target) == FrogRegistryAddress.Origin(_base) &&
+        target.AbsolutePath.StartsWith(_base.AbsolutePath, StringComparison.Ordinal);
+
     private static bool IsRedirect(HttpStatusCode status) =>
         status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther or
             HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
@@ -196,13 +205,14 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
     /// <summary>Refuses a token over plain HTTP to the internet; warns, once per run and origin, on a local network.</summary>
     private void CheckTransport(Uri target)
     {
-        switch (FrogRegistryAddress.TransportFor(target))
+        switch (FrogRegistryAddress.TransportFor(target, _resolve))
         {
             case FrogTokenTransport.Refused:
                 throw new FrogPackageException(
-                    $"frog does not send the token of {Location} over plain HTTP to a host outside your local network: " +
-                    "anyone on the way could read it.",
-                    "Use the registry's https:// address.");
+                    $"frog does not send the token of {Location} over plain HTTP: {target.Host} does not resolve to " +
+                    "loopback or local-network addresses only, so anyone on the way could read it.",
+                    $"Use the registry's https:// address. If it really is on a network you trust, list it in " +
+                    $"{FrogRegistryAddress.AllowHttpTokenVariable}.");
             case FrogTokenTransport.LocalNetwork:
                 bool first;
                 lock (WarnedOrigins)

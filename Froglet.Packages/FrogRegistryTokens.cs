@@ -283,13 +283,7 @@ public sealed class FrogRegistryTokens
             writer.WriteEndArray();
             writer.WriteEndObject();
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllBytes(temporary, []);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        File.WriteAllBytes(temporary, [.. stream.ToArray(), (byte)'\n']);
-        File.Move(temporary, FilePath, overwrite: true);
+        FrogPrivateFile.WriteAtomically(FilePath, [.. stream.ToArray(), (byte)'\n']);
     }
 
     private static string Base64Url(byte[] bytes) =>

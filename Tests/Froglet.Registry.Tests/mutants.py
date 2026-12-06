@@ -30,7 +30,9 @@ PRIVATE = (("Froglet.Packages/FrogCredentials.cs", "Froglet.Packages/FrogHttpReg
             "Froglet.Packages/FrogSourceRouter.cs", "Froglet.Packages/FrogRegistryModels.cs", "Froglet.Packages/FrogRegistryTokens.cs",
             "Froglet.Packages/FrogRegistryServer.cs", "Froglet.Packages.Native/FrogGitFetcher.cs",
             "Froglet/ProjectSystem/FletDependencyLock.cs", "Froglet/ProjectSystem/FletGitSource.cs",
-            "Froglet/ProjectSystem/FletRegistryAddress.cs"),
+            "Froglet/ProjectSystem/FletRegistryAddress.cs", "Froglet.Packages/FrogProject.cs", "Froglet.Packages/FrogPrivateFile.cs",
+            "Froglet/ProjectSystem/FletPathDependencies.cs", "Froglet/ProjectSystem/FletInstalledPackages.cs",
+            "Froglet.Packages/FrogInstaller.cs"),
            "Tests/Froglet.Tests/Froglet.Tests.csproj",
            "FullyQualifiedName~FrogPrivateDependencyTests|FullyQualifiedName~FrogPackageResolverTests|FullyQualifiedName~FrogGitSource")
 # With FROGLET_WWWROOT naming a built playground (see runtime-frame.mjs), a mutant of the frame's scripts is copied
@@ -158,6 +160,31 @@ MUTANTS = [
     ("M107", "Froglet.Packages/FrogRegistryModels.cs", "!FletVersionRange.TryParse(pair.Value, out _)))", "false))", "an index dependency that is a path or a source accepted"),
     ("M108", "Froglet.Packages/FrogRegistryModels.cs", "FrogRegistryAddress.Normalize(pair.Value, out _) != pair.Value) == true)", "false) == true)", "an index names any registry address"),
     ("M109", "Froglet/ProjectSystem/FletDependencyLock.cs", 'Expect(path is not null ? !entry.TryGetProperty("integrity", out _) : IsIntegrity(integrity),', "Expect(path is not null ? true : IsIntegrity(integrity),", "a folder entry of the lock carrying an integrity"),
+    ("M133", "Froglet/ProjectSystem/FletDependencyLock.cs", "Expect(writtenFormat <= NewestFormatVersion,", "Expect(true,", "a newer lock refused without asking to update frog"),
+    ("M134", "Froglet/ProjectSystem/FletDependencyLock.cs", "version > NewestFormatVersion;", "version >= NewestFormatVersion;", "a format 2 lock taken for a newer frog's"),
+    ("M135", "Froglet.Packages/FrogProject.cs", "FletDependencyLock.WrittenByNewerFrog(bytes)\n", "false\n", "a newer lock answered with 'delete the lock'"),
+    # The independent review of 06/12 (findings 1 to 8).
+    ("M136", "Froglet.Packages/FrogPrivateFile.cs", "            UnixCreateMode = OwnerFile\n", "            UnixCreateMode = OwnerFile | UnixFileMode.OtherRead\n", "a secret file created readable by others"),
+    ("M137", "Froglet.Packages/FrogPrivateFile.cs", "Directory.CreateDirectory(folder, OwnerFolder);", "Directory.CreateDirectory(folder);", "a new ~/.frog readable by others"),
+    ("M138", "Froglet/ProjectSystem/FletRegistryAddress.cs", "bool named = scheme.Length", "bool named = true || scheme.Length", "what stands before :// echoed whatever it is"),
+    ("M139", "Froglet.Packages/FrogCredentials.cs", "if (LooksLikeToken(location))", "if (false)", "a token given as frog login's address not recognised"),
+    ("M140", "Froglet.Packages/FrogCredentials.cs", "Directory.Exists(location))\n        {", "true)\n        {", "frog login echoes any argument as a folder"),
+    ("M141", "Froglet/ProjectSystem/FletPathDependencies.cs", "string.Equals(name, package.Name, StringComparison.Ordinal)", "true", "the compiler takes a package from another package's folder"),
+    ("M142", "Froglet/ProjectSystem/FletPathDependencies.cs", "!(reachable.TryGetValue(", "false && !(reachable.TryGetValue(", "the compiler takes a folder the manifests do not name"),
+    ("M143", "Froglet/ProjectSystem/FletInstalledPackages.cs", "if (packageLock.Packages.Any(package => package.Path is not null) &&", "if (false &&", "the compiler skips the lock's folder check"),
+    # The count and the names of the lock's folders cover each other (a package taken from another's folder makes
+    # both differ): judged together.
+    ("M144", "Froglet.Packages/FrogSourceRouter.cs", ("folders.Count == _paths.Count &&", "read.Name == package.Name"), ("true &&", "true"), "the installer trusts the lock's folders"),
+    ("M145", "Froglet.Packages/FrogInstaller.cs", "!router.LockFoldersMatch(current) ||", "", "an edited lock's folders pass --frozen"),
+    ("M146", "Froglet.Packages/FrogInstaller.cs", "        router.PreparePaths(roots);\n        bool mustResolve", "        if (current is null || !current.MatchesManifest(project.Package))\n            router.PreparePaths(roots);\n        bool mustResolve", "folder names checked only when resolving"),
+    ("M147", "Froglet.Packages/FrogRegistryAddress.cs", "addresses.All(address =>", "addresses.Any(address =>", "plain http with one local address among public ones"),
+    ("M148", "Froglet.Packages/FrogRegistryAddress.cs", 'normal.StartsWith(listed + "/", StringComparison.Ordinal)', "normal.StartsWith(listed, StringComparison.Ordinal)", "an opt-in for one path covers its siblings"),
+    ("M149", "Froglet.Packages/FrogRegistryAddress.cs", "(bytes[0] == 100 && bytes[1] is >= 64 and <= 127)", "(bytes[0] == 100)", "all of 100/8 taken for a local network"),
+    ("M150", "Froglet.Packages/FrogRegistryAddress.cs", "if (addresses.Length > 0 && addresses.All(System.Net.IPAddress.IsLoopback))", "if (addresses.All(System.Net.IPAddress.IsLoopback))", "a name that does not resolve taken for loopback"),
+    ("M151", "Froglet.Packages/FrogHttpRegistry.cs", "target.AbsolutePath.StartsWith(_base.AbsolutePath, StringComparison.Ordinal)", "true", "a token follows a redirect to another path of the server"),
+    # --global and the ceiling are two layers of one guard (either alone keeps a parent .git out): judged together.
+    ("M152", "Froglet.Packages.Native/FrogGitFetcher.cs", ('"config", "--global", "--get"', 'environment["GIT_CEILING_DIRECTORIES"] = CeilingOf(directory);', '                    ["GIT_CEILING_DIRECTORIES"] = CeilingOf(directory)\n'), ('"config", "--get"', 'environment["GIT_NO_CEILING"] = CeilingOf(directory);', '                    ["GIT_NO_CEILING"] = CeilingOf(directory)\n'), "git takes core.sshCommand from a repository above the checkout"),
+    ("M153", "Froglet.Registry/RegistryOptions.cs", "        if (OpenRegistration)\n            throw", "        if (false)\n            throw", "a private registry anyone may sign up to"),
     ("M110", "Froglet/ProjectSystem/FletGitSource.cs", "word.Length is > 0 and <= 253 && word[0] != '-' && word[0] != '.' &&", "word.Length is > 0 and <= 253 &&", "an ssh host or login starting with '-' (ssh options)"),
     ("M111", "Froglet/ProjectSystem/FletGitSource.cs", "segment.Length == 0 || segment[0] == '-' || segment is \".\" or \"..\")", "segment.Length == 0 || segment is \".\" or \"..\")", "an ssh path segment starting with '-'"),
     # M112 (no shell characters), M113 (no password) and M131 (the gate decoding names again) are equivalent and left

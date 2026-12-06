@@ -521,8 +521,12 @@ a project that does neither keeps format 1, byte for byte. It adds:
   `cargoAllowed` either.
 * In `requires`, `work:^1.0.0` is a range in a named registry and `path:../mylib` a folder.
 
-A frog older than format 2 refuses such a lock with a message rather than misreading it. No token is ever written
-in a lock.
+Format 2 is shared: other optional fields came with it (a project's tools, a package's AI skills), and each of them,
+like these three, may be absent. A lock with none of them is written in format 1, byte for byte.
+
+A frog that reads only format 1 refuses a format 2 lock with a message rather than misreading it. A lock in a format
+newer than this frog reads is refused with "written by a newer frog … update frog" and the hint `frog update --self`
+— never with advice to delete the lock. No token is ever written in a lock.
 
 ## Installation layout and compilation
 
@@ -819,9 +823,18 @@ Which token goes where:
   exact address. `https://pkg.example.com.evil.example`, `http://pkg.example.com` or another port are other
   addresses and get nothing.
 * `frog publish --token T` refuses to run when its registry came from the project rather than from you.
-* A token is never sent along a redirect to another origin, and an https request redirected to plain http is not
-  followed. Over plain http, a token is refused to a host outside your local network; to a private address
-  (10/8, 172.16/12, 192.168/16, local IPv6) it is sent with a warning, once per run; loopback is silent.
+* A token is never sent along a redirect that leaves the registry's address: another origin, or another path on the
+  same server (`https://h/teamA`'s token does not follow a redirect to `https://h/teamB`). An https request
+  redirected to plain http is not followed.
+* Over plain http, the decision is made on the addresses the host **resolves to**, never on its name (a `.lan` or
+  one-word name can resolve anywhere): all loopback, sent silently; all loopback or local-network (10/8, 172.16/12,
+  192.168/16, 100.64/10, 169.254/16, IPv6 unique- or link-local), sent with a warning, once per run; anything else,
+  or a name that does not resolve, refused. `FROG_ALLOW_HTTP_TOKEN` (registry addresses, separated by commas) is
+  your own opt-in for a plain-http registry on a public address: sent with the warning.
+* `frog login` and `frog logout` never echo an argument that is not an address or a folder: a token pasted as the
+  address is refused as such, not printed.
+* `~/.frog/credentials.json` is created private: on Unix the file is `0600` from its creation and a `~/.frog` frog
+  creates is `0700`; on Windows its access list names only you. frog refuses, on Unix, a file others may read.
 * A refused token (`401`) or a token that may not read the package (`403`) is said as such. No token is ever written
   to `project.pad`, `frog.lock`, a log or a message.
 

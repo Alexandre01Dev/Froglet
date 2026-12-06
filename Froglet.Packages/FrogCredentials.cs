@@ -108,6 +108,37 @@ public sealed class FrogCredentials
     public static bool IsValidToken(string? token) =>
         token is { Length: > 0 and <= MaxTokenLength } && token.All(character => character is > ' ' and < (char)127);
 
+    /// <summary>
+    /// The normal address <c>frog login</c> / <c>frog logout</c> act on, from the argument given. Anything that is not
+    /// an HTTP address is refused without being echoed unless it is plainly a folder: it may be a token typed in the
+    /// wrong place, which must not reach the terminal's scrollback or a CI log a second time.
+    /// </summary>
+    /// <param name="display">How a folder is shown in a message.</param>
+    public static string LoginAddress(string location, Func<string, string>? display = null)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        if (FrogRegistryAddress.IsHttp(location))
+            return FrogRegistryAddress.NormalizeOrThrow(location);
+        const string Hint = "Name an HTTP registry: frog login https://registry.example";
+        if (LooksLikeToken(location))
+        {
+            throw new FrogPackageException("That argument looks like a token, not a registry address (it is not shown).",
+                "frog login reads the token from standard input: run frog login https://registry.example, then paste it. " +
+                "Your shell history may have kept this one: revoke it on the registry.");
+        }
+        if (location.IndexOfAny(['/', '\\']) >= 0 || Directory.Exists(location))
+        {
+            throw new FrogPackageException($"{(display ?? FrogPaths.Display)(location)} is a folder registry: it takes no " +
+                "token, its folder's permissions are its access control.", Hint);
+        }
+        throw new FrogPackageException("That argument is not an HTTP registry address (it is not shown, in case it is a token).", Hint);
+    }
+
+    /// <summary>A frog token (<c>frog_…</c>), or a long word with no path or address character, as most tokens are.</summary>
+    public static bool LooksLikeToken(string text) =>
+        text.StartsWith("frog_", StringComparison.OrdinalIgnoreCase) ||
+        (text.Length >= 24 && text.IndexOfAny(['/', '\\', '.', ':', ' ']) < 0 && !Directory.Exists(text));
+
     /// <summary>The token stored for exactly this registry address, or null.</summary>
     public string? TokenFor(string address) =>
         FrogRegistryAddress.Normalize(address, out _) is { } normal ? _tokens.GetValueOrDefault(normal) : null;
@@ -149,16 +180,7 @@ public sealed class FrogCredentials
             writer.WriteEndObject();
             writer.WriteEndObject();
         }
-        string? folder = Path.GetDirectoryName(FilePath);
-        if (folder is not null)
-            Directory.CreateDirectory(folder);
-        string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        // Created empty and made private before the secret is written into it.
-        File.WriteAllBytes(temporary, []);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        File.WriteAllBytes(temporary, [.. stream.ToArray(), (byte)'\n']);
-        File.Move(temporary, FilePath, overwrite: true);
+        FrogPrivateFile.WriteAtomically(FilePath, [.. stream.ToArray(), (byte)'\n']);
     }
 }
 

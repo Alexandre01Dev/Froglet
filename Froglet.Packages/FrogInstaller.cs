@@ -190,12 +190,14 @@ public static class FrogInstaller
         // Each package comes from its own origin: the project's registry, a named one, Git or a folder.
         FrogSourceRouter router = new(request.Registry, project.Directory, project.Package.Registries,
             request.OpenRegistry ?? (address => FrogRegistries.Open(address, project.Directory)));
-        bool mustResolve = current is null || !current.MatchesManifest(project.Package) || request.Update is not null ||
-                           request.Exact is { Count: > 0 };
+        // The folders are read at every install, not only when resolving: each must hold the package it is named for,
+        // and the lock may take from a folder only what the manifests lead to (an edited lock is otherwise trusted by
+        // --frozen, and a folder entry has no integrity to catch it).
+        router.PreparePaths(roots);
+        bool mustResolve = current is null || !current.MatchesManifest(project.Package) || !router.LockFoldersMatch(current) ||
+                           request.Update is not null || request.Exact is { Count: > 0 };
         FletDependencyLock resolved;
         FrogResolution? resolution = null;
-        if (mustResolve)
-            router.PreparePaths(roots);
         // Git-first packages are served next to the registry's, from their repositories; a folder package may name some too.
         IReadOnlyList<FletProjectDependency> gitRoots = [.. roots, .. router.PathGitDependencies];
         FrogGitSources? git = FrogGitSources.Wrap(request.Registry, request.Git, request.Cache, gitRoots, current) as FrogGitSources;

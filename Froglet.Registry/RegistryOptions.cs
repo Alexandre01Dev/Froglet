@@ -79,6 +79,9 @@ public sealed class RegistryOptions
             throw new InvalidOperationException("A private registry keeps no public copy of its archives: give --no-mirror with --private.");
         if (PlaygroundDirectory is not null)
             throw new InvalidOperationException("Runnable examples load archives without a token: --private cannot go with --playground.");
+        // On a private registry an account reads every package: if anyone could make one, anyone could read.
+        if (OpenRegistration)
+            throw new InvalidOperationException("On a private registry every account may read: --private cannot go with --open-registration.");
     }
 
     /// <summary>Whether this node runs background jobs (docs, the static mirror).</summary>

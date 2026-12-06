@@ -27,16 +27,74 @@ public static class FrogRegistryAddress
         uri.Scheme.ToLowerInvariant() + "://" + uri.IdnHost.ToLowerInvariant() + ":" +
         uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>How a token may travel to <paramref name="uri"/>.</summary>
-    public static FrogTokenTransport TransportFor(Uri uri)
+    /// <summary>
+    /// The user's opt-in for plain HTTP to a registry whose address is public: <c>FROG_ALLOW_HTTP_TOKEN</c>, registry
+    /// addresses separated by commas. Set by the user, never by a project.
+    /// </summary>
+    public const string AllowHttpTokenVariable = "FROG_ALLOW_HTTP_TOKEN";
+
+    /// <summary>
+    /// How a token may travel to <paramref name="uri"/>. Over plain HTTP the decision is made on the addresses the
+    /// host resolves to, never on its name (a <c>.lan</c> or single-label name may resolve anywhere): every address
+    /// loopback, silent; every address loopback, private (10/8, 172.16/12, 192.168/16, 100.64/10), link-local or
+    /// unique-local, sent with a warning; any other address, or a name that does not resolve, refused — unless the
+    /// registry is listed in <see cref="AllowHttpTokenVariable"/>, which sends it with the warning.
+    /// </summary>
+    /// <param name="resolve">The resolver (tests); default <see cref="System.Net.Dns.GetHostAddresses(string)"/>.</param>
+    /// <param name="allowed">The opt-in list; default the environment variable.</param>
+    public static FrogTokenTransport TransportFor(Uri uri, Func<string, System.Net.IPAddress[]>? resolve = null, string? allowed = null)
     {
+        ArgumentNullException.ThrowIfNull(uri);
         if (uri.Scheme == Uri.UriSchemeHttps)
             return FrogTokenTransport.Secure;
         if (uri.Scheme != Uri.UriSchemeHttp)
             return FrogTokenTransport.Refused;
-        if (uri.IsLoopback)
+        System.Net.IPAddress[] addresses;
+        string host = uri.IdnHost.Trim('[', ']');
+        if (System.Net.IPAddress.TryParse(host, out System.Net.IPAddress? literal))
+            addresses = [literal];
+        else
+        {
+            try
+            {
+                addresses = (resolve ?? System.Net.Dns.GetHostAddresses)(host);
+            }
+            catch (Exception exception) when (exception is System.Net.Sockets.SocketException or ArgumentException)
+            {
+                addresses = [];
+            }
+        }
+        if (addresses.Length > 0 && addresses.All(System.Net.IPAddress.IsLoopback))
             return FrogTokenTransport.Loopback;
-        return FrogToolchain.IsLocalNetworkHost(uri) ? FrogTokenTransport.LocalNetwork : FrogTokenTransport.Refused;
+        if (addresses.Length > 0 && addresses.All(address => System.Net.IPAddress.IsLoopback(address) || IsLocalNetworkAddress(address)))
+            return FrogTokenTransport.LocalNetwork;
+        string? normal = Normalize(uri.AbsoluteUri, out _);
+        string list = allowed ?? Environment.GetEnvironmentVariable(AllowHttpTokenVariable) ?? "";
+        bool optedIn = normal is not null && list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(entry => Normalize(entry, out _) is { } listed &&
+                          (normal == listed || normal.StartsWith(listed + "/", StringComparison.Ordinal)));
+        return optedIn ? FrogTokenTransport.LocalNetwork : FrogTokenTransport.Refused;
+    }
+
+    /// <summary>
+    /// A private (10/8, 172.16/12, 192.168/16), shared (100.64/10, VPNs such as Tailscale) or link-local (169.254/16)
+    /// IPv4 address, or a unique-local, site-local or link-local IPv6 one. Loopback is not: it is this machine.
+    /// </summary>
+    public static bool IsLocalNetworkAddress(System.Net.IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (address.IsIPv4MappedToIPv6)
+            address = address.MapToIPv4();
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal || address.IsIPv6SiteLocal;
+        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+            return false;
+        byte[] bytes = address.GetAddressBytes();
+        return bytes[0] == 10 ||
+               (bytes[0] == 172 && bytes[1] is >= 16 and <= 31) ||
+               (bytes[0] == 192 && bytes[1] == 168) ||
+               (bytes[0] == 100 && bytes[1] is >= 64 and <= 127) ||
+               (bytes[0] == 169 && bytes[1] == 254);
     }
 
     /// <summary>The address with anything that looks like credentials cut out, for messages.</summary>

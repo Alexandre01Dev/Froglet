@@ -26,7 +26,15 @@ public static class FletRegistryAddress
         if (!Uri.TryCreate(text, UriKind.Absolute, out Uri? uri) ||
             !(uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
         {
-            error = $"'{Redact(text)}' is not an http or https URL";
+            // The value is not echoed (it may be a token given in the wrong place); only a well-formed scheme is named.
+            int colon = text.IndexOf("://", StringComparison.Ordinal);
+            string scheme = colon > 0 ? text[..colon] : "";
+            bool named = scheme.Length is > 0 and <= 12 && char.IsAsciiLetter(scheme[0]) &&
+                         scheme.All(character => char.IsAsciiLetterOrDigit(character) || character is '+' or '-' or '.');
+            error = "the address is not a valid http or https URL" +
+                    (named && !scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && !scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+                        ? $" ({scheme.ToLowerInvariant()}: is another scheme)"
+                        : " (the value is not shown, in case it is a token)");
             return null;
         }
         if (uri.UserInfo.Length > 0 || text.Contains('@'))
@@ -41,7 +49,7 @@ public static class FletRegistryAddress
         }
         if (uri.IdnHost.Length == 0)
         {
-            error = $"'{text}' names no host";
+            error = $"'{Redact(text)}' names no host";
             return null;
         }
         string path = uri.AbsolutePath.TrimEnd('/');

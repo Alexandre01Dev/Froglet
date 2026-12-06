@@ -239,15 +239,18 @@ public sealed class PrivateRegistryTests
     [InlineData("archive")]
     [InlineData("mirror")]
     [InlineData("playground")]
+    [InlineData("open-registration")]
     public void APrivateRegistryRefusesWhatWouldHandArchivesOut(string what)
     {
-        RegistryOptions options = new() { Private = true, StaticMirror = what == "mirror" };
+        RegistryOptions options = new() { Private = true, StaticMirror = what == "mirror", OpenRegistration = what == "open-registration" };
         if (what == "archive")
             options.ArchiveBase = new Uri("https://cdn.example/");
         if (what == "playground")
             options.PlaygroundDirectory = "/srv/playground";
-        Assert.Throws<InvalidOperationException>(options.ValidatePrivate);
-        new RegistryOptions { Private = false, StaticMirror = true }.ValidatePrivate();
+        InvalidOperationException refused = Assert.Throws<InvalidOperationException>(options.ValidatePrivate);
+        Assert.Contains(what == "mirror" ? "--no-mirror" : "--" + what.Replace("archive", "archive-base"), refused.Message);
+        new RegistryOptions { Private = false, StaticMirror = true, OpenRegistration = true }.ValidatePrivate();
+        new RegistryOptions { Private = true, StaticMirror = false }.ValidatePrivate();
     }
 
     [Fact]

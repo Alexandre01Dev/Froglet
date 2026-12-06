@@ -136,11 +136,19 @@ public sealed class FrogSourceRouter : IFrogRoutedIndexSource
         $"Point '{name}' at the folder of the package named '{name}'.");
 
     /// <summary>A folder relative to the project, '/' separators, from a path written relative to <paramref name="baseDirectory"/>.</summary>
-    private string Relative(string baseDirectory, string written)
+    private string Relative(string baseDirectory, string written) =>
+        FletPathDependencies.Relative(_projectDirectory, baseDirectory, written);
+
+    /// <summary>
+    /// Whether the folder entries of <paramref name="packageLock"/> are exactly the folders <see cref="PreparePaths"/>
+    /// read, each under its name: a lock edited to take a package from another folder is out of date.
+    /// </summary>
+    public bool LockFoldersMatch(FletDependencyLock packageLock)
     {
-        string full = Path.GetFullPath(Path.Combine(baseDirectory, written.Replace('/', Path.DirectorySeparatorChar)));
-        string relative = Path.GetRelativePath(_projectDirectory, full).Replace('\\', '/');
-        return relative.TrimEnd('/');
+        ArgumentNullException.ThrowIfNull(packageLock);
+        List<FletLockedLibrary> folders = [.. packageLock.Packages.Where(package => package.Path is not null)];
+        return folders.Count == _paths.Count &&
+               folders.All(package => _paths.TryGetValue(package.Path!, out FrogPathPackage? read) && read.Name == package.Name);
     }
 
     // ───────────────────────────── IFrogRoutedIndexSource ─────────────────────────────

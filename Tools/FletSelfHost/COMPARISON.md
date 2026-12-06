@@ -108,6 +108,7 @@ Announced by branches in flight, not on main yet:
 | perf/vm-il-memory | BytecodeCompiler gives CreateList's Operand2 an element-form hint from List&lt;T&gt; (changes the bytecode dump); BytecodeModule and FletClass cache metadata; the VM, IL, externs, std |
 | fix/vm-int-compare | Ints compared as Ints in the VM (removes a workaround of §What was hard) |
 | feat/owner-names | FletPackageNaming (new); SourceModuleGraph and FletInstalledPackages: owner.name imports, short-name file layout, lock aliases; FletDependencyLock aliases; FLET1513 and FLET1516 messages and spans |
+| feat/private-deps | FletManifestLowering and Migration: a `registries { }` block, dependency blocks with `version`, `registry`, `path`; FletPackageMetadata(Builder): Registries, a dependency's Registry and Path; FletRegistryAddress (new); FletDependencyLock format 2 (registries, registry, path; a newer format asks to update frog); FletGitSource git+ssh; FletInstalledPackages path packages; FLET1516 to FLET1518 variants, FLET1524 wording, FLET1732 |
 | fix/lang-workbench-review | SourceModuleGraph and FletModuleProviders: OwnerDirectory, a synthetic "language:&lt;folder&gt;" package, FLET1738 and FLET1736 variants; the Lexer's range constructor made public; FletSourceMap's lookups half-open |
 
 ## Size

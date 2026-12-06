@@ -52,12 +52,7 @@ internal sealed partial class Cli
             using RegistryScope scope = new(OpenRegistry(TryLoadProject()));
             location = scope.Registry.Location;
         }
-        if (!FrogRegistryAddress.IsHttp(location))
-        {
-            throw new FrogPackageException($"{DisplayPath(location)} is a folder registry: it takes no token, its folder's " +
-                "permissions are its access control.", "Name an HTTP registry: frog login https://registry.example");
-        }
-        return FrogRegistryAddress.NormalizeOrThrow(location);
+        return FrogCredentials.LoginAddress(location);
     }
 
     /// <summary>A line from standard input; typed without echo when it is a terminal.</summary>

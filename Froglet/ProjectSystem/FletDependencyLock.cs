@@ -112,8 +112,39 @@ public sealed class FletDependencyLock
 {
     public const int FormatVersion = 1;
 
-    /// <summary>The format of a lock that names registries or folders.</summary>
+    /// <summary>
+    /// Format 2, shared with the other optional fields that came with it (a project's tools, a package's AI skills):
+    /// each is optional, a reader takes a format 2 lock without any of them, and a lock that has none is written in
+    /// format 1.
+    /// </summary>
     public const int FormatVersionWithSources = 2;
+
+    /// <summary>The newest format this frog reads; a higher one was written by a newer frog.</summary>
+    public const int NewestFormatVersion = FormatVersionWithSources;
+
+    /// <summary>What to run when a lock was written by a newer frog.</summary>
+    public const string UpdateFrogHint = "Update frog: frog update --self";
+
+    /// <summary>
+    /// Whether <paramref name="bytes"/> are a lock whose <c>formatVersion</c> is above <see cref="NewestFormatVersion"/>:
+    /// written by a newer frog, so the fix is to update frog, not to delete the lock.
+    /// </summary>
+    public static bool WrittenByNewerFrog(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(bytes);
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                   document.RootElement.TryGetProperty("formatVersion", out JsonElement format) &&
+                   format.ValueKind == JsonValueKind.Number && format.TryGetInt64(out long version) &&
+                   version > NewestFormatVersion;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     public FletDependencyLock(
         IReadOnlyDictionary<string, string> requires,
@@ -271,8 +302,11 @@ public sealed class FletDependencyLock
             Expect(root.ValueKind == JsonValueKind.Object, "the lock must be a JSON object");
             Expect(root.TryGetProperty("formatVersion", out JsonElement format) && format.ValueKind == JsonValueKind.Number,
                 "'formatVersion' is missing");
-            int formatVersion = format.GetInt32();
-            Expect(formatVersion is FormatVersion or FormatVersionWithSources, $"unsupported format version {formatVersion}");
+            Expect(format.TryGetInt64(out long writtenFormat), "'formatVersion' must be an integer");
+            Expect(writtenFormat <= NewestFormatVersion,
+                $"it is in format {writtenFormat}, written by a newer frog (this one reads up to format {NewestFormatVersion}); update frog");
+            Expect(writtenFormat is FormatVersion or FormatVersionWithSources, $"unsupported format version {writtenFormat}");
+            int formatVersion = (int)writtenFormat;
             bool sources = formatVersion == FormatVersionWithSources;
             Dictionary<string, string> registries = ReadRegistries(root, sources);
 
