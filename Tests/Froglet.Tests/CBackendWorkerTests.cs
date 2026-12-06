@@ -40,7 +40,11 @@ public sealed class CBackendWorkerTests
         FletCCompilationResult emitted = new FletCCompiler(module, CBackendTests.Host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
 
-        foreach (string sanitizer in (string[])["-fsanitize=thread", "-fsanitize=address,undefined"])
+        // Once under each sanitizer the compiler has; once with none where it has neither (MinGW's gcc), so the
+        // results and the per-thread counts are still checked there.
+        string[][] runs = [.. ((string[])["-fsanitize=thread", "-fsanitize=address,undefined"])
+            .Where(sanitizer => CSanitizers.Available(compiler, sanitizer)).Select(sanitizer => (string[])[sanitizer])];
+        foreach (string[] sanitizer in runs.Length > 0 ? runs : [[]])
         {
             string[] lines = BuildAndRunThreads(compiler, emitted, sanitizer, threads: 4, iterations: 200);
             Assert.Equal(4, lines.Length);
@@ -76,7 +80,7 @@ public sealed class CBackendWorkerTests
 
     // Each thread calls the kernel, then reports its result, its own live-cell count and whether its own pool holds
     // cells: with thread-local pools a thread's frees go back to its pool, and its count ends at zero on its own.
-    private static string[] BuildAndRunThreads(string compiler, FletCCompilationResult emitted, string sanitizer,
+    private static string[] BuildAndRunThreads(string compiler, FletCCompilationResult emitted, string[] sanitizer,
         int threads, int iterations)
     {
         string work = Directory.CreateTempSubdirectory("froglet-c-workers").FullName;
@@ -120,14 +124,14 @@ public sealed class CBackendWorkerTests
                 """);
             string binary = Path.Combine(work, "kernel");
             (int exitCode, string output, string error) build = BoundedProcess.Run(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", sanitizer, "-pthread",
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. sanitizer, "-pthread",
                     "-DFROGLET_RT_WORKERS", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                     "-o", binary, "-lm"], work);
             Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
             (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [], work);
             Assert.True(run.exitCode == 0 && !run.error.Contains("ThreadSanitizer", StringComparison.Ordinal),
-                $"The native binary failed or raced ({sanitizer}):{Environment.NewLine}{run.error}");
+                $"The native binary failed or raced ({string.Join(' ', sanitizer)}):{Environment.NewLine}{run.error}");
             return run.output.Trim().Split('\n').Select(line => line.Trim()).ToArray();
         }
         finally
