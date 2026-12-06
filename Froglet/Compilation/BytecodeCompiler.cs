@@ -2852,6 +2852,11 @@ internal sealed partial class BytecodeCompiler
                 $"Cannot iterate over '{collectionType}'. A for-in collection must be a List, Map, Set or Deque.",
                 forStatement.Collection.Span);
         }
+        else if (forStatement.GetValueIdentifier() is not null &&
+                 !TryGetIterationValueType(collectionType, out _))
+        {
+            ReportTwoNamesOverItems(collectionType, forStatement.Collection.Span);
+        }
 
         VariableSymbol collection = AllocateTemporary("collection", collectionType);
         VariableSymbol version = AllocateTemporary("version", FletTypeFacts.Int);
@@ -2893,6 +2898,21 @@ internal sealed partial class BytecodeCompiler
         EmitCopyIfStruct(itemType, forStatement.Identifier.Span);
         ReserveFreshLoopCell(item, forStatement.Identifier.Span, includeGlobal: true);
         EmitStore(item, forStatement.Identifier.Span);
+        if (forStatement.GetValueIdentifier() is { } valueIdentifier)
+        {
+            // for (key, value in map): the entry's value is read at the same position, against the same version,
+            // without looking the key up again.
+            TryGetIterationValueType(collectionType, out string valueType);
+            VariableSymbol value = AllocateTemporary("value", valueType);
+            loopScope[valueIdentifier.Text] = value;
+            EmitLoad(collection, forStatement.Collection.Span);
+            EmitLoad(index, valueIdentifier.Span);
+            EmitLoad(version, forStatement.Collection.Span);
+            Emit(OpCode.GetIterationValue, valueIdentifier.Span);
+            EmitCopyIfStruct(valueType, valueIdentifier.Span);
+            ReserveFreshLoopCell(value, valueIdentifier.Span, includeGlobal: true);
+            EmitStore(value, valueIdentifier.Span);
+        }
         CompileBlockStatement(forStatement.Body);
         PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);

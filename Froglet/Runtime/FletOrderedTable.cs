@@ -81,6 +81,16 @@ internal abstract class FletOrderedTable<TPayload>
         return _entries[index].Key;
     }
 
+    /// <summary>The payload of the entry whose key <see cref="GetKeyAt"/> gives: no lookup.</summary>
+    private protected TPayload GetPayloadAt(int index)
+    {
+        if ((uint)index >= (uint)_count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        if (_used != _count)
+            CompactEntries();
+        return _entries[index].Payload;
+    }
+
     private protected bool TryGetPayload(FletValue key, out TPayload payload)
     {
         int entry = FindEntry(key, Hash(key), out _);

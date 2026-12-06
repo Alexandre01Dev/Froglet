@@ -467,6 +467,7 @@ public static class FletBytecodeVerifier
                     return true;
                 case OpCode.SetIndex:
                 case OpCode.GetIterationItem:
+                case OpCode.GetIterationValue:
                     pops = 3;
                     return true;
                 case OpCode.SliceList:

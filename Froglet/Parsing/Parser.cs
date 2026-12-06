@@ -658,6 +658,15 @@ internal sealed partial class Parser
         SyntaxToken? awaitKeyword = IsForAwaitStart() ? NextToken() : null;
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        // for (a, b, … in source): any count of names is parsed; which counts a source accepts is checked below and
+        // by the compiler (two over a map: its key and its value).
+        List<SyntaxToken> commaTokens = [];
+        List<SyntaxToken> additionalIdentifiers = [];
+        while (Current.Kind == SyntaxKind.CommaToken)
+        {
+            commaTokens.Add(NextToken());
+            additionalIdentifiers.Add(MatchToken(SyntaxKind.IdentifierToken));
+        }
         SyntaxToken inKeyword = MatchToken(SyntaxKind.InKeyword);
         ExpressionSyntax collection = ParseHeaderExpression();
         if (Current.Kind == SyntaxKind.DotDotToken)
@@ -673,6 +682,8 @@ internal sealed partial class Parser
             }
             collection = new RangeExpressionSyntax(collection, dotDotToken, end, stepToken, step);
         }
+        if (additionalIdentifiers.Count > 0)
+            ValidateSeveralNames(awaitKeyword, identifier, additionalIdentifiers, collection);
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         SkipSeparators();
         BlockStatementSyntax body = ParseRequiredBlock("for");
@@ -684,7 +695,46 @@ internal sealed partial class Parser
             collection,
             closeParenthesis,
             body,
-            awaitKeyword);
+            awaitKeyword,
+            commaTokens,
+            additionalIdentifiers);
+    }
+
+    // FLET1473, where the tree alone shows it: several names over a range or a `for await` source, which yield one
+    // item per step; more than two names, which no source supports yet; the same name for the key and the value.
+    // Two names over a List or a Set are the compiler's.
+    private void ValidateSeveralNames(
+        SyntaxToken? awaitKeyword,
+        SyntaxToken identifier,
+        List<SyntaxToken> additionalIdentifiers,
+        ExpressionSyntax collection)
+    {
+        SyntaxToken valueIdentifier = additionalIdentifiers[0];
+        if (awaitKeyword is not null)
+        {
+            Diagnostics.Report("FLET1473",
+                "'for await' yields one item per step, so it names one variable: for await (item in source).",
+                _source, awaitKeyword.Span);
+        }
+        else if (collection is RangeExpressionSyntax)
+        {
+            Diagnostics.Report("FLET1473",
+                "A range yields one Int per step, so its for-in names one variable: for (i in start..end).",
+                _source, collection.Span);
+        }
+        else if (additionalIdentifiers.Count > 1)
+        {
+            Diagnostics.Report("FLET1473",
+                $"This for-in names {additionalIdentifiers.Count + 1} variables. A for-in names one variable, or two " +
+                "over a Map, SortedMap or PersistentMap: for (key, value in map).",
+                _source, TextSpan.FromBounds(identifier.Span.Start, additionalIdentifiers[^1].Span.End));
+        }
+        else if (valueIdentifier.Text.Length > 0 && valueIdentifier.Text == identifier.Text)
+        {
+            Diagnostics.Report("FLET1473",
+                $"The key and the value of a for-in need two names; '{identifier.Text}' names both.",
+                _source, valueIdentifier.Span);
+        }
     }
 
     private BreakStatementSyntax ParseBreakStatement()

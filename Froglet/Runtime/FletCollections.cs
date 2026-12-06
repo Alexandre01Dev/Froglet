@@ -21,6 +21,9 @@ internal sealed class FletMap : FletOrderedTable<FletValue>
 
     public bool TryGetValue(FletValue key, out FletValue value) => TryGetPayload(key, out value);
 
+    /// <summary>The value of the entry whose key <see cref="FletOrderedTable{TPayload}.GetKeyAt"/> gives.</summary>
+    public FletValue GetValueAt(int index) => GetPayloadAt(index);
+
     /// <summary>Stores a value for a key. Every store moves the version, a replaced value included.</summary>
     public void Set(FletValue key, FletValue value)
     {

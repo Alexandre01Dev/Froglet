@@ -78,6 +78,19 @@ internal static class IlCollectionOperations
         return IlDynamicOperations.GetIterationItem(collection, index, expectedVersion);
     }
 
+    /// <summary>for (key, value in map): an insertion-ordered Map's value read in place, the rest dynamically.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue GetIterationValue(FletValue collection, long index, long expectedVersion)
+    {
+        if (collection.Kind == FletValueKind.Map)
+        {
+            FletMap map = FletValueAccess.Map(collection);
+            if (map.Version == expectedVersion && (ulong)index < (ulong)map.Count)
+                return map.GetValueAt((int)index);
+        }
+        return IlDynamicOperations.GetIterationValue(collection, index, expectedVersion);
+    }
+
     // The Int forms: a List<Int> holds its elements as longs, read and written here without a FletValue in
     // between. Every other case takes the general path above and converts, exactly as before.
 

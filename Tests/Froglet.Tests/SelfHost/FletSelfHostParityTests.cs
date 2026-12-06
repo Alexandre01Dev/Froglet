@@ -60,6 +60,7 @@ public sealed class FletSelfHostParityTests
         { "annotations", "@allow(FLET2801, reason: \"x\")\n@symbol(\"name\")\n@platform(ios, android)\n@a.b(c = 1, d: 2, e)\nfun f() {}" },
         { "externs", "extern \"m\" fun cos(x: Float): Float as \"cos\" free \"release\"\nextern \"c\" fun g() { }" },
         { "async-await", "async fun f() { var x = await g()?; for await (i in s) { } }\nvar h = async fun() => await x;" },
+        { "for-key-value", "for (k, v in m) { }\nfor (i, x in 0..3) { }\nfor (i, x in 0..9 step 3) { }\nfor (k, k in m) { }\nasync fun f() { for await (a, b in s) { } }\nfor (k, in m) { }\nfor (k v in m) { }\nfor (a, b, c in m) { }\nfor (a, b, c, d in 0..4) { }" },
         { "generics", "fun first<T>(xs: List<T>): T? { return xs[0]; }\nrecord Pair<A, B> { a: A, b: B }\nvar p = Pair<Int, String>(a: 1, b: \"x\");\nvar t = x as Map<String, Int>?;" },
         { "type-parameters-empty", "fun f<>() {}\nenum T<> { A }" },
         { "child-blocks", "Column() {\n  var a = 1\n  ref b = 2\n  while (true) {}\n  if (x) { const c = 3 } else if (y) { f() }\n  for (i in xs) { g(i) }\n}" },

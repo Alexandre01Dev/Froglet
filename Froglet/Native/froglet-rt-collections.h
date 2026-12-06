@@ -1218,6 +1218,17 @@ static inline char *froglet_sorted_cursor_value(const FrogletSortedTree *tree, c
     return froglet_sorted_value(tree->cursor_leaf, definition, tree->cursor_slot);
 }
 
+/*
+ * The value of the entry at a position, where it lies; the caller checked the position. Right after the key at
+ * the same position was read (for (key, value in sorted)), the cursor is already there; otherwise it moves as
+ * froglet_sorted_key_at moves it.
+ */
+static inline char *froglet_sorted_value_at(FrogletSortedTree *tree, const FrogletSortedDef *definition, int64_t index) {
+    if (tree->cursor_leaf == NULL || tree->cursor_version != tree->version || index != tree->cursor_index)
+        (void)froglet_sorted_key_at(tree, definition, index);
+    return froglet_sorted_cursor_value(tree, definition);
+}
+
 FROGLET_MAYBE_UNUSED static void froglet_release_sorted(FrogletSortedTree *tree) {
     if (tree->root != NULL) {
         FrogletSortedNode *root = tree->root;

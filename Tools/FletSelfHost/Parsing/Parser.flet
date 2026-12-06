@@ -732,6 +732,14 @@ export class Parser {
         SyntaxToken? awaitKeyword = if (this.isForAwaitStart()) this.nextToken() else null;
         SyntaxToken openParenthesis = this.matchToken(SyntaxKind.OpenParenthesisToken);
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
+        // for (a, b, … in source): any count of names is parsed; which counts a source accepts is checked below and
+        // by the compiler (two over a map: its key and its value).
+        List<SyntaxToken> commaTokens = [];
+        List<SyntaxToken> additionalIdentifiers = [];
+        while (this.current().kind == SyntaxKind.CommaToken) {
+            commaTokens.add(this.nextToken());
+            additionalIdentifiers.add(this.matchToken(SyntaxKind.IdentifierToken));
+        }
         SyntaxToken inKeyword = this.matchToken(SyntaxKind.InKeyword);
         ExpressionSyntax collection = this.parseHeaderExpression();
         if (this.current().kind == SyntaxKind.DotDotToken) {
@@ -745,6 +753,9 @@ export class Parser {
             }
             collection = RangeExpressionSyntax(collection, dotDotToken, end, stepToken, step);
         }
+        if (additionalIdentifiers.length > 0) {
+            this.validateSeveralNames(awaitKeyword, identifier, additionalIdentifiers, collection);
+        }
         SyntaxToken closeParenthesis = this.matchToken(SyntaxKind.CloseParenthesisToken);
         this.skipSeparators();
         BlockStatementSyntax body = this.parseRequiredBlock("for");
@@ -756,7 +767,35 @@ export class Parser {
             collection,
             closeParenthesis,
             body,
-            awaitKeyword);
+            awaitKeyword,
+            commaTokens,
+            additionalIdentifiers);
+    }
+
+    /// FLET1473, where the tree alone shows it: several names over a range or a `for await` source, which yield one
+    /// item per step; more than two names, which no source supports yet; the same name for the key and the value.
+    /// Two names over a List or a Set are the compiler's.
+    fun validateSeveralNames(awaitKeyword: SyntaxToken?, identifier: SyntaxToken, additionalIdentifiers: List<SyntaxToken>, collection: ExpressionSyntax) {
+        SyntaxToken valueIdentifier = additionalIdentifiers[0];
+        if (awaitKeyword != null) {
+            this.diagnostics.report("FLET1473",
+                "'for await' yields one item per step, so it names one variable: for await (item in source).",
+                this.source, awaitKeyword.span());
+        } else if (collection is RangeExpressionSyntax) {
+            this.diagnostics.report("FLET1473",
+                "A range yields one Int per step, so its for-in names one variable: for (i in start..end).",
+                this.source, collection.span());
+        } else if (additionalIdentifiers.length > 1) {
+            SyntaxToken last = additionalIdentifiers[additionalIdentifiers.length - 1];
+            this.diagnostics.report("FLET1473",
+                "This for-in names ${additionalIdentifiers.length + 1} variables. A for-in names one variable, or two " +
+                "over a Map, SortedMap or PersistentMap: for (key, value in map).",
+                this.source, TextSpan.fromBounds(identifier.span().start, last.span().end()));
+        } else if (valueIdentifier.text.length > 0 && valueIdentifier.text == identifier.text) {
+            this.diagnostics.report("FLET1473",
+                "The key and the value of a for-in need two names; '${identifier.text}' names both.",
+                this.source, valueIdentifier.span());
+        }
     }
 
     fun parseBreakStatement(): BreakStatementSyntax {

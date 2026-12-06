@@ -411,6 +411,14 @@ public static class FrogDiagnosticCatalog
             "Iterate over a collection, or over a range such as 0..count.",
             "for (x in 42) {\n    print(x);\n}\n",
             "for (x in 0..3) {\n    print(x);\n}\n");
+        yield return Compile("FLET1473", Families.Types,
+            "A for-in names one variable, or two over a Map, SortedMap or PersistentMap: for (key, value in map). A " +
+            "List, Set, Deque, range or 'for await' source yields one item per step, so its loop names one; no source " +
+            "takes three names or more; the key and the value need two different names.",
+            "Name one variable, for (item in items), or iterate over a map. For a position and an item, count it " +
+            "yourself or walk a range of indices.",
+            "List<String> names = [\"frog\", \"toad\"];\nfor (i, name in names) {\n    print(i, name);\n}\n",
+            "Map<String, Int> ages = {frog: 2, toad: 4};\nfor (name, age in ages) {\n    print(name, age);\n}\n");
         yield return Compile("FLET1222", Families.Types,
             "break leaves a loop, so it must be inside one.",
             "Move it into the loop, or use return to leave a function.",

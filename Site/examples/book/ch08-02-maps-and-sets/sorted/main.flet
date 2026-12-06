@@ -11,6 +11,6 @@ var prices = SortedMap<String, Float>()
 prices["pear"] = 0.5
 prices["apple"] = 0.3
 prices["fig"] = 0.9
-for (fruit in prices) {
-    print(fruit, prices[fruit])
+for (fruit, price in prices) {
+    print(fruit, price)
 }

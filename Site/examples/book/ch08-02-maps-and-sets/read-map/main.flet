@@ -1,7 +1,7 @@
 fun total(prices: ReadMap<String, Number>): Float {
     var sum = 0.0
-    for (item in prices) {
-        sum += Float(prices[item])
+    for (item, price in prices) {
+        sum += Float(price)
     }
     return sum
 }

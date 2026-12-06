@@ -1,0 +1,43 @@
+// for (key, value in map): each entry's key and value, in the map's own order, over the three maps.
+Map<String, Int> stock = {apples: 3, pears: 0, plums: 7};
+stock.remove("pears");
+stock["figs"] = 2;
+stock["apples"] = 4;
+var total = 0;
+for (fruit, count in stock) {
+    print(fruit, count);
+    total = total + count;
+}
+print("total", total);
+
+var timeline = SortedMap<Int, String>();
+timeline[30] = "chest";
+timeline[0] = "start";
+timeline[90] = "boss";
+for (time, what in timeline) {
+    if (time == 30) {
+        continue;
+    }
+    print(time, what);
+}
+
+var prices = PersistentMap<String, Int>();
+prices = prices.set("tea", 3).set("cake", 5);
+var bill = 0;
+for (item, price in prices) {
+    bill = bill + price * item.length;
+}
+print("bill", bill);
+
+for (name, score in {frog: 1, toad: 2, newt: 3}) {
+    if (score > 2) {
+        break;
+    }
+    print(name, score);
+}
+
+// The map changes while it is iterated: FLET2504 once the body has run.
+for (fruit, count in stock) {
+    print("restock", fruit);
+    stock[fruit] = count + 1;
+}

@@ -296,10 +296,11 @@ internal sealed partial class CFunctionEmitter
 
     /// <summary>
     /// The item a `for` over a persistent collection reads at a position: an element, or a map's key in the trie's
-    /// order. The collection never changes, so its version is always zero, as on the virtual machine.
+    /// order, or with <paramref name="readsValue"/> that key's value (<c>for (key, value in map)</c>). The collection
+    /// never changes, so its version is always zero, as on the virtual machine.
     /// </summary>
     private bool TryEmitPersistentIterationItem(int index, int collectionDepth, string pinned, string slot,
-        CValueModel.CollectionLayout layout, out FletCFallbackReason? reason)
+        CValueModel.CollectionLayout layout, bool readsValue, out FletCFallbackReason? reason)
     {
         if (layout.IsPersistentList)
         {
@@ -313,6 +314,11 @@ internal sealed partial class CFunctionEmitter
             .Append(layout.DefinitionName).Append(", ").Append(slot).AppendLine(", status);");
         EmitStatusCheck();
         ForgetSlot(collectionDepth);
+        if (readsValue)
+        {
+            return TryStore(index, collectionDepth, EntryValueAt(entry, layout), layout.Keys!.ValueType, owned: false,
+                out reason);
+        }
         return TryStore(index, collectionDepth, EntryKeyAt(entry, layout), layout.Keys!.KeyType, owned: false,
             out reason);
     }

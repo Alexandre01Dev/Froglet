@@ -94,7 +94,7 @@ internal sealed partial class TypedBytecodeLowerer
             OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or
             OpCode.SetObjectField or OpCode.InitializeObjectField or OpCode.GetIndex or
             OpCode.GetIterationCount or OpCode.AppendChildren or OpCode.UpdateRecordField => 2,
-        OpCode.SetIndex or OpCode.GetIterationItem => 3,
+        OpCode.SetIndex or OpCode.GetIterationItem or OpCode.GetIterationValue => 3,
         OpCode.SliceList => 4,
         OpCode.Throw => instruction.Operand == 0 ? 1 : 0,
         OpCode.CallFlet or OpCode.CallNative or OpCode.CallExtern or OpCode.MakeRecord => instruction.Operand2,

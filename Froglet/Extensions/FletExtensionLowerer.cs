@@ -1122,7 +1122,9 @@ public sealed class FletExtensionLowerer
                             collection,
                             forStatement.CloseParenthesisToken,
                             body,
-                            forStatement.AwaitKeyword);
+                            forStatement.AwaitKeyword,
+                            forStatement.CommaTokens,
+                            forStatement.AdditionalIdentifiers);
             }
             case UsingStatementSyntax usingStatement:
             {
