@@ -1,0 +1,5 @@
+project client {
+    include std
+    platforms desktop
+    capability process "Calls an HTTP API with curl."
+}

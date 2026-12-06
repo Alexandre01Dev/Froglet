@@ -1,0 +1,7 @@
+error FLET1982: The function given to Worker.spawn captures 'greeting', a variable the spawning code can still change: the worker would run on a copy that silently diverges. Copy it into a const first ('const greetingNow = greeting;'), or pass it as an argument.
+  --> main.flet:3:31
+  |
+3 |     var worker = Worker.spawn(fun(): String { return greeting.toUpper() })
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

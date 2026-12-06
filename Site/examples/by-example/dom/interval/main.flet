@@ -1,0 +1,23 @@
+include std.dom;
+
+// A page's timers: setInterval returns an id, which clearInterval stops.
+export fun start() {
+    var left = document.getElementById("left")
+    if (left == null) {
+        return
+    }
+    var count = 3
+    var id = 0
+    id = setInterval(fun() {
+        left.textContent = "${count}"
+        console.log("tick ${count}")
+        count -= 1
+        if (count == 0) {
+            clearInterval(id)
+            setTimeout(fun() {
+                left.textContent = "lift-off"
+                console.log("lift-off")
+            }, 500)
+        }
+    }, 500)
+}

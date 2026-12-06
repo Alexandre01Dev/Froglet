@@ -1,0 +1,2 @@
+var lap = 90s
+print(lap / 1min)

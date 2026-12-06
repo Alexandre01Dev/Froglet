@@ -1,0 +1,26 @@
+// A List sent with move changes threads; the sender cannot touch it after.
+fun sum(batches: WorkerChannel<List<Int>>): Int {
+    var total = 0
+    for await (batch in batches) {
+        for (n in batch) {
+            total += n
+        }
+    }
+    return total
+}
+
+fun main() {
+    var batches = WorkerChannel<List<Int>>()
+    var worker = Worker.spawn(sum, batches)
+    for (start in [0, 10, 20]) {
+        List<Int> batch = []
+        for (i in start..start + 10) {
+            batch.add(i)
+        }
+        await batches.send(move batch)
+    }
+    batches.close()
+    print("sum of 0..29:", await worker.join())
+}
+
+main().detach()

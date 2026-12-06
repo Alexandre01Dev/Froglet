@@ -1,0 +1,12 @@
+fun total(values: List<Int>): Int {
+    return values.length
+}
+
+fun main() {
+    List<Int> numbers = [1, 2, 3]
+    List<List<Int>> keep = [numbers]
+    var worker = Worker.spawn(total, move numbers)
+    print(await worker.join())
+}
+
+main().detach()

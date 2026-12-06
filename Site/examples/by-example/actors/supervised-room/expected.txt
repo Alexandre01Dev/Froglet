@@ -1,0 +1,19 @@
+supervisor: Started(lobby)
+  room: ana joins at (0, 0)
+  room: bo joins at (0, 0)
+  room: ana moves to (2, 1)
+  room: bo moves to (0, 3)
+look: ana at (2, 1), bo at (0, 3); 2 moves
+-- a glitch crashes the room
+supervisor: Restarted(lobby, Error(RoomGlitch): the physics step diverged)
+  room: ignores a move from bo, who is not here
+look: empty, 0 moves
+restarts: 1
+-- the players come back
+  room: ana joins at (0, 0)
+  room: bo joins at (0, 0)
+  room: bo moves to (1, 1)
+  room: ana leaves
+look: bo at (1, 1); 1 moves
+supervisor: Stopped(lobby)
+closed

@@ -1,0 +1,4 @@
+include std.trace as trace;
+
+trace.mark("menu shown")
+print("report written:", trace.report("player pressed F12"))

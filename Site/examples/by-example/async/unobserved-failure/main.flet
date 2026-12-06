@@ -1,0 +1,11 @@
+async fun save(name: String) {
+    await sleep(100ms)
+    throw Error("Disk", "no space left for " + name)
+}
+
+fun main() {
+    save("notes").detach()
+    print("save started")
+}
+
+main()

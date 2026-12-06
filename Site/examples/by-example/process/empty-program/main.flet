@@ -1,0 +1,8 @@
+include std.process as process;
+
+// An empty program name is refused before anything starts.
+try {
+    process.run("")
+} catch (e: Error) {
+    print(e.code, e.message)
+}

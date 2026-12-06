@@ -1,0 +1,37 @@
+include std.dom;
+
+// Each click clones the template; each item's own button removes it.
+fun update(list: Element) {
+    var count = document.getElementById("count")
+    if (count != null) {
+        count.textContent = "${list.childElementCount} items"
+    }
+}
+
+export fun start() {
+    var entry = document.getElementById("entry")
+    var add = document.getElementById("add")
+    var list = document.getElementById("items")
+    var template = document.getElementById("item")
+    if (entry == null || add == null || list == null || template == null) {
+        console.error("the page lacks its elements")
+        return
+    }
+    add.addEventListener("click", fun(e: Event) {
+        var copy = template.content.cloneNode(true)
+        var li = copy.firstElementChild
+        var text = copy.querySelector(".text")
+        var done = copy.querySelector(".done")
+        if (li == null || text == null || done == null) {
+            return
+        }
+        text.textContent = entry.value
+        done.addEventListener("click", fun(e: Event) {
+            li.remove()
+            update(list)
+        })
+        list.append(copy)
+        update(list)
+        console.log("added: " + entry.value)
+    })
+}

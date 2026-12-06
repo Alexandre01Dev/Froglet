@@ -1,0 +1,5 @@
+include std.ui;
+include "app.moss" as s;
+
+// A theme needs no argument: the element carries every class, and the root's data-theme decides.
+print(className(s.card))

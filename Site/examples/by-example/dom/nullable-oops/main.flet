@@ -1,0 +1,9 @@
+include std.dom;
+
+fun greet(title: Element) {
+    title.textContent = "Hello"
+}
+
+export fun start() {
+    greet(document.getElementById("title"))
+}

@@ -1,0 +1,10 @@
+include std.trace as trace;
+fun loadLevel() {
+    trace.measure("load", fun() {
+        print("before the await: measured")
+        await sleep(100ms)
+        print("after the await: not measured")
+    })
+    print("measure returned")
+}
+loadLevel().detach()

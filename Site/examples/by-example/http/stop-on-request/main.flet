@@ -1,0 +1,15 @@
+include http;
+
+// A handler may stop the server; the run ends once nothing is left to do.
+var served = 0
+var server = HttpServer()
+server.get("/", fun(request: HttpRequest, response: HttpResponse) {
+    served += 1
+    response.text("request ${served}")
+    if (served == 2) {
+        server.stop()
+        print("stopped after", served, "requests")
+    }
+})
+server.listen(8087)
+print("listening on", server.url)

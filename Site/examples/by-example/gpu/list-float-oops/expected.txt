@@ -1,0 +1,6 @@
+error FLET1921: `List<Float>` cannot enter a kernel: the GPU computes in 32 bits. Write `List<Float32>`.
+  --> main.flet:4:20
+error FLET1930: In a kernel, only a list received as a parameter can be indexed, directly.
+  --> main.flet:5:18
+error FLET1930: In a kernel, only a list received as a parameter can be indexed, directly.
+  --> main.flet:6:9

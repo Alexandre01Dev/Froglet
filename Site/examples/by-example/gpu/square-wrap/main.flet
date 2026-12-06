@@ -1,0 +1,14 @@
+// On the GPU integers have 32 bits. Inputs that fit run there, and a result that does not fit wraps.
+use frog.gpu;
+
+@gpu(minItems: 0, mode: "gpu")
+fun squares(xs: List<Int>, out: List<Int>) {
+    for (i in 0..xs.length) {
+        out[i] = xs[i] * xs[i];
+    }
+}
+
+List<Int> xs = [3, 46340, 50000];
+List<Int> out = [0, 0, 0];
+squares(xs, out);
+print(out, gpuLastTier());

@@ -1,0 +1,3 @@
+// The app is app.fletx: frog build --target web . -o out, then open out/app.html.
+// frog run compiles it here, without a page to show it in.
+import app.{App};

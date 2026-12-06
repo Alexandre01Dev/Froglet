@@ -1,0 +1,17 @@
+include std.trace as trace;
+
+// return leaves the body only: the phase ends there, and the code after measure goes on.
+fun find(names: List<String>, wanted: String): Int {
+    var found = -1
+    trace.measure("search", fun() {
+        for (i in 0..names.length) {
+            if (names[i] == wanted) {
+                found = i
+                return
+            }
+        }
+    })
+    return found
+}
+
+print(find(["ana", "bo", "cy"], "bo"), find(["ana"], "zed"))

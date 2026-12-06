@@ -1,0 +1,11 @@
+include std.json as json;
+
+// The message names the path of the first member of the wrong shape.
+record Team { name: String, scores: List<Int> }
+
+try {
+    var team = json.decode<List<Team>>("[{\"name\": \"a\", \"scores\": [1, 2]}, {\"name\": \"b\", \"scores\": [3, \"four\"]}]")
+} catch (e: Error) {
+    print(e.code)
+    print(e.message)
+}

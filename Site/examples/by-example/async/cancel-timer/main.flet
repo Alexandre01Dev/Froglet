@@ -1,0 +1,7 @@
+// A timer that is cancelled never fires, and frog run does not wait for it.
+var alarm = sleep(200ms)
+alarm.then(fun(result) { print("alarm:", result) })
+alarm.cancel()
+
+sleep(100ms).then(fun(result) { print("the short timer fired") })
+print("alarm cancelled")

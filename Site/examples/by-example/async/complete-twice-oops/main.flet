@@ -1,0 +1,5 @@
+var done = Future.from(fun(complete: fun(Result<Int, Error>): Void) {
+    complete(Ok(1))
+    complete(Ok(2))
+})
+done.then(fun(result) { print(result) })

@@ -1,0 +1,4 @@
+project arcade {
+    include std
+    blackbox { enabled = true, hitch = 50 }
+}

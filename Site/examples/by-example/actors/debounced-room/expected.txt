@@ -1,0 +1,12 @@
+  room: ana joins at (0, 0)
+client: ana at (1, 0)
+client: ana at (2, 0)
+client: ana at (3, 0)
+client: ana at (4, 0)
+  room: ana moves to (4, 0)
+client: ana at (4, 1)
+client: ana at (4, 2)
+client: ana at (4, 3)
+  room: ana moves to (4, 3)
+look: ana at (4, 3); 2 moves
+closed

@@ -1,0 +1,11 @@
+import counter.{next};
+
+// A test takes no parameter: this one is not run.
+fun testWith(n: Int) {
+    assert(n > 0)
+}
+
+// A loop that never ends fails on the budget instead of hanging the run.
+fun testForever() {
+    while (true) {}
+}

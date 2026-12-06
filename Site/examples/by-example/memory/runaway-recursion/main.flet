@@ -1,0 +1,6 @@
+// A recursion without a base case: the instruction budget stops it.
+fun down(n: Int): Int {
+    return down(n + 1) + 1
+}
+
+print(down(0))

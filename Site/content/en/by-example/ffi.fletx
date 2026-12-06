@@ -1,0 +1,69 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/nullability", "by-example/errors"]}>
+        <p>
+            An <code>extern</code> declaration calls a function of a C library: the library's name in quotes,
+            then the function's signature in Froglet types. Each example below is a project whose <code>project.pad</code> allows the library with a <code>native</code> line. They call the C library of
+            the system the page runs on: <code>"c"</code> for the C runtime and <code>"m"</code> for its
+            mathematics. The Book's chapter <Xref page="book/ch19-ffi">Calling C</Xref> declares the first
+            functions; here are the cases after them.
+        </p>
+
+        <h2>A NULL string</h2>
+        <Example id="by-example/ffi/null-string"/>
+        <p>
+            The C function <code>getenv</code> answers NULL for a variable that is not set. Declared to
+            return <code>String?</code>, it gives null, which <code>??</code> replaces. The text is copied into
+            a Froglet String, and C keeps its own memory.
+        </p>
+
+        <h2>Passing NULL</h2>
+        <Example id="by-example/ffi/null-pointer"/>
+        <p>
+            A parameter of type <code>Pointer?</code> takes null, which C receives as NULL: here, the place
+            where <code>strtol</code> would say where it stopped reading, which this program does not want. The
+            third argument is the base.
+        </p>
+
+        <h2>Integer widths</h2>
+        <Example id="by-example/ffi/widths"/>
+        <p>
+            Froglet's <code>Int</code> is 64 bits, the width of C's <code>long long</code>, and C's <code>int</code> is <code>Int32</code>. The declaration must match the C prototype: C does not check what it is given.
+        </p>
+        <Warning>
+            C's <code>long</code> is 32 bits on Windows and 64 bits on Linux and macOS. Declare such a function
+            per system, with <code>@platform</code>, or call its <code>long long</code> twin, as above.
+        </Warning>
+
+        <h2>Character codes</h2>
+        <Example id="by-example/ffi/char-codes"/>
+        <p>
+            C's character functions take and return a character code as an <code>int</code>: 102 is f, and 70 is
+            F. A C truth value is an <code>int</code> too, compared with 0 to make a Bool.
+        </p>
+
+        <h2>A library that may be absent</h2>
+        <Example id="by-example/ffi/optional-library"/>
+        <p>
+            A library is loaded at the first call. When it cannot be, the call
+            throws <Diag code="FLET3102"/>, whose message lists every file tried, and a <code>try</code> may fall
+            back on Froglet code. The next call tries the library again. An extern that is never called never
+            loads its library.
+        </p>
+
+        <p>
+            Every rule of the declaration (handles, <code>free</code>, <code>ref</code>, records, constants) and
+            each diagnostic is in <Xref page="reference/items/extern">extern blocks</Xref>. The repository's
+            folders <code>interop</code> and <code>c_library</code> wrap real libraries (SQLite, zlib, curl) in
+            Disposable classes and Result-returning functions, and call Froglet from C, Python and Rust;
+            the Cookbook's <Xref page="cookbook/call-c">Call a C library</Xref> walks through them. They need the
+            libraries installed, so they are not run here.
+        </p>
+        <p>
+            More: <Xref page="book/ch19-ffi">Calling C</Xref> in the Book; <Xref page="reference/items/extern">extern blocks</Xref> in the Reference; <Xref page="cookbook/call-c">Call a C library</Xref> and <Xref page="cookbook/expose-c">Expose Froglet to C</Xref> in the Cookbook.
+        </p>
+    </Page>;
+}

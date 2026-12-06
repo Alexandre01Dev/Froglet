@@ -1,0 +1,25 @@
+include std.process as process;
+
+// Strings have no split: cut the output at each line break.
+fun lines(text: String): List<String> {
+    List<String> found = []
+    var rest = text
+    while (rest != "") {
+        var end = rest.indexOf("\n")
+        if (end < 0) {
+            found.add(rest.trim())
+            break
+        }
+        found.add(rest.substring(0, end).trim())
+        rest = rest.substring(end + 1, rest.length - end - 1)
+    }
+    return found
+}
+
+// A shell, started on purpose, runs three commands.
+var text = when platform {
+    windows => process.output("cmd", ["/c", "echo one& echo two& echo three"])
+    macos, linux => process.output("sh", ["-c", "echo one; echo two; echo three"])
+}
+var all = lines(text)
+print(all.length, "lines:", all)

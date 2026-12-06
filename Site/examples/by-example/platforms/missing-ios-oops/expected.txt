@@ -1,0 +1,7 @@
+error FLET4140: 'when platform' has no arm for ios: add one, or '_' (on ios).
+  --> main.flet:2:15
+  |
+2 | var command = when platform {
+  |               ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

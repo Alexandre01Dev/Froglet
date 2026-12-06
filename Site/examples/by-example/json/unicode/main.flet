@@ -1,0 +1,9 @@
+include std.json as json;
+
+// JSON's escapes are decoded; two surrogate escapes make one character of two UTF-16 units.
+var doc = json.parse("[\"caf\\u00e9\", \"\\ud83d\\udc38\", \"tab\\there\"]")
+for (s in doc.items()) {
+    print(s.text, s.length)
+}
+// quote escapes what JSON requires and leaves other characters as they are.
+print(json.quote("café 🐸\ttab"))

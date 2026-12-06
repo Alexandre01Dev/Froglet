@@ -1,0 +1,7 @@
+error FLET4141: macos is already covered by an earlier arm: the arms of 'when platform' do not overlap (on macos).
+  --> main.flet:4:5
+  |
+4 |     macos => "XNU, on a Mac"
+  |     ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,18 @@
+// "required" refuses the CPU fallback: without a GPU, the call fails.
+use frog.gpu;
+
+@gpu(minItems: 0, mode: "required")
+fun negate(xs: List<Float32>) {
+    for (i in 0..xs.length) {
+        xs[i] = -xs[i];
+    }
+}
+
+print(gpuAvailable());
+List<Float32> xs = [1.0, -2.0];
+try {
+    negate(xs);
+    print(xs, gpuLastTier());
+} catch (e) {
+    print(e.code);
+}

@@ -1,0 +1,11 @@
+event tick(n: Int)
+
+// A handler that awaits says async; emit does not wait for it.
+on tick(n) async {
+    await sleep(100ms)
+    print("handled tick", n)
+}
+
+emit tick(1)
+emit tick(2)
+print("both ticks emitted")

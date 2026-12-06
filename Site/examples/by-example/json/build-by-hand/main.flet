@@ -1,0 +1,19 @@
+include std.json as json;
+
+// Without encode, quote writes each string and the program puts the parts together.
+fun entry(name: String, score: Int): String {
+    return "{\"name\": " + json.quote(name) + ", \"score\": ${score}}"
+}
+
+var text = "["
+var first = true
+for (name in ["ana", "Bo \"the bold\""]) {
+    if (!first) {
+        text += ", "
+    }
+    text += entry(name, name.length)
+    first = false
+}
+text += "]"
+print(text)
+print(json.parse(text).at(1)?.get("name")?.text ?? "")

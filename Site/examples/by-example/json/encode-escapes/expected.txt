@@ -1,0 +1,3 @@
+{"half":0.5,"whole":2}
+["line 1\nline 2","say \"hi\"","tab\there"]
+null true

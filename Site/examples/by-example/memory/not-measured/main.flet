@@ -1,0 +1,12 @@
+include std.memory as memory;
+
+// A backend that cannot measure answers -1, never a plausible zero.
+fun describe(bytes: Int): String {
+    if (bytes < 0) {
+        return "not measured here"
+    }
+    return if (bytes > 0) "measured" else "nothing held"
+}
+
+print("bytes:", describe(memory.bytes()))
+print("under pressure:", memory.underPressure())

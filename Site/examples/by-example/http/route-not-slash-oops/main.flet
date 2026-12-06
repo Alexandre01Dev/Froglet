@@ -1,0 +1,7 @@
+include http;
+
+var server = HttpServer()
+server.get("frogs", fun(request: HttpRequest, response: HttpResponse) {
+    response.text("frogs")
+})
+print("routes set")

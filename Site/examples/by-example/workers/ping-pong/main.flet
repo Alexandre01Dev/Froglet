@@ -1,0 +1,21 @@
+// Two channels: requests go one way, replies come back the other.
+fun squarer(requests: WorkerChannel<Int>, replies: WorkerChannel<Int>) {
+    for await (n in requests) {
+        await replies.send(n * n)
+    }
+    replies.close()
+}
+
+fun main() {
+    var requests = WorkerChannel<Int>()
+    var replies = WorkerChannel<Int>()
+    var worker = Worker.spawn(squarer, requests, replies)
+    for (n in [3, 4, 5]) {
+        await requests.send(n)
+        print(n, "squared is", await replies.receive())
+    }
+    requests.close()
+    await worker.join()
+}
+
+main().detach()

@@ -1,0 +1,3 @@
+project notes {
+    include std
+}

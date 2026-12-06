@@ -1,0 +1,28 @@
+// Two GpuArrays swap roles at each step: the data stays on the GPU between calls, read back once at the end.
+use frog.gpu;
+
+@gpu(minItems: 0)
+fun diffuse(src: GpuArray, dst: GpuArray) {
+    for (i in 0..src.length) {
+        var left = src[max(i - 1, 0)];
+        var right = src[min(i + 1, src.length - 1)];
+        dst[i] = (left + src[i] + right) / 3.0;
+    }
+}
+
+List<Float32> rod = [0.0, 0.0, 9.0, 0.0, 0.0];
+List<Float32> zeros = [0.0, 0.0, 0.0, 0.0, 0.0];
+var a = GpuArray(rod);
+var b = GpuArray(zeros);
+for (step in 0..2) {
+    if (step % 2 == 0) {
+        diffuse(a, b);
+    } else {
+        diffuse(b, a);
+    }
+}
+print(a.toList(), b.toList());
+print(rod);
+a.release();
+b.release();
+print(a.get(2));

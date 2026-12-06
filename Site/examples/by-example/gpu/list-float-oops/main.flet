@@ -1,0 +1,12 @@
+use frog.gpu;
+
+@gpu(minItems: 0)
+fun halve(xs: List<Float>) {
+    for (i in 0..xs.length) {
+        xs[i] = xs[i] / 2.0;
+    }
+}
+
+var xs = [1.0, 2.0, 3.0];
+halve(xs);
+print(xs);

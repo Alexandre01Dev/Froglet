@@ -1,0 +1,26 @@
+// A component is a function that returns markup; its parameters are the tag's attributes.
+include std.dom;
+
+fun Stat(label: String, value: Int, unit: String = ""): Node {
+    return <div class="stat">
+        <span class="label">{label}</span>
+        <b>{value}{unit}</b>
+        {if (value == 0) <em>none yet</em>}
+    </div>;
+}
+
+export fun App(): Node {
+    state frogs: List<String> = ["Lily", "Max"];
+    return <section>
+        <Stat label="Frogs" value={frogs.length}/>
+        <Stat label="Pond depth" value={120} unit=" cm"/>
+        <Stat label="Tadpoles" value={0}/>
+        <ul>{for (name in frogs) <li>{name}</li>}</ul>
+        <button id="add" onClick={fun(e: Event) {
+            List<String> next = [];          // a new list, assigned to the state below
+            for (name in frogs) { next.add(name); }
+            next.add("Frog ${frogs.length + 1}");
+            frogs = next;
+        }}>Add a frog</button>
+    </section>;
+}

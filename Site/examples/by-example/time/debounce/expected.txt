@@ -1,0 +1,6 @@
+typed f
+typed fr
+typed fro
+search for fro
+typed frog
+search for frog

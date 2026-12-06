@@ -1,0 +1,15 @@
+// The loop over the range is the parallel loop: one iteration per element, all at the same time.
+use frog.gpu;
+
+@gpu(mode: "gpu")
+fun toFahrenheit(celsius: List<Float32>, fahrenheit: List<Float32>) {
+    for (i in 0..celsius.length) {
+        fahrenheit[i] = celsius[i] * 1.8 + 32.0;
+    }
+}
+
+List<Float32> celsius = [-40.0, 0.0, 37.5, 100.0];
+List<Float32> fahrenheit = [0.0, 0.0, 0.0, 0.0];
+toFahrenheit(celsius, fahrenheit);
+print(fahrenheit);
+print(gpuLastTier());

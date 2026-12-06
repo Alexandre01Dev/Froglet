@@ -1,0 +1,3 @@
+4 passes
+  (building the message)
+7 fails: FLET2011 - expected an even number, got 7

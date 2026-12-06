@@ -1,0 +1,9 @@
+include std.dom;
+
+fun Stat(label: String, value: Int): Node {
+    return <p>{label}: {value}</p>;
+}
+
+export fun App(): Node {
+    return <Stat label="Frogs" value="two"/>;
+}

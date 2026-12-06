@@ -1,0 +1,3 @@
+Tree frog: class [], link hidden false
+Glass frog: class [rare], link hidden true
+Tree frog: class [], link hidden false

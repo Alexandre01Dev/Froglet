@@ -1,0 +1,3 @@
+{"owner":"ana","items":[{"name":"fly","qty":3},{"name":"moth","qty":1}],"coupon":null}
+ana Item(moth, 1) no coupon
+true

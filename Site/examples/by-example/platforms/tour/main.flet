@@ -1,0 +1,6 @@
+// The repository's platform tour: system.flet and project.pad are Examples/FrogletPlatforms.
+import system.{ticks, kernel, locationStatus};
+
+print(ticks() >= 0)
+print(kernel())
+print(locationStatus())

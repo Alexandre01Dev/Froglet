@@ -1,0 +1,2 @@
+more than a megabyte: true
+100000 names kept

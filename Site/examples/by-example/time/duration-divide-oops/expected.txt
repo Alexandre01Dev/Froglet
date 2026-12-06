@@ -1,0 +1,7 @@
+error FLET1247: Operator '/' requires a dimensional value scaled by a number; found 'Duration' and 'Duration'.
+  --> main.flet:2:7
+  |
+2 | print(lap / 1min)
+  |       ^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,13 @@
+error FLET1202: Undefined name 'trace'.
+  --> main.flet:3:13
+  |
+3 | var timed = trace.measure
+  |             ^^^^^
+
+error FLET1213: Undefined native property 'measure'.
+  --> main.flet:3:19
+  |
+3 | var timed = trace.measure
+  |                   ^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1202 shows why, with an example and its fix.

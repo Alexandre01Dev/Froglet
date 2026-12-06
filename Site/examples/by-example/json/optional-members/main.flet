@@ -1,0 +1,9 @@
+include std.json as json;
+
+// A nullable field takes a missing member and a JSON null alike.
+record Contact { name: String, phone: String? }
+
+for (text in ["{\"name\": \"ana\", \"phone\": \"555-0100\"}", "{\"name\": \"bo\", \"phone\": null}", "{\"name\": \"cy\"}"]) {
+    var c = json.decode<Contact>(text)
+    print(c.name, c.phone ?? "(no phone)")
+}

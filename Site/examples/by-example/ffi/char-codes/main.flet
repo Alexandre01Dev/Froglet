@@ -1,0 +1,8 @@
+// C's character functions take and return an int code; a C truth value is an int, not a Bool.
+extern "c" {
+    fun toupper(c: Int32): Int32
+    fun isdigit(c: Int32): Int32
+}
+
+print(toupper(102))
+print(isdigit(55) != 0, isdigit(65) != 0)

@@ -1,0 +1,14 @@
+include std.fs as fs;
+
+// A file that is not there: check first, or catch FLET3005.
+var path = "saves/settings.txt"
+if (!fs.exists(path)) {
+    print("no settings yet")
+}
+try {
+    print(fs.readText(path))
+} catch (e: Error) {
+    print("caught", e.code)
+}
+fs.writeText(path, "volume 7")
+print(fs.readText(path))

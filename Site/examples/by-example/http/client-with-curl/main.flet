@@ -1,0 +1,21 @@
+include std.process as process;
+include std.json as json;
+
+// std has no HTTP client: this program starts curl, and decodes the answer.
+record Tally { name: String, votes: Int }
+
+fun vote(name: String): Tally {
+    var answer = process.output("curl", ["-s", "-f", "-X", "POST", "http://127.0.0.1:8085/votes/" + name])
+    return json.decode<Tally>(answer)
+}
+
+vote("lily")
+var tally = vote("lily")
+print(tally.name, "has", tally.votes, "votes")
+var all = json.decode<Map<String, Int>>(process.output("curl", ["-s", "-f", "http://127.0.0.1:8085/votes"]))
+print(all)
+try {
+    process.output("curl", ["-s", "-f", "http://127.0.0.1:8085/nowhere"])
+} catch (e: Error) {
+    print(e.code, e.message)
+}

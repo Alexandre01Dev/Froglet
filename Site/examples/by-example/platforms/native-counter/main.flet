@@ -1,0 +1,18 @@
+// One function, declared once without a body, and given one body per system from that system's C API.
+abstract fun counter(): Int
+
+@platform(windows)
+extern "kernel32" fun GetTickCount64(): UInt64
+
+@platform(windows)
+fun counter(): Int { return Int(GetTickCount64()) }
+
+@platform(unix)
+extern "c" fun clock(): Int64
+
+@platform(unix)
+fun counter(): Int { return Int(clock()) }
+
+var first = counter()
+var second = counter()
+print(second >= first)

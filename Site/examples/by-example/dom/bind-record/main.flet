@@ -1,0 +1,29 @@
+include std.dom;
+
+// The HTML says where each member goes; bind fills the card from a record.
+record Home { pond: String }
+record Frog { name: String, home: Home, link: String?, rare: Bool }
+
+List<Frog> frogs = [
+    Frog(name: "Tree frog", home: Home(pond: "North"), link: "https://example.org/tree-frog", rare: false),
+    Frog(name: "Glass frog", home: Home(pond: "South"), link: null, rare: true)
+]
+var shown = 0
+
+fun show(card: Element) {
+    bind(card, frogs[shown])
+    console.log("${card.querySelector("h2")?.textContent ?? ""}: class [${card.className}], link hidden ${card.querySelector("a")?.hidden ?? false}")
+}
+
+export fun start() {
+    var card = document.getElementById("card")
+    var next = document.getElementById("next")
+    if (card == null || next == null) {
+        return
+    }
+    show(card)
+    next.addEventListener("click", fun(e: Event) {
+        shown = (shown + 1) % frogs.length
+        show(card)
+    })
+}

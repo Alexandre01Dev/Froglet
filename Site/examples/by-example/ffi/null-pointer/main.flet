@@ -1,0 +1,5 @@
+// A Pointer? parameter takes null, which C receives as NULL.
+extern "c" fun strtol(text: String, end: Pointer?, base: Int32): Int32
+
+print(strtol("ff", null, 16), strtol("777", null, 8), strtol("101", null, 2))
+print(strtol("12abc", null, 10))

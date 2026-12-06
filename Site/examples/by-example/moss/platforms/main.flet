@@ -1,0 +1,6 @@
+include std.ui;
+include "app.moss" as s;
+
+// One set of classes for every host; the root's data-platform and data-form-factor pick the rules.
+print(className(s.toolbar))
+print(className(s.install))

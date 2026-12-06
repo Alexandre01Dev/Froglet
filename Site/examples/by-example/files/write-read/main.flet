@@ -1,0 +1,9 @@
+include std.fs as fs;
+
+// Write a file, read it back, list the folder.
+fs.writeText("saves/slot1.txt", "level 3\nscore 120")
+var text = fs.readText("saves/slot1.txt")
+print(text)
+print(text.length, "characters")
+print(fs.list("saves"))
+print(fs.exists("saves/slot1.txt"), fs.exists("saves/slot2.txt"))

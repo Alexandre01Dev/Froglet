@@ -1,0 +1,9 @@
+include std.process as process;
+
+// The message of a failed output quotes what the program wrote on its standard error.
+try {
+    process.output("git", ["no-such-command"])
+} catch (e: Error) {
+    print(e.code)
+    print(e.message)
+}
