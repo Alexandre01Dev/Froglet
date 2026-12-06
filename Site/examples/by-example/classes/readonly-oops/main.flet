@@ -1,0 +1,7 @@
+class Badge {
+    readonly id: Int = 0
+    init(id: Int) { this.id = id }
+}
+
+var badge = Badge(42)
+badge.id = 7

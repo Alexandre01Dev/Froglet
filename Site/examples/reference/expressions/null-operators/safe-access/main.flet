@@ -1,0 +1,10 @@
+record Pond { name: String, depth: Int }
+class Frog {
+    var name: String = "Kat"
+    fun croak(): String { return this.name + "!" }
+}
+Pond? none = null
+Pond? some = Pond(name: "lily", depth: 3)
+Frog? nobody = null
+print("${none?.name} ${some?.name} ${some?.depth}")
+print("${nobody?.croak()} ${Frog()?.croak()}")

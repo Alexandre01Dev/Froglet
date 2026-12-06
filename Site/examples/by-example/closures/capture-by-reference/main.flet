@@ -1,0 +1,10 @@
+var total = 0
+var addToTotal = fun(n: Int) {
+    total += n
+}
+addToTotal(5)
+addToTotal(7)
+print(total)
+total = 100
+addToTotal(1)
+print(total)

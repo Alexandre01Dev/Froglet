@@ -1,0 +1,18 @@
+var shared = 1
+var read = fun() => shared
+var write = fun() { shared = 10 }
+shared = 5
+print(read())                                 // 5: the variable, not a copy
+write()
+print(shared)                                 // 10
+fun counter(): fun(): Int {
+    var n = 0
+    return fun(): Int {
+        n += 1
+        return n
+    }
+}
+var c = counter()
+var d = counter()
+c()
+print(c(), c(), d())                          // each call of counter has its own n

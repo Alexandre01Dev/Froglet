@@ -1,0 +1,7 @@
+error FLET1243: A using resource must implement Disposable; 'File' does not.
+  --> main.flet:4:7
+  |
+4 | using File f = File() { print("reading") }
+  |       ^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,7 @@
+error FLET1411: Field 'coins' is private to class 'Wallet'.
+  --> main.flet:8:7
+  |
+8 | print(wallet.coins)
+  |       ^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,6 @@
+record Box<T> { item: T }
+type Id = Int
+fun f(v: Any) {
+    print(v is Box<Int>)
+    print(v is Id)
+}

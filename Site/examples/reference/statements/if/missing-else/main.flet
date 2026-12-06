@@ -1,0 +1,3 @@
+var n = 3
+// without a brace this is an if expression, which needs an else
+if (n > 2) print("big")

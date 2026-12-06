@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'String' to event parameter 'argument 1' of type 'Int'.
+  --> main.flet:7:13
+  |
+7 | emit scored("seven")
+  |             ^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

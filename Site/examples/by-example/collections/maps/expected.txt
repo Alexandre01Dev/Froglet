@@ -1,0 +1,6 @@
+{frog: 4, snake: 0, giant spider: 8, bird: 2, fish: 0}
+4 false 5
+frog 4
+giant spider 8
+bird 2
+fish 0

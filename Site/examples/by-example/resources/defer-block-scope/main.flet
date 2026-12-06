@@ -1,0 +1,9 @@
+for (i in 0..2) {
+    defer print("end of turn", i)
+    print("turn", i)
+}
+if (true) {
+    defer print("leaving the block")
+    print("in the block")
+}
+print("after")

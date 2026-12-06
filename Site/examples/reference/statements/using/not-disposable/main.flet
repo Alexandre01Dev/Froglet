@@ -1,0 +1,4 @@
+class File {
+    fun dispose() { print("closed") }        // the method alone is not enough
+}
+using File f = File() { print("reading") }

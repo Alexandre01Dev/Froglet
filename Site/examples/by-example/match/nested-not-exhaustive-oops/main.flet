@@ -1,0 +1,16 @@
+enum Shape { Circle(Float), Rect(Float, Float) }
+enum Slot { Empty, Full(Shape) }
+
+fun describe(slot: Slot): String {
+    return match (slot) {
+        Slot.Empty => "empty",
+        Slot.Full(Shape.Circle(r)) => "circle of radius ${r}",
+        Slot.Full(Shape.Rect(1.0, h)) => "thin rectangle ${h} high",
+        Slot.Full(Shape.Rect(w, h)) => "rectangle ${w} by ${h}"
+    }
+}
+
+print(describe(Slot.Empty))
+print(describe(Slot.Full(Shape.Circle(2.0))))
+print(describe(Slot.Full(Shape.Rect(1.0, 5.0))))
+print(describe(Slot.Full(Shape.Rect(2.0, 3.0))))

@@ -1,0 +1,6 @@
+Using temporary resource
+Resource disposed
+Loading level
+Saving level state
+Releasing level cache
+Level result 1

@@ -1,0 +1,3 @@
+List<Int> ints = [1, 2]
+List<Number> numbers = ints
+numbers.add(2.5)

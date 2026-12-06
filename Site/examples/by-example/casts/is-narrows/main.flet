@@ -1,0 +1,22 @@
+class Animal { var name: String = "animal" }
+class Frog extends Animal { var jump: Int = 3 }
+
+fun jumpOf(animal: Animal): Int {
+    if (animal is Frog) {
+        return animal.jump
+    }
+    return 0
+}
+
+fun jumpOrFail(animal: Animal): Int {
+    if (!(animal is Frog)) {
+        return -1
+    }
+    return animal.jump * 2
+}
+
+Animal pet = Frog()
+print(jumpOf(pet), jumpOf(Animal()), jumpOrFail(pet))
+if (pet is Frog frog) {
+    print("bound:", frog.jump)
+}

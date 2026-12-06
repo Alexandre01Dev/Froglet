@@ -1,0 +1,7 @@
+error FLET1279: A type pattern cannot check 'T': generic type arguments, type parameters and newtypes are erased at runtime.
+  --> main.flet:2:28
+  |
+2 |     return match (value) { T t => 1, _ => 0 }
+  |                            ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

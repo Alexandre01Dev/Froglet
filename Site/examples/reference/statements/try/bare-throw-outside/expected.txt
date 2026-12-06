@@ -1,0 +1,7 @@
+error FLET1240: A bare throw can only be used inside a catch block.
+  --> main.flet:2:5
+  |
+2 |     throw;
+  |     ^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

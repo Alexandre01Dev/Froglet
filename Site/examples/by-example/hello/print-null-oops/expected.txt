@@ -1,0 +1,7 @@
+error FLET1216: Argument for native parameter 'values' expects 'Any', but received 'Null'.
+  --> main.flet:1:7
+  |
+1 | print(null)
+  |       ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

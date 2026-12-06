@@ -1,0 +1,6 @@
+fun move(x: Float, dx: Float, dy: Float = 0): Float { return x + dx + dy }
+print(move(1.0, dz: 2.0))             // no such parameter
+print(move(1.0, x: 2.0, dx: 1.0))     // x given twice
+print(move(dx: 1.0, 2.0))             // positional after named
+print(move(dy: 1.0))                  // x and dx missing
+print(move(1.0, 2.0, 3.0, 4.0))       // too many

@@ -1,0 +1,6 @@
+error FLET2012: Cannot cast an 'Entity' to 'Enemy'.
+  --> main.flet:4:8
+  |
+4 | print((rock as Enemy).damage)
+  |        ^^^^^^^^^^^^^
+error: Runtime error

@@ -1,0 +1,9 @@
+fun broken(): Future<Int> { return Future.failed(Error("LOAD", "not found")) }
+fun run() {
+    try {
+        await broken()                    // the Future's error is thrown here
+    } catch (e) {
+        print("caught", e.code, e.message)
+    }
+}
+run().detach()

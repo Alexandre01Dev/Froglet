@@ -1,0 +1,6 @@
+error FLET2502: Map does not contain key 'cat'.
+  --> main.flet:2:7
+  |
+2 | print(legs["cat"])
+  |       ^^^^^^^^^^^
+error: Runtime error

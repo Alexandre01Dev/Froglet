@@ -1,0 +1,86 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/records"]}>
+        <p>
+            An enum lists every case a value can be. A case may carry values, its payload. Enums are immutable
+            and compare by content.
+        </p>
+
+        <h2>Plain cases</h2>
+        <Example id="by-example/enums/plain"/>
+        <p>
+            A case is named through its enum. It prints as its name, and the function <code>typeOf</code> gives
+            the enum's name.
+        </p>
+
+        <h2>Payloads</h2>
+        <Example id="by-example/enums/payloads"/>
+        <p>
+            A case with parentheses carries values of the listed types. Two values are equal when their case and
+            their payloads are equal.
+        </p>
+
+        <h2>Reading a payload</h2>
+        <Example id="by-example/enums/reading-payloads"/>
+        <p>
+            A match takes a payload apart: <code>Shape.Rect(w, h)</code> binds the two values. A match that lists
+            every case of the enum needs no <code>_</code>.
+        </p>
+
+        <h2>The short form</h2>
+        <Example id="by-example/enums/contextual"/>
+        <p>
+            Where the enum type is known, from a declaration, a parameter, a result type or the subject of a
+            match, a case may be written <code>.Red</code>.
+        </p>
+
+        <h2>Keys and sets</h2>
+        <Example id="by-example/enums/as-keys"/>
+        <p>
+            Since enums compare by content, they make good map keys and set members. The
+            method <code>add</code> of a Set answers whether the value was new.
+        </p>
+
+        <h2>Generic enums</h2>
+        <Example id="by-example/enums/generic"/>
+        <p>
+            An enum may take type parameters; the type argument comes from the payload or from the expected type,
+            here the function's result type.
+        </p>
+
+        <h2>Recursive enums</h2>
+        <Example id="by-example/enums/recursive"/>
+        <p>
+            A payload may be the enum itself, which describes trees. Records and enums can never form a cycle, so
+            such a tree always ends.
+        </p>
+
+        <h2>Records as payloads</h2>
+        <Example id="by-example/enums/record-payload"/>
+        <p>
+            A payload may be a record, read through its fields. The word <code>event</code> is a keyword, so the
+            loop variable is named <code>e</code>.
+        </p>
+
+        <h2>Result is an enum</h2>
+        <Example id="by-example/enums/result-is-an-enum"/>
+        <p>
+            The built-in Result has two cases, Ok and Err, written without the enum's name. The
+            page <Xref page="by-example/errors">Error handling</Xref> shows how it is used.
+        </p>
+
+        <h2>Unknown cases</h2>
+        <Example id="by-example/enums/unknown-variant-oops"/>
+        <p>
+            A pattern naming a case the enum does not have is refused. The Reference page
+            on <Xref page="reference/items/enums">enums</Xref> lists the other mistakes the compiler catches.
+        </p>
+
+        <p>
+            More: <Xref page="book/ch06-01-enums">Enums</Xref> in the Book; <Xref page="reference/items/enums">Enums</Xref> and <Xref page="reference/patterns">Patterns</Xref> in the Reference.
+        </p>
+    </Page>;
+}

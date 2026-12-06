@@ -1,0 +1,6 @@
+100 bronze
+250 silver
+500 gold
+floor 250, ceiling 500
+100 500
+PersistentList[100, 250]

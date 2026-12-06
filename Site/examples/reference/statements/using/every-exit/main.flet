@@ -1,0 +1,26 @@
+class Session : Disposable {
+    var name: String = ""
+    init(name: String) { this.name = name }
+    fun dispose() { print("dispose", this.name) }
+}
+fun early(): Int {
+    using Session s = Session("return") {
+        return 1
+    }
+    return 2
+}
+print(early())
+try {
+    using Session s = Session("throw") { throw Error("FAIL", "in the body") }
+} catch (e) {
+    print("caught", e.code)
+}
+for (i in 0..3) {
+    using Session s = Session("pass " + str(i)) {
+        if (i == 0) { continue }
+        break
+    }
+}
+using Session outer = Session("outer") {
+    using Session inner = Session("inner") { print("both open") }
+}

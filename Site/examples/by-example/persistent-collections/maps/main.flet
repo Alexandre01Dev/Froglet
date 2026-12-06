@@ -1,0 +1,9 @@
+PersistentMap<String, Int> start = PersistentMap({hp: 10, gold: 3})
+var hurt = start.set("hp", 7)
+var spent = hurt.remove("gold")
+print(start["hp"], hurt["hp"], spent.containsKey("gold"))
+print(spent.get("gold", 0), "${spent.get("gold")}")
+print(start == PersistentMap<String, Int>({gold: 3, hp: 10}))
+for (key in start) {
+    print(key, start[key])
+}

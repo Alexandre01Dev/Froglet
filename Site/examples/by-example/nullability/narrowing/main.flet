@@ -1,0 +1,13 @@
+fun describe(name: String?): String {
+    if (name == null) {
+        return "anonymous"
+    }
+    return name.toUpper()
+}
+
+fun short(name: String?): Bool {
+    return name != null && name.length < 4
+}
+
+print(describe("kat"), describe(null))
+print(short("Mo"), short("Salamander"), short(null))

@@ -1,0 +1,10 @@
+fun fail(message: String): Int {
+    panic(message)
+}
+
+fun safeDivide(a: Int, b: Int): Int {
+    return if (b == 0) fail("division by zero") else a / b
+}
+
+print(safeDivide(10, 2))
+print(safeDivide(1, 0))

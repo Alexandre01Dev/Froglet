@@ -1,0 +1,8 @@
+var actions = {
+    jump: fun(n: Int): String => "jumps ${n} times",
+    swim: fun(n: Int): String => "swims ${n} metres"
+}
+for (name in actions) {
+    var action = actions[name]
+    print(name, action(3))
+}

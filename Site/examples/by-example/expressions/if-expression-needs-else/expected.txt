@@ -1,0 +1,7 @@
+error FLET1110: An if expression requires an 'else' branch.
+  --> main.flet:2:34
+  |
+2 | var label = if (depth > 3) "deep"
+  |                                  ^
+error: Compilation failed: 1 error
+  → frog explain FLET1110 shows why, with an example and its fix.

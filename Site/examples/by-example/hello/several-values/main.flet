@@ -1,0 +1,4 @@
+print("Froglet", 0, "point", 1)
+print("pi is about", 3.14, "and that is", true)
+print()
+print("print() alone printed the empty line above")

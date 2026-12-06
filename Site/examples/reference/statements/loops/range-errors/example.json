@@ -1,0 +1,1 @@
+{"id":"reference/statements/loops/range-errors","expectExit":1,"expectCodes":["FLET1221","FLET1220"]}

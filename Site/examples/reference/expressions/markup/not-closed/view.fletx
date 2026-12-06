@@ -1,0 +1,4 @@
+include std.dom;
+export fun Para(): Node {
+    return <div><p>text</div>;
+}

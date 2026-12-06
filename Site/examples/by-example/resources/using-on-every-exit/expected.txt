@@ -1,0 +1,6 @@
+unlocked
+1
+unlocked
+-1
+unlocked
+caught E_FAIL

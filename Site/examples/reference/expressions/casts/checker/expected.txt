@@ -1,0 +1,25 @@
+error FLET1470: This cast can never succeed: an 'A' is never a 'B'.
+  --> main.flet:5:11
+  |
+5 |     print(a as B)                                // impossible
+  |           ^^^^^^
+
+error FLET1472: 'as' does not convert numbers: a 'Float' never becomes an 'Int' by a cast. Convert it with Int(x), which truncates toward zero.
+  --> main.flet:6:11
+  |
+6 |     print(x as Int)                              // a numeric conversion: write Int(x)
+  |           ^^^^^^^^
+
+error FLET1470: This cast can never succeed: an 'Id' is never an 'Int'. Read its value with '.value'.
+  --> main.flet:7:11
+  |
+7 |     print(id as Int)                             // a newtype is not its underlying type
+  |           ^^^^^^^^^
+
+warning FLET1471: This cast is redundant: the value is already a 'String'.
+  --> main.flet:8:13
+  |
+8 |     print(s as String)                           // redundant: a warning
+  |             ^^^^^^^^^
+error: Compilation failed: 3 errors
+  → frog explain FLET1470 shows why, with an example and its fix.

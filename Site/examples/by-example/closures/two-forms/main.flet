@@ -1,0 +1,6 @@
+var add = fun(a: Int, b: Int): Int {
+    return a + b
+}
+var times = fun(a: Int, b: Int): Int => a * b
+var shout = fun(text) => text.toUpper() + "!"
+print(add(2, 3), times(2, 3), shout("croak"))

@@ -1,0 +1,4 @@
+print(42, -7, 2.5, 1.0)
+print([1, 2, 3], ["a", "b"])
+print({name: "Kat", legs: 4})
+print(typeOf(42), typeOf(1.0), typeOf("text"), typeOf([1]), typeOf({a: 1}))

@@ -1,0 +1,12 @@
+fun counter(): fun(): Int {
+    var count = 0
+    return fun(): Int {
+        count += 1
+        return count
+    }
+}
+
+var a = counter()
+var b = counter()
+print(a(), a(), a())
+print(b())

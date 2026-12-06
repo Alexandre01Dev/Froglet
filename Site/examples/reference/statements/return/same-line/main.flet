@@ -1,0 +1,10 @@
+fun f(): Int {
+    return 1 +
+        2                                    // after an operator the line goes on
+}
+fun g() {
+    return
+    print("never runs")                      // a statement of its own, after the return
+}
+print(f())
+g()

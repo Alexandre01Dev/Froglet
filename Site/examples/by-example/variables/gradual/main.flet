@@ -1,0 +1,4 @@
+var anything = 1
+print(anything, typeOf(anything))
+anything = "now text"
+print(anything, typeOf(anything))

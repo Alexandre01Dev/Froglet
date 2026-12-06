@@ -1,0 +1,3 @@
+Int n = 1
+print(match (n) { 0 => "a", 0 => "b", _ => "c" })
+print(match (n) { _ => "any", 1 => "one" })

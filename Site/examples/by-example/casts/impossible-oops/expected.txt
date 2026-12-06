@@ -1,0 +1,7 @@
+error FLET1470: This cast can never succeed: a 'String' is never an 'Int'.
+  --> main.flet:2:9
+  |
+2 | var n = name as Int
+  |         ^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1470 shows why, with an example and its fix.

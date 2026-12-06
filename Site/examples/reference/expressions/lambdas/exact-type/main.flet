@@ -1,0 +1,2 @@
+fun apply(f: fun(Int): Int, v: Int): Int { return f(v) }
+print(apply(fun(x: Float): Int => 1, 2))

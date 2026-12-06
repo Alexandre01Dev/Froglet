@@ -1,0 +1,3 @@
+var k = 3
+print((if (k > 2) 10 else 20) + 1)           // the + applies to the result
+print(if (k > 2) 10 else 20 + 1)             // the + belongs to the else branch

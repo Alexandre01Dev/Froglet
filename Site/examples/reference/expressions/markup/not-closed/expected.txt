@@ -1,0 +1,25 @@
+error FLET1914: </div> closes <p>: the names differ.
+  --> view.fletx:3:24
+  |
+3 |     return <div><p>text</div>;
+  |                        ^^^^^^
+
+error FLET1915: A '}' in text is written {"}"}.
+  --> view.fletx:4:1
+  |
+4 | }
+  | ^
+
+error FLET1914: <div> is not closed: expected </div>.
+  --> view.fletx:3:13
+  |
+3 |     return <div><p>text</div>;
+  |             ^^^
+
+error FLET1103: Expected CloseBraceToken, found EndOfFileToken.
+  --> view.fletx:5:1
+  |
+5 | 
+  | ^
+error: Compilation failed: 4 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

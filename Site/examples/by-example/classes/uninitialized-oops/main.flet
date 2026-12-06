@@ -1,0 +1,4 @@
+class Player {
+    var name: String
+    init(nickname: String) {}
+}

@@ -1,0 +1,2 @@
+var word = "frog"
+print(word.substring(2, 10))

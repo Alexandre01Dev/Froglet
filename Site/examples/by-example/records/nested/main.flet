@@ -1,0 +1,8 @@
+record Point { x: Int, y: Int }
+record Fly { name: String, at: Point }
+
+var fly = Fly(name: "buzz", at: Point(x: 0, y: 0))
+var moved = fly with { at: fly.at with { x: 5 } }
+print(fly)
+print(moved)
+print(moved.at.x)

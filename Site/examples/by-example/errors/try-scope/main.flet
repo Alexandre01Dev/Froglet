@@ -1,0 +1,10 @@
+fun loadValue(): Int {
+    try {
+        Int value = 7
+    } catch (error: Error) {
+        return 0
+    }
+    return value
+}
+
+print("loaded", loadValue())

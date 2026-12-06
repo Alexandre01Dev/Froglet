@@ -1,0 +1,8 @@
+var pond = ["frog", "toad", "newt"]
+for (animal in pond) {
+    print(animal)
+}
+var legs = {frog: 4, snake: 0}
+for (name in legs) {
+    print(name, legs[name])
+}

@@ -1,0 +1,15 @@
+enum Light { Red, Amber, Green }
+
+fun next(light: Light): Light {
+    return match (light) {
+        .Red => .Green,
+        .Green => .Amber,
+        .Amber => .Red
+    }
+}
+
+Light light = .Red
+for (i in 0..4) {
+    print(light)
+    light = next(light)
+}

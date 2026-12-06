@@ -1,0 +1,3 @@
+class Entity { var name = "thing" }
+Entity? found = Entity()
+print(match (found) { Entity e => e.name, null => "none" })   // refused: put null first

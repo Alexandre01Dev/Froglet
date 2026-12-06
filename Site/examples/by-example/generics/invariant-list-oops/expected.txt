@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'List<Int>' to variable 'numbers' of type 'List<Number>'.
+  --> main.flet:2:24
+  |
+2 | List<Number> numbers = ints
+  |                        ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

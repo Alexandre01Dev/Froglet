@@ -1,0 +1,7 @@
+enum Season { Spring, Summer, Autumn, Winter }
+
+var now = Season.Spring
+var wet = match (now) {
+    Season.Monsoon => true,
+    _ => false
+}

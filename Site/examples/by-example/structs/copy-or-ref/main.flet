@@ -1,0 +1,18 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+
+fun pushCopy(v: Vec2) {
+    v.x += 100.0
+}
+
+fun pushOriginal(ref v: Vec2) {
+    v.x += 1.0
+}
+
+var p = Vec2()
+pushCopy(p)
+print(p.x)
+pushOriginal(ref p)
+print(p.x)

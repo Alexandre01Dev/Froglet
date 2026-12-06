@@ -1,0 +1,10 @@
+fun risky() {
+    defer print("cleanup runs anyway")
+    throw Error("E_RISK", "it broke")
+}
+
+try {
+    risky()
+} catch (error: Error) {
+    print("caught", error.code)
+}

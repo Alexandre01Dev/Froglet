@@ -1,0 +1,17 @@
+record Point { x: Int, y: Int }
+class Counter {
+    var n: Int = 0
+    fun bump(by: Int = 1): Int {
+        this.n += by
+        return this.n
+    }
+}
+fun twice(v: Int): Int { return v * 2 }
+var c = Counter()
+var f = twice
+print(twice(4))                       // a function
+print(Point(x: 1, y: 2))              // a record: its fields by name
+print(c.bump(), c.bump(by: 5))        // a method
+print(f(10))                          // a function value
+print(max(3, 9), "pond".toUpper())    // a native function and a native method
+print(List<Int>(), (fun(v: Int): Int => v + 1)(1))

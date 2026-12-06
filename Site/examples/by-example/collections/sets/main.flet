@@ -1,0 +1,11 @@
+var words = ["frog", "toad", "frog", "newt", "toad"]
+Set<String> seen = Set()
+for (w in words) {
+    if (!seen.add(w)) {
+        print("again:", w)
+    }
+}
+print(seen.length, seen.contains("newt"))
+for (w in seen) {
+    print(w)
+}

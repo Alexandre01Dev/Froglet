@@ -1,0 +1,4 @@
+include std.dom;
+export fun Old(): Node {
+    return <blink>hello</blink>;
+}

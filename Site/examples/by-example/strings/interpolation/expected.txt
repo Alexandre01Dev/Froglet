@@ -1,0 +1,4 @@
+Kat has 4 legs, 8 with a friend
+list [1, 2], map {k: 1}, call KAT
+nested: inner 5
+a dollar: $5, and $ alone stays

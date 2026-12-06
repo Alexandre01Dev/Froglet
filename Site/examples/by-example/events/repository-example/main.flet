@@ -1,0 +1,28 @@
+event scored(points: Int);
+
+Int total = 0;
+DoEvent? doEvent = DoEvent();
+on scored(points) {
+    total += points;
+    print("Score received", points, "total", total);
+}
+
+on scored(points) {
+    print("Score audit", points);
+}
+
+emit scored(7);
+emit scored(5);
+
+interface IEvent {
+    fun action(): Void;
+}
+
+class DoEvent : IEvent {
+    fun action(): Void {
+        print("DoEvent action");
+    }
+}
+
+
+doEvent?.action();

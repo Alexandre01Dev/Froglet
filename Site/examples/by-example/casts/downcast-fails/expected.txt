@@ -1,0 +1,6 @@
+error FLET2012: Cannot cast an 'Animal' to 'Frog'.
+  --> main.flet:5:13
+  |
+5 | Frog frog = pet as Frog
+  |             ^^^^^^^^^^^
+error: Runtime error

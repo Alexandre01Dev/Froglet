@@ -1,0 +1,66 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/collections"]}>
+        <p>
+            A persistent collection never changes. Each update returns a new collection that shares every
+            unchanged part with the old one, so keeping old versions costs only what changed. Froglet has two:
+            PersistentList and PersistentMap.
+        </p>
+
+        <h2>Every update is a new version</h2>
+        <Example id="by-example/persistent-collections/new-versions"/>
+        <p>
+            The methods <code>add</code>, <code>set</code> and <code>removeLast</code> return a new list and
+            leave the one they were called on as it was. Reading works as on a List, negative indexes included.
+        </p>
+
+        <h2>An undo history</h2>
+        <Example id="by-example/persistent-collections/undo-history"/>
+        <p>
+            Each version kept in the history stays valid, because nothing can write into it. The page holds the
+            newest version; undoing is reading an older one back.
+        </p>
+
+        <h2>Values, not identities</h2>
+        <Example id="by-example/persistent-collections/values"/>
+        <p>
+            Unlike every other collection, two persistent collections with the same contents are equal. They can
+            be map keys and record fields, and a record holding one still compares by value.
+        </p>
+
+        <h2>Persistent maps</h2>
+        <Example id="by-example/persistent-collections/maps"/>
+        <p>
+            The methods <code>set</code> and <code>remove</code> return a new map. A PersistentMap walks its keys
+            in an order fixed by their hashes, the same in every run, not in the order they were added.
+        </p>
+
+        <h2>Covariance</h2>
+        <Example id="by-example/persistent-collections/covariant"/>
+        <p>
+            Since nobody can add a Float to a persistent list of Int behind your back, it may be used as a list of
+            Number; a new version may then hold Floats.
+        </p>
+
+        <h2>No writing in place</h2>
+        <Example id="by-example/persistent-collections/no-index-write-oops"/>
+        <p>
+            An indexed write is refused, and so is an update whose result is dropped, such
+            as <code>scores.add(3)</code> alone on a line: both would do nothing.
+        </p>
+
+        <h2>Freezing a mutable collection</h2>
+        <Example id="by-example/persistent-collections/copy-from-sources"/>
+        <p>
+            Built from a List, a Set or a Deque, a PersistentList copies its elements: later changes to the
+            source do not reach it. A PersistentMap is built from a Map the same way.
+        </p>
+
+        <p>
+            More: <Xref page="book/ch08-02-maps-and-sets">Maps, sets and other collections</Xref> in the Book; <Xref page="reference/types/persistent">Persistent collections</Xref> in the Reference.
+        </p>
+    </Page>;
+}

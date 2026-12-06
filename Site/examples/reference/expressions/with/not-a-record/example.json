@@ -1,0 +1,1 @@
+{"id":"reference/expressions/with/not-a-record","expectExit":1,"expectCodes":["FLET1273"]}

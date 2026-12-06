@@ -94,8 +94,11 @@ export fun App(): Node {
         <ul>
             <li><code>return value</code> ends the function with that value; <code>return</code> alone, or reaching
                 the end of the body, ends it with <code>null</code>.</li>
-            <li>Without a result type, the function returns whatever it returns, unchecked. With one, each returned
-                expression is checked against it ({diag("FLET1217")}); <code>Void</code> accepts no value.</li>
+            <li>Without a result type, the result type is taken from the returned values, <code>null</code> left
+                out: when they all have one type, a path that returns <code>null</code> or reaches the end stops the
+                program with {diag("FLET2006")}; when they have several types, the result is not checked. With a
+                result type, each returned expression is checked against it ({diag("FLET1217")});
+                <code>Void</code> accepts no value.</li>
         </ul>
         <Example id="reference/items/functions/return-void"/>
         <Warning>

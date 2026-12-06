@@ -1,0 +1,112 @@
+// covers: lang.functions.named-default-arguments lang.functions.trailing-child-blocks language.child-builder-blocks
+// covers: language.default-named-arguments language.grammar.child-blocks language.grammar.postfix-call-index-slice
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview", "reference/items/functions"]}>
+        <p>
+            A call runs a function, a method, a constructor or a function value with arguments. This page gives how
+            arguments bind to parameters and the trailing child block; how parameters and defaults are declared is
+            in <Xref page="reference/items/functions">Functions</Xref>, and how an overloaded name picks its
+            function is there too.
+        </p>
+        <Code text={"call       = postfix \"(\" { NL } [ arguments ] { NL } \")\" [ childBlock ] ;\narguments  = argument { { NL } \",\" { NL } argument } ;\nargument   = [ IDENT \":\" ] [ \"ref\" ] expression ;\nchildBlock = \"{\" { childItem SEP } \"}\" ;                (* \"{\" on the line of \")\" *)\nchildItem  = expression\n           | ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] \"=\" expression\n           | \"if\" \"(\" expression \")\" childBlock [ \"else\" ( childItem | childBlock ) ]\n           | \"for\" \"(\" IDENT \"in\" forValue \")\" childBlock ;"}/>
+
+        <h2>What can be called</h2>
+        <table>
+            <thead><tr><th>Callee</th><th>Arguments</th></tr></thead>
+            <tbody>
+                <tr><td>a top-level or local function</td><td>positional and named, defaults</td></tr>
+                <tr><td>a method, a static method, <code>super.method</code></td><td>positional and named, defaults</td></tr>
+                <tr><td>a class's constructor, named constructors</td><td>positional and named, defaults</td></tr>
+                <tr><td>a record or a struct, built from its fields</td><td>its fields by name (<Xref page="reference/items/records">Records</Xref>)</td></tr>
+                <tr><td>a function value, a lambda</td><td>positional only, all of them</td></tr>
+                <tr><td>a native function or method, <code>Error(…)</code></td><td>positional only</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Type arguments may be written after a generic name: <code>{"List<Int>()"}</code>, <code>{"first<Float>(xs)"}</code> (<Xref page="reference/types/generics">Generics and constraints</Xref>).
+        </p>
+        <Example id="reference/expressions/calls/kinds"/>
+
+        <h2>Binding arguments</h2>
+        <p>
+            For a statically resolved Froglet function, method or constructor, the compiler binds every argument
+            when the program compiles and rewrites the call as a positional one, so no tier ever sees a name.
+        </p>
+        <ul>
+            <li>Positional arguments come first and fill the parameters in order. A positional argument after a named
+                one is <Diag code="FLET1292"/>.</li>
+            <li>A named argument <code>name: value</code> fills the parameter of that name, in any order. An unknown
+                name is <Diag code="FLET1290"/>, with a suggestion; a parameter given twice, by position and by name or by
+                name twice, is <Diag code="FLET1291"/>.</li>
+            <li>A required parameter left out is <Diag code="FLET1293"/>. Too many or too few positional arguments
+                is <Diag code="FLET1205"/>, whose message gives the accepted range.</li>
+            <li>A parameter left out takes its default. Defaults are constants, and a list or map default is a new
+                one at each call.</li>
+            <li>The arguments are evaluated once each, in the order they are written; their values are then passed
+                in parameter order, and the defaults of the parameters left out come after them.</li>
+            <li>A <code>ref</code> parameter takes <code>ref variable</code>; without the word the call
+                is <Diag code="FLET1233"/> (<Xref page="reference/memory/safety">Reference safety</Xref>).</li>
+            <li>A line may break after <code>(</code>, around each comma and before <code>)</code>.</li>
+        </ul>
+        <Example id="reference/expressions/calls/binding"/>
+        <Example id="reference/expressions/calls/named-errors"/>
+        <p>
+            Native functions and methods, <code>Error(…)</code> and the implicit constructors of Error classes take
+            positional arguments only (<Diag code="FLET1294"/>). A named argument anywhere else that cannot bind names, a
+            collection method or an <code>emit</code>, is <Diag code="FLET1297"/>.
+        </p>
+        <Example id="reference/expressions/calls/named-native"/>
+
+        <h2>Calls through function values</h2>
+        <p>
+            A function value forgets the names and defaults of the function it was made from: a call through it
+            passes every argument by position. A named argument there is <Diag code="FLET1294"/>. With a function type,
+            the arity and the argument types are checked when the program compiles; through an untyped value they
+            are checked when the call runs: a wrong count is <Diag code="FLET2029"/>, and calling a value that is not a
+            function is <Diag code="FLET2028"/>.
+        </p>
+        <Example id="reference/expressions/calls/indirect"/>
+        <Example id="reference/expressions/calls/indirect-runtime"/>
+        <Example id="reference/expressions/calls/not-a-function"/>
+
+        <h2>Trailing child blocks</h2>
+        <p>
+            A block written right after the <code>)</code> of a call is passed as the named
+            argument <code>children</code>, a List. It is how a UI is built as a tree of calls
+            (<Xref page="ui/fletx">fletx</Xref>).
+        </p>
+        <ul>
+            <li>The parentheses are required, and the <code>{"{"}</code> must be on the same line as
+                the <code>)</code>. A brace on the next line opens an ordinary block.</li>
+            <li>The braces after the header of <code>if</code>, <code>while</code>, <code>for</code> and <code>using</code>, and the body of a declaration, are never a child block.</li>
+            <li>The block binds like any named argument: a callee with no <code>children</code> parameter
+                is <Diag code="FLET1290"/>, and one that also receives <code>children:</code> by name
+                is <Diag code="FLET1291"/>. The other arguments are evaluated first.</li>
+            <li>Inside, each expression statement adds its value. A <code>var</code> or <code>const</code> with a value
+                declares a name for the rest of the block and adds nothing. An <code>if</code> adds what its chosen
+                branch adds (nothing when false without <code>else</code>), and a <code>for</code> adds what every
+                pass adds. Any other statement is <Diag code="FLET1110"/>, and <code>await</code> is <Diag code="FLET1963"/>.</li>
+            <li>The result is a new List: a List value is spliced into it, recursively; <code>null</code> is skipped;
+                any other value is one child. A List that contains itself is <Diag code="FLET2027"/>.</li>
+            <li>A child block is not a closure and runs at once. A function that wants code to run later takes a
+                lambda: <code>{"trace.measure(\"load\", fun() { … })"}</code>.</li>
+        </ul>
+        <Example id="reference/expressions/calls/child-block"/>
+        <Example id="reference/expressions/calls/child-block-statement"/>
+        <Example id="reference/expressions/calls/child-block-next-line"/>
+        <Example id="reference/expressions/calls/child-block-cycle"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>Named arguments and defaults are gone before any backend runs: every tier sees positional calls.</li>
+            <li>Child blocks run on the VM and on typed IL through its dynamic operations. The web build refuses them
+                (<Diag code="FLETJS002"/>), and the native C backend has no operation for
+                them.</li>
+            <li>A call through a function value that passes a <code>ref</code> argument runs on the VM under typed IL
+                (<Diag code="FLETIL1405"/>).</li>
+        </ul>
+    </Page>;
+}

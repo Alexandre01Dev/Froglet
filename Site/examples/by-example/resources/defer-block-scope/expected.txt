@@ -1,0 +1,7 @@
+turn 0
+end of turn 0
+turn 1
+end of turn 1
+in the block
+leaving the block
+after

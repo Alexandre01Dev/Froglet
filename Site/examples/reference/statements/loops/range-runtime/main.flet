@@ -1,0 +1,2 @@
+var s = 0
+for (i in 0..4 step s) { print(i) }

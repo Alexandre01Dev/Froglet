@@ -1,0 +1,7 @@
+text a
+error FLET2012: Cannot cast an 'Int' to 'String'.
+  --> main.flet:4:20
+  |
+4 |     print(describe(value as String))             // picks describe(String) when it compiles
+  |                    ^^^^^^^^^^^^^^^
+error: Runtime error

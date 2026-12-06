@@ -1,0 +1,12 @@
+var fs = []
+for (i in 0..3) {
+    fs.add(fun() => i)                        // a fresh i at each pass
+}
+print(fs[0](), fs[1](), fs[2]())
+var j = 0
+var gs = []
+while (j < 3) {
+    gs.add(fun() => j)                        // one j for every pass
+    j += 1
+}
+print(gs[0](), gs[1](), gs[2]())

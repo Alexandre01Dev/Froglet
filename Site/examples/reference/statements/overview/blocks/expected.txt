@@ -1,0 +1,2 @@
+outer inner
+n2 = 2

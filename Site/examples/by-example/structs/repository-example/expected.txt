@@ -1,0 +1,6 @@
+after copy: 1 2
+after ref: 4 6
+second: 11 22
+map key: first position
+equal: false
+counter: 1 2

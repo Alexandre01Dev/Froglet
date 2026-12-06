@@ -1,0 +1,2 @@
+enum Pair { Two(Int, Int) }
+print(match (Pair.Two(1, 2)) { .Two(n, n) => n })

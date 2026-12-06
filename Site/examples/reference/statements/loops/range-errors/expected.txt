@@ -1,0 +1,13 @@
+error FLET1221: A range step cannot be zero.
+  --> main.flet:1:21
+  |
+1 | for (i in 0..4 step 0) { print(i) }
+  |                     ^
+
+error FLET1220: A range end must be an Int, but this expression is 'Float'.
+  --> main.flet:2:14
+  |
+2 | for (i in 0..2.5) { print(i) }
+  |              ^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

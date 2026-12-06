@@ -1,0 +1,5 @@
+import tools.text.{shout, whisper}
+import tools.numbers.*
+
+print(shout("frog"), whisper("TOAD"))
+print(double(4), half(9))

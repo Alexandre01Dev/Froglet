@@ -1,0 +1,6 @@
+print("top-level statements run first")
+
+fun main(): Int {
+    print("then the startup function")
+    return 0
+}

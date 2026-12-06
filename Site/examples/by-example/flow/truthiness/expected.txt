@@ -1,0 +1,8 @@
+'0' is false
+'1' is true
+'' is false
+'pad' is true
+'[]' is false
+'[0]' is true
+'false' is false
+'0' is false
