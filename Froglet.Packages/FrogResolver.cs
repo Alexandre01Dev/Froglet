@@ -599,10 +599,10 @@ public static class FrogResolver
     private static FrogRequirement[] Origins(IEnumerable<(FletVersionRange Range, FrogRequirement Origin)> constraints) =>
         constraints.Select(constraint => constraint.Origin).ToArray();
 
-    private static IReadOnlyList<string> Available(FrogPackageIndex? index) => Versions(index, yanked: false);
+    private static string[] Available(FrogPackageIndex? index) => Versions(index, yanked: false);
 
     /// <summary>The yanked versions, which a range never picks: said when they are why nothing fits.</summary>
-    private static IReadOnlyList<string> Yanked(FrogPackageIndex? index) => Versions(index, yanked: true);
+    private static string[] Yanked(FrogPackageIndex? index) => Versions(index, yanked: true);
 
     private static string[] Versions(FrogPackageIndex? index, bool yanked) =>
         index is null

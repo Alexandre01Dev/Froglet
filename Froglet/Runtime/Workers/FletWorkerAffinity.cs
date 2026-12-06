@@ -284,7 +284,7 @@ internal readonly partial record struct FletWorkerAffinity(FletWorkerAffinityKin
     private static partial class Linux
     {
         [LibraryImport("libc", SetLastError = true)]
-        public static partial int sched_setaffinity(int pid, nint size, ulong[] mask);
+        public static partial int sched_setaffinity(int pid, nint size, [In] ulong[] mask);
 
         [LibraryImport("libc", SetLastError = true)]
         public static partial int setpriority(int which, int who, int priority);

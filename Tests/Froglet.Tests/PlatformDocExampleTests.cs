@@ -24,7 +24,7 @@ public sealed partial class PlatformDocExampleTests
         TheoryData<string, int> data = new();
         foreach (string page in Pages())
         {
-            int count = Block().Matches(ReadPage(RepositoryRoot(), page)).Count;
+            int count = Block().Count(ReadPage(RepositoryRoot(), page));
             for (int index = 0; index < count; index++)
                 data.Add(page, index);
         }
