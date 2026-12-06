@@ -323,6 +323,8 @@ public sealed class FrogBindTests : IDisposable
         uint32_t counts_title(const counts *c, char *buffer, uint32_t capacity);
         int counts_peek(counts *c, void *out, int size);
         int counts_rank(int *slots, int order);
+        int counts_pair(int *a, int a_len, uint16_t *b, uint8_t b_len);
+        int counts_unnamed(int *, int count);
 
         #ifdef COUNTS_IMPLEMENTATION
         #include <stdlib.h>
@@ -342,6 +344,8 @@ public sealed class FrogBindTests : IDisposable
         uint32_t counts_title(const counts *c, char *buffer, uint32_t capacity) { (void)c; return counts_fill(buffer, capacity); }
         int counts_peek(counts *c, void *out, int size) { (void)c; (void)out; return size; }
         int counts_rank(int *slots, int order) { slots[0] = order; return order; }
+        int counts_pair(int *a, int a_len, uint16_t *b, uint8_t b_len) { (void)a; (void)b; return a_len + b_len; }
+        int counts_unnamed(int *values, int count) { (void)values; return count; }
         #endif
         """;
 
@@ -354,6 +358,25 @@ public sealed class FrogBindTests : IDisposable
     [InlineData("num_items", true)]
     [InlineData("bufferSize", true)]
     [InlineData("nmemb", true)]
+    [InlineData("cnt", true)]
+    [InlineData("len", true)]
+    [InlineData("length", true)]
+    [InlineData("size", true)]
+    [InlineData("sz", true)]
+    [InlineData("cap", true)]
+    [InlineData("bytes", true)]
+    [InlineData("nbytes", true)]
+    [InlineData("nbyte", true)]
+    [InlineData("items", true)]
+    [InlineData("elements", true)]
+    [InlineData("elems", true)]
+    [InlineData("nelem", true)]
+    [InlineData("total", true)]
+    [InlineData("num", true)]
+    [InlineData("n_rows", true)]
+    [InlineData("num_rows", true)]
+    [InlineData("nbRows", true)]
+    [InlineData("rows", false)]
     [InlineData("memory_limit", false)]
     [InlineData("flags", false)]
     [InlineData("order", false)]
@@ -425,6 +448,62 @@ public sealed class FrogBindTests : IDisposable
             harness.RunEverywhereIn(source, Path.Combine(package, "main.flet"), 7));
     }
 
+    private const string CountTypesHeader = """
+        #include <stdint.h>
+        #include <stdbool.h>
+        int t_i8(char *b, int8_t n);
+        int t_i16(char *b, int16_t n);
+        int t_u16(char *b, uint16_t n);
+        int t_u64(char *b, uint64_t n);
+        int t_long(char *b, long n);
+        int t_ulong(char *b, unsigned long n);
+        int t_i64(char *b, int64_t n);
+        int t_float(int *v, float n);
+        int t_double(int *v, double size);
+        int t_bool(int *v, bool count);
+        int t_ruled(int *v, uint32_t len);
+        #ifdef T_IMPLEMENTATION
+        int t_i8(char *b, int8_t n) { (void)b; return n; }
+        int t_i16(char *b, int16_t n) { (void)b; return n; }
+        int t_u16(char *b, uint16_t n) { (void)b; return n; }
+        int t_u64(char *b, uint64_t n) { (void)b; return (int)n; }
+        int t_long(char *b, long n) { (void)b; return (int)n; }
+        int t_ulong(char *b, unsigned long n) { (void)b; return (int)n; }
+        int t_i64(char *b, int64_t n) { (void)b; return (int)n; }
+        int t_float(int *v, float n) { (void)v; return (int)n; }
+        int t_double(int *v, double size) { (void)v; return (int)size; }
+        int t_bool(int *v, bool count) { (void)v; return count; }
+        int t_ruled(int *v, uint32_t len) { (void)v; return (int)len; }
+        #endif
+        """;
+
+    [BindFact]
+    public async Task EachCountTypeIsClampedToItsOwnLimitAndANonIntegerIsNoCount()
+    {
+        string package = Path.Combine(_root, "types");
+        Directory.CreateDirectory(Path.Combine(package, "vendor"));
+        File.WriteAllText(Path.Combine(package, "vendor", "t.h"), CountTypesHeader);
+        await Bind(package, "lang c\nlib t\nheader vendor/t.h\nimplementation T_IMPLEMENTATION\nparam t_ruled v List<Int32>\n");
+
+        string shim = Read(package, "shim/shim.c");
+        foreach ((string function, string type, string limit) in new[]
+        {
+            ("t_i8", "int8_t", "INT8_MAX"), ("t_i16", "int16_t", "INT16_MAX"), ("t_u16", "uint16_t", "UINT16_MAX"),
+            ("t_u64", "uint64_t", "UINT64_MAX"), ("t_long", "long", "LONG_MAX"), ("t_ulong", "unsigned long", "ULONG_MAX"),
+            ("t_i64", "int64_t", "INT64_MAX")
+        })
+            Assert.Contains($"    return {function}(b, ({type})(n > (size_t){limit} ? (size_t){limit} : n));\n", shim);
+        // A param rule's list is clamped the same way.
+        Assert.Contains("    return t_ruled(v, (uint32_t)(len > (size_t)UINT32_MAX ? (size_t)UINT32_MAX : len));\n", shim);
+        string raw = Read(package, "t_raw.flet");
+        Assert.Contains("    fun t_ruled(v: List<Int32>): Int32 as \"t_shim_t_ruled\"\n", raw);
+        // A float or a bool is not a count.
+        Assert.Contains("    fun t_float(ref v: Int32, n: Float32): Int32 as \"t_shim_t_float\"\n", raw);
+        Assert.Contains("    fun t_double(ref v: Int32, size: Float): Int32 as \"t_shim_t_double\"\n", raw);
+        Assert.Contains("    fun t_bool(ref v: Int32, count: Bool): Int32 as \"t_shim_t_bool\"\n", raw);
+        Assert.True((await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None)).Passed);
+    }
+
     [BindFact]
     public async Task ATypedBufferWithANarrowCountIsSkippedWhenTheShimCannotCallTheLibrary()
     {
@@ -434,7 +513,10 @@ public sealed class FrogBindTests : IDisposable
         string raw = Read(package, "counts_raw.flet");
         Assert.Contains("    // skipped: uint32_t counts_fill(char *, uint32_t): its count 'capacity' is a uint32_t, not a size_t: beside it, " +
             "a list could be shorter than the count says, and the shim that would clamp it cannot call counts from another library " +
-            "(param counts_fill buffer binds it as it is, at your word)\n", raw);
+            "('param counts_fill buffer ref List<UInt8>' binds it as it is, at your word)\n", raw);
+        // Two buffers: the reason names the first; an unnamed one by the name a rule gives it.
+        Assert.Contains("    // skipped: int counts_pair(int *, int, uint16_t *, uint8_t): its count 'a_len' is a int", raw);
+        Assert.Contains("('param counts_unnamed arg1 ref List<Int32>' binds it as it is", raw);
         Assert.Contains("    // skipped: float counts_sum(const float *, int): its count 'n'", raw);
         Assert.Contains("    // skipped: uint32_t counts_title(const counts *, char *, uint32_t): its count 'capacity'", raw);
         // A void * stays a Pointer: no list to overrun.
@@ -444,10 +526,19 @@ public sealed class FrogBindTests : IDisposable
         Assert.DoesNotContain("counts_shim", raw);
         Assert.False(File.Exists(Path.Combine(package, "shim", "shim.c")));
 
+        // A list without a shim would pass a size_t where the library takes a uint32_t: the rule says to keep it apart.
+        FrogBindRulesException unsafeList = await Assert.ThrowsAsync<FrogBindRulesException>(() => Bind(package,
+            "lang c\nlib counts\nheader vendor/counts.h\nparam counts_fill buffer List<UInt8>\n"));
+        Assert.Equal("bind.rules:4:26: a list crosses as a pointer and a size_t, and counts_fill takes a uint32_t after buffer: " +
+            "write ref List<UInt8> to keep its count apart", Assert.Single(unsafeList.Diagnostics).ToString());
+
         // A param rule binds it as it is, at the author's word.
         await Bind(package, "lang c\nlib counts\nheader vendor/counts.h\nhandle counts Counts close counts_close\n" +
             "param counts_fill buffer ref List<UInt8>\n");
-        Assert.Contains("    fun counts_fill(ref buffer: List<UInt8>, capacity: UInt32): UInt32\n", Read(package, "counts_raw.flet"));
+        string ruled = Read(package, "counts_raw.flet");
+        Assert.Contains("    fun counts_fill(ref buffer: List<UInt8>, capacity: UInt32): UInt32\n", ruled);
+        // The rule names counts_fill's buffer, not every parameter called buffer.
+        Assert.Contains("    // skipped: uint32_t counts_title(const counts *, char *, uint32_t): its count 'capacity'", ruled);
         Assert.True((await new FrogBind(package, ClangTool.Find(null)).CheckAsync(CancellationToken.None)).Passed);
     }
 
@@ -455,13 +546,17 @@ public sealed class FrogBindTests : IDisposable
     public async Task ThePackageRuleNamesTheProjectApartFromTheLibrary()
     {
         string package = Package("tally", "tally/tally.h");
-        await Bind(package, TallyRules + "\npackage lilyframe.tally");
+        await Bind(package, TallyRules + "\npackage lilyframe.tally\ndefine TALLY_A=1\ndefine TALLY_B");
         Assert.Contains("project lilyframe.tally {\n", Read(package, "project.pad"));
+        Assert.Contains("        defines = [\"TALLY_A=1\", \"TALLY_B\"]\n", Read(package, "project.pad"));
         Assert.Contains("package lilyframe.tally\n", Read(package, "bind.rules"));
         Assert.True(File.Exists(Path.Combine(package, "tally_raw.flet")));
 
         FrogBindRulesException error = await Assert.ThrowsAsync<FrogBindRulesException>(() => Bind(package, TallyRules + "\npackage lily frame"));
-        Assert.Contains("package", Assert.Single(error.Diagnostics).ToString());
+        Assert.Equal("bind.rules:6:14: 'package' takes no more than this: package <name or owner.name>", Assert.Single(error.Diagnostics).ToString());
+        error = await Assert.ThrowsAsync<FrogBindRulesException>(() => Bind(package, TallyRules + "\npackage lily..frame"));
+        Assert.Equal("bind.rules:6:9: 'lily..frame' is not a package name: words of letters, digits and underscores joined by '.' or '-' (owner.name)",
+            Assert.Single(error.Diagnostics).ToString());
     }
 
     // ───────────────────────────── ministats: a header-only C++ library ─────────────────────────────
@@ -892,13 +987,14 @@ public sealed class FrogBindTests : IDisposable
         Assert.Equal(["a.hpp"], rules.Settings.Headers);
         Assert.Equal(["ms_"], rules.Settings.Prefixes);
 
-        FrogBindSettings given = new() { Language = FrogBindLanguage.C, Library = "other" };
+        FrogBindSettings given = new() { Language = FrogBindLanguage.C, Library = "other", Package = "owner.other" };
         given.Headers.Add("b.h");
         List<string> lines = FrogBindRules.WithSettings(rules.AuthorLines, given);
         Assert.Contains("# my notes", lines);
         Assert.Contains("skip ms_debug", lines);
         Assert.Contains("lang c", lines);
         Assert.Contains("lib other", lines);
+        Assert.Contains("package owner.other", lines);
         Assert.Contains("header b.h", lines);
         Assert.DoesNotContain("lib stats", lines);
         Assert.DoesNotContain("header a.hpp", lines);
@@ -1274,9 +1370,19 @@ public sealed class FrogBindTests : IDisposable
         Assert.Empty((await bind.CheckAsync(CancellationToken.None)).ManifestProblems);
         File.Delete(manifest);
         File.WriteAllText(legacy, "name tally\nversion 0.1.0\ncapabilities ffi\ninclude std\nnative tally\n");
+        // CRLF, comments and a compact layout are the same manifest; a missing 'native tally' is missing even beside tally_shim.
+        File.Delete(legacy);
+        File.WriteAllText(manifest, "project tally {\r\n    capabilities ffi // the binding's\r\n    native tally // the library\r\n" +
+            "    native tally_shim {source=\"shim\" files=[\"shim.c\"]}\r\n}\r\n");
+        Assert.Empty((await bind.CheckAsync(CancellationToken.None)).ManifestProblems);
+        File.WriteAllText(manifest, "project tally {\n    capabilities ffi\n    native tally_shim {source=\"shim\" files=[\"shim.c\"]}\n}\n");
+        Assert.Equal(["project.pad lacks the library frog bind writes as: native tally"], (await bind.CheckAsync(CancellationToken.None)).ManifestProblems);
+        File.Delete(manifest);
+        File.WriteAllText(legacy, "name tally\nversion 0.1.0\ninclude std\nnative tally\n");
         // frog bind keeps it, and says what it lacks.
         List<(string Path, string What)> written = await bind.WriteAsync(await bind.GenerateAsync(null, null, CancellationToken.None), CancellationToken.None);
-        Assert.Contains(("froglet.fletproj", "kept (yours); it lacks the library frog bind writes as: native tally_shim { source = \"shim\" files = [\"shim.c\"] }"), written);
+        Assert.Contains(("froglet.fletproj", "kept (yours); it does not declare 'capabilities ffi'; " +
+            "it lacks the library frog bind writes as: native tally_shim { source = \"shim\" files = [\"shim.c\"] }"), written);
         Assert.False(File.Exists(manifest));
     }
 

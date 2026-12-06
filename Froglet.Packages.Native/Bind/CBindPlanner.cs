@@ -263,13 +263,16 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             {
                 int position = narrowCounts.Min();
                 (string countName, string countType) = function.Parameters[position];
+                CType buffer = model.Types.Resolve(function.Parameters[position - 1].TypeSpelling).Pointee!;
                 narrowSkip = $"its count '{countName}' is a {countType}, not a size_t: beside it, a list could be shorter than the count " +
                     $"says, and the shim that would clamp it cannot call {settings.Library} from another library " +
-                    $"(param {function.Name} {ParameterRuleName(function.Parameters[position - 1].Name, position - 1)} binds it as it is, at your word)";
+                    $"('param {function.Name} {ParameterRuleName(function.Parameters[position - 1].Name, position - 1)} ref List<{ElementOf(buffer)}>' " +
+                    "binds it as it is, at your word)";
                 narrowCounts.Clear();
             }
         }
-        bool wrapped = function.NeedsWrapper || _implementation is not null || narrowCounts.Count > 0;
+        // A narrow count is left only when the shim is the library (an implementation rule), which wraps every function.
+        bool wrapped = function.NeedsWrapper || _implementation is not null;
         string library = wrapped ? ShimLibrary : settings.Library;
         // A handle belongs to its own library's block: a separate shim library takes and returns Pointers.
         bool handlesAllowed = library == settings.Library;
@@ -297,8 +300,17 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                 parameters.Add($"{(byRef ? "ref " : "")}{name}: {typeText}");
                 if (!byRef && typeText.StartsWith("List<", StringComparison.Ordinal) && next is not null)
                 {
+                    // A list crosses as a pointer and a size_t: a narrower count is clamped by the shim, and without
+                    // one the call would pass a size_t where the library takes its own type.
+                    bool narrow = next is { Kind: CTypeKind.Scalar, IsSize: false };
+                    if (narrow && !wrapped)
+                        rules.Report(param, 2, $"a list crosses as a pointer and a size_t, and {function.Name} takes a " +
+                            $"{function.Parameters[index + 1].TypeSpelling} after {ruleName}: write ref {typeText} to keep its count apart");
                     index++;
-                    shimParameters.Add((function.Parameters[index].TypeSpelling, BindNames.Parameter(function.Parameters[index].Name, index, names), null));
+                    string count = BindNames.Parameter(function.Parameters[index].Name, index, names);
+                    shimParameters.Add(narrow
+                        ? ("size_t", count, Clamped(function.Parameters[index].TypeSpelling, count, next.Scalar!))
+                        : (function.Parameters[index].TypeSpelling, count, null));
                 }
                 continue;
             }
@@ -336,9 +348,7 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
                         if (narrowCounts.Contains(index))
                         {
                             // The list's size_t count, clamped to what the C count can say: never more than the list holds.
-                            string limit = CountLimit(next!.Scalar!);
-                            shimParameters.Add(("size_t", count,
-                                $"({function.Parameters[index].TypeSpelling})({count} > (size_t){limit} ? (size_t){limit} : {count})"));
+                            shimParameters.Add(("size_t", count, Clamped(function.Parameters[index].TypeSpelling, count, next!.Scalar!)));
                         }
                         else
                         {
@@ -457,6 +467,13 @@ public sealed class CBindPlanner(FrogBindSettings settings, FrogBindRules rules,
             index++;
         }
         return positions;
+    }
+
+    /// <summary>A list's size_t <paramref name="count"/> as the C count type, never above what that type holds.</summary>
+    private static string Clamped(string countType, string count, string scalar)
+    {
+        string limit = CountLimit(scalar);
+        return $"({countType})({count} > (size_t){limit} ? (size_t){limit} : {count})";
     }
 
     /// <summary>The C limit of a count of <paramref name="scalar"/> type, from stdint.h or limits.h.</summary>

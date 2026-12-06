@@ -106,7 +106,8 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
                 CheckManifest(output, manifest);
                 string name = Path.GetFileName(FletProjectManifest.FindIn(PackageDirectory)!);
                 written.Add((name, manifest.ManifestProblems.Count == 0 ? "kept (yours)"
-                    : "kept (yours); " + string.Join("; ", manifest.ManifestProblems.Select(problem => problem.StartsWith(name + " ", StringComparison.Ordinal) ? "it" + problem[name.Length..] : problem))));
+                    // Each problem starts with the manifest's name, which the line already gives.
+                    : "kept (yours); " + string.Join("; ", manifest.ManifestProblems.Select(problem => "it" + problem[name.Length..]))));
                 continue;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -179,7 +180,7 @@ public sealed class FrogBind(string packageDirectory, ClangTool clang)
         string[] lines = text.Split('\n').Select(line => Regex.Replace(line.Split("//")[0].Trim(), @"\s+", " ")).ToArray();
         if (!lines.Any(line => Regex.IsMatch(line, @"^capabilities\b.*\bffi\b")))
             report.ManifestProblems.Add($"{name} does not declare 'capabilities ffi'");
-        string compact = Compact(string.Join("\n", lines));
+        string compact = Compact(string.Concat(lines));
         foreach (string entry in output.NativeEntries)
         {
             // A plain 'native lib' is met by any entry for that library, a line or a block (native lib { linux-x64 = … }).
