@@ -3,6 +3,8 @@
 **This package is now [`lilyframe.jsbridge`](../../jsbridge/README.md).** Version 0.1.1 is the last under this name.
 It changes nothing but this notice: the same native library as 0.1.0, so a project on `^0.1.0` keeps working.
 
+Licence: a legacy re-release of 0.1.0, under MIT (`LICENSE`); later versions, as `lilyframe.jsbridge`, follow LilyFrame's licensing options.
+
 To move a project:
 
 ```sh
