@@ -119,7 +119,7 @@ export fun hostSurfaceSummary(surfacePath: String, outputPath: String): Int {
     String text = "target ${str(host.buildTarget)}\nplatform ${host.platform}\nnativeLibraries ${host.allowsNativeLibraries}\n" +
         "functions ${host.functionsById.length}\nfunctionNames ${host.functionsByName.length}\n" +
         "members ${host.membersByType.length}\nmemberNames ${memberNameCount}\ntypes ${host.nativeTypes.length}\n" +
-        "events ${host.eventsByName.length}\nmodules ${host.modules.length}\nfeatures ${host.features.length}\n" +
+        "events ${host.eventsByName.length}\nmodules ${host.modules.length}\nmoduleAliases ${host.moduleAliases.length}\nfeatures ${host.features.length}\n" +
         "sourceModuleProviders ${host.sourceModuleProviderCount}\ngeneratedModuleProviders ${host.generatedModuleProviderCount}\n";
     return if (writeAllText(outputPath, text)) 0 else 1;
 }

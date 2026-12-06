@@ -22,7 +22,7 @@ import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort};
 import Host.Ordinal.{compareOrdinal, orderByOrdinal};
 import Host.StringBuilder.{StringBuilder, join};
-import Hosting.FletConstantModule.{FletConstantExport, FletConstantValue};
+import Hosting.FletConstantModule.{FletConstantExport, FletConstantModule, FletConstantValue};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletHost.{FletBuildTarget, FletHost, FletModuleInfo, FletNativeFunctionInterface, FletNativeMemberInterface, FletNativeParameterInfo, FletStandardFunction, NativeEventDescriptor, NativeFunctionDescriptor, NativeMemberDescriptor, NativeMemberKind};
 import Lexing.UnitLiteralTokenValue.{UnitLiteralDimension, UnitLiteralTokenValue};
@@ -152,6 +152,7 @@ export class BytecodeCompiler {
 
         for (sourceModule in this.sourceGraph.modules) {
             this.setCurrentModule(this.moduleStateOf(sourceModule));
+            this.refuseGlueNames(sourceModule);
             for (statement in sourceModule.syntaxTree.root.statements) {
                 StatementSyntax declaration = BytecodeCompiler.unwrapExport(statement);
                 if (declaration is FunctionDeclarationSyntax function) {
@@ -169,7 +170,7 @@ export class BytecodeCompiler {
                 } else if (declaration is ExternHandleDeclarationSyntax handle) {
                     this.validateExternHandle(handle);
                 } else if (declaration is ExternConstantDeclarationSyntax constant) {
-                    this.declareExternConstant(constant, statement is ExportDeclarationSyntax);
+                    this.declareExternConstant(constant);
                 }
             }
         }
@@ -356,6 +357,9 @@ export class BytecodeCompiler {
             }
 
             for (importValue in sourceModule.imports) {
+                if (this.linkExternConstantImport(module, importValue)) {
+                    continue;
+                }
                 SourceModule? importedSource = importValue.sourceModule;
                 if (importedSource != null) {
                     ModuleState sourceTarget = this.moduleStateOf(importedSource);
@@ -3754,6 +3758,9 @@ export class BytecodeCompiler {
         if (this.tryCompileDomHelperCall(call, function, expectedType)) {
             return;
         }
+        if (this.tryCompileUntypedJsonEncode(call, function, expectedType)) {
+            return;
+        }
         if (BytecodeCompiler.hasReifiedTypeParameters(function)) {
             if (function.qualifiedName == BytecodeCompiler.jsonDecodeName) {
                 this.reportUntypedJsonDecode(call.span());
@@ -3822,6 +3829,9 @@ export class BytecodeCompiler {
         }
         NativeFunctionDescriptor function = resolvedFunction;
         if (this.tryCompileDomHelperCall(call, function, expectedType)) {
+            return;
+        }
+        if (this.tryCompileUntypedJsonEncode(call, function, expectedType)) {
             return;
         }
         if (BytecodeCompiler.hasReifiedTypeParameters(function)) {
@@ -5345,14 +5355,64 @@ export class BytecodeCompiler {
     }
 
     fun validateTypedListMemberArguments(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
-        // add's value and resize's fill become elements: what the element type takes.
         String member = memberAccess.nameToken.text;
+        if (member == "sort") {
+            this.validateListSortArguments(call, memberAccess);
+            return;
+        }
+        // add's value and resize's fill become elements: what the element type takes.
         Int element = if (member == "add") 0 else if (member == "resize") 1 else -1;
         if (element < 0 || call.arguments.length <= element) {
             return;
         }
 
         this.validateListElementAssignment(memberAccess.receiver, call.arguments[element]);
+    }
+
+    /// `list.sort()` orders numbers or Strings, so on a List whose element type is known to be neither it is
+    /// FLET1249, as a SortedSet of such keys is; a type parameter, a newtype or `Any` is left to the run-time check
+    /// (FLET2508). `list.sort(compare)` takes a function of two parameters that each accept the element type and an
+    /// Int result (or `Any`, checked when it returns, FLET3002); a value statically known to be anything else is
+    /// FLET1216, as any member argument of the wrong type.
+    fun validateListSortArguments(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
+        String receiverType = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(memberAccess.receiver));
+        String? listElement = FletTypeFacts.tryGetListElementType(receiverType);
+        var element = FletTypeFacts.any;
+        if (listElement != null) {
+            element = listElement;
+        } else if (receiverType != FletTypeFacts.any && receiverType != FletTypeFacts.list) {
+            return;
+        }
+        if (call.arguments.length == 0) {
+            if (element == FletTypeFacts.any || this.isTypeParameterInScope(element) ||
+                this.currentModule.newtypes.containsKey(element) ||
+                FletTypeFacts.isOrderableKeyType(element) || element == FletTypeFacts.duration || element == FletTypeFacts.angle) {
+                return;
+            }
+            this.report("FLET1249", "sort() orders numbers or Strings, so it cannot order the '${element}' values of this List; " +
+                "give it a comparator: sort(fun(a: ${element}, b: ${element}): Int { ... }).", memberAccess.nameToken.span());
+            return;
+        }
+
+        ExpressionSyntax argument = call.arguments[0];
+        if (argument is ReferenceExpressionSyntax reference) {
+            argument = reference.target;
+        }
+        String compareType = this.inferExpressionType(argument);
+        if (compareType == FletTypeFacts.any) {
+            return;
+        }
+        // [return type, parameter types...]
+        List<String>? signature = FletTypeFacts.tryGetFunctionType(compareType);
+        if (signature != null && signature.length == 3) {
+            String result = signature[0];
+            if (this.isTypeAssignableTo(element, signature[1]) && this.isTypeAssignableTo(element, signature[2]) &&
+                (result == FletTypeFacts.any || FletTypeFacts.isIntegerType(result))) {
+                return;
+            }
+        }
+        this.report("FLET1216", "Argument for member parameter 'compare' expects 'fun(${element}, ${element}): Int', " +
+            "but received '${compareType}'.", call.arguments[0].span());
     }
 
     fun validateTypedMapMemberArguments(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
@@ -6210,12 +6270,14 @@ export class BytecodeCompiler {
         return null;
     }
 
+    // An instruction of the handle glue reports where the program declared what it was written for: an error it
+    // raises (FLET3107, a contract error) would otherwise point past the end of the program's file.
     fun emitOp(opCode: OpCode, span: TextSpan) {
-        this.instructions.add(Instruction.simple(opCode, span, this.currentModule.source.sourceIndex));
+        this.instructions.add(Instruction.simple(opCode, this.mapGlueSpan(span), this.currentModule.source.sourceIndex));
     }
 
     fun emitOp(opCode: OpCode, operand: Int, span: TextSpan) {
-        this.instructions.add(Instruction.withOperand(opCode, operand, span, this.currentModule.source.sourceIndex));
+        this.instructions.add(Instruction.withOperand(opCode, operand, this.mapGlueSpan(span), this.currentModule.source.sourceIndex));
     }
 
     fun emitJump(opCode: OpCode, span: TextSpan): Int {
@@ -8836,13 +8898,29 @@ export class BytecodeCompiler {
             // builds in its constructor (alias, FromMap([]) when the module has no export, the module's TypeName,
             // the include span, the module's exports).
             ConstantModuleBinding? binding = this.currentModule.source.constantModules.get(alias);
-            if (binding == null || this.tryLookupVariable(alias) != null) {
+            // A source module's alias is no value by itself: its constants are reached as its members.
+            if (binding == null || binding.isSourceModuleAlias || this.tryLookupVariable(alias) != null) {
                 return ConstantPath(ConstantPathKind.NotConstant, null, alias, null, none);
             }
             return ConstantPath(ConstantPathKind.Resolved, binding.root, alias, null, none);
         }
         if (expression is MemberAccessExpressionSyntax memberAccess) {
             if (!memberAccess.isSafe()) {
+                // `alias.NAME` of a source module's exported constant; any other member is the module's own (a function).
+                if (memberAccess.receiver is NameExpressionSyntax sourceReceiver) {
+                    String sourceAlias = sourceReceiver.identifierToken.text;
+                    ConstantModuleBinding? source = this.currentModule.source.constantModules.get(sourceAlias);
+                    if (source != null && source.isSourceModuleAlias && this.tryLookupVariable(sourceAlias) == null) {
+                        String sourceMemberName = memberAccess.nameToken.text;
+                        String sourcePath = sourceAlias + "." + sourceMemberName;
+                        for (constant in source.module.exports) {
+                            if (constant.name == sourceMemberName) {
+                                return ConstantPath(ConstantPathKind.Resolved, constant, sourcePath, null, none);
+                            }
+                        }
+                        return ConstantPath(ConstantPathKind.NotConstant, null, sourcePath, null, none);
+                    }
+                }
                 ConstantPath receiver = this.resolveConstantPath(memberAccess.receiver);
                 if (receiver.kind != ConstantPathKind.Resolved) {
                     return receiver;
@@ -10059,6 +10137,11 @@ export class BytecodeCompiler {
                     valid = false;
                     continue;
                 }
+                if (parameter.countType != null) {
+                    this.reportMisplacedCount(parameter);
+                    valid = false;
+                    continue;
+                }
                 parameters.add(record.type as FletExternType);
                 continue;
             }
@@ -10093,6 +10176,24 @@ export class BytecodeCompiler {
                     continue;
                 }
                 type = type.asReference();
+            }
+            TypeReferenceSyntax? countType = parameter.countType;
+            if (countType != null) {
+                if (!type.isList || type.isReference) {
+                    this.reportMisplacedCount(parameter);
+                    valid = false;
+                    continue;
+                }
+                ExternCount? count = BytecodeCompiler.tryResolveExternCount(countType);
+                if (count == null) {
+                    this.report("FLET1852", "The count of extern parameter '${parameter.identifier.text}' has type '${countType.name()}'; " +
+                        "a count is an integer type, such as UInt32, Int32, CULong or CLong, as the C header " +
+                        "declares it.", countType.span());
+                    valid = false;
+                    continue;
+                }
+                ExternCount resolved = count as ExternCount;
+                type = type.withCount(resolved.scalar, resolved.cName);
             }
             parameters.add(type);
         }
@@ -10289,6 +10390,34 @@ export class BytecodeCompiler {
             SyntaxToken(SyntaxKind.OpenBraceToken, position, "", null),
             statements,
             SyntaxToken(SyntaxKind.CloseBraceToken, position, "", null));
+    }
+
+    /// `count` belongs to a list passed with its element count; anything else (a scalar, a record, a ref list, which
+    /// crosses as its elements alone) has no count to type.
+    fun reportMisplacedCount(parameter: ParameterSyntax) {
+        this.report("FLET1852", "Extern parameter '${parameter.identifier.text}' cannot take 'count': only a list passed with its " +
+            "element count has one, and a ref list crosses as its elements alone.",
+            TextSpan.fromBounds((parameter.countKeyword as SyntaxToken).span().start, (parameter.countType as TypeReferenceSyntax).span().end()));
+    }
+
+    /// TryResolveExternCount: the C integer a list's count crosses as, and its spelling (the header's own type, so
+    /// that CLong and CULong are `long` and `unsigned long` rather than the fixed-width type of their size), or null.
+    static fun tryResolveExternCount(countType: TypeReferenceSyntax): ExternCount? {
+        String name = countType.name();
+        FletExternType? converted = FletExternType.tryFromFletTypeName(name, false);
+        if (converted == null) {
+            return null;
+        }
+        FletExternType type = converted as FletExternType;
+        FletExternScalar scalar = type.scalar;
+        Bool integer = scalar == FletExternScalar.Int8 || scalar == FletExternScalar.Int16 || scalar == FletExternScalar.Int32 ||
+            scalar == FletExternScalar.Int64 || scalar == FletExternScalar.UInt8 || scalar == FletExternScalar.UInt16 ||
+            scalar == FletExternScalar.UInt32 || scalar == FletExternScalar.UInt64;
+        if (type.isList || type.isNullable || !integer) {
+            return null;
+        }
+        String cName = if (name == FletTypeFacts.cLong) "long" else if (name == FletTypeFacts.cULong) "unsigned long" else type.cScalarName();
+        return ExternCount(scalar, cName);
     }
 
     static fun isCIdentifier(value: String): Bool {
@@ -11388,6 +11517,9 @@ export class BytecodeCompiler {
             return true;
         }
         if (this.tryCompileJsonDecode(construction)) {
+            return true;
+        }
+        if (this.tryCompileJsonEncode(construction)) {
             return true;
         }
         return this.tryCompileReifiedNativeConstruction(construction);
@@ -14142,6 +14274,7 @@ export class BytecodeCompiler {
         members.add("removeAt");
         members.add("pop");
         members.add("clear");
+        members.add("sort");
         members.add("resize");
         members.add("truncate");
         BytecodeCompiler.mutatingListMembersCache = members;
@@ -15191,6 +15324,73 @@ export class BytecodeCompiler {
         CallExpressionSyntax call = CallExpressionSyntax(NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, type.nameToken.position, entry)), construction.openParenthesisToken, construction.arguments, construction.closeParenthesisToken);
         Map<String, String> noTypeArguments = {};
         this.compileFletFunctionCall(call, function, entry, noTypeArguments);
+        return true;
+    }
+
+    static var jsonEncodeName: String = "std.json.encode";
+
+    /// FletJsonEncodeSynthesis.EntryName: the entry point the compiler calls for encode<T>(value).
+    static fun jsonEncodeSynthesisEntryName(typeName: String): String {
+        return "__jwe_" + BytecodeCompiler.jsonDecodeSynthesisMangle(typeName);
+    }
+
+    /// json.encode<T>(value): a call to the entry point FletJsonEncodeSynthesis wrote into the module for T, in place
+    /// of the native; the entry's parameter checks the argument. A T it could not write an encoder for is FLET3306,
+    /// naming the types it writes.
+    fun tryCompileJsonEncode(construction: GenericConstructionExpressionSyntax): Bool {
+        TypeReferenceSyntax type = construction.type;
+        if (type.isNullable()) {
+            return false;
+        }
+        NativeFunctionDescriptor? native = this.tryResolveNativeFunction(type.baseName());
+        if (native == null) {
+            return false;
+        }
+        if (native.qualifiedName != BytecodeCompiler.jsonEncodeName) {
+            return false;
+        }
+        if (type.typeArguments.length != 1 || construction.arguments.length != 1 || construction.arguments[0] is NamedArgumentSyntax) {
+            this.report("FLET3306", "json.encode takes one type and one argument: json.encode<Order>(order).", construction.span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), construction.span());
+            return true;
+        }
+        TypeReferenceSyntax target = type.typeArguments[0];
+        this.validateTypeReference(target);
+        String entry = BytecodeCompiler.jsonEncodeSynthesisEntryName(target.name());
+        FunctionBuilder? function = this.tryResolveFunction(entry);
+        if (function == null) {
+            this.report("FLET3306", "json.encode cannot write a '${target.name()}': it writes Int, Float, Bool, String, Json, List<…>, " + "Map<String, …>, optional types and the non-generic records declared in the same file.", target.span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), construction.span());
+            return true;
+        }
+        CallExpressionSyntax call = CallExpressionSyntax(NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, type.nameToken.position, entry)), construction.openParenthesisToken, construction.arguments, construction.closeParenthesisToken);
+        Map<String, String> noTypeArguments = {};
+        this.compileFletFunctionCall(call, function, entry, noTypeArguments);
+        return true;
+    }
+
+    /// json.encode(value) without its type: the entry of the argument's static type, which FletJsonEncodeSynthesis
+    /// wrote for the scalars, Json and every record the file declares. Another type (a List, a Map, an optional) is
+    /// FLET3306: write it, json.encode<List<Row>>(rows).
+    fun tryCompileUntypedJsonEncode(call: CallExpressionSyntax, function: NativeFunctionDescriptor, expectedType: String?): Bool {
+        if (function.qualifiedName != BytecodeCompiler.jsonEncodeName) {
+            return false;
+        }
+        if (call.arguments.length != 1 || call.arguments[0] is NamedArgumentSyntax) {
+            this.report("FLET3306", "json.encode takes one argument: json.encode(order).", call.span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            return true;
+        }
+        String valueType = this.inferExpressionType(call.arguments[0]);
+        String entry = BytecodeCompiler.jsonEncodeSynthesisEntryName(valueType);
+        FunctionBuilder? encoder = this.tryResolveFunction(entry);
+        if (encoder == null) {
+            String message = if (valueType == FletTypeFacts.any) "json.encode cannot tell this value's type: write it, json.encode<Order>(value)." else "json.encode without its type writes Int, Float, Bool, String, Json and the non-generic records " + "declared in the same file, not a '${valueType}': write the type, json.encode<${valueType}>(value).";
+            this.report("FLET3306", message, call.arguments[0].span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            return true;
+        }
+        this.compileRedirectedCall(call, encoder as FunctionBuilder, entry, expectedType);
         return true;
     }
 
@@ -17288,6 +17488,27 @@ export class BytecodeCompiler {
         return start >= 0 && position >= start;
     }
 
+    /// A name of the program's own text that starts with `__ffi_`: the prefix is the handle glue's, whose functions
+    /// read a handle's pointer, wrap a pointer in a new handle and release it. A program that called them could hold
+    /// one pointer in two handles or release it twice, so it cannot name them (FLET1860).
+    fun refuseGlueNames(module: SourceModule) {
+        Int glue = this.glueStartOf(this.currentModule);
+        String prefix = FletExternGlueSynthesis.reservedPrefix;
+        for (statement in module.syntaxTree.root.statements) {
+            if (glue >= 0 && statement.span().start >= glue) {
+                break;
+            }
+            for (node in statement.descendantsAndSelf()) {
+                if (node is NameExpressionSyntax name) {
+                    String text = name.identifierToken.text;
+                    if (text.startsWith(prefix)) {
+                        this.report("FLET1860", "'${text}' is a name of the compiler's handle code: names starting with " + "'${prefix}' are reserved, and a handle is used only through its " + "externs and dispose().", name.identifierToken.span());
+                    }
+                }
+            }
+        }
+    }
+
     /// A span inside the current module's glue, moved to the declaration the glue was written for.
     fun mapGlueSpan(span: TextSpan): TextSpan {
         Int start = this.glueStartOf(this.currentModule);
@@ -17377,11 +17598,10 @@ export class BytecodeCompiler {
 
     // ------------------------------------------------------------------------------------------------- constants
 
-    fun declareExternConstant(constant: ExternConstantDeclarationSyntax, isExported: Bool) {
+    /// An exported constant is importable like an exported function (`import raw.{SQLITE_OK}`, `import raw.*` or
+    /// `include raw`), and the importing module reads the same literal (linkExternConstantImport).
+    fun declareExternConstant(constant: ExternConstantDeclarationSyntax) {
         String name = constant.identifier.text;
-        if (isExported) {
-            this.report("FLET1861", "Extern constant '${name}' cannot be exported yet: it is private to its module. Export a function " + "that uses it, or declare the constant where it is used.", constant.span());
-        }
         Int key = this.currentModule.source.sourceIndex;
         Map<String, ExternConstant>? existing = this.externConstants.get(key);
         if (existing == null) {
@@ -17402,6 +17622,45 @@ export class BytecodeCompiler {
         } else {
             this.report("FLET1861", evaluation.problem as String, constant.value.span());
         }
+    }
+
+    /// An import of another module's exported extern constant: the importing module reads the same literal under the
+    /// local name. A local name already taken is FLET1308, as for any import. Whether the import named an extern
+    /// constant.
+    fun linkExternConstantImport(module: ModuleState, importValue: ResolvedModuleImport): Bool {
+        SourceModule? importedSource = importValue.sourceModule;
+        if (importedSource == null) {
+            return false;
+        }
+        Map<String, ExternConstant>? exported = this.externConstants.get(this.moduleStateOf(importedSource).source.sourceIndex);
+        if (exported == null) {
+            return false;
+        }
+        ExternConstant? found = exported.get(importValue.sourceSymbolName as String);
+        if (found == null) {
+            return false;
+        }
+        ExternConstant constant = found as ExternConstant;
+        Int key = module.source.sourceIndex;
+        Map<String, ExternConstant>? existing = this.externConstants.get(key);
+        if (existing == null) {
+            Map<String, ExternConstant> created = {};
+            this.externConstants[key] = created;
+            existing = created;
+        }
+        Map<String, ExternConstant> constants = existing as Map<String, ExternConstant>;
+        String localName = importValue.localName;
+        var taken = module.functions.containsKey(localName) || module.nativeFunctions.containsKey(localName) || module.classes.containsKey(localName) || module.records.containsKey(localName);
+        if (!taken) {
+            ExternConstant? already = constants.get(localName);
+            taken = already != null && already != constant;
+        }
+        if (taken) {
+            this.report("FLET1308", "Import name '${localName}' conflicts with another symbol.", importValue.span);
+        } else {
+            constants[localName] = constant;
+        }
+        return true;
     }
 
     /// TryEvaluateExternConstant: the value, or the problem where C# returns false.
@@ -17442,13 +17701,18 @@ export class BytecodeCompiler {
                 }
                 return ExternConstantEvaluation.succeeded(FletValue.fromInteger(literal.integer));
             }
+            var real = 0.0;
             if (literal.kind == ExternLiteralKind.Float) {
-                return ExternConstantEvaluation.succeeded(FletValue.fromFloat(literal.real));
+                real = literal.real;
+            } else if (literal.kind == ExternLiteralKind.Integer) {
+                real = Float(literal.integer);
+            } else {
+                return ExternConstantEvaluation.failed("${typeName} constant '${name}' needs a number literal.");
             }
-            if (literal.kind == ExternLiteralKind.Integer) {
-                return ExternConstantEvaluation.succeeded(FletValue.fromFloat(Float(literal.integer)));
+            if (!numeric.containsFloat(real)) {
+                return ExternConstantEvaluation.failed("${real} is outside the range of ${typeName}, the type of constant '${name}'.");
             }
-            return ExternConstantEvaluation.failed("${typeName} constant '${name}' needs a number literal.");
+            return ExternConstantEvaluation.succeeded(FletValue.fromFloat(real));
         }
         return ExternConstantEvaluation.failed("Extern constant '${name}' has type '${typeName}'; a constant is a Bool, a number type, a String or " + "a Pointer.");
     }
@@ -20782,6 +21046,17 @@ class ClassifyMovableResult {
 /// a static var here, GAPS.md §24): the Worker constructor's argument count.
 class StandardWorkers {
     static var spawnArguments: Int = 5;
+}
+
+/// TryResolveExternCount's two out parameters: the count's scalar and its C spelling.
+class ExternCount {
+    var scalar: FletExternScalar;
+    var cName: String;
+
+    init(scalar: FletExternScalar, cName: String) {
+        this.scalar = scalar;
+        this.cName = cName;
+    }
 }
 // ==== Froglet/Compilation/BytecodeCompiler.ExternBlocks.cs (nested types) ====
 
