@@ -31,6 +31,11 @@ namespace Froglet.Registry
               frogpkg admin domain verified <owner> | unverified <owner>   records the check (no outgoing request)
               frogpkg admin jobs                            runs every pending job (docs, mirror) now
               frogpkg admin audit [--target t]              the last audit lines
+              frogpkg admin ai quarantine <name>@<version>/<skill> --reason R   holds an AI skill back (owners notified)
+              frogpkg admin ai release <name>@<version>/<skill>                 releases it after review
+              frogpkg admin ai reports [--package P]        readers' reports, newest first
+              frogpkg admin ai held                         every AI skill held back now
+              frogpkg admin ai refusals                     publishes refused for their AI skills (to review a contested one)
               frogpkg backup                                copies a SQLite store to the blob store now
 
             D: sqlite:<path> (default sqlite:frogpkg-data/registry.db) or postgres://user:pass@host/db?sslmode=require
@@ -179,6 +184,8 @@ namespace Froglet.Registry
                         Console.WriteLine($"{await worker.DrainAsync()} jobs run.");
                         return 0;
                     }
+                    case ("ai", { } verb):
+                        return await AiSkillsAsync(arguments, options, repository, verb);
                     case ("audit", _):
                         foreach (AuditEntry entry in await repository.AuditLogAsync(arguments.Value("target"), 50))
                             Console.WriteLine($"{DateTimeOffset.FromUnixTimeMilliseconds(entry.At):u}  {entry.Actor,-12} {entry.Action,-22} {entry.Target} {entry.Detail}");
@@ -186,6 +193,52 @@ namespace Froglet.Registry
                     default:
                         return Print(Help, 64);
                 }
+            }
+        }
+
+        /// <summary><c>frogpkg admin ai …</c>: AI skills held back, released, reported, refused.</summary>
+        private static async Task<int> AiSkillsAsync(Arguments arguments, RegistryOptions options, Repository repository, string verb)
+        {
+            RegistryService registry = new(options, repository, options.OpenBlobs());
+            switch (verb)
+            {
+                case "quarantine" or "release":
+                {
+                    string target = arguments.Positional(3) ?? throw new ArgumentException("Name the skill: <name>@<version>/<skill>.");
+                    int at = target.IndexOf('@'), slash = target.LastIndexOf('/');
+                    if (at <= 0 || slash < at)
+                        throw new ArgumentException("Name the skill: <name>@<version>/<skill>.");
+                    string name = target[..at], version = target[(at + 1)..slash], skill = target[(slash + 1)..];
+                    if (verb == "quarantine")
+                    {
+                        string reason = arguments.Value("reason") ?? throw new ArgumentException("Say why with --reason: the owners read it.");
+                        bool held = await registry.QuarantineSkillAsync(name, version, skill, reason, "admin");
+                        Console.WriteLine(held ? $"{target} is held back; its owners are notified." : $"{target} was already held back.");
+                    }
+                    else
+                    {
+                        bool released = await registry.ReleaseSkillAsync(name, version, skill, "admin");
+                        Console.WriteLine(released ? $"{target} is released; its owners are notified." : $"{target} was not held back.");
+                    }
+                    return 0;
+                }
+                case "reports":
+                    foreach (SkillReport report in await repository.SkillReportsAsync(arguments.Value("package"), limit: 100))
+                    {
+                        Console.WriteLine($"{DateTimeOffset.FromUnixTimeMilliseconds(report.CreatedAt):u}  {report.Package}@{report.Version}/{report.Skill}  " +
+                                          $"{report.Reporter} (account {DateTimeOffset.FromUnixTimeMilliseconds(report.ReporterCreatedAt):yyyy-MM-dd}, {report.Ip ?? "no address"}): {report.Reason}");
+                    }
+                    return 0;
+                case "held":
+                    foreach (SkillQuarantine held in await repository.QuarantinesAsync(null))
+                        Console.WriteLine($"{DateTimeOffset.FromUnixTimeMilliseconds(held.CreatedAt):u}  {held.Package}@{held.Version}/{held.Skill}  by {held.CreatedBy}: {held.Reason}");
+                    return 0;
+                case "refusals":
+                    foreach (AuditEntry entry in await repository.AuditByActionAsync("ai-refused", 100))
+                        Console.WriteLine($"{DateTimeOffset.FromUnixTimeMilliseconds(entry.At):u}  {entry.Actor,-12} {entry.Target}  {entry.Detail}");
+                    return 0;
+                default:
+                    return Print(Help, 64);
             }
         }
 

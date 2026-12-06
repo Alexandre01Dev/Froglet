@@ -355,9 +355,12 @@ public sealed class FrogFolderRegistry : IFrogRegistry
 
     /// <summary>
     /// Reads and validates the manifest inside an archive and describes the version it publishes.
-    /// Shared by every registry so a folder and a server accept exactly the same archives.
+    /// Shared by every registry so a folder and a server accept exactly the same archives. The AI skills are reviewed
+    /// here too (<see cref="FrogAiSkills.Review"/>): a refused one refuses the archive, and the version lists each skill
+    /// with its hash and how many findings were flagged. <paramref name="registryUrls"/> are hosts a skill may link to
+    /// besides the package's own (the registry's public address).
     /// </summary>
-    public static FrogPublishedVersion Describe(byte[] archive, out string name)
+    public static FrogPublishedVersion Describe(byte[] archive, out string name, IEnumerable<string?>? registryUrls = null)
     {
         string text = FrogArchive.ReadManifestText(archive);
         IReadOnlyList<string> entries = FrogArchive.ListEntries(archive);
@@ -374,6 +377,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         name = package.Name;
         FrogPublishRules.Validate(package, entries);
         FrogPublishRules.ValidateCommands(package, archive);
+        IReadOnlyList<FrogAiReviewedSkill> skills = FrogAiSkills.Review(archive, package, registryUrls);
         return new FrogPublishedVersion(
             package.Version.ToString(),
             FrogArchive.Integrity(archive),
@@ -402,7 +406,12 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             Sandbox: package.Sandbox.IsEmpty
                 ? null
                 : FletCommandSandbox.Keys.Where(key => package.Sandbox.Get(key).Count > 0)
-                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal));
+                    .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal))
+        {
+            Ai = skills.Count == 0
+                ? null
+                : skills.Select(skill => new FrogPublishedSkill(skill.Skill.Name, skill.Skill.Origin, skill.Skill.Sha256, skill.Review.FlaggedCount)).ToArray(),
+        };
     }
 
     private static void WriteAtomically(string path, byte[] bytes)

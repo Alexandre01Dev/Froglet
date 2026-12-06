@@ -43,7 +43,7 @@ public sealed record Caller(User User, ApiToken? Token)
 /// What the registry does, independent of HTTP: publish, yank, authenticate tokens, build the v1 index. Stateless
 /// between calls except caches that only ever hold what the store says (and expire), so any number of nodes run it.
 /// </summary>
-public sealed class RegistryService(RegistryOptions options, Repository repository, IBlobStore blobs, TimeProvider? time = null)
+public sealed partial class RegistryService(RegistryOptions options, Repository repository, IBlobStore blobs, TimeProvider? time = null)
 {
     public const string FrogletLibrary = "froglet-library";
 
@@ -324,7 +324,14 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         string name;
         try
         {
-            entry = FrogFolderRegistry.Describe(archive, out name);
+            entry = FrogFolderRegistry.Describe(archive, out name, RegistryUrls);
+        }
+        catch (FrogAiSkillException refusal)
+        {
+            // Kept for the administrators who review a refusal a publisher contests (frogpkg admin ai refusals).
+            await repository.AuditAsync(caller.User.Name, "ai-refused", ArchiveTarget(archive),
+                string.Join(" ", refusal.Refusals.Select(item => $"{item.Path}:{item.Finding.Code}@{item.Finding.Line}")), ip, cancellation).ConfigureAwait(false);
+            throw new RegistryException(400, refusal.Message + " " + refusal.Hint);
         }
         catch (FrogPackageException exception)
         {
@@ -405,7 +412,7 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         // An owner.name package's publishers are its owner's members, checked above; the per-package owner list only
         // governs legacy names.
         InsertResult result = await repository.InsertVersionAsync(name, FrogletLibrary, entry, caller.User.Id, readme, ip, cancellation,
-            checkOwners: owner is null).ConfigureAwait(false);
+            checkOwners: owner is null, skillReviews: SkillReviewRecords(name, entry.Version, archive)).ConfigureAwait(false);
         if (result == InsertResult.VersionExists)
             throw new RegistryException(409, $"{name} {entry.Version} is already published: a published version never changes. " +
                 $"Raise the version in {FletProjectManifest.DefaultFileName}, then publish again.");
@@ -476,8 +483,9 @@ public sealed class RegistryService(RegistryOptions options, Repository reposito
         List<string> owners = FletPackageNaming.OwnerOf(name) is { } owner
             ? [owner]
             : await repository.OwnersAsync(name, c: cancellation).ConfigureAwait(false);
-        return new FrogPackageIndex(name, versions.Select(version => version.Entry).ToArray(), owners.Count == 0 ? null : owners,
-            alias?.Target);
+        IReadOnlyList<FrogPublishedVersion> entries = await WithQuarantineAsync(name, versions.Select(version => version.Entry).ToArray(), cancellation)
+            .ConfigureAwait(false);
+        return new FrogPackageIndex(name, entries, owners.Count == 0 ? null : owners, alias?.Target);
     }
 
     /// <summary>The index JSON and its ETag; a node keeps it five seconds, so a yank reaches every node within that.</summary>
