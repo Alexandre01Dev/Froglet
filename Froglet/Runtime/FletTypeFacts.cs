@@ -18,6 +18,16 @@ public static partial class FletTypeFacts
     public const string UInt32 = "UInt32";
     public const string UInt64 = "UInt64";
     public const string Byte = "Byte";
+
+    /// <summary>
+    /// C's <c>long</c>, for an extern (FROGLET_SPEC.md §14.6.2): an alias, as <see cref="Byte"/> is, of <c>Int64</c>
+    /// where C's <c>long</c> is 64 bits (macOS, Linux) and of <c>Int32</c> on Windows, where it is 32 bits. The width
+    /// is the platform's that compiles and runs the program, so a value that needs 64 bits does not fit on Windows.
+    /// </summary>
+    public const string CLong = "CLong";
+
+    /// <summary>C's <c>unsigned long</c>: <c>UInt64</c> on macOS and Linux, <c>UInt32</c> on Windows (see <see cref="CLong"/>).</summary>
+    public const string CULong = "CULong";
     public const string Float = "Float";
     public const string Float32 = "Float32";
     public const string Float64 = "Float64";
@@ -80,6 +90,8 @@ public static partial class FletTypeFacts
             [UInt32] = UInt32Type,
             [UInt64] = UInt64Type,
             [Byte] = UInt8Type,
+            [CLong] = OperatingSystem.IsWindows() ? Int32Type : Int64Type,
+            [CULong] = OperatingSystem.IsWindows() ? UInt32Type : UInt64Type,
             [Float] = Float64Type,
             [Float32] = Float32Type,
             [Float64] = Float64Type

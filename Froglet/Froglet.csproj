@@ -35,6 +35,8 @@
     <EmbeddedResource Include="Native/froglet-rt-collections.h" LogicalName="Froglet.Native.froglet-rt-collections.h" />
     <!-- The boundary of a library that frog build with the lib option makes (FletCLibrary.cs). -->
     <EmbeddedResource Include="Native/froglet-rt-lib.h" LogicalName="Froglet.Native.froglet-rt-lib.h" />
+    <!-- The Tracy side of an instrumented native program (frog run with the tracy option, frog diagnose). -->
+    <EmbeddedResource Include="Native/froglet-tracy.h" LogicalName="Froglet.Native.froglet-tracy.h" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Interfaces/*.fleti" Pack="true"

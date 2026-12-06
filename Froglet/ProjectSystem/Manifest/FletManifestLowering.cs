@@ -577,6 +577,8 @@ internal sealed class FletManifestLowering
         {
             if (item.Kind == FletManifestValueKind.String)
                 strings.Add(item);
+            else if (item.Kind == FletManifestValueKind.List)
+                Report(item.Span, $"Expected a string in {entry.Key.Text}, not a list.");
             else
                 Report(item.Span, $"Expected a string in {entry.Key.Text}: \"{item.Text}\".");
         }

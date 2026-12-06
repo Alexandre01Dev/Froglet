@@ -74,9 +74,8 @@ public static partial class FletManifestMigration
         }
         else
         {
-            int start = text.IndexOf("project", StringComparison.Ordinal);
-            if (start >= 0)
-                span = new TextSpan(start, "project".Length);
+            // The keyword IsBlock found, after the blanks and comments: not a "project" written in a comment.
+            span = new TextSpan(FletManifestSyntax.SkipBlanksAndComments(text, 0), "project".Length);
         }
 
         string name = Path.GetFileName(filePath);
@@ -154,6 +153,9 @@ public static partial class FletManifestMigration
     private static List<OldLine> SplitLines(string text)
     {
         List<OldLine> lines = [];
+        // An empty text has no line, not one blank line that would open the converted block.
+        if (text.Length == 0)
+            return lines;
         int lineStart = 0;
         while (lineStart <= text.Length)
         {

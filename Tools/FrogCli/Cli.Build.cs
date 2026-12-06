@@ -68,7 +68,7 @@ internal sealed partial class Cli
             await InstallBeforeRun(project);
 
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
-        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, platform);
+        FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, platform, project?.Directory);
         // The module, compiled with the glue its exported classes' members are called through (FletCLibrary.CompileSource).
         FletCLibraryResult library = FletCLibrary.CompileSource(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry, name, host,
             out FletCompilationResult compiled, Path.GetFileName(entry));

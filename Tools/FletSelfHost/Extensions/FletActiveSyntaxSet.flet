@@ -1,0 +1,149 @@
+// Port of Froglet/Extensions/FletActiveSyntaxSet.cs.
+//
+// - The records FletActiveSyntax and FletActiveAnnotation become classes (GAPS.md).
+// - TryGet* return the value or null in place of a Bool and an out parameter (GAPS.md).
+// - Create, which needs the package resolution (FletResolvedFeature, FletPackageSet, FletCoreKeywords), is ported with
+//   the bytecode compiler's pipeline; the parser only ever reads a set.
+import Extensions.FletPackageModel.{FletSyntaxExtension, FletAnnotationExtension, FletPatternElement};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Host.StringBuilder.{join};
+
+/// One activated, conflict-checked syntax extension with its owning feature.
+export class FletActiveSyntax {
+    var featureName: String;
+    var definition: FletSyntaxExtension;
+
+    init(featureName: String, definition: FletSyntaxExtension) {
+        this.featureName = featureName;
+        this.definition = definition;
+    }
+}
+
+/// One activated annotation with its owning feature.
+export class FletActiveAnnotation {
+    var featureName: String;
+    var definition: FletAnnotationExtension;
+
+    init(featureName: String, definition: FletAnnotationExtension) {
+        this.featureName = featureName;
+        this.definition = definition;
+    }
+}
+
+/// The immutable, deterministic registry of syntax extensions and annotations active for one source module.
+/// Patterns are indexed by leading keyword before parsing starts.
+export class FletActiveSyntaxSet {
+    static var emptySet: FletActiveSyntaxSet? = null;
+
+    var byKeyword: Map<String, List<FletActiveSyntax>> = {};
+    var annotationsByName: Map<String, FletActiveAnnotation> = {};
+    var inactiveKeywords: Map<String, String> = {};
+    var syntaxes: List<FletActiveSyntax> = [];
+    var annotations: List<FletActiveAnnotation> = [];
+
+    init(syntaxes: List<FletActiveSyntax>, annotations: List<FletActiveAnnotation>, inactiveKeywords: Map<String, String>) {
+        this.syntaxes = syntaxes;
+        this.annotations = annotations;
+        this.inactiveKeywords = inactiveKeywords;
+        for (syntax in syntaxes) {
+            String keyword = syntax.definition.pattern[0].text ?? "";
+            if (!this.byKeyword.containsKey(keyword)) {
+                List<FletActiveSyntax> list = [];
+                this.byKeyword[keyword] = list;
+            }
+            this.byKeyword[keyword].add(syntax);
+        }
+        for (annotation in annotations) {
+            // ToDictionary throws on a duplicate name; Create never passes one.
+            if (this.annotationsByName.containsKey(annotation.definition.name)) {
+                throw Error("Argument", "An item with the same key has already been added. Key: " + annotation.definition.name);
+            }
+            this.annotationsByName[annotation.definition.name] = annotation;
+        }
+    }
+
+    /// FletActiveSyntaxSet.Empty.
+    static fun empty(): FletActiveSyntaxSet {
+        FletActiveSyntaxSet? existing = FletActiveSyntaxSet.emptySet;
+        if (existing != null) {
+            return existing;
+        }
+        List<FletActiveSyntax> syntaxes = [];
+        List<FletActiveAnnotation> annotations = [];
+        Map<String, String> inactiveKeywords = {};
+        FletActiveSyntaxSet created = FletActiveSyntaxSet(syntaxes, annotations, inactiveKeywords);
+        FletActiveSyntaxSet.emptySet = created;
+        return created;
+    }
+
+    fun isEmpty(): Bool {
+        return this.syntaxes.length == 0 && this.annotations.length == 0 && this.inactiveKeywords.length == 0;
+    }
+
+    fun tryGetSyntaxes(keyword: String): List<FletActiveSyntax>? {
+        if (this.byKeyword.containsKey(keyword)) {
+            return this.byKeyword[keyword];
+        }
+        return null;
+    }
+
+    fun tryGetAnnotation(name: String): FletActiveAnnotation? {
+        if (this.annotationsByName.containsKey(name)) {
+            return this.annotationsByName[name];
+        }
+        return null;
+    }
+
+    /// Maps an installed-but-inactive extension keyword to its owning feature name.
+    fun tryGetInactiveKeywordFeature(keyword: String): String? {
+        if (this.inactiveKeywords.containsKey(keyword)) {
+            return this.inactiveKeywords[keyword];
+        }
+        return null;
+    }
+}
+
+/// Scans a token stream for module-scope `use` directives without parsing, so activated syntax extensions are known
+/// before the module is parsed.
+export class FletUseScanner {
+    static fun scanUseDirectives(source: SourceText): List<String> {
+        Lexer lexer = Lexer(source);
+        List<SyntaxToken> tokens = [];
+        for (token in lexer.lexAll()) {
+            if (token.kind != SyntaxKind.BadToken) {
+                tokens.add(token);
+            }
+        }
+
+        List<String> features = [];
+        var atStatementStart = true;
+        for (index in 0..tokens.length) {
+            SyntaxToken token = tokens[index];
+            if (token.kind == SyntaxKind.NewLineToken || token.kind == SyntaxKind.SemicolonToken ||
+                token.kind == SyntaxKind.OpenBraceToken || token.kind == SyntaxKind.CloseBraceToken) {
+                atStatementStart = true;
+                continue;
+            }
+            if (atStatementStart && token.kind == SyntaxKind.UseKeyword) {
+                List<String> segments = [];
+                var cursor = index + 1;
+                while (cursor < tokens.length && tokens[cursor].kind == SyntaxKind.IdentifierToken) {
+                    segments.add(tokens[cursor].text);
+                    if (cursor + 1 < tokens.length && tokens[cursor + 1].kind == SyntaxKind.DotToken) {
+                        cursor += 2;
+                    } else {
+                        break;
+                    }
+                }
+                if (segments.length > 0) {
+                    features.add(join(".", segments));
+                }
+            }
+            atStatementStart = false;
+        }
+        return features;
+    }
+}

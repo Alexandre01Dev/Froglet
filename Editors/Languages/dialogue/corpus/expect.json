@@ -1,0 +1,51 @@
+{
+  "description": "The dialogue language's corpus (Docs/DESIGN-LANG-WORKBENCH.md §11): a valid file and one file per kind of error, with the diagnostic codes the server gives each. FLW* codes come from the workbench (syntax, names), FLET* codes from compiling the lowered module, moved back into the .dlg file by the source map. expected/tavern.flet is what tavern.dlg lowers to.",
+  "files": {
+    "tavern.dlg": {
+      "editorLanguage": "dialogue",
+      "language": "dialogue",
+      "options": {},
+      "diagnostics": []
+    },
+    "syntax.dlg": {
+      "editorLanguage": "dialogue",
+      "language": "dialogue",
+      "options": {},
+      "diagnostics": [
+        "FLW1002"
+      ]
+    },
+    "unresolved.dlg": {
+      "editorLanguage": "dialogue",
+      "language": "dialogue",
+      "options": {},
+      "diagnostics": [
+        "FLW1101"
+      ]
+    },
+    "duplicate.dlg": {
+      "editorLanguage": "dialogue",
+      "language": "dialogue",
+      "options": {},
+      "diagnostics": [
+        "FLW1102"
+      ]
+    },
+    "hole_type.dlg": {
+      "editorLanguage": "dialogue",
+      "language": "dialogue",
+      "options": {},
+      "diagnostics": [
+        "FLET1213"
+      ]
+    },
+    "splice_type.dlg": {
+      "editorLanguage": "dialogue",
+      "language": "dialogue",
+      "options": {},
+      "diagnostics": [
+        "FLET1216"
+      ]
+    }
+  }
+}
