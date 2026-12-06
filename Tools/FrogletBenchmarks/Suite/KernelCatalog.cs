@@ -354,7 +354,11 @@ internal static class KernelCatalog
         csharpDescription,
         handWritten,
         suiteIterations,
-        resultKind);
+        resultKind)
+    {
+        Rust = TryReadResource($"{name}.rs"),
+        Cpp = TryReadResource($"{name}.cpp")
+    };
 
     private static HandWrittenC C(string file, string label, CStyle style, string description) =>
         new(label, style, ReadResource(file), description);
@@ -395,6 +399,15 @@ internal static class KernelCatalog
         "ecs" => CSharpCounterparts.Ecs.Run,
         _ => throw new InvalidOperationException($"Kernel '{name}' has no C# counterpart.")
     };
+
+    private static string? TryReadResource(string file)
+    {
+        using Stream? stream = typeof(KernelCatalog).Assembly.GetManifestResourceStream($"kernels/{file}");
+        if (stream is null)
+            return null;
+        using StreamReader reader = new(stream);
+        return reader.ReadToEnd();
+    }
 
     private static string ReadResource(string file)
     {

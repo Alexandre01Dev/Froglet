@@ -21,7 +21,9 @@ internal static class SuiteCommand
             options.RepeatCount,
             options.Scale,
             options.IterationsSpecified ? options.Iterations : null,
-            options.CCompiler);
+            options.CCompiler,
+            options.Rustc,
+            options.CppCompiler);
         SuiteRunner runner = new(settings, Console.Out);
         string workingDirectory = Directory.GetCurrentDirectory();
         string? repositoryRoot = FindRepositoryRoot(workingDirectory);
@@ -48,7 +50,11 @@ internal static class SuiteCommand
         }
 
         TimeSpan duration = Stopwatch.GetElapsedTime(start);
-        MachineInfo machine = MachineInfo.Collect(runner.Compiler, workingDirectory);
+        MachineInfo machine = MachineInfo.Collect(runner.Compiler, workingDirectory) with
+        {
+            RustCompiler = runner.Rust?.Describe(),
+            CppCompiler = runner.Cpp?.Describe()
+        };
         string commandLine = "dotnet run -c Release --project Tools/FrogletBenchmarks -- " + string.Join(' ', arguments);
         string markdown = new SuiteReport(
                 results, settings, machine, startedAt, duration, commandLine,

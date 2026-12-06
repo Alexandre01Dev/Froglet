@@ -68,6 +68,18 @@ internal sealed record SuiteKernel(
         ?? HandWritten.FirstOrDefault(c => c.Style == CStyle.Idiomatic)
         ?? HandWritten.FirstOrDefault();
 
+    /// <summary>
+    /// The Rust counterpart (<c>name.rs</c>), a module defining <c>pub fn kernel(iterations: i64) -&gt; i64</c>, or
+    /// null. It is built twice, with overflow checks on and off.
+    /// </summary>
+    internal string? Rust { get; init; }
+
+    /// <summary>
+    /// The C++ standard-library counterpart (<c>name.cpp</c>), defining <c>int64_t bench_kernel(int64_t)</c>, or
+    /// null. Only the collection and object kernels have one: what it measures is the standard library's containers.
+    /// </summary>
+    internal string? Cpp { get; init; }
+
     /// <summary>A checksum as the report prints it: the integer, or the Float its bits stand for.</summary>
     internal string FormatChecksum(long checksum) => ResultKind == KernelResultKind.Float
         ? $"{BitConverter.Int64BitsToDouble(checksum).ToString("R", System.Globalization.CultureInfo.InvariantCulture)} " +
