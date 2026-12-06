@@ -487,6 +487,56 @@ public sealed class FletxTests
     }
 
     [Fact]
+    public async Task AComponent_ReturnsSvgElements_ThatAnSvgElsewhereShows()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+
+                record Box { id: String, x: Int, label: String }
+
+                fun BoxNode(b: Box): Node {
+                    return <g class="node" transform={"translate(" + str(b.x) + ",0)"} data-id={b.id}><rect width="90" height="34" rx="7"/><text x="10" y="21">{b.label}</text></g>;
+                }
+
+                fun Edge(d: String): Node { return <path class="edge" d={d} marker-end="url(#arrow)"/>; }
+
+                export fun App(): Node {
+                    const boxes = [Box(id: "a", x: 0, label: "first"), Box(id: "b", x: 120, label: "second")];
+                    return <main><svg id="canvas"><defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5"><path d="M0,0 L10,5 L0,10 z"/></marker></defs><g id="world">{Edge("M0,17 L120,17")}{for (b in boxes) key(b.id) <BoxNode b={b}/>}</g></svg></main>;
+                }
+                """
+        }, """[{"dump": true}]""");
+
+        string page = output.Replace(" data-fx=\"\"", "");
+        // (The template's own attributes come first, then those its holes set.)
+        Assert.Contains("<path class=\"edge\" marker-end=\"url(#arrow)\" d=\"M0,17 L120,17\"", page);
+        // The dump writes an element a line: the first box, its rectangle, its text, then the second box.
+        List<string> lines = [.. Lines(page).Select(line => line.Trim())];
+        int box = lines.FindIndex(line => line.StartsWith("<g class=\"node\" transform=\"translate(0,0)\" data-id=\"a\"", StringComparison.Ordinal));
+        Assert.True(box >= 0, page);
+        Assert.StartsWith("<rect width=\"90\" height=\"34\" rx=\"7\"", lines[box + 1]);
+        Assert.StartsWith("<text x=\"10\" y=\"21\"", lines[box + 2]);
+        Assert.Contains("\"first\"", lines[box + 3]);
+        Assert.Contains(lines, line => line.StartsWith("<g class=\"node\" transform=\"translate(120,0)\" data-id=\"b\"", StringComparison.Ordinal));
+        // The <svg> each SVG root's template is written in for the parser stays in the template.
+        Assert.DoesNotContain("data-fx-svg", page);
+    }
+
+    [Theory]
+    [InlineData("<g><script/></g>", "FLET1912")]
+    [InlineData("<g><foreignObject/></g>", "FLET1912")]
+    [InlineData("<path onclick=\"x\"/>", "FLET1919")]
+    [InlineData("<g><div/></g>", "FLET1913")]
+    public void AnSvgRoot_IsCheckedAsSvgInsideAnSvgElement(string markup, string code)
+    {
+        SyntaxTree tree = SyntaxTree.Parse(
+            "include std.dom;\nfun A(): Node {\n    return " + markup + ";\n}\n", "a.fletx");
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Fact]
     public async Task APageWithItsOwnHtml_GetsTheTemplatesItsComponentsClone()
     {
         string folder = Directory.CreateTempSubdirectory("froglet-fletx-").FullName;

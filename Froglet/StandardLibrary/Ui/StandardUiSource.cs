@@ -84,7 +84,15 @@ public static class StandardUiSource
             if (first == null) {
                 throw Error("FLET3307", "The template '" + id + "' is empty.");
             }
-            const root: Element = first;
+            var root: Element = first;
+            // An SVG root (<g>, <path>…) is written inside an <svg data-fx-svg> for the parser: the root is its child.
+            if (root.hasAttribute("data-fx-svg")) {
+                const inner = root.firstElementChild;
+                if (inner == null) {
+                    throw Error("FLET3307", "The template '" + id + "' is empty.");
+                }
+                root = inner;
+            }
             holes.add(root);
             return holes;
         }
