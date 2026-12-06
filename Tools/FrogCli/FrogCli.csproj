@@ -27,6 +27,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- frog diagnose (Cli.Diagnose.cs) builds its export tool from these on first use, against the pinned Tracy. -->
+    <EmbeddedResource Include="../TracyExport/export.cpp" LogicalName="Froglet.Cli.TracyExport.export.cpp" />
+    <EmbeddedResource Include="../TracyExport/CMakeLists.txt" LogicalName="Froglet.Cli.TracyExport.CMakeLists.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../Froglet/Froglet.csproj" />
     <ProjectReference Include="../../Froglet.Fory/Froglet.Fory.csproj" />
     <ProjectReference Include="../../Froglet.Packages/Froglet.Packages.csproj" />
