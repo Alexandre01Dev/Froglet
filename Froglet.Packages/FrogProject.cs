@@ -90,6 +90,12 @@ public sealed class FrogProject
         if (!File.Exists(LockPath))
             return null;
         FletDependencyLock? packageLock = FletDependencyLock.Read(File.ReadAllBytes(LockPath), out string? error);
+        if (packageLock is null && error is not null && error.StartsWith(FletDependencyLock.NewerFormatError, StringComparison.Ordinal))
+        {
+            // Keep the lock: it records what the project granted and accepted. This frog is the one to change.
+            throw new FrogPackageException($"{FletPackageLayout.LockFileName} was {error}.",
+                $"Update frog; keep {FletPackageLayout.LockFileName} as it is.");
+        }
         return packageLock ?? throw new FrogPackageException(
             $"{FletPackageLayout.LockFileName} is unreadable: {error}.",
             $"Delete {FletPackageLayout.LockFileName}, then run: frog install");

@@ -189,4 +189,28 @@ public sealed class AiSkillLockTests
         Assert.Null(FletDependencyLock.Read(Bytes(text), out string? error));
         Assert.NotNull(error);
     }
+
+    /// <summary>A lock from a newer frog asks to update frog and is kept: deleting it would lose its grants and skills.</summary>
+    [Fact]
+    public void ALockFromANewerFrog_AsksToUpdateFrog_AndIsKept()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "frog-newer-lock-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, FletProjectManifest.DefaultFileName), "name bob.app\nversion 0.1.0\ninclude std\n");
+            string lockPath = Path.Combine(folder, FletPackageLayout.LockFileName);
+            string text = FormatOneLock.Replace("\"formatVersion\": 1", "\"formatVersion\": 3");
+            File.WriteAllText(lockPath, text);
+            FrogPackageException refusal = Assert.Throws<FrogPackageException>(() => FrogProject.Load(folder).ReadLock());
+            Assert.Contains("newer frog", refusal.Message);
+            Assert.Contains("Update frog", refusal.Hint);
+            Assert.DoesNotContain("Delete", refusal.Hint);
+            Assert.Equal(text, File.ReadAllText(lockPath));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

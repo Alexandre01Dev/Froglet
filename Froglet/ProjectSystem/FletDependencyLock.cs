@@ -105,6 +105,12 @@ public sealed class FletDependencyLock
     /// </summary>
     public const int FormatVersion2 = 2;
 
+    /// <summary>
+    /// How <see cref="Read"/>'s error starts when the lock was written by a newer frog: the lock is fine, this frog is
+    /// old, and deleting the lock would lose what the project granted and accepted.
+    /// </summary>
+    public const string NewerFormatError = "written by a newer frog";
+
     /// <summary>The format this lock is written in.</summary>
     public int WrittenFormat => Packages.Any(package => package.AiSkills.Count > 0) ? FormatVersion2 : FormatVersion;
 
@@ -258,6 +264,7 @@ public sealed class FletDependencyLock
             Expect(root.TryGetProperty("formatVersion", out JsonElement format) && format.ValueKind == JsonValueKind.Number,
                 "'formatVersion' is missing");
             int formatVersion = format.GetInt32();
+            Expect(formatVersion <= FormatVersion2, $"{NewerFormatError} (format {formatVersion}; this frog reads 1 and 2)");
             Expect(formatVersion is FormatVersion or FormatVersion2, $"unsupported format version {formatVersion}");
 
             Dictionary<string, string> requires = new(StringComparer.Ordinal);

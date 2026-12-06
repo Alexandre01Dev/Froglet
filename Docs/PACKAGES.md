@@ -473,7 +473,9 @@ download crates waits for `--allow-network-build` (or your yes), then builds `--
 
 ## The lockfile: `frog.lock`
 
-`frog.lock` is written next to the manifest and is meant to be committed. It is JSON, format 1:
+`frog.lock` is written next to the manifest and is meant to be committed. It is JSON, format 1, or format 2 when it
+holds a field older frogs do not know (today `aiSkills`); a lock without one is written in format 1, byte for byte as
+before. A frog that meets a newer format than it reads says to update frog and leaves the lock as it is:
 
 ```json
 {
@@ -513,7 +515,9 @@ download crates waits for `--allow-network-build` (or your yes), then builds `--
   * `source` and `commit` — a package taken from Git: its `git+…@tag` and the full commit the tag resolved to;
   * `signer` — the key id (`ed25519:` and 40 hex digits) that signed this version in the registry. Pinned: a later
     version signed by another key, or no longer signed, is refused until `--allow-signer-change`
-    ([Signatures](#signatures)).
+    ([Signatures](#signatures));
+  * `aiSkills` — the package's AI skills the project accepted, each with the `sha256:` of the exact bytes read
+    (`{ "usage": "sha256:…" }`); format 2 only ([AI skills](#ai-skills)).
 * `aliases` — only when present: the old names this resolution met and the `owner.name` package each stands for
   (`{ "paged_map": "frogengine.paged_map" }`). `packages` and every package's `dependencies` always use the canonical
   name; `requires` keeps the manifest's names as written. An alias points one step at a package the lock pins, and is
