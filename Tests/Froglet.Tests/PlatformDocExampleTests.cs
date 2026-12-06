@@ -17,18 +17,14 @@ namespace Froglet.Tests;
 /// <c>Docs/froglet/platforms.md</c>. They call the system (its C library, its commands), so they run on Linux, the
 /// machine their outputs were written for; elsewhere they are only compiled.
 /// </summary>
-public sealed class PlatformDocExampleTests
+public sealed partial class PlatformDocExampleTests
 {
-    private static readonly Regex Block = new(
-        "```(?:froglet|flet) run[^\\n]*\\n(?<code>.*?)```\\s*```output\\n(?<output>.*?)```",
-        RegexOptions.Singleline | RegexOptions.CultureInvariant);
-
     public static TheoryData<string, int> Examples()
     {
         TheoryData<string, int> data = new();
         foreach (string page in Pages())
         {
-            int count = Block.Matches(ReadPage(RepositoryRoot(), page)).Count;
+            int count = Block().Count(ReadPage(RepositoryRoot(), page));
             for (int index = 0; index < count; index++)
                 data.Add(page, index);
         }
@@ -46,7 +42,7 @@ public sealed class PlatformDocExampleTests
     public void Example_PrintsTheOutputItsPageShows(string page, int index)
     {
         string root = RepositoryRoot();
-        Match example = Block.Matches(ReadPage(root, page))[index];
+        Match example = Block().Matches(ReadPage(root, page))[index];
         // An example of a project's README runs against the project: in a copy of it, as frogpkg runs a package's.
         string directory = Directory.CreateTempSubdirectory("froglet-doc-example").FullName;
         try
@@ -154,4 +150,8 @@ public sealed class PlatformDocExampleTests
         }
         throw new DirectoryNotFoundException("Froglet.sln was not found above the test output.");
     }
+
+    [GeneratedRegex("```(?:froglet|flet) run[^\\n]*\\n(?<code>.*?)```\\s*```output\\n(?<output>.*?)```",
+        RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    private static partial Regex Block();
 }

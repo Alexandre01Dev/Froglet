@@ -1,0 +1,15 @@
+fun withdraw(balance: Int, amount: Int): Int {
+    if (amount > balance) {
+        throw Error("FUNDS", "cannot take ${amount} from ${balance}")
+    }
+    return balance - amount
+}
+
+try {
+    print(withdraw(10, 3))
+    print(withdraw(10, 30))
+    print("not reached")
+} catch (error: Error) {
+    print("refused:", error.code, "-", error.message)
+}
+print("the program goes on")

@@ -1,0 +1,25 @@
+error FLET1962: await is only valid inside a function, which then becomes async; top-level code and field initializers cannot await. Wrap the code in a function and call it.
+  --> main.flet:2:11
+  |
+2 | var top = await ready()                   // not in a function
+  |           ^^^^^
+
+error FLET1960: await needs a Future<T>, but found 'Int'.
+  --> main.flet:4:19
+  |
+4 |     var n = await 3                       // not a Future
+  |                   ^
+
+error FLET1966: A constructor cannot await: it must return the new object, not a Future of it. Move the asynchronous work into an async method.
+  --> main.flet:8:17
+  |
+8 |         var x = await ready()             // not in a constructor
+  |                 ^^^^^
+
+error FLET1963: await cannot be used inside a trailing child block; await the value before the call.
+   --> main.flet:13:22
+   |
+13 |     print(column() { await ready() })     // not in a child block
+   |                      ^^^^^
+error: Compilation failed: 4 errors
+  → frog check lists every problem of the project without running it.

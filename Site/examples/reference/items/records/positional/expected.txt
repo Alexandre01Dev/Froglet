@@ -1,0 +1,25 @@
+error FLET1276: Record 'Person' construction requires named values for every field.
+  --> main.flet:2:18
+  |
+2 | var ada = Person("Ada", 37)         // every field is named
+  |                  ^^^^^
+
+error FLET1276: Record 'Person' construction requires named values for every field.
+  --> main.flet:2:25
+  |
+2 | var ada = Person("Ada", 37)         // every field is named
+  |                         ^^
+
+error FLET1276: Record 'Person' is missing required field 'name'.
+  --> main.flet:2:11
+  |
+2 | var ada = Person("Ada", 37)         // every field is named
+  |           ^^^^^^^^^^^^^^^^^
+
+error FLET1276: Record 'Person' is missing required field 'age'.
+  --> main.flet:2:11
+  |
+2 | var ada = Person("Ada", 37)         // every field is named
+  |           ^^^^^^^^^^^^^^^^^
+error: Compilation failed: 4 errors
+  → frog check lists every problem of the project without running it.

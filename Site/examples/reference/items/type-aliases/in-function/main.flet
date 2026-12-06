@@ -1,0 +1,5 @@
+fun main() {
+    type Local = Int
+    print(Local(1).value)
+}
+main()

@@ -1,0 +1,258 @@
+// covers: security.dom-checks std.dom std.dom.node-remove ui.host.froglet-dom-selectors-bind web.dom web.froglet-page.selectors web.std-dom-api web.std-dom-bind-list web.std-dom-not-yet
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.dom</code> is a page's script in Froglet: it finds the elements of a plain HTML page, changes
+            their text, classes and attributes, clones its templates and listens to its events, under the web's names.
+            The page holds its structure in its HTML and its look in its CSS; the script never builds markup in strings.
+            The same <code>logic.flet</code> builds for a browser (<code>frog build --target web</code>) and for
+            LilyFrame's native host (<code>frog build --lib</code>, which FrogLight runs in place of JavaScript). How a
+            page names its script and how the host runs it is <Xref page="web/page-logic">page logic</Xref>; a guided
+            tour of the API is <Xref page="web/dom">the DOM API</Xref>, with short programs
+            in <Xref page="by-example/dom">by example</Xref>.
+        </p>
+        <Code text={"include std.dom;"}/>
+        <p>
+            The module needs no capability: a page's script can only touch its own page, and every write goes through
+            the checks below. A script exports <code>start()</code>, which the host calls once the page is loaded;
+            everything else happens in the listeners, timers and message listeners it registers.
+        </p>
+
+        <h2>Where it runs</h2>
+        <table>
+            <thead><tr><th>Tier</th><th>What std.dom is there</th></tr></thead>
+            <tbody>
+                <tr><td>Web (<code>--target web</code>)</td><td>the browser's DOM, each member the JavaScript of the same name</td></tr>
+                <tr><td>Native C (<code>frog build --lib</code>)</td><td>a library of the page host's C ABI 2: each member is one call of the host's function</td></tr>
+                <tr><td>Virtual machine, typed IL</td><td>compiles, but has no page: the first use fails with <code>FLET3301</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            A program can therefore be checked with <code>frog check</code> and run under <code>frog run</code> up to its
+            first page call:
+        </p>
+        <Example id="std/dom/no-page"/>
+        <Upcoming branch="feat/frogpkg-ui">
+            A host can give the virtual machine a document of its own: <code>FletServerPage</code> renders
+            a <code>.fletx</code> page on a server, with std.dom over a document held in memory, and writes the node an
+            exported function answers as HTML. Listeners and timers do nothing there, what has no meaning on a server
+            (the window's size, focus) fails with <code>FLET3301</code>, and the attribute checks below still apply.
+        </Upcoming>
+
+        <h2>Globals and functions</h2>
+        <table>
+            <thead><tr><th>Name</th><th>What it is</th></tr></thead>
+            <tbody>
+                <tr><td><code>document: Document</code></td><td>the page</td></tr>
+                <tr><td><code>window: Window</code></td><td>the window: its size and its events</td></tr>
+                <tr><td><code>console: Console</code></td><td><code>log(value)</code> and <code>error(value)</code>, the value shown as <code>str</code> shows it</td></tr>
+                <tr><td><code>{"setTimeout(callback: fun(), ms: Int): Int"}</code></td><td>calls once after <em>ms</em>; the timer's id</td></tr>
+                <tr><td><code>{"setInterval(callback: fun(), ms: Int): Int"}</code></td><td>calls every <em>ms</em>; the timer's id</td></tr>
+                <tr><td><code>clearTimeout(id: Int)</code>, <code>clearInterval(id: Int)</code></td><td>stops a timer</td></tr>
+                <tr><td><code>send(channel: String, payload: String)</code></td><td>a message to the host: an unbound-electron app's main process (<code>ipcMain</code>), else the standard output</td></tr>
+                <tr><td><code>{"onMessage(listener: fun(channel: String, payload: String))"}</code></td><td>hears the host's messages (<code>webContents.send</code> of a main process)</td></tr>
+                <tr><td><code>bind(element, value)</code></td><td>fills an element from a value (below)</td></tr>
+                <tr><td><code>list(parent, items, key, render)</code></td><td>keeps an element's children in step with a list (below)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Natively the timers are the host's, run at each frame, and the messages come from an unbound-electron main
+            process (<Xref page="web/page-logic">page logic</Xref> says how). A message's payload is
+            text; <Xref page="std/json">std.json</Xref> reads the JSON it often carries.
+        </p>
+        <p>
+            The page's root element carries <code>data-platform</code> and <code>data-form-factor</code>, so one style
+            sheet serves every target and a script reads them
+            with <code>{"document.documentElement.getAttribute(\"data-platform\")"}</code>; which values each host
+            writes is in <Xref page="web/page-logic">page logic</Xref>, and the module that answers the same question
+            outside a page is <Xref page="std/permissions">std.platform</Xref>.
+        </p>
+
+        <h2>Document</h2>
+        <table>
+            <thead><tr><th>Member</th><th>Returns</th></tr></thead>
+            <tbody>
+                <tr><td><code>getElementById(id: String)</code></td><td><code>Element?</code></td></tr>
+                <tr><td><code>querySelector(selectors: String)</code></td><td><code>Element?</code>, the first match</td></tr>
+                <tr><td><code>querySelectorAll(selectors: String)</code></td><td><code>{"List<Element>"}</code>, in document order</td></tr>
+                <tr><td><code>createElement(tagName: String)</code></td><td><code>Element</code></td></tr>
+                <tr><td><code>createTextNode(data: String)</code></td><td><code>Text</code></td></tr>
+                <tr><td><code>createDocumentFragment()</code></td><td><code>DocumentFragment</code></td></tr>
+                <tr><td><code>body</code>, <code>documentElement</code></td><td><code>Element</code></td></tr>
+                <tr><td><code>title</code></td><td><code>String</code>, read and written: the window's title</td></tr>
+                <tr><td><code>activeElement</code></td><td><code>Element?</code>, the focused element</td></tr>
+                <tr><td><code>addEventListener(type, listener)</code>, <code>removeEventListener(type, listener)</code></td><td>(below)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Element</h2>
+        <table>
+            <thead><tr><th>Members</th><th>Type</th></tr></thead>
+            <tbody>
+                <tr><td><code>textContent</code>, <code>id</code>, <code>className</code>, <code>value</code></td><td><code>String</code>, read and written</td></tr>
+                <tr><td><code>tagName</code></td><td><code>String</code>, read only</td></tr>
+                <tr><td><code>checked</code>, <code>disabled</code>, <code>hidden</code></td><td><code>Bool</code>, read and written</td></tr>
+                <tr><td><code>scrollTop</code>, <code>scrollLeft</code></td><td><code>Int</code>, read and written</td></tr>
+                <tr><td><code>clientWidth</code>, <code>clientHeight</code>, <code>offsetLeft</code>, <code>offsetTop</code>, <code>offsetWidth</code>, <code>offsetHeight</code>, <code>childElementCount</code></td><td><code>Int</code>, read only</td></tr>
+                <tr><td><code>getAttribute(name)</code></td><td><code>String?</code></td></tr>
+                <tr><td><code>setAttribute(name, value)</code>, <code>removeAttribute(name)</code></td><td></td></tr>
+                <tr><td><code>hasAttribute(name)</code>, <code>toggleAttribute(name, force?)</code>, <code>matches(selectors)</code></td><td><code>Bool</code></td></tr>
+                <tr><td><code>classList</code>, <code>style</code>, <code>dataset</code></td><td><code>DOMTokenList</code>, <code>CSSStyleDeclaration</code>, <code>DOMStringMap</code></td></tr>
+                <tr><td><code>append(node or String)</code>, <code>prepend(node or String)</code></td><td>a String becomes a text node, never parsed as markup</td></tr>
+                <tr><td><code>appendChild(node)</code>, <code>insertBefore(node, child?)</code></td><td><code>Node</code>, the node put in</td></tr>
+                <tr><td><code>remove()</code>, <code>replaceChildren()</code>, <code>replaceWith(node)</code>, <code>before(node)</code>, <code>after(node)</code></td><td></td></tr>
+                <tr><td><code>querySelector</code>, <code>closest</code>, <code>parentElement</code>, <code>firstElementChild</code>, <code>lastElementChild</code>, <code>nextElementSibling</code>, <code>previousElementSibling</code></td><td><code>Element?</code></td></tr>
+                <tr><td><code>querySelectorAll</code>, <code>children</code></td><td><code>{"List<Element>"}</code></td></tr>
+                <tr><td><code>cloneNode(deep: Bool)</code></td><td><code>Element</code></td></tr>
+                <tr><td><code>content</code></td><td><code>DocumentFragment</code>, a template's</td></tr>
+                <tr><td><code>focus()</code>, <code>blur()</code>, <code>scrollIntoView()</code></td><td></td></tr>
+                <tr><td><code>addEventListener</code>, <code>removeEventListener</code></td><td>(below)</td></tr>
+            </tbody>
+        </table>
+        <Upcoming branch="feat/dom-rect">
+            <code>getBoundingClientRect(): DOMRect</code> gives an element's border box as drawn, its transforms
+            applied, in the viewport's CSS pixels: <code>left</code> (and <code>x</code>), <code>top</code> (and <code>y</code>), <code>width</code>, <code>height</code>, <code>right</code>, <code>bottom</code>, each an <code>Int</code> rounded as <code>clientX</code> is (0 where the element is not laid out). Natively
+            each member asks the host for the box when it is read; in a browser the DOMRect keeps the box it was given.
+        </Upcoming>
+
+        <h2>The other types</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Members</th></tr></thead>
+            <tbody>
+                <tr><td><code>Text</code></td><td><code>data</code> and <code>textContent</code> (read and written), <code>remove()</code>, <code>parentElement</code></td></tr>
+                <tr><td><code>DocumentFragment</code></td><td><code>append</code>, <code>prepend</code>, <code>replaceChildren()</code>, <code>querySelector</code>, <code>querySelectorAll</code>, <code>children</code>, <code>firstElementChild</code>, <code>lastElementChild</code>, <code>childElementCount</code>, <code>textContent</code> (read only), <code>cloneNode(deep)</code></td></tr>
+                <tr><td><code>DOMTokenList</code></td><td><code>add(token)</code>, <code>remove(token)</code>; <code>toggle(token, force?)</code>, <code>contains(token)</code>, <code>replace(token, newToken)</code> answer a <code>Bool</code></td></tr>
+                <tr><td><code>DOMStringMap</code></td><td><code>get(name): String?</code>, <code>set(name, value)</code>, <code>delete(name)</code>, <code>has(name): Bool</code></td></tr>
+                <tr><td><code>CSSStyleDeclaration</code></td><td><code>setProperty(property, value)</code>; <code>removeProperty(property)</code> and <code>getPropertyValue(property)</code> answer the old or current value</td></tr>
+                <tr><td><code>Event</code></td><td><code>type</code>, <code>key</code>, <code>code</code> (String); <code>target</code>, <code>currentTarget</code> (<code>Element?</code>); <code>shiftKey</code>, <code>ctrlKey</code>, <code>altKey</code>, <code>metaKey</code>, <code>repeat</code> (Bool); <code>clientX</code>, <code>clientY</code>, <code>button</code>, <code>deltaX</code>, <code>deltaY</code>, <code>detail</code> (Int); <code>data</code> (<code>String?</code>); <code>preventDefault()</code>, <code>stopPropagation()</code></td></tr>
+                <tr><td><code>Window</code></td><td><code>innerWidth</code>, <code>innerHeight</code>, <code>addEventListener</code>, <code>removeEventListener</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Element, Text and DocumentFragment are Nodes: <code>appendChild</code>, <code>insertBefore</code>, <code>replaceWith</code>, <code>before</code> and <code>after</code> take any of them. A template's <code>content</code> is a DocumentFragment, and so is its <code>cloneNode(true)</code>: appending it moves its
+            children. <code>dataset.set("rowId", "7")</code> writes <code>data-row-id="7"</code>; a name with a
+            hyphen before a lower-case letter is refused with <code>FLET3305</code>, as the web refuses it.
+        </p>
+        <Upcoming branch="feat/fletx-moss">
+            <code>Node.remove()</code> takes any node out of its parent without knowing whether it is an Element or a
+            Text; <Xref page="std/ui">std.ui</Xref>'s regions use it.
+        </Upcoming>
+
+        <h2>Events</h2>
+        <p>
+            A listener is a function value, <code>{"fun(e: Event) { … }"}</code>. <code>removeEventListener</code> removes
+            what <code>addEventListener</code> added with the same function value, so a listener meant to be removed is
+            kept in a <code>const</code>. A failure inside a listener is written on the console and the page goes on, as
+            a browser reports a listener's exception. Which events the native host sends (pointer, mouse, wheel, keys,
+            typed text, <code>change</code>, <code>resize</code>), and in what order, is
+            in <Xref page="web/page-logic">page logic</Xref>; how the host dispatches them
+            in <Xref page="internals/16-ui-hosting">how LilyFrame hosts pages</Xref>.
+        </p>
+        <p>
+            Here is a page's logic that uses most of the API: a template cloned at each click, a class toggled,
+            a dataset entry, a key that clears the list, a timer and the host's messages. It is checked
+            with <code>frog check</code>; it runs in a page.
+        </p>
+        <Code text={"include std.dom;\n\nrecord Counter { label: String, count: Int, done: Bool }\n\nvar count = 0\n\nfun render() {\n    var root = document.querySelector(\"#counter\")\n    if (root != null) {\n        bind(root, Counter(label: \"Clicks\", count: count, done: count >= 3))\n    }\n}\n\nexport fun start() {\n    var button = document.getElementById(\"add\")\n    var list = document.querySelector(\"ul.items\")\n    var template = document.getElementById(\"item\")\n    if (button == null || list == null || template == null) {\n        console.error(\"the page lacks its elements\")\n        return\n    }\n    button.addEventListener(\"click\", fun(e: Event) {\n        count += 1\n        var item = template.content.cloneNode(true)\n        var li = item.firstElementChild\n        if (li != null) {\n            li.textContent = \"click \${count} at (\${e.clientX}, \${e.clientY})\"\n            li.dataset.set(\"index\", \"\${count}\")\n            li.classList.toggle(\"even\", count % 2 == 0)\n        }\n        list.append(item)\n        render()\n    })\n    document.addEventListener(\"keydown\", fun(e: Event) {\n        if (e.key == \"Escape\") {\n            list.replaceChildren()\n            e.preventDefault()\n        }\n    })\n    setInterval(fun() { console.log(\"items: \${list.childElementCount}\") }, 1000)\n    onMessage(fun(channel: String, payload: String) { document.title = payload })\n    render()\n}"}/>
+        <p>
+            The lookups answer <code>Element?</code>, and the program tests them before use. A member of a nullable
+            receiver (<code>{"document.getElementById(\"x\").textContent"}</code>) is accepted, as JavaScript accepts
+            it, and fails at run time with <code>FLET3304</code> when the receiver is null. Passing a nullable element
+            where an Element is expected is <code>FLET1216</code> at compile time.
+        </p>
+
+        <h2>Filling from data: bind and list</h2>
+        <p>
+            The page's HTML says where a value goes, with attributes; the script hands the value over.
+        </p>
+        <Code text={"<template id=\"row\">\n  <li><span data-text=\"name\"></span> <a data-attr-href=\"link\" data-show=\"link\">site</a>\n      <em data-class-late=\"late\" data-text=\"due.day\"></em></li>\n</template>\n<ul id=\"rows\"></ul>"}/>
+        <Code text={"include std.dom;\n\nrecord Due { day: String }\nrecord Row { id: Int, name: String, link: String?, late: Bool, due: Due }\n\nfun draw(rows: List<Row>) {\n    const template = document.getElementById(\"row\")\n    const parent = document.getElementById(\"rows\")\n    if (template == null || parent == null) {\n        return\n    }\n    list(parent, rows, fun(r: Row): String { return str(r.id); }, fun(r: Row): Element {\n        const copy = template.content.cloneNode(true)\n        const li = copy.firstElementChild ?? document.createElement(\"li\")\n        bind(li, r)\n        return li\n    })\n}\n\nexport fun start() {\n    List<Row> rows = [Row(id: 1, name: \"Pond\", link: null, late: false, due: Due(day: \"Mon\"))]\n    draw(rows)\n}"}/>
+        <p>
+            <code>bind(element, value)</code> fills the element and the elements under it from a record declared in the
+            same file, or from a <code>Json</code>. Each binding attribute names a member, or a dotted path through
+            records and objects (<code>due.day</code>); a missing member is null.
+        </p>
+        <table>
+            <thead><tr><th>Attribute</th><th>Effect</th></tr></thead>
+            <tbody>
+                <tr><td><code>data-text="path"</code></td><td><code>textContent</code> set to the value shown as text</td></tr>
+                <tr><td><code>data-show="path"</code></td><td><code>hidden</code> removed when the value is there, set when it is null, missing or false</td></tr>
+                <tr><td><code>{"data-attr-<name>=\"path\""}</code></td><td>the attribute set to the value as text (<code>""</code> for true), removed when null, missing or false</td></tr>
+                <tr><td><code>{"data-class-<name>=\"path\""}</code></td><td>the class on when the value is there and not false, off otherwise</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>As text, a String is itself, a number its JSON text (a Float's NaN and infinities are null), a Bool <code>true</code> or <code>false</code>, null <code>""</code>, and a list, record or map compact JSON, a record's members in their declared order.</li>
+            <li>The element is filled first, then its element children depth first, each element's attributes by name.</li>
+            <li>bind stops at an element that carries <code>data-key</code> (an item of a list, filled by its own render) and does not go into a template's content.</li>
+            <li>Only what differs is written. Every write goes through the checks below, so <code>data-attr-href</code> given a <code>javascript:</code> URL fails with <code>FLET3305</code>; the writes before the failure stay.</li>
+        </ul>
+        <p>
+            <code>list(parent, items, key, render)</code> keeps the children of <em>parent</em> in step
+            with <em>items</em>, a list of a record of the file, of <code>Json</code>, <code>String</code> or <code>Int</code>. <code>key(item)</code> names each item (two items with one key fail with <code>FLET3305</code>); <code>render(item)</code> makes its element, which <code>list</code> marks with <code>data-key</code>. A new key is
+            rendered and put in place, a key gone has its element removed, a kept key keeps its element unless the
+            item's <code>str</code> changed, and elements move only as needed (the longest run already in order stays).
+            The parent's other children are not touched.
+        </p>
+        <p>
+            The compiler writes code for the value's type at each call, so the type must be known there: a record of the
+            same file or <code>Json</code> for <code>bind</code>, and also <code>String</code> or <code>Int</code> items for <code>list</code>; anything else is <code>FLET3306</code> at compile time. With <code>include std.dom as dom;</code> they are <code>dom.bind</code> and <code>dom.list</code>, but the globals
+            (<code>document</code> among them) are not reached under an alias yet: a page script includes std.dom bare.
+        </p>
+
+        <h2>Selectors</h2>
+        <p>
+            A browser matches every selector it knows. The native host matches <code>*</code>, types, <code>#id</code>, <code>.class</code>, attribute tests (<code>=</code>, <code>~=</code>, <code>|=</code>, <code>^=</code>, <code>$=</code>, <code>*=</code>, and the <code>i</code> flag), <code>:first-child</code>, <code>:last-child</code>, <code>:only-child</code>, <code>:empty</code>, <code>:checked</code>, <code>:disabled</code>, <code>:enabled</code>, <code>:not()</code> of compounds, the four combinators and selector lists, up to 4,096
+            characters. Any other selector is refused with <code>FLET3305</code>, so a script meant for both hosts keeps
+            to this set.
+        </p>
+
+        <h2>The checks</h2>
+        <p>
+            The page is the same on both hosts because both refuse the same writes, with <code>FLET3305</code>:
+        </p>
+        <ul>
+            <li>an attribute named <code>on…</code> or <code>srcdoc</code>, or a name that is not <code>{"[A-Za-z_:][-A-Za-z0-9_:.]*"}</code>;</li>
+            <li>in a URL attribute (<code>href</code>, <code>src</code>, <code>srcset</code>, <code>action</code>, <code>formaction</code>, <code>poster</code>, <code>data</code>, <code>xlink:href</code>…), a <code>javascript:</code> or <code>vbscript:</code> URL, or a <code>data:</code> URL other than a raster image's, read as a URL parser reads it (spaces and controls removed, any case, each candidate of a <code>srcset</code>);</li>
+            <li>in a style, a script URL, <code>expression(</code>, <code>-moz-binding</code> or <code>behavior:</code>, or a property name that is not a CSS identifier or custom property;</li>
+            <li>creating, or putting in the page, a <code>script</code>, <code>iframe</code>, <code>frame</code>, <code>frameset</code>, <code>object</code>, <code>embed</code>, <code>applet</code>, <code>portal</code>, <code>fencedframe</code>, <code>base</code>, <code>meta</code>, <code>link</code>, <code>noscript</code>, <code>style</code> or <code>title</code>, or SVG's <code>set</code>, <code>animate</code>, <code>animateMotion</code>, <code>animateTransform</code>, <code>discard</code>, <code>handler</code> and <code>listener</code>;</li>
+            <li>children or text for a <code>script</code>, <code>style</code>, <code>iframe</code>, <code>frame</code>, <code>frameset</code>, <code>object</code>, <code>embed</code>, <code>applet</code>, <code>noscript</code> or <code>title</code> (the window's title is <code>document.title</code>).</li>
+        </ul>
+        <p>
+            Bounds fail with <code>FLET3306</code>: 4,096 timers on both hosts; natively also 500,000 nodes, trees 512
+            deep (200 for one insertion), 262,144 listeners, 16 MiB of text in one call, 64 MiB of page changes in one
+            turn, and 20 million steps of work (nodes visited, selector steps) in one call into the logic. A handle the
+            host no longer knows is <code>FLET3304</code>. Where these checks sit among the other walls around a page
+            is <Xref page="security/sandboxes">sandboxes and confinement</Xref>; every code of the family
+            is in <Xref page="reference/diagnostics/runtime">the run-time diagnostics</Xref>.
+        </p>
+
+        <h2>Natively: the host table</h2>
+        <p>
+            A library whose logic includes std.dom exports three more functions, beside <code>start</code>:
+        </p>
+        <Code text={"logic_status logic_dom_attach(logic_runtime *runtime, FrogletDomHostFn host, void *context);\nlogic_status logic_dom_dispatch(logic_runtime *runtime, int64_t listener, int64_t event);\nlogic_status logic_dom_message(logic_runtime *runtime, int64_t listener, const char *channel, size_t channel_length,\n                               const char *payload, size_t payload_length);"}/>
+        <p>
+            Each page call is one call of the host's function, <code>{"host(context, &call, &result)"}</code>: an
+            operation number, the receiver's handle, the String arguments as UTF-8, the node, listener and Int
+            arguments in order. The host answers a status (0 done, 1 refused, 2 no such node, 3 a bound, which
+            become <code>FLET3305</code>, <code>FLET3304</code> and <code>FLET3306</code>) and a value, a text or a list of
+            elements. Listeners and timers are numbered in a table on the library's side; the host calls back <code>logic_dom_dispatch</code> with that number and the handle of the event. Handles are the host's: the
+            library never reads a node, and the host checks every handle it is given. The full table of operations
+            is <code>Froglet/StandardLibrary/Dom/DomApi.cs</code>, from which the C backend and the web build both
+            generate their code.
+        </p>
+
+        <h2>Not yet</h2>
+        <Planned>
+            <ul>
+                <li>Text typed in a field: the native host gives <code>beforeinput</code> (cancel it to keep the field from typing) and <code>change</code> with the value, not <code>input</code> at each key.</li>
+                <li>Selectors natively beyond the set above.</li>
+                <li>Components: a page written in <code>.fletx</code> rather than beside HTML is <Xref page="ui/fletx">fletx</Xref>, on its own path.</li>
+            </ul>
+        </Planned>
+    </Page>;
+}

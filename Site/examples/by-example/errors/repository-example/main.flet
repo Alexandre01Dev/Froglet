@@ -1,0 +1,42 @@
+class SaveError extends Error {
+    String savePath;
+}
+
+fun saveGame(): Void {
+    throw SaveError("saves/slot-1.json");
+}
+
+on runtime.error(error: Error) {
+    // This observes uncaught Froglet and VM errors without hiding the original failure.
+    print("Unhandled error:", error.code, error.message);
+}
+
+try {
+    saveGame();
+}
+catch (error: SaveError) {
+    print("Save failed:", error.savePath);
+}
+catch (error: Error) {
+    print("Other failure:", error.code, error.message);
+}
+finally {
+    print("Save attempt finished");
+}
+
+Int? score = 7;
+Int requiredScore = score ?? throw Error("SCORE_REQUIRED", "A score is required");
+print("Required score:", requiredScore);
+
+Int? missingScore;
+try {
+    missingScore ?? throw Error("SCORE_REQUIRED", "A score is required");
+}
+catch (error: Error) {
+    print("Missing score:", error.code, error.message);
+}
+
+Error example = SaveError("saves/slot-2.json");
+if (example is SaveError saveError) {
+    print("Narrowed save path:", saveError.savePath);
+}

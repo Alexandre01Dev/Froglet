@@ -1,0 +1,4 @@
+import words.{countWords};
+
+print(countWords("Froglet compiles before it runs"))
+print(countWords("   "))

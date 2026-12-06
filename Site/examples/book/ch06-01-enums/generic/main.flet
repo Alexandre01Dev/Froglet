@@ -1,0 +1,20 @@
+enum Tree<T> {
+    Leaf(T),
+    Node(Tree<T>, Tree<T>),
+    Empty
+}
+
+fun total(tree: Tree<Int>): Int {
+    return match (tree) {
+        Tree.Leaf(value) => value,
+        Tree.Node(left, right) => total(left) + total(right),
+        Tree.Empty => 0
+    }
+}
+
+var tree = Tree.Node(Tree.Leaf(3), Tree.Node(Tree.Leaf(4), Tree.Empty))
+print(tree)
+print(total(tree))
+
+Tree<String> nothing = Tree.Empty
+print(nothing)

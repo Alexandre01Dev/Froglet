@@ -1,0 +1,7 @@
+error FLET1857: Extern function 'cos' names a release function with 'free', which only a String result takes: the string is copied and the library's pointer released at once. A Pointer is released by calling the library's own function when the program is done with it.
+  --> main.flet:1:37
+  |
+1 | extern "m" fun cos(x: Float): Float free "free"
+  |                                     ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

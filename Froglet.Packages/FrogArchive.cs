@@ -26,7 +26,7 @@ public static class FrogArchive
         FletPackageLayout.LockFileName, ".DS_Store", "Thumbs.db"
     };
 
-    /// <summary>The files <see cref="Pack"/> would include, as sorted '/'-separated relative paths.</summary>
+    /// <summary>The files <see cref="Pack(string)"/> would include, as sorted '/'-separated relative paths.</summary>
     public static IReadOnlyList<string> ListFiles(string packageDirectory)
     {
         string root = Path.GetFullPath(packageDirectory);

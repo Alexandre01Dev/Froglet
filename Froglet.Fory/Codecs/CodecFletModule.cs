@@ -24,7 +24,7 @@ public sealed class CodecFletModule : IFletModule
 
     public FletCodecs Codecs { get; }
 
-    public FletModuleInfo Info { get; } = new("codec", new Version(0, 1, 0), FletApiVersion.V1, "codec.fleti");
+    public FletModuleInfo Info { get; } = new("std.codec", new Version(0, 1, 0), FletApiVersion.V1, "codec.fleti");
 
     public void Register(FletModuleBuilder module)
     {

@@ -1,0 +1,6 @@
+again: frog
+again: toad
+3 true
+frog
+toad
+newt

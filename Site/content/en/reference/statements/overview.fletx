@@ -1,0 +1,97 @@
+// covers: lang.control.blocks-statements lang.lexical.semicolons-newlines language.grammar.control-statements
+// covers: language.grammar.program-separators language.line-continuation
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview"]}>
+        <p>
+            A file is a sequence of declarations and statements, separated by line breaks or semicolons. A statement
+            runs for its effect; an expression gives a value
+            (<Xref page="reference/expressions/overview">Expressions</Xref>). This page gives the forms, how
+            statements are separated, where a line goes on, and blocks.
+        </p>
+        <Code text={"program    = separators { declaration separators } ;\nseparators = { NL | \";\" } ;\nblock      = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = import | include | exclude | export | class | struct | record | enum | newtype\n            | variable | function | extern | statement ;\nstatement  = block | if | while | for | on | match | try | throw | using | defer\n           | return | \"break\" | \"continue\" | emit | expression ;"}/>
+
+        <h2>Forms</h2>
+        <table>
+            <thead><tr><th>Statement</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{ ... }"}</code></td><td>this page</td></tr>
+                <tr><td><code>var</code>, <code>const</code>, a typed declaration</td><td><Xref page="reference/items/variables">Variables</Xref></td></tr>
+                <tr><td><code>if</code> / <code>else</code></td><td><Xref page="reference/statements/if">if</Xref></td></tr>
+                <tr><td><code>while</code>, <code>for</code>, <code>break</code>, <code>continue</code></td><td><Xref page="reference/statements/loops">Loops</Xref></td></tr>
+                <tr><td><code>match</code></td><td><Xref page="reference/statements/match">match</Xref></td></tr>
+                <tr><td><code>try</code>, <code>throw</code></td><td><Xref page="reference/statements/try">try and throw</Xref></td></tr>
+                <tr><td><code>using</code>, <code>defer</code></td><td><Xref page="reference/statements/using">using and defer</Xref></td></tr>
+                <tr><td><code>return</code></td><td><Xref page="reference/statements/return">return</Xref></td></tr>
+                <tr><td><code>on</code>, <code>emit</code></td><td><Xref page="reference/items/events">Events</Xref></td></tr>
+                <tr><td>an expression</td><td><Xref page="reference/expressions/overview">Expressions</Xref></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Any expression can stand as a statement; its value is dropped. A Future dropped this way
+                is <Diag code="FLET1961"/>, and a Map literal at the start of a statement needs parentheses, since
+                a <code>{"{"}</code> there opens a block.</li>
+            <li><code>return</code> outside a function is <Diag code="FLET1210"/>; <code>break</code> or <code>continue</code> outside a loop is <Diag code="FLET1222"/>.</li>
+            <li>Top-level statements run once, in order, when the program starts, and only in the entry file. An
+                imported file holds declarations: a statement there other than a variable declaration
+                is <Diag code="FLET1307"/> (<Xref page="reference/runtime/startup">Startup</Xref>).</li>
+        </ul>
+
+        <h2>Separators</h2>
+        <ul>
+            <li>A statement ends at a line break, at a <code>;</code>, before the <code>{"}"}</code> that closes its
+                block, or at the end of the file. The <code>;</code> is needed only between two statements on one
+                line; two statements on one line without it are <Diag code="FLET1101"/>.</li>
+            <li>A <code>;</code> at the end of a line, and empty statements (<code>;;</code>), change nothing.</li>
+            <li>Commas, semicolons or line breaks separate the arms of a <code>match</code>, the fields of a record
+                and the variants of an enum.</li>
+        </ul>
+        <Example id="reference/statements/overview/separators"/>
+        <Example id="reference/statements/overview/two-on-a-line"/>
+
+        <h2>Where a line goes on</h2>
+        <p>A line break inside an expression is whitespace in these places only:</p>
+        <ul>
+            <li>after a binary operator: <code>a +</code>, <code>a &amp;&amp;</code>, <code>a ??</code>;</li>
+            <li>after the <code>(</code> of a call or an <code>emit</code>, around the commas between its arguments,
+                and before its <code>)</code>;</li>
+            <li>inside the brackets of a List literal and the braces of a Map literal;</li>
+            <li>after <code>as</code> and <code>as?</code>;</li>
+            <li>between the clauses of an <code>if</code> expression, and just inside its condition's parentheses
+                (<Xref page="reference/statements/if">if</Xref>).</li>
+        </ul>
+        <p>
+            A line break anywhere else ends the statement. A line that starts with an operator is a statement of
+            its own: <code>- 2</code> on the line after <code>var total = 1</code> is the expression <code>-2</code>,
+            evaluated and dropped. Put the operator at the end of the line before. A line does not go on after
+            the <code>=</code> of a declaration or an assignment, after a compound assignment such
+            as <code>+=</code>, or after a prefix operator (<Diag code="FLET1102"/>), except inside an <code>if</code> expression's clauses. A trailing child block starts on the line of the call's <code>)</code> (<Xref page="reference/expressions/calls">Calls</Xref>).
+        </p>
+        <Example id="reference/statements/overview/continuation"/>
+        <Example id="reference/statements/overview/leading-operator"/>
+        <Example id="reference/statements/overview/after-equals"/>
+
+        <h2>Blocks</h2>
+        <ul>
+            <li><code>{"{ ... }"}</code> is a statement that opens a scope: what it declares is visible from the
+                declaration to the closing brace, and not after it (<Diag code="FLET1202"/>).</li>
+            <li>The bodies of functions, <code>if</code>, loops, <code>match</code> arms, <code>try</code> and <code>using</code> are blocks in the same sense.</li>
+            <li>A name declared twice in the same scope is <Diag code="FLET1201"/>. An inner block may declare a name again:
+                the new variable hides the outer one until the block ends. The body of a function may declare a
+                local with the name of a parameter. Scopes are in <Xref page="reference/names/scopes">Scopes</Xref>.</li>
+        </ul>
+        <Example id="reference/statements/overview/blocks"/>
+        <Example id="reference/statements/overview/block-scope"/>
+        <Example id="reference/statements/overview/redeclare"/>
+        <Example id="reference/statements/overview/shadowing"/>
+
+        <h2>Tiers</h2>
+        <p>
+            Separators, blocks and scopes are the same on every tier. What each statement compiles to, and which tier
+            refuses it, is on its own page: the web build refuses <code>try</code>, and the native C and web builds
+            refuse <code>await</code> and <code>for await</code>.
+        </p>
+    </Page>;
+}

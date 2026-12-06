@@ -1,0 +1,6 @@
+error FLET2001: Operator '+' requires numeric operands, found String and Integer.
+  --> main.flet:2:13
+  |
+2 | var label = "count: " + count
+  |             ^^^^^^^^^^^^^^^^^
+error: Runtime error

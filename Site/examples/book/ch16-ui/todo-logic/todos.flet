@@ -1,0 +1,27 @@
+// The application's logic: plain Froglet, no markup, testable with frog test.
+export record Todo { id: Int, text: String, done: Bool }
+
+export fun add(todos: List<Todo>, text: String): List<Todo> {
+    List<Todo> next = []
+    var id = 1
+    for (t in todos) {
+        next.add(t)
+        if (t.id >= id) { id = t.id + 1 }
+    }
+    next.add(Todo(id: id, text: text.trim(), done: false))
+    return next
+}
+
+export fun toggle(todos: List<Todo>, id: Int): List<Todo> {
+    List<Todo> next = []
+    for (t in todos) {
+        if (t.id == id) { next.add(t with { done: !t.done }) } else { next.add(t) }
+    }
+    return next
+}
+
+export fun remaining(todos: List<Todo>): Int {
+    var n = 0
+    for (t in todos) { if (!t.done) { n += 1 } }
+    return n
+}

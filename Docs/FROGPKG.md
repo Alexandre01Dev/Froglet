@@ -13,22 +13,32 @@ the product: accounts, signed packages, a site, docs, and a storage that grows f
 
 | For | What |
 |---|---|
-| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
+| Readers | Home (search, recently updated, most downloaded), package pages (README rendered safely, versions, dependencies, dependents, capabilities and what changed since the previous version, the terminal commands it provides with the `frog tool install` line and their sandbox (`ffi` marked « native code », which asks before it runs), licence, upstream, size, SHA-256, signature, yanked and cooldown state), publisher pages (verified badge, signing keys, packages) |
 | Docs | each version's **documentation package** (`docs/` in the archive: `frogdoc.json`, Markdown pages, `api.json`, examples), validated at publish time and shown by the registry: guide pages, the API by module with links between symbols, a search, the examples |
-| AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md` |
-| Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`), an optional list of packages and an expiry; Ed25519 signing keys; owners; yank and restore |
+| AI agents | `/llms.txt` for the registry, `/docs/<p>/llms.txt` per package, and per version `llms.txt`, each page's `.md`, `api.json` as shipped and `api.md`; the packages' [AI skills](#ai-skills), reviewed, served as plain text, reportable |
+| Publishers | Accounts, API tokens with scopes (`publish`, `yank`, `keys`, `read`), an optional list of packages (`acme.*` for an owner's) and an expiry; Ed25519 signing keys; owners; yank and restore |
 | `frog` | Protocol v1 unchanged (any frog speaks to frogpkg), plus `frog key`, `frog yank`, signed `frog publish`, signatures checked and pinned in `frog.lock`, `frog doc --json` |
-| Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes |
+| Operators | One binary, SQLite or Postgres, disk or any S3 bucket, a static mirror of v1 for a CDN, backups, jobs shared by every node, health and readiness routes; a private mode where reading needs a token (`--private`) |
 
 ## The site
 
-Rendered on the server, without a framework, a CDN, or any external font or script. Its look is
-`Froglet.Registry/Web/Assets/theme.css`: design tokens first (type, an 8 px space grid, radii, motion, zinc neutrals with
-frog green as the accent only, syntax colours) — the same tokens as frog-docs' theme and frog-site's — then the
-components; light by default, dark by `prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px,
-reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
-Ctrl+K to search); every page works without them, and they build elements without HTML strings. The CSP allows
-scripts, styles and images from the site's own files only (`script-src 'self'`, nothing inline, no `eval`). Froglet
+Written in Froglet: components in `.fletx` and one MOSS style sheet (`Froglet.Registry/Web/Ui/`), rendered on the
+server by LilyFrame's FletServerPage, without a framework, a CDN, or any external font or script. The pages are
+ready HTML at the first byte and work without script, which a site for a package registry needs (search engines,
+`curl`, readers who block scripts) and which keeps the CSP strict. `site.moss` holds the design tokens (type, an 8 px
+space grid, radii, motion, zinc neutrals with frog green as the accent only, syntax colours) — the same tokens as
+frog-docs' theme and frog-site's — then the components; MOSS compiles it once at start-up, served as
+`/static/site.css` with its hash in the URL. The pages read models built in C# (`Web/SiteModels.cs`, `Web/Pages.cs`):
+counts, dates and addresses formatted and checked there, the components only lay them out; a publisher's Markdown
+reaches them as a tree of a closed list of kinds (`SafeMarkdown.Model`), never as HTML. Building the registry needs a
+LilyFrame checkout (`LILYFRAME_ROOT`) for the Froglet web compiler and MOSS. Light by default, dark by
+`prefers-color-scheme` or the reader's toggle, AA contrast, down to 360 px, reduced motion respected. `theme-init.js` and `app.js` only enrich pages (copy buttons, the theme toggle, `/` and
+Ctrl+K to search, suggestions under both search boxes); every page works without them, and they build elements
+without HTML strings. The suggestions are `GET /search/suggest?q=` (JSON: the query as read, cut to 200 characters,
+and the search's first 8 hits in its order, each with its name, latest version and description); the boxes become
+ARIA comboboxes (arrows, Enter opens the package, Escape closes), each option a copy of the list's hidden
+model option, filled as text. The CSP allows scripts, styles and images from the site's own files
+only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`). Froglet
 code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
 tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
@@ -55,16 +65,26 @@ signing key, two packages published signed, the site and the docs, an applicatio
 | `--blobs` | `file:frogpkg-data/blobs` | or `s3://<bucket>?endpoint=https://…&region=…`, keys in `FROGPKG_S3_ACCESS_KEY_ID` and `FROGPKG_S3_SECRET_ACCESS_KEY` |
 | `--public-url` | — | the address readers use: links in `llms.txt`, the CSRF origin check |
 | `--archive-base` | — | the public address of the bucket (a CDN): archive downloads redirect there |
-| `--theme` | — | frog-docs' theme folder, served under `/static/theme/` |
 | `--backup-every` | — | minutes between SQLite backups to the blob store |
 | `--open-registration` | off | accounts are created by an administrator until moderation exists |
 | `--no-worker`, `--no-mirror` | | a node that serves only; no static copy of v1 in the bucket |
+| `--private` | off | reading needs a token: see [Private registries](#private-registries); implies `--no-mirror`, refuses `--archive-base`, `--playground` and `--open-registration` |
 
 Every option also reads `FROGPKG_<OPTION>` (`FROGPKG_DB`, `FROGPKG_BLOBS`…). `frogpkg help` lists the admin
-commands: `user add`, `token add`, `verify`, `reserve`, `jobs`, `audit`, and `frogpkg backup`. `reserve` takes a name or
-a prefix ending in `*`: `frogpkg admin reserve 'frog_*' --owner frogengine` gives every new `frog_` name to that
-publisher and refuses it to everyone else, administrators included; an exact reservation, then the longest prefix,
-decides.
+commands: `user add`, `token add`, `verify`, `reserve`, `org`, `alias`, `domain`, `jobs`, `audit`, and `frogpkg backup`
+([Owners](#owners) covers `org`, `alias` and `domain`). `RegistryOptions.LegacyNames` (no command-line switch, off)
+lets new packages take a name without an owner again; only the tests turn it on.
+
+### Reservations of names from before owners
+
+`reserve` takes a name or a prefix ending in `*`: `frogpkg admin reserve 'frog_*' --owner frogengine` gives every new
+`frog_` name to that publisher and refuses it to everyone else, administrators included; an exact reservation, then the
+longest prefix, decides. The built-in prefixes `frog_`, `lilyframe_` and `froglet_` (and the names in
+`ReservedNames`) are kept for administrators. All of this concerns **names without an owner** only: with owners, a
+name is held by its owner, and `frogengine.*` is the organisation `frogengine`'s. They keep working while packages
+without an owner exist, that is until the migration below is complete; then they are retired: the `reserve` command,
+the `reservations` table, `ReservedNames` and `ReservedPrefixes` go, and `ReservedOwners` (below) is what remains.
+An exact reservation of an `owner.name` still refuses that name to the owner's other members until then.
 
 Reservations are matched letter for letter today, which is enough for the project's registry on the local network,
 where accounts are by invitation (the user's decision of 2026-12-05). The look-alike check (`FrogNames.AreConfusable`)
@@ -73,6 +93,63 @@ only compares a new name with packages that already exist, so `fr0g_gpu` or `1il
 **Before any public registry**, the reservation check will compare normalised names instead, keeping `_` as the
 boundary of a prefix: case ignored, `0` read as `o`, `1` as `l`, `-` as `_`. Then `frog_*` refuses `fr0g_gpu` to
 others from the start, while `froggy` stays free, because without the `_` it is not under the prefix.
+
+## Owners
+
+A package is named `owner.name` ([PACKAGES.md](PACKAGES.md#package-names)). The owner is an **account** or an
+**organisation**; both share one namespace. A new `owner.name` is published by the account `owner`, or by a member
+of the organisation `owner`; so is every later version. The per-package owner list (`package_owners`) governs only
+the packages without an owner. A name without an owner is refused for a new package (`has no owner`); an existing
+one keeps publishing until it is moved.
+
+**Owners nobody takes.** An account or organisation name is refused (sign-up, `user add`, `org add`) when it is:
+
+* `std` or `froglet`, the language's (to everyone, administrators included; no package can be published under them);
+* one of `ReservedOwners` (`frog`, `frogpkg`, `frogengine`, `lilyframe`, `lily`, and route names such as `admin`,
+  `api`, `docs`), unless an administrator creates it;
+* taken by an account or an organisation;
+* the name of a package without an owner, or of an alias: `import paged_map.…` would then read two ways;
+* a look-alike (`FrogNames.AreConfusable`: a typo, `0`/`o`, `1`/`l`, a dropped `_`) of an existing owner, of the
+  language's owners, or (unless an administrator) of a reserved owner. Two owners never look alike, so
+  `alice.json` beside `bob.json` is no typosquatting, and package names need no look-alike check of their own.
+
+**Organisations.** `frogpkg admin org add <name> --admin-user <account> [--display "Name"]` creates one with its
+first admin; `org member <org> <account> [--role admin|member]` adds a member or changes a role; `org remove <org>
+<account>` removes one; `org show <name>` lists members, badge and packages. An organisation always keeps an admin:
+the last one can be neither removed nor made a member. Members publish under the organisation; admins manage it.
+
+**Verified domains.** A domain is a badge on the owner, never part of a name. `frogpkg admin domain claim <owner>
+<domain>` makes a fresh challenge and prints the record to create: a TXT record at `_frogpkg.<domain>` whose value
+is `frogpkg-owner=<owner> <challenge>` (owner and challenge, so a record made for one owner proves nothing for
+another; `RegistryService.DomainRecordMatches`). A new claim drops the previous badge. The registry on the local
+network makes no outgoing request: an administrator reads the record (`dig +short TXT _frogpkg.example.com`) and
+records the result, `frogpkg admin domain verified <owner>` (or `unverified`), kept as `admin:<who>`. A public
+registry would read the record itself (`dns`) and check it again from time to time.
+
+**Aliases: moving the packages that have no owner.** `frogpkg admin alias <old> <owner.name>` makes an old name stand
+for an existing `owner.name` package. From then on:
+
+* `/v1/packages/<old>` keeps its versions (frogs from before owners still install them) and gains `movedTo`; frog
+  resolves the new package for the old name, warns that it is deprecated, and pins the canonical name in `frog.lock`;
+* nothing more is published under the old name, and no new version may depend on it (the refusal names the new one);
+* an alias is one step: its target exists, has not moved, and no name points at the alias itself.
+
+**Moving the project's packages.** The packages published before owners (lilyframe_webview, lilyframe_jsbridge,
+paged_map, paged_list, paged_queue, file_storage, bounded_cache, append_log, block_storage, byte_buffer, lz4_block)
+move to the organisation `frogengine`, one at a time and in dependency order (leaves first):
+
+1. `frogpkg admin org add frogengine --admin-user <publisher>` (once; `frogengine` is a reserved owner);
+2. in the package's sources: `frog migrate --owner frogengine` (the `name` line and its own imports; its dependencies
+   already moved are rewritten too), raise the version, `frog publish`: a new signature over the new name, since a
+   signature binds the name;
+3. `frogpkg admin alias <name> frogengine.<name>`;
+4. projects run `frog migrate`.
+
+Once every package has moved and the projects that matter have migrated, the reservations above are retired.
+
+**API.** `GET /api/v2/owners/{name}`: `name`, `kind` (`user` or `organisation`), `displayName`, `verified`, `domain`
+(`{name, verifiedAt, by}` once verified, else null), `members` (`{name, role}`), `packages`. `GET
+/api/v2/packages/{name}` gains `owner` (null without one), `movedTo` and `aliases` (the old names pointing at it).
 
 ## Two profiles, one binary
 
@@ -95,12 +172,37 @@ configuration of each profile. The project's own registry runs on the local netw
 
 **v1** is unchanged: `GET /v1/packages/{name}`, `GET /v1/packages/{name}/{version}.zip`, `GET /v1/search?q=`,
 `PUT /v1/packages` (Docs/PACKAGES.md). The index has one more optional field per version, `signature`
-(`{algorithm, keyId, publicKey, value}`), which older clients ignore. A publish may carry the header
+(`{algorithm, keyId, publicKey, value}`), and one at its top, `movedTo` (the `owner.name` an old name now stands
+for, [Owners](#owners)); older clients ignore both. A version also lists, when it has them, `commands`
+(`[{name, description}]`) and `sandbox` (key → values), read from its archive's manifest by the registry, which
+refuses a command whose entry function is missing, not exported or of the wrong shape; search hits carry the
+commands' names. The page's « what changed » lists commands added or removed and sandbox entries widened, as
+`frog tool update` asks about them. A publish may carry the header
 `Frog-Signature: keyid=…, pub=…, sig=…`.
 
 **v2** lives under `/api/v2` (`GET /api/v2` describes it): package details with each version's yank state, signer,
 capabilities and docs status; dependents; `POST …/{version}/yank` and `…/unyank` (scope `yank`, owner); publisher
 details with their keys; `POST /api/v2/me/keys` (scope `keys`). Discovery: `GET /.well-known/frogpkg.json`.
+
+## Packs
+
+A pack (Docs/PACKAGES.md, "Packs") is stored as kind `froglet-pack`; a package keeps the kind its first version had.
+Its index entry carries `"kind": "pack"`, and its members are its `dependencies`, so an older frog installs them.
+Before storing one the registry runs the same checks as `frog publish` (`Froglet.Packages/FrogPackRules.cs`): no
+`.flet` or native file in the archive; each member published under the name written (an alias is refused), with a
+version its range takes that is not yanked; the members resolvable together; the pack's `capabilities` line covering
+everything they bring. A refusal is a 400 that says which member and why.
+
+What the page needs, in `GET /api/v2/packages/{name}`:
+
+* `pack` (null for a library): what the latest version brings today, `{version, capabilities, members, brings,
+  error}`. Each member is `{name, range, resolved}`, `resolved` being `{name, version, kind, capabilities, signer,
+  owner, publisher, yanked, young}` for the newest version its range takes (`young`: published within the cooldown,
+  so `frog add` asks before taking it); `brings` lists, in the same form, what the members depend on in turn; `error`
+  says why the members no longer resolve together, and nothing is resolved then.
+* each version's `members` (null for a library): `{name, range}` as that version's manifest asks.
+* `GET /api/v2/packages/{name}/dependents` gives each dependent's `kind`, so a member's page can list the packs that
+  bring it apart from the libraries that use it; search hits carry `kind: "pack"` for a pack.
 
 ## Documentation packages
 
@@ -193,6 +295,86 @@ and registers its public half (`frog key register`, or the account page). From t
 
 The cryptography is BouncyCastle's Ed25519 (RFC 8032); nothing of it is written here.
 
+## Private registries
+
+`frogpkg serve --private` hosts packages only some people may read (a company's, a team's):
+
+```bash
+frogpkg serve --private --allow-remote --public-url https://pkg.example.com
+frogpkg admin token add ci --scopes read --packages acme.*      # reads acme's packages, nothing else
+frogpkg admin token add alice --scopes publish,yank,keys         # publishes, and reads what it may publish
+```
+
+* Every route of the protocol (`/v1`, `/api`) needs `Authorization: Bearer <token>`: none, or an unknown, expired or
+  revoked one, answers `401` with « reading it needs a token. Run: frog login <registry-url> ». A token reads with the
+  `read` scope or the `publish` scope (a publisher reads what it may publish); a token with neither answers `403`.
+* A token's package list (`a`, `acme.*`) limits what it reads: a package outside it answers `404`, the same answer as a
+  name that does not exist, so a token learns no private name it was not given. Search and dependents list only the
+  packages it covers; a route about no package in particular that would list names (a publisher's page) answers
+  `403` to a limited token.
+* The site, the docs and `llms.txt` need a signed-in account (anything else redirects to `/login`); a signed-in account
+  sees every package. `/healthz`, `/readyz`, `/.well-known/frogpkg.json` (which says `"private": true`), the login and
+  registration pages and `/static` stay open.
+* Nothing hands an archive out behind the gate: `--private` turns the static mirror off, and refuses `--archive-base`
+  (a public bucket) and `--playground` (runnable examples load archives without a token). Answers carry
+  `Cache-Control: private` and no CORS header.
+* `--private` refuses `--open-registration`: every account reads, so an account anyone may create would open the
+  registry to anyone.
+* The site's session cookies are HttpOnly and SameSite=Strict, unsafe methods check the origin, and the protocol
+  routes take a token only (never a cookie): another site can neither read a private page nor act for a signed-in
+  reader.
+
+On the reader's side, `frog login https://pkg.example.com` stores the token for that address only, and a project names
+the registry under `registries` (PACKAGES.md, [Private libraries](PACKAGES.md#private-libraries)). `frog registry
+serve --private` gives the same to a folder registry served by frog itself, with tokens of `--scope read`.
+
+## AI skills
+
+A package may carry AI skills (`ai-skills/*.md`): text an AI coding agent reads to use it. They are untrusted
+third-party text, so frogpkg checks them, shows them and lets readers report them; frog keeps them off in a project
+until the user reads and enables one ([PACKAGES.md, AI skills](PACKAGES.md#ai-skills)).
+
+**At publish.** The registry runs the same checks as `frog publish` (`FrogAiSkills.Review`, rules version 1),
+with the package's upstreams, repository and the registry's own address as the hosts a skill may link to, and makes
+the generated skill again from the archive's `docs/api.json` (FAI030 when the copy differs). A refused skill refuses
+the publish: 400 with each code and line, and an `ai-refused` entry in the audit log
+(`<name>@<version>`, `<path>:<code>@<line> …`). A published version's review — origin (`generated` or
+`hand-written`), SHA-256, description, globs, every finding with its severity — is stored with it
+(`skill_reviews`), and the v1 index gains an optional `ai` list per version:
+`[{"name", "origin", "sha256", "findings", "quarantined"}]`. Older clients ignore it.
+
+**Visible.** `GET /api/v2/packages/{name}/{version}/ai` lists the skills with their review, whether they are held
+back and why, the number of reports, and — when the previous version had a skill of that name with other bytes —
+that version and the difference as typed lines (`[{"kind": "added"|"removed"|"context", "text"}]`). `GET /api/v2/packages/{name}/{version}/ai/{skill}` serves a skill's text as
+`text/plain; charset=utf-8` with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none';
+sandbox`: read as its bytes, never rendered. The package page has an "AI skills" tab for a version with skills (`?tab=ai`, Web/Ui/ai.fletx): each skill's origin, hash, findings, quarantine and reports, the difference with the previous version as coloured lines, a link to its text and the `frog ai enable` command; the publisher's words are text, never markup.
+
+**Reports.** `POST /api/v2/packages/{name}/{version}/ai/{skill}/report` with `{"reason": "…"}` (1 to 500
+characters) and any account's token. Refused to the package's owners (403), once per account and skill (409), 10 a
+day per account (429), and counted against the address's API write limit. Answers 201
+`{"reported": true, "quarantined": …}`.
+
+**Quarantine.** Three reports since the skill was last released hold it back automatically when they come from three
+distinct accounts, each at least 7 days old when it reported, none an owner of the package, from three distinct
+addresses. A held skill is marked `quarantined` in the index; frog disables it in every project and refuses to enable
+it, until an administrator reviews it and releases it or leaves it held. The owners (the owner account, or the
+organisation's members) are notified when a skill is held back or released: `GET /api/v2/me/notifications`
+(frogpkg sends no mail).
+
+**Administrators.**
+
+```
+frogpkg admin ai quarantine <name>@<version>/<skill> --reason <text>   # hold a skill back directly
+frogpkg admin ai release <name>@<version>/<skill>                       # release it
+frogpkg admin ai reports [--package <name>]                             # the reports, newest first
+frogpkg admin ai held                                                   # every skill held back
+frogpkg admin ai refusals                                               # publishes refused by the checks
+```
+
+Each action is in the audit log (`ai-report`, `ai-quarantine`, `ai-release`). A publisher who contests a refusal
+writes to the administrators with the package, version, code and line; frog applies the same rules locally, so
+there is no per-package exemption: a false positive is fixed in the rules, for every package, in a new release.
+
 ## Security
 
 The registry takes archives from publishers it does not trust and serves pages to readers who trust it: class A in
@@ -206,9 +388,12 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 | Accounts | PBKDF2-SHA256 600 000 iterations, sessions of 256 random bits stored hashed, cookies HttpOnly, SameSite=Strict, `__Host-` and Secure over HTTPS; sign-in limited per address and per account (across nodes) | `WebSecurityTests` |
 | CSRF | a token per session (double-submit before sign-in), Origin and Sec-Fetch-Site checked | `WebSecurityTests` |
 | Tokens | 256 random bits, stored as SHA-256, scopes, package lists, expiry, revocation, last use | `WebSecurityTests` |
+| Reading (`--private`) | every protocol route behind a token with the read or publish scope, a package outside its list answered as absent, names filtered from search and dependents, the site behind an account, no mirror, CDN or playground | `PrivateRegistryTests` |
 | Paths | blob keys never become paths (each blob is stored under the SHA-256 of its key), docs paths validated, the theme folder bounded | `WebSecurityTests` (12 traversal forms) |
 | Names | reserved names and prefixes, owners only, confusable names refused to others | `SignatureAndNameTests` |
+| Owners | owner.name published by its owner or members; language, reserved and look-alike owners refused; aliases one step, never published under nor depended on; an organisation keeps an admin; domain badge only once verified | `OwnerTests`, `FrogOwnerNameTests`, mutants M89 to M113 |
 | Limits | publishes counted per address before the token is read, and per account; Kestrel limits on bodies, forms, headers | `WebSecurityTests`, `ArchiveSecurityTests` |
+| AI skills | text only, checked by frog's rules on raw, folded and decoded text (two families refused, the rest flagged), the generated skill made again, served as sandboxed plain text, reports limited and counted only from distinct, aged, non-owner accounts and addresses | `AiSkillCheckTests`, `AiSkillFuzzTests` (bypasses: look-alike letters, split words, Markdown tricks, nested encodings), `AiSkillGuardTests`, `AiSkillProjectTests`, `AiSkillRegistryTests` |
 
 Fuzzing: `FuzzTests` mutate archives, package JSON, the lock, the token file, the signature header, Markdown and the
 publish route from fixed seeds (`FROGPKG_FUZZ_ITERATIONS` raises the count). It found two defects of the archive
@@ -220,7 +405,7 @@ reader that the existing tests had not, now fixed with regression tests.
 |---|---|
 | Options, command line | `Froglet.Registry/RegistryOptions.cs`, `Program.cs` |
 | Routes (v1, v2, site, docs), Kestrel limits | `RegistryApp.cs` |
-| Publish, tokens, keys, names, yank, the v1 index | `RegistryService.cs` |
+| Publish, tokens, keys, names, yank, the v1 index, what a pack brings (`PackContentsAsync`) | `RegistryService.cs`; the pack rules `Froglet.Packages/FrogPackRules.cs` |
 | Store (SQLite and Postgres, one SQL), every query | `Store/RegistryDb.cs`, `Store/Repository.cs` |
 | Blobs (disk, S3 with SigV4) | `Store/Blobs.cs` |
 | Docs jobs: documentation packages rendered, search, llms.txt | `Docs/DocBuilder.cs`; the package format `Froglet.Packages/FrogDocPackage.cs` |
@@ -229,3 +414,4 @@ reader that the existing tests had not, now fixed with regression tests.
 | HTML and Markdown safety, passwords, secrets | `Security/` |
 | Signatures, the doc model (shared with frog) | `Froglet.Packages/FrogSignatures.cs`, `FrogDocModel.cs` |
 | `frog doc`, `frog key`, `frog yank` | `Tools/FrogCli/Cli.Registry.cs` |
+| AI skills: reviews, reports, quarantine, notifications | `RegistryService.AiSkills.cs`, `RegistryApp.AiSkills.cs`, `Store/Repository.AiSkills.cs`; the checks `Froglet.Packages/FrogAiSkills.cs`, `FrogAiRules.cs` |

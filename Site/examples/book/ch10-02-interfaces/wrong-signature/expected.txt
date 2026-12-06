@@ -1,0 +1,7 @@
+error FLET1425: Method 'Player.score' must match the inherited signature.
+  --> main.flet:6:5
+  |
+6 |     fun score(): Float { return 1.5 }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,5 @@
+// The module the web build turns into scoring.js, tried on the VM first.
+import scoring.{score, grade};
+
+print(score(12, 4), grade(score(12, 4)))
+print(score(3, 0), grade(score(3, 0)))

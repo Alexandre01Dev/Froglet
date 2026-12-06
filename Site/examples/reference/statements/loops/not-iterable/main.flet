@@ -1,0 +1,1 @@
+for (letter in "frog") { print(letter) }                  // a String is not a collection

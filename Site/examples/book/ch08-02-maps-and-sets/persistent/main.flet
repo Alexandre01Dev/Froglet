@@ -1,0 +1,12 @@
+var history = PersistentList<String>()
+var v1 = history.add("draw a frog")
+var v2 = v1.add("colour it green")
+var v3 = v2.set(1, "colour it blue")
+print(v1)
+print(v2)
+print(v3)
+print(v2 == PersistentList<String>(["draw a frog", "colour it green"]))
+
+var empty = PersistentMap<String, Int>()
+var lives = empty.set("kat", 3).set("mo", 2)
+print(empty, lives, lives.get("kat", 0))

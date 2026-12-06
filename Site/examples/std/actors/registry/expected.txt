@@ -1,0 +1,4 @@
+[echo]
+echo: found by name
+ActorNameTaken An actor named 'echo' is already running.
+0

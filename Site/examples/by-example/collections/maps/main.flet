@@ -1,0 +1,9 @@
+var legs = {frog: 4, snake: 0, "giant spider": 8}
+legs["bird"] = 2
+legs.set("fish", 0)
+print(legs)
+print(legs["frog"], legs.containsKey("cat"), legs.length)
+legs.remove("snake")
+for (animal in legs) {
+    print(animal, legs[animal])
+}

@@ -1,0 +1,4 @@
+fun f(v: Any) {
+    print(v is List<String>)                     // tests only that v is a List
+}
+f([1, 2])

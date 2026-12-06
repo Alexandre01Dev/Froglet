@@ -1,0 +1,3 @@
+Frog(Kat, 4, true)
+Kat 4
+Frog(Mo, 4, false)

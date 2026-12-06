@@ -848,7 +848,7 @@ public sealed partial class StandardFunctionTests
         return il.Function!;
     }
 
-    private static IReadOnlyList<string> CompileWithRealTimeEvent(string source)
+    private static string[] CompileWithRealTimeEvent(string source)
     {
         FletHost host = new FletHostBuilder()
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)

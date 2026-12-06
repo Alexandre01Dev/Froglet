@@ -1,0 +1,9 @@
+fun describe(text: String): String { return "text ${text}" }
+fun describe(number: Int): String { return "number ${number}" }
+
+print(describe("lily"), describe(4))
+Any something = "pad"
+print(describe(something))
+something = 9
+print(describe(something))
+print(describe(something as Int))

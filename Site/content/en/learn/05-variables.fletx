@@ -1,0 +1,115 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/04-values"]}>
+        <p>
+            A program often needs to keep a value and use it later: a player's name, a score, a price. It gives the
+            value a name, and from then on uses the name. A name that holds a value is
+            a <Term id="variable">variable</Term>.
+        </p>
+
+        <h2>Giving a value a name</h2>
+        <p>
+            The word <code>var</code>, a name, an equal sign and a value make a variable. Writing a variable this
+            way is called <Term id="declaration">declaring</Term> it. After that, the name stands for the value
+            wherever you write it:
+        </p>
+        <Example id="learn/05-variables/naming"/>
+        <p>
+            Here the single equal sign does not mean "is equal to", as in mathematics: it means "put this value in
+            this name". To compare two values, use <code>==</code>, as the previous page showed.
+        </p>
+        <p>A name follows a few rules:</p>
+        <ul>
+            <li>it is made of letters, digits and the underscore <code>_</code>, and does not start with a
+                digit: <code>score2</code> is a name, <code>2score</code> is not;</li>
+            <li>capital letters count: <code>score</code> and <code>Score</code> are two different names;</li>
+            <li>it cannot be one of Froglet's own words, such as <code>var</code> or <code>if</code>;</li>
+            <li>by habit, a name of several words is written with a capital at each new word, as
+                in <code>playerName</code> or <code>pricePerTicket</code>.</li>
+        </ul>
+        <p>
+            Choose names that say what the value means. <code>age</code> is better than <code>a</code>: you will
+            read your program many more times than you write it.
+        </p>
+
+        <h2>Changing a variable</h2>
+        <p>
+            A variable can receive a new value: the name, an equal sign and the new value. This is
+            an <Term id="assignment">assignment</Term>. Its right side is worked out first, with the old value, and
+            then stored: <code>score = score + 5</code> adds 5 to the score. <code>score += 5</code> is a shorter way
+            to write the same thing, and <code>-=</code> and <code>*=</code> work the same way.
+        </p>
+        <Example id="learn/05-variables/changing"/>
+        <p>
+            A variable is declared once, with <code>var</code>. To change it, leave <code>var</code> out:
+            writing <code>var score</code> a second time is a mistake, because the name already exists.
+        </p>
+
+        <h2>Values that never change</h2>
+        <p>
+            Some values should never change while the program runs, such as the price of a ticket or the number of
+            days in a week. Declare them with <code>const</code> instead of <code>var</code>: they are
+            then <Term id="constant">constants</Term>.
+        </p>
+        <Example id="learn/05-variables/constant"/>
+        <p>Froglet refuses a program that tries to change a constant:</p>
+        <Example id="learn/05-variables/const-oops"/>
+        <p>
+            Using <code>const</code> when a value should not change is a way to ask Froglet to watch over it for you.
+        </p>
+
+        <h2>Writing the type</h2>
+        <p>
+            You can write the type a variable holds after its name and a colon. Froglet then checks every value put
+            in it:
+        </p>
+        <Example id="learn/05-variables/typed"/>
+        <p>
+            With a type written, putting a value of another type in the variable is refused before the program
+            runs, at the line where the mistake is:
+        </p>
+        <Example id="learn/05-variables/typed-oops"/>
+        <p>
+            Without a type, Froglet lets the variable take a value of any type, so the same mistake is found only
+            while the program runs, at the line where the wrong value is used. The program has
+            already printed <code>4</code> when it stops. A message found while running has a code starting
+            with <code>FLET2</code>, and the program ends there:
+        </p>
+        <Example id="learn/05-variables/untyped-oops"/>
+        <p>
+            This is why writing the types is a good habit: Froglet finds more mistakes, earlier, and the type tells
+            the next reader what the variable is for. The rest of this track writes them where they help.
+        </p>
+
+        <Note>
+            <strong>Exercise.</strong> To turn degrees Celsius into degrees Fahrenheit, multiply by 9, divide by 5
+            and add 32. Write a program with a variable <code>celsius</code> holding 20 and a
+            variable <code>fahrenheit</code> calculated from it, and print a sentence with both. Then
+            give <code>celsius</code> the value 25, calculate again and print again. (Multiply before you divide: with
+            Ints, dividing first would drop a remainder too early.)
+            <details>
+                <summary>Solution</summary>
+                <Example id="learn/05-variables/fahrenheit"/>
+                <p>
+                    Changing <code>celsius</code> does not change <code>fahrenheit</code> by itself: a variable holds a
+                    value, not a calculation, so the calculation is written again.
+                </p>
+            </details>
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>var name = value</code> declares a variable; <code>name = value</code> changes it; a single
+                equal sign stores, <code>==</code> compares.</li>
+            <li><code>+=</code>, <code>-=</code>, <code>*=</code> change a variable from its old value.</li>
+            <li><code>const</code> declares a value that cannot change.</li>
+            <li><code>var lives: Int = 3</code> writes the type, so that Froglet checks it before running.</li>
+            <li>A mistake found before running stops the whole program; one found while running stops it at that
+                line.</li>
+        </ul>
+        <p>Next: <Xref page="learn/06-decisions">Making decisions: if and else</Xref>.</p>
+    </Page>;
+}

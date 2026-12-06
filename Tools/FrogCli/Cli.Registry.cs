@@ -1,4 +1,5 @@
 using System.Text;
+using Froglet.CodeRun;
 using Froglet.Compilation;
 using Froglet.Hosting;
 using Froglet.Packages;
@@ -44,6 +45,8 @@ internal sealed partial class Cli
     /// </summary>
     private int Doc()
     {
+        if (BundledDoc() is { } bundled)
+            return bundled;
         string folder = _args.Positionals.FirstOrDefault() ?? Environment.CurrentDirectory;
         string? root = FrogProject.FindRoot(Path.GetFullPath(folder)) ??
             throw new FrogPackageException($"No {FletProjectManifest.DefaultFileName} in {DisplayPath(folder)} or above it.", "frog doc documents a library project.");
@@ -90,15 +93,13 @@ internal sealed partial class Cli
 
     // ───────────────────────────── runnable examples ─────────────────────────────
 
-    /// <summary>The instruction budget of one runnable example when frog publish checks it.</summary>
-    private const long ExampleInstructionBudget = 100_000_000;
-
     /// <summary>
     /// Runs every runnable example of the package's README and docs pages (<c>```froglet run</c>, FrogRunnableExamples)
-    /// against the package as it is about to be published, in the same kind of project the registry's pages run it in
-    /// (FrogRunnableWorkspace): each must compile and run, and print what its <c>```output</c> block says when it has
-    /// one. Returns how many were checked; a failure throws, so nothing is published. A package the browser cannot
-    /// run (capabilities, native code) has its examples shown without Run, and they are not run here either.
+    /// against the package as it is about to be published, with the runner the registry's pages use (CodeRunner: the
+    /// same workspace, instruction budget, virtual clock and absence of network, files and processes): each must give
+    /// what it says (its <c>```output</c> block, <c>exit=</c>, <c>expect=</c>), and one that declares a capability
+    /// must compile. Returns how many were checked; a failure throws, so nothing is published. A package the browser
+    /// cannot run (capabilities, native code) has its examples shown without Run, and they are not run here either.
     /// </summary>
     private int CheckRunnableExamples(FrogProject project, FrogPublisher.FrogPackPreview preview)
     {
@@ -128,58 +129,44 @@ internal sealed partial class Cli
             }
             packages.Add(new FrogRunnablePackage(locked.Name, locked.Version, locked.Integrity, archive));
         }
+        foreach (FrogRunnablePackage package in packages)
+        {
+            if (FrogRunnableWorkspace.WhyNotRunnable(package.Name, FrogFolderRegistry.Describe(package.Archive, out _)) is { } reason)
+            {
+                Warn($"{FrogFormat.Count(examples.Count, "runnable example", "runnable examples")} not checked, and shown without Run: {reason}");
+                return 0;
+            }
+        }
 
+        // Read as frog examples check and the docs site read them (expect=, exit=, caps=, norun on the fence), and run by
+        // the runner the registry's pages use: what passes here is what a reader sees.
+        HashSet<string> checkedPlaces = new(examples.Select(example => $"{example.Page}:{example.Line}"), StringComparer.Ordinal);
+        List<CodeRunExampleRead> reads = [.. pages.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .SelectMany(pair => CodeRunExampleReader.ReadMarkdown(pair.Key, pair.Value))
+            .Where(read => checkedPlaces.Contains(read.Origin))];
         string root = Path.Combine(Path.GetTempPath(), "frog-examples-" + Guid.NewGuid().ToString("N"));
         try
         {
-            foreach (FrogRunnablePackage package in packages)
+            CodeRunner runner = new(root, packages);
+            foreach (CodeRunExampleRead read in reads)
             {
-                if (FrogRunnableWorkspace.WhyNotRunnable(package.Name, FrogFolderRegistry.Describe(package.Archive, out _)) is { } reason)
+                if (read.Example is not { } example)
                 {
-                    Warn($"{FrogFormat.Count(examples.Count, "runnable example", "runnable examples")} not checked, and shown without Run: {reason}");
-                    return 0;
+                    throw new FrogPackageException($"The runnable example at {read.Origin} is not valid; nothing was published:\n  {read.Error}",
+                        "Fix its fence: frog help examples lists the words it takes.");
+                }
+                foreach (ExampleOutcome outcome in CheckExample(example, runner, onlyTiers: null).Where(outcome => outcome.Failed))
+                {
+                    throw new FrogPackageException($"The runnable example at {read.Origin} fails: {outcome.Detail}\nNothing was published.",
+                        "Fix the example or its ```output block, or mark it norun on its fence.");
                 }
             }
-            string entry = FrogRunnableWorkspace.Prepare(root, packages);
-            foreach (FrogRunnableExample example in examples)
-            {
-                File.WriteAllText(entry, example.Code);
-                StringWriter output = new();
-                using HttpFletModule http = new(new FletEventLoop());
-                FletCompilationResult compilation = FletCompilation.Create(example.Code, entry).Compile(CreateHost(output, null, http));
-                string where = $"{example.Page}:{example.Line}";
-                if (!compilation.IsSuccess)
-                {
-                    throw new FrogPackageException($"The runnable example at {where} does not compile; nothing was published:\n" +
-                        string.Join("\n", compilation.Diagnostics.Take(6).Select(diagnostic => "  " + diagnostic)),
-                        "Fix the example (or its ```output block), or remove 'run' from its fence.");
-                }
-                using FletVirtualMachine machine = new(compilation.Module!, CreateHost(output, null, http));
-                FletExecutionResult result = machine.Execute(new FletExecutionOptions { InstructionBudget = ExampleInstructionBudget });
-                if (!result.IsSuccess)
-                {
-                    throw new FrogPackageException($"The runnable example at {where} fails when it runs; nothing was published:\n  {result.Error}",
-                        "Fix the example, or remove 'run' from its fence.");
-                }
-                if (example.ExpectedOutput is { } expected && !FrogRunnableExamples.SameOutput(output.ToString(), expected))
-                {
-                    throw new FrogPackageException($"The runnable example at {where} prints something else than its ```output block; " +
-                        $"nothing was published.\n  expected: {Shorten(expected)}\n  printed:  {Shorten(output.ToString())}",
-                        "Update the ```output block, or the example.");
-                }
-            }
-            return examples.Count;
+            return reads.Count;
         }
         finally
         {
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
-        }
-
-        static string Shorten(string text)
-        {
-            string line = text.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "⏎", StringComparison.Ordinal);
-            return line.Length > 160 ? line[..160] + "…" : line;
         }
     }
 
@@ -210,7 +197,7 @@ internal sealed partial class Cli
             {
                 if (!File.Exists(path))
                     throw new FrogPackageException($"No signing key at {DisplayPath(path)}.", "Create one with: frog key generate");
-                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(File.ReadAllText(path)));
+                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(await File.ReadAllTextAsync(path)));
                 _out.Line(Convert.ToBase64String(publicKey));
                 _out.Line(_out.Dim(FrogSignatures.Fingerprint(publicKey)));
                 return 0;
@@ -219,11 +206,11 @@ internal sealed partial class Cli
             {
                 if (!File.Exists(path))
                     throw new FrogPackageException($"No signing key at {DisplayPath(path)}.", "Create one with: frog key generate");
-                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(File.ReadAllText(path)));
+                byte[] publicKey = FrogSignatures.PublicKeyOf(FrogSignatures.ParsePrivateKey(await File.ReadAllTextAsync(path)));
                 using RegistryScope scope = new(OpenRegistry(TryLoadProject()));
                 if (scope.Registry is not FrogHttpRegistry http)
                     throw new FrogPackageException("Keys are registered on an HTTP registry (frogpkg).", "Pass --registry <url>.");
-                await http.RegisterKeyAsync(Convert.ToBase64String(publicKey), _args.Value("label"), Token());
+                await http.RegisterKeyAsync(Convert.ToBase64String(publicKey), _args.Value("label"), Token(scope.Registry));
                 Succeed("Registered the signing key", [FrogSignatures.Fingerprint(publicKey), "on " + DisplayRegistry(scope.Registry)]);
                 return 0;
             }
@@ -262,7 +249,7 @@ internal sealed partial class Cli
         using RegistryScope scope = new(OpenRegistry(TryLoadProject()));
         if (scope.Registry is not FrogHttpRegistry http)
             throw new FrogPackageException("Yanking goes through an HTTP registry (frogpkg).", "Pass --registry <url>.");
-        await http.YankAsync(name, version, undo, Token());
+        await http.YankAsync(name, version, undo, Token(scope.Registry));
         Succeed(undo ? $"Restored {name} {version}" : $"Yanked {name} {version}",
         [
             undo

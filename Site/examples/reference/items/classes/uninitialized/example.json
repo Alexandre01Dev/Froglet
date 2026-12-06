@@ -1,0 +1,1 @@
+{ "id": "reference/items/classes/uninitialized", "expectCodes": ["FLET1433"], "expectExit": 1 }

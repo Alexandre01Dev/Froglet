@@ -1,0 +1,1 @@
+{ "id": "reference/lexical/strings/unclosed-interpolation", "expectCodes": ["FLET1006","FLET1103","FLET1109"], "expectExit": 1 }

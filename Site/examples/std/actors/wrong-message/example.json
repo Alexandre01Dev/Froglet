@@ -1,0 +1,7 @@
+{
+  "id": "std/actors/wrong-message",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1216"
+  ]
+}

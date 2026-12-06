@@ -1,0 +1,8 @@
+type UserId = Int
+type OrderId = Int
+
+fun find(id: UserId): String { return "user " + str(id.value) }
+
+OrderId order = OrderId(7)
+print(find(order))
+print(find(7))

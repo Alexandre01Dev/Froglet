@@ -1,0 +1,10 @@
+var issued = 0
+
+export fun nextTicket(): String {
+    issued += 1
+    return "T-${issued}"
+}
+
+export fun ticketsIssued(): Int {
+    return issued
+}

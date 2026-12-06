@@ -14,7 +14,7 @@ public sealed class CastHoverTests : IDisposable
 {
     private const int Timeout = 120_000;
 
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-casts-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-casts-");
 
     private const string Source = """
         class Base { var hp: Int = 1; }

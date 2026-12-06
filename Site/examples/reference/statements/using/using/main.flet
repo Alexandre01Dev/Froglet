@@ -1,0 +1,14 @@
+class Session : Disposable {
+    var name: String = ""
+    init(name: String) {
+        this.name = name
+        print("open", name)
+    }
+    fun dispose() { print("dispose", this.name) }
+}
+using Session a = Session("a") {
+    print("work with", a.name)
+}
+using var b = Session("b") {                 // the type comes from the value
+    print("work with", b.name)
+}

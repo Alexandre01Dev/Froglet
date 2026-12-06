@@ -352,6 +352,85 @@ public sealed class RegistryDb : IAsyncDisposable
           count BIGINT NOT NULL,
           PRIMARY KEY (package, version, day));
         """,
+        // 2: owners (Docs/FROGPKG.md, "Owners"). Packages are named owner.name; an owner is an account or an
+        // organisation (one namespace for both); a verified domain is a badge on the owner; an old name is an alias.
+        $"""
+        CREATE TABLE organisations (
+          id {Dialect.Identity},
+          name TEXT NOT NULL UNIQUE,
+          display_name TEXT,
+          created_at BIGINT NOT NULL);
+        CREATE TABLE organisation_members (
+          organisation_id BIGINT NOT NULL REFERENCES organisations(id),
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          role TEXT NOT NULL,
+          added_at BIGINT NOT NULL,
+          PRIMARY KEY (organisation_id, user_id));
+        CREATE INDEX organisation_members_user ON organisation_members(user_id);
+        CREATE TABLE owner_domains (
+          owner TEXT PRIMARY KEY,
+          domain TEXT NOT NULL,
+          challenge TEXT NOT NULL,
+          requested_at BIGINT NOT NULL,
+          verified_at BIGINT,
+          verified_by TEXT);
+        CREATE TABLE package_aliases (
+          alias TEXT PRIMARY KEY,
+          target TEXT NOT NULL,
+          created_at BIGINT NOT NULL,
+          created_by TEXT);
+        CREATE INDEX package_aliases_target ON package_aliases(target);
+        """,
+        // 3: the terminal commands of a package's latest release (Docs/PACKAGES.md, "Command-line tools"), their names
+        // separated by spaces, for search and the cards; written with latest, empty until the package's next publish
+        // or yank.
+        """
+        ALTER TABLE packages ADD COLUMN commands TEXT;
+        """,
+        // 4: AI skills (Docs/FROGPKG.md, "AI skills"). Each published skill's review as the rules made it, the reports
+        // readers send about a skill, the quarantine of a skill (automatic or by an administrator), and the
+        // notifications its owners get.
+        $"""
+        CREATE TABLE skill_reviews (
+          package TEXT NOT NULL,
+          version TEXT NOT NULL,
+          skill TEXT NOT NULL,
+          origin TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          review_json TEXT NOT NULL,
+          PRIMARY KEY (package, version, skill));
+        CREATE TABLE skill_reports (
+          id {Dialect.Identity},
+          package TEXT NOT NULL,
+          version TEXT NOT NULL,
+          skill TEXT NOT NULL,
+          reporter_id BIGINT NOT NULL REFERENCES users(id),
+          reporter_created_at BIGINT NOT NULL,
+          ip TEXT,
+          reason TEXT NOT NULL,
+          created_at BIGINT NOT NULL);
+        CREATE UNIQUE INDEX skill_reports_once ON skill_reports(package, version, skill, reporter_id);
+        CREATE INDEX skill_reports_reporter ON skill_reports(reporter_id, created_at);
+        CREATE TABLE skill_quarantine (
+          package TEXT NOT NULL,
+          version TEXT NOT NULL,
+          skill TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          created_at BIGINT NOT NULL,
+          created_by TEXT NOT NULL,
+          released_at BIGINT,
+          released_by TEXT,
+          PRIMARY KEY (package, version, skill));
+        CREATE TABLE notifications (
+          id {Dialect.Identity},
+          user_id BIGINT NOT NULL REFERENCES users(id),
+          created_at BIGINT NOT NULL,
+          kind TEXT NOT NULL,
+          target TEXT NOT NULL,
+          text TEXT NOT NULL,
+          read_at BIGINT);
+        CREATE INDEX notifications_user ON notifications(user_id, created_at);
+        """,
     ];
 
     /// <summary>Brings the schema to the current version; safe to call from every node at start.</summary>

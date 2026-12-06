@@ -1,0 +1,7 @@
+{
+  "id": "std/core/clamp-bad-bounds",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET3002"
+  ]
+}

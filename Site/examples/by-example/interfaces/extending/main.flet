@@ -1,0 +1,16 @@
+interface Named {
+    fun name(): String
+}
+
+interface Greeter : Named {
+    fun greet(): String
+}
+
+class Toad : Greeter {
+    fun name(): String { return "Mo" }
+    fun greet(): String { return "hello from ${this.name()}" }
+}
+
+Greeter g = Toad()
+Named n = g
+print(g.greet(), "/", n.name())

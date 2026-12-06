@@ -1,0 +1,4 @@
+interface Named {
+    var name: String
+}
+print("never")

@@ -1,0 +1,7 @@
+var events = SortedMap()
+events.set(1200, "lunch")
+events.set(900, "wake up")
+events.set(1800, "dinner")
+print(events, events.first, events.last)
+print(events.floor(1300), events.ceiling(1300), events.get(events.floor(1300)))
+print(events.range(900, 1800), events.containsKey(900), events.remove(900), events.length)

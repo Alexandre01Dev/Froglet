@@ -1,0 +1,18 @@
+interface Shape {
+    fun area(): Float
+}
+
+interface Solid : Shape {
+    fun volume(height: Float): Float
+}
+
+class Square : Solid {
+    var side: Float
+    init(side: Float) { this.side = side }
+    fun area(): Float { return this.side * this.side }
+    fun volume(height: Float): Float { return this.area() * height }
+}
+
+Shape s = Square(2.0)
+Solid d = Square(3.0)
+print(s.area(), d.volume(2.0), d is Shape)

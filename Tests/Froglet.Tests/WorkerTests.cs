@@ -468,6 +468,33 @@ public sealed class WorkerTests
     }
 
     [Fact(Timeout = TestTimeout)]
+    public async Task OnLinuxEveryPlacementIsAppliedNotRefused()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        // Each placement goes through libc (sched_setaffinity, or setpriority on gettid's thread): a call the system
+        // refuses, or one that does not bind, shows as "the system refused the placement".
+        string output = await Run("""
+            fun id(n: Int): Int { return n; }
+            fun main() {
+                var fast = Worker.spawn(id, 1, affinity: Affinity.Performance);
+                var slow = Worker.spawn(id, 2, affinity: Affinity.Efficiency);
+                var pinned = Worker.spawn(id, 3, affinity: Affinity.Core(0));
+                print(await fast.join() + await slow.join() + await pinned.join());
+                print(fast.placement());
+                print(slow.placement());
+                print(pinned.placement());
+            }
+            main().detach();
+            """);
+
+        string[] lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("6", lines[0]);
+        Assert.All(lines[1..], line => Assert.DoesNotContain("refused", line, StringComparison.Ordinal));
+        Assert.Equal("core 0", lines[3]);
+    }
+
+    [Fact(Timeout = TestTimeout)]
     public async Task ACoreThatDoesNotExistIsRefusedBeforeAThreadStarts()
     {
         string output = await Run("""

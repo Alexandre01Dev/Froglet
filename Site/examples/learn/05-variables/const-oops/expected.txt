@@ -1,0 +1,6 @@
+error FLET1206: Cannot assign to constant 'pricePerTicket'.
+  --> main.flet:2:1
+  |
+2 | pricePerTicket = 6
+  | ^^^^^^^^^^^^^^
+error: Compilation failed: 1 error

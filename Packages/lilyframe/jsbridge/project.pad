@@ -1,0 +1,20 @@
+// project.pad — lilyframe.jsbridge, LilyFrame's JavaScript worlds for Froglet.
+project lilyframe.jsbridge {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "JavaScript worlds from Froglet: QuickJS and LilyFrame's emulated DOM, behind LilyFrame's JS bridge C API (lilyframe_jsbridge.h), bound by frog bind"
+    license     = "AGPL-3.0-only"
+    keywords    = ["javascript", "quickjs", "dom", "lilyframe", "ffi"]
+
+    // The library is LilyFrame's native/lilyframe-jsbridge, built by `cargo build --release` for each platform
+    // (Packages/lilyframe/build-natives.sh puts it in native/<platform>/ before a publish; it is not committed).
+    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+
+    include std
+    capabilities ffi
+
+    native lilyframe_jsbridge {
+        linux-x64 = "native/linux-x64/liblilyframe_jsbridge.so"
+        win-x64   = "native/win-x64/lilyframe_jsbridge.dll"
+    }
+}

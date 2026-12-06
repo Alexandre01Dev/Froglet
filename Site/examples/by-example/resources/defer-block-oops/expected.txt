@@ -1,0 +1,14 @@
+error FLET1103: Expected ColonToken, found NewLineToken.
+  --> main.flet:3:25
+  |
+3 |         print("closing")
+  |                         ^
+
+error FLET1102: Expected an expression, found '
+'.
+  --> main.flet:3:25
+  |
+3 |         print("closing")
+  |                         ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

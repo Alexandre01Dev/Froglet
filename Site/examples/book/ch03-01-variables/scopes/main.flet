@@ -1,0 +1,24 @@
+var level = 1                       // top level: visible below, and in functions
+
+fun describe(level: Int) {          // a parameter hides the top-level variable
+    print("parameter:", level)
+}
+
+fun bump() {
+    level += 1                      // assigns the top-level variable
+}
+
+describe(5)
+bump()
+print("top level:", level)
+
+if (level > 1) {
+    var level = 100                 // a block may declare the same name again
+    print("inside the block:", level)
+}
+print("after the block:", level)
+
+for (i in 0..3) {
+    const square = i * i            // a fresh constant on each iteration
+    print(i, square)
+}

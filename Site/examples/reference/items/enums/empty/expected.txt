@@ -1,0 +1,7 @@
+error FLET1252: Enum 'Nothing' must declare at least one variant.
+  --> main.flet:1:1
+  |
+1 | enum Nothing { }
+  | ^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

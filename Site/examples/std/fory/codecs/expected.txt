@@ -1,0 +1,5 @@
+Json (application/json): 28 bytes
+Binary (application/vnd.apache.fory.xlang): 32 bytes
+Ok({"x":1,"y":2,"label":"pond"})
+Ok(Point(3, 4, lily))
+Err(Error(FLET3302): JSON at $.x: expected a number for Float.)

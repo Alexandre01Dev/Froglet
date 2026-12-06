@@ -1,0 +1,13 @@
+record Person { name: String, age: Int }
+
+fun greet(p: Person): String {
+    return match (p) {
+        Person { age: 0 } => "welcome, newborn",
+        Person { name: "Ada", age } => "Ada, ${age} years",
+        Person { name } => "hello ${name}"
+    }
+}
+
+print(greet(Person(name: "Kit", age: 0)))
+print(greet(Person(name: "Ada", age: 37)))
+print(greet(Person(name: "Mo", age: 5)))

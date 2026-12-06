@@ -1,0 +1,11 @@
+fun demo() {
+    var first = 1
+    ref alias = first
+    alias = 5
+    print(first)
+    var list = [10, 20, 30]
+    ref var middle = list[1]
+    middle += 1
+    print(list)
+}
+demo()

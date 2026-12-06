@@ -1,0 +1,3 @@
+30 too small
+60 too big
+42 correct

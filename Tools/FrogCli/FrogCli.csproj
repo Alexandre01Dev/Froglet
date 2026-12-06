@@ -46,6 +46,8 @@
     <ProjectReference Include="../../Froglet.Fory/Froglet.Fory.csproj" />
     <ProjectReference Include="../../Froglet.Packages/Froglet.Packages.csproj" />
     <ProjectReference Include="../../Froglet.Packages.Native/Froglet.Packages.Native.csproj" />
+    <!-- frog examples check and frog publish's example checks (Cli.Examples.cs): the runner pages use. -->
+    <ProjectReference Include="../../Froglet.CodeRun/Froglet.CodeRun.csproj" />
     <!-- frog mcp / frog ai skills (Cli.Ai.cs): the MCP server on the language server's engine. -->
     <ProjectReference Include="../FrogletMcp/FrogletMcp.csproj" />
     <!-- frog debug (Cli.Debug.cs): the Debug Adapter Protocol server on the VM. -->
@@ -60,6 +62,18 @@
   <ItemGroup>
     <Content Include="../../Editors/Languages/**/language.json;../../Editors/Languages/**/*.fgram;../../Editors/Languages/*/runtime/**/*.flet"
              Link="languages/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- MOSS files as typed Froglet modules (include "app.moss" as s;), with LilyFrame's MOSS compiler when its tree is
+       there: LILYFRAME_ROOT or -p:LilyFrameRoot= picks a checkout, -p:FrogletMoss=false leaves it out. Without it a
+       .moss include reports FLET1280 (no provider). -->
+  <PropertyGroup>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\LillyFrame\src')">$(MSBuildThisFileDirectory)..\..\..\LillyFrame</LilyFrameRoot>
+    <FrogletMoss Condition="'$(FrogletMoss)' == '' and '$(LilyFrameRoot)' != '' and Exists('$(LilyFrameRoot)\src\LilyFrame.Style\LilyFrame.Style.csproj')">true</FrogletMoss>
+    <DefineConstants Condition="'$(FrogletMoss)' == 'true'">$(DefineConstants);FROGLET_MOSS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FrogletMoss)' == 'true'">
+    <ProjectReference Include="../../Froglet.Moss/Froglet.Moss.csproj" />
   </ItemGroup>
   <!-- mimalloc's sources beside the tool (Froglet/Compilation/C/FletCMimalloc.cs): a native build compiles them next to
        the runtime. 1.5 MB of C, MIT (ThirdParty/mimalloc/README-FROGLET.md). -->

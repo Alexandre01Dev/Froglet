@@ -1,0 +1,25 @@
+error FLET1103: Expected IdentifierToken, found InKeyword.
+  --> main.flet:2:7
+  |
+2 | const in = 3
+  |       ^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:7
+  |
+2 | const in = 3
+  |       ^^
+
+error FLET1102: Expected an expression, found 'in'.
+  --> main.flet:2:7
+  |
+2 | const in = 3
+  |       ^^
+
+error FLET1107: The left side of an assignment must be a variable, field, or index.
+  --> main.flet:2:7
+  |
+2 | const in = 3
+  |       ^
+error: Compilation failed: 4 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

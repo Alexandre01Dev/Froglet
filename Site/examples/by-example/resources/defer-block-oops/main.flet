@@ -1,0 +1,6 @@
+fun work() {
+    defer {
+        print("closing")
+    }
+    print("working")
+}

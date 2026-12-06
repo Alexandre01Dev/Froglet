@@ -15,7 +15,8 @@ const properties = manifest.contributes.configuration.properties;
 const executableSettings = Object.keys(properties).filter((name) => /\.(path|adapterPath)$/.test(name));
 
 test("every setting naming a program is restricted in untrusted folders", () => {
-  assert.deepEqual(executableSettings.sort(), ["froglet.cli.path", "froglet.debug.adapterPath", "froglet.lsp.path"]);
+  assert.deepEqual(executableSettings.sort(),
+    ["froglet.cli.path", "froglet.debug.adapterPath", "froglet.lsp.path", "froglet.pond.path"]);
   const trust = manifest.capabilities.untrustedWorkspaces;
   assert.equal(trust.supported, "limited");
   assert.ok(trust.description.length > 40);
@@ -35,6 +36,10 @@ test("processes start only where the folder's trust and the user's consent are c
       "vscode.ProcessExecution", // "Build the Server" in a froglet checkout, on the user's click, behind requireTrust
     ]],
     ["extension.js", ["vscode.ProcessExecution"]], // the Run command, behind requireTrust
+    ["pond-server.js", ["child_process.spawn"]], // `pond view --serve`, from home, no shell; its caller checks trust
+    // Terminals the user sees, on their click: `frog tool install frogengine.pond`, or pond's `stats` so that frog
+    // asks its native-code question there. Fixed words, no shell.
+    ["pond-preview.js", ["vscode.createTerminal"]],
   ]);
   const source = path.join(__dirname, "..", "src");
   for (const file of fs.readdirSync(source).filter((name) => name.endsWith(".js"))) {
@@ -48,6 +53,10 @@ test("processes start only where the folder's trust and the user's consent are c
     }
     for (const call of text.matchAll(/\bvscode\.(ProcessExecution|ShellExecution|CustomExecution)\b/g)) {
       used.push(`vscode.${call[1]}`);
+    }
+    // A terminal runs a program too (its shell, or shellPath).
+    if (/\bcreateTerminal\s*\(/.test(text)) {
+      used.push("vscode.createTerminal");
     }
     assert.deepEqual([...new Set(used)], allowed.get(file) ?? [], `${file} starts processes in a way this test does not know`);
   }
@@ -66,4 +75,20 @@ test("processes start only where the folder's trust and the user's consent are c
   const facts = client.slice(client.indexOf("async function launchFacts"));
   assert.match(facts.slice(0, facts.indexOf("\n}\n")), /resolve\.findDotnet\([^)]*\)[\s\S]*execFile\(\s*dotnet,[\s\S]*cwd: os\.homedir\(\)/,
     "dotnet --list-runtimes runs the dotnet found outside the folder, from home");
+
+  // pond: never started in an untrusted folder, whichever pond was found; the folder's choices asked about once; from
+  // home, without a shell; terminals only for the two fixed commands.
+  const preview = fs.readFileSync(path.join(source, "pond-preview.js"), "utf8");
+  const show = preview.slice(preview.indexOf("  async show(root)"), preview.indexOf("  status(message"));
+  assert.ok(show.indexOf("vscode.workspace.isTrusted") > 0
+    && show.indexOf("vscode.workspace.isTrusted") < show.indexOf("this.pool.get"), "pond must start only when trusted");
+  assert.match(preview, /consentToFolderChoice\(this\.context, root, resolved, "pond"\)/);
+  assert.deepEqual([...preview.matchAll(/this\.runInTerminal\(([^;]*)\);/g)].map((call) => call[1].replace(/\s+/g, " ")), [
+    "\"pond: native code\", error.pond.command, [...error.pond.args, \"stats\"], root",
+    "\"Install pond\", resolved.frog, [\"tool\", \"install\", pond.POND_PACKAGE], os.homedir()",
+  ]);
+  const terminal = preview.slice(preview.indexOf("  runInTerminal("));
+  assert.match(terminal.slice(0, terminal.indexOf("\n  }\n")), /createTerminal\(\{ name, shellPath: command, shellArgs: args, cwd \}\)/);
+  const pondServer = fs.readFileSync(path.join(source, "pond-server.js"), "utf8");
+  assert.match(pondServer, /cwd: os\.homedir\(\),[\s\S]{0,200}shell: false/);
 });

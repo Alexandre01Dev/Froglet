@@ -1,0 +1,5 @@
+var total: Int = 0
+for (n in 1..101) {
+    total += n
+}
+print("1 + 2 + ... + 100 =", total)

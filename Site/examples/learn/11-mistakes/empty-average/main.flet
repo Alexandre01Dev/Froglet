@@ -1,0 +1,11 @@
+fun average(scores: List<Int>): Int {
+    var total: Int = 0
+    for (score in scores) {
+        total += score
+    }
+    return total / scores.length
+}
+
+List<Int> noScores = []
+print(average([4, 8, 6]))
+print(average(noScores))

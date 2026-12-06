@@ -1,0 +1,11 @@
+record Pet {
+    name: String,
+    kind: String,
+    age: Int
+}
+
+var rex: Pet = Pet(name: "Rex", kind: "dog", age: 3)
+var olderRex: Pet = rex with { age: 4 }
+print(rex)
+print(olderRex)
+print(rex == Pet(name: "Rex", kind: "dog", age: 3))

@@ -1,0 +1,8 @@
+include std.json as json;
+
+try {
+    var doc = json.parse("{name: 1}")
+} catch (e: Error) {
+    print(e.code)
+}
+var doc = json.parse("[1, 2,]")

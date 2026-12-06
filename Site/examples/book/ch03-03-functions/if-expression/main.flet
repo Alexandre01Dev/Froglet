@@ -1,0 +1,8 @@
+fun sign(n: Int): String {
+    return if (n > 0) "positive" else if (n < 0) "negative" else "zero"
+}
+print(sign(5), sign(-2), sign(0))
+
+const score = 7
+const grade = if (score >= 5) "pass" else "fail"
+print(grade)

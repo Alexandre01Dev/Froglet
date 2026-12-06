@@ -1,0 +1,4 @@
+box 2
+box 6
+tile 2
+box 2

@@ -1,0 +1,15 @@
+fun describe(temperature: Int): String {
+    if (temperature < 0) {
+        return "freezing"
+    } else if (temperature < 15) {
+        return "cold"
+    } else if (temperature < 25) {
+        return "mild"
+    } else {
+        return "hot"
+    }
+}
+print(describe(-5), describe(10), describe(20), describe(30))
+
+const label = if (describe(20) == "mild") "pleasant" else "not so"   // if as an expression
+print(label)

@@ -1,0 +1,4 @@
+last word
+true value: null
+ChannelClosed This Channel is closed and empty.
+ChannelClosed This Channel is closed.

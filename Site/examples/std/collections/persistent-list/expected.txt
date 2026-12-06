@@ -1,0 +1,2 @@
+0 PersistentList[lily] PersistentList[lily, reed] PersistentList[lotus, reed]
+PersistentList[lily] reed true reed

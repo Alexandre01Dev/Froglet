@@ -1,0 +1,2 @@
+git exited with 0
+a failing command: 1

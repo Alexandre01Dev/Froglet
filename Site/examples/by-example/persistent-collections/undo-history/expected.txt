@@ -1,0 +1,4 @@
+now: PersistentList[Title, first line]
+version 0 PersistentList[]
+version 1 PersistentList[title]
+version 2 PersistentList[title, first line]

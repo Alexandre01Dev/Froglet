@@ -1,0 +1,7 @@
+error FLET1104: Expected a block after 'while'.
+  --> main.flet:2:15
+  |
+2 | while (i < 3) i += 1;
+  |               ^
+error: Compilation failed: 1 error
+  → frog explain FLET1104 shows why, with an example and its fix.

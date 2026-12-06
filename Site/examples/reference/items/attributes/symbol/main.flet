@@ -1,0 +1,6 @@
+@symbol("geo_circle_area")
+export fun circleArea(radius: Float): Float {
+    return 3.14159 * radius * radius
+}
+
+print(circleArea(2.0))

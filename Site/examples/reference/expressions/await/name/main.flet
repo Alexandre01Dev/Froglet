@@ -1,0 +1,2 @@
+var await = 3                             // followed by an operator: a name
+print(await + 1)

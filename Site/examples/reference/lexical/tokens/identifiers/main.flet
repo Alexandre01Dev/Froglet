@@ -1,0 +1,6 @@
+var score = 1
+var Score = 2           // another name: case matters
+var _hidden = 3
+var player2 = 4
+var λ = 5               // any Unicode letter
+print(score, Score, _hidden, player2, λ)

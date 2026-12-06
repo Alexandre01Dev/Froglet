@@ -1,0 +1,7 @@
+error FLET1201: Variable 'total' is already declared.
+  --> main.flet:2:5
+  |
+2 | var total = 2
+  |     ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1201 shows why, with an example and its fix.

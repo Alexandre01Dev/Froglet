@@ -1,0 +1,10 @@
+include shapes as sh
+
+sh.Size door = sh.Size(width: 1, height: 2)
+print(door, sh.kind(door))
+print(sh.kind(door) == sh.Kind.Tall)
+
+sh.Canvas canvas = sh.Canvas()
+canvas.draw(door)
+canvas.draw(sh.Size(width: 3, height: 3))
+print("drawn", canvas.drawn)

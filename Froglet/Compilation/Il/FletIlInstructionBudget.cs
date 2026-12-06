@@ -66,8 +66,7 @@ public sealed class FletIlInstructionBudget(long limit)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Consume(int instructionCount)
     {
-        if (instructionCount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(instructionCount));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instructionCount);
         if (_executedInstructions > _activeLimit - instructionCount)
             throw new FletIlInstructionBudgetExceededException(_activeLimit, _executedInstructions);
         _executedInstructions += instructionCount;

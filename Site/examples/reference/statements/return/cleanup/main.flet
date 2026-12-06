@@ -1,0 +1,11 @@
+class Lock : Disposable {
+    fun dispose() { print("dispose runs") }
+}
+fun save(): Int {
+    defer print("defer runs last")
+    using Lock lock = Lock() {
+        return 1                             // evaluated first, then the cleanup
+    }
+    return 0
+}
+print(save())

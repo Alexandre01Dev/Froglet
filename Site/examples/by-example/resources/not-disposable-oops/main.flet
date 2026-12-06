@@ -1,0 +1,5 @@
+class Plain {}
+
+using var p = Plain() {
+    print("hi")
+}

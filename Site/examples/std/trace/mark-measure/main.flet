@@ -1,0 +1,17 @@
+include std.trace as trace;
+
+fun step(): Int {
+    var sum = 0
+    for (i in 1..1001) {
+        sum += i
+    }
+    return sum
+}
+
+trace.mark("level loaded", "42 rooms")
+var total = 0
+trace.measure("physics", fun() {
+    total = step()
+})
+print("sum:", total)
+print("report written:", trace.report("the player asked"))

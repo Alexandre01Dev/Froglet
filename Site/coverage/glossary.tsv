@@ -1,0 +1,89 @@
+id	term	definition
+actor	actor	An async loop over its own mailbox, with private state, from std.actors; it handles one message at a time.
+algorithm	algorithm	A precise method for solving a problem, step by step, such as binary search.
+annotation	annotation	A line starting with `@` before a declaration, such as `@allow(...)`, that tells the compiler or a tool something about it.
+argument	argument	A value given to a function when it is called, received by one of its parameters.
+assignment	assignment	Storing a new value in an existing variable, written `name = value`.
+async-function	async function	A function that awaits, or is declared async; its callers receive a Future of its result.
+block	block	Lines between braces `{ }` that belong together, such as the body of an `if`, a loop or a function.
+bool	bool	The type `Bool`, whose only values are `true` and `false`.
+bug	bug	A mistake in a program.
+call	call	Running a function by writing its name followed by parentheses holding its arguments.
+capability	capability	A permission a project must state before its program may reach something outside it, such as files or the network.
+capture-cell	capture cell	The shared storage a captured variable lives in, so that the enclosing function and its closures read and write one variable.
+class	class	A type whose values are objects with an identity and fields that can change; variables share an object rather than copy it.
+closure	closure	A function value together with the variables it captured from the code around it, which it shares with that code.
+command	command	One line typed in a terminal and confirmed with Enter.
+command-line-option	command line option	A word that starts with -- (or one -) given to a command to change what it does: a flag such as --plain, or an option with a value such as --port 8080.
+comment	comment	A note for people in a program, starting with `//`, which the computer skips.
+compile-error	compile error	A mistake the compiler finds before the program runs; nothing runs, and its code starts with FLET1.
+compiler	compiler	The part of `frog` that reads and checks the whole program before it runs.
+component	component	In a .fletx file, a function that returns a Node, written as a tag whose name starts with a capital letter.
+condition	condition	A question whose answer is a Bool, such as `age >= 18`, that decides what an `if` or a `while` does.
+constant	constant	A name declared with `const`, whose value cannot change.
+contextual-word	contextual word	An identifier that the language reads as a word in one position only, such as `record` before a type name, and that stays a name everywhere else.
+contract	contract	A type written on a variable, parameter, result or field, which every value reaching that place is checked against, when the program compiles and, for a value of unknown type, when it runs.
+declaration	declaration	The line that creates a name, such as `var score = 0` or `fun greet() { }`.
+diagnostic	diagnostic	A message from the compiler or the runtime with a severity, a stable code such as FLET1202, a position in the source and an explanation.
+diagnostic-code	diagnostic code	The code at the start of an error message, such as `FLET1202`, which names the kind of mistake.
+edition	edition	The set of rules a file is checked under: gradual, the default, or strict.
+element	element	One of the values held in a list.
+enum	enum	A type whose values are one of a closed list of named cases, its variants, declared with `enum`.
+environment-variable	environment variable	A named text value the operating system hands to every program it starts, such as PATH or NO_COLOR. A program reads it to change how it behaves without a command-line option.
+escape	escape	A backslash and a character inside a String that stand for a special character, such as `\n` for a line break.
+event	event	A typed signal declared with event, sent with emit, and received by every on handler for it.
+exhaustive	exhaustive	Said of a match that has an arm for every value its subject can have, which the compiler checks.
+exit-code	exit code	The number a program gives back to whatever started it when it ends: 0 when it succeeded, another number to say what went wrong. Shells show it as $? (or $LASTEXITCODE in PowerShell).
+extern	extern	A declaration of a function of a C library: its Froglet signature, with no body.
+field	field	One named value inside a record, such as the `name` of a `Pet`.
+float	float	The type `Float`: a number written with a decimal point, such as `3.5`.
+function	function	A piece of work that has a name, run by calling it.
+future	future	A value that is not ready yet: a Future<T> completes once, with a value or an error, and await waits for it.
+gradual-typing	gradual typing	A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used.
+index	index	The position of an element in a list, counted from 0.
+input	input	Data that comes into a program from outside: what a person types, a file, the command line.
+int	int	The type `Int`: a whole number, such as `42` or `-7`.
+interface	interface	A named set of method signatures without bodies, which classes and structs declare that they implement.
+interpolation	interpolation	Putting the value of an expression inside a String, written `${expression}`.
+iteration	iteration	One pass through the block of a loop.
+key	key	What a map looks a value up by.
+keyword	keyword	A word reserved by the language, such as `fun` or `class`, which can never be used as a name.
+list	list	A value holding other values in order, written `[1, 2, 3]`.
+literal	literal	A value written directly in the source, such as `42`, `3.5`, `"text"`, `true` or `null`.
+local-variable	local variable	A variable declared inside a function or a block, which exists only there.
+lock-file	lock file	Frog.lock: the exact version, integrity hash and granted capabilities of every package a project uses, committed with the project.
+loop	loop	A part of a program that runs again and again, written with `while` or `for`.
+manifest	manifest	The project.pad file at the root of a project, which names the project, its version, the modules it includes and its settings.
+map	map	A value holding key and value pairs, which finds a value by its key.
+method	method	A function that belongs to a value and is called after it and a dot, such as `list.add(3)`.
+module	module	One source file of a program; its declarations are private to it unless marked export.
+named-constructor	named constructor	A constructor with its own name, declared `init name(...)` and called as `Type.name(...)`.
+newtype	newtype	A distinct type declared as `type Name = Underlying`, holding a value of the underlying type that the checker never mixes with other types.
+nullable	nullable	Said of a type written with `?`, such as `String?`, whose variables may hold `null` as well as a value of the type.
+output	output	What a program shows or writes when it runs.
+overload	overload	One of several functions, methods or constructors that share a name and differ in parameters so that no call fits two of them.
+package	package	A project published to a registry under a name and a version, which other projects can depend on and import.
+parameter	parameter	A name in a function's declaration that receives an argument when the function is called.
+path	path	The list of folders where the terminal looks for commands such as `frog` (written PATH).
+pattern	pattern	The left side of a match arm: a shape a value is tested against, which can bind parts of the value to names.
+program	program	A list of instructions for a computer, written in a file.
+programming-language	programming language	A written language with strict rules in which people write programs.
+range	range	The numbers from a start up to an end left out, written `1..5`, used by `for` loops.
+record	record	A value that groups named fields describing one thing, declared with `record`.
+registry	registry	A place packages are published to and downloaded from: a frogpkg server reached over HTTP, or a folder. frog picks one with --registry, FROG_REGISTRY, the manifest, ~/.frog/config, or the local folder ~/.frog/registry.
+runtime-error	runtime error	A mistake found while the program runs; the program stops at that line, and its code starts with FLET2 or higher.
+scope	scope	The part of a program where a name can be used.
+source-code	source code	The text of a program as a person writes it.
+string	string	A piece of text, written between double quotes.
+struct	struct	A type whose values are copied at every assignment, argument and return, with fields, methods and static members like a class.
+terminal	terminal	A window where you type commands instead of clicking.
+test	test	A function whose name starts with test in a file whose name ends in _test.flet; frog test runs it, and it fails when it throws.
+tier	tier	One of the ways a Froglet program can run: the virtual machine, typed IL, native C or the web build, each with its own speed and limits.
+token	token	The smallest unit of a program's text the compiler reads: an identifier, a keyword, a literal, a punctuation mark or a line break.
+truthiness	truthiness	Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true.
+type	type	The kind of a value, such as `Int`, `String` or `Bool`, which decides what can be done with it.
+type-parameter	type parameter	A name such as T, declared between angle brackets by a generic function, record or enum, that stands for a type each use supplies.
+value	value	A piece of data a program works on, such as `42`, `"frog"` or `true`.
+variable	variable	A name that holds a value, declared with `var`.
+variant	variant	One of the named cases of an enum, such as `Direction.North`, possibly carrying a payload of values.
+worker	worker	A thread running a Froglet runtime of its own, started with Worker.spawn; workers share no mutable memory and pass values to each other.

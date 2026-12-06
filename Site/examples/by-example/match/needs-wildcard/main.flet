@@ -1,0 +1,5 @@
+var word = "toad"
+var size = match (word) {
+    "frog" => 1,
+    "toad" => 2
+}

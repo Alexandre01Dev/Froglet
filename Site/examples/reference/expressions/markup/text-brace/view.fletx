@@ -1,0 +1,4 @@
+include std.dom;
+export fun Rule(): Node {
+    return <p>a < b</p>;
+}

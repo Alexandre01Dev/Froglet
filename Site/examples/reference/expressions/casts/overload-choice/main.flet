@@ -1,0 +1,7 @@
+fun describe(v: String): String { return "text " + v }
+fun describe(v: Int): String { return "number " + str(v) }
+fun show(value: Any) {
+    print(describe(value as String))             // picks describe(String) when it compiles
+}
+show("a")
+show(3)

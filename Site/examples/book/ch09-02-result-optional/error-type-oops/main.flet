@@ -1,0 +1,10 @@
+fun parseAge(n: Int): Result<Int, String> {
+    return if (n < 0) Err("negative") else Ok(n)
+}
+
+fun check(n: Int): Result<Bool, Int> {
+    var age = parseAge(n)?
+    return Ok(age >= 18)
+}
+
+print(check(20))

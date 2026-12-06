@@ -1,0 +1,4 @@
+Froglet 0 point 1
+pi is about 3.14 and that is true
+
+print() alone printed the empty line above

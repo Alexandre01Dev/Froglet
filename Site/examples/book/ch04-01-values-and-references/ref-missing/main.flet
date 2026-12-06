@@ -1,0 +1,5 @@
+fun addTen(ref value: Int): Void {
+    value += 10
+}
+Int score = 5
+addTen(score)

@@ -1,0 +1,2 @@
+extern "m" fun total(values: Map<String, Int>): Int
+print("never")

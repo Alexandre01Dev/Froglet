@@ -80,9 +80,8 @@ node; that thread runs its jobs when it calls `runJobs()` or `tick()`. A worker 
   has two separate libraries, each with its own 16 governors.
 - **Platforms**: Linux x64 (clang) and Windows x64 (MinGW gcc; not yet clang) are built and tested; macOS builds frog-memory's macOS sources but has not
   been run.
-- **Licence**: none yet. frog-memory's licence is its owner's decision (pending); until then the manifest has no
-  `license` line and a registry refuses the package. `tools/test.sh` checks the packing with a placeholder licence
-  in its temporary copy only.
+- **Licence**: MIT OR Apache-2.0, frog-memory's own: the manifest says so and the package carries `LICENSE-MIT` and
+  `LICENSE-APACHE`, as a registry requires of a package that ships C sources.
 
 ## How it is built and tested
 

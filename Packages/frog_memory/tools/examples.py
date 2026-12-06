@@ -56,7 +56,9 @@ def examples():
         while after < len(lines) and DOC.match(lines[after]):
             after += 1
         declaration = lines[after].strip() if after < len(lines) else ""
-        title = re.sub(r"\s*\{\s*$", "", re.sub(r"^export ", "", declaration))
+        title = re.sub(r"^export ", "", declaration)
+        if title.endswith("{"):  # the declaration is stripped: only the brace and the blanks before it go
+            title = title[:-1].rstrip()
         if title.startswith("///") or not title or title.startswith("//"):
             title = "the module"
         expected = []

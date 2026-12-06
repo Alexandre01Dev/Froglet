@@ -1,0 +1,23 @@
+class Animal {
+    var name: String = "animal"
+
+    init(name: String) {
+        this.name = name
+    }
+
+    fun sound(): String { return "..." }
+    fun describe(): String { return "${this.name} says ${this.sound()}" }
+}
+
+class Frog extends Animal {
+    init(name: String) {
+        super(name)
+    }
+
+    override fun sound(): String { return "croak" }
+}
+
+List<Animal> animals = [Animal("rock"), Frog("Kat")]
+for (animal in animals) {
+    print(animal.describe())
+}

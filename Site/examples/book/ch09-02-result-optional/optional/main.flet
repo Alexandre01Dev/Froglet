@@ -1,0 +1,17 @@
+fun find(names: List<String>, start: String): Optional<String> {
+    for (name in names) {
+        if (name.startsWith(start)) {
+            return Optional<String>(name)
+        }
+    }
+    return Optional<String>()
+}
+
+var names = ["Kat", "Mo", "Lily"]
+var found = find(names, "L")
+print(found.hasValue, found.value)
+var none = find(names, "Z")
+print(none.hasValue, none.orElse("nobody"))
+
+String? plain = find(names, "M")
+print("as T?: ${plain}")

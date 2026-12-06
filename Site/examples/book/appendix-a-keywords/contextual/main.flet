@@ -1,0 +1,16 @@
+// Where its construct starts, a contextual word is a keyword:
+record Jump { length: Int }
+
+fun grade(jump: Jump): String {
+    return match (jump.length) {
+        120 => "record",
+        _ => "ordinary"
+    }
+}
+
+// Anywhere else, it is an ordinary name:
+var record = Jump(length: 120)
+var match = grade(record)
+var state = "landed"
+var type = "tree frog"
+print(type, state, match)

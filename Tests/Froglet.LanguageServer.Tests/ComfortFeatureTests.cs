@@ -8,7 +8,7 @@ namespace Froglet.LanguageServer.Tests;
 /// <summary>Increment 6: semantic tokens, signature help, references, rename.</summary>
 public sealed class ComfortFeatureTests : IDisposable
 {
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-comfort-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-comfort-");
 
     private const string Sample = """
         class Frog {

@@ -1,0 +1,4 @@
+project greeter {
+    include std
+    platforms desktop
+}

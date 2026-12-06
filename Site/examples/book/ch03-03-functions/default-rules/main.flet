@@ -1,0 +1,4 @@
+fun start(): Int {
+    return 0
+}
+fun range2(from: Int = start(), to: Int) { }   // a default must be a constant; required after optional

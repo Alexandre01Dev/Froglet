@@ -216,7 +216,7 @@ internal static class CompileTimesCommand
         passes.RecordUses(selection.Platform, graph.Graph!, host);
         BytecodeCompiler compiler = new(graph.Graph!, host, manifest?.Edition ?? FletEdition.Gradual)
         {
-            TypeProbes = passes.ArmProbes(selection),
+            TypeProbes = FletPlatformPassResults.ArmProbes(selection),
             SelectedPlatform = selection.Platform
         };
         FletCompilationResult compiled = compiler.Compile();

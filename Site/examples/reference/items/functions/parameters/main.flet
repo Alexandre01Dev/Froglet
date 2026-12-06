@@ -1,0 +1,7 @@
+fun box(width: Float, height: Float = 1.0, label: String = "box"): String {
+    return "${label} ${width * height}"
+}
+print(box(2.0))
+print(box(2.0, 3.0))
+print(box(2.0, label: "tile"))
+print(box(height: 4.0, width: 0.5))     // named arguments in any order

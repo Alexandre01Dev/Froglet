@@ -1,0 +1,2 @@
+var word = "tadpole"
+print(word.substring(3, 99))

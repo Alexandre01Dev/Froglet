@@ -1,0 +1,13 @@
+error FLET1277: Method 'Stack.push' cannot declare type parameters; only module-level functions, records and enums are generic.
+  --> main.flet:2:13
+  |
+2 |     fun push<T>(value: T) {
+  |             ^^^
+
+error FLET1214: Unknown type 'T'.
+  --> main.flet:2:24
+  |
+2 |     fun push<T>(value: T) {
+  |                        ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

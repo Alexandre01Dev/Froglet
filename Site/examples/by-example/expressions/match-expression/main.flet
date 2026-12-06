@@ -1,0 +1,8 @@
+var legs = 4
+var kind = match (legs) {
+    0 => "fish or snake",
+    2 => "bird",
+    4 => "frog",
+    _ => "other"
+}
+print(kind)

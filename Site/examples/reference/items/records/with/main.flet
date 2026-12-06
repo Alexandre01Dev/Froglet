@@ -1,0 +1,4 @@
+record Person { name: String, age: Int }
+var ada = Person(name: "Ada", age: 37)
+var older = ada with { age: 38 }    // a new record; ada is unchanged
+print(ada, older)

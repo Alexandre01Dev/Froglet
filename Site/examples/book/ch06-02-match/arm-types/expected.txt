@@ -1,0 +1,7 @@
+error FLET1251: Match expression arms have incompatible types 'String' and 'Int'.
+  --> main.flet:4:9
+  |
+4 |         1 => 1,
+  |         ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

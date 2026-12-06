@@ -1,0 +1,7 @@
+Map<String, Int> ages = {kat: 3}
+Int? kat = ages.get("kat")
+Int? rex = ages.get("rex")
+print("${kat} ${rex}", ages.get("rex", 0))
+if (rex == null) {
+    print("rex is unknown")
+}

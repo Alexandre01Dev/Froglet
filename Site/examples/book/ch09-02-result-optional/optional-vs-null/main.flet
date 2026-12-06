@@ -1,0 +1,2 @@
+var none = Optional<Int>()
+print(none.value)

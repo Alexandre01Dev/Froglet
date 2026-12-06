@@ -1,0 +1,19 @@
+error FLET1103: Expected OpenParenthesisToken, found OpenBraceToken.
+  --> main.flet:2:10
+  |
+2 | on reset {
+  |          ^
+
+error FLET1103: Expected IdentifierToken, found OpenBraceToken.
+  --> main.flet:2:10
+  |
+2 | on reset {
+  |          ^
+
+error FLET1103: Expected CloseParenthesisToken, found OpenBraceToken.
+  --> main.flet:2:10
+  |
+2 | on reset {
+  |          ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1103 shows why, with an example and its fix.

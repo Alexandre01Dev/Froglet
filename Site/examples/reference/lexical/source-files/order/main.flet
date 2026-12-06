@@ -1,0 +1,10 @@
+// Functions and types are known in the whole file; top-level statements run from top to bottom.
+print(Frog(name: "Kiki"), Color.Green, square(3))
+show()                  // 'later' is declared, but its declaration has not run yet
+var later = 3
+show()
+
+fun square(n: Int): Int { return n * n }
+fun show() { print("later = ${later}") }
+record Frog { name: String }
+enum Color { Red, Green }

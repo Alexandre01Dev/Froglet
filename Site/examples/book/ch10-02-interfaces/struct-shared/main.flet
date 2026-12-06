@@ -1,0 +1,21 @@
+interface Counter {
+    fun bump()
+}
+
+struct Tally : Counter {
+    var count: Int = 0
+    fun bump() { this.count += 1 }
+}
+
+fun bumpTwice(counter: Counter) {
+    counter.bump()
+    counter.bump()
+}
+
+Tally a = Tally()
+Tally b = a
+b.bump()
+print(a.count, b.count)
+
+bumpTwice(a)
+print(a.count)

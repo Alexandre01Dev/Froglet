@@ -1010,8 +1010,72 @@ internal sealed partial class CFunctionEmitter
             PushStructLoan(depth - 1, access, root);
             return true;
         }
+        // A reference read out of an object that stays alive is lent rather than counted when the very next
+        // operations only look at it: `this.tokens[i]`, `this.tokens.length`, `this.parts.add(text)`. Counting
+        // it cost an increment and a decrement per read, and the decrement made a cell that may be in a cycle
+        // a candidate for the cycle collector each time.
+        if (cType == "FrogletValue" && IsBorrowed(depth - 1) && FieldValueIsUsedAtOnce(index, depth - 1))
+        {
+            // The receiver's loan root becomes the field's: overwriting that local gives the field a count first.
+            int? root = _loanRoots.TryGetValue(depth - 1, out int owner) ? owner : null;
+            return TryBorrow(index, depth - 1, access, IlValueType.Dynamic, out reason, loanRoot: root);
+        }
         return TryStore(index, depth - 1, access, cType == "FrogletValue" ? IlValueType.Dynamic : fieldType,
             owned: false, out reason);
+    }
+
+    /// <summary>
+    /// Whether the value a field read leaves in <paramref name="slot"/> is consumed by straight-line code that
+    /// cannot release it first: no label and no store between the read and the one operation that pops it; no
+    /// call but of a List method that drops nothing or of a function that leaves the heap as it is
+    /// (<see cref="CHeapEffects"/>); and that operation only reads it (a field, a property, an index, such a
+    /// call, or the return, which counts what it hands over). Anything else and the read keeps its count.
+    /// </summary>
+    private bool FieldValueIsUsedAtOnce(int index, int slot)
+    {
+        for (int at = index + 1; at < typed.EndPoint && at < module.Instructions.Count; at++)
+        {
+            if (_labels.Contains(at))
+                return false;
+            int stateIndex = at - _function.EntryPoint;
+            if (stateIndex < 0 || stateIndex >= typed.States.Length || typed.States[stateIndex] is not { } before)
+                return false;
+            Instruction next = module.Instructions[at];
+            int count = before.Stack.Count;
+            int popped;
+            switch (next.OpCode)
+            {
+                case OpCode.LoadLocal or OpCode.LoadConstant:
+                    popped = 0;
+                    break;
+                case OpCode.GetObjectField or OpCode.GetNativeProperty or OpCode.Return:
+                    popped = 1;
+                    break;
+                case OpCode.GetIndex:
+                    popped = 2;
+                    break;
+                case OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder or
+                    OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual
+                    when count >= 2 && count - 2 > slot &&
+                         !IsDynamicValue(before.Stack[count - 1]) && !IsDynamicValue(before.Stack[count - 2]):
+                    popped = 2;
+                    break;
+                case OpCode.CallNativeMethod
+                    when CHeapEffects.IsNonDroppingListMethod(module, next.Operand) &&
+                         count - next.Operand2 - 1 >= 0 &&
+                         FletTypeFacts.IsListType(before.Stack[count - next.Operand2 - 1].DisplayName):
+                    popped = next.Operand2 + 1;
+                    break;
+                case OpCode.CallFlet when CHeapEffects.PreservesHeap(module, next.Operand):
+                    popped = module.Functions[next.Operand].ParameterCount;
+                    break;
+                default:
+                    return false;
+            }
+            if (count - popped <= slot)
+                return next.OpCode != OpCode.Return || count - 1 == slot;
+        }
+        return false;
     }
 
     /// <summary>
@@ -1722,9 +1786,19 @@ internal sealed partial class CFunctionEmitter
         // said: a receiver of any class with a method of this name runs that method. The classes the receiver
         // can be must agree on the C signature the call is made with. Every other class whose method of this
         // name has that signature and this arity shares the table slot (CObjectModel.Selector); a class whose
-        // method takes another count or C signature has no entry there, so a receiver of it fails as a class
-        // without the method: for another count the virtual machine's call fails too, on the count; for
-        // another signature, only a receiver outside its static type could reach it.
+        // method takes another C signature has no entry there, so a receiver of it fails as a class without the
+        // method (only a receiver outside its static type could reach it). A class whose method of this name
+        // takes another number of arguments is no target either: the virtual machine enters it and fails with
+        // FLET9009, which a test for that class says before the dispatch (EmitOtherArityChecks).
+        List<FletClass> otherArity = module.Classes.Where(definition =>
+            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct &&
+            definition.FindMethod(methodName) is { FunctionId: >= 0, IsAbstract: false } other &&
+            other.ParameterCount != argumentCount).ToList();
+        foreach (FletClass definition in otherArity)
+        {
+            if (!TryGetClass(definition.Id, out _, out reason))
+                return false;
+        }
         int representative = targets.Min();
         if (!TryGetCalleeSignature(representative, out string? returnType, out string[]? parameterTypes))
         {
@@ -1769,6 +1843,9 @@ internal sealed partial class CFunctionEmitter
         if (!TryPeek(state, receiverDepth, out string? receiver, out reason))
             return false;
         receiver = ObjectReceiver(receiver!);
+        // Before the arguments' checks: the virtual machine counts the arguments on entering the method, before
+        // any parameter contract.
+        EmitOtherArityChecks(receiver, methodName, argumentCount, otherArity);
         if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? rest, out reason))
             return false;
 
@@ -1803,6 +1880,28 @@ internal sealed partial class CFunctionEmitter
         string pointerType = $"{returnType} (*)({string.Join(", ", parameterTypes!)}, FrogletStatus *)";
         return TryEmitCallResult(index, state, receiverDepth, representative,
             $"(({pointerType}){method})({receiver}, {rest}status)", out reason);
+    }
+
+    /// <summary>
+    /// A receiver of a class whose method <paramref name="methodName"/> takes another number of arguments fails as
+    /// the virtual machine fails it: it finds the method by name, enters it, and reports FLET9009 for the arity, with
+    /// the function's own parameter count (its <c>this</c> included) and what the call supplied.
+    /// </summary>
+    private void EmitOtherArityChecks(string receiver, string methodName, int argumentCount, IReadOnlyList<FletClass> otherArity)
+    {
+        foreach (FletClass definition in otherArity)
+        {
+            FletMethod method = definition.FindMethod(methodName)!;
+            FletFunction function = module.Functions[method.FunctionId];
+            string message = CValueModel.TryRenderCString(
+                $"Function '{function.Name}' expected {function.ParameterCount} argument(s), but bytecode supplied {argumentCount + 1}.")
+                ?? "\"A method was called with the wrong number of arguments.\"";
+            _body.Append("    if (froglet_is_object_of(").Append(receiver).Append(", &")
+                .Append(CObjectModel.ClassDefinitionName(definition.Id)).AppendLine(")) {");
+            _body.Append("        froglet_fail(status, \"FLET9009\", ").Append(message).AppendLine(");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
     }
 
     /// <summary>

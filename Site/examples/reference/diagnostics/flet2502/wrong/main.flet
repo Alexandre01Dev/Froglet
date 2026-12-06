@@ -1,0 +1,2 @@
+Map ages = { ada: 36 };
+print(ages["bob"]);

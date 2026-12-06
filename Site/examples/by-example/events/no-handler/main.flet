@@ -1,0 +1,4 @@
+event ignored(message: String)
+
+emit ignored("nobody listens")
+print("nothing happened")

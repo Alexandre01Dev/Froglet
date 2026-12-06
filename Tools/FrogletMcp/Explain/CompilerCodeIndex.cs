@@ -53,7 +53,7 @@ public static partial class CompilerCodeIndex
         .Take(5)
         .ToArray();
 
-    private static IReadOnlyList<string> Scan()
+    private static string[] Scan()
     {
         SortedSet<string> found = new(StringComparer.Ordinal);
         foreach (Assembly assembly in new[] { typeof(FletCompilation).Assembly, typeof(CompilerCodeIndex).Assembly })
@@ -70,7 +70,7 @@ public static partial class CompilerCodeIndex
         return found.ToArray();
     }
 
-    private static unsafe IEnumerable<string> UserStrings(Assembly assembly)
+    private static unsafe List<string> UserStrings(Assembly assembly)
     {
         if (!assembly.TryGetRawMetadata(out byte* blob, out int length))
             return [];

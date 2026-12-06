@@ -1,0 +1,4 @@
+extern "m" fun measure(x: Float): Float as "fabs"
+extern "c" fun measure(text: String): Int as "strlen"
+
+print(measure(-2.5), measure("froglet"))

@@ -1,0 +1,32 @@
+log: count is 0
+dump:
+<html>
+  <body>
+    <div class="counter">
+      <button data-fx="" id="more">
+        "One more"
+      <p>
+        "Clicked"
+        "0"
+        "times (double:"
+        "0"
+        ")"
+      <template data-fx="">
+        #content
+log: count is 2
+dump:
+<html>
+  <body>
+    <div class="counter">
+      <button data-fx="" id="more">
+        "One more"
+      <p>
+        "Clicked"
+        "2"
+        "times (double:"
+        "4"
+        ")"
+      <p class="note">
+        "Two or more"
+      <template data-fx="">
+        #content

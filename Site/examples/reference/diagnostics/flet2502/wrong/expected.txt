@@ -1,0 +1,6 @@
+error FLET2502: Map does not contain key 'bob'.
+  --> main.flet:2:7
+  |
+2 | print(ages["bob"]);
+  |       ^^^^^^^^^^^
+error: Runtime error

@@ -64,7 +64,7 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
-    private bool TryInferDimensionalBinaryType(
+    private static bool TryInferDimensionalBinaryType(
         BinaryExpressionSyntax binary,
         string leftType,
         string rightType,

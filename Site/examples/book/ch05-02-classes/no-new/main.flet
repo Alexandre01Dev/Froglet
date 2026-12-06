@@ -1,0 +1,3 @@
+class Frog { }
+
+var f = new Frog()           // a class is called like a function

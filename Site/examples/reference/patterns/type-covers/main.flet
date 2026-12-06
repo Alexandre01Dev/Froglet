@@ -1,0 +1,3 @@
+class Entity { var name = "thing" }
+Entity? found = Entity()
+print(match (found) { null => "none", Entity e => e.name })   // null first, then the subject's own type

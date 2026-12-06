@@ -18,13 +18,8 @@ public sealed class StandardStreamsModule : IFletGeneratedModuleProvider
     public const string Name = "std.streams";
 
     private static readonly Lazy<string> Source = new(() =>
-    {
-        using Stream stream = typeof(StandardStreamsModule).Assembly.GetManifestResourceStream(
-                "Froglet.StandardLibrary.Streams.streams.flet") ??
-            throw new InvalidOperationException("The std.streams source is missing from the Froglet assembly.");
-        using StreamReader reader = new(stream);
-        return reader.ReadToEnd();
-    });
+        Froglet.ProjectSystem.Bundled.FletBundledCatalog.ReadShippedFile("std.streams/streams.flet") ??
+        throw new InvalidOperationException("The std.streams source is missing from the Froglet assembly."));
 
     /// <inheritdoc />
     public string ModuleName => Name;

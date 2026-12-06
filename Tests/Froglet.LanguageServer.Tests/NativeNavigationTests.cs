@@ -17,7 +17,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class NativeNavigationTests : IDisposable
 {
-    private readonly string _project = Directory.CreateTempSubdirectory("froglet-lsp-native-").FullName;
+    private readonly string _project = TempPaths.CreateDirectory("froglet-lsp-native-");
 
     public NativeNavigationTests()
     {
@@ -405,7 +405,7 @@ public sealed class NativeNavigationTests : IDisposable
             ["textDocument"] = new JsonObject { ["uri"] = contractUri },
         });
         JsonElement module = Assert.Single(symbols.EnumerateArray());
-        Assert.Equal("http", module.GetProperty("name").GetString());
+        Assert.Equal("std.http", module.GetProperty("name").GetString());
         JsonElement server = module.GetProperty("children").EnumerateArray()
             .Single(symbol => symbol.GetProperty("name").GetString() == "HttpServer");
         Assert.Contains(server.GetProperty("children").EnumerateArray(), member => member.GetProperty("name").GetString() == "listen");

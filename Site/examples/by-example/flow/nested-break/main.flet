@@ -1,0 +1,8 @@
+for (row in 0..3) {
+    for (column in 0..3) {
+        if (column > row) {
+            break
+        }
+        print(row, column)
+    }
+}

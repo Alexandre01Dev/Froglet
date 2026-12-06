@@ -1,0 +1,3 @@
+event scored(points: Int)
+on scored(points) { print(points) }
+var result = emit scored(1)

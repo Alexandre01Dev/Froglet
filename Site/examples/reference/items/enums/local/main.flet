@@ -1,0 +1,5 @@
+fun main() {
+    enum Light { Red, Green }
+    print(Light.Red)
+}
+main()

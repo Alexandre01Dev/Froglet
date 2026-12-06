@@ -1,0 +1,3 @@
+error: Failed
+  The project.pad manifest is invalid:
+    project.pad:3 'macOS' is not a platform name; did you mean 'macos'?

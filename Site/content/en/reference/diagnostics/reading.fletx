@@ -1,0 +1,89 @@
+// covers: lang.diagnostics.format toolchain-cli.diagnostic-format
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["learn/11-mistakes"]}>
+        <p>
+            When Froglet cannot compile a program, or a program fails while it runs, <code>frog</code> prints a
+            diagnostic on standard error. Every diagnostic has the same parts, whatever reported it: the compiler, the
+            virtual machine, the IL or C backends, the web build, a tool.
+        </p>
+
+        <h2>The parts of a diagnostic</h2>
+        <Example id="reference/diagnostics/reading/one"/>
+        <ul>
+            <li><strong>The severity</strong> comes first: <code>error</code>, <code>warning</code>, <code>info</code> or <code>hint</code>. Only
+                errors stop a build.</li>
+            <li><strong>The code</strong>, here <code>FLET1102</code>. A code never changes meaning: search for it,
+                or run <code>frog explain FLET1102</code>, which prints its reason, how to fix it and, for the common
+                codes, a failing program beside the same program fixed. <code>frog explain --json</code> gives every
+                code as data; <Xref page="reference/diagnostics/index">the index</Xref> lists them all.</li>
+            <li><strong>The message</strong>, one English sentence saying what is wrong in this program.</li>
+            <li><strong>The place</strong>, after <code>--{">"}</code>: the file, the line and the column, counted
+                from 1. The path is relative to the folder <code>frog</code> was run from when the file is below it;
+                otherwise it is shortened with <code>~</code> for the home folder.</li>
+            <li><strong>The excerpt</strong>: the line itself, with its number, and carets under the exact span that
+                is wrong. A tab counts as one column, so the carets stay under the right characters.</li>
+            <li><strong>Help and notes</strong>, when the diagnostic carries them, as lines that start
+                with <code>= help:</code> and <code>= note:</code> under the excerpt.</li>
+        </ul>
+        <p>
+            After the diagnostics, a last line counts the errors, and a hint says where to go next: <code>frog
+            explain</code> for the first error that has a worked example, else <code>frog check</code>, which lists
+            every problem of a project without running it.
+        </p>
+
+        <h2>Several at once</h2>
+        <p>
+            The compiler does not stop at the first mistake. It recovers and goes on, so one run reports every error it
+            can find, in the order of the file:
+        </p>
+        <Example id="reference/diagnostics/reading/several"/>
+        <p>
+            Fix them from the top. An error can cause others after it (a missing parenthesis makes the rest of the line
+            unreadable), so the first one is the one to trust; run again after fixing it.
+        </p>
+
+        <h2>Compile time and run time</h2>
+        <p>
+            A program with a compile-time error does not run at all: no line of it runs, and <code>frog run</code> exits
+            with status 1. A runtime error happens while the program runs: what it printed before stays, the
+            error has the same shape with the place of the failing expression, the last line
+            is <code>error: Runtime error</code>, and the exit status is 2.
+        </p>
+        <Example id="reference/diagnostics/reading/runtime"/>
+        <p>
+            The first call printed <code>3</code>. The second asked for the item at position 7 of a list of three, and
+            the program stopped there with <code>FLET2501</code>. A failure inside an event handler is reported once.
+        </p>
+        <Warning>
+            <code>FROGLET_SPEC.md</code> (§12) describes a Froglet call stack under a runtime error (<code>at
+            update(dt) main.flet:18:12</code>, then the event and the engine). The command line prints only the place
+            of the failing expression today.
+            See <Xref page="reference/spec-differences">differences with the specification</Xref>.
+        </Warning>
+
+        <h2>Code ranges</h2>
+        <table>
+            <thead><tr><th>Prefix</th><th>Reported by</th></tr></thead>
+            <tbody>
+                <tr><td><code>FLET1xxx</code></td><td>the compiler: characters and syntax (10, 11), names and types (12), modules (13), declarations (14), the project manifest (15), language features (16), packages and extensions (17), externs and strict mode (18), analysis, GPU kernels, workers and markup (19)</td></tr>
+                <tr><td><code>FLET2xxx</code></td><td>the running program: calls, objects and collections; <code>FLET27xx</code> and <code>FLET28xx</code> are analyzers, those of the host and its plug-ins, and <code>@allow</code></td></tr>
+                <tr><td><code>FLET3xxx</code></td><td>the standard library (30), native libraries (31), the http module (32), <code>std.dom</code> and <code>std.json</code> (33)</td></tr>
+                <tr><td><code>FLET4xxx</code></td><td>errors the program raised and nothing caught (40), platforms (41), capabilities and application settings (42)</td></tr>
+                <tr><td><code>FLET5xxx</code></td><td>budgets and real-time rules</td></tr>
+                <tr><td><code>FLET9xxx</code></td><td>the virtual machine's consistency checks: a defect of Froglet, to report</td></tr>
+                <tr><td><code>FLETC</code></td><td>the native C backend (<code>frog run --native</code>, <code>frog build --lib</code>)</td></tr>
+                <tr><td><code>FLETIL</code></td><td>the IL tier (<code>frog run --il</code>)</td></tr>
+                <tr><td><code>FLETJS</code></td><td>the web build (<code>frog build --target web</code>)</td></tr>
+                <tr><td><code>FLW</code></td><td>the language workbench</td></tr>
+                <tr><td><code>FD</code></td><td>package documentation (frogdoc)</td></tr>
+                <tr><td><code>FROGGEN</code></td><td>the C# source generator</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Editors show the same diagnostics, with the same codes and places, through the language server.
+        </Note>
+    </Page>;
+}

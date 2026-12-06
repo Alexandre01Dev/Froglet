@@ -1,0 +1,6 @@
+error FLET1276: Record 'Pet' is missing required field 'age'.
+  --> main.flet:6:16
+  |
+6 | var rex: Pet = Pet(name: "Rex")
+  |                ^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error

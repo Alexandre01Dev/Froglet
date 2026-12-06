@@ -1,0 +1,6 @@
+// print takes any number of values, shows them separated by one space, and ends the line.
+print("Hello,", "world!")
+print("The answer is", 6 * 7)
+print(true, 2.5, [1, 2, 3], {name: "frog"})
+print()
+print("after an empty line")

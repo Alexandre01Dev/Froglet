@@ -1,0 +1,14 @@
+// Contextual words are names everywhere outside their own position.
+var async = 1
+var await = 2
+var match = 3
+var record = 4
+var with = 5
+var type = 6
+var step = 7
+var move = 8
+var when = 9
+var extern = 10
+var handle = 11
+fun strict(n: Int): Int { return n * 2 }
+print(async + await + match + record + with + type + step + move + when + extern + handle, strict(6))

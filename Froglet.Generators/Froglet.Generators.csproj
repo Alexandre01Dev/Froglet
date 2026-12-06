@@ -8,8 +8,7 @@
     <PackageId>Froglet.Sdk</PackageId>
     <Version>0.2.0-preview.1</Version>
     <Authors>FrogEngine</Authors>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
-    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>
     <Description>Incremental C# bindings generator for Froglet scripts.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
@@ -39,6 +38,7 @@
           Pack="true"
           PackagePath="buildTransitive/Froglet.Sdk.targets" />
     <None Include="README.md" Pack="true" PackagePath="README.md" />
-    <None Include="../LICENSE" Pack="true" PackagePath="" />
+    <None Include="../LICENSE-MIT" Pack="true" PackagePath="" />
+    <None Include="../LICENSE-APACHE" Pack="true" PackagePath="" />
   </ItemGroup>
 </Project>

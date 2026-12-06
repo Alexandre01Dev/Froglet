@@ -1,0 +1,7 @@
+error FLET1437: Static method 'Factory.make' cannot be abstract or override.
+  --> main.flet:2:5
+  |
+2 |     static fun make(): Int
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

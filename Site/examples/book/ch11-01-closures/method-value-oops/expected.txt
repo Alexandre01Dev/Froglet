@@ -1,0 +1,7 @@
+error FLET1403: Class 'Counter' has no field 'increment'.
+   --> main.flet:10:21
+   |
+10 | var press = counter.increment
+   |                     ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

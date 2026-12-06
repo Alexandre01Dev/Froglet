@@ -1,0 +1,5 @@
+main starts
+twice starts, in its caller
+main() has returned: the rest waits for the scheduler
+twice goes on, later
+main got 42

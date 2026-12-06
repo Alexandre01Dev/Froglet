@@ -1,0 +1,6 @@
+var name = "Kat"
+var legs = 4
+print("${name} has ${legs} legs, ${legs * 2} with a friend")
+print("list ${[1, 2]}, map ${ {k: 1} }, call ${name.toUpper()}")
+print("nested: ${"inner ${legs + 1}"}")
+print("a dollar: \$5, and $ alone stays")

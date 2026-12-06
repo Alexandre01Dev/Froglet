@@ -1,0 +1,6 @@
+error FLET2006: Function 'name' expects return type 'String', but returned 'Int'.
+  --> main.flet:3:5
+  |
+3 |     return lookup()                          // an Any: checked when it returns
+  |     ^^^^^^^^^^^^^^^
+error: Runtime error

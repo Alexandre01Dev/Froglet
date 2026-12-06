@@ -1,0 +1,7 @@
+error FLET1216: Argument for parameter 'things' expects 'List<Measured>', but received 'List<Pebble>'.
+   --> main.flet:20:13
+   |
+20 | print(total([Pebble(), big]))
+   |             ^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

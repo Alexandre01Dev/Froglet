@@ -1,0 +1,10 @@
+fun size(s: String?): Int {
+    if (s == null || s.length == 0) {    // s is a String on the right of ||
+        return 0
+    }
+    return s.length                      // and here, since the branch above leaves
+}
+fun shout(s: String?): Bool {
+    return s != null && s.length > 3     // s is a String on the right of &&
+}
+print(size(null), size(""), size("pond"), shout("pond"), shout(null))

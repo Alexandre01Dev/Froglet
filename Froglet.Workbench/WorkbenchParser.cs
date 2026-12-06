@@ -60,6 +60,9 @@ public sealed class WorkbenchParser
 {
     public const int MaximumDepth = 512;
 
+    /// <summary>Expressions being matched at once, across rules: a bound on the parser's stack whatever the grammar.</summary>
+    public const int MaximumFrames = 2048;
+
     private readonly LanguageDeclaration _language;
     private readonly IReadOnlyList<WorkbenchToken> _tokens;
     private readonly List<WorkbenchDiagnostic> _diagnostics;
@@ -68,7 +71,11 @@ public sealed class WorkbenchParser
     private int _farthest = -1;
     private HashSet<string> _farthestExpected = new(StringComparer.Ordinal);
     private int _depth;
+    private int _frames;
     private bool _tooDeep;
+    // A recovery's diagnostic is kept with its error node and reported only if the node is in the final tree: a
+    // recovery inside an alternative that fails later is speculative and says nothing about the file.
+    private readonly Dictionary<CstNode, WorkbenchDiagnostic> _recovered = new(ReferenceEqualityComparer.Instance);
     private readonly bool _recover;
 
     private WorkbenchParser(LanguageDeclaration language, IReadOnlyList<WorkbenchToken> tokens, List<WorkbenchDiagnostic> diagnostics, bool recover)
@@ -98,7 +105,7 @@ public sealed class WorkbenchParser
         if (parser._tooDeep)
         {
             diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Syntax,
-                $"the text nests deeper than {MaximumDepth} rules", tokens[^1].Span));
+                $"the text nests deeper than the parser allows ({MaximumDepth} rules, {MaximumFrames} expressions)", tokens[^1].Span));
             return (null, parser.Tried);
         }
         if (end < 0 || end < tokens.Count - 1)
@@ -107,7 +114,10 @@ public sealed class WorkbenchParser
             root = null;
         }
         if (root is not null)
+        {
             SetParents(root);
+            parser.ReportRecoveries(root, new HashSet<CstNode>(ReferenceEqualityComparer.Instance));
+        }
         return (root, parser.Tried);
     }
 
@@ -119,6 +129,19 @@ public sealed class WorkbenchParser
                 continue;
             child.Node.Parent = node;
             SetParents(child.Node);
+        }
+    }
+
+    private void ReportRecoveries(CstNode node, HashSet<CstNode> seen)
+    {
+        if (!seen.Add(node))
+            return;
+        if (_recovered.TryGetValue(node, out WorkbenchDiagnostic? diagnostic))
+            _diagnostics.Add(diagnostic);
+        foreach (CstElement child in node.Children)
+        {
+            if (child.Node is not null)
+                ReportRecoveries(child.Node, seen);
         }
     }
 
@@ -174,6 +197,24 @@ public sealed class WorkbenchParser
     {
         if (_tooDeep)
             return -1;
+        if (++_frames > MaximumFrames)
+        {
+            _tooDeep = true;
+            _frames--;
+            return -1;
+        }
+        try
+        {
+            return EvaluateCore(expression, position, output, rule, label);
+        }
+        finally
+        {
+            _frames--;
+        }
+    }
+
+    private int EvaluateCore(Expression expression, int position, List<CstElement> output, string rule, string? label)
+    {
         switch (expression)
         {
             case SequenceExpression sequence:
@@ -184,9 +225,14 @@ public sealed class WorkbenchParser
                 {
                     Expression item = sequence.Items[index];
                     Expression? follow = index + 1 < sequence.Items.Count ? sequence.Items[index + 1] : null;
-                    current = item is RepeatExpression repeat
-                        ? Repeat(repeat, current, output, rule, label, follow)
-                        : Evaluate(item, current, output, rule, label);
+                    // A repetition knows what follows it, to recover; a labelled one (items:Line*) as well.
+                    current = item switch
+                    {
+                        RepeatExpression repeat => Repeat(repeat, current, output, rule, label, follow),
+                        LabeledExpression { Item: RepeatExpression repeat } labeled =>
+                            Repeat(repeat, current, output, rule, labeled.Label, follow),
+                        _ => Evaluate(item, current, output, rule, label),
+                    };
                     if (current < 0)
                     {
                         output.RemoveRange(mark, output.Count - mark);
@@ -301,8 +347,8 @@ public sealed class WorkbenchParser
             WorkbenchToken bad = _tokens[at];
             string found = bad.Kind == WorkbenchTokenKind.EndOfFile ? "the end of the file" : $"'{bad.Text.ReplaceLineEndings("\\n")}'";
             string expected = localExpected.Count == 0 ? "" : "; expected " + string.Join(", ", localExpected.Order(StringComparer.Ordinal));
-            _diagnostics.Add(new WorkbenchDiagnostic(WorkbenchCodes.Syntax, $"unexpected {found}{expected}",
-                bad.Span.Length == 0 && bad.Span.Start > 0 ? new TextSpan(bad.Span.Start - 1, 1) : bad.Span));
+            WorkbenchDiagnostic recovered = new(WorkbenchCodes.Syntax, $"unexpected {found}{expected}",
+                bad.Span.Length == 0 && bad.Span.Start > 0 ? new TextSpan(bad.Span.Start - 1, 1) : bad.Span);
 
             int skip = current;
             List<CstElement> skipped = [];
@@ -318,7 +364,9 @@ public sealed class WorkbenchParser
             }
             if (skip == current)
                 break;
-            output.Add(new CstElement(null, new CstNode("error", SpanOf(current, skip), skipped, isError: true), -1));
+            CstNode error = new("error", SpanOf(current, skip), skipped, isError: true);
+            _recovered[error] = recovered;
+            output.Add(new CstElement(null, error, -1));
             current = skip;
             count++;
         }

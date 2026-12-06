@@ -1,0 +1,4 @@
+empty
+circle of radius 2
+thin rectangle 5 high
+some other shape: Rect(2, 3)

@@ -1,0 +1,3 @@
+frog has 6 legs, many
+nested: inner 4, braces: 2, null: null
+record: Frog(Kiki, 4), object: the pond, float: 3, list: [1, 2]

@@ -1,0 +1,151 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch05-03-structs"]}>
+        <p>
+            An <Term id="enum">enum</Term> is a type with a closed list of cases, its <Term id="variant">variants</Term>.
+            A value of the enum is always exactly one of them, and the compiler knows
+            the whole list, so it can check that a program handles every case. A variant may carry data of its own, its
+            payload, which makes enums the natural type for "one of these shapes of data": a download that is waiting,
+            running at some percentage, done with a file name, or failed with a reason.
+        </p>
+
+        <h2>Declaring an enum</h2>
+        <p>
+            <code>enum</code>, a name, and the variants between braces, separated by commas, semicolons or line
+            breaks. A variant is named through its enum: <code>Direction.North</code>. An enum must declare at least one
+            variant, and a variant name may appear only once (<code>FLET1252</code>).
+        </p>
+        <Example id="book/ch06-01-enums/plain"/>
+        <p>
+            Printing a plain variant, or converting it with <code>str</code>, gives its name; <code>typeOf</code> gives
+            the enum's name. Two enum values are equal when they are the same variant of the same enum. An enum is a
+            type like any other: it annotates variables, parameters, fields and collection elements, and a value of
+            another type is refused (<code>FLET1215</code>).
+        </p>
+
+        <h2>Variants with a payload</h2>
+        <p>
+            A variant can carry values. Their types are listed in parentheses after its name, and the variant is then
+            built like a call, with one argument for each:
+        </p>
+        <Example id="book/ch06-01-enums/payloads"/>
+        <p>
+            Equality compares the enum, the variant and every payload value, so <code>Running(40, 100)</code> equals
+            another <code>Running(40, 100)</code> and not <code>Running(41, 100)</code>. The display shows the payload
+            in parentheses. Payload values are positional: a variant's payload cannot name its fields
+            (<code>Running(done: Int, total: Int)</code> is a syntax error). When the parts need names, carry
+            a <Xref page="book/ch05-01-records">record</Xref> in the payload.
+        </p>
+        <p>
+            Each argument is checked against its declared type, as a call's arguments are:
+        </p>
+        <Example id="book/ch06-01-enums/payload-oops"/>
+        <p>
+            A variant with a payload must be given its values: <code>Download.Running</code> alone is not a value
+            (<code>FLET1253</code>). A variant without one may be written with empty parentheses or without them.
+        </p>
+        <p>
+            The payload is read with <code>match</code>, which tests the variant and binds the values to names in the
+            same step. There is no <code>.0</code> or field syntax on an enum value; the next
+            chapter, <Xref page="book/ch06-02-match">Pattern matching with match</Xref>, is about reading them.
+        </p>
+
+        <h2>The short form .Variant</h2>
+        <p>
+            Where the compiler already knows that an enum is expected, the enum's name can be left out
+            and the variant written <code>.North</code>: in the initializer or assignment of a variable whose type is
+            declared, an argument passed to a parameter of the enum's type, a <code>return</code> of a function that
+            declares it, a field of a record construction or <code>with</code>, and a <code>match</code> pattern.
+        </p>
+        <Example id="book/ch06-01-enums/contextual"/>
+        <p>
+            Without an expected type there is nothing to look the name up in. An untyped variable is the usual case;
+            the elements of a list literal are another (<code>{"List<Direction> all = [.North]"}</code> is refused the
+            same way: write <code>Direction.North</code> there).
+        </p>
+        <Example id="book/ch06-01-enums/contextual-oops"/>
+
+        <h2>What an enum is not</h2>
+        <p>
+            A Froglet enum is a closed set of values, not a class. Its body holds variants only: no fields, no
+            methods, no constructor. Variants have no number behind them and no order, so <code>{"<"}</code> on two
+            variants is <code>FLET1224</code>, and there is no list of all variants and no <code>.name</code> member.
+            Write what you need as functions over the enum, with a <code>match</code>; the compiler then tells you
+            which function to update when a variant is added.
+        </p>
+        <Example id="book/ch06-01-enums/no-methods"/>
+
+        <h2>Enums as data</h2>
+        <p>
+            Enum values are immutable. Equality and hashing go through the variant and its payload, records included,
+            so enum values work as map keys and set members by their content, as records do:
+        </p>
+        <Example id="book/ch06-01-enums/as-data"/>
+        <p>
+            Because a payload is fixed when the value is built, from values that already exist, an enum value can never
+            contain itself. Memory made of records and enums is therefore reclaimed by reference counting alone, with no
+            cycle collector; <Xref page="book/ch04-01-values-and-references">Values, references and memory</Xref> explains
+            why that matters.
+        </p>
+
+        <h2>Generic enums</h2>
+        <p>
+            An enum can take type parameters, written after its name. A variant's payload may use them, and the enum
+            may refer to itself, which makes recursive data such as trees:
+        </p>
+        <Example id="book/ch06-01-enums/generic"/>
+        <p>
+            The type argument is inferred from the payload (<code>Tree.Leaf(3)</code> is
+            a <code>{"Tree<Int>"}</code>); a variant without a payload takes it from the declared type it is assigned
+            to. A generic enum is covariant: a <code>{"Tree<Int>"}</code> may be used where
+            a <code>{"Tree<Number>"}</code> is expected, since nothing can be written into it. The details
+            are in <Xref page="book/ch10-01-generics">Generic types and functions</Xref>.
+        </p>
+
+        <h2>Enums across modules</h2>
+        <p>
+            <code>export enum</code> makes an enum visible to other files, which bring it in with <code>import</code> or <code>include … as alias</code> (<code>alias.Direction.North</code>); both
+            spellings name the same type. An enum value carries its
+            declared name at run time, so two different enums with the same name cannot both be visible in one
+            file (<code>FLET1310</code>). <Xref page="book/ch07-01-modules">Modules, import and include</Xref> shows
+            the forms.
+        </p>
+
+        <h2>On each tier</h2>
+        <p>
+            The virtual machine and typed IL (<code>frog run --il</code>) run every enum of this page, payloads and
+            generic enums included, with the same output. The native C backend compiles plain and payload enums, but
+            refuses today, before any C compiler runs, <code>typeOf</code> of an enum value
+            (<code>FLETC1502</code>), a list whose elements are enum values (<code>FLETC1510</code>) and a function
+            parameter of a generic enum type (<code>FLETC1501</code>). <code>frog run</code> without a flag uses the
+            virtual machine, which runs them all.
+        </p>
+        <Warning>
+            A misspelt variant is reported confusingly today: <code>Direction.Nort</code> gives
+            the error <code>FLET1202</code> "Undefined name 'Direction'", followed by <code>FLET1213</code> naming the
+            variant. The enum exists; read the second error.
+        </Warning>
+        <Note>
+            Choosing between the value types: an enum for "one of a fixed list of cases", a record for "all of these
+            fields together", a class for something with an identity that changes over time. An enum whose variants
+            carry records combines the first two.
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>{"enum Name { A, B(Int, String) }"}</code> declares a closed set of variants, with or without a payload.</li>
+            <li>Variants are built as <code>Name.A</code> and <code>Name.B(1, "x")</code>; payloads are positional and
+                checked.</li>
+            <li><code>.A</code> works where the enum type is expected, not in an untyped variable or a list literal.</li>
+            <li>Enums have no methods, no order and no variant list: write functions with <code>match</code>.</li>
+            <li>Enum values are immutable and compare by content; enums can be generic and recursive.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/items/enums">Enums</Xref>. Next: <Xref page="book/ch06-02-match">Pattern
+            matching with match</Xref>.
+        </p>
+    </Page>;
+}

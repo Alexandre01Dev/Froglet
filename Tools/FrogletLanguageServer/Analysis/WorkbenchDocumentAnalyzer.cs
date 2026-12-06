@@ -48,11 +48,11 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
 
     public string Id => "workbench";
 
-    private sealed class LoweredHolder(LoweredDocument? document, string? problem)
+    private sealed class LoweredHolder(LoweredDocument document, LanguageDeclaration declaration)
     {
-        public LoweredDocument? Document { get; } = document;
+        public LoweredDocument Document { get; } = document;
 
-        public string? Problem { get; } = problem;
+        public LanguageDeclaration Declaration { get; } = declaration;
     }
 
     /// <summary>The workbench entry a registry entry stands for: its id, folder, declaration and extensions.</summary>
@@ -82,25 +82,29 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
 
     private (LoweredDocument? Document, string? Problem) Lower(TextDocumentState document, ResolvedLanguage language)
     {
-        LoweredHolder holder = _lowered.GetValue(document, state =>
+        if (document.Content.Length > MaximumLength)
+            return (null, null);
+        WorkbenchLanguageEntry? entry = EntryOf(language.Entry) ?? EntryOf(language.Root);
+        if (entry is null)
+            return (null, $"the '{language.Entry.Id}' language names no workbench declaration");
+        LanguageDeclaration declaration;
+        try
         {
-            if (state.Content.Length > MaximumLength)
-                return new LoweredHolder(null, null);
-            WorkbenchLanguageEntry? entry = EntryOf(language.Entry) ?? EntryOf(language.Root);
-            if (entry is null)
-                return new LoweredHolder(null, $"the '{language.Entry.Id}' language names no workbench declaration");
-            try
-            {
-                LanguageDeclaration declaration = WorkbenchCatalog.Load(entry);
-                return new LoweredHolder(WorkbenchEngine.Lower(declaration, SourceText.From(state.Content, state.FilePath)), null);
-            }
-            catch (FgramException refused)
-            {
-                return new LoweredHolder(null,
-                    $"The declaration of the '{entry.Id}' language is refused: {string.Join("; ", refused.Problems)}");
-            }
-        });
-        return (holder.Document, holder.Problem);
+            // Cheap when the declaration has not changed: the catalog keeps it by its file's size and time.
+            declaration = WorkbenchCatalog.Load(entry);
+        }
+        catch (FgramException refused)
+        {
+            return (null, $"The declaration of the '{entry.Id}' language is refused: {string.Join("; ", refused.Problems)}");
+        }
+
+        // Lowered once per version of the text and of the declaration: an edit to the .fgram while the file stays
+        // open gives a new declaration, and the file is lowered again.
+        if (_lowered.TryGetValue(document, out LoweredHolder? holder) && ReferenceEquals(holder.Declaration, declaration))
+            return (holder.Document, null);
+        LoweredDocument lowered = WorkbenchEngine.Lower(declaration, SourceText.From(document.Content, document.FilePath));
+        _lowered.AddOrUpdate(document, new LoweredHolder(lowered, declaration));
+        return (lowered, null);
     }
 
     public IReadOnlyList<FrogletDiagnostic> Diagnose(TextDocumentState document, ResolvedLanguage language,
@@ -146,15 +150,22 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
         {
             SourceText generatedText = SourceText.From(lowered.Froglet, lowered.GeneratedPath);
             SyntaxTree tree = SyntaxTree.Parse(generatedText);
-            IReadOnlyList<SemanticToken> frogletTokens = SemanticTokenBuilder.Build(generatedText, tree);
+            SemanticToken[] frogletTokens = SemanticTokenBuilder.Build(generatedText, tree)
+                .OrderBy(token => token.Span.Start)
+                .ToArray();
             foreach (WorkbenchToken hole in lowered.Tokens.Where(token => token.Kind == WorkbenchTokenKind.Froglet && token.Span.Length > 0))
             {
                 if (!lowered.Map.TryMapToGenerated(hole.Span.Start, out int start))
                     continue;
                 int delta = hole.Span.Start - start;
-                foreach (SemanticToken token in frogletTokens)
+                int end = start + hole.Span.Length;
+                // The first token at or after the hole's start, then the tokens up to its end: no scan of the whole module per hole.
+                for (int index = FirstStartingAtOrAfter(frogletTokens, start);
+                     index < frogletTokens.Length && frogletTokens[index].Span.Start < end;
+                     index++)
                 {
-                    if (token.Span.Start >= start && token.Span.End <= start + hole.Span.Length)
+                    SemanticToken token = frogletTokens[index];
+                    if (token.Span.End <= end)
                     {
                         tokens.Add(new LanguageToken(new TextSpan(token.Span.Start + delta, token.Span.Length),
                             SemanticTokenBuilder.TokenTypeLegend[(int)token.Type], token.IsDeclaration));
@@ -163,6 +174,21 @@ public sealed class WorkbenchDocumentAnalyzer(FrogletAnalyzer froglet) : IDocume
             }
         }
         return tokens.OrderBy(token => token.Span.Start).ToArray();
+    }
+
+    private static int FirstStartingAtOrAfter(SemanticToken[] tokens, int offset)
+    {
+        int low = 0;
+        int high = tokens.Length;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (tokens[middle].Span.Start < offset)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        return low;
     }
 
     /// <summary>The hole an offset is in (its end included), mapped into the lowered module, with the module's tree.</summary>

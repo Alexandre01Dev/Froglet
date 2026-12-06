@@ -234,7 +234,7 @@ internal sealed partial class BytecodeCompiler
         assignable = false;
         string sourceValue = FletTypeFacts.GetNonNullableTypeName(sourceTypeName);
         string targetValue = FletTypeFacts.GetNonNullableTypeName(targetTypeName);
-        if (sourceValue.IndexOf('<') >= 0 || targetValue.IndexOf('<') >= 0 ||
+        if (sourceValue.Contains('<') || targetValue.Contains('<') ||
             !_currentModule.Enums.TryGetValue(sourceValue, out EnumBuilder? source) ||
             !_currentModule.Enums.TryGetValue(targetValue, out EnumBuilder? target) ||
             source.IsBuiltInResult || target.IsBuiltInResult)

@@ -1,0 +1,7 @@
+// A module's own variables: set once, before the program's entry runs, and kept between calls. They are never
+// exported: other modules reach them through the module's functions.
+var points = 10;                          // 10 when main.flet starts
+const bonus: List<Int> = [5, 20];
+
+export fun score(): Int { return points; }
+export fun win(round: Int) { points += bonus[round]; }   // win(0) adds 5, win(1) adds 20

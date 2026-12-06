@@ -1,0 +1,5 @@
+// A line comment runs to the end of its line.
+var total = 1 +   // the expression goes on after the comment's line break
+    2
+var area = 3 /* a block comment can sit inside an expression */ * 4
+print(total, area, "// and /* are text inside a string */")

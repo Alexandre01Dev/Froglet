@@ -1,0 +1,9 @@
+// project.pad — a member of the demo.toolkit pack.
+project demo.words {
+    version     = "1.0.0"
+    froglet     = "0.1"
+    description = "Word helpers: bracket"
+    license     = "MIT"
+
+    include std
+}

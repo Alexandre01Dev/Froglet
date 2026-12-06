@@ -1,0 +1,4 @@
+open db
+query on db
+close db
+after using

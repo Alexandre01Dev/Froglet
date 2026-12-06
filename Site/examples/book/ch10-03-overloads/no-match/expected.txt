@@ -1,0 +1,7 @@
+error FLET1441: No overload of 'describe' accepts (Float). The overloads are: describe(value: Int) (line 1); describe(value: String) (line 5).
+  --> main.flet:9:7
+  |
+9 | print(describe(2.5))
+  |       ^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1441 shows why, with an example and its fix.

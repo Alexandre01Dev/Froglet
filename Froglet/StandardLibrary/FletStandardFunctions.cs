@@ -344,15 +344,16 @@ internal static class FletStandardFunctions
                 "range was called without a runtime to own its List.");
         }
 
-        FletValue[] values = new FletValue[(int)count];
+        // In the Int form: 8 bytes an element, where tagged values took 24.
+        long[] values = new long[(int)count];
         long current = first;
         for (int index = 0; index < values.Length; index++)
         {
-            values[index] = FletValue.FromInteger(current);
+            values[index] = current;
             // The step past the last value may leave Int64; that value is never stored.
             current = unchecked(current + increment);
         }
-        return FletCallResult.Success(runtime.AdoptList(values));
+        return FletCallResult.Success(runtime.AdoptIntegerList(values));
     }
 
     // ---------------------------------------------------------------------------------------------------

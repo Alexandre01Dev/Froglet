@@ -1,0 +1,12 @@
+record Size { width: Int, height: Int }
+
+fun area(size: Size): Int {
+    return size.width * size.height
+}
+
+fun doubled(size: Size): Size {
+    return size with { width: size.width * 2, height: size.height * 2 }
+}
+
+var pad = Size(width: 3, height: 2)
+print(area(pad), area(doubled(pad)), doubled(pad))

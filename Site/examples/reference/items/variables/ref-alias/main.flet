@@ -1,0 +1,7 @@
+fun reset() {
+    List<Int> lives = [3, 3]
+    ref var first = lives[0]    // an alias, not a copy
+    first = 0
+    print(lives)
+}
+reset()

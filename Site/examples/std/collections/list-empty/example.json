@@ -1,0 +1,7 @@
+{
+  "id": "std/collections/list-empty",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2507"
+  ]
+}

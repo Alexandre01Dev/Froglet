@@ -1,0 +1,2 @@
+PersistentList<Int> scores = PersistentList([1, 2])
+scores[0] = 5

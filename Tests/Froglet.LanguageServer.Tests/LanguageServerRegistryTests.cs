@@ -14,7 +14,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </summary>
 public sealed class LanguageServerRegistryTests : IDisposable
 {
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-registry-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-registry-");
     private readonly ITestOutputHelper _output;
 
     public LanguageServerRegistryTests(ITestOutputHelper output) => _output = output;

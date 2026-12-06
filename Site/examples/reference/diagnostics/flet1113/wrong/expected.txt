@@ -1,0 +1,7 @@
+error FLET1113: Froglet has no C-style cast: write 'thing as Enemy', or 'if (thing is Enemy enemy)' to test first.
+  --> main.flet:3:9
+  |
+3 | var e = (Enemy) thing;
+  |         ^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1113 shows why, with an example and its fix.

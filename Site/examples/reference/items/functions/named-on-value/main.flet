@@ -1,0 +1,3 @@
+fun square(n: Int): Int { return n * n }
+fun(Int): Int op = square
+print(op(n: 4))                 // a function value takes positional arguments only

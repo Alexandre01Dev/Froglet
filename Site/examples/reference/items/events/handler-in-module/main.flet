@@ -1,0 +1,2 @@
+include lib as lib;
+print("x")

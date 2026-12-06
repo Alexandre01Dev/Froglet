@@ -1,0 +1,7 @@
+error FLET1443: 'show' has several overloads, so a reference to it needs an expected function type that picks one by its parameter types, such as a typed variable or a parameter of function type. The overloads are: show(value: Int); show(value: String).
+  --> main.flet:7:9
+  |
+7 | var f = show
+  |         ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1443 shows why, with an example and its fix.

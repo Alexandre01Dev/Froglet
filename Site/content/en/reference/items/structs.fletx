@@ -1,0 +1,110 @@
+// covers: language.grammar.struct-decl types.structs
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, href};
+
+// A diagnostic code, linked to its entry in the generated diagnostics pages.
+fun diag(code: String): Node {
+    return <a href={href("reference/diagnostics/" + family(code)) + "#" + code}><code>{code}</code></a>;
+}
+
+fun family(code: String): String {
+    if (code.startsWith("FLETC")) { return "native" }
+    if (code.startsWith("FLETIL")) { return "il" }
+    if (code.startsWith("FLETJS")) { return "web" }
+    var two = code.substring(4, 2);
+    if (two == "10" || two == "11") { return "lexical" }
+    if (two == "12") { return "names-types" }
+    if (two == "13") { return "modules" }
+    if (two == "14") { return "declarations" }
+    if (two == "15") { return "project" }
+    if (two == "16") { return "control" }
+    if (two == "17") { return "classes" }
+    if (two == "18") { return "generics" }
+    if (two == "19") { return "markup" }
+    if (two == "40" || two == "41" || two == "42") { return "platforms" }
+    if (two == "50" || two == "90") { return "packages" }
+    if (two == "60") { return "mods" }
+    return "runtime";
+}
+
+export fun App(): Node {
+    return <Page needs={["reference/items/classes"]}>
+        <p>
+            A <Term id="struct">struct</Term> is declared like a class and behaves like a number: each variable,
+            parameter, field and collection slot holds its own copy. Structs have fields, constructors, methods and
+            static members, implement interfaces, and compare by their fields. An introduction is
+            in <Xref page="book/ch05-03-structs">Structs and value types</Xref>.
+        </p>
+        <Code text={"structDecl = \"struct\" IDENT [ \":\" typeRef { \",\" typeRef } ] \"{\" { classMember SEP } \"}\" ;"}/>
+        <p>
+            The members are those of a class (<Xref page="reference/items/classes">Classes</Xref>), with the same rules
+            for fields, constructors, <code>this</code>, <code>private</code>, <code>readonly</code>, <code>const</code> and statics.
+            A method may change the struct it is called on.
+        </p>
+        <Example id="reference/items/structs/declare"/>
+
+        <h2>Copies</h2>
+        <p>
+            A struct value is copied at a declaration, an assignment, an argument that is not <code>ref</code>, a
+            return, a field of an object, and an element stored in a collection. A change through one copy is never
+            seen through another.
+        </p>
+        <Example id="reference/items/structs/copies"/>
+        <ul>
+            <li>A <code>ref</code> parameter or a <code>ref</code> alias reaches the original instead: that is how a
+                function changes a struct it is given (<Xref page="reference/memory/safety">Reference safety</Xref>).</li>
+            <li>An element read and changed in place, <code>row[0].value = 5</code> or <code>row[0].move(…)</code>,
+                changes the element in the collection.</li>
+        </ul>
+        <Example id="reference/items/structs/ref"/>
+        <Example id="reference/items/structs/collections"/>
+        <Warning>
+            <code>const</code> keeps a variable from being assigned, but the compiler lets the fields of a struct held
+            by a constant be assigned. Do not rely on it: the specification says a constant cannot change.
+        </Warning>
+        <Example id="reference/items/structs/const-binding"/>
+
+        <h2>Default value</h2>
+        <p>
+            A struct always has a default value: every field at its own default. A variable of struct type declared
+            without an initializer holds it, and so does <code>Type()</code> when the struct declares no constructor.
+            A field of a class or struct whose type is a struct gets no default, though: a constructor assigns it
+            ({diag("FLET1433")}).
+        </p>
+        <Example id="reference/items/structs/defaults"/>
+        <Example id="reference/items/structs/field-default"/>
+
+        <h2>Equality, hashing and display</h2>
+        <p>
+            By default <code>==</code> compares two structs of one type field by field, hashing follows the fields,
+            and a struct displays as <code>Name(field values)</code>. A struct may declare <code>toString</code>, <code>equals</code> and <code>hashCode</code> with
+            the signatures and rules of classes; with no base, the hierarchy rule does not arise.
+        </p>
+        <Example id="reference/items/structs/equality"/>
+        <Example id="reference/items/structs/hooks"/>
+
+        <h2>Interfaces, no inheritance</h2>
+        <p>
+            <code>struct S : I, J</code> implements interfaces, and an interface-typed variable can hold a struct.
+            A struct cannot extend a class or a struct, nor be abstract ({diag("FLET1436")}). For overloads, a struct
+            overlaps only its interfaces.
+        </p>
+        <Example id="reference/items/structs/interfaces"/>
+        <Example id="reference/items/structs/extends"/>
+        <Example id="reference/items/structs/abstract"/>
+        <Note>
+            The compiler accepts a class that extends a struct. Its objects are shared like any object, and the
+            specification does not describe the case: avoid it.
+        </Note>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and IL copy at the same boundaries, including a struct passed to or returned from a C# host.</li>
+            <li>native C: a struct is a C value. The backend refuses, with {diag("FLETC1502")}, a struct held in a
+                class field, a method called on a struct that is not a variable, a <code>ref</code> to a struct local
+                while it is lent, and the comparison of a struct with another type. <code>frog build --lib</code> leaves
+                an exported struct out of the C library ({diag("FLETC1518")}).</li>
+            <li>web: structs are refused (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
+        </ul>
+    </Page>;
+}

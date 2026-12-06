@@ -1,0 +1,32 @@
+include http;
+import primes.{parallelCount};
+import limits.{parseLimit};
+import answer.{answer};
+
+const parts = 4
+
+// A handler is a plain function: it starts the count, and answers when the workers are done.
+fun primes(request: HttpRequest, response: HttpResponse) {
+    match (parseLimit(request.query.get("limit", ""))) {
+        Ok(limit) => {
+            parallelCount(limit, parts).then(fun(result) {
+                match (result) {
+                    Ok(count) => { response.text(answer(limit, count, parts)) }
+                    Err(e) => {
+                        response.status(500)
+                        response.text("${e.message}\n")
+                    }
+                }
+            })
+        }
+        Err(e) => {
+            response.status(400)
+            response.text("${e.message}\n")
+        }
+    }
+}
+
+HttpServer server = HttpServer()
+server.get("/primes", primes)
+server.listen(8080)
+print("up: ${server.url}")

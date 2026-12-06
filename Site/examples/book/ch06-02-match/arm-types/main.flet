@@ -1,0 +1,9 @@
+fun label(count: Int): String {
+    return match (count) {
+        0 => "none",
+        1 => 1,
+        _ => "many"
+    }
+}
+
+print(label(2))

@@ -1,0 +1,14 @@
+event tick(n: Int)
+
+print("top level starts")
+emit tick(1)
+
+on tick(n) {
+    print("A", n)
+}
+
+on tick(n) {
+    print("B", n)
+}
+
+emit tick(2)

@@ -1,0 +1,12 @@
+fun describe(value: Int): String {
+    return "number"
+}
+
+fun describe(value: String): String {
+    return "word"
+}
+
+var mixed = [1, "two", true]
+for (item in mixed) {
+    print(describe(item))
+}

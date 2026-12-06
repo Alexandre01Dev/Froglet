@@ -88,11 +88,23 @@ internal static class FletProjectForbidsReader
         FletPackageMetadata package,
         IReadOnlyList<FletAutoInclude> includes,
         SourceText source,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        IReadOnlyList<FletCapabilityRequest>? requests = null)
     {
         if (forbids.Count == 0)
             return;
         FletProjectForbids set = new(forbids);
+        // A 'capability' line grants at run time what a 'forbid' line refuses everywhere: one of them is a mistake.
+        foreach (FletCapabilityRequest request in requests ?? [])
+        {
+            string capability = request.Name == "fs-read" ? FletCapabilities.Fs : request.Name;
+            if (set.Capability(capability) is { } forbid)
+            {
+                diagnostics.Report(Code,
+                    $"The manifest forbids '{capability}' and line {request.Line} grants it ('capability {request.Name}'): " +
+                    "remove one of the two.", source, SpanOfLine(source, forbid.Line));
+            }
+        }
         foreach (string capability in package.Capabilities)
         {
             if (set.Capability(capability) is { } forbid)

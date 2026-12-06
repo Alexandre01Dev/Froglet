@@ -1,0 +1,6 @@
+pass 0
+end of pass 0
+pass 1
+end of pass 1
+last line
+end of the program

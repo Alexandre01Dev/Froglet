@@ -1,0 +1,7 @@
+error FLET1915: A '<' in text is written {"<"}.
+  --> view.fletx:3:17
+  |
+3 |     return <p>a < b</p>;
+  |                 ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

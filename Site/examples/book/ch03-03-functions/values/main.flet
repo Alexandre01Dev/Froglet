@@ -1,0 +1,15 @@
+fun double(x: Int): Int {
+    return x * 2
+}
+
+// A function type: fun(parameter types): result type.
+fun twice(f: fun(Int): Int, x: Int): Int {
+    return f(f(x))
+}
+
+print(twice(double, 3))                              // a named function as a value
+print(twice(fun(x: Int): Int { return x + 10 }, 1))  // an anonymous function with a body
+print(twice(fun(x: Int): Int => x * x, 3))           // with an expression after =>
+
+var pick: fun(Int): Int = double
+print(pick(21), typeOf(pick))

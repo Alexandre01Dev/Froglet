@@ -1,0 +1,25 @@
+error FLET1290: Function 'move' has no parameter named 'dz'. Did you mean 'dx'?
+  --> main.flet:4:12
+  |
+4 | move(1, 2, dz: 3)       // no parameter is named dz
+  |            ^^
+
+error FLET1292: A positional argument cannot follow a named argument.
+  --> main.flet:5:13
+  |
+5 | move(dx: 1, 1, 2)       // a positional argument after a named one
+  |             ^
+
+error FLET1292: A positional argument cannot follow a named argument.
+  --> main.flet:5:16
+  |
+5 | move(dx: 1, 1, 2)       // a positional argument after a named one
+  |                ^
+
+error FLET1293: Function 'move' is missing an argument for parameter 'x'.
+  --> main.flet:5:1
+  |
+5 | move(dx: 1, 1, 2)       // a positional argument after a named one
+  | ^^^^^^^^^^^^^^^^^
+error: Compilation failed: 4 errors
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,19 @@
+fun build(fail: Bool) {
+    print("lock the workshop")
+    defer print("unlock the workshop")
+    print("light the lamp")
+    defer print("turn the lamp off")
+
+    if (fail) {
+        throw Error("BUILD", "the glue ran out")
+    }
+    print("build the chair")
+}
+
+build(false)
+print("---")
+try {
+    build(true)
+} catch (error: Error) {
+    print("caught", error.code)
+}

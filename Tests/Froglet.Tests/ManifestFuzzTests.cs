@@ -116,6 +116,9 @@ public sealed class ManifestFuzzTests
     private static void Check(string text)
     {
         bool block = FletManifestSyntax.IsBlock(text);
+        bool empty = FletManifestSyntax.IsEmpty(text);
+        // Blanks and comments only can never start with the 'project' keyword.
+        Assert.False(block && empty);
 
         DiagnosticBag diagnostics = new();
         FletManifestSyntax.Parse(SourceText.From(text, $"{FletProjectManifest.DefaultFileName}"), diagnostics);
@@ -126,7 +129,7 @@ public sealed class ManifestFuzzTests
         {
             if (FletManifestMigration.LegacyWarning(text, path) is not { } warning)
             {
-                Assert.True(block && path == FletProjectManifest.DefaultFileName);
+                Assert.True((block || empty) && path == FletProjectManifest.DefaultFileName);
                 continue;
             }
             AssertInside(text, [warning]);
@@ -136,11 +139,14 @@ public sealed class ManifestFuzzTests
 
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text);
         AssertInside(text, result.Diagnostics);
-        Assert.Equal(block ? FletManifestFormat.Block : FletManifestFormat.Lines, result.Format);
+        Assert.Equal(block || empty ? FletManifestFormat.Block : FletManifestFormat.Lines, result.Format);
+        if (empty)
+            Assert.True(result.IsSuccess);
 
         FletManifestMigrationResult migration = FletManifestMigration.Migrate(text, $"{FletProjectManifest.DefaultFileName}");
-        if (block)
+        if (block || empty)
         {
+            Assert.True(migration.IsSuccess);
             Assert.False(migration.Changed);
             return;
         }

@@ -1,0 +1,5 @@
+fun main() {
+    extern "m" fun cos(x: Float): Float
+    print(cos(0.0))
+}
+main()

@@ -1,0 +1,151 @@
+/// LilyFrame's JavaScript worlds: QuickJS, and optionally LilyFrame's emulated DOM.
+///
+/// A world is one QuickJS runtime and context of its own: no file, network or process access unless granted, a
+/// memory limit, a stack limit, a time budget per call. Froglet cannot pass a function to C yet, so a world made here
+/// has no host callback: what its scripts ask of a host (console, fetch, script.load, focus) is refused, and its
+/// workers' news is read with `pending()` rather than signalled.
+///
+/// Threads: a world is used from the thread that made it, one call at a time.
+
+// Written by hand. jsbridge/lilyframe_jsbridge_raw.flet is the C API as frog bind read it from
+// include/lilyframe_jsbridge.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.jsbridge.lilyframe_jsbridge_raw.*;
+
+/// The C ABI version the library was built with. This package is written for version 1 (`LFJS_ABI_VERSION`).
+export fun abiVersion(): Int {
+    return Int(lfjs_abi_version());
+}
+
+/// The JavaScript engine's version as the library gives it: "0.18.0" for quickjs-ng 0.18.0, the default build.
+export fun engineVersion(): String {
+    return lfjs_engine_version() ?? "";
+}
+
+/// The last LilyFrame commit that changed the library when it was built (40 hex digits, "-dirty" after it when the
+/// folder had uncommitted changes), or "unknown".
+export fun sourceStamp(): String {
+    return lfjs_source_stamp() ?? "unknown";
+}
+
+/// Makes a world. `memoryLimit` and `stackSize` are in bytes, 0 for QuickJS's defaults; `dom` gives it the emulated
+/// DOM (window, document, timers, events). Err when the library cannot start one (no memory, too little stack left
+/// on this thread) or when the library is not this package's ABI.
+export fun open(memoryLimit: Int, stackSize: Int, dom: Bool): Result<World, String> {
+    if (lfjs_abi_version() != 1) {
+        return Err("lilyframe_jsbridge has C ABI ${lfjs_abi_version()}, this package is written for 1");
+    }
+    if (memoryLimit < 0 || stackSize < 0) {
+        return Err("a memory limit or a stack size is a number of bytes, 0 or more");
+    }
+    UInt32 flags = 0;
+    if (dom) {
+        flags = LFJS_DOM;
+    }
+    Lfjs? raw = lfjs_new(null, null, memoryLimit, stackSize, flags);
+    if (raw == null) {
+        return Err("the JS bridge could not start a world");
+    }
+    return Ok(World(raw));
+}
+
+/// What a world's status means, as text: the library's own message for a script that threw.
+fun describe(world: Lfjs, status: Int32): String {
+    if (status == LFJS_EXCEPTION) {
+        UInt64 length = 0;
+        return lfjs_error(world, ref length) ?? "the script threw";
+    }
+    if (status == LFJS_INTERRUPTED) {
+        return "the time budget ran out";
+    }
+    if (status == LFJS_NO_FUNCTION) {
+        return "no such function";
+    }
+    if (status == LFJS_BAD_BYTECODE) {
+        return "the bytecode was refused";
+    }
+    return "the JS bridge answered ${status}";
+}
+
+/// An evaluation's text when it succeeded, else what its status means.
+fun finished(world: Lfjs, status: Int32): Result<String, String> {
+    if (status == LFJS_OK) {
+        UInt64 length = 0;
+        return Ok(lfjs_text(world, ref length) ?? "");
+    }
+    return Err(describe(world, status));
+}
+
+/// A JavaScript world, made by `open`: one QuickJS runtime and context, freed by `dispose()` (or `using`).
+export class World : Disposable {
+    private var raw: Lfjs;
+
+    init(raw: Lfjs) {
+        this.raw = raw;
+    }
+
+    /// Grants the world's scripts what the text says, before anything runs in it: JSON ({"net": {"allow": [...]}},
+    /// {"storage": {...}}) or a manifest's `capability` lines. Nothing declared, nothing granted. Err when the text is
+    /// malformed (nothing is taken) or when something already ran in the world (grants never change after).
+    fun grant(capabilities: String): Result<Bool, String> {
+        Int32 status = lfjs_set_capabilities(this.raw, toUtf8(capabilities));
+        if (status == 0) {
+            return Ok(true);
+        }
+        if (status == -2) {
+            return Err("too late: something already ran in this world");
+        }
+        return Err("malformed capabilities: nothing was granted");
+    }
+
+    /// The time each later call may take, in milliseconds (0: no limit). A script still running then is stopped.
+    fun setBudget(milliseconds: Int) {
+        lfjs_set_budget(this.raw, milliseconds);
+    }
+
+    /// Runs a script and gives its completion value as text, as JavaScript's String() writes it ("2,4,6" for an
+    /// array), "" for undefined.
+    fun eval(code: String): Result<String, String> {
+        return finished(this.raw, lfjs_eval(this.raw, toUtf8(code), "<froglet>", 0));
+    }
+
+    /// Runs a module (its imports are refused: a world made here has no host to load them).
+    fun evalModule(code: String, filename: String): Result<String, String> {
+        return finished(this.raw, lfjs_eval(this.raw, toUtf8(code), filename, 1));
+    }
+
+    /// Calls a global function, or one of the emulated DOM's `__lily_` functions, with one string argument.
+    fun call(name: String, argument: String): Result<String, String> {
+        return finished(this.raw, lfjs_call(this.raw, name, toUtf8(argument)));
+    }
+
+    /// Runs the promise jobs that are due and gives how many ran (QuickJS counts them; V8's bridge says 0). Err when
+    /// one of them threw: the jobs after it wait for the next call.
+    fun runJobs(): Result<Int, String> {
+        Int32 ran = lfjs_run_jobs(this.raw);
+        if (ran < 0) {
+            return Err(describe(this.raw, LFJS_EXCEPTION));
+        }
+        return Ok(Int(ran));
+    }
+
+    /// Whether the world's workers have news for it (a message, a request): serve it with `runJobs` or a call.
+    fun pending(): Bool {
+        return lfjs_pending(this.raw) != 0;
+    }
+
+    /// The bytes the world's engine holds.
+    fun memoryUsed(): Int {
+        return Int(lfjs_memory_used(this.raw));
+    }
+
+    /// How many of the world's evaluations ran bytecode instead of their source.
+    fun bytecodeHits(): Int {
+        return Int(lfjs_bytecode_hits(this.raw));
+    }
+
+    /// Frees the world and everything its scripts made. Called once, by `using` or by hand.
+    fun dispose() {
+        this.raw.dispose();
+    }
+}

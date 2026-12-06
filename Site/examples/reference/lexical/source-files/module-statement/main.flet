@@ -1,0 +1,2 @@
+import geometry.{area}
+print(area(2.0, 3.0))

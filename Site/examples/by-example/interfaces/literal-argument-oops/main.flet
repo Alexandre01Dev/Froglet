@@ -1,0 +1,20 @@
+interface Measured {
+    fun size(): Int
+}
+
+struct Pebble : Measured {
+    var grams: Int = 5
+    fun size(): Int { return this.grams }
+}
+
+fun total(things: List<Measured>): Int {
+    var sum = 0
+    for (thing in things) {
+        sum += thing.size()
+    }
+    return sum
+}
+
+var big = Pebble()
+big.grams = 20
+print(total([Pebble(), big]))

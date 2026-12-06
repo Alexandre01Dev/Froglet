@@ -1,0 +1,107 @@
+// covers: lang.patterns.enum-variant lang.patterns.record lang.patterns.type language.record-patterns
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/match"]}>
+        <p>
+            A pattern is what a <code>match</code> arm tests its subject against. It may also take a value apart and
+            bind names to its parts for the arm. How a <code>match</code> picks its arm, when its arms cover every
+            value and how it narrows its subject are in <Xref page="reference/statements/match">match</Xref>; the <code>is</code> test, which is the type pattern's counterpart in an expression, is
+            in <Xref page="reference/expressions/casts">Casts and is</Xref>.
+        </p>
+        <Code text={"pattern        = [ \"+\" | \"-\" ] ( INT | FLOAT ) | STRING | \"true\" | \"false\" | \"null\" | \"_\"\n               | variantPattern | recordPattern | typePattern ;\nvariantPattern = ( IDENT \".\" IDENT | \".\" IDENT | IDENT ) [ \"(\" [ payload { \",\" payload } ] \")\" ] ;\npayload        = pattern | IDENT ;                         (* a name binds the payload *)\nrecordPattern  = IDENT [ \".\" IDENT ] \"{\" { NL } [ field { \",\" { NL } field } ] { NL } \"}\" ;\nfield          = IDENT [ \":\" ( pattern | IDENT ) ] ;      (* a field alone binds its own name *)\ntypePattern    = typeRef ( IDENT | \"_\" ) ;                (* typeRef without ? *)"}/>
+
+        <h2>Literal and wildcard patterns</h2>
+        <ul>
+            <li>An Int or a Float, with an optional sign, a String, <code>true</code>, <code>false</code> and <code>null</code> match a value equal to them.</li>
+            <li><code>_</code> matches every value and binds nothing.</li>
+            <li>A name alone is not a pattern at the top of an arm (<Diag code="FLET1111"/>): write <code>_</code>, and
+                use the subject itself in the arm. Names bind only inside a payload or a record pattern.</li>
+        </ul>
+        <Example id="reference/patterns/literals"/>
+        <Example id="reference/patterns/no-bare-binding"/>
+
+        <h2>Enum variant patterns</h2>
+        <ul>
+            <li>A variant is written qualified (<code>Load.Idle</code>), contextual (<code>.Idle</code>, the subject's
+                enum) or unqualified (<code>Idle</code>). An imported enum is named by its imported name.</li>
+            <li>A variant with a payload lists one pattern per payload value: a literal, <code>_</code>, a name that
+                binds the value, a variant, a record pattern or a type pattern. A wrong count
+                is <Diag code="FLET1256"/>; a name that is not a variant of the subject's enum
+                is <Diag code="FLET1253"/>.</li>
+            <li>A bound name has the payload's declared type, or for a generic enum the subject's type argument.</li>
+            <li>A variant whose payloads are all names or <code>_</code> covers the whole variant; one with a literal
+                inside covers part of it.</li>
+            <li><code>{"Result<T, E>"}</code> takes <code>Ok(value)</code> and <code>Err(error)</code>, unqualified or
+                written <code>Result.Ok</code> and <code>Result.Err</code>; <code>value</code> is a <code>T</code> and <code>error</code> an <code>E</code>.</li>
+        </ul>
+        <Example id="reference/patterns/variants"/>
+        <Example id="reference/patterns/variant-errors"/>
+        <Example id="reference/patterns/result"/>
+
+        <h2>Bindings</h2>
+        <ul>
+            <li>A binding is a new variable, visible in its arm only. It hides a variable of the same name outside
+                the <code>match</code> for the arm.</li>
+            <li>One pattern binds a name once (<Diag code="FLET1201"/>).</li>
+        </ul>
+        <Example id="reference/patterns/bindings"/>
+        <Example id="reference/patterns/binding-twice"/>
+
+        <h2>Record patterns</h2>
+        <ul>
+            <li><code>{"Person { name, age: 37 }"}</code> matches a <code>Person</code> whose listed fields match.
+                A field written alone binds a variable of its name; <code>field: pattern</code> matches the field
+                against a pattern, or binds it under another name (<code>{"Person { name: who }"}</code>). Fields not
+                listed are not tested.</li>
+            <li>A record pattern can be a whole arm, a payload of a variant, or the pattern of a field of another
+                record pattern.</li>
+            <li>The fields of a generic record bind at the subject's type arguments.</li>
+            <li>When the subject is not statically that record (an <code>Any</code>, a nullable record, a type
+                parameter), the pattern first tests that the value is one when the program runs.</li>
+            <li>An unknown record or field, a field listed twice, and a record pattern on a value of another static
+                type are <Diag code="FLET1248"/>.</li>
+            <li>A record pattern whose fields all match every value covers its record: it makes
+                the <code>match</code> exhaustive, and an arm after it is unreachable (<Diag code="FLET1255"/>).</li>
+        </ul>
+        <Example id="reference/patterns/records"/>
+        <Example id="reference/patterns/record-generic"/>
+        <Example id="reference/patterns/record-errors"/>
+
+        <h2>Type patterns</h2>
+        <ul>
+            <li><code>Boss boss</code> matches a value that is a <code>Boss</code> when the program runs, and binds it
+                as a <code>Boss</code> for the arm; <code>Boss _</code> tests without binding. It is
+                the <code>match</code> form of <code>as?</code>.</li>
+            <li>The type is anything <code>is</code> can test: a class, an interface, a record, an enum, a built-in
+                type such as <code>String</code>, <code>Int</code> or <code>List</code>. A type pattern may also stand
+                in a payload or a record field (<code>.Full(Boss b)</code>).</li>
+            <li>It is checked as a cast is: a type the value can never have is <Diag code="FLET1470"/>, a type
+                parameter, a newtype or a generic instance is <Diag code="FLET1279"/>. A nullable type
+                is <Diag code="FLET1111"/>: match <code>null</code> with its own arm.</li>
+            <li>Arms are tried in order, so put the most specific type first: a subclass after its base, a type after
+                an interface it implements, or a type written twice is <Diag code="FLET1255"/>.</li>
+            <li>Types never cover a class hierarchy, so a <code>match</code> on types needs <code>_</code> (<Diag code="FLET1250"/>), unless one pattern names the subject's own static type. On a nullable subject, that
+                pattern covers every value but <code>null</code>; the <code>null</code> arm comes before it, since any arm
+                after it is <Diag code="FLET1255"/>.</li>
+        </ul>
+        <Example id="reference/patterns/types"/>
+        <Example id="reference/patterns/type-nullable"/>
+        <Example id="reference/patterns/type-errors"/>
+        <Example id="reference/patterns/type-untestable"/>
+        <Example id="reference/patterns/type-needs-wildcard"/>
+        <Example id="reference/patterns/type-covers"/>
+        <Example id="reference/patterns/type-covers-order"/>
+        <Note>
+            The specification lets a <code>null</code> arm or <code>_</code> follow a type pattern that covers a
+            nullable subject; the compiler refuses both (<Xref page="reference/spec-differences">Differences between the specification and the compiler</Xref>).
+        </Note>
+
+        <h2>Tiers</h2>
+        <p>
+            Patterns are tested as on the VM on every tier that compiles the <code>match</code> (<Xref page="reference/statements/match">match</Xref>): a variant by its enum's and its own name, a record by
+            its nominal type, a type pattern as an <code>is</code>.
+        </p>
+    </Page>;
+}

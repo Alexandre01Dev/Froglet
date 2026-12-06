@@ -117,7 +117,7 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
-    private bool HaveSameParameterTypes(
+    private static bool HaveSameParameterTypes(
         IReadOnlyList<ParameterSyntax> left, ModuleState leftModule,
         IReadOnlyList<ParameterSyntax> right, ModuleState rightModule)
     {
@@ -243,7 +243,7 @@ internal sealed partial class BytecodeCompiler
         return found;
     }
 
-    private OverloadCandidate FunctionCandidate(FunctionBuilder function, string? shownName = null)
+    private static OverloadCandidate FunctionCandidate(FunctionBuilder function, string? shownName = null)
     {
         string name = shownName is null ? SourceNameOf(function) : SourceNameOf(function, shownName);
         return new OverloadCandidate(function.Parameters, function.Module,
@@ -418,7 +418,7 @@ internal sealed partial class BytecodeCompiler
         return false;
     }
 
-    private ClassifiedType ClassifyType(string typeName, ModuleState module)
+    private static ClassifiedType ClassifyType(string typeName, ModuleState module)
     {
         if (typeName is FletTypeFacts.Any or "Dynamic")
             return new ClassifiedType(TypeFamily.Any, typeName, null);
@@ -794,7 +794,7 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>The overloads of a module function this module can call: its own, and the exported ones of others.</summary>
-    private IReadOnlyList<FunctionBuilder> VisibleOverloads(FunctionBuilder representative)
+    private List<FunctionBuilder> VisibleOverloads(FunctionBuilder representative)
     {
         if (representative.Overloads is not { Count: > 1 } set)
             return [representative];

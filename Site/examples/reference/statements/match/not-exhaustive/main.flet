@@ -1,0 +1,4 @@
+enum Mode { Easy, Normal, Hard }
+fun lives(mode: Mode): Int {
+    return match (mode) { .Easy => 5, .Normal => 3 }
+}

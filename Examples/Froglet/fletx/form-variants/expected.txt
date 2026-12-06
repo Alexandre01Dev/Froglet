@@ -1,0 +1,9 @@
+dump:
+<html>
+  <body>
+    <p>
+      <span class="badge wide">
+        "Inbox"
+        "("
+        "3"
+        ")"

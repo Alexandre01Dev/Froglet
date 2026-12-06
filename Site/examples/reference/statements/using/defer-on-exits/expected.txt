@@ -1,0 +1,6 @@
+cleanup after 1
+Ok(2)
+cleanup after x
+Err(not a number)
+cleanup before the error goes on
+caught FAIL

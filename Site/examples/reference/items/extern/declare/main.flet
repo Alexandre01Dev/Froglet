@@ -1,0 +1,8 @@
+extern "m" fun pow(base: Float, exponent: Float = 2.0): Float
+extern "m" fun root(x: Float): Float as "sqrt"
+extern "c" fun strlen(text: String): Int
+
+print(root(pow(3.0) + pow(4.0)), pow(exponent: 3.0, base: 2.0), strlen("froglet"))
+
+fun(Float): Float f = root
+print(f(16.0))

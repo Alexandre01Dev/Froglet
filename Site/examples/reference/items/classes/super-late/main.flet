@@ -1,0 +1,9 @@
+class Base {
+    init() { }
+}
+class Derived extends Base {
+    init() {
+        print("first")
+        super()                     // only as the first statement
+    }
+}

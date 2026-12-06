@@ -1,0 +1,15 @@
+record Point { x: Int, y: Int }
+
+fun where(p: Point): String {
+    return match (p) {
+        Point { x: 0, y: 0 } => "origin",
+        Point { x: 0, y } => "on the y axis at ${y}",
+        Point { x, y: 0 } => "on the x axis at ${x}",
+        _ => "at ${p.x}, ${p.y}"
+    }
+}
+
+print(where(Point(x: 0, y: 0)))
+print(where(Point(x: 0, y: 5)))
+print(where(Point(x: 7, y: 0)))
+print(where(Point(x: 2, y: 3)))

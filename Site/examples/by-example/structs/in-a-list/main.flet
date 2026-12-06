@@ -1,0 +1,9 @@
+struct Cell {
+    var alive: Bool = false
+}
+
+var cell = Cell()
+var row = [cell, cell]
+cell.alive = true
+row[0].alive = true
+print(cell.alive, row[0].alive, row[1].alive)

@@ -1,0 +1,15 @@
+enum Direction { North, East, South, West }
+
+fun degrees(d: Direction): Int {
+    return match (d) {
+        .North => 0,
+        .East => 90,
+        .South => 180,
+        .West => 270
+    }
+}
+
+List<Direction> all = [Direction.North, Direction.East, Direction.South, Direction.West]
+for (d in all) {
+    print(d, degrees(d))
+}

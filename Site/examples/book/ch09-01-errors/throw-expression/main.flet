@@ -1,0 +1,10 @@
+fun port(settings: Map<String, Int>): Int {
+    return settings.get("port") ?? throw Error("CONFIG", "no port set")
+}
+
+print(port({port: 8080}))
+try {
+    print(port({host: 1}))
+} catch (error: Error) {
+    print(error.code, error.message)
+}

@@ -1,0 +1,8 @@
+// What the page's script does on each click, without a page: the rules are plain functions.
+import counter.{next, label};
+
+var clicks = 0
+for (i in 0..3) {
+    clicks = next(clicks)
+    print(label(clicks))
+}

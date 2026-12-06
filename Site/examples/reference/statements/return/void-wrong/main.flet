@@ -1,0 +1,4 @@
+fun log(text: String): Void {
+    print(text)
+    return 0
+}

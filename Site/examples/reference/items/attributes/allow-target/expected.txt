@@ -1,0 +1,7 @@
+error FLET2722: @allow must immediately precede a class, function, or variable declaration.
+  --> main.flet:2:5
+  |
+2 |     @allow(FLET2801, reason: "Broad on purpose.")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

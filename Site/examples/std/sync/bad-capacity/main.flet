@@ -1,0 +1,3 @@
+import std.sync.{ Channel, Received }
+
+var pipe = Channel(capacity: -1)

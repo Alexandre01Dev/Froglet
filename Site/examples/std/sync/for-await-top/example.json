@@ -1,0 +1,7 @@
+{
+  "id": "std/sync/for-await-top",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1962"
+  ]
+}

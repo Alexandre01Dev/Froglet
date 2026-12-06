@@ -1,0 +1,4 @@
+Int? found = null
+print(found ?? -1)                // a fallback of the same type
+print("found: ${found}")          // interpolation shows null
+print(found == null)

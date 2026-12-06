@@ -1,0 +1,2 @@
+Deque[cy, ana, bo] 3 cy bo ana bo
+cy bo Deque[ana]

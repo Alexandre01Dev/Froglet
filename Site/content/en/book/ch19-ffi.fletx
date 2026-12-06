@@ -1,0 +1,174 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch18-platforms"]}>
+        <p>
+            Most of the world's libraries speak C. Froglet calls them directly: an <Term id="extern">extern</Term> declaration
+            names a library and gives a C function a Froglet signature, and from then on the function is called like
+            any other. There is no wrapper to generate and no C compiler to install: the virtual machine loads the
+            library and calls the symbol itself. The other direction works too: <code>frog build --lib</code> turns a
+            Froglet module into a C library that C, C++, Rust, Go, Python or Swift can call.
+        </p>
+
+        <h2>Calling the C library</h2>
+        <Example id="book/ch19-ffi/libm"/>
+        <p>The project beside it allows the two libraries:</p>
+        <Code text={"project trig {\n    include std\n    native c\n    native m\n}"}/>
+        <ul>
+            <li><code>extern "m"</code> names a library by a logical name, the same on every system: <code>m</code> and <code>c</code> are
+                the C runtime and its maths (<code>ucrtbase.dll</code> on Windows, <code>libm.so.6</code> on Linux,
+                libSystem on macOS); any other name follows the system's conventions
+                (<code>sqlite3</code> finds <code>sqlite3.dll</code>, <code>libsqlite3.so</code> or <code>libsqlite3.dylib</code>).</li>
+            <li>The signature is written in Froglet types. <code>Float</code> is C's <code>double</code>, <code>Int</code> is <code>int64_t</code>, <code>Int32</code> is <code>int32_t</code>,
+                and a <code>String</code> argument is a NUL-terminated UTF-8 copy
+                that lives for the call.</li>
+            <li>A parameter may have a default value (<code>pow(12.0)</code> squares), and <code>as "sqrt"</code> binds a
+                Froglet name to a different C symbol.</li>
+            <li>An extern is a function value like any other: <code>root</code> is held in a variable of
+                type <code>fun(Float): Float</code>.</li>
+        </ul>
+        <p>
+            The library is loaded, and the symbol looked up, on the first call, so a program that declares a function
+            it never calls runs where the library is missing. The extern functions' full syntax, with defaults and
+            renaming, is in <Xref page="ffi/extern-blocks">extern blocks</Xref>.
+        </p>
+
+        <h2>Twice opt-in</h2>
+        <p>
+            Native code runs outside every guarantee Froglet makes: a declaration that does not match the library's
+            real signature, or a bad pointer inside the library, takes the process down. So a project lists each
+            library its code may load, one <code>native</code> line per library, and an extern naming any other is
+            refused when compiling:
+        </p>
+        <Example id="book/ch19-ffi/not-authorized"/>
+        <p>
+            The line authorizes; it loads nothing. A package that calls native code also declares the <code>ffi</code> capability,
+            and the project that uses it must grant it, as <Xref page="book/ch20-capabilities">the next
+            chapter</Xref> shows. Before both, the host itself must allow native libraries: <code>frog</code> does,
+            and a program embedding Froglet chooses.
+        </p>
+
+        <h2>Blocks and records</h2>
+        <p>
+            Several functions of one library are declared in one <code>extern</code> block. A record crosses by value as
+            the C struct of its fields, in order, so C's <code>div_t</code> is a record of two <code>Int32</code>s:
+        </p>
+        <Example id="book/ch19-ffi/records"/>
+        <p>
+            The exact widths (<code>Int8</code> to <code>UInt64</code>, <code>Float32</code>), <code>Bool</code>, the
+            platform-width <code>CLong</code> and <code>CULong</code>, and <code>{"List<T>"}</code> as a pointer followed by a count
+            complete the table of <Xref page="ffi/types">types across the boundary</Xref>.
+        </p>
+
+        <h2>Who owns what</h2>
+        <p>
+            Crossing into C raises the question C never answers for you: who frees what. Froglet answers it in the
+            declaration, and every tier follows the same rules:
+        </p>
+        <Example id="book/ch19-ffi/ownership"/>
+        <ul>
+            <li><strong>Out-parameters.</strong> A <code>ref</code> parameter is one C pointer to the
+                argument's storage, and the call writes <code>ref</code> too: what C wrote is what the variable holds.</li>
+            <li><strong>Strings C allocated.</strong> A <code>String</code> result is copied into a Froglet string at once.
+                With <code>free "free"</code>, the library's pointer is then released, exactly once, with the named
+                function; without it, the library keeps its own memory.</li>
+            <li><strong>Handles.</strong> <code>handle Block close free</code> declares a type that owns a pointer.
+                Every function of the block takes and returns <code>Block</code>, never a raw address; <code>dispose()</code> (here
+                by <code>using</code>) calls <code>free</code> once, and a released handle given back to the library is the
+                Froglet error <code>FLET3107</code>, before the call, not a crash inside C.</li>
+        </ul>
+        <p>
+            The short rule: Froglet never frees what the library allocated, except what it was told to release; the
+            library never keeps what Froglet lent it past the call. A plain <code>Pointer</code> exists for addresses
+            that no handle owns: it can be stored, compared and given back, and nothing else. The details are
+            in <Xref page="ffi/ownership">ownership</Xref>, <Xref page="ffi/strings-buffers">strings and
+            buffers</Xref> and <Xref page="ffi/handles">handles</Xref>.
+        </p>
+
+        <h2>When the library does not have it</h2>
+        <p>
+            A missing library or symbol is a Froglet error at the declaration, raised on the first call, never a
+            crash. The program runs until then:
+        </p>
+        <Example id="book/ch19-ffi/missing-symbol"/>
+        <p>
+            <code>FLET3102</code> is the same for a library that cannot be loaded, and its message lists every file
+            tried. What Froglet cannot catch is a declaration that names a real symbol with the wrong signature: the
+            compiler does not read C headers, so checking an extern against the library's documentation is your
+            job (<Xref page="ffi/what-can-go-wrong">what can go wrong</Xref>).
+        </p>
+
+        <h2>One declaration per system</h2>
+        <p>
+            Systems name the same service differently. An extern takes <code>@platform</code> like any declaration
+            (<Xref page="book/ch18-platforms">chapter 18</Xref>), and the group must share one signature:
+        </p>
+        <Example id="book/ch19-ffi/per-platform"/>
+        <Code text={"project pid {\n    include std\n    platforms desktop\n    native c\n    native kernel32\n}"}/>
+        <p>
+            Windows' <code>GetCurrentProcessId</code> returns a 32-bit unsigned number and <code>getpid</code> a
+            signed one; a process id fits both, so the group declares <code>Int32</code> for each. Giving them
+            different results is <code>FLET4125</code>.
+        </p>
+
+        <h2>The tiers</h2>
+        <p>
+            The VM calls the symbol through a stub built once per C signature; typed IL (<code>frog run --il</code>)
+            calls it directly, and the examples above print the same lines there. The native C backend
+            (<code>frog run --native</code>) declares each extern as a C prototype and links the library
+            (<code>-lm</code>), so it needs a C compiler, clang or gcc, on the machine:
+        </p>
+        <Code text={"frog run --native main.flet\nerror: No C compiler found\n  The native backend builds the program with clang, gcc or cc (--cc,\n  FROGLET_CC or CC choose one).\n  On Windows: install LLVM (clang).\n  → The VM runs every Froglet program: frog run main.flet --vm"}/>
+
+        <h2>The other direction: Froglet as a C library</h2>
+        <p>
+            <code>frog build --lib</code> compiles a module's exported functions, through the native C backend, into a
+            static library, a shared library and a C header. The native runtime is compiled in; the library needs
+            libc and libm and nothing else.
+        </p>
+        <Code text={"/// Ten points a hit, three off a miss.\nexport fun score(hits: Int, misses: Int): Int {\n    return hits * 10 - misses * 3\n}"}/>
+        <Code text={"frog build --lib scoring.flet\n\nbuild/scoring.h           the public header\nbuild/libscoring.a        the static library (scoring_static.lib on Windows)\nbuild/scoring.dll         the shared library (libscoring.so on Linux, libscoring.dylib on macOS)\nbuild/src/                the C sources, to build the library for another platform"}/>
+        <p>
+            Every function takes the library's runtime first, returns a status, and gives its result through its last
+            pointer, so a Froglet error is a value C can test, never a jump through C frames:
+        </p>
+        <Code text={"#include \"scoring.h\"\n\nscoring_runtime *runtime = NULL;\nif (scoring_runtime_create(&runtime) != SCORING_OK) { /* read scoring_error_message(runtime) */ }\nint64_t points = 0;\nif (scoring_score(runtime, 7, 2, &points) == SCORING_OK)\n    printf(\"%lld\\n\", (long long)points);              /* 64 */\nscoring_runtime_destroy(runtime);"}/>
+        <p>
+            Every name carries the library's prefix (<code>scoring_score</code>). An <code>Int</code> is
+            an <code>int64_t</code>, a <code>String</code> a UTF-8 pointer and length, a record of numbers a C struct,
+            an exported class a handle with its methods as functions. A signature that cannot cross is refused when
+            building (<code>FLETC1515</code>), and a module with nothing exported is <code>FLETC1516</code>. Two
+            builds of one module with one compiler give the same bytes.
+        </p>
+        <Warning>
+            Building the library needs a C compiler: <code>--cc</code>, then <code>FROGLET_CC</code>, then <code>CC</code>, then
+            the first of clang, gcc or cc on the PATH. Without one, <code>frog build --lib</code> stops with
+            "No C compiler found", so the build output above is not run by this page.
+        </Warning>
+
+        <h2>What is not there yet</h2>
+        <p>
+            Callbacks (a Froglet function as a C function pointer, as <code>qsort</code> wants), variadic functions
+            such as <code>printf</code>, structs passed by pointer and records holding a string or a pointer, and
+            strings written back through <code>char **</code>. Each is described, with what it needs,
+            in <Xref page="ffi/callbacks">callbacks</Xref> and <Xref page="ffi/ownership">ownership</Xref>.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>extern "lib" fun …</code> declares a C function in Froglet types; the VM calls it with no C compiler.</li>
+            <li>A project allows each library with a <code>native</code> line; a package also needs the <code>ffi</code> capability.</li>
+            <li>Records cross by value; <code>ref</code>, <code>free</code> and <code>handle</code> say who owns what.</li>
+            <li>A missing library or symbol is a Froglet error on the first call, never a crash.</li>
+            <li><code>frog build --lib</code> turns exported functions into a C library with a header.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="ffi/index">the FFI part</Xref>, <Xref page="ffi/native-libraries">native
+            libraries in packages</Xref>, <Xref page="ffi/c-library">Froglet as a C
+            library</Xref> and <Xref page="ffi/c-abi">its ABI</Xref>.
+            Next: <Xref page="book/ch20-capabilities">Capabilities: what a program may do</Xref>.
+        </p>
+    </Page>;
+}

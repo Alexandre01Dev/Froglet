@@ -1,0 +1,3 @@
+var lives: Int = 3
+lives = "three"
+print(lives + 1)

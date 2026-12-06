@@ -1,0 +1,19 @@
+// Numbers, Bools and Strings: assignment gives the other variable the same value.
+var a = 10
+var b = a
+b += 1
+print(a, b)
+
+// Lists, maps and class instances: assignment shares one object.
+var first = [1, 2]
+var second = first
+second.add(3)
+print(first, second)
+
+class Counter {
+    var value: Int = 0
+}
+var c1 = Counter()
+var c2 = c1
+c2.value = 5
+print(c1.value)

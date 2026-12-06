@@ -1,0 +1,55 @@
+// Port of Froglet/Runtime/FletNumericType.cs.
+// C# keeps the bounds as decimals, for UInt64's maximum, which no Int holds. The port keeps their decimal text (the
+// compiler prints it in FLET1206's message) beside the bounds clamped to Int, which are what C# compares with.
+// ClrType (a System.Type) is left out: only the IL and extern paths read it (GAPS.md §58).
+export class FletNumericType {
+    var canonicalName: String = "";
+    var bitWidth: Int = 0;
+    var isInteger: Bool = false;
+    var isSigned: Bool = false;
+    var minimumIntegerValue: String? = null;
+    var maximumIntegerValue: String? = null;
+    var hasIntegerBounds: Bool = false;
+    var minimumInteger: Int = 0;
+    var maximumInteger: Int = 0;
+
+    init(canonicalName: String, bitWidth: Int, isInteger: Bool, isSigned: Bool, minimumIntegerValue: String?, maximumIntegerValue: String?, minimumInteger: Int, maximumInteger: Int) {
+        this.canonicalName = canonicalName;
+        this.bitWidth = bitWidth;
+        this.isInteger = isInteger;
+        this.isSigned = isSigned;
+        this.minimumIntegerValue = minimumIntegerValue;
+        this.maximumIntegerValue = maximumIntegerValue;
+        this.hasIntegerBounds = minimumIntegerValue != null && maximumIntegerValue != null;
+        this.minimumInteger = minimumInteger;
+        this.maximumInteger = maximumInteger;
+    }
+
+    fun isFloatingPoint(): Bool {
+        return !this.isInteger;
+    }
+
+    fun isUnsigned(): Bool {
+        return this.isInteger && !this.isSigned;
+    }
+
+    fun containsInteger(value: Int): Bool {
+        if (!this.isInteger) {
+            return true;
+        }
+        return this.hasIntegerBounds && value >= this.minimumInteger && value <= this.maximumInteger;
+    }
+
+    fun containsFloat(value: Float): Bool {
+        if (this.isInteger) {
+            return false;
+        }
+        // NaN is the only value unequal to itself; an infinity minus itself is NaN.
+        if (value != value || value - value != value - value || this.bitWidth == 64) {
+            return true;
+        }
+        // float.MaxValue, written out (no exponent literals, GAPS.md §17).
+        Float floatMax = 340282346638528859811704183484516925440.0;
+        return value >= -floatMax && value <= floatMax;
+    }
+}

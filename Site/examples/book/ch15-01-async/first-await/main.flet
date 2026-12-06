@@ -1,0 +1,15 @@
+async fun twice(x: Int): Int {
+    print("twice starts, in its caller")
+    await sleep(10ms)
+    print("twice goes on, later")
+    return x * 2
+}
+
+fun main() {
+    print("main starts")
+    Int answer = await twice(21)
+    print("main got", answer)
+}
+
+main().detach()
+print("main() has returned: the rest waits for the scheduler")

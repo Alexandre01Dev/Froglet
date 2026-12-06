@@ -1,0 +1,12 @@
+error FLET1103: Expected OpenParenthesisToken, found IdentifierToken.
+  --> main.flet:2:4
+  |
+2 | if score > 10 {
+  |    ^^^^^
+
+error FLET1103: Expected CloseParenthesisToken, found OpenBraceToken.
+  --> main.flet:2:15
+  |
+2 | if score > 10 {
+  |               ^
+error: Compilation failed: 2 errors

@@ -1,0 +1,4 @@
+strict;
+
+var count = 0
+print(if (count) "some" else "none")

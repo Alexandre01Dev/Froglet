@@ -1,0 +1,6 @@
+String? nickname = null
+print("nickname: ${nickname}")
+nickname = "Kit"
+print("nickname: ${nickname}")
+Int? best
+print("best: ${best}")

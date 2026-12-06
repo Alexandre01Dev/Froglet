@@ -1,0 +1,7 @@
+fun area(width: Int): Int {
+    return width * width
+}
+
+fun area(width: Int, height: Int = 1): Int {
+    return width * height
+}

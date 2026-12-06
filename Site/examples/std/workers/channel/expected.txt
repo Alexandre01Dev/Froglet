@@ -1,0 +1,1 @@
+sum of squares from another thread: 55 true

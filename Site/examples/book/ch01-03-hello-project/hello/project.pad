@@ -1,0 +1,15 @@
+// project.pad — the manifest of 'hello'.
+project hello {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A Froglet program"
+
+    // Native modules available in every file.
+    include std
+
+    // What 'frog run' starts.
+    startup = "main.flet"
+
+    // Dependencies, added by 'frog add <package>':
+    dependencies { }
+}

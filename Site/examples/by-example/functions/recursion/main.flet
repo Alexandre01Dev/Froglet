@@ -1,0 +1,23 @@
+fun factorial(value: Int): Int {
+    if (value <= 1) {
+        return 1
+    }
+    return value * factorial(value - 1)
+}
+
+fun isEven(value: Int): Bool {
+    if (value == 0) {
+        return true
+    }
+    return isOdd(value - 1)
+}
+
+fun isOdd(value: Int): Bool {
+    if (value == 0) {
+        return false
+    }
+    return isEven(value - 1)
+}
+
+print("factorial(6)", factorial(6))
+print("10 is even", isEven(10))

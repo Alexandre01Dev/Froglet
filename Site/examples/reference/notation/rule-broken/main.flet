@@ -1,0 +1,2 @@
+// recordField = IDENT ":" typeRef : a field has no default value
+record Point { x: Float = 0.0, y: Float }

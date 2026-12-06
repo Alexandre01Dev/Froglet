@@ -1,0 +1,5 @@
+include std.dom;
+export fun Flags(ready: Bool): Node {
+    var n = 3;                       // an untyped var keeps no type
+    return <p>{ready} {n}</p>;       // a Bool is never shown; n's type is not known
+}

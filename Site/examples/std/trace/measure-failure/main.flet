@@ -1,0 +1,10 @@
+include std.trace as trace;
+
+try {
+    trace.measure("loading", fun() {
+        throw Error("MissingFile", "level 3 is missing")
+    })
+} catch (e: Error) {
+    // The phase "loading" ended before this line runs.
+    print("caught", e.code)
+}

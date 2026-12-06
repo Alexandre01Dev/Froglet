@@ -1,0 +1,7 @@
+error FLET1279: A runtime type test cannot check 'UserId': generic type arguments, type parameters and newtypes are erased at runtime.
+  --> main.flet:3:13
+  |
+3 | print(id is UserId)
+  |             ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

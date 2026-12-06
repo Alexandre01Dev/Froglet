@@ -1,0 +1,2 @@
+export event ping()
+on ping() { print("in lib") }

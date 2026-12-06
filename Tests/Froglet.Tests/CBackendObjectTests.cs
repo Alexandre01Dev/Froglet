@@ -240,6 +240,33 @@ public sealed class CBackendObjectTests
             return tally.count * 100000 + tally.weighted;
         }
         """, 25)]
+    // A method name two unrelated classes declare with different arities (block_storage's `read(name, offset,
+    // count)` and append_log's `read(position)`): each call dispatches among the classes of its own arity.
+    [InlineData("""
+        interface Source { fun read(at: Int, count: Int): Int }
+        class Disk : Source {
+            var base: Int = 3;
+            fun read(at: Int, count: Int): Int { return this.base + at * count; }
+        }
+        class Memory : Source {
+            var scale: Int = 2;
+            fun read(at: Int, count: Int): Int { return at * this.scale - count; }
+        }
+        class Log {
+            var last: Int = 0;
+            fun read(position: Int): Int { this.last = position; return position + 1; }
+        }
+        fun total(source: Source, rounds: Int): Int {
+            Int sum = 0;
+            Int index = 0;
+            while (index < rounds) { sum += source.read(index, 2); index += 1; }
+            return sum;
+        }
+        fun kernel(iterations: Int): Int {
+            Log log = Log();
+            return total(Disk(), iterations) * 10000 + total(Memory(), iterations) * 100 + log.read(iterations);
+        }
+        """, 6)]
     public void ObjectSemanticsAgreeWithTheVirtualMachine(string source, long argument) =>
         AssertAgrees(source, argument);
 
@@ -341,7 +368,7 @@ public sealed class CBackendObjectTests
                 """);
             string binary = Path.Combine(work, "program");
             (int exitCode, string output, string error) build = Execute(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined),
                     "-DFROGLET_TRACK_ALLOCATIONS", "-I", work, Path.Combine(work, "program.c"),
                     Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"), "-o", binary, "-lm"], work);
             Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
@@ -813,6 +840,9 @@ public sealed class CBackendObjectTests
     {
         // The collector's cost to code that cannot form a cycle: no cell is ever remembered as a possible root
         // and no collection runs, so the only thing it adds is the never-taken branch in the release path.
+        // Without a C compiler there are no counters to read (Run's stand-in ones are for the cyclic cases).
+        if (FindCCompiler() is null)
+            return;
         string source = File.ReadAllText(Path.Combine(RepositoryRoot(), "Tools", "FrogletBenchmarks", "Suite",
             "Kernels", kernel + ".flet"));
         source = source.Replace("Int checksum = kernel(iterationCount);", string.Empty, StringComparison.Ordinal);
@@ -905,7 +935,7 @@ public sealed class CBackendObjectTests
             (int exitCode, string output, string error) build = Execute(
                 compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
                     Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);

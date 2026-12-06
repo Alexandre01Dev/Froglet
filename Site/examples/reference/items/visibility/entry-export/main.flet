@@ -1,0 +1,10 @@
+export class Player {
+    var name: String = "frog"
+    var lives: Int = 3
+}
+
+export Player player = Player()
+export Int score = 0
+
+score = score + 10
+print(player.name, player.lives, score)

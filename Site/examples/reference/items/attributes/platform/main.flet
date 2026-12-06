@@ -1,0 +1,10 @@
+fun greeting(): String {
+    return "hello from a desktop"
+}
+
+@platform(web)
+fun greeting(): String {
+    return "hello from a page"
+}
+
+print(greeting())

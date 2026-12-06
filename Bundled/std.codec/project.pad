@@ -1,0 +1,10 @@
+project std.codec {
+    bundled
+    description = "Values to bytes and back through the codecs a host knows, by name: Json, Binary, Raw"
+    license     = "Froglet"
+    modules       std.codec
+    aliases       codec
+    implementation {
+        module = "Froglet.Fory.Codecs.CodecFletModule"
+    }
+}

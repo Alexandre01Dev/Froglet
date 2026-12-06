@@ -1,0 +1,4 @@
+ok   testIntegerDivision
+ok   testDivisionByZero
+FAIL testUpperCase - FLET2011 got FROG
+1 of 3 tests failed

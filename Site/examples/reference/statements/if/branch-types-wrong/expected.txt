@@ -1,0 +1,7 @@
+error FLET1299: If expression branches have incompatible types 'String' and 'Int'. Both branches must produce a common type.
+  --> main.flet:2:13
+  |
+2 | var value = if (n > 0) "one" else 2
+  |             ^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

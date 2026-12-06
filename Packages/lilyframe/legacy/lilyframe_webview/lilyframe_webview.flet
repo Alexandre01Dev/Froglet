@@ -1,0 +1,9 @@
+// lilyframe_webview: deprecated, the package is now lilyframe.webview (frog remove lilyframe_webview, then
+// frog add lilyframe.webview). A LilyFrame host (FrogLight) turns the web view on when a project lists this package
+// and loads its native library from here; a page's WebView component and <iframe data-lily-webview> are then shown
+// by the platform's web view. Nothing else to import from Froglet.
+
+// The module's version, as the host reports it.
+export fun version(): String {
+    return "0.1.1";
+}

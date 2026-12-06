@@ -84,6 +84,64 @@ public sealed partial class CBackendTests
             return -value;
         }
         """, 1)]
+    // Subtraction and multiplication overflow too, mid-loop with a list held, so the failing branch the
+    // checked operation jumps from releases what the function owns on the way out.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> seen = [];
+            Int value = 3037000000;
+            Int index = 0;
+            while (index < iterations) {
+                seen.add(value);
+                value = value + 100;
+                Int square = value * value;
+                index += 1;
+            }
+            return seen.length;
+        }
+        """, 10)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int value = -9223372036854775800;
+            Int index = 0;
+            while (index < iterations) { value = value - 3; index += 1; }
+            return value;
+        }
+        """, 4)]
+    // Division and remainder by literals. A positive or negative literal other than 0 and -1 cannot fail and
+    // compiles to the C operator, truncating toward zero like .NET; -1 keeps the runtime helper, where
+    // MIN / -1 and MIN % -1 both overflow (FLET2003, as .NET's checked long arithmetic throws); a literal 0
+    // still fails.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int low = -9223372036854775807 - 1;
+            Int total = 0;
+            Int index = -iterations;
+            while (index < iterations) {
+                total += index / 8 + index % 8 + index / -3 + index % -3 + (index * 7) % 1000;
+                index += 1;
+            }
+            total += 5 % -1 + low / 2 + low % 7;
+            return total;
+        }
+        """, 50)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int low = -9223372036854775807 - iterations;
+            return low / -1;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int low = -9223372036854775807 - iterations;
+            return low % -1;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            return iterations % 0;
+        }
+        """, 1)]
     // Branching both ways, so a label that is jumped over is emitted as well as one jumped to.
     [InlineData("""
         fun kernel(iterations: Int): Int {
@@ -1174,7 +1232,7 @@ public sealed partial class CBackendTests
             (int exitCode, string output, string error) build = Execute(
                 compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
                     Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);
@@ -1369,7 +1427,7 @@ public sealed partial class CBackendTests
             (int exitCode, string output, string error) build = Execute(
                 compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "pool.c"), Path.Combine(work, "froglet-rt.c"),
                     "-o", binary, "-lm"],
                 work);
@@ -1552,7 +1610,7 @@ public sealed partial class CBackendTests
             (int exitCode, string output, string error) build = Execute(
                 compiler,
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    .. CSanitizers.For(compiler, CSanitizers.AddressAndUndefined), "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
                     Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
                     Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);
@@ -1575,25 +1633,11 @@ public sealed partial class CBackendTests
         }
     }
 
+    // Bounded, and read as UTF-8: the native binaries write UTF-8, which the console's code page of a Windows
+    // machine (CP850 on a French one) would otherwise garble.
     private static (int ExitCode, string Output, string Error) Execute(
-        string file, string[] arguments, string workingDirectory)
-    {
-        ProcessStartInfo info = new(file)
-        {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (string argument in arguments)
-            info.ArgumentList.Add(argument);
-
-        using Process process = Process.Start(info)
-            ?? throw new InvalidOperationException($"'{file}' could not be started.");
-        string output = process.StandardOutput.ReadToEnd();
-        string error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output, error);
-    }
+        string file, string[] arguments, string workingDirectory) =>
+        BoundedProcess.Run(file, arguments, workingDirectory);
 
     internal static string? FindCCompiler()
     {

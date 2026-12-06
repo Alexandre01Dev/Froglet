@@ -1,41 +1,44 @@
 using Froglet.Packages;
 using Froglet.ProjectSystem;
+using Froglet.ProjectSystem.Bundled;
 using Froglet.Registry.Security;
 using Froglet.Registry.Store;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using static Froglet.Registry.Web.SiteModels;
 
 namespace Froglet.Registry.Web;
 
 /// <summary>
-/// The site, rendered on the server with no script (DESIGN-FROGPKG.md F2): every hole of every page is encoded by
-/// <see cref="Html.Of"/>, publisher Markdown goes through <see cref="SafeMarkdown"/>, and every form is checked by
-/// <see cref="WebAuth.CheckFormAsync"/> before it is read.
+/// The site, rendered on the server (DESIGN-FROGPKG.md F2): each page fills its model (<see cref="SiteModels"/>) and
+/// <see cref="SiteUi"/> draws it with the components of <c>ui/</c> (.fletx and site.moss). Every string of a model is
+/// written as text by the page, publisher Markdown becomes a tree of known kinds (<see cref="SafeMarkdown.Model"/>),
+/// and every form is checked by <see cref="WebAuth.CheckFormAsync"/> before it is read.
 /// </summary>
 public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits limits)
 {
     private Repository Store => registry.Repository;
 
-    private bool Themed => registry.Options.ThemeDirectory is not null;
+    private static SiteUi Ui => SiteUi.Default;
 
-    private async Task<IResult> Show(HttpContext context, string title, Html body, string? query = null, int status = 200)
+    private async Task<Chrome> ChromeAsync(HttpContext context, string query = "")
     {
         SessionInfo? session = await auth.CurrentAsync(context);
-        string? csrf = session is null ? null : session.Csrf;
-        RunPage? run = registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames &&
-                       body.ToString().Contains("data-froglet-run", StringComparison.Ordinal)
-            ? new RunPage(host, frames + host.Base)
-            : null;
-        return Results.Content(Layout.Page(title, body, session, Themed, query, csrf, run).ToString(), "text/html; charset=utf-8",
-            statusCode: status);
+        return new Chrome(query, session is null ? null : new Session(session.User.Name, SafeUrl.Path("users", session.User.Name), session.Csrf));
     }
 
-    public Task<IResult> NotFound(HttpContext context, string what) =>
-        Show(context, "Not found", Html.Of($"<div class=\"auth\">{Layout.Empty("Not found", what)}<p><a class=\"btn\" href=\"/\">Back to the registry</a></p></div>"), status: 404);
+    private static IResult Show<T>(string title, string function, T model, int status = 200, RunPage? run = null) =>
+        Results.Content(Ui.Document(title, function, model, run), "text/html; charset=utf-8", statusCode: status);
 
-    public Task<IResult> Error(HttpContext context, int status, string message) =>
-        Show(context, "Refused", Html.Of($"<div class=\"auth\"><h1>That did not work</h1>{Layout.Notice(message, error: true)}</div>"), status: status);
+    public async Task<IResult> NotFound(HttpContext context, string what) =>
+        Show("Not found", "NotFoundPage", new MessageModel(await ChromeAsync(context), "Not found", what), 404);
+
+    public async Task<IResult> Error(HttpContext context, int status, string message) =>
+        Show("Refused", "ErrorPage", new MessageModel(await ChromeAsync(context), "Refused", message), status);
 
     private string Ip(HttpContext context) => WebAuth.ClientAddress(context, registry.Options.TrustedProxy);
+
+    private static Notice? NoticeOf(string? text, bool error) => text is null ? null : new Notice(text, error);
 
     // ───────────────────────────── home and search ─────────────────────────────
 
@@ -47,55 +50,73 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         long packages = await Store.PackageCountAsync(c);
         long versions = await Store.VersionCountAsync(c);
         long downloads = await Store.DownloadTotalAsync(c);
-        Html body = Html.Of($"""
-            <section class="hero">
-              <h1>Packages for Froglet</h1>
-              <p class="lead">Libraries signed by their publishers and checked by <code>frog</code> before anything is installed. Nothing runs at install time.</p>
-              <form action="/search" method="get" role="search">{Icons.Search}<label class="sr-only" for="hero-search">Search packages</label><input id="hero-search" type="search" name="q" placeholder="Search packages by name, keyword or description" maxlength="200"></form>
-              {Layout.Install("frog add <package>")}
-              <dl class="stats">
-                <div><dt>Packages</dt><dd>{Layout.Count(packages)}</dd></div>
-                <div><dt>Versions</dt><dd>{Layout.Count(versions)}</dd></div>
-                <div><dt>Downloads</dt><dd>{Layout.Count(downloads)}</dd></div>
-              </dl>
-            </section>
-            <h2 class="section-title">Recently updated</h2>{Cards(recent)}
-            <h2 class="section-title">Most downloaded</h2>{Cards(popular)}
-            """);
-        return await Show(context, "Froglet packages", body);
+        HomeModel model = new(await ChromeAsync(context), await CardsAsync(recent, c), await CardsAsync(popular, c), Format.Count(packages), Format.Count(versions),
+            Format.Count(downloads), BundledCards(Bundled.All.OrderBy(package => package.Kind != FletBundledPackageKind.Library).ThenBy(package => package.Owner != "std").Take(HomeBundledCount)),
+            Bundled.All.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), Bundled.FrogletVersion);
+        return Show("Froglet packages", "HomePage", model);
     }
 
-    private static Html Cards(IReadOnlyList<PackageSummary> packages) => packages.Count == 0
-        ? Layout.Empty("No package yet", "Publish the first one with frog publish.")
-        : Html.Of($"<ul class=\"cards\">{Html.Join(packages.Select(package => Html.Of($"""
-            <li><a class="card" href="{SafeUrl.Path("packages", package.Name)}">
-              <div class="card-title"><span class="name">{package.Name}</span><span class="pill">{package.Latest ?? ""}</span></div>
-              <p class="desc">{package.Description ?? "No description."}</p>
-              <div class="meta"><span>{Icons.Download}{Layout.Count(package.Downloads)}</span><span>{Icons.Clock}{Layout.Ago(package.UpdatedAt)}</span></div>
-            </a></li>
-            """)))}</ul>");
+    /// <summary>The cards of <paramref name="packages"/>, each with its owner (<see cref="PackageOwner.Of"/>) and their avatar.</summary>
+    private async Task<List<Card>> CardsAsync(IReadOnlyList<PackageSummary> packages, CancellationToken c)
+    {
+        Dictionary<string, string> firstOwners = await Store.FirstOwnersAsync(packages.Select(package => package.Name).ToList(), c);
+        return packages.Select(package =>
+        {
+            string owner = PackageOwner.Of(package.Name, firstOwners.GetValueOrDefault(package.Name));
+            return new Card(package.Name, SafeUrl.Path("packages", package.Name), package.Latest ?? "",
+                package.Description ?? "No description.", Format.Count(package.Downloads), Format.Ago(package.UpdatedAt),
+                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner));
+        }).ToList();
+    }
 
     public async Task<IResult> Search(HttpContext context)
     {
         string query = context.Request.Query["q"].ToString();
         if (query.Length > 200)
             query = query[..200];
-        List<PackageSummary> hits = await Store.SearchAsync(query, 50, context.RequestAborted);
-        Html body = Html.Of($"""
-            <h1>Results for “{query}”</h1>
-            <p class="muted">{FrogFormat.Count(hits.Count, "package", "packages")}</p>
-            {(hits.Count == 0 ? Layout.Empty("Nothing matches", "Try a shorter word, a keyword, or part of a description.") : Cards(hits))}
-            """);
-        return await Show(context, "Search " + query, body, query);
+        // The packages that ship with Froglet first, as /api/v2/search lists them, then the registry's.
+        List<Card> cards = BundledCards(Bundled.Search(query));
+        cards.AddRange(await CardsAsync(await Store.SearchAsync(query, 50, context.RequestAborted), context.RequestAborted));
+        SearchModel model = new(await ChromeAsync(context, query), query, FrogFormat.Count(cards.Count, "package", "packages"), cards);
+        return Show("Search " + query, "SearchPage", model);
+    }
+
+    /// <summary>How many suggestions a search box shows under it.</summary>
+    public const int SuggestLimit = 8;
+
+    /// <summary>
+    /// The search boxes' suggestions (app.js), as JSON: the first packages the search page would list for the same
+    /// text, in the same order, with what their cards show of them. The query comes back as it was read (cut to 200
+    /// characters), so that the script keeps only the answer to what the box holds now. An empty query has none.
+    /// </summary>
+    public async Task<IResult> Suggest(HttpContext context)
+    {
+        string query = context.Request.Query["q"].ToString();
+        if (query.Length > 200)
+            query = query[..200];
+        List<Suggestion> hits = [];
+        if (query.Trim().Length > 0)
+        {
+            foreach (FletBundledPackage package in Bundled.Search(query).Take(SuggestLimit))
+                hits.Add(new Suggestion(package.Name, Bundled.FrogletVersion, package.Description));
+            foreach (PackageSummary hit in await Store.SearchAsync(query, SuggestLimit, context.RequestAborted))
+                if (hit.Latest is not null && hits.Count < SuggestLimit)
+                    hits.Add(new Suggestion(hit.Name, hit.Latest, hit.Description ?? ""));
+        }
+        return Results.Text(SiteUi.ToJson(new Suggestions(query, hits)), "application/json; charset=utf-8");
     }
 
     // ───────────────────────────── package page ─────────────────────────────
 
-    private static readonly string[] Tabs = ["readme", "code", "versions", "dependencies", "dependents"];
+    private static readonly string[] TabKeys = ["readme", "code", "versions", "dependencies", "dependents", "ai"];
 
     public async Task<IResult> Package(HttpContext context, string name, string? version)
     {
         CancellationToken c = context.RequestAborted;
+        if (Bundled.Find(name) is { } bundled)
+            return await BundledPackage(context, bundled, version);
+        if (BundledPackages.IsToolchainName(name))
+            return await NotFound(context, $"No package '{name}' ships with Froglet {Bundled.FrogletVersion}, and no one else may publish under that name.");
         if (!FletPackageMetadata.IsValidName(name) || (version is not null && !FletPackageMetadata.TryParseVersion(version, out _)))
             return await NotFound(context, "No such package.");
         PackageSummary? package = await Store.PackageAsync(name, c);
@@ -107,15 +128,15 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         VersionRecord? record = versions.FirstOrDefault(v => v.Version == shown);
         if (record is null)
             return await NotFound(context, $"{name} has no version {version}.");
-        string tab = context.Request.Query["tab"].ToString() is var asked && Tabs.Contains(asked) ? asked : "readme";
+        string tab = context.Request.Query["tab"].ToString() is var asked && TabKeys.Contains(asked) ? asked : "readme";
         int position = versions.IndexOf(record);
         VersionRecord? previous = position > 0 ? versions[position - 1] : null;
         List<string> owners = await Store.OwnersAsync(name, c: c);
         List<Dependent> dependents = await Store.DependentsAsync(name, 50, c);
-        SessionInfo? session = await auth.CurrentAsync(context);
-        bool isOwner = session is not null && owners.Contains(session.User.Name, StringComparer.Ordinal);
+        Chrome chrome = await ChromeAsync(context);
+        bool isOwner = chrome.Session is { } session && owners.Contains(session.Name, StringComparer.Ordinal);
         FrogPublishedVersion entry = record.Entry;
-        Html meta = await MetaCard(record, package, owners, c);
+        Meta meta = await MetaAsync(record, package, owners, c);
         RunnableClosure closure = await registry.RunnableAsync(name, shown, c);
         MarkdownLinks readmeLinks = new(null, null, null, null)
         {
@@ -125,38 +146,96 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
 
         // The version's files, read from its published archive (the bytes frog install checks).
         IReadOnlyList<(string Path, long Size)> files = await FilesAsync(entry, c);
-        Html content = tab switch
-        {
-            "code" => await CodeAsync(self, entry, files, context.Request.Query["file"].ToString(), c),
-            "versions" => Versions(name, versions, shown),
-            "dependencies" => Dependencies(entry),
-            "dependents" => Dependents(dependents),
-            _ => Html.Of($"{Changes(record, previous)}<article class=\"prose\">{(record.Readme is null ? Layout.Empty("No README", "This version ships no README. Its API reference is in the docs.") : SafeMarkdown.Render(record.Readme, readmeLinks))}</article>"),
-        };
-        Html body = Html.Of($"""
-            <div class="pkg-header">
-              <h1>{name}</h1>
-              <details class="menu"><summary class="btn btn-sm">{Icons.Tag}{shown}{Icons.Chevron}</summary>
-                <ul>{Html.Join(versions.AsEnumerable().Reverse().Take(50).Select(v => Html.Of($"<li><a href=\"{SafeUrl.Path("packages", name, v.Version)}\"><span>{v.Version}</span>{(v.Yanked ? Html.Raw("<span class=\"pill pill-yanked\">yanked</span>") : Html.Empty)}</a></li>")))}</ul>
-              </details>
-              {Status(record, index)}
-            </div>
-            <p class="pkg-lead">{entry.Description ?? ""}</p>
-            {Layout.Install("frog add " + name + (version is null ? "" : "@" + shown))}
-            {(record.Yanked ? Html.Of($"<p class=\"notice notice-yanked\">{Icons.Alert}<span>{shown} is yanked: <code>frog add</code> and version ranges no longer pick it; projects whose lock holds it still install it.</span></p>") : Html.Empty)}
-            <nav class="tabs" aria-label="Package">
-              {TabLink(self, "readme", tab, Icons.Book, "Readme", null)}
-              {TabLink(self, "code", tab, Icons.Package, "Code", files.Count)}
-              {TabLink(self, "versions", tab, Icons.Tag, "Versions", versions.Count)}
-              {TabLink(self, "dependencies", tab, Icons.Package, "Dependencies", entry.Dependencies.Count)}
-              {TabLink(self, "dependents", tab, Icons.Link, "Dependents", dependents.Count)}
-              <a href="{SafeUrl.Path("docs", name, shown)}/">{Icons.Book}Docs</a>
-              {(isOwner ? Html.Of($"<a href=\"{SafeUrl.Path("packages", name, "settings")}\">Settings</a>") : Html.Empty)}
-            </nav>
-            <div class="pkg-layout"><div>{content}</div><aside>{meta}</aside></div>
-            """);
-        return await Show(context, $"{name} {shown}", body);
+        (List<FileLink> fileLinks, CodeView? code) = tab == "code"
+            ? await CodeAsync(self, entry, files, context.Request.Query["file"].ToString(), c)
+            : ([], null);
+        Md? readme = tab != "readme" || record.Readme is null
+            ? null
+            : SafeMarkdown.Model(record.Readme, readmeLinks) ?? new Md("doc") { Children = [] };
+        (string changesTitle, List<Change> changes, bool showChanges) = Changes(record, previous);
+
+        List<Tab> tabs =
+        [
+            TabOf(self, "readme", tab, "book", "Readme", null),
+            TabOf(self, "code", tab, "package", "Code", files.Count),
+            TabOf(self, "versions", tab, "tag", "Versions", versions.Count),
+            TabOf(self, "dependencies", tab, "package", "Dependencies", entry.Dependencies.Count),
+            TabOf(self, "dependents", tab, "link", "Dependents", dependents.Count),
+        ];
+        // The AI tab only for a version that carries skills (or when asked by its address).
+        int skills = entry.Ai?.Count ?? 0;
+        if (skills > 0 || tab == "ai")
+            tabs.Add(TabOf(self, "ai", tab, "shield", "AI skills", skills));
+        PackageModel model = new(
+            chrome, name, shown,
+            versions.AsEnumerable().Reverse().Take(50).Select(v => new VersionLink(v.Version, SafeUrl.Path("packages", name, v.Version), v.Yanked)).ToList(),
+            Status(record, index), entry.Description ?? "", "frog add " + name + (version is null ? "" : "@" + shown), record.Yanked, tabs,
+            SafeUrl.Path("docs", name, shown) + "/", isOwner ? SafeUrl.Path("packages", name, "settings") : "", tab,
+            changesTitle, changes, showChanges && tab == "readme", readme, fileLinks, code,
+            tab == "versions" ? VersionRows(name, versions, shown) : [],
+            tab == "dependencies"
+                ? entry.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Select(pair => new Dependency(pair.Key, SafeUrl.Path("packages", pair.Key), pair.Value, "")).ToList()
+                : [],
+            tab == "dependents"
+                ? dependents.Select(d => new Dependency(d.Package, SafeUrl.Path("packages", d.Package, d.Version), d.Range, d.Version)).ToList()
+                : [],
+            meta,
+            tab == "ai" ? await AiTabAsync(name, shown, c) : null);
+        RunPage? run = readme is not null && HasRunnable(readme) && registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames
+            ? new RunPage(host, frames + host.Base)
+            : null;
+        return Show($"{name} {shown}", "PackagePage", model, run: run);
     }
+
+    /// <summary>Whether a document has an example the reader can run (the page then names the playground).</summary>
+    private static bool HasRunnable(Md node) =>
+        node.Runnable is { State: "runnable" } || (node.Children?.Any(HasRunnable) ?? false);
+
+    private static Tab TabOf(string self, string key, string current, string icon, string label, int? count) =>
+        new(key, label, icon, count is { } n ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
+            self + (key == "readme" ? "" : "?tab=" + key), key == current);
+
+    // ───────────────────────────── AI tab ─────────────────────────────
+
+    /// <summary>
+    /// The AI tab: each skill of the version as the registry reviewed it at publication (Docs/FROGPKG.md, AI skills).
+    /// Everything the publisher wrote stays text; the difference with the previous version comes as typed lines.
+    /// </summary>
+    private async Task<AiTab> AiTabAsync(string name, string version, CancellationToken c)
+    {
+        IReadOnlyList<AiSkillView> views = await registry.AiSkillsAsync(name, version, c);
+        string api = SafeUrl.Path("api", "v2", "packages", name, version, "ai");
+        return new AiTab(views.Select(view =>
+        {
+            List<AiFindingRow> findings = [];
+            if (view.Review.ValueKind == JsonValueKind.Object && view.Review.TryGetProperty("findings", out JsonElement found) &&
+                found.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement finding in found.EnumerateArray())
+                {
+                    findings.Add(new AiFindingRow(Text(finding, "code"), Text(finding, "severity"),
+                        finding.TryGetProperty("line", out JsonElement line) && line.TryGetInt32(out int number)
+                            ? number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            : "?",
+                        Text(finding, "why"), Text(finding, "excerpt")));
+                }
+            }
+            string reviewer = view.Review.ValueKind == JsonValueKind.Object
+                ? $"{Text(view.Review, "reviewer")}/{Text(view.Review, "version")}"
+                : "";
+            return new AiSkillCard(view.Name, view.Origin, view.Sha256, Truncate.Middle(view.Sha256), view.Description,
+                string.Join(", ", view.AppliesTo), reviewer,
+                findings.Count(finding => finding.Severity == "flagged").ToString(System.Globalization.CultureInfo.InvariantCulture), findings,
+                view.Quarantined, view.QuarantineReason ?? "", view.Reports.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                view.PreviousVersion ?? "", (view.Diff ?? []).Select(line => new AiDiffRow(line.Kind, line.Text)).ToList(),
+                SafeUrl.Path("api", "v2", "packages", name, version, "ai", view.Name),
+                $"frog ai enable {name}/{view.Name}");
+        }).ToList(), api + "/<skill>/report", "{\"reason\": \"…\"}");
+    }
+
+    private static string Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
     // ───────────────────────────── code tab ─────────────────────────────
 
@@ -190,189 +269,148 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     /// The Code tab: the version's files, and one of them shown (Froglet coloured by the compiler's lexer, the rest as
     /// text), with line numbers. The file asked for must be one of the archive's entries, by its exact name.
     /// </summary>
-    private async Task<Html> CodeAsync(string self, FrogPublishedVersion entry, IReadOnlyList<(string Path, long Size)> files, string asked, CancellationToken c)
+    private async Task<(List<FileLink> Files, CodeView? Code)> CodeAsync(string self, FrogPublishedVersion entry,
+        IReadOnlyList<(string Path, long Size)> files, string asked, CancellationToken c)
     {
         if (files.Count == 0)
-            return Layout.Empty("No file to show", "The archive of this version could not be read.");
-        string? chosen = files.Any(file => file.Path == asked) ? asked
+            return ([], null);
+        string chosen = files.Any(file => file.Path == asked) ? asked
             : files.Select(file => file.Path).FirstOrDefault(path => path.EndsWith(".flet", StringComparison.Ordinal) && !path.Contains('/'))
               ?? files[0].Path;
-        Html list = Html.Of($"<ul class=\"code-files\">{Html.Join(files.Select(file => Html.Of(
-            $"<li><a href=\"{self}?tab=code&amp;file={Uri.EscapeDataString(file.Path)}\"{(file.Path == chosen ? Html.Raw(" aria-current=\"page\"") : Html.Empty)}><span class=\"mono\">{file.Path}</span><span class=\"muted\">{Layout.Bytes(file.Size)}</span></a></li>")))}</ul>");
-        Html shown;
+        List<FileLink> links = files.Select(file => new FileLink(file.Path, Format.Bytes(file.Size),
+            self + "?tab=code&file=" + Uri.EscapeDataString(file.Path), file.Path == chosen)).ToList();
         long size = files.First(file => file.Path == chosen).Size;
         if (!TextExtensions.Contains(Path.GetExtension(chosen)) && Path.GetFileName(chosen) is not ("LICENSE" or "README" or "NOTICE"))
-        {
-            shown = Layout.Empty("Not shown", "This file is not text; it is in the archive.");
-        }
-        else
-        {
-            byte[] archive = (await registry.Blobs.GetAsync(RegistryService.ArchiveKey(entry.Integrity!), c))!;
-            IReadOnlyDictionary<string, string> text = FrogArchive.ReadTextEntries(archive, path => path == chosen,
-                _ => Math.Max(size, 1), Math.Max(size, 1));
-            string content = text.TryGetValue(chosen, out string? read) ? read : "";
-            bool cut = content.Length > MaxShownFileBytes;
-            if (cut)
-                content = content[..MaxShownFileBytes];
-            int lines = content.Split('\n').Length - (content.EndsWith('\n') ? 1 : 0);
-            Html code = chosen.EndsWith(".flet", StringComparison.Ordinal) || chosen.EndsWith(".fleti", StringComparison.Ordinal)
-                ? Html.Of($"<code class=\"language-froglet\">{FrogletHighlighter.Highlight(content)}</code>")
-                : Html.Of($"<code>{content}</code>");
-            // Digits and newlines only: written as they are (the encoder would turn each newline into &#xA;).
-            string numbers = string.Join('\n', Enumerable.Range(1, Math.Max(1, lines)));
-            shown = Html.Of($"""
-                <div class="code-head"><span class="mono">{chosen}</span><span class="muted">{lines} lines · {Layout.Bytes(size)}</span></div>
-                <div class="code-file"><pre class="code-gutter" aria-hidden="true">{Html.Raw(numbers)}</pre><pre class="code-text">{code}</pre></div>
-                {(cut ? Html.Of($"<p class=\"muted\">Cut after {Layout.Bytes(MaxShownFileBytes)}: the whole file is in the archive.</p>") : Html.Empty)}
-                """);
-        }
-        return Html.Of($"<div class=\"code-tab\"><nav aria-label=\"Files\">{list}</nav><div>{shown}</div></div>");
+            return (links, new CodeView("binary", chosen, "", "", "", false, [], "", ""));
+        byte[] archive = (await registry.Blobs.GetAsync(RegistryService.ArchiveKey(entry.Integrity!), c))!;
+        IReadOnlyDictionary<string, string> text = FrogArchive.ReadTextEntries(archive, path => path == chosen,
+            _ => Math.Max(size, 1), Math.Max(size, 1));
+        string content = text.TryGetValue(chosen, out string? read) ? read : "";
+        bool cut = content.Length > MaxShownFileBytes;
+        if (cut)
+            content = content[..MaxShownFileBytes];
+        int lines = content.Split('\n').Length - (content.EndsWith('\n') ? 1 : 0);
+        bool froglet = chosen.EndsWith(".flet", StringComparison.Ordinal) || chosen.EndsWith(".fleti", StringComparison.Ordinal);
+        string numbers = string.Join('\n', Enumerable.Range(1, Math.Max(1, lines)));
+        return (links, new CodeView("text", chosen, lines.ToString(System.Globalization.CultureInfo.InvariantCulture), Format.Bytes(size), numbers,
+            froglet, froglet ? FrogletHighlighter.Tokens(content) : [], froglet ? "" : content, cut ? Format.Bytes(MaxShownFileBytes) : ""));
     }
 
-    private static Html TabLink(string self, string tab, string current, Html icon, string label, int? count) =>
-        Html.Of($"<a href=\"{self}{(tab == "readme" ? "" : "?tab=" + tab)}\"{(tab == current ? Html.Raw(" aria-current=\"page\"") : Html.Empty)}>{icon}{label}{(count is { } n ? Html.Of($" <span class=\"count\">{n}</span>") : Html.Empty)}</a>");
-
-    private static Html Status(VersionRecord record, FrogPackageIndex index)
+    private static List<Pill> Status(VersionRecord record, FrogPackageIndex index)
     {
-        List<Html> badges = [];
+        List<Pill> badges = [];
         if (record.Entry.Signature is not null)
-            badges.Add(Html.Of($"<span class=\"pill pill-signed\">{Icons.Shield}signed</span>"));
+            badges.Add(new Pill("signed", "ok", "shield"));
         if (record.Yanked)
-            badges.Add(Html.Raw("<span class=\"pill pill-yanked\" title=\"Ranges no longer pick it; locks that hold it still install it\">yanked</span>"));
+            badges.Add(new Pill("yanked", "bad", Title: "Ranges no longer pick it; locks that hold it still install it"));
         if (record.Entry.PublishedAt is { } at && DateTimeOffset.UtcNow - at < FrogCooldown.Default)
         {
             DateTimeOffset until = at + FrogCooldown.Default;
-            badges.Add(Html.Of($"<span class=\"pill pill-new\" title=\"frog takes it through a range from {until.UtcDateTime:yyyy-MM-dd HH:mm} UTC, or now with --allow-new or its exact version\">{Icons.Clock}new: 24 h cooldown</span>"));
+            badges.Add(new Pill("new: 24 h cooldown", "warn", "clock",
+                $"frog takes it through a range from {until.UtcDateTime:yyyy-MM-dd HH:mm} UTC, or now with --allow-new or its exact version"));
         }
         if (index.Latest?.Version == record.Version && !record.Yanked)
-            badges.Add(Html.Raw("<span class=\"pill pill-latest\">latest</span>"));
+            badges.Add(new Pill("latest", "ok"));
         if (record.Version.Contains('-'))
-            badges.Add(Html.Raw("<span class=\"pill pill-pre\">pre-release</span>"));
-        return Html.Join(badges);
+            badges.Add(new Pill("pre-release", "pre"));
+        return badges;
     }
 
     /// <summary>What a reader must see before trusting a new version: capabilities gained, dependencies changed.</summary>
-    private static Html Changes(VersionRecord record, VersionRecord? previous)
+    private static (string Title, List<Change> Lines, bool Show) Changes(VersionRecord record, VersionRecord? previous)
     {
         IReadOnlyList<string> now = record.Entry.DeclaredCapabilities;
         IReadOnlyList<string> before = previous?.Entry.DeclaredCapabilities ?? [];
-        List<Html> lines = [];
+        List<Change> lines = [];
         foreach (string gained in now.Except(before))
-            lines.Add(Html.Of($"<li><span class=\"pill pill-warn\">capability</span> asks for <code>{gained}</code>: {FletCapabilities.Describe(gained)}</li>"));
+            lines.Add(new Change("capability-gained", gained, FletCapabilities.Describe(gained)));
         foreach (string dropped in before.Except(now))
-            lines.Add(Html.Of($"<li><span class=\"pill\">capability</span> no longer asks for <code>{dropped}</code></li>"));
+            lines.Add(new Change("capability-dropped", dropped));
         IReadOnlyDictionary<string, string> deps = record.Entry.Dependencies;
         IReadOnlyDictionary<string, string> oldDeps = previous?.Entry.Dependencies ?? new Dictionary<string, string>();
         foreach ((string dependency, string range) in deps.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             if (!oldDeps.TryGetValue(dependency, out string? oldRange))
-                lines.Add(Html.Of($"<li><span class=\"pill\">dependency</span> new dependency <code>{dependency} {range}</code></li>"));
+                lines.Add(new Change("dependency-new", dependency, range));
             else if (oldRange != range)
-                lines.Add(Html.Of($"<li><span class=\"pill\">dependency</span> <code>{dependency}</code>: {oldRange} → {range}</li>"));
+                lines.Add(new Change("dependency-changed", dependency, oldRange, range));
         }
         foreach (string removed in oldDeps.Keys.Except(deps.Keys).Order(StringComparer.Ordinal))
-            lines.Add(Html.Of($"<li><span class=\"pill\">dependency</span> <code>{removed}</code> removed</li>"));
+            lines.Add(new Change("dependency-removed", removed));
         if (previous is not null && previous.Publisher != record.Publisher && previous.Publisher is not null)
-            lines.Add(Html.Of($"<li><span class=\"pill pill-warn\">publisher</span> published by {record.Publisher ?? "?"}, the previous version by {previous.Publisher}</li>"));
+            lines.Add(new Change("publisher", record.Publisher ?? "?", previous.Publisher));
         if (previous?.Entry.Signature?.KeyId is { } oldKey && record.Entry.Signature?.KeyId != oldKey)
-            lines.Add(Html.Of($"<li><span class=\"pill pill-warn\">signing key</span> {Truncate.Middle(oldKey)} → {(record.Entry.Signature?.KeyId is { } key ? Truncate.Middle(key) : "unsigned")}</li>"));
+            lines.Add(new Change("key", Truncate.Middle(oldKey), record.Entry.Signature?.KeyId is { } key ? Truncate.Middle(key) : "unsigned"));
         string title = previous is null ? "First version" : $"Since {previous.Version}";
-        return lines.Count == 0 && previous is not null
-            ? Html.Empty
-            : Html.Of($"<section class=\"panel\"><h2>{title}</h2>{(lines.Count == 0 ? Html.Raw("<p class=\"muted\">No capability and no dependency.</p>") : Html.Of($"<ul class=\"changes\">{Html.Join(lines)}</ul>"))}</section>");
+        return (title, lines, !(lines.Count == 0 && previous is not null));
     }
 
-    private async Task<Html> MetaCard(VersionRecord record, PackageSummary package, IReadOnlyList<string> owners, CancellationToken c)
+    private async Task<Meta> MetaAsync(VersionRecord record, PackageSummary package, IReadOnlyList<string> owners, CancellationToken c)
     {
         FrogPublishedVersion entry = record.Entry;
-        Html signature = Html.Of($"<div class=\"signed-by unsigned\">{Icons.ShieldOff}<span>Unsigned <span class=\"pill pill-warn\">unsigned</span></span></div>");
+        Signature signature = new(false, false, "", "", "", "", false, false);
         if (entry.Signature is { } signed)
         {
             bool valid = FrogSignatures.Verify(signed, record.Package, record.Version, entry.Integrity);
             SigningKey? key = await Store.KeyAsync(signed.KeyId, c);
             User? signer = key is null ? null : await Store.UserByIdAsync(key.UserId, c);
-            signature = Html.Of($"""
-                <div class="signed-by">{(valid ? Icons.Shield : Icons.ShieldOff)}<span>
-                  {(signer is null ? Html.Raw("Signed by an unregistered key") : Html.Of($"Signed by <a href=\"{SafeUrl.Path("users", signer.Name)}\">{signer.Name}</a>"))}
-                  <br>{Truncate.Hash(signed.KeyId, "Copy the key id")}
-                  <br><span class="pill {(valid ? "pill-signed" : "pill-bad")}">{(valid ? "signature valid" : "signature INVALID")}</span>
-                  {(key?.RevokedAt is null ? Html.Empty : Html.Raw(" <span class=\"pill pill-bad\">key revoked</span>"))}
-                  {(key is null ? Html.Raw(" <span class=\"pill pill-bad\">key not registered</span>") : Html.Empty)}
-                </span></div>
-                """);
+            signature = new Signature(true, valid, signer?.Name ?? "", signer is null ? "" : SafeUrl.Path("users", signer.Name), signed.KeyId,
+                Truncate.Middle(signed.KeyId), key?.RevokedAt is not null, key is not null);
         }
         User? publisher = record.Publisher is null ? null : await Store.UserAsync(record.Publisher, c);
-        IEnumerable<Html> upstreams = (entry.Upstream ?? []).Select(upstream => SafeUrl.External(upstream.Url) is { } url
-            ? Html.Of($"<a href=\"{url}\" rel=\"nofollow noopener noreferrer\">{upstream.Url}</a> {upstream.Version}<br>")
-            : Html.Of($"{upstream.Url} {upstream.Version}<br>"));
-        return Html.Of($"""
-            <div class="card meta-card">
-              <section><h3>Install</h3>{Layout.Install("frog add " + record.Package)}</section>
-              <section><h3>Signature</h3>{signature}</section>
-              <section><h3>Published</h3><div class="value">{Layout.Day(record.PublishedAt)} by {(publisher is null ? Html.Encode(record.Publisher ?? "—") : Html.Of($"<a href=\"{SafeUrl.Path("users", publisher.Name)}\">{publisher.Name}</a>{(publisher.IsVerified ? Html.Of($" <span class=\"pill pill-verified\" title=\"Identity checked by the registry\">{Icons.Shield}verified</span>") : Html.Empty)}"))}</div></section>
-              <section><h3>Downloads</h3><div class="value">{Layout.Count(package.Downloads)} in all · {Layout.Count(record.Downloads)} for {record.Version}</div></section>
-              <section><h3>Licence</h3><div class="value">{entry.License ?? "—"}</div></section>
-              <section><h3>Capabilities</h3><div class="value">{(entry.DeclaredCapabilities.Count == 0 ? Html.Raw("none: computation only") : Html.Join(entry.DeclaredCapabilities.Select(cap => Html.Of($"<span class=\"pill pill-warn\" title=\"{FletCapabilities.Describe(cap)}\">{cap}</span> "))))}</div></section>
-              {(entry.Upstream is { Count: > 0 } ? Html.Of($"<section><h3>Upstream</h3><div class=\"value\">{Html.Join(upstreams)}</div></section>") : Html.Empty)}
-              <section><h3>Size</h3><div class="value">{FrogFormat.Bytes(entry.Size)} · Froglet {entry.Froglet ?? "any"}</div></section>
-              <section><h3>SHA-256</h3>{Truncate.Hash(entry.Integrity, "Copy the SHA-256")}</section>
-              <section><h3>Docs</h3><div class="value">{(record.DocStatus is "pending" ? Html.Raw("being built") : record.DocStatus is "failed" ? Html.Raw("failed to build") : Html.Of($"<a href=\"{SafeUrl.Path("docs", record.Package, record.Version)}/\">read</a> · <a href=\"{SafeUrl.Path("docs", record.Package, record.Version, "llms.txt")}\">llms.txt</a> · <a href=\"{SafeUrl.Path("docs", record.Package, record.Version, "api.json")}\">api.json</a>"))}</div></section>
-              <section><h3>Owners</h3><div class="value">{Html.Join(owners.Select(owner => Html.Of($"<a href=\"{SafeUrl.Path("users", owner)}\">{owner}</a> ")))}</div></section>
-              {(entry.Keywords is { Count: > 0 } keywords ? Html.Of($"<section><h3>Keywords</h3><div class=\"value\">{Html.Join(keywords.Select(k => Html.Of($"<a class=\"pill\" href=\"/search?q={Uri.EscapeDataString(k)}\">{k}</a> ")))}</div></section>") : Html.Empty)}
-            </div>
-            """);
+        List<Link> docLinks = record.DocStatus is "pending" or "failed"
+            ? []
+            :
+            [
+                new Link("read", SafeUrl.Path("docs", record.Package, record.Version) + "/"),
+                new Link("llms.txt", SafeUrl.Path("docs", record.Package, record.Version, "llms.txt")),
+                new Link("api.json", SafeUrl.Path("docs", record.Package, record.Version, "api.json")),
+            ];
+        return new Meta(
+            "frog add " + record.Package, signature, Format.Day(record.PublishedAt),
+            publisher?.Name ?? record.Publisher ?? "—", publisher is null ? "" : SafeUrl.Path("users", publisher.Name), publisher?.IsVerified ?? false,
+            $"{Format.Count(package.Downloads)} in all · {Format.Count(record.Downloads)} for {record.Version}",
+            entry.License ?? "—",
+            entry.DeclaredCapabilities.Select(cap => new Capability(cap, FletCapabilities.Describe(cap))).ToList(),
+            (entry.Upstream ?? []).Select(upstream => new Upstream(upstream.Url, SafeUrl.External(upstream.Url) ?? "", upstream.Version)).ToList(),
+            $"{FrogFormat.Bytes(entry.Size)} · Froglet {entry.Froglet ?? "any"}",
+            entry.Integrity, Truncate.Middle(entry.Integrity),
+            record.DocStatus is "pending" or "failed" ? record.DocStatus : "ready", docLinks,
+            owners.Select(owner => new Link(owner, SafeUrl.Path("users", owner))).ToList(),
+            (entry.Keywords ?? []).Select(k => new Link(k, "/search?q=" + Uri.EscapeDataString(k))).ToList());
     }
 
-    private static Html Dependencies(FrogPublishedVersion entry) => entry.Dependencies.Count == 0
-        ? Layout.Empty("No dependency", "This version needs nothing but Froglet itself.")
-        : Html.Of($"<ul class=\"list\">{Html.Join(entry.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => Html.Of($"<li><a class=\"name\" href=\"{SafeUrl.Path("packages", pair.Key)}\">{pair.Key}</a><code>{pair.Value}</code></li>")))}</ul>");
-
-    private static Html Dependents(IReadOnlyList<Dependent> dependents) => dependents.Count == 0
-        ? Layout.Empty("No dependent yet", "No published package depends on this one.")
-        : Html.Of($"<ul class=\"list\">{Html.Join(dependents.Select(d => Html.Of($"<li><a class=\"name\" href=\"{SafeUrl.Path("packages", d.Package, d.Version)}\">{d.Package}</a><span class=\"muted\">{d.Version} needs <code>{d.Range}</code></span></li>")))}</ul>");
-
-    private static Html Versions(string name, IReadOnlyList<VersionRecord> versions, string shown) =>
-        Html.Of($"<ul class=\"list\">{Html.Join(versions.AsEnumerable().Reverse().Take(200).Select(v => Html.Of($"""
-            <li><span>{(v.Version == shown ? Html.Of($"<strong class=\"mono\">{v.Version}</strong>") : Html.Of($"<a class=\"name\" href=\"{SafeUrl.Path("packages", name, v.Version)}\">{v.Version}</a>"))} {(v.Yanked ? Html.Raw("<span class=\"pill pill-yanked\">yanked</span>") : Html.Empty)}{(v.Entry.Signature is null ? Html.Empty : Html.Of($" <span class=\"pill pill-signed\">{Icons.Shield}signed</span>"))}</span>
-            <span class="muted">{Layout.Day(v.PublishedAt)} · {Layout.Count(v.Downloads)} downloads</span></li>
-            """)))}</ul>");
+    private static List<VersionRow> VersionRows(string name, IReadOnlyList<VersionRecord> versions, string shown) =>
+        versions.AsEnumerable().Reverse().Take(200).Select(v => new VersionRow(v.Version, SafeUrl.Path("packages", name, v.Version),
+            v.Version == shown, v.Yanked, v.Entry.Signature is not null, Format.Day(v.PublishedAt), Format.Count(v.Downloads))).ToList();
 
     // ───────────────────────────── publisher page ─────────────────────────────
 
     public async Task<IResult> Publisher(HttpContext context, string name)
     {
         CancellationToken c = context.RequestAborted;
+        if (FletPackageNaming.IsLanguageOwner(name))
+            return await ToolchainOwner(context, name);
         if (!FrogRegistryTokens.IsValidOwner(name) || await Store.UserAsync(name, c) is not { Disabled: false } user)
             return await NotFound(context, $"There is no publisher '{name}'.");
         List<PackageSummary> packages = await Store.PackagesOfAsync(user.Id, c);
         List<SigningKey> keys = await Store.KeysAsync(user.Id, c);
-        Html body = Html.Of($"""
-            <div class="pkg-header"><h1>{user.Name}</h1>{(user.IsVerified ? Html.Of($"<span class=\"pill pill-verified\">{Icons.Shield}verified publisher</span>") : Html.Empty)}</div>
-            <p class="muted">Publishing since {Layout.Day(user.CreatedAt)}{(user.IsVerified ? Html.Of($" · verified on {Layout.Day(user.VerifiedAt!.Value)}") : Html.Empty)}</p>
-            <h2 class="section-title">Packages</h2>{Cards(packages)}
-            <h2 class="section-title">Signing keys</h2>
-            {(keys.Count == 0 ? Layout.Empty("No signing key", "This publisher's packages are unsigned.") : Html.Of($"<ul class=\"list\">{Html.Join(keys.Select(key => Html.Of($"<li><span>{Icons.Key} {Truncate.Hash(key.KeyId, "Copy the key id")} <span class=\"muted\">{key.Label ?? ""}</span></span><span>{Layout.Day(key.CreatedAt)} {(key.RevokedAt is null ? Html.Raw("<span class=\"pill pill-ok\">active</span>") : Html.Of($"<span class=\"pill pill-bad\">revoked {Layout.Day(key.RevokedAt.Value)}</span>"))}</span></li>")))}</ul>"))}
-            """);
-        return await Show(context, user.Name, body);
+        PublisherModel model = new(await ChromeAsync(context), user.Name, user.IsVerified, Format.Day(user.CreatedAt),
+            user.IsVerified ? Format.Day(user.VerifiedAt!.Value) : "", await CardsAsync(packages, c), KeyRows(keys, ""));
+        return Show(user.Name, "PublisherPage", model);
     }
+
+    private static List<KeyRow> KeyRows(IEnumerable<SigningKey> keys, string csrf) =>
+        keys.Select(key => new KeyRow(key.KeyId, Truncate.Middle(key.KeyId), key.Label ?? "", Format.Day(key.CreatedAt),
+            key.RevokedAt is { } revoked ? Format.Day(revoked) : null, csrf)).ToList();
 
     // ───────────────────────────── sign in, register, sign out ─────────────────────────────
 
     public async Task<IResult> LoginForm(HttpContext context, string? message = null, int status = 200)
     {
         string token = await auth.FormTokenAsync(context);
-        Html body = Html.Of($"""
-            <div class="auth"><div class="card">
-              <h1>Sign in</h1>{Layout.Notice(message, error: message is not null)}
-              <form class="form" method="post" action="/login">{Layout.Csrf(token)}
-                <label class="field">Account <input name="name" autocomplete="username" required maxlength="64"></label>
-                <label class="field">Password <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
-                <button class="btn btn-primary" type="submit">Sign in</button>
-              </form>
-              <p class="muted">{(registry.Options.OpenRegistration ? Html.Raw("No account? <a href=\"/register\">Create one</a>.") : Html.Raw("Accounts are created by invitation for now."))}</p>
-            </div></div>
-            """);
-        return await Show(context, "Sign in", body, status: status);
+        FormModel model = new(await ChromeAsync(context), NoticeOf(message, error: true), token, registry.Options.OpenRegistration);
+        return Show("Sign in", "LoginPage", model, status);
     }
 
     public async Task<IResult> Login(HttpContext context)
@@ -414,19 +452,10 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     public async Task<IResult> RegisterForm(HttpContext context, string? message = null, int status = 200)
     {
         if (!registry.Options.OpenRegistration)
-            return await Show(context, "Register", Html.Of($"<div class=\"auth\">{Layout.Empty("By invitation", "Accounts are created by the registry's administrators for now.")}</div>"), status: 404);
+            return Show("Register", "RegisterClosedPage", new MessageModel(await ChromeAsync(context), "Register", ""), 404);
         string token = await auth.FormTokenAsync(context);
-        Html body = Html.Of($"""
-            <div class="auth"><div class="card">
-              <h1>Create an account</h1>{Layout.Notice(message, error: message is not null)}
-              <form class="form" method="post" action="/register">{Layout.Csrf(token)}
-                <label class="field">Account name <input name="name" required maxlength="64" pattern="[a-z][a-z0-9_.\-]*" autocomplete="username"><span class="hint">Lowercase letters, digits, '_', '-' and '.', starting with a letter.</span></label>
-                <label class="field">Password <input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"><span class="hint">12 characters or more.</span></label>
-                <button class="btn btn-primary" type="submit">Create the account</button>
-              </form>
-            </div></div>
-            """);
-        return await Show(context, "Register", body, status: status);
+        FormModel model = new(await ChromeAsync(context), NoticeOf(message, error: true), token, registry.Options.OpenRegistration);
+        return Show("Register", "RegisterPage", model, status);
     }
 
     public async Task<IResult> Register(HttpContext context)
@@ -446,6 +475,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             return await RegisterForm(context, weakness, 400);
         if (await Store.UserAsync(name, context.RequestAborted) is not null)
             return await RegisterForm(context, "That name is taken.", 409);
+        // An account owns packages named after it: reserved owners and look-alikes of existing owners are refused.
+        if (await registry.OwnerRefusalAsync(name, byAdmin: false, context.RequestAborted) is { } refusal)
+            return await RegisterForm(context, refusal, 409);
         long id = await Store.CreateUserAsync(name, Passwords.Hash(password), isAdmin: false, context.RequestAborted);
         await Store.AuditAsync(name, "register", name, null, Ip(context), context.RequestAborted);
         await auth.SignInAsync(context, (await Store.UserByIdAsync(id, context.RequestAborted))!);
@@ -456,7 +488,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
 
     private async Task<SessionInfo?> RequireSession(HttpContext context) => await auth.CurrentAsync(context);
 
-    public async Task<IResult> Account(HttpContext context, string? message = null, bool error = false, Html? extra = null, int status = 200)
+    /// <summary>The account page; <paramref name="newToken"/> is a token just created, shown once.</summary>
+    public async Task<IResult> Account(HttpContext context, string? message = null, bool error = false, string? newToken = null, int status = 200)
     {
         if (await RequireSession(context) is not { } session)
             return Results.Redirect("/login", permanent: false);
@@ -465,61 +498,13 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         List<ApiToken> tokens = await Store.TokensAsync(user.Id, c);
         List<SigningKey> keys = await Store.KeysAsync(user.Id, c);
         long now = RegistryDb.Now();
-        Html tokenTable = tokens.Count == 0
-            ? Layout.Empty("No API token yet", "Create one below for frog publish, frog yank or frog key register.")
-            : Html.Of($"""
-                <div class="table-wrap"><table><thead><tr><th>Name</th><th>Scopes</th><th>Packages</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
-                {Html.Join(tokens.Select(token => Html.Of($"""
-                  <tr><td>{token.Label}</td><td>{Html.Join(Secrets.FormatScopes(token.Scopes).Split(',').Select(scope => Html.Of($"<span class=\"pill\">{scope}</span> ")))}</td><td>{(token.Packages is null ? "all of yours" : string.Join(", ", token.Packages))}</td>
-                  <td>{(token.ExpiresAt is { } e ? Layout.Day(e) : "never")}</td><td>{(token.LastUsedAt is { } u ? Layout.Ago(u) : "never")}</td>
-                  <td>{(token.IsActive(now) ? Html.Of($"<form class=\"inline\" method=\"post\" action=\"/account/tokens/revoke\">{Layout.Csrf(session.Csrf)}<input type=\"hidden\" name=\"id\" value=\"{token.Id}\"><button class=\"btn btn-sm btn-danger\">Revoke</button></form>") : Html.Raw("<span class=\"pill pill-bad\">inactive</span>"))}</td></tr>
-                  """)))}
-                </tbody></table></div>
-                """);
-        Html keyTable = keys.Count == 0
-            ? Layout.Empty("No signing key yet", "Without one your packages are unsigned. Run frog key generate, then add its public key here or with frog key register.")
-            : Html.Of($"""
-                <ul class="list">{Html.Join(keys.Select(key => Html.Of($"""
-                  <li><span>{Icons.Key} {Truncate.Hash(key.KeyId, "Copy the key id")} <span class="muted">{key.Label ?? ""}</span></span>
-                  <span>{Layout.Day(key.CreatedAt)} {(key.RevokedAt is null ? Html.Of($"<form class=\"inline\" method=\"post\" action=\"/account/keys/revoke\">{Layout.Csrf(session.Csrf)}<input type=\"hidden\" name=\"key\" value=\"{key.KeyId}\"><button class=\"btn btn-sm btn-danger\">Revoke</button></form>") : Html.Raw("<span class=\"pill pill-bad\">revoked</span>"))}</span></li>
-                  """)))}</ul>
-                """);
-        Html body = Html.Of($"""
-            <div class="pkg-header"><h1>Account</h1><span class="pill">{user.Name}</span></div>
-            {Layout.Notice(message, error)}{extra ?? Html.Empty}
-            <section class="panel"><h2>API tokens</h2>
-              <p class="muted">For <code>frog publish</code>, <code>frog yank</code> and <code>frog key register</code>. A token is shown once; the registry keeps only its SHA-256.</p>
-              {tokenTable}
-              <form class="form" method="post" action="/account/tokens">{Layout.Csrf(session.Csrf)}
-                <label class="field">Name <input name="label" required maxlength="80" placeholder="ci-publish"></label>
-                <fieldset><legend>Scopes</legend>
-                  <label><input type="checkbox" name="scope" value="publish" checked> publish</label>
-                  <label><input type="checkbox" name="scope" value="yank"> yank</label>
-                  <label><input type="checkbox" name="scope" value="keys"> keys</label>
-                </fieldset>
-                <label class="field">Only these packages <input name="packages" maxlength="2000"><span class="hint">Space-separated; empty for all of yours.</span></label>
-                <label class="field">Lifetime <select name="days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option></select></label>
-                <div><button class="btn btn-primary" type="submit">Create a token</button></div>
-              </form>
-            </section>
-            <section class="panel"><h2>Signing keys</h2>
-              <p class="muted">Once you have a key, the registry refuses your unsigned publishes: a stolen token alone publishes nothing.</p>
-              {keyTable}
-              <form class="form" method="post" action="/account/keys">{Layout.Csrf(session.Csrf)}
-                <label class="field">Public key <input name="key" required maxlength="100" placeholder="base64, from frog key show"></label>
-                <label class="field">Label <input name="label" maxlength="80" placeholder="laptop"></label>
-                <div><button class="btn btn-primary" type="submit">Add the key</button></div>
-              </form>
-            </section>
-            <section class="panel"><h2>Password</h2>
-              <form class="form" method="post" action="/account/password">{Layout.Csrf(session.Csrf)}
-                <label class="field">Current password <input name="current" type="password" required autocomplete="current-password" maxlength="1024"></label>
-                <label class="field">New password <input name="password" type="password" required minlength="12" autocomplete="new-password" maxlength="1024"><span class="hint">12 characters or more. Every session ends with the change.</span></label>
-                <div><button class="btn" type="submit">Change it</button></div>
-              </form>
-            </section>
-            """);
-        return await Show(context, "Account", body, status: status);
+        List<TokenRow> rows = tokens.Select(token => new TokenRow(token.Label, Secrets.FormatScopes(token.Scopes).Split(','),
+            token.Packages is null ? "all of yours" : string.Join(", ", token.Packages),
+            token.ExpiresAt is { } e ? Format.Day(e) : "never", token.LastUsedAt is { } u ? Format.Ago(u) : "never",
+            token.IsActive(now), token.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        AccountModel model = new(await ChromeAsync(context), user.Name, NoticeOf(message, error), newToken ?? "", session.Csrf, rows,
+            KeyRows(keys, session.Csrf));
+        return Show("Account", "AccountPage", model, status);
     }
 
     /// <summary>Reads a signed-in form, or says why not: the shared preamble of every account action.</summary>
@@ -555,8 +540,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         {
             (string token, _) = await registry.CreateTokenAsync(session!.User, form["label"].ToString(), scopes,
                 packages.Length == 0 ? null : packages, TimeSpan.FromDays(days), Ip(context), context.RequestAborted);
-            return await Account(context, "Token created. Copy it now: it will not be shown again.",
-                extra: Html.Of($"<div class=\"panel\">{Layout.Install(token)}</div>"));
+            return await Account(context, "Token created. Copy it now: it will not be shown again.", newToken: token);
         }
         catch (RegistryException exception)
         {
@@ -635,25 +619,12 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         if (!owners.Contains(session.User.Name, StringComparer.Ordinal))
             return await Error(context, 403, $"Only the owners of '{name}' manage it.");
         List<VersionRecord> versions = await Store.VersionsAsync(name, primary: true, c);
-        Html body = Html.Of($"""
-            <div class="pkg-header"><h1>{name}</h1><span class="pill">settings</span></div>
-            <p><a href="{SafeUrl.Path("packages", name)}">← back to the package</a></p>
-            {Layout.Notice(message, error)}
-            <section class="panel"><h2>Owners</h2>
-              <ul class="list">{Html.Join(owners.Select(owner => Html.Of($"""
-                <li><a class="name" href="{SafeUrl.Path("users", owner)}">{owner}</a>{(owners.Count > 1 ? Html.Of($"<form class=\"inline\" method=\"post\" action=\"{SafeUrl.Path("packages", name, "settings", "owners", "remove")}\">{Layout.Csrf(session.Csrf)}<input type=\"hidden\" name=\"user\" value=\"{owner}\"><button class=\"btn btn-sm btn-danger\">Remove</button></form>") : Html.Raw("<span class=\"muted\">the last owner stays</span>"))}</li>
-                """)))}</ul>
-              <form class="form" method="post" action="{SafeUrl.Path("packages", name, "settings", "owners", "add")}">{Layout.Csrf(session.Csrf)}
-                <label class="field">Add an owner <input name="user" required maxlength="64" placeholder="account name"></label><div><button class="btn btn-primary">Add</button></div></form>
-            </section>
-            <section class="panel"><h2>Yank</h2><p class="muted">A yanked version is no longer picked by a range; projects whose lock holds it still install it.</p>
-              <ul class="list">{Html.Join(versions.AsEnumerable().Reverse().Select(v => Html.Of($"""
-                <li><span class="name">{v.Version} {(v.Yanked ? Html.Raw("<span class=\"pill pill-yanked\">yanked</span>") : Html.Empty)}</span>
-                <form class="inline" method="post" action="{SafeUrl.Path("packages", name, "settings", v.Yanked ? "unyank" : "yank")}">{Layout.Csrf(session.Csrf)}<input type="hidden" name="version" value="{v.Version}"><button class="btn btn-sm{(v.Yanked ? "" : " btn-danger")}">{(v.Yanked ? "Restore" : "Yank")}</button></form></li>
-                """)))}</ul>
-            </section>
-            """);
-        return await Show(context, name + " settings", body, status: status);
+        SettingsModel model = new(await ChromeAsync(context), name, SafeUrl.Path("packages", name), NoticeOf(message, error), session.Csrf,
+            owners.Select(owner => new OwnerRow(owner, SafeUrl.Path("users", owner))).ToList(),
+            SafeUrl.Path("packages", name, "settings", "owners", "remove"), SafeUrl.Path("packages", name, "settings", "owners", "add"),
+            versions.AsEnumerable().Reverse()
+                .Select(v => new YankRow(v.Version, v.Yanked, SafeUrl.Path("packages", name, "settings", v.Yanked ? "unyank" : "yank"))).ToList());
+        return Show(name + " settings", "SettingsPage", model, status);
     }
 
     public async Task<IResult> SettingsAction(HttpContext context, string name, string action)
@@ -699,48 +670,72 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     /// A docs page of a version in three columns, as Starlight and docs.rs: the version's navigation, the content (at
     /// most 75 characters wide), and "On this page" built from the content's own headings and symbols.
     /// </summary>
-    public async Task<IResult> DocsPage(HttpContext context, string name, string version, string title, Html navigation, Html body,
-        string? current = null) =>
-        await Show(context, $"{title} · {name} {version} docs", Html.Of($"""
-            <div class="docs-layout">
-              <aside class="doc-nav">{navigation}</aside>
-              <article class="doc-content">
-                <div class="doc-crumbs"><a href="{SafeUrl.Path("packages", name, version)}">{name}</a><span>/</span><span class="mono">{version}</span><span>/</span><a href="{SafeUrl.Path("docs", name, "versions.html")}">other versions</a></div>
-                {body}
-              </article>
-              <aside class="toc" aria-label="On this page">{OnThisPage(body)}</aside>
-            </div>
-            """));
+    public async Task<IResult> DocsPage(HttpContext context, string name, string version, string title, DocNav? navigation, DocBody body)
+    {
+        DocsModel model = new(await ChromeAsync(context), name, version, SafeUrl.Path("packages", name, version),
+            SafeUrl.Path("docs", name, "versions.html"), navigation, body, OnThisPage(body));
+        RunPage? run = HasRunnable(body) && registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames
+            ? new RunPage(host, frames + host.Base)
+            : null;
+        return Show($"{title} · {name} {version} docs", "DocsPage", model, run: run);
+    }
 
-    [System.Text.RegularExpressions.GeneratedRegex("<h([23]) id=\"([A-Za-z0-9_.-]{1,120})\">(.*?)</h\\1>", System.Text.RegularExpressions.RegexOptions.Singleline)]
-    private static partial System.Text.RegularExpressions.Regex HeadingWithId();
+    private static bool HasRunnable(DocBody body) =>
+        (body.Doc is { } doc && HasRunnable(doc)) || body.Symbols.Any(HasRunnable);
 
-    [System.Text.RegularExpressions.GeneratedRegex("<article class=\"symbol\" id=\"([A-Za-z0-9_.-]{1,200})\" data-toc=\"([^\"]*)\"")]
-    private static partial System.Text.RegularExpressions.Regex TopSymbol();
+    private static bool HasRunnable(DocSymbol symbol) =>
+        (symbol.Doc is { } doc && HasRunnable(doc)) || symbol.Params.Any(parameter => parameter.Doc is { } text && HasRunnable(text)) ||
+        symbol.Children.Any(HasRunnable);
 
-    // Linear in the heading's length, whatever a package's documentation puts in it.
-    private static readonly System.Text.RegularExpressions.Regex MarkupTag = new("<[^>]+>",
-        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.NonBacktracking);
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9_.-]{1,120}$")]
+    private static partial System.Text.RegularExpressions.Regex HeadingId();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9_.-]{1,200}$")]
+    private static partial System.Text.RegularExpressions.Regex SymbolId();
 
     /// <summary>
-    /// "On this page": the h2 and h3 of the content that carry an id (Markdig's identifiers on pages) and the top-level
-    /// symbols of an API page (DocSite marks them with data-toc). Both are the registry's own output; ids re-checked.
+    /// "On this page": the h2 and h3 of the content that carry an id (Markdig's identifiers), in the order they are
+    /// read, then the top-level symbols of an API page; at most 80. Ids are checked again.
     /// </summary>
-    internal static Html OnThisPage(Html body)
+    internal static List<TocEntry> OnThisPage(DocBody body)
     {
-        string html = body.ToString();
-        List<(int Depth, string Id, string Text)> entries = [];
-        foreach (System.Text.RegularExpressions.Match match in HeadingWithId().Matches(html))
+        List<TocEntry> entries = [];
+        void Headings(Md? node)
         {
-            string text = System.Net.WebUtility.HtmlDecode(MarkupTag.Replace(match.Groups[3].Value, "")).Trim();
-            entries.Add((match.Groups[1].Value == "3" ? 3 : 2, match.Groups[2].Value, text));
+            if (node is null)
+                return;
+            if (node.K == "heading" && node.Level is 2 or 3 && node.Id is { } id && HeadingId().IsMatch(id))
+                entries.Add(new TocEntry(node.Level.Value, id, TextOf(node).Trim()));
+            foreach (Md child in node.Children ?? [])
+                Headings(child);
         }
-        foreach (System.Text.RegularExpressions.Match match in TopSymbol().Matches(html))
-            entries.Add((2, match.Groups[1].Value, System.Net.WebUtility.HtmlDecode(match.Groups[2].Value)));
-        if (entries.Count == 0)
-            return Html.Empty;
-        return Html.Of($"<h2>On this page</h2><ul>{Html.Join(entries.Take(80).Select(entry => Html.Of($"<li class=\"depth-{entry.Depth}\"><a href=\"#{entry.Id}\">{entry.Text}</a></li>")))}</ul>");
+        void SymbolHeadings(DocSymbol symbol)
+        {
+            Headings(symbol.Doc);
+            foreach (DocParam parameter in symbol.Params)
+                Headings(parameter.Doc);
+            foreach (DocSymbol child in symbol.Children)
+                SymbolHeadings(child);
+        }
+        Headings(body.Doc);
+        foreach (DocSymbol symbol in body.Symbols)
+            SymbolHeadings(symbol);
+        foreach (DocExample example in body.Examples)
+        {
+            if (HeadingId().IsMatch(example.Id))
+                entries.Add(new TocEntry(2, example.Id, example.Title.Trim()));
+        }
+        foreach (DocSymbol symbol in body.Symbols)
+        {
+            if (symbol.Level == 2 && SymbolId().IsMatch(symbol.Anchor))
+                entries.Add(new TocEntry(2, symbol.Anchor, symbol.Name));
+        }
+        return entries.Take(80).ToList();
     }
+
+    /// <summary>The text of a node as a reader sees it.</summary>
+    private static string TextOf(Md node) =>
+        (node.K is "text" or "code-inline" ? node.Text ?? "" : "") + string.Concat((node.Children ?? []).Select(TextOf));
 
     private static string? NullIfEmpty(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }

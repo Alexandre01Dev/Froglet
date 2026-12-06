@@ -1,0 +1,19 @@
+error FLET1001: Unexpected character '�'.
+  --> main.flet:1:5
+  |
+1 | var 🐸 = "frog"   // an emoji is not a letter
+  |     ^
+
+error FLET1001: Unexpected character '�'.
+  --> main.flet:1:6
+  |
+1 | var 🐸 = "frog"   // an emoji is not a letter
+  |      ^
+
+error FLET1103: Expected IdentifierToken, found EqualsToken.
+  --> main.flet:1:8
+  |
+1 | var 🐸 = "frog"   // an emoji is not a letter
+  |        ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1001 shows why, with an example and its fix.

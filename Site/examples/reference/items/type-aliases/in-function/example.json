@@ -1,0 +1,1 @@
+{ "id": "reference/items/type-aliases/in-function", "expectCodes": ["FLET1204","FLET1288"], "expectExit": 1 }

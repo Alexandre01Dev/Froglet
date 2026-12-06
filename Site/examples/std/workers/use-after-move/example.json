@@ -1,0 +1,7 @@
+{
+  "id": "std/workers/use-after-move",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1988"
+  ]
+}

@@ -1,0 +1,8 @@
+class NetworkError extends Error { }
+try {
+    throw Error("BOOM", "not a network error")
+} catch (e: NetworkError) {                  // does not accept it: the error goes on
+    print("never")
+} finally {
+    print("finally still runs")
+}

@@ -1,0 +1,8 @@
+fun blink() {
+    var started = now()
+    await sleep(250ms)
+    var waited = now() - started
+    print("waited at least 250 ms:", waited >= 250ms, typeOf(waited))
+}
+
+blink().detach()

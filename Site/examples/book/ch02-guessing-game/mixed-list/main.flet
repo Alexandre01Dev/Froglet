@@ -1,0 +1,9 @@
+const secret = 42
+var guesses = [50, "fifty"]     // no annotation: a list of anything
+for (guess in guesses) {
+    if (guess < secret) {
+        print(guess, "is too small")
+    } else {
+        print(guess, "is too big")
+    }
+}

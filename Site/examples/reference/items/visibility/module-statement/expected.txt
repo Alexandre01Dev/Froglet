@@ -1,0 +1,7 @@
+error FLET1307: Imported modules cannot execute top-level statements yet (their own variables excepted).
+  --> greeter.flet:5:1
+  |
+5 | print("loading greeter")
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1307 shows why, with an example and its fix.

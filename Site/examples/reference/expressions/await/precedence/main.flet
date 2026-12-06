@@ -1,0 +1,11 @@
+class Store {
+    fun load(): Future<Int> { return Future.resolved(5) }
+}
+fun parse(n: Int): Future<Result<Int, Error>> { return Future.resolved(Ok(n * 10)) }
+fun run(): Result<Int, Error> {
+    var store = Store()
+    var a = await store.load() + 1        // (await store.load()) + 1
+    var b = await parse(a)?               // (await parse(a))?: the ? applies to the Result
+    return Ok(b)
+}
+run().then(fun(result) { print(result) })

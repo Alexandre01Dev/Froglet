@@ -1,0 +1,7 @@
+error FLET1427: Interface 'Shape' cannot be instantiated.
+  --> main.flet:5:9
+  |
+5 | var s = Shape()
+  |         ^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

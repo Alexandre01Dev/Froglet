@@ -1,0 +1,11 @@
+export fun area(width: Int, height: Int): Int {
+    return width * height
+}
+
+export fun perimeter(width: Int, height: Int): Int {
+    return 2 * sum(width, height)
+}
+
+fun sum(a: Int, b: Int): Int {
+    return a + b
+}

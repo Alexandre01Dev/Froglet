@@ -1,0 +1,1 @@
+{ "id": "book/ch09-01-errors/try-scope", "expectCodes": ["FLET1202"], "expectExit": 1 }

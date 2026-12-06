@@ -1,0 +1,8 @@
+var a = 1
+var b: Int = 2
+var Int c = 3
+Int d = 4
+const e = 5
+const Int f = 6
+const g: Int = 7
+print(a + b + c + d + e + f + g)

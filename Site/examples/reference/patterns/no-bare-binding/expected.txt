@@ -1,0 +1,25 @@
+error FLET1111: A bare identifier is not a match pattern for this subject type.
+  --> main.flet:2:23
+  |
+2 | print(match (value) { x => x })              // a name alone is not a pattern here: write _
+  |                       ^^^^^^
+
+error FLET1250: A match requires '_' unless a Bool subject covers both true and false.
+  --> main.flet:2:7
+  |
+2 | print(match (value) { x => x })              // a name alone is not a pattern here: write _
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1253: A variant pattern requires an explicit or inferred enum type.
+  --> main.flet:2:23
+  |
+2 | print(match (value) { x => x })              // a name alone is not a pattern here: write _
+  |                       ^^^^^^
+
+error FLET1202: Undefined name 'x'.
+  --> main.flet:2:28
+  |
+2 | print(match (value) { x => x })              // a name alone is not a pattern here: write _
+  |                            ^
+error: Compilation failed: 4 errors
+  → frog explain FLET1202 shows why, with an example and its fix.

@@ -1,0 +1,137 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/ch11-01-closures", "book/ch12-testing"]}>
+        <p>
+            A Froglet user interface is written in two languages that compile together. A <code>.fletx</code> file is
+            a Froglet file in which an expression may be markup, as a <code>.tsx</code> file is to TypeScript: its
+            functions return elements, and its state rewrites only what reads it. A <code>.moss</code> file holds the
+            styles, as named, typed values rather than CSS selectors. The same files build for a browser and for
+            LilyFrame's native host. This page is itself a <code>.fletx</code> component, styled by one MOSS file.
+        </p>
+        <Upcoming branch="feat/fletx-moss">
+            <code>.fletx</code> markup, the <code>state</code>, <code>derived</code>, <code>effect</code> and <code>store</code> declarations,
+             and including <code>.moss</code> files from Froglet are on this branch. Released Froglet
+            builds pages the first way below: plain HTML and CSS with a Froglet script beside them.
+        </Upcoming>
+        <p>
+            There are two ways to write a page, and they mix. The first is a plain HTML page and its CSS, with a
+            Froglet script that finds elements and changes them through <code>std.dom</code>, under the web's own names:
+            the next chapter, <Xref page="book/ch17-web">Froglet on the web</Xref>, builds one. The second, this
+            chapter, writes the page as <Term id="component">components</Term> and needs no HTML file at all. This
+            chapter builds a small todo list.
+        </p>
+
+        <h2>The logic comes first</h2>
+        <p>
+            A component should only show things and pass events on. What the application does belongs in plain
+            Froglet functions, which run anywhere and are tested with <code>frog test</code>. The todo list keeps
+            its items as a list of records, and every change returns a new list:
+        </p>
+        <Example id="book/ch16-ui/todo-logic"/>
+        <p>
+            <code>t with {"{ done: !t.done }"}</code> copies a record with one field changed
+            (<Xref page="book/ch05-01-records">Records</Xref>). Returning new lists rather than changing them in place is
+            what lets the interface notice a change: assigning a new value to a state is the change.
+        </p>
+
+        <h2>A component</h2>
+        <p>The interface is <code>app.fletx</code>, beside <code>todos.flet</code>:</p>
+        <Code text={"include std.dom;\ninclude \"app.moss\" as s;\nimport todos.{Todo, add, toggle, remaining};\n\nfun Item(todo: Todo, onToggle: fun(Int): Void): Node {\n    return <li class={s.item(done: todo.done)}>\n        <label>\n            <input type=\"checkbox\" checked={todo.done} onChange={fun(e: Event) { onToggle(todo.id); }}/>\n            {todo.text}\n        </label>\n    </li>;\n}\n\nexport fun App(): Node {\n    state items: List<Todo> = [];\n    derived left = remaining(items);\n    return <main class={s.page}>\n        <h1>Todo</h1>\n        <form onSubmit={fun(e: Event) {\n            e.preventDefault();\n            const input = e.target.querySelector(\"input\");\n            const text: String = input.value;\n            if (text.trim() != \"\") {\n                items = add(items, text);\n                input.value = \"\";\n            }\n        }}>\n            <input placeholder=\"What needs doing?\"/>\n            <button type=\"submit\">Add</button>\n        </form>\n        <ul class={s.list}>{for (t in items) key(t.id) <Item todo={t} onToggle={fun(id: Int): Void { items = toggle(items, id); }}/>}</ul>\n        <p>{left} left</p>\n    </main>;\n}"}/>
+        <ul>
+            <li><strong>Markup is an expression.</strong> <code>{"<li>…</li>"}</code> is a value of type <code>Node</code>.
+                Elements are HTML's own, in lower case, and always closed (<code>{"<input/>"}</code>). A <code>{"<"}</code> followed
+                by a letter starts a tag only where an expression can start; a comparison is written with
+                spaces around its <code>{"<"}</code>.</li>
+            <li><strong>A component is a function</strong> that returns a <code>Node</code>. A tag whose name starts with a
+                capital letter calls it: <code>{"<Item todo={t} onToggle={f}/>"}</code> is
+                the call <code>Item(todo: t, onToggle: f)</code>, checked like any call.</li>
+            <li><strong>Holes.</strong> <code>{"{todo.text}"}</code> shows a value: a String, a number, a node or a list
+                of nodes. A string is always text, never read as markup, so a user's input cannot inject an element.
+                A <code>Bool</code> is refused (<code>FLET1922</code>): say what it means in text.</li>
+            <li><strong>Events</strong> take a function: <code>onSubmit</code> is <code>addEventListener("submit", …)</code>.
+                A parameter that takes a function states its whole type, and the function given states the same.</li>
+            <li><strong>Lists</strong> are written <code>{"{for (t in items) key(t.id) …}"}</code>. With a key, each item
+                keeps its elements when the list changes: only new items are made and only removed ones go.</li>
+        </ul>
+
+        <h2>State</h2>
+        <p>
+            A component's function runs once. What changes afterwards is state, and only what reads it is rewritten:
+            there is no virtual tree to compare and no list of dependencies to write.
+        </p>
+        <ul>
+            <li><code>state items: {"List<Todo>"} = []</code> declares a variable whose reads and writes are tracked.
+                Assigning it queues a rewrite of every hole, <code>derived</code> and <code>effect</code> that read it.</li>
+            <li><code>derived left = remaining(items)</code> is computed again when it is read after the state <code>items</code> changed, and kept until then.</li>
+            <li><code>{"effect { … }"}</code> runs now, and again whenever a state it read changes.</li>
+            <li><code>{"store { … }"}</code> at the top of a file makes the file a shared store that several components
+                read and write.</li>
+        </ul>
+        <p>
+            Several assignments in one listener rewrite the page once. The words <code>state</code>, <code>derived</code>, <code>effect</code> and
+            the word <code>store</code> start a declaration only at the start of a statement in a <code>.fletx</code> file;
+            everywhere else they stay ordinary names (<Xref page="book/appendix-a-keywords">Appendix A</Xref>).
+        </p>
+
+        <h2>Styles: MOSS</h2>
+        <p>The styles are in <code>app.moss</code>:</p>
+        <Code text={"tokens {\n    accent: #15803d\n    muted: #6b6b75\n}\n\nstyle page {\n    max-width: 480px\n    margin: 32px auto\n    font: 16px 1.5 system-ui\n}\n\nstyle list {\n    direction: column\n    gap: 4px\n    margin: 12px 0\n}\n\nstyle item {\n    :hover { color: accent }\n    variant done {\n        color: muted\n        opacity: 0.6\n    }\n}"}/>
+        <p>
+            A <code>style</code> is a named value, not a selector: there is no cascade and no specificity to reason
+            about. <code>tokens</code> name the design's values. A <code>variant</code> is an explicit state the code
+            passes in, never one MOSS guesses: <code>s.item(done: todo.done)</code> takes the yes/no
+            variant <code>done</code> as a <code>Bool</code>. <code>include "app.moss" as s</code> makes the styles
+            typed values of the module <code>s</code>, so a misspelt style or variant does not compile. Every property
+            comes from one registry, and an unknown one is refused with its line:
+        </p>
+        <Code text={"error LF1101: unknown style property `text-decoration` use a property from the LilyFrame style registry\n   --> app.moss:13:5\n   |\n13 |     text-decoration: underline\n   |     ^^^^^^^^^^^^^^^"}/>
+        <p>
+            MOSS lays elements out as LilyFrame does: a <code>div</code>, a list or a list item is a flex box, so the
+            list above asks for a column with <code>direction: column</code>. The build writes the CSS, with classes
+            named after their content.
+        </p>
+
+        <h2>Building and running it</h2>
+        <p>
+            A <code>.fletx</code> file that exports <code>fun App(): Node</code> is an application: the build writes its
+            page, its script and its style sheet. Put the three files in a folder <code>todo</code>:
+        </p>
+        <Code text={"frog build --target web todo\nBuilt the site for the web\n  todo-web/app.js  26.4 KiB (8.7 KiB gzipped)\n  todo-web/froglet-page.js  879 B (534 B gzipped)\n  4 files written to todo-web\n  page runtime parts: none (text, attributes and logs only)"}/>
+        <p>
+            Serve <code>todo-web</code> over HTTP and open <code>app.html</code>: typing an item and pressing Enter adds
+            it, ticking it greys it out, and the count follows. Natively, <code>frog build --lib app.fletx</code> builds
+            the same component as a C library that LilyFrame's host and FrogLight run, without a browser
+            (<Xref page="ui/lilyframe">LilyFrame</Xref>).
+        </p>
+        <Warning>
+            The web build takes a subset of Froglet, and a component's code is compiled by it. Two refusals met while
+            writing this page: a list slice (<code>todos[:]</code>, <code>FLETJS002</code>), replaced by a loop that
+            copies; and a member of a value whose type is unknown when compiled (<code>FLETJS007</code>), fixed by
+            giving the value a type (<code>const text: String = input.value</code>). The
+            next chapter, <Xref page="book/ch17-web">Froglet on the web</Xref>, lists what the web build takes.
+        </Warning>
+        <p>
+            <code>frog check</code> takes <code>.flet</code> files only: a <code>.fletx</code> file's errors are reported by
+            the build. The <code>FLET19xx</code> codes are markup's own: a fragment <code>{"<>…</>"}</code> is not
+            allowed yet (<code>FLET1910</code>), an element HTML does not have is <code>FLET1913</code>,
+            and <code>script</code>, <code>style</code> or <code>iframe</code> are refused in markup (<code>FLET1912</code>).
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A <code>.fletx</code> file mixes Froglet and markup; a component is a function that returns a <code>Node</code>.</li>
+            <li><code>state</code> and <code>derived</code> rewrite only what read them; keyed lists keep their elements.</li>
+            <li>MOSS styles are named, typed values with explicit variants; unknown properties do not compile.</li>
+            <li>Keep the logic in plain Froglet and test it; the component only shows it.</li>
+        </ul>
+        <p>
+            The UI part goes further: <Xref page="ui/fletx">.fletx</Xref>, <Xref page="ui/signals">signals and
+            stores</Xref>, <Xref page="ui/moss">MOSS</Xref>, and a desktop application end to end
+            in <Xref page="build/desktop-app">Learn by building</Xref>.
+            Next: <Xref page="book/ch17-web">Froglet on the web</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,5 @@
+export event damaged(target: String, amount: Int)
+
+export fun hit(target: String, amount: Int) {
+    emit damaged(target, amount)
+}

@@ -1,0 +1,13 @@
+error FLET1854: Extern function 'cos' must be declared at module scope, not inside a function or block.
+  --> main.flet:2:5
+  |
+2 |     extern "m" fun cos(x: Float): Float
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1204: Undefined function 'cos'.
+  --> main.flet:3:11
+  |
+3 |     print(cos(0.0))
+  |           ^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1204 shows why, with an example and its fix.

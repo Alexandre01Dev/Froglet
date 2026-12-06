@@ -1,0 +1,2 @@
+import view.{Small};
+print(Small(2), Small(5))

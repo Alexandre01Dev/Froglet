@@ -1,0 +1,7 @@
+{
+  "id": "std/core/int-from-text",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1216"
+  ]
+}

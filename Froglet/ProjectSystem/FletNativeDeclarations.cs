@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 
 namespace Froglet.ProjectSystem;
@@ -90,12 +91,14 @@ public static class FletNativeFiles
         string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
         (IPAddress.TryParse(uri.Host.Trim('[', ']'), out IPAddress? address) && IPAddress.IsLoopback(address));
 
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
+
     /// <summary>Whether <paramref name="text"/> is <c>sha256:</c> followed by 64 hex digits; returns them lowercased.</summary>
     public static bool TryParseSha256(string text, out string hex)
     {
         hex = "";
         if (!text.StartsWith("sha256:", StringComparison.Ordinal) || text.Length != 7 + 64 ||
-            text.AsSpan(7).IndexOfAnyExcept("0123456789abcdefABCDEF") >= 0)
+            text.AsSpan(7).ContainsAnyExcept(HexDigits))
             return false;
         hex = text[7..].ToLowerInvariant();
         return true;

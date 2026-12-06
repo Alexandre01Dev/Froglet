@@ -1,0 +1,7 @@
+error FLET1428: Abstract class 'Shape' cannot be instantiated.
+  --> main.flet:5:11
+  |
+5 | const s = Shape()
+  |           ^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,13 @@
+error FLET1243: A using resource must implement Disposable; 'Plain' does not.
+  --> main.flet:3:7
+  |
+3 | using var p = Plain() {
+  |       ^^^^^^^^^^^^^^^
+
+error FLET1403: Class 'Plain' has no method 'dispose'.
+  --> main.flet:3:13
+  |
+3 | using var p = Plain() {
+  |             ^^^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

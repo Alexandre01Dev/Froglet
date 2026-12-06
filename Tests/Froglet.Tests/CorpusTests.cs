@@ -25,6 +25,17 @@ public sealed class CorpusTests
 
     private static readonly Lazy<string> CorpusRoot = new(FindCorpusRoot);
 
+    /// <summary>Every recorded program of the corpus: its id, its full path, its output and its error code.</summary>
+    internal static IEnumerable<(string Id, string Path, string Expected, string? ErrorCode)> Programs() =>
+        ReadPrograms(ReadManifest())
+            .Where(entry => entry["expected"]!.GetValue<string>() != RECORD_MARKER)
+            .Select(entry => (
+                entry["id"]!.GetValue<string>(),
+                ProgramPath(entry),
+                File.ReadAllText(Path.Combine(CorpusRoot.Value, entry["expected"]!.GetValue<string>()))
+                    .ReplaceLineEndings("\n"),
+                entry["expectedErrorCode"]?.GetValue<string>()));
+
     public static TheoryData<string> ProgramIds()
     {
         TheoryData<string> data = new();

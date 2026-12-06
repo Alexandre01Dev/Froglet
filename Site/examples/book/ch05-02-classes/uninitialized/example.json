@@ -1,0 +1,1 @@
+{ "id": "book/ch05-02-classes/uninitialized", "expectCodes": ["FLET1433"], "expectExit": 1 }

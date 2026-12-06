@@ -1,0 +1,3 @@
+extern "m" fun cos(x: Float): Float
+extern "c" fun strlen(text: String): Int
+print(cos(0.0), strlen("frog"))

@@ -1,0 +1,9 @@
+fun describe(value: Int): String {
+    return "number"
+}
+
+fun describe(value: String): String {
+    return "word"
+}
+
+var pick = describe

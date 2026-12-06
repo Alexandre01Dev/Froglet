@@ -2445,8 +2445,8 @@ internal sealed partial class TypedBytecodeLowerer(
         {
             if (source.IsNominal && target.IsNominal)
                 return ReferenceEquals(source.Nominal, target.Nominal) || IsClassUpcast(source, target) ||
-                    // A base class passed where a class deriving from it is expected: where the virtual machine
-                    // checks the contract, the emitter repeats that check (EmitCheckedToNominal).
+                    // Down to a derived class only where the virtual machine checks the contract (an argument, a
+                    // return), as a smart cast or an `is` binding leaves it: the emitter checks it there too.
                     (isChecked && IsClassUpcast(target, source));
             if (source.IsNominal)
                 return target.IsDynamic;
@@ -2468,8 +2468,8 @@ internal sealed partial class TypedBytecodeLowerer(
     }
 
     /// <summary>
-    /// An object of a generated class held as one of its base classes: the generated types derive as the classes
-    /// do, so the reference is already of the base type and the conversion emits nothing.
+    /// A class value read as one of its base classes: the generated .NET class derives from the base's, so the same
+    /// reference is already of the target type and the conversion emits nothing.
     /// </summary>
     internal static bool IsClassUpcast(IlValueType source, IlValueType target) =>
         source.IsNominal && target.IsNominal &&

@@ -1,0 +1,15 @@
+# bind.rules — what frog bind reads to write this package, and the author's overrides of its defaults.
+# Run 'frog bind --out .' after a change; 'frog bind --check --out .' fails when the files are out of date.
+# Rules: handle <C type> <Name> close <fn> | free <fn> <release> | borrowed <fn> | owned <fn> | skip <name>
+#        rename <C name> <name> | param <fn> <parameter> <Froglet type> | implementation <MACRO>
+#        macro NAME(<name>: <C type>, ...): <C type> | instantiate <template<args>> as <name> | overload <signature> <suffix>
+lang c
+lib lilyframe_compiler
+header include/lilyframe_compiler.h
+
+# lfc_compile_site makes the page lfc_page_free frees ("compile" is not a verb frog bind reads as making one).
+owned lfc_compile_site
+
+# ─── frog bind's decisions (rewritten by every run; uncomment a line above the marker to change it) ───
+# handle LfcPage LfcPage close lfc_page_free  # default: the one function that takes a LfcPage * and is named like a release
+# param lfc_page_bytes length ref UInt64  # default: a size_t * is an out-parameter

@@ -1,0 +1,18 @@
+fun describe(value: Int): String {
+    return "number ${value}"
+}
+
+fun describe(value: String): String {
+    return "word ${value}"
+}
+
+fun(String): String forWords = describe
+fun(Int): String forNumbers = describe
+print(forWords("pond"), forNumbers(7))
+
+fun applyAll(items: List<Int>, f: fun(Int): String) {
+    for (item in items) {
+        print(f(item))
+    }
+}
+applyAll([1, 2], describe)

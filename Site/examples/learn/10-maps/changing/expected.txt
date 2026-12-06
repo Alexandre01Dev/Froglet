@@ -1,0 +1,4 @@
+{apples: 12, pears: 10, plums: 9}
+{pears: 10, plums: 9}
+Any plums? true
+Any apples? false

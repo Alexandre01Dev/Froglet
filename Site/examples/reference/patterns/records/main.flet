@@ -1,0 +1,8 @@
+record Person { name: String, age: Int }
+var ada = Person(name: "Ada", age: 37)
+print(match (ada) { Person { name, age: 37 } => name + " is 37", _ => "other" })
+print(match (ada) { Person { name: who } => who })      // binds who; covers every Person
+record Point { x: Int, y: Int }
+enum Shape { Line(Point, Point), Dot(Point) }
+var line = Shape.Line(Point(x: 0, y: 1), Point(x: 2, y: 3))
+print(match (line) { .Line(Point { x, y }, _) => x + y, .Dot(_) => -1 })

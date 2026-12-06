@@ -1,0 +1,5 @@
+record Point {
+    x: Int
+    y: Int
+    fun sum(): Int { return this.x + this.y }
+}

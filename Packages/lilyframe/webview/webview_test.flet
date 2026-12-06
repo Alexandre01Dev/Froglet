@@ -1,0 +1,106 @@
+// Tests of lilyframe.webview against the library in native/<platform>/. Run: frog test (after frog install).
+import lilyframe.webview.{Life, LifeState, Command, LifeEvent, Scroll, newLife, unavailable, abiVersion};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun life(): Life {
+    match (newLife()) {
+        Ok(l) => { return l; },
+        Err(message) => { throw Error("TestFailed", "newLife: " + message); }
+    }
+}
+
+fun testTheLibraryIsThisPackagesAbi() {
+    check(abiVersion() == 1, "abi ${abiVersion()}");
+}
+
+fun testUnavailableSaysWhyOrNothing() {
+    String? why = unavailable();
+    // A machine has a web view or says why not; either way the answer is not an empty reason.
+    check(why == null || why != "", "an empty reason");
+}
+
+fun testItStartsOnlyWhenFirstShown() {
+    using var l = life() {
+        check(l.step(0.0, false) == Command.Nothing, "hidden at 0");
+        check(l.step(100.0, false) == Command.Nothing, "hidden at 100");
+        check(l.state() == LifeState.Cold, "not cold");
+        check(l.deadline() == null, "a cold view has a deadline");
+        check(!l.watching(), "a cold view is watched");
+        check(l.step(101.0, true) == Command.Create, "shown: no create");
+        check(l.state() == LifeState.Live, "not live");
+        check(l.watching(), "a live view is not watched");
+        check(l.step(102.0, true) == Command.Nothing, "created twice");
+    }
+}
+
+fun testHiddenItIsSuspendedThenUnloadedAndShownItComesBack() {
+    using var l = life() {
+        l.step(0.0, true);
+        l.remember("https://example.com/pond", Scroll(x: 0.0, y: 420.0));
+        check(l.step(10.0, false) == Command.Nothing, "hidden at 10");
+        check(l.deadline() == 15.0, "deadline ${l.deadline()}");
+        check(l.step(14.9, false) == Command.Nothing, "suspended early");
+        check(l.step(15.0, false) == Command.Suspend, "not suspended after 5 s hidden");
+        check(l.state() == LifeState.Suspending, "not suspending");
+        l.note(16.0, LifeEvent.Suspended);
+        check(l.state() == LifeState.Suspended, "not suspended");
+        check(l.step(30.0, true) == Command.Resume, "shown again: no resume");
+        l.step(40.0, false);
+        check(l.step(45.0, false) == Command.Suspend, "hidden again: no suspend");
+        l.note(45.0, LifeEvent.Suspended);
+        check(l.step(99.9, false) == Command.Nothing, "unloaded early");
+        check(l.step(100.0, false) == Command.Unload, "not unloaded after 60 s hidden");
+        check(l.state() == LifeState.Unloaded, "not unloaded");
+        check(l.step(501.0, true) == Command.Restore, "shown: no restore");
+        check(l.address() == "https://example.com/pond", "address " + l.address());
+        check(l.scroll().y == 420.0, "scroll ${l.scroll().y}");
+    }
+}
+
+fun testAFailedSuspensionIsTriedAgainLater() {
+    using var l = life() {
+        l.step(0.0, true);
+        l.step(1.0, false);
+        check(l.step(6.0, false) == Command.Suspend, "no suspend");
+        l.note(6.0, LifeEvent.SuspendFailed);
+        check(l.state() == LifeState.Live, "a failed suspension left it " + String(l.state()));
+        check(l.step(7.0, false) == Command.Nothing, "tried again at once");
+        check(l.step(11.0, false) == Command.Suspend, "not tried again after 5 s");
+    }
+}
+
+fun testANavigationWakesASuspendedView() {
+    using var l = life() {
+        l.step(0.0, true);
+        l.step(1.0, false);
+        l.step(6.0, false);
+        l.note(6.0, LifeEvent.Suspended);
+        l.note(7.0, LifeEvent.Navigate);
+        check(l.step(7.0, false) == Command.Resume, "a script called it: no resume");
+    }
+}
+
+fun testInputWakesASuspendedViewAndAFrameDoesNot() {
+    using var l = life() {
+        l.step(0.0, true);
+        l.step(1.0, false);
+        l.step(6.0, false);
+        l.note(6.0, LifeEvent.Suspended);
+        l.note(7.0, LifeEvent.Frame);
+        check(l.step(7.0, false) == Command.Nothing, "a frame woke it");
+        l.note(8.0, LifeEvent.Input);
+        check(l.step(8.0, false) == Command.Resume, "the user's input: no resume");
+    }
+}
+
+fun testNothingRememberedIsAnEmptyAddress() {
+    using var l = life() {
+        check(l.address() == "", "address " + l.address());
+        check(l.scroll().x == 0.0 && l.scroll().y == 0.0, "scroll");
+    }
+}

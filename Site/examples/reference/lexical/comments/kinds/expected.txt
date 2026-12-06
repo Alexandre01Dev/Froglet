@@ -1,0 +1,1 @@
+3 12 // and /* are text inside a string */

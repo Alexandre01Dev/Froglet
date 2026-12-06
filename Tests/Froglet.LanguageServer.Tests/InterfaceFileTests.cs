@@ -20,7 +20,7 @@ namespace Froglet.LanguageServer.Tests;
 /// </remarks>
 public sealed class InterfaceFileTests : IDisposable
 {
-    private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-fleti-").FullName;
+    private readonly string _workspace = TempPaths.CreateDirectory("froglet-lsp-fleti-");
 
     public void Dispose()
     {
@@ -89,7 +89,7 @@ public sealed class InterfaceFileTests : IDisposable
     [InlineData(true)]
     public void Standard_interface_reader_preserves_all_current_declarations_and_signatures(bool windowsLineEndings)
     {
-        string path = Path.Combine(RepositoryLayout.Root, "Froglet", "Interfaces", "std.fleti");
+        string path = Path.Combine(RepositoryLayout.Root, "Bundled", "std.core", "interfaces", "std.fleti");
         string source = File.ReadAllText(path).Replace("\r\n", "\n");
         if (windowsLineEndings)
         {
@@ -151,7 +151,7 @@ public sealed class InterfaceFileTests : IDisposable
         // Splitting on every comma read `get(path, handler: fun(HttpRequest, HttpResponse): Void)` as three
         // parameters, and the old `[^)]*` did not even match the line: `server.get` did not exist.
         InterfaceModule module = InterfaceFileReader.Parse(
-            File.ReadAllText(Path.Combine(RepositoryLayout.Root, "Froglet", "Interfaces", "http.fleti")), "http");
+            File.ReadAllText(Path.Combine(RepositoryLayout.Root, "Bundled", "std.http", "interfaces", "http.fleti")), "http");
 
         IReadOnlyList<InterfaceParameter> get = module.ParametersByName["HttpServer.get"];
         Assert.Equal(["path", "handler"], get.Select(parameter => parameter.Name));

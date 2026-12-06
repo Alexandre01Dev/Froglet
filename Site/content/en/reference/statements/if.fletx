@@ -1,0 +1,93 @@
+// covers: lang.control.if lang.control.if-expression language.grammar.if-expression language.if-expressions-coalescing
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/overview"]}>
+        <p>
+            <code>if</code> runs one of two blocks, or gives one of two values. Froglet has no <code>?:</code>: the
+            conditional value is the <code>if</code> expression. A tour is
+            in <Xref page="by-example/flow">By Example: control flow</Xref>.
+        </p>
+        <Code text={"ifStatement  = \"if\" \"(\" expression \")\" block [ \"else\" ( ifStatement | block ) ] ;\nifExpression = \"if\" { NL } \"(\" { NL } expression { NL } \")\" { NL } expression\n               { NL } \"else\" { NL } expression ;"}/>
+
+        <h2>The if statement</h2>
+        <ul>
+            <li>The parentheses around the condition are required, and each body is a block in braces.</li>
+            <li><code>else</code> is optional. <code>else if</code> chains another <code>if</code> statement;
+                the <code>else</code> may stand on the line after the closing brace.</li>
+            <li>The condition is evaluated once, then one body runs, or none.</li>
+            <li>At the start of a statement, <code>if (...)</code> followed by <code>{"{"}</code> is an <code>if</code> statement. Followed by anything else it is an <code>if</code> expression used as a statement, which
+                needs its <code>else</code> (<Diag code="FLET1110"/>).</li>
+        </ul>
+        <Example id="reference/statements/if/statement"/>
+        <Example id="reference/statements/if/missing-else"/>
+
+        <h2>Conditions</h2>
+        <ul>
+            <li>A condition is tested for truth: <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, <code>""</code>, an empty List and an empty Map are false; every other value is true. The
+                same test applies to <code>while</code>, <code>!</code>, <code>&amp;&amp;</code> and <code>||</code> (<Xref page="reference/expressions/operators">Operators</Xref>).</li>
+            <li>In strict code (<Xref page="reference/lexical/source-files">Source files</Xref>), the condition of
+                an <code>if</code> expression must be a <code>Bool</code> (<Diag code="FLET1801"/>). The condition
+                of an <code>if</code> statement is not checked: it is still tested for truth.</li>
+        </ul>
+        <Example id="reference/statements/if/truthiness"/>
+        <Example id="reference/statements/if/strict-condition"/>
+
+        <h2>The if expression</h2>
+        <ul>
+            <li>The parentheses and the <code>else</code> are required (<Diag code="FLET1110"/>).</li>
+            <li>Each branch is an expression, not a block: <code>{"{ 1 }"}</code> is read as a Map literal
+                (<Diag code="FLET1103"/>). Put the work in a function, or use a <code>match</code> expression.</li>
+            <li>A branch may be another <code>if</code> expression; an <code>else</code> belongs to the
+                nearest <code>if</code> that has none, so <code>if (a) x else if (b) y else z</code> chains.</li>
+            <li>Line breaks may stand between the clauses and just inside the parentheses. Inside a clause, a line
+                goes on after a binary, prefix or assignment operator.</li>
+            <li>The condition is evaluated once, then only the branch it selects.</li>
+            <li>The expression takes everything up to the end of its <code>else</code> branch:
+                in <code>if (k) 10 else 20 + 1</code> the <code>+ 1</code> belongs to the <code>else</code> branch.
+                Parenthesize the whole expression to apply an operator to its result.</li>
+        </ul>
+        <Example id="reference/statements/if/expression"/>
+        <Example id="reference/statements/if/only-one-branch"/>
+        <Example id="reference/statements/if/block-branches"/>
+        <Example id="reference/statements/if/trailing-operator"/>
+
+        <h2>The type of an if expression</h2>
+        <p>Both branches are checked when the program compiles, and their types are joined:</p>
+        <table>
+            <thead><tr><th>Branches</th><th>Type</th></tr></thead>
+            <tbody>
+                <tr><td>the same type <code>T</code></td><td><code>T</code></td></tr>
+                <tr><td>two number types</td><td>the wider one, as for arithmetic: <code>Int</code> and <code>Float</code> give <code>Float</code>, and the Int is converted</td></tr>
+                <tr><td><code>T</code> and <code>null</code></td><td><code>T?</code></td></tr>
+                <tr><td><code>T</code> and a <code>throw</code></td><td><code>T</code>: a branch that throws fits any type</td></tr>
+                <tr><td>anything else</td><td><Diag code="FLET1299"/></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/statements/if/branch-types"/>
+        <Example id="reference/statements/if/branch-types-wrong"/>
+        <p>
+            A <code>match</code> expression joins its arms the same way
+            (<Xref page="reference/statements/match">match</Xref>). For a default when a value is null,
+            write <code>value ?? fallback</code> rather than an <code>if</code> on <code>!= null</code> (<Xref page="reference/expressions/null-operators">Null operators</Xref>).
+        </p>
+
+        <h2>Narrowing</h2>
+        <p>
+            In the branch where the condition holds, <code>x != null</code> makes <code>x</code> non-null
+            and <code>x is T</code> makes it a <code>T</code>; <code>x == null</code> and <code>!(x is T)</code> do the
+            same in the <code>else</code> branch. When a branch of an <code>if</code> statement always leaves
+            (<code>return</code>, <code>throw</code>, <code>break</code>, <code>continue</code>), the rest of the block
+            has the other branch's narrowing. There is no narrowing after an <code>if</code> statement otherwise. The full
+            rules are in <Xref page="reference/expressions/casts">Casts and is</Xref>.
+        </p>
+        <Example id="reference/statements/if/narrowing"/>
+
+        <h2>Tiers</h2>
+        <p>
+            Every tier compiles <code>if</code> statements and expressions; the web build applies the VM's truth test. Only the
+            branch taken is evaluated on every tier.
+        </p>
+    </Page>;
+}

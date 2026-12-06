@@ -1,0 +1,4 @@
+fun column(children: List): List { return children }
+var xs = []
+xs.add(xs)
+print(column() { xs })

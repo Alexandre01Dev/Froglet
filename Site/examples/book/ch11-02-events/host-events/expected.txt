@@ -1,0 +1,7 @@
+error FLET1265: Native event 'runtime.error' can only be emitted by its host module.
+  --> main.flet:1:1
+  |
+1 | emit runtime.error(Error("FAKE", "pretending to fail"))
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

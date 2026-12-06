@@ -61,7 +61,7 @@ internal abstract class FletObject
     /// <summary>The value a field starts with, as both backends create it.</summary>
     internal static FletValue CreateFieldDefault(IFletObjectRuntime owner, FletField field) => field.DefaultKind switch
     {
-        FletFieldDefaultKind.EmptyList => owner.CreateDefaultList(),
+        FletFieldDefaultKind.EmptyList => owner.CreateDefaultList(field.ListForm),
         FletFieldDefaultKind.EmptyMap => owner.CreateDefaultMap(),
         FletFieldDefaultKind.EmptySet => owner.CreateEmptyCollection(FletValueKind.Set),
         FletFieldDefaultKind.EmptyDeque => owner.CreateEmptyCollection(FletValueKind.Deque),

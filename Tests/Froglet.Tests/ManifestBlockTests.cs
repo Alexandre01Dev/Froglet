@@ -6,7 +6,7 @@ using Xunit;
 namespace Froglet.Tests;
 
 /// <summary>The project block of the manifest (Docs/MANIFEST.md): parsing, positions, lowering, migration.</summary>
-public sealed class ManifestBlockTests
+public sealed partial class ManifestBlockTests
 {
     private static string Format(IEnumerable<Diagnostic> diagnostics) =>
         string.Join("\n", diagnostics.Select(diagnostic => $"{diagnostic.Code} {diagnostic.Position.Line}:{diagnostic.Position.Column} {diagnostic.Message}"));
@@ -133,6 +133,7 @@ public sealed class ManifestBlockTests
                 keywords     = ["weather", "game"]
                 registry     = "http://localhost:4873"
                 edition      = strict
+                allocator    = mimalloc
                 capabilities net, ffi
                 upstream { url = "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", version = "3.46.0" }
 
@@ -176,6 +177,7 @@ public sealed class ManifestBlockTests
             keywords     weather game
             registry     http://localhost:4873
             edition strict
+            allocator mimalloc
             capabilities net ffi
             upstream https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0
             include std
@@ -213,6 +215,7 @@ public sealed class ManifestBlockTests
         Assert.Equal("weather", fromBlock.Package.Name);
         Assert.Equal(["std", "core"], fromBlock.AutoIncludes);
         Assert.Equal(33.4, fromBlock.Blackbox.HitchMs);
+        Assert.Equal(FletNativeAllocator.Mimalloc, fromBlock.Allocator);
         Assert.Equal("Shows the weather where you are.", fromBlock.Platforms.FindCapability("location")!.Reason);
         Assert.Equal(["weather", "wx"], fromBlock.Platforms.SettingValues("app", "scheme"));
     }
@@ -418,6 +421,25 @@ public sealed class ManifestBlockTests
     }
 
     [Fact]
+    public void MigrationWritesAHitchAsTheNumberItIs()
+    {
+        FletManifestMigrationResult result = FletManifestMigration.Migrate("blackbox on hitch 33.4ms\n");
+        Assert.True(result.IsSuccess, result.Error + Format(result.Diagnostics));
+        Assert.Contains("blackbox { enabled = true, hitch = 33.4 }", result.Text);
+    }
+
+    [Fact]
+    public void MigrationKeepsASignedNumberAsTheTextItWas()
+    {
+        // Only a run of digits is written bare. "-5" was a word of the old format, so it stays a string and the
+        // migration never turns it into a number the old manifest did not have.
+        FletManifestMigrationResult result = FletManifestMigration.Migrate("app title -5\nweb route /api handler.run -1\n");
+        Assert.True(result.IsSuccess, result.Error + Format(result.Diagnostics));
+        Assert.Contains("title = \"-5\"", result.Text);
+        Assert.Contains("web route \"/api\" handler.run \"-1\"", result.Text);
+    }
+
+    [Fact]
     public void MigrationQuotesWhatIsNotAName()
     {
         FletManifestMigrationResult result = FletManifestMigration.Migrate(
@@ -599,8 +621,7 @@ public sealed class ManifestBlockTests
     {
         string text = File.ReadAllText(Path.Combine(RepositoryRoot(), document)).Replace("\r\n", "\n", StringComparison.Ordinal);
         int examples = 0;
-        foreach (System.Text.RegularExpressions.Match fence in System.Text.RegularExpressions.Regex.Matches(
-                     text, "^```froglet\n(.*?)^```", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Singleline))
+        foreach (System.Text.RegularExpressions.Match fence in FrogletFence().Matches(text))
         {
             string example = fence.Groups[1].Value;
             if (example.Contains("fun ", StringComparison.Ordinal))
@@ -616,4 +637,8 @@ public sealed class ManifestBlockTests
         }
         Assert.True(examples > 0, $"no {FletProjectManifest.DefaultFileName} example in {document}");
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^```froglet\n(.*?)^```",
+        System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Singleline)]
+    private static partial System.Text.RegularExpressions.Regex FrogletFence();
 }

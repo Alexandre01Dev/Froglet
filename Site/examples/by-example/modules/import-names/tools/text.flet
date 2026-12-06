@@ -1,0 +1,2 @@
+export fun shout(s: String): String { return s.toUpper() + "!" }
+export fun whisper(s: String): String { return s.toLower() + "..." }

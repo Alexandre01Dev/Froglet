@@ -1,0 +1,7 @@
+interface Named {
+    fun label(): String
+}
+class Rock : Named {
+    fun label(): Int { return 3 }
+}
+print(Rock().label())

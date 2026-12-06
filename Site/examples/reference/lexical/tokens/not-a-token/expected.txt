@@ -1,0 +1,13 @@
+error FLET1001: Unexpected character '&'.
+  --> main.flet:1:15
+  |
+1 | var flags = 6 & 3       // Froglet has no bitwise operators
+  |               ^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:17
+  |
+1 | var flags = 6 & 3       // Froglet has no bitwise operators
+  |                 ^
+error: Compilation failed: 2 errors
+  → frog explain FLET1001 shows why, with an example and its fix.

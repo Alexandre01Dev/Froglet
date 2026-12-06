@@ -1,0 +1,7 @@
+{
+  "id": "std/process/no-capability",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET4202"
+  ]
+}

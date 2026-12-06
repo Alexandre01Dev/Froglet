@@ -1,0 +1,4 @@
+async fun ready(): Int { return 1 }
+
+Int n = await ready()
+print(n)

@@ -1,0 +1,20 @@
+interface Swimmer {
+    fun swim(): String
+}
+
+class Frog : Swimmer {
+    fun swim(): String { return "frog swims" }
+}
+
+class Duck : Swimmer {
+    fun swim(): String { return "duck paddles" }
+}
+
+fun race(swimmers: List<Swimmer>) {
+    for (s in swimmers) {
+        print(s.swim())
+    }
+}
+
+var pool = [Frog(), Duck()]
+race(pool)

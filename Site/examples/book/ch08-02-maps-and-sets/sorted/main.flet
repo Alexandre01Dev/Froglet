@@ -1,0 +1,16 @@
+var times = SortedSet<Int>()
+for (t in [930, 1200, 815, 1745]) {
+    times.add(t)
+}
+print(times, times.first, times.last)
+Int? next = times.ceiling(1000)
+print("next after 10:00: ${next}")
+print(times.range(900, 1300))
+
+var prices = SortedMap<String, Float>()
+prices["pear"] = 0.5
+prices["apple"] = 0.3
+prices["fig"] = 0.9
+for (fruit in prices) {
+    print(fruit, prices[fruit])
+}

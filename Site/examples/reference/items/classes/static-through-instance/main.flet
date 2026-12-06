@@ -1,0 +1,5 @@
+class Temperature {
+    static var created: Int = 0
+}
+var t = Temperature()
+print(t.created)

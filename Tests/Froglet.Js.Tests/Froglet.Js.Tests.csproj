@@ -27,4 +27,14 @@
     <!-- The web build's tests: the counter page (LilyFrame's examples/FrogletPageLogic/site) and the page runtime's DOM shim. -->
     <Content Include="Web/**" Exclude="Web/bench/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- MOSS files as typed Froglet modules (MossModuleTests.cs), with LilyFrame's MOSS compiler when its tree is there
+       (LILYFRAME_ROOT or -p:LilyFrameRoot=), as Tools/FrogCli; without it those tests are not compiled. -->
+  <PropertyGroup>
+    <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
+    <FrogletMoss Condition="'$(FrogletMoss)' == '' and '$(LilyFrameRoot)' != '' and Exists('$(LilyFrameRoot)\src\LilyFrame.Style\LilyFrame.Style.csproj')">true</FrogletMoss>
+    <DefineConstants Condition="'$(FrogletMoss)' == 'true'">$(DefineConstants);FROGLET_MOSS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FrogletMoss)' == 'true'">
+    <ProjectReference Include="../../Froglet.Moss/Froglet.Moss.csproj" />
+  </ItemGroup>
 </Project>

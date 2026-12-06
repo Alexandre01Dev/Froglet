@@ -1,0 +1,8 @@
+import std.streams.{ streamOf, map, collect }
+
+fun main() {
+    var tens = map(streamOf([1, 2, 3]), fun(n: Int) => n * 10)
+    print(await collect(tens))
+}
+
+main().detach()

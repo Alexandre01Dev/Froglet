@@ -1,0 +1,22 @@
+import std.sync.{ Channel, Received }
+
+var pipe = Channel(capacity: 2)
+
+fun produce() {
+    for (i in 1..6) {
+        await pipe.send(i)
+        print("sent", i, "buffered:", pipe.size())
+    }
+    pipe.close()
+}
+
+fun consume() {
+    for await (value in pipe) {
+        print("got", value)
+        await sleep(5ms)
+    }
+    print("closed:", pipe.isClosed())
+}
+
+produce().detach()
+consume().detach()

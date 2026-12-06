@@ -1,0 +1,2 @@
+Any value = 3
+print(match (value) { x => x })              // a name alone is not a pattern here: write _

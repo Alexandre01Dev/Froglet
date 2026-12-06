@@ -1,0 +1,5 @@
+// A manifest without 'include std': print is not visible.
+project hello {
+    version = "0.1.0"
+    startup = "main.flet"
+}

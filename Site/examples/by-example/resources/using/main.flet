@@ -1,0 +1,15 @@
+class Connection : Disposable {
+    var name: String = ""
+    init(name: String) {
+        this.name = name
+        print("open", name)
+    }
+    fun dispose() {
+        print("close", this.name)
+    }
+}
+
+using Connection db = Connection("db") {
+    print("query on", db.name)
+}
+print("after using")

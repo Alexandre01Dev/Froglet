@@ -1,0 +1,20 @@
+include fory;
+
+record Point { x: Float, y: Float, label: String }
+
+Point p = Point(x: 1.5, y: -2.0, label: "frog")
+print("named: ${fory.encode(p).length} bytes")
+fory.register<Point>("demo", "Point")
+print("demo.Point: ${fory.encode(p).length} bytes")
+fory.registerId<Point>(100)
+print("id 100: ${fory.encode(p).length} bytes")
+
+List<UInt8> bytes = fory.encode(p)
+match (fory.decode<String>(bytes)) {
+    Ok(text) => print(text),
+    Err(error) => print("${error.code} ${error.message}")
+}
+fory.headerStyle("guide")
+print(fory.encode(7))
+fory.headerStyle("spec")
+print(fory.encode(7))

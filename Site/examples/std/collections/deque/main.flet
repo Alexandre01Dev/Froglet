@@ -1,0 +1,6 @@
+var line = Deque()
+line.pushBack("ana")
+line.pushBack("bo")
+line.pushFront("cy")
+print(line, line.length, line.front, line.back, line[1], line[-1])
+print(line.popFront(), line.popBack(), line)

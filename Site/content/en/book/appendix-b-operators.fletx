@@ -1,0 +1,61 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/appendix-a-keywords"]}>
+        <p>
+            Every operator of Froglet 0.1, from the one that binds tightest to the one that binds loosest, as the
+            compiler applies them. Operators of one level are read left to right, except assignment, which is read
+            right to left.
+        </p>
+
+        <h2>Precedence</h2>
+        <table>
+            <thead><tr><th>Level</th><th>Operators</th><th>Meaning</th></tr></thead>
+            <tbody>
+                <tr><td>1 (tightest)</td><td><code>a.b</code> <code>a?.b</code> <code>f(x)</code> <code>a[i]</code> <code>a[s:e:st]</code> <code>{"a with { … }"}</code> <code>a?</code></td><td>member, null-safe member, call, index, slice, record copy, error propagation</td></tr>
+                <tr><td>2</td><td><code>-a</code> <code>+a</code> <code>!a</code> <code>await a</code> <code>move a</code> <code>ref a</code></td><td>prefix operators</td></tr>
+                <tr><td>2</td><td><code>a as T</code> <code>a as? T</code></td><td>cast, or null when it fails; binds as tightly as a prefix operator</td></tr>
+                <tr><td>3</td><td><code>*</code> <code>/</code> <code>%</code></td><td>multiply, divide (an Int by an Int stays an Int), remainder</td></tr>
+                <tr><td>4</td><td><code>+</code> <code>-</code></td><td>add (and join two Strings), subtract</td></tr>
+                <tr><td>5</td><td><code>{"<"}</code> <code>{"<="}</code> <code>{">"}</code> <code>{">="}</code> <code>a is T</code></td><td>comparison, type test (<code>is T name</code> also binds a name)</td></tr>
+                <tr><td>6</td><td><code>==</code> <code>!=</code></td><td>equality</td></tr>
+                <tr><td>7</td><td><code>&amp;&amp;</code></td><td>and, which evaluates its right side only when needed</td></tr>
+                <tr><td>8</td><td><code>||</code> <code>??</code></td><td>or; the value, or a fallback when it is null. One level, read left to right</td></tr>
+                <tr><td>9 (loosest)</td><td><code>=</code> <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> <code>%=</code> <code>??=</code></td><td>assignment, read right to left; <code>??=</code> assigns only a null variable</td></tr>
+            </tbody>
+        </table>
+        <Example id="book/appendix-b-operators/precedence"/>
+        <Note>
+            <code>??</code> sits on the same level as <code>||</code>: <code>a ?? b || c</code> is <code>(a ?? b) || c</code>.
+            The specification places <code>??</code> below <code>||</code>; this page follows the compiler.
+            Comparisons do not chain: <code>1 {"<"} 2 {"<"} 3</code> compares a <code>Bool</code> with an <code>Int</code> and is
+            refused (<code>FLET1224</code>).
+        </Note>
+
+        <h2>Not operators</h2>
+        <ul>
+            <li><code>..</code> is part of a <code>for</code> header only: <code>for (i in 0..10 step 2)</code>, the end
+                excluded. <code>var r = 0..5</code> does not compile.</li>
+            <li><code>throw</code> is an expression, so <code>{"value ?? throw Error(\"Missing\", \"no value\")"}</code> works.</li>
+            <li><code>=></code> separates a <code>match</code> arm from its value, and <code>${"{"}…{"}"}</code> puts a value in
+                a string. Neither is an operator.</li>
+            <li>A conditional value is an <code>if</code> expression: <code>if (n > 0) "some" else "none"</code>.</li>
+        </ul>
+
+        <h2>What Froglet does not have</h2>
+        <p>
+            No bitwise operators (<code>&amp;</code>, <code>|</code>, <code>^</code> and <code>~</code> are not even
+            characters of the language), no shifts, no <code>? :</code>, no <code>++</code> or <code>--</code>,
+            no <code>**</code>, no <code>===</code>, and no operator overloading: an operator means the same thing for
+            every type it accepts.
+        </p>
+        <Example id="book/appendix-b-operators/no-bitwise"/>
+        <p>
+            The language reference describes each operator, with the types it accepts and the errors it raises,
+            in <Xref page="reference/expressions/operators">operators</Xref> and <Xref page="reference/expressions/null-operators">the
+            null operators</Xref>.
+        </p>
+    </Page>;
+}

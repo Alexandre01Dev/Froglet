@@ -1,0 +1,7 @@
+error FLET1443: 'describe' has several overloads, so a reference to it needs an expected function type that picks one by its parameter types, such as a typed variable or a parameter of function type. The overloads are: describe(n: Int); describe(s: String).
+  --> main.flet:5:14
+  |
+5 | var either = describe                   // which one?
+  |              ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1443 shows why, with an example and its fix.

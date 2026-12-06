@@ -1,0 +1,13 @@
+import std.sync.{ Channel, Received }
+import std.streams.{ fromChannel, map, collect }
+
+fun main() {
+    var inbox = Channel()
+    var lengths = map(fromChannel<String>(inbox), fun(s: String) => s.length)
+    await inbox.send("frog")
+    await inbox.send("tadpole")
+    inbox.close()
+    print(await collect(lengths))
+}
+
+main().detach()

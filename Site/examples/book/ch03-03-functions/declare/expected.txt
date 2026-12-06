@@ -1,0 +1,5 @@
+7
+Hello, frog! Hello, 42!
+[log] started
+true
+3628800

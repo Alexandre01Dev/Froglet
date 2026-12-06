@@ -1,0 +1,9 @@
+up 0
+up 1
+up 2
+down 10
+down 7
+down 4
+down 1
+once 0
+once 1

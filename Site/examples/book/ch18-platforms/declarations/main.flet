@@ -1,0 +1,20 @@
+// One contract, one implementation per family of platforms.
+abstract fun pointerName(): String
+
+@platform(desktop)
+fun pointerName(): String { return "mouse" }
+
+@platform(mobile)
+fun pointerName(): String { return "finger" }
+
+@platform(web)
+fun pointerName(): String { return "mouse or finger" }
+
+// A value chosen when compiling, with one arm per platform the project targets.
+var shortcutHint = when platform {
+    desktop => "press Ctrl+S to save"
+    mobile => "saved as you type"
+    web => "press Ctrl+S, or tap Save"
+}
+
+print("Click with your ${pointerName()}: ${shortcutHint}.")

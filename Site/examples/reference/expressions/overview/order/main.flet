@@ -1,0 +1,10 @@
+fun t(label: String, v: Int): Int {
+    print(label)
+    return v
+}
+print(t("a", 1) + t("b", 2) * t("c", 3))     // operands left to right, then the operators
+var xs = [0, 0, 0]
+xs[t("index", 1)] = t("value", 5)           // the place first, then the value
+print(xs)
+fun three(a: Int, b: Int, c: Int): Int { return a * 100 + b * 10 + c }
+print(three(c: t("c", 3), a: t("a", 1), b: t("b", 2)))   // named arguments in source order

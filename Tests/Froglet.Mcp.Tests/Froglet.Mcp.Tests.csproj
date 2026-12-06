@@ -25,5 +25,6 @@
     <!-- One hostile folder and one OS-level inspection for the language server's and the MCP server's tests. -->
     <Compile Include="..\Froglet.LanguageServer.Tests\Harness\HostileProject.cs" Link="Harness\HostileProject.cs" />
     <Compile Include="..\Froglet.LanguageServer.Tests\Harness\ProcessInspection.cs" Link="Harness\ProcessInspection.cs" />
+    <Compile Include="..\Froglet.LanguageServer.Tests\Harness\TempPaths.cs" Link="Harness\TempPaths.cs" />
   </ItemGroup>
 </Project>

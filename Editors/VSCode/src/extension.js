@@ -34,6 +34,10 @@ const {
 } = require("./froglet-symbols");
 const lspClient = require("./froglet-lsp-client");
 const frogletDebug = require("./froglet-debug");
+const pond = require("./pond-preview");
+
+/** The graph panel and its pond servers, stopped with the extension. */
+let pondPreview = null;
 
 /**
  * Does the language server already carry this responsibility?
@@ -81,6 +85,11 @@ function activate(context) {
 
   // The debugger: `froglet debug` drives the program on the VM; see src/froglet-debug.js.
   frogletDebug.register(context, lspClient.readLoginShellPath);
+
+  // Pond: Open Graph to the Side, Tadpole's graph beside the editor; see src/pond-preview.js.
+  const pondOutput = vscode.window.createOutputChannel("Pond");
+  context.subscriptions.push(pondOutput);
+  pondPreview = pond.register(context, pondOutput);
 
   const moduleDiagnosticState = createDiagnosticRefreshState();
   const runFileCommand = vscode.commands.registerCommand("froglet.runFile", () => runFrogletFile(context));
@@ -234,7 +243,7 @@ function activate(context) {
 
 
 function parseStartupLine(line) {
-  const match = /^\s*startup\s+([^\s;]+)\s+(root|function|event)(?:\s+([^\s;]+))?\s*;?\s*$/u.exec(line);
+  const match = /^\s*startup\s+([^\s;]+)\s+(root|function|event)(?:\s+([^\s;]+))?\s*(?:;\s*)?$/u.exec(line);
   if (!match) return undefined;
   return { path: match[1].replaceAll("\\", "/"), targetKind: match[2], targetName: match[3] ?? "" };
 }
@@ -859,7 +868,7 @@ function completion(label, kind, detail, documentation) {
 }
 
 async function deactivate() {
-  await lspClient.stop();
+  await Promise.all([lspClient.stop(), pondPreview?.dispose()]);
 }
 
 module.exports = {

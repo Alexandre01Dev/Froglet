@@ -1,0 +1,21 @@
+// project.pad — lilyframe.cronet, Chromium's network stack as LilyFrame packages it, for Froglet.
+project lilyframe.cronet {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Chromium's network stack from Froglet behind LilyFrame's lfnet C API (lfnet.h), bound by frog bind: versions, net error names and engines; requests wait for frog bind to pass structs by pointer"
+    license     = "AGPL-3.0-only"
+    keywords    = ["http", "network", "chromium", "cronet", "lilyframe", "ffi"]
+
+    // The library is liblfnet, built from Chromium's //net by LilyFrame's native/lilyframe-cronet (no build of it
+    // exists yet), or, for tests, the crate's stand-in (`cargo build --release --example lfnet-stand-in`, HTTP/1.1
+    // only) renamed to lfnet. Packages/lilyframe/build-natives.sh puts it in native/<platform>/; it is not committed.
+    upstream { url = "ssh://git@192.168.0.78/alexandre/lilyframe.git", version = "0.1.0" }
+
+    include std
+    capabilities ffi
+
+    native lfnet {
+        linux-x64 = "native/linux-x64/liblfnet.so"
+        win-x64   = "native/win-x64/lfnet.dll"
+    }
+}

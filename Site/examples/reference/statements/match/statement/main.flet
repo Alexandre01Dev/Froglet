@@ -1,0 +1,12 @@
+fun roll(): Int {
+    print("subject evaluated")
+    return 2
+}
+match (roll()) {
+    1 => print("one")
+    2 => {
+        print("two")
+        print("a block arm")
+    }
+    _ => print("other")
+}

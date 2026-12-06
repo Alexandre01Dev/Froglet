@@ -1,0 +1,7 @@
+// The Froglet documentation site: pages are .fletx components under content/<language>/, the shared parts under
+// shell/ (import site.{Page, Example, ...}), the runnable examples under examples/. Built by tools/build.mjs.
+project docs {
+    sources = "shell"
+    include std
+    app { title = "Froglet documentation", theme-color = "#ffffff", theme-color-dark = "#09090b" }
+}

@@ -1,0 +1,4 @@
+nobody FROG
+false true false
+Hello, toad Hello
+anonymous NEWT

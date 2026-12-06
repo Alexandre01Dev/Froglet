@@ -1,0 +1,120 @@
+// covers: std.http std.http-server std.http~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            The module <code>http</code> is an HTTP/1.1 server whose routes are Froglet functions. Its name has
+            no <code>std.</code> prefix: a file brings it in with <code>include http;</code>, and its names are then
+            unqualified. It runs on the virtual machine and on typed IL (<code>frog run --il</code>); the native C
+            backend and the web build do not have it. A step-by-step server is
+            in <Xref page="cookbook/http-server">the cookbook</Xref>, and how <code>frog run</code> keeps a server
+            running in <Xref page="tools/frog/run">frog run</Xref>.
+        </p>
+        <Code text={"include http;"}/>
+        <Upcoming branch="feat/std-packages">
+            The module becomes the bundled package <code>std.http</code>; <code>include http</code> keeps working as an
+            alias, with no warning.
+        </Upcoming>
+
+        <h2>A server</h2>
+        <Example id="std/http/server"/>
+        <Code text={"\$ curl \"http://127.0.0.1:8080/api/frogs?color=green\"\n{\"count\":1,\"frogs\":[{\"name\":\"treefrog\",\"color\":\"green\"}]}\n\$ curl \"http://127.0.0.1:8080/frogs/lily%20pad\"\nHello, lily pad\n\$ curl -d \"name=Ana\" http://127.0.0.1:8080/echo\ngot Ana (application/x-www-form-urlencoded)        (status 201)\n\$ curl http://127.0.0.1:8080/nowhere\nNo page at /nowhere                                (status 404)"}/>
+        <p>
+            The top-level code sets the routes up and calls <code>listen</code>; then <code>frog run</code> keeps the
+            program alive and answers requests until Ctrl+C or SIGTERM. <code>frog run --port 9000</code> imposes
+            another port, whatever the program asks.
+        </p>
+
+        <h2>HttpServer</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>HttpServer()</code></td><td>a server with no routes</td></tr>
+                <tr><td><code>{"get(path: String, handler)"}</code></td><td>answers GET, and HEAD, on the path</td></tr>
+                <tr><td><code>{"post(path: String, handler)"}</code></td><td>answers POST on the path</td></tr>
+                <tr><td><code>{"route(method: String, path: String, handler)"}</code></td><td>answers any method (PUT, DELETE…; case does not matter)</td></tr>
+                <tr><td><code>{"notFound(handler)"}</code></td><td>answers what no route matches; the response starts with status 404</td></tr>
+                <tr><td><code>{"listen(port: Int, address?: String)"}</code></td><td>starts accepting connections; port 0 takes any free port; <code>FLET3201</code> when it cannot</td></tr>
+                <tr><td><code>stop()</code></td><td>stops accepting connections; a response being written still goes out</td></tr>
+                <tr><td><code>listening: Bool</code>, <code>port: Int</code>, <code>url: String</code></td><td>whether it accepts connections, the bound port (0 before), the base URL (empty before)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A handler is a <code>{"fun(HttpRequest, HttpResponse): Void"}</code>. A path may hold parameters
+            in braces, <code>{"/frogs/{name}"}</code>, which the handler reads in <code>request.params</code>. The
+            server binds 127.0.0.1 unless an address is given: <code>0.0.0.0</code> opens it to the network.
+        </p>
+        <Example id="std/http/routes"/>
+
+        <h2>HttpRequest</h2>
+        <table>
+            <thead><tr><th>Member</th><th>Value</th></tr></thead>
+            <tbody>
+                <tr><td><code>method: String</code></td><td>GET, POST…</td></tr>
+                <tr><td><code>path: String</code></td><td>the percent-decoded path, without the query</td></tr>
+                <tr><td><code>query: Map</code></td><td>the decoded query parameters; for a repeated name the first value wins</td></tr>
+                <tr><td><code>params: Map</code></td><td>the route's path parameters</td></tr>
+                <tr><td><code>headers: Map</code></td><td>the headers by lower-case name; repeated fields joined by <code>", "</code></td></tr>
+                <tr><td><code>{"header(name: String): String?"}</code></td><td>one header, whatever the case of its name, or null</td></tr>
+                <tr><td><code>body: String</code></td><td>the body decoded as UTF-8</td></tr>
+                <tr><td><code>form: Map</code></td><td>the fields of an <code>application/x-www-form-urlencoded</code> body; empty otherwise</td></tr>
+            </tbody>
+        </table>
+
+        <h2>HttpResponse</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"status(code: Int): HttpResponse"}</code></td><td>sets the status, 200 to 599; returns the response, so calls chain</td></tr>
+                <tr><td><code>{"header(name: String, value: String): HttpResponse"}</code></td><td>sets a header (visible ASCII only); the framing headers belong to the server</td></tr>
+                <tr><td><code>{"text(body: String)"}</code></td><td>sends <code>text/plain</code> in UTF-8</td></tr>
+                <tr><td><code>{"html(body: String)"}</code></td><td>sends <code>text/html</code> in UTF-8</td></tr>
+                <tr><td><code>{"json(value: Any)"}</code></td><td>sends the value as JSON: a Map or a record becomes an object, a List an array, scalars as they are</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A request and its response are valid only inside their handler: one kept and used after the handler
+            returned is <code>FLET3202</code>. Responses carry <code>X-Content-Type-Options: nosniff</code>.
+        </p>
+
+        <h2>escapeHtml</h2>
+        <p>
+            <code>{"escapeHtml(text: String): String"}</code> replaces <code>{"&"}</code>, <code>{"<"}</code>, <code>{">"}</code>, <code>"</code> and <code>'</code> by their entities, so that text a visitor sent can be
+            placed in HTML without changing its meaning. <code>html</code> sends what it is given as it is: escape
+            first.
+        </p>
+        <Example id="std/http/escape"/>
+
+        <h2>What the server refuses</h2>
+        <p>
+            The server speaks strict HTTP/1.1 (and answers HTTP/1.0), with keep-alive and <code>100-continue</code>. It
+            answers by itself, without calling a handler, a request it refuses: malformed, or without exactly one
+            Host header (400); a declared body over 1 MiB (413); a head over 16 KiB or 100 fields (431); a body sent
+            with <code>Transfer-Encoding</code> instead of <code>Content-Length</code> (501); another HTTP version
+            (505); a head not received within 10 seconds (408); more than 512 requests waiting for the program, or a
+            handler that has not answered within 30 seconds (503). It serves 256 connections at once, 1,000 requests
+            per kept-alive connection, and closes one idle for 5 seconds. It writes no header a handler could split.
+            A host changes these bounds with <code>HttpServerLimits</code>.
+        </p>
+
+        <h2>Threads</h2>
+        <p>
+            Sockets are served on .NET's thread pool; every handler runs on the one thread that drains the host's
+            scheduler, the same as the rest of the program, so handlers need no locks.
+        </p>
+
+        <h2>Capability</h2>
+        <p>
+            <code>http</code> stands for the capability <code>net</code>: a package that reaches it declares it. An
+            application needs no line for it today.
+        </p>
+        <Upcoming branch="feat/caps-grants">
+            <code>listen</code> checks the endpoint against the application's <code>capability net</code> line, such
+            as <code>capability net localhost:8080</code>, and fails with <code>FLET3006</code> outside it, naming the
+            line to add. A port imposed by <code>frog run --port</code> is the host's choice: only the address is
+            checked then (<Xref page="security/grants">grants</Xref>).
+        </Upcoming>
+    </Page>;
+}

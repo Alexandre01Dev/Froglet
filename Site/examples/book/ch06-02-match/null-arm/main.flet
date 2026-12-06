@@ -1,0 +1,11 @@
+fun greet(name: String?): String {
+    return match (name) {
+        null => "Hello, stranger",
+        "" => "Hello, nobody",
+        _ => "Hello, ${name.toUpper()}"
+    }
+}
+
+print(greet(null))
+print(greet(""))
+print(greet("kat"))

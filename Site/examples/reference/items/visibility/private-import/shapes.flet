@@ -1,0 +1,23 @@
+export record Size { w: Float, h: Float }
+export enum Kind { Square, Wide }
+export interface Measured { fun area(): Float }
+export class Panel : Measured {
+    var size: Size
+    init(size: Size) { this.size = size }
+    fun area(): Float { return this.size.w * this.size.h }
+}
+export struct Cell { var row: Int = 0; var column: Int = 0 }
+export type Meters = Float
+export event resized(area: Float)
+
+export fun kind(s: Size): Kind {
+    if (s.w > s.h) { return .Wide }
+    return .Square
+}
+
+export fun resize(p: Panel, s: Size) {
+    p.size = s
+    emit resized(p.area())
+}
+
+fun helper(): Int { return 1 }

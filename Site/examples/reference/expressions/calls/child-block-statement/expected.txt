@@ -1,0 +1,7 @@
+error FLET1110: A child block permits only expressions, initialized local var/const, if, and for statements.
+  --> main.flet:3:5
+  |
+3 |     while (false) { }
+  |     ^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1110 shows why, with an example and its fix.

@@ -1,0 +1,4 @@
+var pets: List<String> = ["cat", "dog", "frog"]
+for (pet in pets) {
+    print("I would like a ${pet}.")
+}

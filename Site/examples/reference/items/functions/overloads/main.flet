@@ -1,0 +1,7 @@
+fun describe(n: Int): String { return "int ${n}" }
+fun describe(s: String): String { return "text ${s}" }
+fun describe(items: List<Int>): String { return "list of ${items.length}" }
+
+print(describe(3), describe("pad"), describe([1, 2]))
+Any unknown = "lily"
+print(describe(unknown))        // chosen when the line runs, by the value's type

@@ -1,0 +1,12 @@
+fun lastOf<T>(items: List<T>): T? {
+    if (items.length == 0) {
+        return null
+    }
+    return items[-1]
+}
+
+Int? n = lastOf([1, 2, 3])
+String? s = lastOf(["frog", "toad"])
+print("${n} ${s}")
+List<Int> none = []
+print("${lastOf(none)}")

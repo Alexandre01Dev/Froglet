@@ -1,0 +1,7 @@
+before
+error FLET2010: the pond is empty
+  --> main.flet:2:1
+  |
+2 | panic("the pond is empty")
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

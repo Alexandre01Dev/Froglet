@@ -1,0 +1,4 @@
+include http;
+
+var visitor = "<script>alert(\"hi\")</script> & 'friends'"
+print(escapeHtml(visitor))

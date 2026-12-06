@@ -1,0 +1,25 @@
+class Counter {
+    var count: Int
+    readonly name: String
+
+    init(name: String, start: Int = 0) {
+        this.name = name
+        this.count = start         // `this.` is required to reach a field
+    }
+
+    fun add(n: Int = 1) {
+        this.count += n
+    }
+
+    fun describe(): String {
+        return "${this.name}: ${this.count}"
+    }
+}
+
+var clicks = Counter("clicks")
+clicks.add()
+clicks.add(5)
+print(clicks.describe())
+
+var laps = Counter(name: "laps", start: 10)
+print(laps.count, laps.name)

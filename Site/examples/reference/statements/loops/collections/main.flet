@@ -1,0 +1,13 @@
+var names = ["Ada", "Kat"]
+for (name in names) { print("list", name) }
+var ages = {Kat: 3, Ada: 37}
+for (key in ages) { print("map", key, ages[key]) }       // keys, in insertion order
+var seen = Set()
+seen.add(3); seen.add(1); seen.add(3)
+for (v in seen) { print("set", v) }
+var line = Deque()
+line.pushBack(1); line.pushFront(0)
+for (v in line) { print("deque", v) }
+var sorted = SortedMap()
+sorted["b"] = 1; sorted["a"] = 2
+for (k in sorted) { print("sorted", k) }                  // ascending keys

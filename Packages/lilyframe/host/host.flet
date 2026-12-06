@@ -1,0 +1,236 @@
+/// LilyFrame's page host: the process's settings for the pages it compiles (colour scheme, device, safe area, memory
+/// budget), and a page bundle (.lfb, written by LilyFrameDesktop) opened, laid out at a size and read back: how many
+/// quads and clips its draw list holds, its title, its scroll, its cursor, its scripts' navigation requests.
+///
+/// Drawing needs the host's engine calls (glyphs, textures) as a table of C function pointers, and the draw list is a
+/// C array of structs: neither crosses from Froglet yet, so this version lays pages out without drawing them.
+///
+/// Threads: a view is used from the thread that opened it, one call at a time (the library refuses others); the
+/// memory budget from the thread that made it. Pages are compiled on the calling thread, which needs 1 MiB of stack.
+
+// Written by hand. host/lilyframe_host_raw.flet is the C API as frog bind read it from
+// include/lilyframe_host.h with the rules in bind.rules: regenerated, never edited.
+
+import lilyframe.host.lilyframe_host_raw.*;
+
+/// The C ABI version the library was built with. This package is written for version 3 (`LFH_ABI_VERSION`).
+export fun abiVersion(): Int {
+    return Int(lfh_abi_version());
+}
+
+/// The library's status as text.
+export fun statusText(status: UInt32): String {
+    if (status == LFH_INVALID_ARGUMENT) {
+        return "invalid argument";
+    }
+    if (status == LFH_BUFFER_TOO_SMALL) {
+        return "the buffer is too small";
+    }
+    if (status == LFH_PANIC) {
+        return "the host failed (a panic was caught)";
+    }
+    if (status == LFH_POISONED) {
+        return "the view failed earlier and takes nothing but its destruction";
+    }
+    if (status == LFH_ABI_MISMATCH) {
+        return "the library is another C ABI version";
+    }
+    if (status == LFH_BUSY) {
+        return "the view is in a call already";
+    }
+    if (status == LFH_WRONG_THREAD) {
+        return "called from another thread than the one that made it";
+    }
+    if (status == LFH_ALREADY_SET) {
+        return "set once for the process, and set already";
+    }
+    if (status == LFH_OPEN_FAILED) {
+        return "the bundle could not be read, or the core refused its page";
+    }
+    if (status == LFH_CORE_FAILED) {
+        return "the core refused the page while laying it out";
+    }
+    if (status == LFH_CAPABILITIES_REFUSED) {
+        return "the capabilities are malformed or name what cannot be granted";
+    }
+    return "the host answered ${status}";
+}
+
+fun done(status: UInt32): Result<Bool, String> {
+    if (status == LFH_OK) {
+        return Ok(true);
+    }
+    return Err(statusText(status));
+}
+
+/// prefers-color-scheme for every page the process compiles or restyles from now on.
+export enum ColorScheme {
+    System,
+    Light,
+    Dark
+}
+
+export fun setColorScheme(scheme: ColorScheme): Result<Bool, String> {
+    match (scheme) {
+        ColorScheme.System => { return done(lfh_set_color_scheme(0)); },
+        ColorScheme.Light => { return done(lfh_set_color_scheme(1)); },
+        ColorScheme.Dark => { return done(lfh_set_color_scheme(2)); }
+    }
+    return Err("unknown scheme");
+}
+
+/// The device the pages compiled from now on are shown on: platform android, ios, windows, macos, linux or web,
+/// form factor mobile, tablet or desktop (null keeps the current one); `touch` for a finger's pointer (pointer:
+/// coarse, hover: none); `marksRoot` for data-platform and data-form-factor on the root element.
+export fun setDevice(platform: String?, formFactor: String?, touch: Bool, marksRoot: Bool): Result<Bool, String> {
+    UInt32 t = 0;
+    if (touch) {
+        t = 1;
+    }
+    UInt32 m = 0;
+    if (marksRoot) {
+        m = 1;
+    }
+    return done(lfh_set_device(platform, formFactor, t, m));
+}
+
+/// env(safe-area-inset-*) in CSS pixels for the pages compiled from now on: negative or not finite is 0, past 10000 is
+/// an Err with nothing changed.
+export fun setSafeArea(top: Float, right: Float, bottom: Float, left: Float): Result<Bool, String> {
+    return done(lfh_set_safe_area(top, right, bottom, left));
+}
+
+/// The memory budget of the process's pages in MB (0 turns it off). The first call makes it on this thread, which
+/// alone governs it after (`governMemory`, between two frames and every 250 ms to 1 s while none is drawn).
+export fun setMemoryBudget(megabytes: Int): Result<Bool, String> {
+    if (megabytes < 0) {
+        return Err("a budget is a number of MB, 0 or more");
+    }
+    return done(lfh_set_memory_budget(megabytes));
+}
+
+export fun governMemory(): Result<Bool, String> {
+    return done(lfh_memory_govern());
+}
+
+/// Opens a page bundle (.lfb). Err with the library's reason when it cannot be read.
+export fun openBundle(path: String): Result<View, String> {
+    if (lfh_abi_version() != 3) {
+        return Err("lilyframe_host has C ABI ${lfh_abi_version()}, this package is written for 3");
+    }
+    LfhView raw = LfhView();
+    UInt32 status = lfh_view_open(3, path, raw);
+    if (status != LFH_OK) {
+        raw.dispose();
+        return Err(statusText(status) + ": " + path);
+    }
+    return Ok(View(raw));
+}
+
+/// What a laid-out frame holds.
+export record Frame { items: Int, clips: Int }
+
+/// Reads one of the view's texts: the library writes it into a buffer of exactly the capacity it is told, so the
+/// capacity is always the buffer's own length here (the raw functions take them apart: never pass them apart).
+fun takeText(view: LfhView, which: Int): Result<String, String> {
+    List<UInt8> buffer = [];
+    buffer.resize(256, 0);
+    Int attempt = 0;
+    while (attempt < 2) {
+        attempt = attempt + 1;
+        UInt32 length = 0;
+        UInt32 status = LFH_OK;
+        if (which == 0) {
+            status = lfh_view_title(view, ref buffer, len(buffer), ref length);
+        } else if (which == 1) {
+            status = lfh_view_take_navigation(view, ref buffer, len(buffer), ref length);
+        } else {
+            status = lfh_view_take_opened(view, ref buffer, len(buffer), ref length);
+        }
+        if (status == LFH_BUFFER_TOO_SMALL && Int(length) > len(buffer)) {
+            buffer.resize(Int(length), 0);
+            continue;
+        }
+        if (status != LFH_OK) {
+            return Err(statusText(status));
+        }
+        buffer.truncate(Int(length));
+        return Ok(fromUtf8(buffer));
+    }
+    return Err("the text kept growing");
+}
+
+/// An open page bundle, made by `openBundle`, freed by `dispose()` (or `using`).
+export class View : Disposable {
+    private var raw: LfhView;
+
+    init(raw: LfhView) {
+        this.raw = raw;
+    }
+
+    /// Lays the page out in a box of `width` x `height` logical pixels at `scale` physical pixels each, without
+    /// drawing it (no glyph or picture is asked for), and gives what its draw list holds.
+    fun layOut(width: Float, height: Float, scale: Float): Result<Frame, String> {
+        UInt32 items = 0;
+        UInt32 clips = 0;
+        UInt32 status = lfh_view_frame(this.raw, null, 0.0, 0.0, width, height, scale, ref items, ref clips);
+        if (status != LFH_OK) {
+            return Err(statusText(status));
+        }
+        return Ok(Frame(items: Int(items), clips: Int(clips)));
+    }
+
+    /// The window's title: the page's document.title as a title bar may show it, else an app's name; "" for none.
+    fun title(): Result<String, String> {
+        return takeText(this.raw, 0);
+    }
+
+    /// A page of its own site the page's scripts asked to go to ("" for none), taken once.
+    fun takeNavigation(): Result<String, String> {
+        return takeText(this.raw, 1);
+    }
+
+    /// An address to open outside the app (http, https or mailto, on the user's gesture), taken once; "" for none.
+    fun takeOpened(): Result<String, String> {
+        return takeText(this.raw, 2);
+    }
+
+    fun scrollY(): Float {
+        return Float(lfh_view_scroll_y(this.raw));
+    }
+
+    fun setScrollY(y: Float) {
+        lfh_view_set_scroll_y(this.raw, y);
+    }
+
+    /// The pointer's look: 0 the arrow, else one of LilyFrame's cursor numbers (LF_UI_CURSOR_*).
+    fun cursor(): Int {
+        return Int(lfh_view_cursor(this.raw));
+    }
+
+    /// Seconds until the next frame is wanted (animations, timers), or null when nothing moves on its own.
+    fun nextFrameIn(): Float? {
+        Float wake = -1.0;
+        if (lfh_view_animating(this.raw, ref wake) == 0 && wake < 0.0) {
+            return null;
+        }
+        if (wake < 0.0) {
+            return 0.0;
+        }
+        return wake;
+    }
+
+    /// A frame a 60th of a second whatever the machine's speed (a test's, a capture's), or the real time.
+    fun setVirtualClock(virtual: Bool): Result<Bool, String> {
+        UInt32 v = 0;
+        if (virtual) {
+            v = 1;
+        }
+        return done(lfh_view_set_virtual_clock(this.raw, v));
+    }
+
+    /// Frees it. Called once, by `using` or by hand.
+    fun dispose() {
+        this.raw.dispose();
+    }
+}

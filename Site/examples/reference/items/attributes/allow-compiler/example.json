@@ -1,0 +1,1 @@
+{ "id": "reference/items/attributes/allow-compiler", "expectCodes": ["FLET1202","FLET2720"], "expectExit": 1 }

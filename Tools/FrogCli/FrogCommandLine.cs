@@ -9,10 +9,28 @@ namespace Froglet.Cli;
 /// </summary>
 public static class FrogCommandLine
 {
-    /// <summary>Runs one command line and returns the process exit code.</summary>
-    public static async Task<int> RunAsync(string[] args)
+    /// <summary>
+    /// Runs one command line and returns the process exit code. Started under a tool command's name (a launcher of
+    /// <c>~/.frog/bin</c> on Windows), frog runs that command with every argument (<see cref="FrogMulticall"/>).
+    /// </summary>
+    public static async Task<int> RunAsync(string[] args) => await RunAsync(args, multicall: true);
+
+    internal static async Task<int> RunAsync(string[] args, bool multicall)
     {
         Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        if (multicall)
+        {
+            try
+            {
+                if (await FrogMulticall.TryRunAsync(args, Environment.ProcessPath) is { } code)
+                    return code;
+            }
+            catch (FrogPackageException exception)
+            {
+                Console.Error.WriteLine("error: " + exception.Message + (exception.Hint is null ? "" : "\n  → " + exception.Hint));
+                return Cli.FailureExitCode;
+            }
+        }
 
         CliArguments parsed;
         try

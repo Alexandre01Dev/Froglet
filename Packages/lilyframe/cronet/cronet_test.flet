@@ -1,0 +1,54 @@
+// Tests of lilyframe.cronet against the library in native/<platform>/ (Chromium's, or LilyFrame's stand-in that
+// speaks HTTP/1.1 alone: the tests hold for both). Run: frog test (after frog install).
+import lilyframe.cronet.{Engine, startEngine, errorName, chromiumVersion, abiVersion};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun testTheLibraryIsThisPackagesAbi() {
+    check(abiVersion() == 1, "abi ${abiVersion()}");
+}
+
+fun testTheLibraryNamesTheChromiumItWasBuiltFrom() {
+    String version = chromiumVersion();
+    check(version != "", "no version");
+    check(version.indexOf(".") > 0, "version " + version);
+}
+
+fun testChromiumsNetErrorsHaveTheirNames() {
+    check(errorName(-102) == "ERR_CONNECTION_REFUSED", "-102: ${errorName(-102)}");
+    check(errorName(-105) == "ERR_NAME_NOT_RESOLVED", "-105: ${errorName(-105)}");
+}
+
+fun testANumberChromiumDoesNotDefineHasNoName() {
+    check(errorName(-999999) == null, "-999999: ${errorName(-999999)}");
+    check(errorName(1) == null, "1: ${errorName(1)}");
+    check(errorName(5000000000) == null, "a number past Int32");
+}
+
+fun testAnEngineStartsWithEveryDefaultAndStops() {
+    match (startEngine()) {
+        Ok(started) => {
+            using var engine = started {
+            }
+        },
+        Err(message) => { check(false, "startEngine: " + message); }
+    }
+}
+
+fun testTwoEnginesLiveAtOnce() {
+    match (startEngine()) {
+        Ok(first) => {
+            using var a = first {
+                match (startEngine()) {
+                    Ok(second) => { second.dispose(); },
+                    Err(message) => { check(false, "a second engine: " + message); }
+                }
+            }
+        },
+        Err(message) => { check(false, "startEngine: " + message); }
+    }
+}

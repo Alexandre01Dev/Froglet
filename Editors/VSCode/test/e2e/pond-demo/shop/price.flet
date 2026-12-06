@@ -1,0 +1,4 @@
+fun price(count: Int): Int {
+    let unit = 4
+    return unit * count
+}

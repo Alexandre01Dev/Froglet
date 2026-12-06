@@ -1,0 +1,7 @@
+error FLET1921: A href cannot be a javascript: address.
+  --> view.fletx:3:20
+  |
+3 |     return <a href="javascript:alert(1)">click</a>;
+  |                    ^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

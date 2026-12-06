@@ -1,0 +1,7 @@
+error FLET1442: Function 'half(n: Float)' overlaps 'half(n: Int)' (line 1): a call with 1 argument(s) can fit both. Overloads must differ in a parameter whose types cannot hold the same value (Any overlaps every type, and all numeric types overlap each other).
+  --> main.flet:2:5
+  |
+2 | fun half(n: Float): Float { return n / 2.0 }    // Int and Float overlap: a number fits both
+  |     ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1442 shows why, with an example and its fix.

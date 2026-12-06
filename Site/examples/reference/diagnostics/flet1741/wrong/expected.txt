@@ -1,0 +1,31 @@
+error FLET1741: Package file 'froglet-package.json' is invalid: features['acme.twice'].syntaxes['twice'] nests optional, repeat and choice elements deeper than 4 levels
+  --> main.flet:1:1
+  |
+1 | use acme.twice;
+  | ^
+
+error FLET1701: Package file 'froglet-package.json' is invalid: features['acme.twice'].syntaxes['twice'] 'optional' elements require child 'elements'
+  --> main.flet:1:1
+  |
+1 | use acme.twice;
+  | ^
+
+error FLET1701: Package file 'froglet-package.json' is invalid: features['acme.twice'].syntaxes['twice'] 'optional' elements require child 'elements'
+  --> main.flet:1:1
+  |
+1 | use acme.twice;
+  | ^
+
+error FLET1701: Package file 'froglet-package.json' is invalid: features['acme.twice'].syntaxes['twice'] 'optional' elements require child 'elements'
+  --> main.flet:1:1
+  |
+1 | use acme.twice;
+  | ^
+
+error FLET1701: Package file 'froglet-package.json' is invalid: features['acme.twice'].syntaxes['twice'] 'optional' elements require child 'elements'
+  --> main.flet:1:1
+  |
+1 | use acme.twice;
+  | ^
+error: Compilation failed: 5 errors
+  → frog explain FLET1741 shows why, with an example and its fix.

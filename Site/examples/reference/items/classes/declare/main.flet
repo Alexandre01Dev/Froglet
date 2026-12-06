@@ -1,0 +1,25 @@
+class Counter {
+    var count: Int = 0              // assignable
+    readonly name: String           // written only by the class's own code
+    private var log: List<String>   // hidden from code outside the class
+    const step: Int = 1             // never assigned again
+    String unit = "clicks"          // type first
+
+    init(name: String) {
+        this.name = name
+    }
+
+    fun click(): Int {
+        this.count += this.step
+        this.log.add("click")
+        return this.count
+    }
+
+    fun toString(): String {
+        return "${this.name}: ${this.count} ${this.unit}"
+    }
+}
+var c = Counter("door")            // no 'new'
+c.click()
+c.click()
+print(c, c.count)

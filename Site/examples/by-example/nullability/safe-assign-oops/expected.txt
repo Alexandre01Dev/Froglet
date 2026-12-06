@@ -1,0 +1,7 @@
+error FLET1244: A safe member access cannot be assigned.
+  --> main.flet:4:1
+  |
+4 | pet?.name = "Mo"
+  | ^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

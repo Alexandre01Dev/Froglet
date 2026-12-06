@@ -1,0 +1,6 @@
+error FLET2027: A cyclic List cannot be flattened as children.
+  --> main.flet:4:18
+  |
+4 | print(column() { xs })
+  |                  ^^
+error: Runtime error

@@ -1,0 +1,7 @@
+fun area(size: Int): Int {
+    return size * size;
+}
+fun area(size: Float): Int {
+    return 0;
+}
+print(area(2));

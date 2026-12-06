@@ -1,0 +1,4 @@
+export class Player {
+    var name: String
+    init(name: String) { this.name = name }
+}

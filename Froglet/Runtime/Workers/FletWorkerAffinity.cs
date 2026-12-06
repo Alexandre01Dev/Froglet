@@ -37,7 +37,7 @@ internal enum FletWorkerAffinityKind
 /// </list>
 /// Linux and Windows are written to their documented APIs and have not been run yet; macOS is verified.
 /// </remarks>
-internal readonly record struct FletWorkerAffinity(FletWorkerAffinityKind Kind, int CoreIndex = -1)
+internal readonly partial record struct FletWorkerAffinity(FletWorkerAffinityKind Kind, int CoreIndex = -1)
 {
     public static FletWorkerAffinity Any => new(FletWorkerAffinityKind.Any);
 
@@ -137,7 +137,8 @@ internal readonly record struct FletWorkerAffinity(FletWorkerAffinityKind Kind, 
         if (Kind == FletWorkerAffinityKind.Efficiency)
         {
             // No tier to pin to: lower the thread's priority instead (Linux keeps a nice value per thread).
-            Linux.setpriority(0, Linux.gettid(), 10);
+            if (Linux.setpriority(0, Linux.gettid(), 10) != 0)
+                throw new InvalidOperationException($"setpriority failed with errno {Marshal.GetLastPInvokeError()}.");
             return "any core, nice 10 (this CPU has one kind of core)";
         }
         return "any core (this CPU has one kind of core)";
@@ -206,7 +207,7 @@ internal readonly record struct FletWorkerAffinity(FletWorkerAffinityKind Kind, 
         return efficient ? "efficiency (EcoQoS)" : "performance (power throttling off)";
     }
 
-    private static unsafe class MacOS
+    private static unsafe partial class MacOS
     {
         // pthread_attr_t is 64 bytes on Darwin (a long and 56 opaque bytes); twice that is room to spare.
         private const int AttributeBytes = 128;
@@ -231,7 +232,8 @@ internal readonly record struct FletWorkerAffinity(FletWorkerAffinityKind Kind, 
             }
             finally
             {
-                pthread_attr_destroy(attributes);
+                // Destroying an initialised attribute object cannot fail on Darwin; there is nothing to do if it did.
+                _ = pthread_attr_destroy(attributes);
             }
         }
 
@@ -259,39 +261,39 @@ internal readonly record struct FletWorkerAffinity(FletWorkerAffinityKind Kind, 
                 throw new InvalidOperationException($"{call} failed with {status}.");
         }
 
-        [DllImport("libSystem.dylib")]
-        private static extern int pthread_attr_init(byte* attributes);
+        [LibraryImport("libSystem.dylib")]
+        private static partial int pthread_attr_init(byte* attributes);
 
-        [DllImport("libSystem.dylib")]
-        private static extern int pthread_attr_destroy(byte* attributes);
+        [LibraryImport("libSystem.dylib")]
+        private static partial int pthread_attr_destroy(byte* attributes);
 
-        [DllImport("libSystem.dylib")]
-        private static extern int pthread_attr_set_qos_class_np(byte* attributes, int qosClass, int relativePriority);
+        [LibraryImport("libSystem.dylib")]
+        private static partial int pthread_attr_set_qos_class_np(byte* attributes, int qosClass, int relativePriority);
 
-        [DllImport("libSystem.dylib")]
-        private static extern int pthread_attr_setstacksize(byte* attributes, nuint stackSize);
+        [LibraryImport("libSystem.dylib")]
+        private static partial int pthread_attr_setstacksize(byte* attributes, nuint stackSize);
 
-        [DllImport("libSystem.dylib")]
-        private static extern int pthread_attr_setdetachstate(byte* attributes, int state);
+        [LibraryImport("libSystem.dylib")]
+        private static partial int pthread_attr_setdetachstate(byte* attributes, int state);
 
-        [DllImport("libSystem.dylib")]
-        private static extern int pthread_create(
+        [LibraryImport("libSystem.dylib")]
+        private static partial int pthread_create(
             out nint thread, byte* attributes, delegate* unmanaged<nint, nint> start, nint argument);
     }
 
-    private static class Linux
+    private static partial class Linux
     {
-        [DllImport("libc", SetLastError = true)]
-        public static extern int sched_setaffinity(int pid, nint size, ulong[] mask);
+        [LibraryImport("libc", SetLastError = true)]
+        public static partial int sched_setaffinity(int pid, nint size, [In] ulong[] mask);
 
-        [DllImport("libc", SetLastError = true)]
-        public static extern int setpriority(int which, int who, int priority);
+        [LibraryImport("libc", SetLastError = true)]
+        public static partial int setpriority(int which, int who, int priority);
 
-        [DllImport("libc")]
-        public static extern int gettid();
+        [LibraryImport("libc")]
+        public static partial int gettid();
     }
 
-    private static class Windows
+    private static partial class Windows
     {
         [StructLayout(LayoutKind.Sequential)]
         public struct PowerThrottlingState
@@ -301,14 +303,15 @@ internal readonly record struct FletWorkerAffinity(FletWorkerAffinityKind Kind, 
             public uint StateMask;
         }
 
-        [DllImport("kernel32.dll")]
-        public static extern nint GetCurrentThread();
+        [LibraryImport("kernel32.dll")]
+        public static partial nint GetCurrentThread();
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern nuint SetThreadAffinityMask(nint thread, nuint mask);
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        public static partial nuint SetThreadAffinityMask(nint thread, nuint mask);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern bool SetThreadInformation(
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool SetThreadInformation(
             nint thread, int informationClass, ref PowerThrottlingState information, uint size);
     }
 }

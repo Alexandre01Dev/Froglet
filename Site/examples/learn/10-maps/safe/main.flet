@@ -1,0 +1,10 @@
+Map<String, Int> prices = {"tea": 3, "cake": 4}
+var order: List<String> = ["tea", "soup", "cake"]
+for (item in order) {
+    if (prices.containsKey(item)) {
+        print(item, "costs", prices[item])
+    } else {
+        print("Sorry, no", item, "today")
+    }
+}
+print("Soup price, or 0:", prices.get("soup", 0))

@@ -34,6 +34,9 @@ internal static class FletExternGlueSynthesis
 
     private const string OwnerMarker = "// @froglet-glue-owner ";
 
+    /// <summary>The prefix of every name the glue declares, which a program cannot name (FLET1860).</summary>
+    public const string ReservedPrefix = "__ffi_";
+
     /// <summary>The private field holding a handle's pointer.</summary>
     public const string PointerField = "__ffi_pointer";
 
@@ -263,6 +266,8 @@ internal static class FletExternGlueSynthesis
                     .Append(isHandle
                         ? parameter.IsReference || parameter.Type!.IsNullable ? "Pointer?" : "Pointer"
                         : text.GetText(parameter.Type!.Span));
+                if (parameter.CountType is { } count)
+                    glue.Append(" count ").Append(text.GetText(count.Span));
             }
             glue.Append(')');
             if (result is not null)
@@ -363,16 +368,19 @@ internal static class FletExternGlueSynthesis
 
     /// <summary>
     /// Where a module's glue starts — its header, appended after the program's own text — or -1 when the module
-    /// has none. Only a module that declares a handle has glue, and its glue is the last text appended to it, so
-    /// the header found last is the compiler's, whatever the program's comments say.
+    /// has none. Only a module that declares a handle has glue; the text records where the compiler's appended
+    /// text starts, so the header is the compiler's, whatever the program's comments or strings say.
     /// </summary>
     public static int GlueStart(SyntaxTree tree)
     {
         if (PlanOf(tree.Root) is null)
             return -1;
         string source = tree.Text.ToString();
-        int start = source.LastIndexOf(Header, StringComparison.Ordinal);
-        return start;
+        // The first header after the program's own text: the glue copies the program's literals after its header,
+        // and the program's text may hold the header's words too.
+        return tree.Text.AppendedAt is int appended
+            ? source.IndexOf(Header, appended, StringComparison.Ordinal)
+            : source.LastIndexOf(Header, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -384,7 +392,12 @@ internal static class FletExternGlueSynthesis
         if (glueStart < 0 || position < glueStart)
             return null;
         string source = text.ToString();
-        int marker = source.LastIndexOf(OwnerMarker, Math.Min(position, source.Length - 1), StringComparison.Ordinal);
+        // The owner is the last marker the glue wrote before the position: a marker begins a line, and a program
+        // literal the glue copied (a default value) may hold the marker's words mid-line.
+        int from = Math.Min(position, source.Length - 1);
+        int marker = source.LastIndexOf(OwnerMarker, from, StringComparison.Ordinal);
+        while (marker > glueStart && source[marker - 1] != '\n')
+            marker = source.LastIndexOf(OwnerMarker, marker - 1, StringComparison.Ordinal);
         if (marker < glueStart)
             return null;
         int numbers = marker + OwnerMarker.Length;
@@ -392,7 +405,8 @@ internal static class FletExternGlueSynthesis
         string[] parts = source[numbers..(lineEnd < 0 ? source.Length : lineEnd)].Split(' ');
         return parts.Length == 2 &&
                int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int start) &&
-               int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int length)
+               int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int length) &&
+               (long)start + length <= glueStart
             ? new TextSpan(start, length)
             : null;
     }

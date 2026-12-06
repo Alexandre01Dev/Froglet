@@ -1,0 +1,11 @@
+enum Download { Waiting, Running(Int, Int), Done(String), Failed(String) }
+
+fun finished(d: Download): Bool {
+    return match (d) {
+        .Done(_) => true,
+        .Failed(_) => true,
+        .Waiting => false
+    }
+}
+
+print(finished(.Waiting))

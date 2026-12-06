@@ -1,0 +1,8 @@
+class Animal { var name: String = "animal" }
+class Frog extends Animal { var jump: Int = 3 }
+
+List<Animal> animals = [Frog(), Animal()]
+for (animal in animals) {
+    Int jump = (animal as? Frog)?.jump ?? 0
+    print(animal.name, jump)
+}

@@ -1,0 +1,4 @@
+record Pair<A, B> { first: A, second: B }
+var inferred = Pair(first: 1, second: "one")
+var explicit = Pair<Float, Bool>(first: 1.5, second: true)
+print(inferred, explicit, inferred.first + 1)

@@ -71,7 +71,7 @@ internal sealed partial class Cli
         ];
     }
 
-    private HealthCheck CheckFrog()
+    private static HealthCheck CheckFrog()
     {
         string? path = Environment.ProcessPath;
         if (path is null || !Path.GetFileNameWithoutExtension(path).Equals("frog", StringComparison.OrdinalIgnoreCase))
@@ -114,7 +114,7 @@ internal sealed partial class Cli
         return null;
     }
 
-    private async Task<HealthCheck> CheckRegistry()
+    private static async Task<HealthCheck> CheckRegistry()
     {
         string? environment = Environment.GetEnvironmentVariable("FROG_REGISTRY");
         string? configured = FrogUserConfig.Load().Registry;
@@ -168,7 +168,7 @@ internal sealed partial class Cli
         }
     }
 
-    private async Task<HealthCheck> CheckLanguageServer(VsCode? code, string? extensionVersion)
+    private static async Task<HealthCheck> CheckLanguageServer(VsCode? code, string? extensionVersion)
     {
         if (FindLanguageServer() is { } server)
             return new HealthCheck("lsp", "language server", Health.Ok, DisplayPath(server));
@@ -414,6 +414,13 @@ internal sealed partial class Cli
         string candidate = Path.Combine(unpacked, executable);
         if (!File.Exists(candidate))
             throw new FrogPackageException($"{archive} holds no {executable}.");
+        // The libraries it loads from beside itself first (FrogLight's engine): a machine without FrogEngine has them
+        // nowhere else. Signed on macOS like the program, which could not load them otherwise.
+        foreach (string library in Directory.GetFiles(unpacked).Where(f => FrogToolchain.IsCompanionLibrary(Path.GetFileName(f))))
+        {
+            MakeExecutable(library);
+            FrogToolchain.Replace(library, Path.Combine(FrogToolchain.Bin, Path.GetFileName(library)));
+        }
         MakeExecutable(candidate);
         string target = Path.Combine(FrogToolchain.Bin, executable);
         FrogToolchain.Replace(candidate, target);
@@ -485,6 +492,7 @@ internal sealed partial class Cli
                     throw new FrogPackageException($"The downloaded frog does not start on this machine ({FrogToolchain.RuntimeIdentifier}).");
                 FrogToolchain.Replace(candidate, real);
                 done.Add($"frog {release.Version}: {DisplayPath(real)}");
+                RelinkAfterSelfUpdate();
             }
         }
         else

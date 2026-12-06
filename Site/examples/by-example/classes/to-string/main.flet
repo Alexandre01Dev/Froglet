@@ -1,0 +1,17 @@
+class Card {
+    var rank: Int = 1
+    var suit: String = "hearts"
+
+    init(rank: Int, suit: String) {
+        this.rank = rank
+        this.suit = suit
+    }
+
+    fun toString(): String {
+        return "${this.rank} of ${this.suit}"
+    }
+}
+
+var card = Card(7, "spades")
+print(card)
+print("drawn: ${card}")

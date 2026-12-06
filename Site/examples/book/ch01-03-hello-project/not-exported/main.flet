@@ -1,0 +1,3 @@
+import greeting.{greet};
+
+print(greet("world"));

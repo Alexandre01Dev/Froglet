@@ -1,0 +1,127 @@
+// covers: std.workers std.workers~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/sync"]}>
+        <p>
+            A worker is an operating-system thread running a Froglet runtime of its own (its own heap, cell pool,
+            statics, scheduler and timers) over the same compiled program. Workers share no mutable memory: no data
+            race, no lock, no atomic reference count. They pass values, by copy when a value is immutable and
+            by <code>move</code> when it is a mutable collection its sender gives up. The rules of what crosses and
+            of <code>move</code> are in <Xref page="reference/concurrency/workers">the reference</Xref>; this page lists
+            the API. Async code on one thread is <Xref page="std/sync">std.sync</Xref>.
+        </p>
+        <p>
+            <code>Worker</code> and <code>WorkerChannel</code> are built in, as <code>Future</code> is (a type of the
+            program with the same name takes precedence). <code>Affinity</code>, <code>Band</code> and <code>bands</code> come from the module <code>std.workers</code>, Froglet source served
+            with <code>std</code>. <code>cpuCount()</code> is a global (<Xref page="std/prelude">the prelude</Xref>).
+        </p>
+        <Code text={"import std.workers.{ Affinity, Band, bands }"}/>
+        <Note>
+            The examples that start a thread are shown with the output of <code>frog run</code>: the page's runner
+            does not start threads.
+        </Note>
+
+        <h2>Worker</h2>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Worker.spawn(entry, arguments…, affinity: Affinity.Any): Worker<R>"}</code></td><td>starts a thread running <em>entry</em> with the arguments; R is what <em>entry</em> returns</td></tr>
+                <tr><td><code>{"join(): Future<R>"}</code></td><td>completes with the result, or fails with the worker's error, same code and message</td></tr>
+                <tr><td><code>joinBlocking(): R</code></td><td>blocks this thread until the worker ends, for code without a scheduler (typed IL)</td></tr>
+                <tr><td><code>isRunning(): Bool</code></td><td>whether the function still runs</td></tr>
+                <tr><td><code>placement(): String</code></td><td>what the affinity became on this system</td></tr>
+                <tr><td><code>tier(): String</code></td><td><code>virtual machine</code> or <code>typed IL</code>: where the function ran</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/workers/spawn-join"/>
+        <p>
+            The entry is a function declared at module scope, or a lambda written in the call, so that the compiler can
+            see what it captures and which statics it reaches; anything else is <code>FLET1981</code>. The arguments
+            are checked against its parameters (<code>FLET1205</code>, <code>FLET1216</code>). A worker runs under
+            the instruction budget of the entry point that spawned it, counted apart.
+        </p>
+        <Example id="std/workers/entry-not-declared"/>
+        <p>
+            A mutable value crosses only with <code>move</code>: the worker then owns the very object, without a copy,
+            and the sender's variable holds nothing until it is assigned again.
+        </p>
+        <Example id="std/workers/move"/>
+        <Example id="std/workers/not-moved"/>
+        <Example id="std/workers/use-after-move"/>
+        <p>
+            The result comes back without a copy, since the worker's heap is gone once it ends. A function, a Future,
+            a reference or a native object cannot come back (<code>FLET1991</code> when the declared return type says
+            so, <code>FLET2040</code> at run time). A mutable result belongs to the first runtime that joins
+            (<code>FLET2044</code> for another); a worker cannot join itself (<code>FLET2045</code>). An error thrown
+            in a worker reaches whoever joins it.
+        </p>
+        <Example id="std/workers/failure"/>
+
+        <h2>The end of a run</h2>
+        <p>
+            An entry point returns once every worker it spawned has ended, joined or not, so no thread outlives the
+            run. A worker that failed while nothing joined it fails the run with <code>FLET2041</code>. When every
+            runtime of the program waits, with nothing runnable, no timer and no message in flight, the run fails
+            with <code>FLET2042</code> instead of hanging.
+        </p>
+
+        <h2>WorkerChannel</h2>
+        <p>
+            <code>{"WorkerChannel<T>()"}</code> is unbounded, <code>{"WorkerChannel<T>(capacity: n)"}</code> holds at
+            most n values. It has the surface of <Xref page="std/sync">std.sync</Xref>'s Channel, and it is the one
+            object two workers may both hold; a channel can itself be passed to a worker or sent.
+        </p>
+        <table>
+            <thead><tr><th>Member</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"send(value): Future<Void>"}</code></td><td>puts a value in, waiting while full; <code>send(move x)</code> for a mutable value; <code>ChannelClosed</code> once closed</td></tr>
+                <tr><td><code>{"receive(): Future<T>"}</code></td><td>the next value; <code>ChannelClosed</code> once closed and empty</td></tr>
+                <tr><td><code>{"next(): Future"}</code></td><td>the next step, what <code>for await</code> reads</td></tr>
+                <tr><td><code>trySend(value): Bool</code></td><td>puts an immutable value in if there is room now; never with <code>move</code>, which could lose the value</td></tr>
+                <tr><td><code>sendBlocking(value)</code>, <code>receiveBlocking(): T</code></td><td>the same, blocking the thread, for code without a scheduler</td></tr>
+                <tr><td><code>close()</code>, <code>isClosed(): Bool</code>, <code>size(): Int</code></td><td>as for a Channel</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/workers/channel"/>
+
+        <h2>Splitting work: bands</h2>
+        <p>
+            <code>record Band {"{"} start: Int, end: Int {"}"}</code> is a part of a range of indices, the start
+            included and the end excluded. <code>{"bands(count: Int, parts: Int): List<Band>"}</code> splits 0
+            to <em>count</em> - 1 into at most <em>parts</em> bands of near-equal size, in order, the first ones one index
+            longer when the division leaves a remainder; no band is empty. A negative count or fewer than one part
+            is <code>WorkerError</code>.
+        </p>
+        <Example id="std/workers/bands"/>
+        <Code text={"for (band in bands(height, cpuCount())) {\n    workers.add(Worker.spawn(renderRows, band.start, band.end))\n}"}/>
+
+        <h2>Affinity</h2>
+        <p>
+            <code>enum Affinity {"{"} Any, Performance, Efficiency, Core(Int) {"}"}</code> says where a worker's thread
+            should run. The system honours the tiers as it can, and <code>worker.placement()</code> says what was
+            applied. A core that does not exist is refused before any thread starts.
+        </p>
+        <table>
+            <thead><tr><th></th><th>macOS</th><th>Linux</th><th>Windows</th></tr></thead>
+            <tbody>
+                <tr><td><code>Performance</code></td><td>a thread with QoS user-interactive</td><td>the performance cores sysfs lists, else unchanged</td><td>power throttling off</td></tr>
+                <tr><td><code>Efficiency</code></td><td>a thread with QoS background</td><td>the efficiency cores sysfs lists, else nice 10</td><td>EcoQoS</td></tr>
+                <tr><td><code>Core(n)</code></td><td>refused with <code>WorkerAffinity</code></td><td><code>sched_setaffinity</code></td><td><code>SetThreadAffinityMask</code></td></tr>
+            </tbody>
+        </table>
+        <Example id="std/workers/affinity"/>
+
+        <h2>Tiers and limits</h2>
+        <p>
+            The parent runs on the virtual machine. A host chooses where workers' functions run
+            with <code>FletHostBuilder.RunWorkersOn</code>: the worker's own virtual machine, the default, or typed IL
+            whenever the function lowers there (typed, no capture, no await, no static read). Under a test clock each
+            worker has a test clock of its own, starting at its parent's time. The native C backend refuses a program
+            that spawns a worker or makes a channel (<code>FLETC1530</code>). Not done yet: spawning from typed IL or
+            native code, cancelling a worker, <code>own</code> on fields and parameters, thread-per-core servers.
+            How the speed scales with the number of workers is measured in <Xref page="perf/benchmarks">benchmarks</Xref>.
+        </p>
+    </Page>;
+}

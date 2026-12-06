@@ -319,18 +319,22 @@ public static class FletPlatforms
     /// <summary>
     /// The file a source module <c>dir/name.flet</c> is read from for <paramref name="platform"/> (FROGLET_SPEC.md
     /// §15.4.4): the existing file whose name covers it most precisely — <c>name.ios.flet</c>, <c>name.apple.flet</c>,
-    /// <c>name.mobile.flet</c>, <c>name.native.flet</c> — else <paramref name="path"/> itself.
+    /// <c>name.mobile.flet</c>, <c>name.native.flet</c> — else <paramref name="path"/> itself. A component file
+    /// (<c>name.fletx</c>) is resolved the same way among its own (<c>name.native.fletx</c>).
     /// </summary>
     public static string ResolveSourceFile(string path, string platform)
     {
         ArgumentNullException.ThrowIfNull(path);
-        if (!path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) || !IsPlatform(platform))
+        string extension = path.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase) ? ".fletx"
+            : path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) ? ".flet"
+            : string.Empty;
+        if (extension.Length == 0 || !IsPlatform(platform))
             return path;
-        string stem = path[..^".flet".Length];
+        string stem = path[..^extension.Length];
         IReadOnlyList<string> best = MostPrecise(
-            CoveringNames(platform).Where(name => File.Exists(stem + "." + name + ".flet")),
+            CoveringNames(platform).Where(name => File.Exists(stem + "." + name + extension)),
             name => Expand(name));
-        return best.Count == 0 ? path : stem + "." + best[0] + ".flet";
+        return best.Count == 0 ? path : stem + "." + best[0] + extension;
     }
 
     /// <summary>The names covering <paramref name="platform"/>, the most precise first: ios, apple, mobile, unix, native.</summary>

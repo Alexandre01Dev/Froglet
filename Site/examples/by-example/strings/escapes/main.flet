@@ -1,0 +1,3 @@
+print("one\ttab")
+print("two\nlines")
+print("a \"quoted\" word and a \\ backslash")

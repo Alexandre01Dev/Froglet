@@ -1,0 +1,5 @@
+var letters = ["a", "b", "c", "d"]
+print(letters[0], letters[-1], letters[-2])
+letters[-1] = "z"
+print(letters)
+print(letters.removeAt(-2), letters)

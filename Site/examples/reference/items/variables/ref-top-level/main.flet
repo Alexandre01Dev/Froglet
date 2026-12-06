@@ -1,0 +1,2 @@
+var lives = 3
+ref var alias = lives           // only inside a function or an event handler

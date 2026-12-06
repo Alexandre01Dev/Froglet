@@ -1,0 +1,5 @@
+50 is too high.
+25 is too low.
+40 is too high.
+33 is too low.
+37 is right! Found in 5 tries.

@@ -1,0 +1,1 @@
+{ "id": "book/ch11-01-closures/not-a-function", "expectCodes": ["FLET2028"], "expectExit": 2 }

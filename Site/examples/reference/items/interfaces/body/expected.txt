@@ -1,0 +1,7 @@
+error FLET1416: Interface method 'Named.label' cannot declare a body.
+  --> main.flet:2:5
+  |
+2 |     fun label(): String { return "?" }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,9 @@
+// project.pad — a member of the demo.toolkit pack.
+project demo.count {
+    version     = "1.0.0"
+    froglet     = "0.1"
+    description = "Counting: 1 pack, 3 packages"
+    license     = "MIT"
+
+    include std
+}

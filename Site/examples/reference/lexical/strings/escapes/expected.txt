@@ -1,0 +1,6 @@
+tab:	end
+two
+lines
+say "hi" back\slash cost: $5 a lone $ stays
+${not interpolated}
+3

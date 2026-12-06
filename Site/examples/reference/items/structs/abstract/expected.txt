@@ -1,0 +1,7 @@
+error FLET1436: Struct 'Shape' cannot be abstract.
+  --> main.flet:1:10
+  |
+1 | abstract struct Shape { }
+  |          ^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

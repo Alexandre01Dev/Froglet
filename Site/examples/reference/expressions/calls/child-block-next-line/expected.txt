@@ -1,0 +1,7 @@
+error FLET1205: Function 'column' expects 1 argument(s), but received 0.
+  --> main.flet:2:13
+  |
+2 | var items = column()
+  |             ^^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1205 shows why, with an example and its fix.

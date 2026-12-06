@@ -1,0 +1,6 @@
+error FLET2005: Expected a value of type 'Int', found 'Float'.
+  --> main.flet:2:14
+  |
+2 | for (i in 0..end) { print(i) }
+  |              ^^^
+error: Runtime error

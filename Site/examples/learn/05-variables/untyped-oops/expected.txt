@@ -1,0 +1,7 @@
+4
+error FLET2001: Operator '+' requires numeric operands, found String and Integer.
+  --> main.flet:4:7
+  |
+4 | print(lives + 1)
+  |       ^^^^^^^^^
+error: Runtime error
