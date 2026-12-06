@@ -91,7 +91,8 @@ public sealed class FletDependencyLock
 
     public FletDependencyLock(
         IReadOnlyDictionary<string, string> requires,
-        IEnumerable<FletLockedLibrary> packages)
+        IEnumerable<FletLockedLibrary> packages,
+        IReadOnlyDictionary<string, string>? aliases = null)
     {
         ArgumentNullException.ThrowIfNull(requires);
         ArgumentNullException.ThrowIfNull(packages);
@@ -99,16 +100,40 @@ public sealed class FletDependencyLock
         Packages = packages.OrderBy(package => package.Name, StringComparer.Ordinal).ToArray();
         if (Packages.Select(package => package.Name).Distinct(StringComparer.Ordinal).Count() != Packages.Count)
             throw new ArgumentException("A lock cannot pin the same package twice.", nameof(packages));
+        Aliases = new SortedDictionary<string, string>(
+            (aliases ?? new Dictionary<string, string>()).ToDictionary(), StringComparer.Ordinal);
+        foreach ((string alias, string target) in Aliases)
+        {
+            if (IsPinned(alias) || !IsPinned(target))
+                throw new ArgumentException($"The alias '{alias}' must name a package the lock pins under another name.", nameof(aliases));
+        }
     }
 
     /// <summary>The project's direct dependency ranges, by name, as written in the manifest.</summary>
     public IReadOnlyDictionary<string, string> Requires { get; }
 
-    /// <summary>Every package of the graph, ordered by name.</summary>
+    /// <summary>Every package of the graph, ordered by name: always its canonical name (<c>owner.name</c> once moved).</summary>
     public IReadOnlyList<FletLockedLibrary> Packages { get; }
 
+    /// <summary>
+    /// The old names this resolution met and the canonical package each stands for (<c>paged_map</c> →
+    /// <c>frogengine.paged_map</c>): a manifest or a package that still says the old name gets the package the lock
+    /// pins under the new one, and imports by the old name keep resolving, until <c>frog migrate</c> rewrites them.
+    /// Written only when present, so locks without old names keep their bytes.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Aliases { get; }
+
+    /// <summary>The name the lock pins <paramref name="name"/> under: its alias target, or the name itself.</summary>
+    public string Canonical(string name) => Aliases.TryGetValue(name, out string? target) ? target : name;
+
+    /// <summary>The package pinned under <paramref name="name"/>, or under the name an alias gives it.</summary>
     public FletLockedLibrary? Find(string name) =>
-        Packages.FirstOrDefault(package => string.Equals(package.Name, name, StringComparison.Ordinal));
+        Packages.FirstOrDefault(package => string.Equals(package.Name, name, StringComparison.Ordinal)) ??
+        (Aliases.TryGetValue(name, out string? target)
+            ? Packages.FirstOrDefault(package => string.Equals(package.Name, target, StringComparison.Ordinal))
+            : null);
+
+    private bool IsPinned(string name) => Packages.Any(package => string.Equals(package.Name, name, StringComparison.Ordinal));
 
     /// <summary>Whether the lock was computed for exactly these manifest dependencies.</summary>
     public bool MatchesManifest(IReadOnlyList<FletProjectDependency> dependencies) =>
@@ -180,6 +205,14 @@ public sealed class FletDependencyLock
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
+            // Written only when present, so a lock that met no old name keeps its exact earlier bytes.
+            if (Aliases.Count > 0)
+            {
+                writer.WriteStartObject("aliases");
+                foreach ((string alias, string target) in Aliases)
+                    writer.WriteString(alias, target);
+                writer.WriteEndObject();
+            }
             writer.WriteEndObject();
         }
         string text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -267,18 +300,36 @@ public sealed class FletDependencyLock
                 });
             }
 
+            Dictionary<string, string> aliases = new(StringComparer.Ordinal);
+            if (root.TryGetProperty("aliases", out JsonElement aliasesElement))
+            {
+                Expect(aliasesElement.ValueKind == JsonValueKind.Object, "'aliases' must be an object");
+                foreach (JsonProperty property in aliasesElement.EnumerateObject())
+                {
+                    string alias = property.Name;
+                    string? target = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
+                    Expect(FletPackageNaming.IsValid(alias), $"invalid alias '{alias}'");
+                    // An alias points one step, at a canonical owner.name the lock pins; never at another alias.
+                    Expect(FletPackageNaming.IsQualified(target) && target != alias && names.Contains(target!),
+                        $"the alias '{alias}' must point at an owner.name package the lock pins");
+                    Expect(!names.Contains(alias), $"'{alias}' is both pinned and an alias");
+                    Expect(aliases.TryAdd(alias, target!), $"the alias '{alias}' is given twice");
+                }
+            }
+
             foreach (FletLockedLibrary package in packages)
             {
                 foreach ((string dependency, string version) in package.Dependencies)
                 {
-                    Expect(packages.Any(other => other.Name == dependency && other.Version == version),
+                    string pinnedAs = aliases.GetValueOrDefault(dependency, dependency);
+                    Expect(packages.Any(other => other.Name == pinnedAs && other.Version == version),
                         $"'{package.Name}' depends on {dependency} {version}, which the lock does not pin");
                 }
             }
             foreach (string required in requires.Keys)
-                Expect(names.Contains(required), $"required package '{required}' is not pinned");
+                Expect(names.Contains(aliases.GetValueOrDefault(required, required)), $"required package '{required}' is not pinned");
 
-            return new FletDependencyLock(requires, packages);
+            return new FletDependencyLock(requires, packages, aliases);
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
         {

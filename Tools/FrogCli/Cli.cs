@@ -49,7 +49,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "new" => await New(),
             "init" => Init(),
             "config" or "project" => await Config(),
-            "migrate" => Migrate(),
+            "migrate" => await Migrate(),
             "check" => await Check(),
             "test" => await Test(),
             "explain" => Explain(),
@@ -384,6 +384,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     continue;
                 }
                 (string name, string? range) = ParseSpec(spec);
+                // A name that moved to owner.name (paged_map → frogengine.paged_map) is added under its new name.
+                FrogPackageIndex? found = await scope.Registry.GetIndexAsync(name);
+                if (found?.MovedTo is { } movedTo)
+                {
+                    headline.Add(_out.Dim($"'{name}' is an old name of '{movedTo}': added as {movedTo}."));
+                    name = movedTo;
+                    found = await scope.Registry.GetIndexAsync(name);
+                }
                 if (name == project.Package.Name)
                     throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
                 FletProjectForbids forbids = project.Manifest.Forbids;
@@ -391,7 +399,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     throw new FrogForbiddenException(name, nameForbid, ["your project", name]);
                 if (range is null)
                 {
-                    FrogPackageIndex? index = await scope.Registry.GetIndexAsync(name) ?? throw new FrogResolutionException(
+                    FrogPackageIndex? index = found ?? throw new FrogResolutionException(
                         $"Package '{name}' does not exist in the registry {DisplayRegistry(scope.Registry)}.", null,
                         "Search for it: frog search " + name);
                     if (index.Latest is null)
@@ -476,8 +484,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         string? range = at < 0 ? null : spec[(at + 1)..];
         if (!FletPackageMetadata.IsValidName(name))
         {
-            throw new CliUsageException(
-                $"'{name}' is not a valid package name (lowercase letters, digits and _, starting with a letter).");
+            throw new CliUsageException(FletPackageNaming.Refusal(name) ??
+                $"'{name}' is not a valid package name: owner.name, each part lowercase letters, digits and _, starting with a letter.");
         }
         if (range is not null && !FletVersionRange.TryParse(range, out _, out string? error))
             throw new CliUsageException($"invalid version range for {name}: {error}");

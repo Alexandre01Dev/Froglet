@@ -446,6 +446,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             return await RegisterForm(context, weakness, 400);
         if (await Store.UserAsync(name, context.RequestAborted) is not null)
             return await RegisterForm(context, "That name is taken.", 409);
+        // An account owns packages named after it: reserved owners and look-alikes of existing owners are refused.
+        if (await registry.OwnerRefusalAsync(name, byAdmin: false, context.RequestAborted) is { } refusal)
+            return await RegisterForm(context, refusal, 409);
         long id = await Store.CreateUserAsync(name, Passwords.Hash(password), isAdmin: false, context.RequestAborted);
         await Store.AuditAsync(name, "register", name, null, Ip(context), context.RequestAborted);
         await auth.SignInAsync(context, (await Store.UserByIdAsync(id, context.RequestAborted))!);
