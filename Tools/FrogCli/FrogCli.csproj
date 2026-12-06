@@ -11,6 +11,11 @@
     <!-- Culture-independent by design (see FrogFormat, FrogText): the standalone binary then needs no ICU,
          which minimal Linux installs do not have. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- No dynamic PGO: a frog command lives seconds, and the instrumented tier its hot methods go through first
+         costs more than the profile gives back. The self-hosted compiler on the agents VM, framework-dependent:
+         the IL tier lexing 4 files, 2.71 s to 2.13 s (its front end 1.25 s to 0.91 s); the VM parsing them,
+         4.50 s to 3.98 s. The IL tier's own code is unaffected: dynamic methods are never tiered. -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 
   <!-- `dotnet publish -r <rid>` (or Tools/FrogCli/publish.sh) produces ONE file that embeds the .NET
