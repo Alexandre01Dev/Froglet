@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.9.5
+
+Released with frog 0.1.2 (the 0.1.1 release carried 0.9.0). Everything under "Unreleased" below ships in it.
+
+## Unreleased (before 0.9.5)
 
 - New command **Pond: Open Graph to the Side**, with a button in a Froglet file's title bar: Tadpole, pond's graph,
   in a panel beside the editor that follows the active editor and the cursor: by default the function under the

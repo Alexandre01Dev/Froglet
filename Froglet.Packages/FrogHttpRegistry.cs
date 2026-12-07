@@ -271,5 +271,5 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
 /// <summary>The version of the frog tooling, shown by the CLI and sent as the HTTP user agent.</summary>
 public static class FrogVersion
 {
-    public const string Text = "0.1.1";
+    public const string Text = "0.1.2";
 }
