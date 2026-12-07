@@ -37,7 +37,7 @@ internal sealed partial class Cli
         {
             if (_args.Flag("from-json") || _args.Flag("wizard"))
                 throw new CliUsageException("--gui opens the project window: it takes neither --wizard nor --from-json.");
-            return await ProjectWindow(creating: true);
+            return await ProjectWindow("new");
         }
         // frog new [folder] --from-json: the project window's form, as JSON on the standard input.
         if (_args.Flag("from-json"))

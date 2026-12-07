@@ -68,7 +68,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "fmt" or "format" => Format(),
             "add" => await Add(),
             "remove" or "rm" => await Remove(),
-            "install" or "i" => await Install(update: null, verb: "install"),
+            "install" or "i" => await InstallCommand(),
             // Outside a project, with nothing named, there are no dependencies to update: frog itself is meant.
             "update" or "up" => _args.Flag("self") || (_args.Positionals.Count == 0 && TryLoadProject() is null)
                 ? await UpdateSelf()
@@ -77,6 +77,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "doctor" => await Doctor(),
             "publish" => await Publish(),
             "search" => await Search(),
+            "info" or "show" => await Info(),
             "list" or "ls" => List(),
             "run" => await RunProject(),
             "build" => await Build(),
@@ -111,7 +112,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "config", "extension", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
-        "search", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "bundled", "key", "yank", "setup", "doctor",
+        "search", "info", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "bundled", "key", "yank", "setup", "doctor",
         "help", "lower", "tool", "x"
     ];
 
@@ -765,6 +766,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private async Task<int> Search()
     {
         string query = string.Join(' ', _args.Positionals);
+        if (_args.Flag("json"))
+            return await SearchJson(query);
         int bundled = PrintBundledMatches(query);
         string? projectRoot = FrogProject.FindRoot(Environment.CurrentDirectory);
         FrogProject? project = projectRoot is null ? null : TryLoad(projectRoot);

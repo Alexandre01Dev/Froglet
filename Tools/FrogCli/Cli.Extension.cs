@@ -19,13 +19,14 @@ internal sealed partial class Cli
             null or "list" or "ls" => ExtensionList(),
             "search" => await ExtensionSearch(rest),
             "inspect" => await ExtensionInspect(rest),
+            "pack" => ExtensionPack(rest),
             "install" or "add" or "i" => await ExtensionInstall(rest),
             "update" or "up" => await ExtensionUpdate(rest),
             "enable" => ExtensionToggle(rest, enable: true),
             "disable" => ExtensionToggle(rest, enable: false),
             "remove" or "rm" or "uninstall" => ExtensionRemove(rest),
             _ => throw new CliUsageException(
-                $"unknown verb '{verb}': frog extension list | search | install | update | enable | disable | remove [--json].")
+                $"unknown verb '{verb}': frog extension list | search | pack | install | update | enable | disable | remove [--json].")
         };
     }
 
@@ -147,6 +148,33 @@ internal sealed partial class Cli
         {
             _out.Line($"  {_out.Bold(_out.Green(hit.Name))}  {hit.Version}  {hit.Description ?? ""}");
         }
+        return 0;
+    }
+
+    /// <summary><c>frog extension pack &lt;folder&gt; [--output file.frogpkg]</c>: checks the folder's frog-extension.json and packs it.</summary>
+    private int ExtensionPack(string[] rest)
+    {
+        string folder = Path.GetFullPath(Single(rest, "frog extension pack <folder> [--output file.frogpkg]"));
+        FrogExtensionManifest manifest = FrogExtensionManifest.Load(folder);
+        byte[] archive = FrogArchive.Pack(folder);
+        string output = Path.GetFullPath(_args.Value("output") ?? Path.Combine(Environment.CurrentDirectory, $"{manifest.Id}-{manifest.Version}.frogpkg"));
+        File.WriteAllBytes(output, archive);
+        if (_args.Flag("json"))
+        {
+            _out.Line(FormatJson(writer =>
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("version", FrogProjectJson.Version);
+                writer.WriteString("id", manifest.Id);
+                writer.WriteString("extensionVersion", manifest.Version);
+                writer.WriteString("file", output);
+                writer.WriteNumber("bytes", archive.Length);
+                writer.WriteString("integrity", FrogArchive.Integrity(archive));
+                writer.WriteEndObject();
+            }));
+            return 0;
+        }
+        Succeed($"Packed extension '{manifest.Id}' {manifest.Version}", [$"{DisplayPath(output)} ({FrogFormat.Bytes(archive.Length)})", $"Install it: frog install {DisplayPath(output)}"]);
         return 0;
     }
 
@@ -388,6 +416,36 @@ internal sealed partial class Cli
         writer.WriteNumber("exampleCount", manifest.Examples.Count);
         writer.WriteNumber("fieldCount", manifest.Fields.Count);
         writer.WriteNumber("ideDetectorCount", manifest.IdeDetectors.Count);
+        if (FrogExtensions.PngDataUri(manifest, manifest.Logo) is { } logo)
+            writer.WriteString("logo", logo);
+        writer.WriteStartArray("templates");
+        foreach (FrogExtensionTemplate template in manifest.Templates)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", template.Id);
+            writer.WriteString("name", template.Name);
+            writer.WriteString("kind", template.Kind);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteStartArray("examples");
+        foreach (FrogExtensionExample example in manifest.Examples)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", example.Id);
+            writer.WriteString("name", example.Name);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteStartArray("fields");
+        foreach (FrogExtensionField field in manifest.Fields)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", field.Id);
+            writer.WriteString("label", field.Label);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
         writer.WriteStartArray("warnings");
         foreach (string warning in manifest.Warnings)
             writer.WriteStringValue(warning);

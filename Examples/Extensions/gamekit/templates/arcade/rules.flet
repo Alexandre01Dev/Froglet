@@ -1,0 +1,8 @@
+// The rules of the game, apart from the loop that runs them, so that a test can play them.
+export fun step(state: Int, frame: Int): Int {
+    return state + frame;
+}
+
+export fun score(state: Int): Int {
+    return state * 10;
+}

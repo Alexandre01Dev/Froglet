@@ -11,7 +11,7 @@ namespace Froglet.Mcp.Tests;
 /// what they wrote and changes it without touching what was written by hand, and the window's JSON goes both ways.
 /// No network: no dependency is added here (frog add has its own tests).
 /// </summary>
-public sealed class FrogProjectCreatorCliTests : IDisposable
+public sealed partial class FrogProjectCreatorCliTests : IDisposable
 {
     private const int Timeout = 120_000;
     private static readonly string Manifest = FletProjectManifest.DefaultFileName;

@@ -1,0 +1,7 @@
+// project.pad: the package of the Game Kit example extension (frog extension pack builds its .frogpkg).
+project gamekit {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Game Kit: arcade and adventure project types and a Snake example for frog new"
+    license     = "MIT"
+}

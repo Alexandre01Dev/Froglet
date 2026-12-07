@@ -1,0 +1,3 @@
+// {{name}}: a text adventure. Run it with: frog run
+print("You wake in {{name}}. A door leads north.");
+print("(Add rooms and a command loop here.)");

@@ -70,16 +70,18 @@ internal static class FrogProjectWindow
     }
 
     /// <summary>FrogLight's arguments: the window as a trusted app granted std.project for this one frog and folder.</summary>
-    public static List<string> Arguments(string site, string frog, string directory, bool creating, string folder, string name,
-        string result, string? extra)
+    public static List<string> Arguments(string site, string frog, string directory, string mode, string folder, string name,
+        string result, string? projectRoot, string? extra)
     {
         List<string> arguments =
         [
             "--site", site, "--page", Page, "--app", "--app-name", AppName,
             "--grant", "froglet-native,project",
-            "--project-frog", frog, "--project-dir", directory, "--project-mode", creating ? "new" : "config",
+            "--project-frog", frog, "--project-dir", directory, "--project-mode", mode,
             "--project-result", result, "--size", "1120x760",
         ];
+        if (projectRoot is not null)
+            arguments.AddRange(["--project-root", projectRoot]);
         if (folder.Length > 0)
             arguments.AddRange(["--project-folder", folder]);
         if (name.Length > 0)
@@ -154,10 +156,16 @@ internal sealed partial class Cli
     /// this frog (<c>frog new --from-json</c>, <c>frog config list|apply --json</c>) through std.project, so it agrees
     /// with the terminal; when it closes, frog prints what the terminal would have.
     /// </summary>
-    private async Task<int> ProjectWindow(bool creating)
+    private async Task<int> ProjectWindow(string mode)
     {
-        string command = creating ? "frog new --gui" : "frog config --gui";
-        string terminal = creating ? "frog new asks the same questions in the terminal" : "frog config edits the same settings in the terminal";
+        bool creating = mode == "new";
+        string command = mode switch { "new" => "frog new --gui", "config" => "frog config --gui", _ => "frog install --gui" };
+        string terminal = mode switch
+        {
+            "new" => "frog new asks the same questions in the terminal",
+            "config" => "frog config edits the same settings in the terminal",
+            _ => "frog extension search, frog install <package> and frog search work in the terminal",
+        };
         string? froglight = FrogProjectWindow.FindFrogLight();
         if (froglight is null)
         {
@@ -184,9 +192,14 @@ internal sealed partial class Cli
         }
 
         string directory, folder = "", name = "";
-        string? manifestPath = null;
+        string? manifestPath = null, projectRoot = null;
         IReadOnlyDictionary<string, FrogProjectValue>? before = null;
-        if (creating)
+        if (mode == "browse")
+        {
+            directory = Environment.CurrentDirectory;
+            projectRoot = FrogProject.FindRoot(directory);
+        }
+        else if (creating)
         {
             directory = Environment.CurrentDirectory;
             if (_args.Positionals.FirstOrDefault() is { } given)
@@ -210,7 +223,7 @@ internal sealed partial class Cli
         {
             UseShellExecute = false, WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (string argument in FrogProjectWindow.Arguments(site, frog, directory, creating, folder, name, result,
+        foreach (string argument in FrogProjectWindow.Arguments(site, frog, directory, mode, folder, name, result, projectRoot,
                      Environment.GetEnvironmentVariable("FROG_PROJECT_WINDOW_ARGS")))
             start.ArgumentList.Add(argument);
         start.Environment.Remove("FROG_PROJECT_WINDOW_ARGS");
@@ -267,9 +280,41 @@ internal sealed partial class Cli
             }
         }
 
+        if (mode == "browse")
+            return ReportWindowBrowse(runs, exit);
         if (creating)
             return ReportWindowCreation(runs, directory, folder, exit);
         return ReportWindowSettings(runs, manifestPath!, directory, before!, exit);
+    }
+
+    private int ReportWindowBrowse(List<FrogProjectWindow.Run> runs, int exit)
+    {
+        if (runs.Count == 0)
+        {
+            if (exit != 0)
+            {
+                Fail("The project window stopped", $"FrogLight exited with {exit}.", "frog extension search and frog search list the same packages in the terminal.");
+                return FailureExitCode;
+            }
+            _out.Line("Nothing installed.");
+            return 0;
+        }
+        foreach (FrogProjectWindow.Run run in runs)
+        {
+            string what = run.Verb switch
+            {
+                "extensions-install" => $"Installed extension {run.Input}",
+                "extensions-update" => "Updated extensions",
+                "extensions-remove" => $"Removed extension {run.Input}",
+                "extensions-enable" => $"Enabled extension {run.Input}",
+                "extensions-disable" => $"Disabled extension {run.Input}",
+                "library-add" => $"Added {run.Input} to the project",
+                _ => "",
+            };
+            if (what.Length > 0)
+                _out.Line(what + ".");
+        }
+        return 0;
     }
 
     private int ReportWindowCreation(List<FrogProjectWindow.Run> runs, string directory, string folder, int exit)

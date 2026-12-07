@@ -485,5 +485,5 @@ internal sealed partial class Cli
     // ───────────────────────────── the window ─────────────────────────────
 
     /// <summary><c>frog config --gui</c>: the project window on this project's settings.</summary>
-    private Task<int> ConfigWindow() => ProjectWindow(creating: false);
+    private Task<int> ConfigWindow() => ProjectWindow("config");
 }

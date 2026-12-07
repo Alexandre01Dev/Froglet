@@ -1,0 +1,19 @@
+// Snake in one file: the snake is a list of cells, each move adds a head and drops the tail.
+var cells = [3, 2, 1];
+var score = 0;
+
+fun move(list: List<Int>, grow: Bool): List<Int> {
+    var next: List<Int> = [list[0] + 1];
+    var kept = if (grow) list.length else list.length - 1;
+    var i = 0;
+    while (i < kept) {
+        next.add(list[i]);
+        i = i + 1;
+    }
+    return next;
+}
+
+cells = move(cells, false);
+cells = move(cells, true);
+score = cells.length * 10;
+print("Snake: ${cells.length} cells, score ${score}");

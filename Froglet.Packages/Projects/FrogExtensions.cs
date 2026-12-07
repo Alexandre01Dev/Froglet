@@ -199,7 +199,7 @@ public static class FrogExtensions
 
         if (Directory.Exists(destination))
             Directory.Delete(destination, recursive: true);
-        Directory.Move(inspection.StagingDirectory, destination);
+        MoveDirectory(inspection.StagingDirectory, destination);
 
         // Preserve generator trust across updates only if the extension already existed, its generator was trusted, and the generator file's hash is unchanged.
         bool keepGeneratorTrust = trustGenerator;
@@ -227,6 +227,37 @@ public static class FrogExtensions
         WriteRecords(records);
         RefreshSchema();
         return LoadEntry(record);
+    }
+
+    /// <summary>
+    /// Moves a folder. Windows refuses to rename a folder whose files were just written while a scanner or an indexer still
+    /// holds one: it is tried again a few times, then copied and the old one removed.
+    /// </summary>
+    private static void MoveDirectory(string source, string destination)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                Directory.Move(source, destination);
+                return;
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+            {
+                Thread.Sleep(80 * (attempt + 1));
+            }
+        }
+        Copy(source, destination);
+        TryDeleteDirectory(source);
+
+        static void Copy(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (string file in Directory.GetFiles(from))
+                File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
+            foreach (string folder in Directory.GetDirectories(from))
+                Copy(folder, Path.Combine(to, Path.GetFileName(folder)));
+        }
     }
 
     public static void CleanupInspection(FrogExtensionInspection inspection) =>

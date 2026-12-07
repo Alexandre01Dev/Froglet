@@ -1,0 +1,15 @@
+import rules.{step, score};
+
+fun testStepAddsTheFrame() {
+    expect(step(1, 2), 3);
+}
+
+fun testScoreIsTenPerPoint() {
+    expect(score(4), 40);
+}
+
+fun expect(actual: Any, expected: Any) {
+    if (actual != expected) {
+        throw "expected '${expected}', got '${actual}'";
+    }
+}
