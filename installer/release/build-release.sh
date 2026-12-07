@@ -34,7 +34,8 @@
 #   --no-vsix, --no-setup         leave the extension or the Windows setup out
 #   --iscc <path>                 Inno Setup's compiler (default: ISCC on the PATH, then its per-user and system folders)
 #
-# Needs the .NET SDK (global.json), Node.js for the extension, Inno Setup 6 on Windows for the setup. Runs in Git Bash
+# Needs the .NET SDK (global.json), a LilyFrame checkout (LILYFRAME_ROOT: frog's MOSS provider), Node.js for the
+# extension, Inno Setup 6 on Windows for the setup. Runs in Git Bash
 # on Windows, and on Linux or macOS (the Windows setup is then left out). Publishing is a separate step:
 # installer/release/publish-release.ps1, on the PC that holds the forge token.
 set -euo pipefail
@@ -126,6 +127,17 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 STAGE="$OUT/.staging"
 export MSBUILDDISABLENODEREUSE=1
+
+# frog reads a `.moss` include (frogpkg's pages, Tadpole, Scalpel v4, the project window) only when it was built with
+# LilyFrame's MOSS compiler (Tools/FrogCli/FrogCli.csproj: LILYFRAME_ROOT names a LilyFrame checkout). Built without it,
+# frog answers FLET1280 to every project that includes a .moss file: 0.1.0 shipped like that, so refuse to build one.
+LILYFRAME_ROOT="${LILYFRAME_ROOT:-$REPO/../LillyFrame}"
+if [[ ! -f "$LILYFRAME_ROOT/src/LilyFrame.Style/LilyFrame.Style.csproj" ]]; then
+    echo "error: LILYFRAME_ROOT must name a LilyFrame checkout (src/LilyFrame.Style/LilyFrame.Style.csproj not found in '$LILYFRAME_ROOT')." >&2
+    echo "       Without it frog is built with no MOSS provider and cannot compile projects that include .moss files." >&2
+    exit 1
+fi
+export LILYFRAME_ROOT
 echo "frog $VERSION ($TAG) → $OUT"
 
 for rid in $RIDS; do
