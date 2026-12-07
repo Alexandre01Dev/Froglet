@@ -198,3 +198,134 @@ test("a theme from the shell reaches the page only once the page is ready", () =
   send(preview, ready);
   assert.ok(toPage().some((message) => message.type === "theme" && message.colors.background === "#000"));
 });
+
+test("with no view kept, the page starts on the function view", async () => {
+  const { vscode, context } = fakeVscode();
+  const { preview, toPage } = panelWith(vscode, context, os.tmpdir());
+  send(preview, ready);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(toPage().filter((message) => message.type === "view"), [{ pond: 1, type: "view", view: "function" }]);
+});
+
+test("what the panel says when pond has no page, is too old, or the page stays silent", () => {
+  const { silenceMessage, READY_TIMEOUT_MS } = loadPreview(fakeVscode().vscode);
+  assert.equal(READY_TIMEOUT_MS, 6000);
+  const noPage = silenceMessage({ version: "0.1.0", info: { page: false, ops: ["info"] } });
+  assert.match(noPage, /pond 0\.1\.0 is running but does not serve the editor page/u);
+  assert.match(noPage, /frog tool install frogengine\.pond/u);
+  assert.match(noPage, /Retry/u);
+  assert.match(silenceMessage({ info: { page: true, ops: ["info", "file"] } }), /This pond serves the page but is too old.*scope/u);
+  assert.match(silenceMessage({ version: "0.0.9", askError: Object.assign(new Error("pond answered HTTP 404."), { code: "http" }) }),
+    /pond 0\.0\.9 does not answer the editor's requests \(pond answered HTTP 404\.\)/u);
+  assert.match(silenceMessage({ info: { page: true, ops: ["info", "scope"] } }), /page said nothing in 6 s/u);
+  assert.match(silenceMessage({ version: "pond 0.1.0", info: { page: false } }), /^pond 0\.1\.0 is running/u, "no pond pond");
+});
+
+/** `pond-server`'s askServer, replaced for a test and put back. */
+function withAsk(handler, body) {
+  const pondServer = require("../src/pond-server");
+  const real = pondServer.askServer;
+  const calls = [];
+  pondServer.askServer = async (server, request) => {
+    calls.push(request);
+    return handler(request);
+  };
+  const restore = () => { pondServer.askServer = real; };
+  return Promise.resolve(body(calls)).finally(restore);
+}
+
+test("a page that says nothing for six seconds is replaced by a message with Retry; one that says ready is left alone", async (t) => {
+  const { vscode, context } = fakeVscode();
+  await withAsk(() => ({ page: true, ops: ["info", "scope"], engine: true }), async () => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { preview } = panelWith(vscode, context, os.tmpdir());
+    preview.panel.webview.html = "<iframe>";
+    preview.versions.set(os.tmpdir(), "0.2.0");
+    preview.server = { port: 1, token: "x" };
+    preview.armReady(preview.server);
+    t.mock.timers.tick(5999);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(preview.panel.webview.html, "<iframe>", "nothing before six seconds");
+    t.mock.timers.tick(1);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(preview.panel.webview.html, /id="retry"/u);
+    assert.match(preview.panel.webview.html, /pond 0\.2\.0 was reached, but its page said nothing in 6 s/u);
+    assert.ok(vscode.done.some((entry) => /did not say ready/u.test(entry.log ?? "")));
+    assert.equal(preview.stale, true);
+
+    const quiet = panelWith(vscode, context, os.tmpdir());
+    quiet.preview.panel.webview.html = "<iframe>";
+    quiet.preview.server = { port: 1, token: "x" };
+    quiet.preview.armReady(quiet.preview.server);
+    send(quiet.preview, ready);
+    t.mock.timers.tick(6000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(quiet.preview.panel.webview.html, "<iframe>", "a page that was ready is not replaced");
+    t.mock.timers.reset();
+  });
+});
+
+test("Retry after a silent page stops the servers before it starts the next", async () => {
+  const { vscode, context } = fakeVscode();
+  const { preview } = panelWith(vscode, context, os.tmpdir());
+  const order = [];
+  preview.pool = { stopAll: async () => order.push("stop") };
+  preview.show = async () => order.push("show");
+  preview.stale = true;
+  await preview.retry();
+  await preview.retry();
+  assert.deepEqual(order, ["stop", "show", "show"]);
+});
+
+test("the panel's title names the function at the cursor, asking pond only when the cursor leaves it", async () => {
+  const { vscode, context } = fakeVscode();
+  const root = path.join(os.tmpdir(), "shop");
+  const scope = (name, line, endLine, docStart) => ({
+    module: "main", center: { kind: "function", name, line, end_line: endLine, doc_start: docStart },
+  });
+  const answers = [scope("checkout", 7, 13, 6), scope("footer", 20, 24, 20), { module: "main", center: { kind: "file", name: "main.flet" } }];
+  await withAsk(() => answers.shift(), async (calls) => {
+    const { preview } = panelWith(vscode, context, root);
+    preview.ready = true;
+    preview.view = "function";
+    preview.server = { port: 1, token: "x" };
+    const at = (line) => { preview.cursor = { file: "main.flet", line, column: 1 }; return preview.updateTitle(); };
+    await at(8);
+    assert.equal(preview.panel.title, "Pond: shop > checkout");
+    await at(12);
+    await at(6);
+    assert.equal(calls.length, 1, "inside the function, pond is not asked again");
+    await at(21);
+    assert.equal(preview.panel.title, "Pond: shop > footer");
+    await at(16);
+    assert.equal(preview.panel.title, "Pond: shop > main (top level)");
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[0], { op: "scope", file: "main.flet", line: 8, column: 1, hops: 1 });
+    // Another view, or no file: the project alone.
+    preview.view = "map";
+    await at(8);
+    assert.equal(preview.panel.title, "Pond: shop");
+    assert.equal(calls.length, 3);
+  });
+});
+
+test("a title is one short line: control characters go, long names are cut", () => {
+  const { titleName } = loadPreview(fakeVscode().vscode);
+  assert.equal(titleName("a\nb\u0000c"), "a b c");
+  assert.equal(titleName("x".repeat(100)).length, 60);
+  assert.equal(titleName(undefined), "");
+});
+
+test("a pond that cannot answer leaves the title at the project's name", async () => {
+  const { vscode, context } = fakeVscode();
+  await withAsk(() => { throw new Error("pond could not be reached"); }, async () => {
+    const { preview } = panelWith(vscode, context, path.join(os.tmpdir(), "shop"));
+    preview.ready = true;
+    preview.view = "function";
+    preview.server = { port: 1, token: "x" };
+    preview.cursor = { file: "main.flet", line: 3, column: 1 };
+    preview.panel.title = "stale";
+    await preview.updateTitle();
+    assert.equal(preview.panel.title, "Pond: shop");
+  });
+});

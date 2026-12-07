@@ -30,7 +30,7 @@ so it never outlives the editor.
 The server listens on 127.0.0.1 only. Every API request carries the token in `X-Pond-Token`; only the page document
 does without (it reads the token from the fragment). Host and Origin (when present) must name `127.0.0.1`,
 `localhost` or `[::1]`, any port: VS Code reaches a remote pond (Remote-SSH, WSL) through a forwarded port with
-another number. The page's CSP has `frame-ancestors vscode-webview: 'self'` in `--serve` mode.
+another number. The page's CSP has `frame-ancestors` for the editors' shells in `--serve` mode (below).
 
 ## 2. Messages
 
@@ -49,8 +49,11 @@ control character, at most 1024 characters. Extra fields are ignored (a later ve
 | page → editor | `open` | `file`, `line`, `column` (optional) |
 | page → editor | `viewChanged` | `view` |
 
-A view is a short name: `file` (the wires of the current file, the default), `module`, `map` (the project map),
-`symbol` (the symbol under the cursor); other names match `^[a-z][A-Za-z0-9-]{0,31}$`, at most 16 of them.
+A view is a short name: `function` (the function under the cursor: that function, who calls it and what it calls, or
+its statements when the cursor is in its body; it uses `follow`'s `line` and `column`), `file` (the wires of the
+current file), `module`, `map` (the project map), `symbol` (the symbol under the cursor, kept for an editor that
+remembers it); other names match `^[a-z][A-Za-z0-9-]{0,31}$`, at most 16 of them. Which view an editor starts on is its
+own choice, made with its first `view` message: VS Code and JetBrains start on `function`.
 
 Order: the page sends `ready` once it listens. The editor answers `hello`, then `view` (the one kept for the
 workspace), `theme`, and `follow` for the active editor; then `follow` on every editor or cursor change (debounced) and
@@ -70,7 +73,10 @@ iframe of a small **shell** page of their own, which relays messages between the
 
 The shell loads `<pond url path>?host=<the shell's origin, URL-encoded>#token=<token>`. pond accepts `host` only when it
 is `vscode-webview://<id>` or exactly `http://froglet-host.localhost`, writes it into the page's `data-origin`, and
-sets `frame-ancestors 'self' vscode-webview: http://froglet-host.localhost`.
+sets `frame-ancestors 'self' vscode-webview: vscode-file://vscode-app http://froglet-host.localhost`. `frame-ancestors`
+holds for **every** ancestor of the page, not only its parent: in VS Code the shell is itself framed by the webview host
+and by the workbench (`vscode-file://vscode-app`), so listing `vscode-webview:` alone blocks the page in a real window
+(Chrome: "Framing ... violates the following Content Security Policy directive").
 
 Messages travel as Froglet's runtime `post` channel `pond`, the envelope as a JSON **string** in `payload`:
 

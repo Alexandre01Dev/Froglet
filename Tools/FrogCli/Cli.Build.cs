@@ -221,7 +221,7 @@ internal sealed partial class Cli
                 FletPage.TitleOf(manifest, Path.GetFileNameWithoutExtension(application ?? entry)),
                 Path.GetFileName(application ?? entry),
                 Froglet.Js.Web.FletWebSite.StyleSheetsBeside(page), templates, FletPage.ManifestBeside(page),
-                FletPageTheme.Of(manifest));
+                FletPageTheme.Of(manifest), FletPageWindow.Of(manifest));
         if (html != existing)
             File.WriteAllText(page, html, new UTF8Encoding(false));
         return $"{DisplayPath(page)}  the page, with {FrogFormat.Count(templates.Count, "template", "templates")}";

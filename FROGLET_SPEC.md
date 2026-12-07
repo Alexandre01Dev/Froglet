@@ -3361,6 +3361,11 @@ project scalpel {
 }
 ```
 
+The window's own corners and border (`app window-radius`, `app window-border`, `app window-border-dark`,
+`app window-border-inactive`, `app window-border-inactive-dark`, ?15.4.9) become custom properties on the page's root
+(`<style>:root{--lf-window-radius:12px;--lf-window-border:#1d6b43}</style>`), valid CSS that a browser ignores and that
+FrogLight reads to round the window's corners and colour its border. Without them the host's defaults apply.
+
 Here `frog build --lib src/scalpel.fletx --shared` writes `dist/scalpel.html`, `dist/scalpel.css`,
 `dist/.lily/froglet/libscalpel.so` (named after the application's file, as the host looks it up), and `dist/manifest.json` with
 `dist/icons/` from `public/`. The site is an output: keep it out of version control.
@@ -4032,6 +4037,9 @@ give the same bytes. `frog build --target <platform> --print-native-files` print
 | `app link <https-url>` | a web address the app opens (universal links, Android app links); repeatable | none |
 | `app theme-color <#hex>` | the colour the system paints around the app (a title bar, a phone's status bar); the light scheme's when `theme-color-dark` is given (§15.1.3) | none |
 | `app theme-color-dark <#hex>` | that colour in the dark scheme | none |
+| `app window-radius <0 \| Npx>` | the radius of the window's own corners where the host draws them (Windows 11's rounded corners): `0` for square ones, `10px` by default | host's |
+| `app window-border <#hex>` | the colour of the window's border, light scheme; `window-border-dark` is the dark scheme's | host's |
+| `app window-border-inactive <#hex>` | the same when the window is not the active one; `window-border-inactive-dark` is the dark scheme's | host's |
 
 **(c) One platform.** A line `<platform> <key> <value>…` sets one key for one platform. `web` lines remain those of
 the web build's host (`web route …`, `Examples/FrogWeb`), which already follow this form.

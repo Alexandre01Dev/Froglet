@@ -142,7 +142,7 @@ public static partial class FletWebSite
             FletProjectManifest? manifest = FletProjectManifest.Discover(file).Manifest;
             string name = FletPage.TitleOf(manifest, Path.GetFileNameWithoutExtension(file));
             generatedPages[page] = FletPage.Generate(name, Path.GetFileName(file), StyleSheetsBeside(file),
-                new Dictionary<string, string>(), FletPage.ManifestBeside(file), FletPageTheme.Of(manifest));
+                new Dictionary<string, string>(), FletPage.ManifestBeside(file), FletPageTheme.Of(manifest), FletPageWindow.Of(manifest));
             generatedLogic[page] = Path.GetFullPath(file);
         }
 

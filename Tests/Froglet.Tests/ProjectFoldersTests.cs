@@ -169,4 +169,49 @@ public sealed class ProjectFoldersTests : IDisposable
         Assert.DoesNotContain("theme-color", FletPage.Generate("Scalpel", "scalpel.fletx", [], none));
         Assert.Null(FletPageTheme.Of(null));
     }
+
+    [Fact]
+    public void ThePageCarriesTheWindowsCornersAndBorder()
+    {
+        Dictionary<string, string> none = [];
+        string page = FletPage.Generate("Scalpel", "scalpel.fletx", [], none,
+            window: new FletPageWindow("12px", "#1d6b43", null, "#c3ccc0", "#3f4b41"));
+        Assert.Contains("<style>:root{--lf-window-radius:12px;--lf-window-border:#1d6b43;" +
+            "--lf-window-border-inactive:#c3ccc0;--lf-window-border-inactive-dark:#3f4b41}</style>\n", page);
+        Assert.DoesNotContain("border-dark", page);
+        // Square corners are a setting too, and a page with no window setting says nothing about it.
+        Assert.Contains("<style>:root{--lf-window-radius:0}</style>", FletPage.Generate("S", "s.fletx", [], none,
+            window: new FletPageWindow("0", null, null, null, null)));
+        Assert.DoesNotContain("--lf-window", FletPage.Generate("S", "s.fletx", [], none));
+        Assert.Null(FletPageWindow.Of(null));
+
+        FletProjectManifestResult result = FletProjectManifest.Parse("""
+            project scalpel {
+                include std
+                app {
+                    window-radius = "8px"
+                    window-border = "#336699"
+                    window-border-dark = "#99ccff"
+                }
+            }
+            """, Path.Combine(_root, FletProjectManifest.DefaultFileName));
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        Assert.Equal(new FletPageWindow("8px", "#336699", "#99ccff", null, null), FletPageWindow.Of(result.Manifest));
+    }
+
+    [Theory]
+    [InlineData("window-radius = \"0\"", true)]
+    [InlineData("window-radius = \"10px\"", true)]
+    [InlineData("window-radius = \"12.5px\"", true)]
+    [InlineData("window-radius = \"10\"", false)]
+    [InlineData("window-radius = \"round\"", false)]
+    [InlineData("window-border = \"#1d6b43\"", true)]
+    [InlineData("window-border = \"green\"", false)]
+    public void TheWindowSettingsAreChecked(string setting, bool valid)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(
+            "project scalpel {\n    include std\n    app {\n        " + setting + "\n    }\n}\n",
+            Path.Combine(_root, FletProjectManifest.DefaultFileName));
+        Assert.Equal(valid, result.IsSuccess);
+    }
 }

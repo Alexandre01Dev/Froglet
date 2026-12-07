@@ -33,6 +33,7 @@ public final class PondServerService implements Disposable {
 
     private final Project project;
     private final Map<Path, Entry> entries = new HashMap<>();
+    private final Map<Path, String> versions = new HashMap<>();
     private boolean disposed;
 
     private static final class Entry {
@@ -91,6 +92,28 @@ public final class PondServerService implements Disposable {
         return entry.server;
     }
 
+    /** What {@code pond --version} said for this root's pond, once its server has started; null before, or if it said nothing. */
+    public synchronized @Nullable String version(@NotNull Path root) {
+        return versions.get(root);
+    }
+
+    /**
+     * Drops the server of a root, running or not, and stops it, so that the next {@link #acquire} starts a fresh one:
+     * a pond that served no page may still be the old one running (the Retry button after a silent page).
+     */
+    public void discard(@NotNull Path root) {
+        CompletableFuture<PondServer> server = null;
+        synchronized (this) {
+            Entry entry = entries.get(root);
+            if (entry != null) {
+                server = entry.server;
+                entry.server = null;
+            }
+            versions.remove(root);
+        }
+        stopLater(server);
+    }
+
     /** Forgets a failed or stopped server, so that the next {@link #acquire} starts it again (the Retry button). */
     public synchronized void forget(@NotNull Path root) {
         Entry entry = entries.get(root);
@@ -138,10 +161,31 @@ public final class PondServerService implements Disposable {
         List<String> command = PondProjects.serveCommand(resolved.launch(), root);
         LOG.info("pond: starting " + String.join(" ", command) + " (" + resolved.launch().origin() + ")");
         CompletableFuture<PondServer> future = new CompletableFuture<>();
+        List<String> versionCommand = new ArrayList<>();
+        versionCommand.add(resolved.launch().command());
+        versionCommand.addAll(resolved.launch().args());
         AppExecutorUtil.getAppExecutorService().execute(() -> {
             try {
+                CompletableFuture<String> versionAsked = CompletableFuture.supplyAsync(
+                    () -> PondPage.version(versionCommand, PondPage.VERSION_TIMEOUT_MS),
+                    AppExecutorUtil.getAppExecutorService());
                 PondServer server = PondServer.start(command, null, PondServer.START_TIMEOUT_MS,
                     line -> LOG.info("pond: " + line));
+                String version = null;
+                try {
+                    version = versionAsked.get(PondPage.VERSION_TIMEOUT_MS + 2000, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
+                    // The version is for messages only.
+                }
+                LOG.info("pond version: " + (version != null ? version : "not told (pond --version printed nothing)")
+                    + " (" + versionCommand.get(0) + ")");
+                synchronized (this) {
+                    if (version != null) {
+                        versions.put(root, version);
+                    }
+                }
                 boolean keep;
                 synchronized (this) {
                     keep = !disposed;

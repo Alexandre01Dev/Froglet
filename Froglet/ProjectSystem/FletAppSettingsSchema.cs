@@ -51,6 +51,7 @@ public static class FletAppSettingsSchema
     private static readonly Regex RuntimeWord = Rx(@"^[A-Za-z0-9][A-Za-z0-9._-]*$");
     private static readonly Regex HexColor = Rx(@"^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
     private static readonly Regex RelativePath = Rx(@"^[^:\s]+\.(png|svg)$");
+    private static readonly Regex WindowRadius = Rx(@"^(0|[0-9]{1,3}(\.[0-9]{1,2})?px)$");
 
     /// <summary>Every key, in the order of the spec's tables.</summary>
     public static IReadOnlyList<FletSettingKey> All { get; } =
@@ -64,6 +65,11 @@ public static class FletAppSettingsSchema
         new("app", "link", null, HttpsUrl, 1, 1, true, null),
         new("app", "theme-color", null, HexColor, 1, 1, false, null),
         new("app", "theme-color-dark", null, HexColor, 1, 1, false, null),
+        new("app", "window-radius", null, WindowRadius, 1, 1, false, null),
+        new("app", "window-border", null, HexColor, 1, 1, false, null),
+        new("app", "window-border-dark", null, HexColor, 1, 1, false, null),
+        new("app", "window-border-inactive", null, HexColor, 1, 1, false, null),
+        new("app", "window-border-inactive-dark", null, HexColor, 1, 1, false, null),
 
         new("ios", "min-os", null, Version, 1, 1, false, "26.0"),
         new("ios", "team", null, AppleTeam, 1, 1, false, null),

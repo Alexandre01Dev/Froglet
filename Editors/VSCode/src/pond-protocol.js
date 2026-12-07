@@ -21,9 +21,12 @@ const THEME_KINDS = ["dark", "light", "hc-dark", "hc-light"];
 const HOSTS = ["vscode", "jetbrains"];
 const COLOR_NAMES = ["background", "foreground", "accent", "border", "muted"];
 
-/** The views Tadpole offers, and the default one: the wires of the current file. */
-const VIEWS = ["file", "module", "map", "symbol"];
-const DEFAULT_VIEW = "file";
+/**
+ * The views Tadpole offers, and the default one: the function under the cursor (that function, who calls it and what
+ * it calls; its inside when the cursor is in its body). `symbol` is kept for a workspace that remembers it.
+ */
+const VIEWS = ["function", "file", "module", "map", "symbol"];
+const DEFAULT_VIEW = "function";
 
 class Refused extends Error {
   constructor(reason) {

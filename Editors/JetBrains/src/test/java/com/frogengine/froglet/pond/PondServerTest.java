@@ -111,6 +111,24 @@ public final class PondServerTest {
     }
 
     @Test
+    public void aPondWithNoApiIsSaidToBeTooOldRatherThanLeftBlank() throws Exception {
+        PondServer server = PondServer.start(command(temporary.newFolder().toPath()), mode("serve"), 30_000, line -> {});
+        try {
+            // The stand-in serves a page but no /api/message, like a pond from before the editor page.
+            try {
+                PondPage.info(server.origin(), server.token);
+                fail("the stand-in answered info");
+            } catch (PondPage.AskFailure failure) {
+                assertEquals("http", failure.code);
+                String message = PondPage.silenceMessage("pond 0.0.9", null, failure, PondPage.READY_TIMEOUT_MS);
+                assertTrue(message, message.contains("frog tool install frogengine.pond"));
+            }
+        } finally {
+            server.stop(5000);
+        }
+    }
+
+    @Test
     public void aBatchFileIsNeverStarted() {
         try {
             PondServer.start(List.of("C:\\tools\\pond.cmd", "view"), null, 1000, line -> {});
