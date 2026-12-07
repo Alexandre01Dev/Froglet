@@ -174,7 +174,7 @@ public sealed class ProjectWindowHardeningTests : IDisposable
     {
         // frog update --self printed "File access error" and nothing else once, after it had replaced frog and the language server.
         Assert.Equal("IOException (0x80070020)", FrogFormat.Describe(new IOException("", unchecked((int)0x80070020))));
-        Assert.Equal("UnauthorizedAccessException (0x80070005)", FrogFormat.Describe(new UnauthorizedAccessException("  ", unchecked((int)0x80070005))));
+        Assert.Equal("UnauthorizedAccessException (0x80070005)", FrogFormat.Describe(new UnauthorizedAccessException("  ")));
         Assert.Equal("The process cannot access the file.", FrogFormat.Describe(new IOException(" The process cannot access the file.\n")));
     }
 
