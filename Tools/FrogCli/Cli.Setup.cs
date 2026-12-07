@@ -605,30 +605,42 @@ internal sealed partial class Cli
             _out.Line("  " + _out.Green(_out.Interactive ? "✓ " : "ok ") + $"frog {FrogVersion.Text} is the newest.");
         }
 
-        // The parts frog setup installed follow the release.
-        FrogUserConfig installed = FrogUserConfig.Load(InstalledVersionsPath);
-        foreach ((string program, string title) in new[] { ("froglet-lsp", "language server"), ("froglight", "FrogLight") })
+        // After frog itself was replaced, a part that cannot be updated (a file an editor holds, a folder a scanner has) is
+        // said, not turned into a failed update: what was replaced stays replaced, and a second run finishes the rest.
+        string? problem = null;
+        try
         {
-            if (Installed(program) is null || installed.Get(program) is not { } version)
-                continue;
-            if (!FrogToolchain.IsNewer(release.Version, version) && !force)
-                continue;
-            if (!release.Files.ContainsKey(FrogToolchain.ArchiveName(program, FrogToolchain.RuntimeIdentifier)))
-                continue;
-            if (Confirm($"Update {title} {version} → {release.Version}?"))
-                done.Add(await InstallProgram(source, program, title, release));
+            // The parts frog setup installed follow the release.
+            FrogUserConfig installed = FrogUserConfig.Load(InstalledVersionsPath);
+            foreach ((string program, string title) in new[] { ("froglet-lsp", "language server"), ("froglight", "FrogLight") })
+            {
+                if (Installed(program) is null || installed.Get(program) is not { } version)
+                    continue;
+                if (!FrogToolchain.IsNewer(release.Version, version) && !force)
+                    continue;
+                if (!release.Files.ContainsKey(FrogToolchain.ArchiveName(program, FrogToolchain.RuntimeIdentifier)))
+                    continue;
+                if (Confirm($"Update {title} {version} → {release.Version}?"))
+                    done.Add(await InstallProgram(source, program, title, release));
+            }
+            if (FindVsCode() is { } code && await InstalledExtensionVersion(code) is { } extension &&
+                release.Extension is { } offered && (FrogToolchain.IsNewer(offered.Version, extension) || force) &&
+                Confirm($"Update the VS Code extension {extension} → {offered.Version}?"))
+            {
+                using TemporaryFolder work = new();
+                await InstallExtension(code, await source.FetchAsync(release, offered.Name, work.Path));
+                done.Add($"VS Code extension {offered.Version} (reload VS Code's windows)");
+            }
         }
-        if (FindVsCode() is { } code && await InstalledExtensionVersion(code) is { } extension &&
-            release.Extension is { } offered && (FrogToolchain.IsNewer(offered.Version, extension) || force) &&
-            Confirm($"Update the VS Code extension {extension} → {offered.Version}?"))
+        catch (Exception exception) when (done.Count > 0 && exception is IOException or UnauthorizedAccessException)
         {
-            using TemporaryFolder work = new();
-            await InstallExtension(code, await source.FetchAsync(release, offered.Name, work.Path));
-            done.Add($"VS Code extension {offered.Version} (reload VS Code's windows)");
+            problem = FrogFormat.Describe(exception);
         }
 
         if (done.Count > 0)
             Succeed("frog update --self", done);
+        if (problem is not null)
+            Warn("the rest of the update stopped: " + problem + " (frog update --self again finishes it)");
         return 0;
     }
 

@@ -390,6 +390,12 @@ public static class FrogFormat
     private static string Decimal(double value, string format) =>
         value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>An exception's message, or what it is when the system gave none (an I/O error can come with an empty text).</summary>
+    public static string Describe(Exception exception) =>
+        string.IsNullOrWhiteSpace(exception.Message)
+            ? $"{exception.GetType().Name} (0x{exception.HResult:X8})"
+            : exception.Message.Trim();
+
     public static string Bytes(long bytes) => bytes switch
     {
         < 1024 => $"{bytes} B",

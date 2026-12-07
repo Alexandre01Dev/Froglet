@@ -80,7 +80,7 @@ public static class FrogCommandLine
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            cli.Fail("File access error", exception.Message, null);
+            cli.Fail("File access error", FrogFormat.Describe(exception), null);
             return Cli.FailureExitCode;
         }
     }

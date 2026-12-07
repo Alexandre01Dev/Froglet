@@ -169,6 +169,15 @@ public sealed class ProjectWindowHardeningTests : IDisposable
         Assert.Contains(other, refused.Message);
     }
 
+    [Fact]
+    public void AnIoErrorThatComesWithNoTextIsStillSaid()
+    {
+        // frog update --self printed "File access error" and nothing else once, after it had replaced frog and the language server.
+        Assert.Equal("IOException (0x80070020)", FrogFormat.Describe(new IOException("", unchecked((int)0x80070020))));
+        Assert.Equal("UnauthorizedAccessException (0x80070005)", FrogFormat.Describe(new UnauthorizedAccessException("  ", unchecked((int)0x80070005))));
+        Assert.Equal("The process cannot access the file.", FrogFormat.Describe(new IOException(" The process cannot access the file.\n")));
+    }
+
     private byte[] Pack(string version, string note)
     {
         string folder = Path.Combine(_root, "pack-" + Guid.NewGuid().ToString("N")[..8]);
