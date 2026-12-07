@@ -131,10 +131,17 @@ inside the project (`Tools/FrogletLanguageServer/bin/…` beside a `Froglet.sln`
 Froglet files (`.flet`, `.fletx`, `.fleti`, `project.pad`) open in a split editor, as Markdown files do: the code,
 and Tadpole, the graph of [pond](../../Docs/froglet/pond-graph.md), beside it. The graph is hidden at first: the
 layout buttons at the top right of the editor, or **Pond: Open Graph to the Side** (the editor's context menu, the
-Tools menu, or Find Action), show it; the layout you chose last is the one the project's files open with. The graph
-shows the wires of the file by default and follows its cursor; the page's own picker switches to the module, the
-project map or the symbol under the cursor, and the choice is kept for the project. Clicking a node opens its file
-at its line. The graph takes the IDE's colours and font.
+Tools menu, or Find Action), show it; the layout you chose last is the one the project's files open with. By default the
+graph shows **the function under the cursor**, not the file: with the cursor in a function's signature (or between
+two functions) the function sits in the middle, who calls it on the left and what it calls on the right; with the
+cursor in its body, its statements are drawn with their control and data flow, the statement at the cursor lit. It
+follows the cursor (150 ms after it stops moving). The page's own picker (Function, File, Module, Map) switches to the
+file's wires, the module or the project map, and the choice is kept for the project. Clicking a box opens its file at
+its line. The graph takes the IDE's colours (background, text, accent, border, muted) and font.
+
+When pond does not serve the editor page (an old pond, a page that is not installed) or the page says nothing for six
+seconds, the panel says so, with the pond version (`pond --version`, also in the IDE log) and the hint to update with
+`frog tool install frogengine.pond`, and a **Retry** button that starts a fresh pond, instead of staying blank. (The graph is a tab of the split editor, which has no title of its own to name the function in, unlike VS Code's panel.)
 
 The plugin starts one `pond view --serve --json --project <root>` per project root when a graph is first shown, from
 your home folder, and stops it with the project, or five minutes after the last graph of that root closes. pond is

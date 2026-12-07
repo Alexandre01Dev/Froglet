@@ -32,6 +32,7 @@ import com.intellij.ui.jcef.JBCefBrowser;
 import com.intellij.ui.jcef.JBCefBrowserBase;
 import com.intellij.ui.jcef.JBCefJSQuery;
 import com.intellij.util.Alarm;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.JBUI;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
@@ -73,10 +74,15 @@ import org.jetbrains.annotations.Nullable;
  * shown, sends the page the IDE's theme and this file's cursor, and opens what the page asks to open once it has
  * checked that the file is in the project and in its content roots. Nothing from the page runs a command or opens a
  * URL; the browser loads only the shell and pond's own address.
+ *
+ * <p>The page starts on the function under the cursor ({@link PondProtocol#DEFAULT_VIEW}). A pond with no editor page,
+ * or a page that says nothing in {@link PondPage#READY_TIMEOUT_MS}, is said in the panel with a Retry button, not left
+ * blank.
  */
 public final class PondGraphEditor extends UserDataHolderBase implements FileEditor {
 
     static final String VIEW_KEY = "froglet.pond.view";
+    static final int FOLLOW_DELAY_MS = 150;
     private static final Logger LOG = Logger.getInstance(PondGraphEditor.class);
     private static final int MESSAGES_PER_SECOND = 30;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -85,6 +91,7 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
     private final VirtualFile file;
     private final JPanel panel = new JPanel(new BorderLayout());
     private final Alarm followAlarm;
+    private final Alarm readyAlarm;
     private final ArrayDeque<Long> recent = new ArrayDeque<>();
     private @Nullable TextEditor textEditor;
     private @Nullable Path projectRoot;
@@ -92,6 +99,10 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
     private boolean started;
     private boolean ready;
     private boolean disposed;
+    /** The server did not serve a page: Retry starts a new pond rather than asking the same one again. */
+    private boolean stale;
+    /** Counts browsers, so that an answer for a browser that was closed meanwhile is dropped. */
+    private int generation;
     private @Nullable JBCefBrowser browser;
     private @Nullable JBCefJSQuery query;
     private volatile @Nullable String shellHtml;
@@ -104,6 +115,7 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
         this.project = project;
         this.file = file;
         this.followAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD, this);
+        this.readyAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD, this);
         panel.addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && panel.isShowing() && !started) {
                 start();
@@ -122,7 +134,7 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
             @Override
             public void caretPositionChanged(@NotNull CaretEvent event) {
                 followAlarm.cancelAllRequests();
-                followAlarm.addRequest(PondGraphEditor.this::sendFollow, 150);
+                followAlarm.addRequest(PondGraphEditor.this::sendFollow, FOLLOW_DELAY_MS);
             }
         }, this);
     }
@@ -190,9 +202,80 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
             if (error != null) {
                 failed(error instanceof CompletionException && error.getCause() != null ? error.getCause() : error);
             } else {
-                load(server);
+                checkPage(server);
             }
         }));
+    }
+
+    /**
+     * Asks the server (off the event thread) whether pond has the editor page before the browser is made: an old pond
+     * or a page that is not installed is said in the panel, not shown as a blank one. A pond that does not answer the
+     * question is still given the page, and waited for ({@link #armReady}).
+     */
+    private void checkPage(PondServer server) {
+        int mine = generation;
+        Path root = projectRoot;
+        status("pond is running; asking it for its page…");
+        AppExecutorUtil.getAppExecutorService().execute(() -> {
+            String version = root != null ? PondServerService.getInstance(project).version(root) : null;
+            String problem = null;
+            try {
+                JsonObject info = PondPage.info(server.origin(), server.token);
+                LOG.info("pond " + (version != null ? version : "(version unknown)") + ": page "
+                    + (info.has("page") ? info.get("page") : "?") + ", ops: "
+                    + (info.has("ops") ? info.get("ops") : "?"));
+                problem = PondPage.problemWith(version, info);
+            } catch (PondPage.AskFailure error) {
+                LOG.info("pond did not answer info (" + error.getMessage() + "); the page is shown, and waited for.");
+            }
+            String found = problem;
+            laterOnEdt(() -> {
+                if (mine != generation) {
+                    return;
+                }
+                if (found != null) {
+                    LOG.info("pond: " + found);
+                    stale = true;
+                    status(found, new Button("Retry", this::retry));
+                } else {
+                    load(server);
+                }
+            });
+        });
+    }
+
+    /** The page has {@link PondPage#READY_TIMEOUT_MS} to say {@code ready}: else the panel says why, with Retry. */
+    private void armReady(PondServer server) {
+        int mine = generation;
+        readyAlarm.cancelAllRequests();
+        readyAlarm.addRequest(() -> readyTimedOut(server, mine), (int) PondPage.READY_TIMEOUT_MS);
+    }
+
+    private void readyTimedOut(PondServer server, int mine) {
+        if (disposed || ready || mine != generation) {
+            return;
+        }
+        Path root = projectRoot;
+        AppExecutorUtil.getAppExecutorService().execute(() -> {
+            String version = root != null ? PondServerService.getInstance(project).version(root) : null;
+            JsonObject info = null;
+            PondPage.AskFailure askError = null;
+            try {
+                info = PondPage.info(server.origin(), server.token);
+            } catch (PondPage.AskFailure error) {
+                askError = error;
+            }
+            String message = PondPage.silenceMessage(version, info, askError, PondPage.READY_TIMEOUT_MS);
+            laterOnEdt(() -> {
+                if (ready || mine != generation) {
+                    return;
+                }
+                LOG.info("pond: the page did not say ready in " + PondPage.READY_TIMEOUT_MS + " ms: " + message);
+                closeBrowser();
+                stale = true;
+                status(message, new Button("Retry", this::retry));
+            });
+        });
     }
 
     private void retry() {
@@ -204,6 +287,11 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
             PondServerService service = PondServerService.getInstance(project);
             service.release(projectRoot);
             service.forget(projectRoot);
+        }
+        if (stale && projectRoot != null) {
+            // The server that did not serve a page may be the old pond still running: the next one starts afresh.
+            stale = false;
+            PondServerService.getInstance(project).discard(projectRoot);
         }
         acquired = false;
         started = false;
@@ -311,10 +399,13 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
         panel.revalidate();
         panel.repaint();
         created.loadURL(PondShell.URL);
+        armReady(server);
     }
 
     private void closeBrowser() {
         ready = false;
+        generation++;
+        readyAlarm.cancelAllRequests();
         if (query != null) {
             Disposer.dispose(query);
             query = null;
@@ -455,6 +546,7 @@ public final class PondGraphEditor extends UserDataHolderBase implements FileEdi
         switch (message.get("type").getAsString()) {
             case "ready" -> {
                 ready = true;
+                readyAlarm.cancelAllRequests();
                 send(PondProtocol.hello());
                 send(PondProtocol.view(PropertiesComponent.getInstance(project).getValue(VIEW_KEY,
                     PondProtocol.DEFAULT_VIEW)));

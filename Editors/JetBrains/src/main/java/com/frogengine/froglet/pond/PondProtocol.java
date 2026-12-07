@@ -30,8 +30,12 @@ public final class PondProtocol {
     public static final int PROTOCOL = 1;
     public static final int MAX_MESSAGE = 16384;
     public static final int MAX_SERVE_LINE = 65536;
-    public static final List<String> VIEWS = List.of("file", "module", "map", "symbol");
-    public static final String DEFAULT_VIEW = "file";
+    /**
+     * The views Tadpole offers, and the default one: the function under the cursor (that function, who calls it and
+     * what it calls; its inside when the cursor is in its body). {@code symbol} is kept for a project that remembers it.
+     */
+    public static final List<String> VIEWS = List.of("function", "file", "module", "map", "symbol");
+    public static final String DEFAULT_VIEW = "function";
 
     private static final long MAX_LINE = 10_000_000L;
     private static final long MAX_COLUMN = 100_000L;

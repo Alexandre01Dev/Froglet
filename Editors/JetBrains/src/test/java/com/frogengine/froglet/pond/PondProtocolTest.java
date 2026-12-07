@@ -145,7 +145,11 @@ public final class PondProtocolTest {
     @Test
     public void builtMessagesKeepToTheRules() {
         // A view that breaks the rules falls back to the default one.
-        assertEquals("file", JsonParser.parseString(PondProtocol.view("project map")).getAsJsonObject().get("view")
+        assertEquals("function", JsonParser.parseString(PondProtocol.view("project map")).getAsJsonObject().get("view")
+            .getAsString());
+        assertEquals("function", JsonParser.parseString(PondProtocol.view(null)).getAsJsonObject().get("view")
+            .getAsString());
+        assertEquals("file", JsonParser.parseString(PondProtocol.view("file")).getAsJsonObject().get("view")
             .getAsString());
         // A font that could break out of the page's CSS is left out; a size out of range too.
         Map<String, String> colors = Map.of("background", "#000", "foreground", "#fff", "accent", "#00f",
@@ -162,6 +166,32 @@ public final class PondProtocolTest {
         assertFalse(follow.has("file"));
         assertEquals(1, follow.get("line").getAsInt());
         assertEquals(100_000, follow.get("column").getAsInt());
+    }
+
+    @Test
+    public void theFunctionViewIsTheDefaultOneAndThePageMayOfferItFirst() {
+        assertEquals("function", PondProtocol.DEFAULT_VIEW);
+        assertEquals(List.of("function", "file", "module", "map", "symbol"), PondProtocol.VIEWS);
+        assertEquals("function", JsonParser.parseString(PondProtocol.view("function")).getAsJsonObject().get("view")
+            .getAsString());
+        String ready = "{\"pond\":1,\"type\":\"ready\",\"protocol\":1,\"views\":[\"function\",\"file\",\"module\","
+            + "\"map\",\"symbol\"]}";
+        assertTrue(PondProtocol.check(PondProtocol.Direction.PAGE_TO_HOST, ready).ok());
+        // Every view the plugin knows is a name the protocol takes, in both directions.
+        for (String view : PondProtocol.VIEWS) {
+            assertTrue(view, PondProtocol.check(PondProtocol.Direction.HOST_TO_PAGE,
+                "{\"pond\":1,\"type\":\"view\",\"view\":\"" + view + "\"}").ok());
+            assertTrue(view, PondProtocol.check(PondProtocol.Direction.PAGE_TO_HOST,
+                "{\"pond\":1,\"type\":\"viewChanged\",\"view\":\"" + view + "\"}").ok());
+        }
+    }
+
+    @Test
+    public void theSharedCasesNameTheFunctionView() throws IOException {
+        String cases = Files.readString(PondFixtures.protocol().resolve("host-to-page.json"), StandardCharsets.UTF_8)
+            + Files.readString(PondFixtures.protocol().resolve("page-to-host.json"), StandardCharsets.UTF_8);
+        assertTrue(cases.contains("\"view\": \"function\""));
+        assertTrue(cases.contains("\"function\", \"file\", \"module\", \"map\", \"symbol\""));
     }
 
     @Test(expected = IllegalStateException.class)
