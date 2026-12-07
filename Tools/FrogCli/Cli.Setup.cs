@@ -13,7 +13,7 @@ namespace Froglet.Cli;
 /// </summary>
 internal sealed partial class Cli
 {
-    private static readonly string[] SetupComponents = ["registry", "lsp", "vscode", "froglight"];
+    private static readonly string[] SetupComponents = ["registry", "lsp", "vscode", "froglight", "pond"];
 
     private enum Health { Ok, Missing, Optional }
 
@@ -74,6 +74,7 @@ internal sealed partial class Cli
             CheckExtension(code, extensionVersion),
             CheckFrogLight(),
             CheckProjectWindow(),
+            await CheckPond(),
             CheckCompiler(),
             .. CheckIdes(),
         ];
@@ -285,6 +286,7 @@ internal sealed partial class Cli
                     "lsp" => await SetupLanguageServer(source, force),
                     "vscode" => await SetupExtension(source, force),
                     "froglight" => await SetupFrogLight(source, force),
+                    "pond" => await SetupPond(force),
                     _ => null
                 };
                 if (result is not null)
@@ -317,7 +319,7 @@ internal sealed partial class Cli
     {
         string? only = _args.Value("only");
         if (only is null)
-            return [.. SetupComponents];
+            return [.. SetupComponents.Where(component => component != "pond" || !_args.Flag("no-pond"))];
         HashSet<string> selected = new(StringComparer.Ordinal);
         foreach (string part in only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -340,6 +342,7 @@ internal sealed partial class Cli
         "lsp" => "the language server",
         "vscode" => "the VS Code extension",
         "froglight" => "FrogLight",
+        "pond" => "pond",
         _ => component
     };
 
