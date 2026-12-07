@@ -53,7 +53,7 @@ A view is a short name: `function` (the function under the cursor: that function
 its statements when the cursor is in its body; it uses `follow`'s `line` and `column`), `file` (the wires of the
 current file), `module`, `map` (the project map), `symbol` (the symbol under the cursor, kept for an editor that
 remembers it); other names match `^[a-z][A-Za-z0-9-]{0,31}$`, at most 16 of them. Which view an editor starts on is its
-own choice, made with its first `view` message: VS Code starts on `function`.
+own choice, made with its first `view` message: VS Code and JetBrains start on `function`.
 
 Order: the page sends `ready` once it listens. The editor answers `hello`, then `view` (the one kept for the
 workspace), `theme`, and `follow` for the active editor; then `follow` on every editor or cursor change (debounced) and
