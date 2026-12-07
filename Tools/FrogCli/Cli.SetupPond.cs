@@ -141,6 +141,11 @@ internal sealed partial class Cli
             {
                 code = await RunChild("tool", "install", PondPackage);
             }
+            catch (FrogPackageException exception)
+            {
+                RestoreOlderPond(backup);
+                throw new FrogPackageException(exception.Message, (exception.Hint is null ? "" : exception.Hint + " ") + PondInstallHint());
+            }
             catch
             {
                 RestoreOlderPond(backup);
