@@ -10,7 +10,7 @@ import Text.SourceText.{SourceText};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, CompilationUnitSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, VariableDeclarationSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, MatchStatementSyntax, MatchArmSyntax, MatchPatternSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, AnonymousFunctionExpressionSyntax, EventDeclarationSyntax, ParameterSyntax, ReturnStatementSyntax, ThrowStatementSyntax, BreakStatementSyntax, ContinueStatementSyntax, ExpressionStatementSyntax, ThrowExpressionSyntax, ParenthesizedExpressionSyntax, IsExpressionSyntax, BinaryExpressionSyntax, UnaryExpressionSyntax, LiteralExpressionSyntax, NameExpressionSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, AssignmentExpressionSyntax, ReferenceExpressionSyntax, IndexExpressionSyntax, CallExpressionSyntax, IfExpressionSyntax, MatchExpressionSyntax, TypePatternSyntax, MatchBindingPatternSyntax, RecordFieldPatternSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, CompilationUnitSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, VariableDeclarationSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, MatchStatementSyntax, MatchArmSyntax, MatchPatternSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, AnonymousFunctionExpressionSyntax, EventDeclarationSyntax, ParameterSyntax, ReturnStatementSyntax, ThrowStatementSyntax, BreakStatementSyntax, ContinueStatementSyntax, ExpressionStatementSyntax, ThrowExpressionSyntax, ParenthesizedExpressionSyntax, IsExpressionSyntax, BinaryExpressionSyntax, UnaryExpressionSyntax, LiteralExpressionSyntax, NameExpressionSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, AssignmentExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, IndexExpressionSyntax, CallExpressionSyntax, IfExpressionSyntax, MatchExpressionSyntax, TypePatternSyntax, MatchBindingPatternSyntax, RecordFieldPatternSyntax, TypeReferenceSyntax};
 import Compilation.Semantics.ControlFlowAnalyzer.{ControlFlowAnalyzer};
 
 /// One fact the narrowing analysis established: inside `region`, `path` (a local or parameter name, or
@@ -809,6 +809,18 @@ export class FunctionWalker {
             this.statement(loop.body);
         } else if (statement is ForStatementSyntax forLoop) {
             this.expression(forLoop.collection);
+            // for (item in x?): x is not null in the body, as in `if (x != null)`. Over a Result operand the fact
+            // removes nothing, so the compiler's choice between the two readings of `?` does not matter here.
+            if (forLoop.awaitKeyword == null) {
+                if (forLoop.collection is ResultPropagationExpressionSyntax propagation) {
+                    String? sourcePath = FletNarrowingAnalysis.pathOf(propagation.expression);
+                    if (sourcePath != null && sourcePath != forLoop.identifier.text && sourcePath != forLoop.getValueIdentifier()?.text) {
+                        List<Narrowing> sourceNarrowings = [];
+                        sourceNarrowings.add(Narrowing(propagation.expression, null, forLoop.collection.span()));
+                        this.narrow(sourceNarrowings, forLoop.body);
+                    }
+                }
+            }
             Set<String> loopScope = Set<String>();
             loopScope.add(forLoop.identifier.text);
             SyntaxToken? loopValue = forLoop.getValueIdentifier();

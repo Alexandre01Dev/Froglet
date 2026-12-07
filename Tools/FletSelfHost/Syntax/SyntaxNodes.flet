@@ -1788,6 +1788,30 @@ export class LoweredTypedDeclarationSyntax extends StatementSyntax {
     }
 }
 
+/// The source of a `for (item in x?)` that awaits, in its async lowering. The compiler decides by the type of `x`,
+/// which the lowering cannot know: a nullable `x` is the loop's collection, null included, and the loop runs zero
+/// times when it is null; a Result propagates as `propagation` does.
+export class LoweredOptionalSourceExpressionSyntax extends ExpressionSyntax {
+    var propagation: LoweredPropagationExpressionSyntax;
+    /// The lowered local that holds the collection.
+    var collectionName: String;
+
+    init(propagation: LoweredPropagationExpressionSyntax, collectionName: String) {
+        this.propagation = propagation;
+        this.collectionName = collectionName;
+    }
+
+    override fun kind(): SyntaxKind { return SyntaxKind.LoweredAsyncNode; }
+
+    override fun span(): TextSpan {
+        return this.propagation.span();
+    }
+
+    override fun properties(): List<SyntaxProperty> {
+        return [property("Propagation", this.propagation), property("CollectionName", this.collectionName)];
+    }
+}
+
 export class LoweredPropagationExpressionSyntax extends ExpressionSyntax {
     var operand: ExpressionSyntax;
     var questionToken: SyntaxToken;

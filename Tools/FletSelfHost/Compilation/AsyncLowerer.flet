@@ -20,7 +20,7 @@
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, VariableDeclarationSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, BreakStatementSyntax, ContinueStatementSyntax, DeferStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ThrowStatementSyntax, ThrowExpressionSyntax, IsExpressionSyntax, RangeExpressionSyntax, TypeReferenceSyntax, ParameterSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, ReturnStatementSyntax, EmitStatementSyntax, ExpressionStatementSyntax, LiteralExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, NameExpressionSyntax, ReferenceExpressionSyntax, AssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, IndexAssignmentExpressionSyntax, UnaryExpressionSyntax, BinaryExpressionSyntax, ParenthesizedExpressionSyntax, MemberAccessExpressionSyntax, IndexExpressionSyntax, SliceExpressionSyntax, CallExpressionSyntax, GenericConstructionExpressionSyntax, ListExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, AnonymousFunctionExpressionSyntax, NamedArgumentSyntax, LoweredAwaitStatementSyntax, LoweredTypedDeclarationSyntax, LoweredPropagationExpressionSyntax, LoweredCompletionStatementSyntax, LoweredRootReturnStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationPart, LoweredIterationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredCheckStatementSyntax, LoweredAwaitedValueStatementSyntax, AwaitExpressionSyntax, CastExpressionSyntax, ChildBlockSyntax, MatchPatternSyntax, MatchBindingPatternSyntax, EnumVariantPatternSyntax, IfExpressionSyntax, MatchArmSyntax, MatchStatementSyntax, MatchExpressionSyntax, MoveExpressionSyntax, RecordWithExpressionSyntax, ResultPropagationExpressionSyntax, SyntaxProperty};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, VariableDeclarationSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, BreakStatementSyntax, ContinueStatementSyntax, DeferStatementSyntax, UsingStatementSyntax, TryStatementSyntax, CatchClauseSyntax, FinallyClauseSyntax, ThrowStatementSyntax, ThrowExpressionSyntax, IsExpressionSyntax, RangeExpressionSyntax, TypeReferenceSyntax, ParameterSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, ReturnStatementSyntax, EmitStatementSyntax, ExpressionStatementSyntax, LiteralExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, NameExpressionSyntax, ReferenceExpressionSyntax, AssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, IndexAssignmentExpressionSyntax, UnaryExpressionSyntax, BinaryExpressionSyntax, ParenthesizedExpressionSyntax, MemberAccessExpressionSyntax, IndexExpressionSyntax, SliceExpressionSyntax, CallExpressionSyntax, GenericConstructionExpressionSyntax, ListExpressionSyntax, MapEntrySyntax, MapExpressionSyntax, AnonymousFunctionExpressionSyntax, NamedArgumentSyntax, LoweredAwaitStatementSyntax, LoweredTypedDeclarationSyntax, LoweredPropagationExpressionSyntax, LoweredCompletionStatementSyntax, LoweredRootReturnStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredIterationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredCheckStatementSyntax, LoweredAwaitedValueStatementSyntax, AwaitExpressionSyntax, CastExpressionSyntax, ChildBlockSyntax, MatchPatternSyntax, MatchBindingPatternSyntax, EnumVariantPatternSyntax, IfExpressionSyntax, MatchArmSyntax, MatchStatementSyntax, MatchExpressionSyntax, MoveExpressionSyntax, RecordWithExpressionSyntax, ResultPropagationExpressionSyntax, SyntaxProperty};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 
 export class AsyncLowerer {
@@ -467,7 +467,14 @@ export class AsyncLowerer {
         } else {
             String collection = this.freshName("collection");
             String version = this.freshName("version");
-            ExpressionSyntax source = this.rewriteExpression(loop.collection, context, JumpState(0, 0));
+            // for (item in x?): the compiler reads the `?` by the type of x, which is not known here.
+            ExpressionSyntax source = loop.collection;
+            if (loop.collection is ResultPropagationExpressionSyntax optionalSource) {
+                ExpressionSyntax sourceOperand = this.rewriteExpression(optionalSource.expression, context, JumpState(0, 0));
+                source = LoweredOptionalSourceExpressionSyntax(this.lowerPropagation(optionalSource, sourceOperand, context), collection);
+            } else {
+                source = this.rewriteExpression(loop.collection, context, JumpState(0, 0));
+            }
             output.add(LoweredTypedDeclarationSyntax(identifier(collection, loop.collection.span()), source, source));
             output.add(makeConst(version, LoweredIterationExpressionSyntax(LoweredIterationPart.Version, collection, null, null, loop.collection.span(), loop.identifier.span()), span));
             output.add(makeVar(index, intLiteral(0, span), span));
@@ -1463,7 +1470,7 @@ export class AsyncLowerer {
     }
 
     // `x?` in an async function: an Err completes the function's Future with that Err and leaves.
-    fun lowerPropagation(propagation: ResultPropagationExpressionSyntax, operand: ExpressionSyntax, context: Context): ExpressionSyntax {
+    fun lowerPropagation(propagation: ResultPropagationExpressionSyntax, operand: ExpressionSyntax, context: Context): LoweredPropagationExpressionSyntax {
         String error = this.freshName("propagated");
         TextSpan span = propagation.questionToken.span();
         BlockStatementSyntax onError = makeBlock(context.returnTransfer.run(context, name(error, span), span), span);

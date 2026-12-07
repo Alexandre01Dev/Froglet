@@ -132,6 +132,12 @@ Changes on main since then, in a part ported or to be ported:
 | b9c6c498 | feat/froglet-tracy merged: std.trace's plot and frame natives (StandardTraceModule); the C backend's Tracy instrumentation (CFunctionEmitter, FletCCompiler, FletCDom, froglet-tracy.h) | nothing to port: the port reads native functions from the host's surface, and the C backend is not part of it |
 | 69b83b22 | feat/caps-forbid merged: the manifest's `forbid` lines (FletProjectForbids, FletProjectForbidsReader, FletProjectManifest.Forbids); SourceModuleGraph.CheckForbidden (FLET1739); FletInstalledPackageSet.Load refuses a forbidden package (FLET1747) | yes: FletProjectForbids's lookups and FletProjectManifest.forbids (ProjectSystem/FletProjectManifest.flet), checkForbidden and its helpers (SourceModuleGraph.flet). Not exercised by the parity tests: neither side reads a manifest there, and the port has no manifest reader. Not ported: the reader, the installer's side, FLET1747 (FletInstalledPackageSet.Load is not ported) |
 
+Ported on the branch that makes the change (the porting rule below), so already in the port when the branch lands:
+
+| Branch | Change | Ported |
+|---|---|---|
+| feat/for-optional-source | `for (item in x?)`, an optional iteration source (spec ?9.2): over a nullable `x` the loop runs when it is not null and zero times when it is; the operand's type decides between it and Result propagation; FLET1474 for an operand that is never null. Compiler: BytecodeCompiler.OptionalSources.cs (new), CompileForStatement, CompileLoweredIteration, FletNarrowingAnalysis's `for` case, AsyncLowerer.LowerFor, LoweredOptionalSourceExpressionSyntax (new). Test input: Tests/Froglet.Corpus/programs/for-optional-source.flet (96 corpus programs now) and the literals of OptionalForSourceTests.cs, which hold the async cases | yes: BytecodeCompiler.flet (the OptionalSources.cs section, compileForStatement, compileLoweredIteration and the lowered-expression dispatch), Semantics/FletNarrowingAnalysis.flet, AsyncLowerer.flet (lowerFor; lowerPropagation now returns the lowered node), Syntax/SyntaxNodes.flet. Identical bytecode to C# on the corpus program and on the test literals (?Parity) |
+
 Announced by branches in flight, not on main yet:
 
 | Branch | What it changes in a ported or to-be-ported part |

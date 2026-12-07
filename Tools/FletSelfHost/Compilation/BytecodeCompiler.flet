@@ -35,7 +35,7 @@ import Runtime.FletNumericType.{FletNumericType};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Runtime.FletValue.{FletLengthUnit, FletLength, FletValueKind, FletValue};
 import Syntax.SyntaxKind.{SyntaxKind};
-import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
+import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -2596,7 +2596,30 @@ export class BytecodeCompiler {
             return;
         }
 
-        String collectionType = this.inferExpressionType(forStatement.collection);
+        // for (item in x?) reads the `?` by the type of x: a nullable x is an optional source (the loop is skipped when
+        // it is null); a Result or a dynamic x propagates as ever; one that is never null is FLET1474.
+        ExpressionSyntax source = forStatement.collection;
+        String? optionalType = null;
+        Bool neverIterated = false;
+        ExpressionSyntax? sourceOperand = BytecodeCompiler.getOptionalSourceOperand(source);
+        if (sourceOperand != null) {
+            ReadOptionalSourceResult read = this.readOptionalSource(sourceOperand);
+            if (read.reading == OptionalSourceReading.Optional) {
+                optionalType = read.operandType;
+                source = sourceOperand;
+            } else if (read.reading == OptionalSourceReading.NeverNull) {
+                this.reportNeverNullSource(sourceOperand, read.operandType);
+                source = sourceOperand;
+                neverIterated = read.operandType == FletTypeFacts.nullType;
+            }
+        }
+
+        String collectionType = FletTypeFacts.any;
+        if (optionalType != null) {
+            collectionType = FletTypeFacts.getNonNullableTypeName(optionalType);
+        } else if (!neverIterated) {
+            collectionType = this.inferExpressionType(source);
+        }
         String runtimeCollectionType = FletTypeFacts.getRuntimeTypeName(collectionType);
         String? iterableItemType = BytecodeCompiler.isIterableElementCollection(collectionType);
         Bool isIterableElementCollection = iterableItemType != null;
@@ -2611,7 +2634,22 @@ export class BytecodeCompiler {
         VariableSymbol version = this.allocateTemporary("version", FletTypeFacts.int);
         VariableSymbol index = this.allocateTemporary("index", FletTypeFacts.int);
 
-        this.compileExpression(forStatement.collection);
+        Int skipLoop = -1;
+        if (optionalType != null) {
+            // Evaluated once: a null source skips the loop, anything else is iterated as the plain for-in does.
+            VariableSymbol optional = this.allocateTemporary("optional", optionalType);
+            this.compileExpression(source);
+            this.emitStore(optional, source.span());
+            this.emitLoad(optional, source.span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), source.span());
+            this.emitOp(OpCode.NotEqual, source.span());
+            skipLoop = this.emitJump(OpCode.JumpIfFalse, forStatement.collection.span());
+            this.emitLoad(optional, source.span());
+            // Not null here, and said so in the code: the typed tiers hold the collection as a T, not a T?.
+            this.emitTypeCheck(collectionType, source.span());
+        } else {
+            this.compileExpression(source);
+        }
         this.emitStore(collection, forStatement.collection.span());
         this.emitLoad(collection, forStatement.collection.span());
         this.emitOp(OpCode.GetIterationVersion, forStatement.collection.span());
@@ -2647,6 +2685,9 @@ export class BytecodeCompiler {
         }
         VariableSymbol item = this.allocateTemporary("item", itemType);
         loopScope[forStatement.identifier.text] = item;
+        if (optionalType != null) {
+            this.bindOptionalSourceInBody(forStatement, source, collection, loopScope);
+        }
 
         this.emitLoad(collection, forStatement.collection.span());
         this.emitLoad(index, forStatement.identifier.span());
@@ -2682,6 +2723,9 @@ export class BytecodeCompiler {
         this.emitOp(OpCode.Jump, loopStart, forStatement.span());
         this.popLoop(loopContext, this.instructions.length);
         this.patchJump(jumpToEnd, this.instructions.length);
+        if (skipLoop >= 0) {
+            this.patchJump(skipLoop, this.instructions.length);
+        }
     }
 
     fun compileRangeForStatement(forStatement: ForStatementSyntax, range: RangeExpressionSyntax) {
@@ -7146,6 +7190,10 @@ export class BytecodeCompiler {
             this.compileLoweredPropagation(propagation);
             return true;
         }
+        if (expression is LoweredOptionalSourceExpressionSyntax optionalSource) {
+            this.compileLoweredOptionalSource(optionalSource);
+            return true;
+        }
         if (expression is LoweredIterationExpressionSyntax iteration) {
             this.compileLoweredIteration(iteration);
             return true;
@@ -7167,12 +7215,15 @@ export class BytecodeCompiler {
         if (expression is LoweredPropagationExpressionSyntax propagation) {
             return this.inferResultPropagationType(propagation.operand);
         }
+        if (expression is LoweredOptionalSourceExpressionSyntax optionalSource) {
+            return this.inferLoweredOptionalSourceType(optionalSource);
+        }
         if (expression is LoweredIterationExpressionSyntax item) {
             if (item.part == LoweredIterationPart.Item) {
-                return this.getIterationItemType(this.getLoweredSymbolType(item.collectionName));
+                return this.getIterationItemType(this.getLoweredCollectionType(item.collectionName));
             }
             if (item.part == LoweredIterationPart.Value) {
-                return BytecodeCompiler.tryGetIterationValueType(this.getLoweredSymbolType(item.collectionName)) ?? FletTypeFacts.any;
+                return BytecodeCompiler.tryGetIterationValueType(this.getLoweredCollectionType(item.collectionName)) ?? FletTypeFacts.any;
             }
             return FletTypeFacts.int;
         }
@@ -7399,7 +7450,8 @@ export class BytecodeCompiler {
 
     fun compileLoweredIteration(node: LoweredIterationExpressionSyntax) {
         VariableSymbol collection = this.lookupLoweredName(node.collectionName);
-        String collectionType = this.getLoweredSymbolType(node.collectionName);
+        String collectionType = this.getLoweredCollectionType(node.collectionName);
+        Bool optional = this.optionalSourceNames.contains(node.collectionName);
         if (node.part == LoweredIterationPart.Version) {
             String runtimeCollectionType = FletTypeFacts.getRuntimeTypeName(collectionType);
             if (runtimeCollectionType != FletTypeFacts.any && runtimeCollectionType != FletTypeFacts.list &&
@@ -7407,12 +7459,26 @@ export class BytecodeCompiler {
                 this.report("FLET1219", "Cannot iterate over '${collectionType}'. A for-in collection must be a List, Map, Set or " +
                     "Deque.", node.collectionSpan);
             }
+            Int versionToZero = -1;
+            if (optional) {
+                versionToZero = this.emitZeroWhenNullStart(collection, node.collectionSpan);
+            }
             this.emitLoad(collection, node.collectionSpan);
             this.emitOp(OpCode.GetIterationVersion, node.collectionSpan);
+            if (optional) {
+                this.emitZeroWhenNullEnd(versionToZero, node.collectionSpan);
+            }
         } else if (node.part == LoweredIterationPart.Count) {
+            Int countToZero = -1;
+            if (optional) {
+                countToZero = this.emitZeroWhenNullStart(collection, node.collectionSpan);
+            }
             this.emitLoad(collection, node.collectionSpan);
             this.emitLoad(this.lookupLoweredName(node.versionName as String), node.collectionSpan);
             this.emitOp(OpCode.GetIterationCount, node.collectionSpan);
+            if (optional) {
+                this.emitZeroWhenNullEnd(countToZero, node.collectionSpan);
+            }
         } else if (node.part == LoweredIterationPart.Value) {
             // FLET1473 unless the collection is a map; one that is not iterable at all has its FLET1219.
             String runtimeCollectionType = FletTypeFacts.getRuntimeTypeName(collectionType);
@@ -13295,6 +13361,153 @@ export class BytecodeCompiler {
         }
         module.newtypes[importValue.localName] = imported;
     }
+    // ==== Froglet/Compilation/BytecodeCompiler.OptionalSources.cs ====
+    // An optional iteration source, `for (item in x?)` (spec ?9.2): when `x` is `T?` the loop runs over `x` if it is
+    // not null and does not run when it is. The postfix `?` keeps its meaning for a Result; the operand's static type
+    // decides which reading a for source has. It is a lowering onto the iteration the compiler already emits:
+    // `{ tmp = x; if (tmp != null) { for (item in tmp) ... } }`, with no instruction of its own. The narrowing of `x`
+    // inside the body is the narrowing analysis's (FletNarrowingAnalysis). OptionalSourceReading is the enum below.
+
+    /// The operand of a for source written `x?`, before or after the async lowering; null otherwise.
+    static fun getOptionalSourceOperand(collection: ExpressionSyntax): ExpressionSyntax? {
+        if (collection is ResultPropagationExpressionSyntax propagation) {
+            return propagation.expression;
+        }
+        if (collection is LoweredPropagationExpressionSyntax lowered) {
+            return lowered.operand;
+        }
+        return null;
+    }
+
+    /// Which reading the postfix `?` of a for source has, from the operand's static type: a nullable type is the
+    /// optional source, a Result or a dynamic (`Any`) operand propagates as it always did, anything else is never null.
+    fun readOptionalSource(operand: ExpressionSyntax): ReadOptionalSourceResult {
+        String operandType = this.inferExpressionType(operand);
+        if (operandType == FletTypeFacts.nullType) {
+            return ReadOptionalSourceResult(OptionalSourceReading.NeverNull, operandType);
+        }
+        if (FletTypeFacts.isNullableType(operandType)) {
+            return ReadOptionalSourceResult(OptionalSourceReading.Optional, operandType);
+        }
+        if (operandType == FletTypeFacts.any || FletTypeFacts.tryGetResultTypes(operandType) != null) {
+            return ReadOptionalSourceResult(OptionalSourceReading.Propagation, operandType);
+        }
+        return ReadOptionalSourceResult(OptionalSourceReading.NeverNull, operandType);
+    }
+
+    /// What the body of an optional for reads under the source's own name: the variable not null, as in the then-branch
+    /// of `if (x != null)` (the compiler's non-null refinement, getNonNullConditionBinding). Where the narrowing analysis
+    /// also holds it not null over the whole body (a local or a parameter nothing assigns, no closure that could), the
+    /// body reads the loop's own copy of the collection, which no one can change either: a T where the variable
+    /// declares a T?, which is what the typed tiers need to emit the map's index and methods.
+    fun bindOptionalSourceInBody(forStatement: ForStatementSyntax, source: ExpressionSyntax, collection: VariableSymbol, loopScope: Map<String, VariableSymbol>) {
+        if (source is NameExpressionSyntax identifier) {
+            String name = identifier.identifierToken.text;
+            if (loopScope.containsKey(name)) {
+                return;
+            }
+            VariableSymbol? symbol = this.tryLookupVariable(name);
+            if (symbol == null) {
+                return;
+            }
+            if (this.holdsNarrowedSource(forStatement, name, symbol)) {
+                loopScope[name] = collection;
+                return;
+            }
+            String declared = symbol.typeName ?? symbol.inferredTypeName ?? FletTypeFacts.any;
+            String refined = FletTypeFacts.getNonNullableTypeName(declared);
+            VariableSymbol refinedSymbol = symbol.copy();
+            refinedSymbol.typeName = refined;
+            refinedSymbol.inferredTypeName = refined;
+            loopScope[name] = refinedSymbol;
+        }
+    }
+
+    fun holdsNarrowedSource(forStatement: ForStatementSyntax, name: String, symbol: VariableSymbol): Bool {
+        if (this.narrowingSuspended > 0 || symbol.storage == VariableStorage.Global || symbol.isReference) {
+            return false;
+        }
+        // A closure would capture the loop's copy as a cell of no declared type, which the typed tiers hold as Any.
+        for (node in forStatement.body.descendantsAndSelf()) {
+            if (node is AnonymousFunctionExpressionSyntax || node is FunctionDeclarationSyntax) {
+                return false;
+            }
+        }
+        TextSpan collectionSpan = forStatement.collection.span();
+        for (fact in this.currentNarrowing().findFacts(name, forStatement.body.span().start)) {
+            if (fact.test.start == collectionSpan.start && fact.test.length == collectionSpan.length && fact.excluded.length == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun reportNeverNullSource(operand: ExpressionSyntax, operandType: String) {
+        String subject = "This value";
+        if (operand is NameExpressionSyntax identifier) {
+            subject = "'${identifier.identifierToken.text}'";
+        }
+        if (operandType == FletTypeFacts.nullType) {
+            this.report("FLET1474", "A for source written 'null?' never runs: null is always null. Iterate a collection, or remove " +
+                "the loop.", operand.span());
+        } else {
+            this.report("FLET1474", "${subject} is never null here ('${operandType}'): remove the '?'. In a for source, 'x?' skips " +
+                "the loop when a nullable x is null.", operand.span());
+        }
+    }
+
+    /// The source of a for loop that awaits, in its async lowering: the operand when it is nullable (a null value
+    /// then makes the loop's version and count zero, see compileLoweredIteration), the propagated Result otherwise.
+    fun compileLoweredOptionalSource(node: LoweredOptionalSourceExpressionSyntax) {
+        ExpressionSyntax operand = node.propagation.operand;
+        ReadOptionalSourceResult read = this.readOptionalSource(operand);
+        if (read.reading == OptionalSourceReading.Optional) {
+            this.optionalSourceNames.add(node.collectionName);
+            this.compileExpression(operand);
+        } else if (read.reading == OptionalSourceReading.NeverNull) {
+            this.reportNeverNullSource(operand, read.operandType);
+            this.compileExpression(operand);
+        } else {
+            this.compileLoweredPropagation(node.propagation);
+        }
+    }
+
+    fun inferLoweredOptionalSourceType(node: LoweredOptionalSourceExpressionSyntax): String {
+        ExpressionSyntax operand = node.propagation.operand;
+        String operandType = this.inferExpressionType(operand);
+        if (this.readOptionalSource(operand).reading == OptionalSourceReading.Propagation) {
+            return this.inferResultPropagationType(operand);
+        }
+        return operandType;
+    }
+
+    /// The names of the lowered collections that hold an optional source, which may be null.
+    var optionalSourceNames: Set<String>;
+
+    /// The type a lowered iteration reads its items from: the collection's, without the null it may hold.
+    fun getLoweredCollectionType(collectionName: String): String {
+        String type = this.getLoweredSymbolType(collectionName);
+        if (this.optionalSourceNames.contains(collectionName)) {
+            return FletTypeFacts.getNonNullableTypeName(type);
+        }
+        return type;
+    }
+
+    /// Starts a lowered iteration step over an optional source: tests the collection and jumps, when it is null, to
+    /// the Int 0 that emitZeroWhenNullEnd pushes. What the caller emits between them runs for a collection.
+    fun emitZeroWhenNullStart(collection: VariableSymbol, span: TextSpan): Int {
+        this.emitLoad(collection, span);
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
+        this.emitOp(OpCode.NotEqual, span);
+        return this.emitJump(OpCode.JumpIfFalse, span);
+    }
+
+    fun emitZeroWhenNullEnd(toZero: Int, span: TextSpan) {
+        Int toEnd = this.emitJump(OpCode.Jump, span);
+        this.patchJump(toZero, this.instructions.length);
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(0)), span);
+        this.patchJump(toEnd, this.instructions.length);
+    }
     // ==== Froglet/Compilation/BytecodeCompiler.Overloads.cs ====
     // Disjoint overloads (FROGLET_SPEC.md §10, "Named constructors and disjoint overloads").
     //
@@ -19098,6 +19311,30 @@ class OverloadCandidate {
         this.display = display;
         this.declarationSpan = declarationSpan;
         this.callee = callee;
+    }
+}
+
+// ==== Froglet/Compilation/BytecodeCompiler.OptionalSources.cs ====
+
+enum OptionalSourceReading {
+    /// The source is not written with a postfix `?`.
+    None,
+    /// A nullable operand: skip the loop when it is null.
+    Optional,
+    /// A Result (or dynamic) operand: the postfix `?` propagates an error, as anywhere else.
+    Propagation,
+    /// An operand that is never null: FLET1474.
+    NeverNull
+}
+
+/// ReadOptionalSource's return value and its out parameter.
+class ReadOptionalSourceResult {
+    var reading: OptionalSourceReading;
+    var operandType: String;
+
+    init(reading: OptionalSourceReading, operandType: String) {
+        this.reading = reading;
+        this.operandType = operandType;
     }
 }
 
