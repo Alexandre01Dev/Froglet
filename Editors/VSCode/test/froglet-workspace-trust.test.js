@@ -36,7 +36,10 @@ test("processes start only where the folder's trust and the user's consent are c
       "vscode.ProcessExecution", // "Build the Server" in a froglet checkout, on the user's click, behind requireTrust
     ]],
     ["extension.js", ["vscode.ProcessExecution"]], // the Run command, behind requireTrust
-    ["pond-server.js", ["child_process.spawn"]], // `pond view --serve`, from home, no shell; its caller checks trust
+    ["pond-server.js", [
+      "child_process.spawn", // `pond view --serve`, from home, no shell; its caller checks trust
+      "child_process.execFile", // `pond --version`, for the log and the panel's messages: the same pond, same caller, same trust check
+    ]],
     // Terminals the user sees, on their click: `frog tool install frogengine.pond`, or pond's `stats` so that frog
     // asks its native-code question there. Fixed words, no shell.
     ["pond-preview.js", ["vscode.createTerminal"]],
@@ -91,4 +94,14 @@ test("processes start only where the folder's trust and the user's consent are c
   assert.match(terminal.slice(0, terminal.indexOf("\n  }\n")), /createTerminal\(\{ name, shellPath: command, shellArgs: args, cwd \}\)/);
   const pondServer = fs.readFileSync(path.join(source, "pond-server.js"), "utf8");
   assert.match(pondServer, /cwd: os\.homedir\(\),[\s\S]{0,200}shell: false/);
+});
+
+test("pond is asked its version, and the page's server asked its questions, only after the trust check", () => {
+  const preview = fs.readFileSync(path.join(__dirname, "..", "src", "pond-preview.js"), "utf8");
+  const start = preview.slice(preview.indexOf("  async startFor(root)"));
+  assert.ok(start.indexOf("pondVersion") > 0);
+  // startFor is reached only from the pool, which show() asks after `isTrusted`; show() says so before any server.
+  const show = preview.slice(preview.indexOf("  async show(root)"), preview.indexOf("  /** Asks pond whether it has the editor page"));
+  assert.ok(show.indexOf("isTrusted") > 0 && show.indexOf("isTrusted") < show.indexOf("this.pool.get(root)"), "trust is checked before the pool");
+  assert.ok(show.indexOf("this.pool.get(root)") < show.indexOf("this.pageProblem"), "the server is asked about its page after it started");
 });

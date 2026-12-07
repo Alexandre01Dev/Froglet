@@ -8,6 +8,7 @@
     { "name": "hello for protocol 2", "message": { "pond": 1, "type": "hello", "protocol": 2, "host": "vscode" }, "reason": "bad-field:protocol" },
 
     { "name": "view", "message": { "pond": 1, "type": "view", "view": "file" }, "valid": true },
+    { "name": "view, the function under the cursor", "message": { "pond": 1, "type": "view", "view": "function" }, "valid": true },
     { "name": "view with a space", "message": { "pond": 1, "type": "view", "view": "project map" }, "reason": "bad-field:view" },
 
     { "name": "theme, dark", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "#1e1e1e", "foreground": "#cccccc", "accent": "#0078d4", "border": "#454545", "muted": "#9d9d9d" }, "font": "Segoe UI", "fontSize": 13 }, "valid": true },

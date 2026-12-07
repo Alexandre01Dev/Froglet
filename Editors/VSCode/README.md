@@ -161,9 +161,18 @@ path in a real VS Code and takes the screenshots used by `Docs/guide/debugging.h
 
 **Pond: Open Graph to the Side** (the graph button in a Froglet file's title bar, or the Command Palette) opens
 Tadpole, the graph of [pond](../../Docs/froglet/pond-graph.md), in a panel beside the editor. It follows the active
-editor and the cursor: by default it shows the wires of the current file; its own picker switches to the module, the
-project map or the symbol under the cursor, and the choice is kept for the workspace. Clicking a node opens its file
-at its line. The panel takes the editor's colours and font.
+editor and the cursor: by default it shows **the function under the cursor**, not the file. With the cursor in a
+function's signature (or between two functions) the function sits in the middle, who calls it on the left and what it
+calls on the right (one step out, two with the button of the bar); with the cursor in its body, its statements are
+drawn with their control and data flow, the statement at the cursor lit and scrolled into view. The graph moves
+smoothly from one function to the next and stays still while the cursor moves inside one. The panel's title names
+the function (`Pond: shop > checkout`); in a narrow panel the bar keeps only its icons and the boxes stack from top to
+bottom. The picker also offers the file's wires, the module and the project map, and the choice is kept for the
+workspace. Clicking a box opens its file at its line. The panel takes the editor's colours and font.
+
+When pond does not serve the editor page (an old pond, a page that is not installed) or the page says nothing for
+six seconds, the panel says so, with the pond version, and a **Retry** button, instead of staying blank; the version
+pond reports is in the Froglet output.
 
 The extension starts one `pond view --serve --json --project <root>` per project, from your home folder, when the
 panel first needs it, and stops it with VS Code, or five minutes after the panel closes. pond is found through

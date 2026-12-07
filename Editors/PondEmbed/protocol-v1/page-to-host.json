@@ -3,6 +3,7 @@
   "protocol": 1,
   "cases": [
     { "name": "ready", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["file", "module", "map", "symbol"] }, "valid": true },
+    { "name": "ready with the function view first", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["function", "file", "module", "map", "symbol"] }, "valid": true },
     { "name": "ready with a view of its own and an extra field", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["file", "abi-report"], "build": "0.3.1" }, "valid": true },
     { "name": "ready from a later protocol", "message": { "pond": 1, "type": "ready", "protocol": 2, "views": ["file"] }, "reason": "unsupported-protocol" },
     { "name": "ready with a protocol that is not a whole number", "message": { "pond": 1, "type": "ready", "protocol": 1.5, "views": ["file"] }, "reason": "bad-field:protocol" },

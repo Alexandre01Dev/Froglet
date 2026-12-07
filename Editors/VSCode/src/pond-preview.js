@@ -1,8 +1,14 @@
 "use strict";
 
 // Pond: Open Graph to the Side. One webview panel per window, beside the editor, showing Tadpole (pond's graph) for
-// the project of the active file: by default the wires of that file, following the cursor; the page's view picker
-// offers the module, the project map and the symbol under the cursor. A click on a node opens its file and line.
+// the project of the active file: by default the function under the cursor (that function, who calls it and what it
+// calls; its statements when the cursor is in its body), following the cursor; the page's view picker offers the
+// file's wires, the module and the project map. A click on a box opens its file and line. The panel's title names the
+// function (`Pond: shop > checkout`).
+//
+// A page that does not come up (an old pond with no editor page, a wrong protocol) is said in the panel, with a Retry
+// button, rather than left as a white panel: pond is asked whether it has the page at all (`info`) before the page is
+// shown, and a page that says nothing in READY_TIMEOUT_MS gets the same message.
 //
 // The panel's document is a small shell (shellHtml below): an iframe of `pond view --serve`'s page on 127.0.0.1,
 // reached through asExternalUri (so Remote-SSH and WSL work), under a CSP that allows nothing else. The shell relays
@@ -22,6 +28,8 @@ const trust = require("./froglet-trust");
 
 const VIEW_KEY = "froglet.pond.view";
 const FOLLOW_DELAY_MS = 150;
+/** A page that has not said `ready` after this long is not coming. */
+const READY_TIMEOUT_MS = 6000;
 /** Servers outlive a closed panel this long, so reopening it is instant. */
 const IDLE_STOP_MS = 5 * 60 * 1000;
 /** Messages from the page beyond this many a second are dropped. */
@@ -172,6 +180,35 @@ function themeMessage(read) {
     typeof read.fontSize === "number" ? read.fontSize : undefined);
 }
 
+/**
+ * What the panel says when pond has no editor page, or the page does not come up.
+ * @param {{version?: string|null, info?: Record<string, unknown>|null, askError?: Error|null, timeoutMs?: number}} facts
+ */
+function silenceMessage({ version = null, info = null, askError = null, timeoutMs = READY_TIMEOUT_MS } = {}) {
+  // `pond --version` may already say its name ("pond 0.1.0").
+  const who = version ? (/^pond\b/iu.test(version) ? version : `pond ${version}`) : "This pond";
+  const update = "Update pond with `frog tool install frogengine.pond` (or choose another one with the setting "
+    + "froglet.pond.path), then press Retry.";
+  if (info && info.page === false) {
+    return `${who} is running but does not serve the editor page: its page files are not installed. ${update}`;
+  }
+  if (info && Array.isArray(info.ops) && !info.ops.includes("scope")) {
+    return `${who} serves the page but is too old for it: it does not know the question the Function view asks (scope). ${update}`;
+  }
+  if (askError) {
+    return `${who} does not answer the editor's requests (${askError.message}). It is probably too old for this `
+      + `extension, or not a pond that serves the editor page. ${update}`;
+  }
+  return `The graph page did not start: ${who} was reached, but its page said nothing in ${Math.round(timeoutMs / 1000)} s. `
+    + `The Froglet output has pond's log. ${update}`;
+}
+
+/** A name from the project's files as one line of a title: no control characters, at most 60 characters. */
+function titleName(text) {
+  const clean = String(text ?? "").replace(/[\u0000-\u001f\u007f]+/gu, " ").trim();
+  return clean.length > 60 ? `${clean.slice(0, 59)}…` : clean;
+}
+
 class PondPreview {
   /**
    * @param {vscode.ExtensionContext} context
@@ -187,6 +224,12 @@ class PondPreview {
     this.lastEditor = null;
     this.followTimer = null;
     this.idleTimer = null;
+    this.readyTimer = null;
+    this.stale = false;
+    this.versions = new Map();
+    this.view = protocol.DEFAULT_VIEW;
+    this.titleScope = null;
+    this.titleToken = 0;
     this.pageBudget = { second: 0, count: 0 };
     this.pool = new pond.ServerPool((root) => this.startFor(root));
   }
@@ -224,6 +267,8 @@ class PondPreview {
       { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true, enableCommandUris: false });
     this.panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "icons", "frog_normal.png");
     this.panel.onDidDispose(() => {
+      clearTimeout(this.readyTimer);
+      this.titleToken += 1;
       this.panel = null;
       this.root = null;
       this.server = null;
@@ -242,6 +287,8 @@ class PondPreview {
     this.root = root;
     this.server = null;
     this.ready = false;
+    this.titleScope = null;
+    clearTimeout(this.readyTimer);
     if (!root) {
       this.status("Open a folder with a Froglet project to see its graph.");
       return;
@@ -272,6 +319,17 @@ class PondPreview {
     const pageOrigin = `${external.scheme}://${external.authority}`;
     const local = new URL(server.url);
     this.server = { ...server, pageOrigin };
+    const problem = await this.pageProblem(this.server, root);
+    if (!this.panel || this.root !== root) {
+      return;
+    }
+    if (problem) {
+      this.log(problem);
+      this.stale = true;
+      this.status(problem);
+      return;
+    }
+    this.armReady(this.server);
     this.panel.webview.html = shellHtml({
       nonce: crypto.randomBytes(16).toString("base64"),
       pageOrigin,
@@ -279,6 +337,45 @@ class PondPreview {
       token: server.token,
       title: `Pond: ${name}`,
     });
+  }
+
+  /** Asks pond whether it has the editor page: the message to show when it has not, else null. */
+  async pageProblem(server, root) {
+    let info;
+    try {
+      info = await pond.askServer(server, { op: "info" });
+    } catch (error) {
+      this.log(`pond did not answer info (${error.message}); the page is shown, and waited for.`);
+      return null;
+    }
+    this.log(`pond ${this.versions.get(root) ?? "(version unknown)"}: page ${info.page === false ? "not installed" : "installed"}, `
+      + `engine ${info.engine ? "yes" : "no"}, ops: ${Array.isArray(info.ops) ? info.ops.join(" ") : "?"}.`);
+    return info.page === false || (Array.isArray(info.ops) && !info.ops.includes("scope"))
+      ? silenceMessage({ version: this.versions.get(root), info }) : null;
+  }
+
+  /** The page has READY_TIMEOUT_MS to say `ready`: else the panel says why, with Retry. */
+  armReady(server) {
+    clearTimeout(this.readyTimer);
+    this.readyTimer = setTimeout(async () => {
+      if (!this.panel || this.ready || this.server !== server) {
+        return;
+      }
+      let info = null;
+      let askError = null;
+      try {
+        info = await pond.askServer(server, { op: "info" });
+      } catch (error) {
+        askError = error;
+      }
+      if (!this.panel || this.ready || this.server !== server) {
+        return;
+      }
+      const message = silenceMessage({ version: this.versions.get(this.root), info, askError });
+      this.log(`the page did not say ready in ${READY_TIMEOUT_MS} ms: ${message}`);
+      this.stale = true;
+      this.status(message);
+    }, READY_TIMEOUT_MS);
   }
 
   status(message, retry = true) {
@@ -350,6 +447,11 @@ class PondPreview {
 
   async retry() {
     if (this.panel) {
+      if (this.stale) {
+        // The server that did not serve a page may be the old pond still running: the next one starts afresh.
+        this.stale = false;
+        await this.pool.stopAll();
+      }
       await this.show(this.activeRoot());
     }
   }
@@ -370,8 +472,14 @@ class PondPreview {
       throw Object.assign(new Error("pond is not installed."), { code: "not-found", resolved });
     }
     this.log(`${resolved.command} ${[...resolved.args, ...pond.serveArguments(root)].join(" ")} (from the ${resolved.origin})`);
+    const versionAsked = pond.pondVersion(resolved).then((version) => {
+      this.versions.set(root, version);
+      this.log(`pond version: ${version ?? "not told (pond --version printed nothing)"} (${resolved.command})`);
+    });
     try {
-      return await pond.startServer(resolved, root, { log: (line) => this.log(line) });
+      const server = await pond.startServer(resolved, root, { log: (line) => this.log(line) });
+      await versionAsked;
+      return server;
     } catch (error) {
       error.pond = resolved;
       throw error;
@@ -417,8 +525,10 @@ class PondPreview {
     const message = checked.message;
     if (message.type === "ready") {
       this.ready = true;
+      clearTimeout(this.readyTimer);
+      this.view = this.context.workspaceState.get(VIEW_KEY, protocol.DEFAULT_VIEW);
       this.toPage(protocol.hello("vscode"));
-      this.toPage(protocol.view(this.context.workspaceState.get(VIEW_KEY, protocol.DEFAULT_VIEW)));
+      this.toPage(protocol.view(this.view));
       if (this.lastTheme) {
         this.toPage(themeMessage(this.lastTheme));
       }
@@ -427,7 +537,10 @@ class PondPreview {
     } else if (!this.ready) {
       // Nothing before ready.
     } else if (message.type === "viewChanged") {
+      this.view = message.view;
       this.context.workspaceState.update(VIEW_KEY, message.view);
+      this.titleScope = null;
+      this.updateTitle();
     } else if (message.type === "open") {
       this.openFromPage(message);
     }
@@ -485,6 +598,57 @@ class PondPreview {
     const file = document.uri.scheme === "file" ? pond.projectPath(this.root, document.uri.fsPath) : null;
     const cursor = this.lastEditor.selection.active;
     this.toPage(protocol.follow(file, cursor.line + 1, cursor.character + 1));
+    this.cursor = file ? { file, line: cursor.line + 1, column: cursor.character + 1 } : null;
+    this.updateTitle();
+  }
+
+  /**
+   * The panel's title: `Pond: shop`, and in the function view `Pond: shop > checkout`, the function at the cursor as
+   * pond says (op `scope`, asked only when the cursor leaves the function the last answer named).
+   */
+  async updateTitle() {
+    if (!this.panel || !this.root) {
+      return;
+    }
+    const base = `Pond: ${path.basename(this.root)}`;
+    const cursor = this.cursor;
+    if (!this.ready || !this.server || this.view !== "function" || !cursor) {
+      this.titleToken += 1;
+      this.panel.title = base;
+      return;
+    }
+    const known = this.titleScope;
+    if (known && known.file === cursor.file && cursor.line >= known.from && cursor.line <= known.to) {
+      return;
+    }
+    const token = ++this.titleToken;
+    const server = this.server;
+    let answer;
+    try {
+      answer = await pond.askServer(server, { op: "scope", file: cursor.file, line: cursor.line, column: cursor.column, hops: 1 });
+    } catch (error) {
+      if (token === this.titleToken && this.panel) {
+        this.titleScope = null;
+        this.panel.title = base;
+      }
+      return;
+    }
+    if (token !== this.titleToken || !this.panel || this.server !== server) {
+      return;
+    }
+    const center = answer.center;
+    this.titleScope = null;
+    if (!center || typeof center !== "object" || typeof center.name !== "string") {
+      this.panel.title = base;
+      return;
+    }
+    const isFunction = center.kind === "function" || center.kind === "method";
+    if (isFunction && Number.isInteger(center.line) && Number.isInteger(center.end_line)) {
+      const from = Number.isInteger(center.doc_start) && center.doc_start < center.line ? center.doc_start : center.line;
+      this.titleScope = { file: cursor.file, from, to: center.end_line };
+    }
+    const name = center.kind === "file" ? `${titleName(answer.module || center.name)} (top level)` : titleName(center.name);
+    this.panel.title = name ? `${base} > ${name}` : base;
   }
 
   async dispose() {
@@ -514,4 +678,6 @@ function register(context, output) {
   return preview;
 }
 
-module.exports = { register, shellHtml, statusHtml, hexColor, themeMessage, PondPreview };
+module.exports = {
+  READY_TIMEOUT_MS, register, shellHtml, statusHtml, hexColor, themeMessage, silenceMessage, titleName, PondPreview,
+};
