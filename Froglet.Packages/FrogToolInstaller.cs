@@ -284,7 +284,7 @@ public static class FrogToolInstaller
         }
         try
         {
-            Directory.Move(plan.Staging, folder);
+            FrogArchive.MoveFolder(plan.Staging, folder);
         }
         catch
         {

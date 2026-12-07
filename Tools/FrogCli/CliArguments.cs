@@ -31,7 +31,7 @@ internal sealed class CliArguments
         "no-sign", "no-source", "undo", "allow-signer-change", "print-native-files", "all", "mod", "strip",
         "yes", "self", "recursive", "check", "map", "no-install", "offline", "shim", "prune", "no-packages", "syntax-only",
         "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev", "accept-findings",
-        "no-open", "catalog", "ides", "trust-generator", "trusted-form"
+        "no-open", "catalog", "ides", "trust-generator", "trusted-form", "no-pond"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
