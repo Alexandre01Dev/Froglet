@@ -1,9 +1,0 @@
-// project.pad: {{name}}
-project {{name}} {
-    version = "0.1.0"
-    froglet = "0.1"
-    description = "LilyFrame hello window example"
-    license = "MIT"
-    startup = "main.flet"
-    include std
-}
