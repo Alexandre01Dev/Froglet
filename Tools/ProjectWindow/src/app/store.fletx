@@ -465,7 +465,8 @@ export fun install() {
     setInspection(null);
     setUpdating("");
     setExtPicked(installed);
-    setExtNote(updated != "" ? "Updated." : "Installed.");
+    setExtNote("Installed.");
+    if (updated != "") { setExtNote("Updated."); }
     loadExtensions();
     if (mode() == "new") { loadCatalog(); }
 }
