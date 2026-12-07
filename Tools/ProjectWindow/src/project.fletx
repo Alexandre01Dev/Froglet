@@ -119,4 +119,11 @@ export fun start() {
     document.body.append(<div>{if (st.error() != "") <ErrorBar/>}</div>);
     document.body.append(<Section/>);
     document.body.append(<Footer/>);
+    if (st.mode() == "browse") {
+        const box = document.getElementById("search-extensions");
+        if (box != null) {
+            const field: Element = box;
+            field.focus();
+        }
+    }
 }

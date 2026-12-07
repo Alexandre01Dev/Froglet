@@ -447,6 +447,12 @@ export fun chooseExtensionFile() {
 export fun install() {
     const source = extPicked();
     if (source == "") { return; }
+    var installed = "";
+    const checked = inspection();
+    if (checked != null) {
+        const seen: Inspection = checked;
+        installed = seen.id;
+    }
     setBusy(true);
     const done = project.extensionsInstall(source);
     setBusy(false);
@@ -455,6 +461,7 @@ export fun install() {
         return;
     }
     setInspection(null);
+    setExtPicked(installed);
     setExtNote("Installed.");
     loadExtensions();
     if (mode() == "new") { loadCatalog(); }

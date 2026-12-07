@@ -287,6 +287,21 @@ internal sealed partial class Cli
         return ReportWindowSettings(runs, manifestPath!, directory, before!, exit);
     }
 
+    private static string ExtensionIdOf(FrogProjectWindow.Run run)
+    {
+        try
+        {
+            using JsonDocument output = JsonDocument.Parse(run.Output);
+            if (output.RootElement.TryGetProperty("extension", out JsonElement extension) && extension.TryGetProperty("id", out JsonElement id) && id.GetString() is { } text)
+                return $"'{text}'";
+        }
+        catch (JsonException)
+        {
+            // frog's own output: always JSON.
+        }
+        return run.Input;
+    }
+
     private int ReportWindowBrowse(List<FrogProjectWindow.Run> runs, int exit)
     {
         if (runs.Count == 0)
@@ -303,7 +318,7 @@ internal sealed partial class Cli
         {
             string what = run.Verb switch
             {
-                "extensions-install" => $"Installed extension {run.Input}",
+                "extensions-install" => $"Installed extension {ExtensionIdOf(run)}",
                 "extensions-update" => "Updated extensions",
                 "extensions-remove" => $"Removed extension {run.Input}",
                 "extensions-enable" => $"Enabled extension {run.Input}",
