@@ -107,7 +107,7 @@ const server = http.createServer((request, response) => {
     }
     response.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' vscode-webview: http://froglet-host.localhost",
+      "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app http://froglet-host.localhost",
     });
     response.end(page(host));
     return;

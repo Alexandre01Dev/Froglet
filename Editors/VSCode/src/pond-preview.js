@@ -185,7 +185,8 @@ function themeMessage(read) {
  * @param {{version?: string|null, info?: Record<string, unknown>|null, askError?: Error|null, timeoutMs?: number}} facts
  */
 function silenceMessage({ version = null, info = null, askError = null, timeoutMs = READY_TIMEOUT_MS } = {}) {
-  const who = version ? `pond ${version}` : "This pond";
+  // `pond --version` may already say its name ("pond 0.1.0").
+  const who = version ? (/^pond\b/iu.test(version) ? version : `pond ${version}`) : "This pond";
   const update = "Update pond with `frog tool install frogengine.pond` (or choose another one with the setting "
     + "froglet.pond.path), then press Retry.";
   if (info && info.page === false) {

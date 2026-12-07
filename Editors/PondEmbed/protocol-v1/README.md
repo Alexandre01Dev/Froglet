@@ -30,7 +30,7 @@ so it never outlives the editor.
 The server listens on 127.0.0.1 only. Every API request carries the token in `X-Pond-Token`; only the page document
 does without (it reads the token from the fragment). Host and Origin (when present) must name `127.0.0.1`,
 `localhost` or `[::1]`, any port: VS Code reaches a remote pond (Remote-SSH, WSL) through a forwarded port with
-another number. The page's CSP has `frame-ancestors vscode-webview: 'self'` in `--serve` mode.
+another number. The page's CSP has `frame-ancestors` for the editors' shells in `--serve` mode (below).
 
 ## 2. Messages
 
@@ -73,7 +73,10 @@ iframe of a small **shell** page of their own, which relays messages between the
 
 The shell loads `<pond url path>?host=<the shell's origin, URL-encoded>#token=<token>`. pond accepts `host` only when it
 is `vscode-webview://<id>` or exactly `http://froglet-host.localhost`, writes it into the page's `data-origin`, and
-sets `frame-ancestors 'self' vscode-webview: http://froglet-host.localhost`.
+sets `frame-ancestors 'self' vscode-webview: vscode-file://vscode-app http://froglet-host.localhost`. `frame-ancestors`
+holds for **every** ancestor of the page, not only its parent: in VS Code the shell is itself framed by the webview host
+and by the workbench (`vscode-file://vscode-app`), so listing `vscode-webview:` alone blocks the page in a real window
+(Chrome: "Framing ... violates the following Content Security Policy directive").
 
 Messages travel as Froglet's runtime `post` channel `pond`, the envelope as a JSON **string** in `payload`:
 

@@ -218,6 +218,7 @@ test("what the panel says when pond has no page, is too old, or the page stays s
   assert.match(silenceMessage({ version: "0.0.9", askError: Object.assign(new Error("pond answered HTTP 404."), { code: "http" }) }),
     /pond 0\.0\.9 does not answer the editor's requests \(pond answered HTTP 404\.\)/u);
   assert.match(silenceMessage({ info: { page: true, ops: ["info", "scope"] } }), /page said nothing in 6 s/u);
+  assert.match(silenceMessage({ version: "pond 0.1.0", info: { page: false } }), /^pond 0\.1\.0 is running/u, "no pond pond");
 });
 
 /** `pond-server`'s askServer, replaced for a test and put back. */
