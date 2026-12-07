@@ -2841,7 +2841,30 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        string collectionType = InferExpressionType(forStatement.Collection);
+        // for (item in x?) reads the `?` by the type of x: a nullable x is an optional source (the loop is skipped when
+        // it is null); a Result or a dynamic x propagates as ever; one that is never null is FLET1474.
+        ExpressionSyntax source = forStatement.Collection;
+        string? optionalType = null;
+        bool neverIterated = false;
+        if (GetOptionalSourceOperand(source) is { } operand)
+        {
+            switch (ReadOptionalSource(operand, out string operandType))
+            {
+                case OptionalSourceReading.Optional:
+                    optionalType = operandType;
+                    source = operand;
+                    break;
+                case OptionalSourceReading.NeverNull:
+                    ReportNeverNullSource(operand, operandType);
+                    source = operand;
+                    neverIterated = operandType == FletTypeFacts.Null;
+                    break;
+            }
+        }
+
+        string collectionType = optionalType is not null
+            ? FletTypeFacts.GetNonNullableTypeName(optionalType)
+            : neverIterated ? FletTypeFacts.Any : InferExpressionType(source);
         string runtimeCollectionType = FletTypeFacts.GetRuntimeTypeName(collectionType);
         bool isIterableElementCollection = IsIterableElementCollection(collectionType, out string collectionItemType);
         if (runtimeCollectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map &&
@@ -2862,7 +2885,25 @@ internal sealed partial class BytecodeCompiler
         VariableSymbol version = AllocateTemporary("version", FletTypeFacts.Int);
         VariableSymbol index = AllocateTemporary("index", FletTypeFacts.Int);
 
-        CompileExpression(forStatement.Collection);
+        int skipLoop = -1;
+        if (optionalType is not null)
+        {
+            // Evaluated once: a null source skips the loop, anything else is iterated as the plain for-in does.
+            VariableSymbol optional = AllocateTemporary("optional", optionalType);
+            CompileExpression(source);
+            EmitStore(optional, source.Span);
+            EmitLoad(optional, source.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), source.Span);
+            Emit(OpCode.NotEqual, source.Span);
+            skipLoop = EmitJump(OpCode.JumpIfFalse, forStatement.Collection.Span);
+            EmitLoad(optional, source.Span);
+            // Not null here, and said so in the code: the typed tiers hold the collection as a T, not a T?.
+            EmitTypeCheck(collectionType, source.Span);
+        }
+        else
+        {
+            CompileExpression(source);
+        }
         EmitStore(collection, forStatement.Collection.Span);
         EmitLoad(collection, forStatement.Collection.Span);
         Emit(OpCode.GetIterationVersion, forStatement.Collection.Span);
@@ -2890,6 +2931,8 @@ internal sealed partial class BytecodeCompiler
                 : isIterableElementCollection ? collectionItemType : FletTypeFacts.Any;
         VariableSymbol item = AllocateTemporary("item", itemType);
         loopScope.Add(forStatement.Identifier.Text, item);
+        if (optionalType is not null)
+            BindOptionalSourceInBody(forStatement, source, collection, loopScope);
 
         EmitLoad(collection, forStatement.Collection.Span);
         EmitLoad(index, forStatement.Identifier.Span);
@@ -2925,6 +2968,8 @@ internal sealed partial class BytecodeCompiler
         Emit(OpCode.Jump, loopStart, forStatement.Span);
         PopLoop(loopContext, _instructions.Count);
         PatchJump(jumpToEnd, _instructions.Count);
+        if (skipLoop >= 0)
+            PatchJump(skipLoop, _instructions.Count);
     }
 
     private void CompileRangeForStatement(ForStatementSyntax forStatement, RangeExpressionSyntax range)

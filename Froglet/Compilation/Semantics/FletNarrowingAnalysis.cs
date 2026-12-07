@@ -33,7 +33,8 @@ public sealed record FletLostNarrowing(string Path, TextSpan Region, TextSpan Te
 /// <remarks>
 /// <para>
 /// <b>Where a test narrows.</b> <c>x is T</c> and <c>x != null</c> narrow <c>x</c> in the then-branch of an
-/// <c>if</c> statement or expression, in the body of a <c>while</c>, and in the right operand of <c>&amp;&amp;</c>;
+/// <c>if</c> statement or expression, in the body of a <c>while</c>, in the body of <c>for (item in x?)</c> (for
+/// <c>x</c>, the optional iteration source of the spec's ?9.2), and in the right operand of <c>&amp;&amp;</c>;
 /// their negations (<c>!(x is T)</c>, <c>x == null</c>) do the same in an <c>else</c> branch and in the right
 /// operand of <c>||</c>. A branch that certainly leaves — <c>return</c>, <c>throw</c>, <c>break</c>,
 /// <c>continue</c>, through <c>try</c>/<c>finally</c> and <c>using</c> — narrows the variable for the rest of the
@@ -570,6 +571,14 @@ public sealed class FletNarrowingAnalysis
                     break;
                 case ForStatementSyntax loop:
                     Expression(loop.Collection);
+                    // for (item in x?): x is not null in the body, as in `if (x != null)`. Over a Result operand the
+                    // fact removes nothing, so the compiler's choice between the two readings of `?` does not matter here.
+                    if (loop.AwaitKeyword is null && loop.Collection is ResultPropagationExpressionSyntax
+                        { Expression: var source } && PathOf(source) is { } sourcePath &&
+                        sourcePath != loop.Identifier.Text && sourcePath != loop.GetValueIdentifier()?.Text)
+                    {
+                        Narrow([new Narrowing(source, null, loop.Collection.Span)], loop.Body);
+                    }
                     _scopes.Add(loop.GetValueIdentifier() is { } value
                         ? new HashSet<string>(StringComparer.Ordinal) { loop.Identifier.Text, value.Text }
                         : new HashSet<string>(StringComparer.Ordinal) { loop.Identifier.Text });

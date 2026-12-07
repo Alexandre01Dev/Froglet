@@ -791,6 +791,14 @@
       "il": "match"
     },
     {
+      "id": "for-optional-source",
+      "path": "programs/for-optional-source.flet",
+      "entry": "script",
+      "expected": "expected/for-optional-source.out",
+      "source": "Tests/Froglet.Tests/OptionalForSourceTests.cs",
+      "il": "match"
+    },
+    {
       "id": "example-workers-move",
       "path": "programs/example-workers-move.flet",
       "entry": "script",

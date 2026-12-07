@@ -547,7 +547,13 @@ internal sealed class AsyncLowerer
         {
             string collection = _freshName("collection");
             string version = _freshName("version");
-            ExpressionSyntax source = RewriteExpression(loop.Collection, context, new JumpState());
+            // for (item in x?): the compiler reads the `?` by the type of x, which is not known here.
+            ExpressionSyntax source = loop.Collection is ResultPropagationExpressionSyntax optionalSource
+                ? new LoweredOptionalSourceExpressionSyntax(
+                    LowerPropagation(optionalSource,
+                        RewriteExpression(optionalSource.Expression, context, new JumpState()), context),
+                    collection)
+                : RewriteExpression(loop.Collection, context, new JumpState());
             output.Add(new LoweredTypedDeclarationSyntax(Identifier(collection, loop.Collection.Span), source,
                 source));
             output.Add(Const(version, new LoweredIterationExpressionSyntax(LoweredIterationPart.Version, collection,

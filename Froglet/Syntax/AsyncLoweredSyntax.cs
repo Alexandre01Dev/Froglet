@@ -66,6 +66,24 @@ internal sealed class LoweredPropagationExpressionSyntax(
 }
 
 /// <summary>
+/// The source of a <c>for (item in x?)</c> that awaits, in its async lowering. The compiler decides by the type of
+/// <c>x</c>, which the lowering cannot know: a nullable <c>x</c> is the loop's collection, null included, and the loop
+/// runs zero times when it is null; a Result propagates as <see cref="Propagation"/> does.
+/// </summary>
+internal sealed class LoweredOptionalSourceExpressionSyntax(
+    LoweredPropagationExpressionSyntax propagation,
+    string collectionName) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.LoweredAsyncNode;
+    public LoweredPropagationExpressionSyntax Propagation { get; } = propagation;
+
+    /// <summary>The lowered local that holds the collection.</summary>
+    public string CollectionName { get; } = collectionName;
+
+    public override TextSpan Span => Propagation.Span;
+}
+
+/// <summary>
 /// Completes the async function's Future: with <c>Ok(value)</c> for a return or the end of the body, checked against
 /// the declared result type when <see cref="IsReturn"/>, or with <c>Err(value)</c> for an error.
 /// </summary>

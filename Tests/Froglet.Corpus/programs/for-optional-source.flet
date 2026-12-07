@@ -1,0 +1,114 @@
+// for (item in source?): a nullable source runs the loop over its value, and not at all when it is null.
+enum Key { WORLD, FROG }
+
+fun greet(greetings: Map<Key, String>?) {
+    for (_, value in greetings?) {
+        print(value);
+    }
+    for (key in greetings?) {
+        print(greetings[key]);
+    }
+    print("greeted");
+}
+
+fun sum(xs: List<Int>?): Int {
+    var total = 0;
+    for (x in xs?) {
+        total += x;
+    }
+    return total;
+}
+
+fun skipping(xs: List<Int>?) {
+    for (x in xs?) {
+        if (x == 1) {
+            continue;
+        }
+        if (x == 4) {
+            break;
+        }
+        print(x);
+    }
+    print("skipping done");
+}
+
+fun nested(rows: List<Int>?, columns: List<Int>?) {
+    for (row in rows?) {
+        for (column in columns?) {
+            print(row * 10 + column);
+        }
+    }
+    print("nested done");
+}
+
+fun collections(items: Set<Int>?, queue: Deque<Int>?) {
+    for (item in items?) {
+        print(item);
+    }
+    for (entry in queue?) {
+        print(entry);
+    }
+    print("collections done");
+}
+
+fun propagate(xs: List<Int>?, result: Result<Int, String>): Result<Int, String> {
+    for (x in xs?) {
+        var value = result?;
+        print(x + value);
+    }
+    return Ok(1);
+}
+
+fun produce(): List<Int>? {
+    print("produced");
+    return [7, 8];
+}
+
+fun fallBack(xs: List<Int>?): Int {
+    for (x in xs?) {
+        if (x > 10) {
+            return x;
+        }
+    }
+    return -1;
+}
+
+Map<Key, String> greetings = {};
+greetings[Key.WORLD] = "Hello world";
+greetings[Key.FROG] = "Hello frog";
+greet(greetings);
+greet(null);
+
+Map<Key, String> none = {};
+greet(none);
+
+List<Int> numbers = [1, 2, 3];
+List<Int> empty = [];
+print(sum(numbers));
+print(sum(empty));
+print(sum(null));
+skipping([1, 2, 3, 4, 5]);
+skipping(null);
+nested([1, 2], [3, 4]);
+nested(null, [3]);
+nested([1], null);
+
+Set<Int> unique = Set<Int>();
+unique.add(5);
+unique.add(5);
+unique.add(6);
+Deque<Int> line = Deque<Int>();
+line.pushBack(9);
+line.pushFront(8);
+collections(unique, line);
+collections(null, null);
+
+print(str(propagate([1, 2], Ok(10))));
+print(str(propagate([1, 2], Err("stopped"))));
+print(str(propagate(null, Err("never evaluated"))));
+
+for (x in produce()?) {
+    print(x);
+}
+print(fallBack([5, 20, 30]));
+print(fallBack(null));

@@ -166,6 +166,9 @@ internal sealed partial class BytecodeCompiler
             case LoweredPropagationExpressionSyntax propagation:
                 CompileLoweredPropagation(propagation);
                 return true;
+            case LoweredOptionalSourceExpressionSyntax optionalSource:
+                CompileLoweredOptionalSource(optionalSource);
+                return true;
             case LoweredIterationExpressionSyntax iteration:
                 CompileLoweredIteration(iteration);
                 return true;
@@ -183,10 +186,11 @@ internal sealed partial class BytecodeCompiler
             GetAwaitedType(InferExpressionType(awaitExpression.Operand), awaitExpression.Span, report: false),
         LoweredFutureCreationExpressionSyntax => FletTypeFacts.Future,
         LoweredPropagationExpressionSyntax propagation => InferResultPropagationType(propagation.Operand),
+        LoweredOptionalSourceExpressionSyntax optionalSource => InferLoweredOptionalSourceType(optionalSource),
         LoweredIterationExpressionSyntax { Part: LoweredIterationPart.Item } item =>
-            GetIterationItemType(GetLoweredSymbolType(item.CollectionName)),
+            GetIterationItemType(GetLoweredCollectionType(item.CollectionName)),
         LoweredIterationExpressionSyntax { Part: LoweredIterationPart.Value } value =>
-            GetLoweredIterationValueType(GetLoweredSymbolType(value.CollectionName)),
+            GetLoweredIterationValueType(GetLoweredCollectionType(value.CollectionName)),
         LoweredIterationExpressionSyntax or LoweredRangeValueExpressionSyntax => FletTypeFacts.Int,
         _ => FletTypeFacts.Any
     };
@@ -413,7 +417,8 @@ internal sealed partial class BytecodeCompiler
     private void CompileLoweredIteration(LoweredIterationExpressionSyntax node)
     {
         VariableSymbol collection = LookupLoweredName(node.CollectionName);
-        string collectionType = GetLoweredSymbolType(node.CollectionName);
+        string collectionType = GetLoweredCollectionType(node.CollectionName);
+        bool optional = _optionalSourceNames.Contains(node.CollectionName);
         switch (node.Part)
         {
             case LoweredIterationPart.Version:
@@ -426,15 +431,23 @@ internal sealed partial class BytecodeCompiler
                         $"Cannot iterate over '{collectionType}'. A for-in collection must be a List, Map, Set or " +
                         "Deque.", node.CollectionSpan);
                 }
+                int versionToZero = optional ? EmitZeroWhenNullStart(collection, node.CollectionSpan) : -1;
                 EmitLoad(collection, node.CollectionSpan);
                 Emit(OpCode.GetIterationVersion, node.CollectionSpan);
+                if (optional)
+                    EmitZeroWhenNullEnd(versionToZero, node.CollectionSpan);
                 break;
             }
             case LoweredIterationPart.Count:
+            {
+                int countToZero = optional ? EmitZeroWhenNullStart(collection, node.CollectionSpan) : -1;
                 EmitLoad(collection, node.CollectionSpan);
                 EmitLoad(LookupLoweredName(node.VersionName!), node.CollectionSpan);
                 Emit(OpCode.GetIterationCount, node.CollectionSpan);
+                if (optional)
+                    EmitZeroWhenNullEnd(countToZero, node.CollectionSpan);
                 break;
+            }
             case LoweredIterationPart.Value:
             {
                 // FLET1473 unless the collection is a map; one that is not iterable at all has its FLET1219.

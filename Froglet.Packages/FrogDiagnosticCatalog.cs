@@ -419,6 +419,13 @@ public static class FrogDiagnosticCatalog
             "yourself or walk a range of indices.",
             "List<String> names = [\"frog\", \"toad\"];\nfor (i, name in names) {\n    print(i, name);\n}\n",
             "Map<String, Int> ages = {frog: 2, toad: 4};\nfor (name, age in ages) {\n    print(name, age);\n}\n");
+        yield return Compile("FLET1474", Families.Types,
+            "In a for source, a postfix '?' on a nullable value, for (item in items?), skips the loop when the value " +
+            "is null. The value in front of it is never null (its type has no '?', or it is the literal null, or an " +
+            "if test or an earlier ? already ruled null out), so there is nothing to skip.",
+            "Remove the '?': for (item in items). Declare the variable as T? where it may really be null.",
+            "List<Int> items = [1, 2];\nfor (item in items?) {\n    print(item);\n}\n",
+            "List<Int>? items = [1, 2];\nfor (item in items?) {\n    print(item);\n}\n");
         yield return Compile("FLET1222", Families.Types,
             "break leaves a loop, so it must be inside one.",
             "Move it into the loop, or use return to leave a function.",
