@@ -121,8 +121,12 @@ public static class FletPage
     /// Overlay); null for none.</param>
     /// <param name="theme">The colours the host paints around the page (its title bar, a phone's status bar), from
     /// the manifest's <c>app theme-color</c> and <c>app theme-color-dark</c>; null for none.</param>
+    /// <param name="window">How the host draws the window's own corners and border (Windows 11's rounded corners, the
+    /// border's colour), from the manifest's <c>app window-radius</c> and <c>app window-border*</c>; null for the
+    /// host's defaults.</param>
     public static string Generate(string title, string script, IEnumerable<string> styleSheets,
-        IReadOnlyDictionary<string, string> templates, string? manifest = null, FletPageTheme? theme = null)
+        IReadOnlyDictionary<string, string> templates, string? manifest = null, FletPageTheme? theme = null,
+        FletPageWindow? window = null)
     {
         StringBuilder page = new();
         page.Append(GeneratedMark).Append('\n');
@@ -131,6 +135,8 @@ public static class FletPage
         page.Append("<title>").Append(FletMarkupFacts.EscapeText(title)).Append("</title>\n");
         if (theme is not null)
             AppendThemeColors(page, theme);
+        if (window is not null)
+            AppendWindowStyle(page, window);
         if (manifest is not null)
             page.Append("<link rel=\"manifest\" href=\"").Append(FletMarkupFacts.EscapeAttribute(manifest)).Append("\">\n");
         foreach (string sheet in styleSheets)
@@ -176,6 +182,29 @@ public static class FletPage
             Meta(light, theme.Dark is null ? null : "light");
         if (theme.Dark is { } dark)
             Meta(dark, "dark");
+    }
+
+    /// <summary>
+    /// The window's corners and border as the custom properties a host reads from the page's root
+    /// (<c>--lf-window-radius</c>, <c>--lf-window-border</c>, <c>--lf-window-border-dark</c>,
+    /// <c>--lf-window-border-inactive</c>, <c>--lf-window-border-inactive-dark</c>): valid CSS that a browser ignores.
+    /// </summary>
+    private static void AppendWindowStyle(StringBuilder page, FletPageWindow window)
+    {
+        List<string> declarations = [];
+        void Add(string name, string? value)
+        {
+            if (value is not null)
+                declarations.Add($"--lf-window-{name}:{value}");
+        }
+
+        Add("radius", window.Radius);
+        Add("border", window.Border);
+        Add("border-dark", window.BorderDark);
+        Add("border-inactive", window.BorderInactive);
+        Add("border-inactive-dark", window.BorderInactiveDark);
+        if (declarations.Count > 0)
+            page.Append("<style>:root{").Append(string.Join(';', declarations)).Append("}</style>\n");
     }
 
     /// <summary>True when <paramref name="html"/> is a page a build wrote (<see cref="GeneratedMark"/>).</summary>
@@ -250,5 +279,23 @@ public sealed record FletPageTheme(string? Light, string? Dark)
         string? light = manifest?.Platforms.Setting("app", "theme-color")?.FirstOrDefault();
         string? dark = manifest?.Platforms.Setting("app", "theme-color-dark")?.FirstOrDefault();
         return light is null && dark is null ? null : new FletPageTheme(light, dark);
+    }
+}
+
+/// <summary>How a host draws a window's own corners and border: each part null for the host's default.</summary>
+/// <param name="Radius">The corner radius (<c>app window-radius</c>: <c>0</c> for square corners, else <c>10px</c>).</param>
+/// <param name="Border">The border's colour, light scheme (<c>app window-border</c>).</param>
+/// <param name="BorderDark">The border's colour, dark scheme (<c>app window-border-dark</c>).</param>
+/// <param name="BorderInactive">The border's colour when the window is not the active one (<c>app window-border-inactive</c>).</param>
+/// <param name="BorderInactiveDark">The same, dark scheme (<c>app window-border-inactive-dark</c>).</param>
+public sealed record FletPageWindow(string? Radius, string? Border, string? BorderDark, string? BorderInactive, string? BorderInactiveDark)
+{
+    /// <summary>The window a manifest's <c>app</c> settings give, or null when they name nothing of it.</summary>
+    public static FletPageWindow? Of(ProjectSystem.FletProjectManifest? manifest)
+    {
+        string? Setting(string key) => manifest?.Platforms.Setting("app", key)?.FirstOrDefault();
+        FletPageWindow window = new(Setting("window-radius"), Setting("window-border"), Setting("window-border-dark"),
+            Setting("window-border-inactive"), Setting("window-border-inactive-dark"));
+        return window == new FletPageWindow(null, null, null, null, null) ? null : window;
     }
 }
