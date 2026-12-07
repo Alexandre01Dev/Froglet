@@ -15,7 +15,14 @@ Then:
 
 - `frog doctor` lists each part — frog on the PATH, the registry, the language server, the VS Code extension,
   FrogLight, a C compiler for `--native` — and the command that fixes what is missing.
-- `frog setup` installs what is missing, asking first (`--yes`, `--only registry,lsp,vscode,froglight`).
+- `frog setup` installs what is missing, asking first (`--yes`, `--only registry,lsp,vscode,froglight,pond`).
+- `frog setup` also installs **pond** for the graph in VS Code, JetBrains and the browser, without asking (`--no-pond` skips
+  it): the tool `frogengine.pond` from the registry, which carries tadpole's page and the Tadpole engine (a .NET 10
+  program) beside pond, so no variable is needed (`POND_VIEW_DIST` and `TADPOLE_ENGINE` stay overrides). A pond already in
+  `~/.frog/bin` that is not frog's launcher is kept in `~/.frog/bin/backup`. It then runs `pond --version` and a
+  `pond view --serve --json` of its own (the embed page with the token, the `info` op, the engine's first answer) and
+  prints `pond 0.x with page and engine`, or the exact fix. `frog doctor` shows the same: version, page, engine. The
+  registry's cooldown applies as for any tool (`--allow-new` takes a version younger than it).
 - `frog update --self` (or `frog update` outside a project) updates frog and what `frog setup` installed.
 
 ## The parts
