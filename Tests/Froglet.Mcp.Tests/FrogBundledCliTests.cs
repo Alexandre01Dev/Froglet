@@ -115,16 +115,16 @@ public sealed class FrogBundledCliTests : IDisposable
         Assert.Equal(["std.http"], http.GetProperty("modules").EnumerateArray().Select(module => module.GetString()));
         Assert.Equal(["http"], http.GetProperty("aliases").EnumerateArray().Select(alias => alias.GetString()));
         Assert.Equal(["net"], http.GetProperty("capabilities").EnumerateArray().Select(capability => capability.GetString()));
-        Assert.Equal(17, document.RootElement.GetProperty("packages").GetArrayLength());
+        Assert.Equal(23, document.RootElement.GetProperty("packages").GetArrayLength());
     }
 
     [Fact]
     public async Task BundledHasOneCommand()
     {
-        (int exitCode, string output, string error) = await RunFrog("bundled", "export");
+        (int exitCode, string output, string error) = await RunFrog("bundled", "frobnicate");
 
         Assert.NotEqual(0, exitCode);
-        Assert.Contains("frog bundled has one command: list (not 'export').", output + error);
+        Assert.Contains("frog bundled has two commands: list and export (not 'frobnicate').", output + error);
     }
 
     [Fact]
