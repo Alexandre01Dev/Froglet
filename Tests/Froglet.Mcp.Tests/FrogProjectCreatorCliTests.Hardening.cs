@@ -264,4 +264,51 @@ public sealed partial class FrogProjectCreatorCliTests
         ExpectExit(0, await Frog(null, null, "new", "--gui"));
         Assert.Contains("--evil-flag", File.ReadAllText(_folder.Full("fake/args.txt")));
     }
+
+    /// <summary>A FrogLight stand-in that works wherever the tests run: records its arguments, copies <c>result.jsonl</c> where frog asked for the results.</summary>
+    private string PortableFakeFrogLight()
+    {
+        if (OperatingSystem.IsWindows())
+            return FakeFrogLight();
+        string script = _folder.Full("fake/froglight");
+        Directory.CreateDirectory(Path.GetDirectoryName(script)!);
+        File.WriteAllText(script, """
+            #!/bin/sh
+            here="$(dirname "$0")"
+            echo "$@" > "$here/args.txt"
+            while [ $# -gt 0 ]; do
+              if [ "$1" = "--project-result" ]; then result="$2"; fi
+              shift
+            done
+            if [ -f "$here/result.jsonl" ]; then cp "$here/result.jsonl" "$result"; fi
+            exit 0
+            """.ReplaceLineEndings("\n"));
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return script;
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task ARecordTheHostDroppedIsSaidAndAHugeResultFileIsReadWithABound()
+    {
+        string froglight = PortableFakeFrogLight();
+        string fake = Path.GetDirectoryName(froglight)!;
+        _environment["FROG_FROGLIGHT"] = froglight;
+        _environment["FROG_PROJECT_WINDOW"] = FakeWindow();
+
+        // The host dropped a record that was too large for its file: the run was made, what it said is not there.
+        File.WriteAllText(Path.Combine(fake, "result.jsonl"), """{"verb":"create","input":"","output":"","dropped":true}""" + "\n");
+        FrogRun dropped = await Frog(null, null, "new", "--gui");
+        ExpectExit(0, dropped);
+        Assert.Contains("too large to read", dropped.Output);
+        Assert.DoesNotContain("Nothing created", dropped.Output);
+
+        FrogRun updated = await Frog(null, null, "install", "--gui");
+        ExpectExit(0, updated);
+
+        // A file far over what the host writes: frog reads a bounded part of it and goes on.
+        File.WriteAllText(Path.Combine(fake, "result.jsonl"), new string('x', 12 << 20) + "\n");
+        FrogRun huge = await Frog(null, null, "new", "--gui");
+        ExpectExit(0, huge);
+        Assert.Contains("Nothing created", huge.Output);
+    }
 }
