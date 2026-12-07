@@ -37,6 +37,7 @@ internal static class FrogProjectWindow
             yield return Path.Combine(frogFolder, FolderName);
         if (froglight is not null && Path.GetDirectoryName(froglight) is { } froglightFolder)
             yield return Path.Combine(froglightFolder, FolderName);
+        yield return Path.Combine(FrogPaths.Home, FolderName);
         yield return Path.Combine(FrogToolchain.Bin, FolderName);
         yield return Path.Combine(FrogToolchain.Share, FolderName);
     }
@@ -185,7 +186,7 @@ internal sealed partial class Cli
         if (site is null)
         {
             Fail("The project window is not installed", $"{command} opens it in FrogLight; it is the {FrogProjectWindow.FolderName} folder " +
-                $"FrogLight's release archive carries, looked for beside frog, beside FrogLight and in {DisplayPath(FrogToolchain.Bin)}.",
+                $"FrogLight's release archive carries, looked for beside frog, beside FrogLight, in {DisplayPath(Path.Combine(FrogPaths.Home, FrogProjectWindow.FolderName))} and in {DisplayPath(FrogToolchain.Bin)}.",
                 $"Reinstall FrogLight from a release that carries it: frog setup --only froglight --force (or build it from the " +
                 $"froglet repository: Tools/ProjectWindow/build.ps1, then FROG_PROJECT_WINDOW=<its site folder>); meanwhile, {terminal}.");
             return FailureExitCode;
@@ -216,7 +217,7 @@ internal sealed partial class Cli
             before = FrogProjectSettings.Read(ReadManifest(manifestPath), directory);
         }
 
-        string resultFolder = Path.Combine(FrogPaths.Home, "project-window");
+        string resultFolder = Path.Combine(FrogPaths.Cache, "project-window");
         Directory.CreateDirectory(resultFolder);
         string result = Path.Combine(resultFolder, $"result-{Environment.ProcessId}-{Guid.NewGuid():N}.jsonl");
         ProcessStartInfo start = new(froglight)

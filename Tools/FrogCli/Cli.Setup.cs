@@ -370,9 +370,38 @@ internal sealed partial class Cli
         SetupProgram(source, force, "froglet-lsp", "language server", FindLanguageServer(),
             "Install the language server (froglet-lsp) into " + DisplayPath(FrogToolchain.Bin) + "?");
 
-    private Task<string?> SetupFrogLight(ReleaseSource source, bool force) =>
-        SetupProgram(source, force, "froglight", "FrogLight", FrogNativeTools.ResolveExecutable("froglight") ?? Installed("froglight"),
+    private async Task<string?> SetupFrogLight(ReleaseSource source, bool force)
+    {
+        string? existing = FrogNativeTools.ResolveExecutable("froglight") ?? Installed("froglight");
+        string? done = await SetupProgram(source, force, "froglight", "FrogLight", existing,
             "Install FrogLight (LilyFrame pages in a window) into " + DisplayPath(FrogToolchain.Bin) + "?");
+        // A FrogLight that was there before the project window was made: the window alone comes from the release's archive.
+        if (done is null && existing is not null && !force && FrogProjectWindow.FindSite(FrogProjectWindow.FrogExecutable(), existing) is null)
+            return await InstallProjectWindowAlone(source);
+        return done;
+    }
+
+    /// <summary>The project window of the release's FrogLight archive, into <c>~/.frog/project-window</c>, FrogLight left as it is.</summary>
+    private async Task<string?> InstallProjectWindowAlone(ReleaseSource source)
+    {
+        string archive = FrogToolchain.ArchiveName("froglight", FrogToolchain.RuntimeIdentifier);
+        FrogRelease? release = await source.TryResolveAsync(candidate => candidate.Files.ContainsKey(archive));
+        if (release is null || !release.Files.ContainsKey(archive) || !Confirm("Install the project window (frog new --gui) into " + DisplayPath(Path.Combine(FrogPaths.Home, FrogProjectWindow.FolderName)) + "?"))
+            return null;
+        using TemporaryFolder work = new();
+        string downloaded = await source.FetchAsync(release, archive, work.Path);
+        string unpacked = Path.Combine(work.Path, "unpacked");
+        FrogToolchain.Extract(downloaded, unpacked);
+        string window = Path.Combine(unpacked, FrogProjectWindow.FolderName);
+        if (!FrogProjectWindow.IsSite(window))
+        {
+            Warn($"The release {release.Version}'s FrogLight archive carries no project window.");
+            return null;
+        }
+        string target = Path.Combine(FrogPaths.Home, FrogProjectWindow.FolderName);
+        ReplaceFolder(window, target);
+        return $"project window (frog {release.Version}'s): {DisplayPath(target)}";
+    }
 
     /// <summary>
     /// Installs a program of the release into ~/.frog/bin. One already there is kept: the user's own (elsewhere on
@@ -464,7 +493,7 @@ internal sealed partial class Cli
         // FrogLight's archive carries the project window (frog new --gui): replaced whole, so no file of an older one stays.
         string window = Path.Combine(unpacked, FrogProjectWindow.FolderName);
         if (program == "froglight" && FrogProjectWindow.IsSite(window))
-            ReplaceFolder(window, Path.Combine(FrogToolchain.Bin, FrogProjectWindow.FolderName));
+            ReplaceFolder(window, Path.Combine(FrogPaths.Home, FrogProjectWindow.FolderName));
         MakeExecutable(candidate);
         string target = Path.Combine(FrogToolchain.Bin, executable);
         FrogToolchain.Replace(candidate, target);

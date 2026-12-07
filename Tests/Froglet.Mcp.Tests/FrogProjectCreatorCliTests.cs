@@ -339,7 +339,7 @@ public sealed partial class FrogProjectCreatorCliTests : IDisposable
         Assert.Contains("--grant froglet-native,project", arguments);
         Assert.Contains("--project-mode new", arguments);
         Assert.Matches(@"--project-frog ""?[^""]*frog\.exe""? ", arguments);
-        Assert.Empty(Directory.EnumerateFiles(_folder.Full("frog-home/project-window")));
+        Assert.Empty(Directory.EnumerateFiles(_folder.Full("frog-home/cache/project-window")));
 
         // The window created a project: frog says what the terminal would have.
         string form = """{"name":"marsh","kind":"game"}""";

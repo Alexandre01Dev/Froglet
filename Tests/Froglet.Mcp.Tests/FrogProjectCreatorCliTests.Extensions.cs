@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
 using Froglet.Mcp.Tests.Harness;
@@ -226,4 +227,60 @@ public sealed partial class FrogProjectCreatorCliTests
         ExpectExit(0, outside);
         Assert.DoesNotContain("--project-root", File.ReadAllText(Path.Combine(Path.GetDirectoryName(froglight)!, "args.txt")));
     }
-}
+
+    [Fact(Timeout = Timeout)]
+    public async Task SetupInstallsTheProjectWindowFromFrogLightsArchive()
+    {
+        // A release folder as build-release.sh makes it: FrogLight's archive carries project-window/ beside its program.
+        string release = _folder.Full("release");
+        Directory.CreateDirectory(release);
+        string window = _folder.Full("window-src");
+        string site = FakeWindow();
+        string rid = OperatingSystem.IsWindows() ? "win-x64" : OperatingSystem.IsMacOS() ? "osx-arm64" : "linux-x64";
+        string archive = Path.Combine(release, $"froglight-{rid}.{(OperatingSystem.IsWindows() ? "zip" : "tar.gz")}");
+        string program = OperatingSystem.IsWindows() ? "froglight.exe" : "froglight";
+        string staging = _folder.Full("archive-staging");
+        Directory.CreateDirectory(staging);
+        File.WriteAllText(Path.Combine(staging, program), "not a real FrogLight");
+        CopyTree(site, Path.Combine(staging, "project-window"));
+        if (OperatingSystem.IsWindows())
+        {
+            System.IO.Compression.ZipFile.CreateFromDirectory(staging, archive);
+        }
+        else
+        {
+            ProcessStartInfo tar = new("tar") { UseShellExecute = false };
+            tar.ArgumentList.Add("-czf");
+            tar.ArgumentList.Add(archive);
+            tar.ArgumentList.Add("-C");
+            tar.ArgumentList.Add(staging);
+            tar.ArgumentList.Add(".");
+            using Process pack = Process.Start(tar)!;
+            await pack.WaitForExitAsync();
+        }
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(archive))).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(release, "release.json"),
+            JsonSerializer.Serialize(new { version = "9.9.9", tag = "frog-v9.9.9", files = new Dictionary<string, string> { [Path.GetFileName(archive)] = hash } }));
+
+        FrogRun setup = await Frog(null, null, "setup", "--only", "froglight", "--from", release, "--yes", "--force");
+        ExpectExit(0, setup);
+        string installed = _folder.Full("frog-home/project-window");
+        Assert.True(File.Exists(Path.Combine(installed, "project.native.html")), setup.Output + setup.Error);
+        Assert.True(Directory.EnumerateFiles(Path.Combine(installed, ".lily", "froglet")).Any());
+        Assert.True(File.Exists(_folder.Full($"frog-home/bin/{program}")));
+        _ = window;
+
+        // Installed there, the window is found without FROG_PROJECT_WINDOW: frog doctor says so.
+        FrogRun doctor = await Frog(null, null, "doctor");
+        Assert.Contains("project window", doctor.Output + doctor.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("frog setup --only froglight --force", doctor.Output + doctor.Error);
+    }
+
+    private static void CopyTree(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (string file in Directory.GetFiles(from))
+            File.Copy(file, Path.Combine(to, Path.GetFileName(file)), overwrite: true);
+        foreach (string folder in Directory.GetDirectories(from))
+            CopyTree(folder, Path.Combine(to, Path.GetFileName(folder)));
+    }}
