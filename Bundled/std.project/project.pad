@@ -4,6 +4,7 @@ project std.project {
     license     = "Froglet"
     capabilities  process
     modules       std.project
+    internal      nativeproject
     implementation {
         generated = "Froglet.StandardLibrary.Projects.StandardProjectModule"
         module    = "Froglet.StandardLibrary.Projects.NativeProjectModule"

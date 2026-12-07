@@ -268,11 +268,13 @@ internal sealed partial class Cli
 
     private async Task<int> ExtensionUpdate(string[] rest)
     {
-        string? expectedIntegrity = ExpectedIntegrity(registrySource: true);
         if (_args.Flag("yes") && rest.Length != 1)
             throw new CliUsageException("--yes updates one extension, whose new version was inspected: frog extension update <id> --yes --expect-integrity <integrity>.");
-        if (expectedIntegrity is not null && rest.Length != 1)
+        if (_args.Value("expect-integrity") is not null && rest.Length != 1)
             throw new CliUsageException("--expect-integrity is for one extension: frog extension update <id> --expect-integrity <integrity>.");
+        if (_args.Flag("check") && rest.Length != 1)
+            throw new CliUsageException("--check looks at one extension: frog extension update <id> --check [--json].");
+        string? expectedIntegrity = ExpectedIntegrity(registrySource: !_args.Flag("check"));
         IReadOnlyList<FrogExtensionEntry> all = FrogExtensions.LoadAll(out _);
         List<FrogExtensionEntry> targets;
         if (rest.Length == 0)

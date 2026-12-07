@@ -15,7 +15,7 @@ internal sealed class CliArguments
         "output", "name", "cc", "cxx", "cargo", "target", "extension", "stack-depth", "seconds", "malloc", "key", "label",
         "page",
         "from", "only", "owner", "tiers",
-        "kind", "targets", "platforms", "forbid", "license", "description", "to", "open"
+        "kind", "targets", "platforms", "forbid", "license", "description", "to", "open", "expect-integrity", "base-dir"
     };
 
     /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
