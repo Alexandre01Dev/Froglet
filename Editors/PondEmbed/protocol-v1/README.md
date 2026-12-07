@@ -49,8 +49,11 @@ control character, at most 1024 characters. Extra fields are ignored (a later ve
 | page → editor | `open` | `file`, `line`, `column` (optional) |
 | page → editor | `viewChanged` | `view` |
 
-A view is a short name: `file` (the wires of the current file, the default), `module`, `map` (the project map),
-`symbol` (the symbol under the cursor); other names match `^[a-z][A-Za-z0-9-]{0,31}$`, at most 16 of them.
+A view is a short name: `function` (the function under the cursor: that function, who calls it and what it calls, or
+its statements when the cursor is in its body; it uses `follow`'s `line` and `column`), `file` (the wires of the
+current file), `module`, `map` (the project map), `symbol` (the symbol under the cursor, kept for an editor that
+remembers it); other names match `^[a-z][A-Za-z0-9-]{0,31}$`, at most 16 of them. Which view an editor starts on is its
+own choice, made with its first `view` message: VS Code starts on `function`.
 
 Order: the page sends `ready` once it listens. The editor answers `hello`, then `view` (the one kept for the
 workspace), `theme`, and `follow` for the active editor; then `follow` on every editor or cursor change (debounced) and

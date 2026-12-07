@@ -199,3 +199,67 @@ test("an open from the page reaches only an existing file inside the project and
     assert.equal(server.openTarget(project, "linked/secret.flet", [workspace, elsewhere]), null);
   }));
 });
+
+test("askServer posts the request with the token to the loopback API and returns pond's ok", async () => {
+  const http = require("node:http");
+  const seen = [];
+  const web = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      seen.push({ url: req.url, method: req.method, token: req.headers["x-pond-token"], host: req.headers.host, body: JSON.parse(body) });
+      const request = JSON.parse(JSON.parse(body).payload);
+      if (req.headers["x-pond-token"] !== "AbCdEfGhIjKlMnOpQrStUv") {
+        res.writeHead(401);
+        res.end("{}");
+      } else if (request.op === "boom") {
+        res.end(JSON.stringify({ channel: "api", payload: JSON.stringify({ id: 1, error: "usage: unknown op `boom`" }) }));
+      } else if (request.op === "garbage") {
+        res.end("not json");
+      } else {
+        res.end(JSON.stringify({ channel: "api", payload: JSON.stringify({ id: 1, ok: { page: true, op: request.op } }) }));
+      }
+    });
+  });
+  await new Promise((resolve) => web.listen(0, "127.0.0.1", resolve));
+  const { port } = web.address();
+  try {
+    const good = { port, token: "AbCdEfGhIjKlMnOpQrStUv" };
+    assert.deepEqual(await server.askServer(good, { op: "info" }), { page: true, op: "info" });
+    assert.equal(seen[0].url, "/api/message");
+    assert.equal(seen[0].method, "POST");
+    assert.equal(seen[0].host, `127.0.0.1:${port}`);
+    assert.deepEqual(JSON.parse(seen[0].body.payload), { id: 1, op: "info" });
+    assert.equal(seen[0].body.channel, "api");
+    await assert.rejects(server.askServer({ port, token: "wrong" }, { op: "info" }), (error) => error.code === "http" && /401/u.test(error.message));
+    await assert.rejects(server.askServer(good, { op: "boom" }), (error) => error.code === "answer" && /unknown op/u.test(error.message));
+    await assert.rejects(server.askServer(good, { op: "garbage" }), (error) => error.code === "answer");
+  } finally {
+    await new Promise((resolve) => web.close(resolve));
+  }
+  await assert.rejects(server.askServer({ port, token: "x" }, { op: "info" }), (error) => error.code === "unreachable");
+});
+
+test("askServer gives up on a server that does not answer", async () => {
+  const net = require("node:net");
+  const silent = net.createServer((socket) => socket.resume());
+  await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  try {
+    await assert.rejects(server.askServer({ port: silent.address().port, token: "x" }, { op: "info" }, { timeoutMs: 100 }),
+      (error) => error.code === "timeout");
+  } finally {
+    await new Promise((resolve) => silent.close(resolve));
+  }
+});
+
+test("pond's version is the first line of `pond --version`, or null when it says nothing", async () => {
+  assert.equal(await server.pondVersion({ command: process.execPath, args: ["-e", "console.log('pond 0.3.1\\nmore')", "--"] }), "pond 0.3.1");
+  assert.equal(await server.pondVersion({ command: process.execPath, args: ["-e", "process.exit(2)", "--"] }), null);
+  assert.equal(await server.pondVersion({ command: path.join(os.tmpdir(), "no-such-pond") + (windows ? ".exe" : ""), args: [] }), null);
+  assert.equal(await server.pondVersion({ command: "C:\\x\\pond.cmd", args: [] }), null, "never a batch file");
+  const calls = [];
+  const execFile = (command, args, options, done) => { calls.push({ command, args, options }); done(null, "pond 1.2.3\n"); };
+  assert.equal(await server.pondVersion({ command: "frog", args: ["x", "pond"] }, { execFile }), "pond 1.2.3");
+  assert.deepEqual(calls[0].args, ["x", "pond", "--version"]);
+  assert.equal(calls[0].options.shell, false);
+});

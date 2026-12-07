@@ -10,6 +10,7 @@
 
 const childProcess = require("child_process");
 const fs = require("fs");
+const http = require("http");
 const os = require("os");
 const path = require("path");
 
@@ -234,6 +235,88 @@ function startServer(pond, projectRoot, options = {}) {
 }
 
 /**
+ * The version pond says it is (`pond --version`, its first line), or null when it says nothing in time. The same
+ * command line as the server's, never through a shell.
+ * @param {{command: string, args: string[]}} pond
+ * @param {{execFile?: typeof childProcess.execFile, timeoutMs?: number}} options
+ * @returns {Promise<string|null>}
+ */
+function pondVersion(pond, options = {}) {
+  const execFile = options.execFile ?? childProcess.execFile;
+  return new Promise((resolve) => {
+    if (/\.(cmd|bat)$/iu.test(pond.command)) {
+      resolve(null);
+      return;
+    }
+    try {
+      execFile(pond.command, [...pond.args, "--version"], {
+        cwd: os.homedir(), timeout: options.timeoutMs ?? 8000, windowsHide: true, shell: false, maxBuffer: 65536,
+      }, (error, stdout) => {
+        const line = String(stdout ?? "").split(/\r?\n/u).find((text) => text.trim() !== "");
+        resolve(error && !line ? null : (line ?? "").trim().slice(0, 200) || null);
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * One request to a running server, over its API: `POST /api/message` on 127.0.0.1 with the token, as the page does.
+ * Resolves with pond's `ok` value (an object); rejects with an Error whose `code` is `http` (a status other than 200),
+ * `unreachable`, `timeout` or `answer` (pond answered an error, or something that is not an answer) and whose message
+ * says why. Nothing here comes from the page: the editor asks for its own use (the panel's title, whether the page is
+ * installed).
+ * @param {{port: number, token: string}} server
+ * @param {Record<string, unknown>} request
+ * @param {{timeoutMs?: number, http?: typeof http}} options
+ * @returns {Promise<Record<string, unknown>>}
+ */
+function askServer(server, request, options = {}) {
+  const client = options.http ?? http;
+  const failure = (code, message) => Object.assign(new Error(message), { code });
+  const body = JSON.stringify({ channel: "api", payload: JSON.stringify({ id: 1, ...request }) });
+  return new Promise((resolve, reject) => {
+    const req = client.request({
+      host: "127.0.0.1",
+      port: server.port,
+      path: "/api/message",
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body), "X-Pond-Token": server.token },
+      timeout: options.timeoutMs ?? 4000,
+    }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => {
+        text += chunk;
+        if (text.length > 4 * 1024 * 1024) req.destroy(failure("answer", "pond's answer is too large."));
+      });
+      res.on("end", () => {
+        if (res.statusCode !== 200) {
+          reject(failure("http", `pond answered HTTP ${res.statusCode}.`));
+          return;
+        }
+        try {
+          const envelope = JSON.parse(text);
+          const answer = JSON.parse(envelope.payload);
+          if (answer && typeof answer === "object" && answer.ok && typeof answer.ok === "object") {
+            resolve(answer.ok);
+          } else {
+            reject(failure("answer", `pond answered: ${typeof answer?.error === "string" ? answer.error : "no result"}`));
+          }
+        } catch {
+          reject(failure("answer", "pond answered something that is not an answer."));
+        }
+      });
+    });
+    req.on("timeout", () => req.destroy(failure("timeout", "pond did not answer in time.")));
+    req.on("error", (error) => reject(error.code === "timeout" || error.code === "answer" ? error
+      : failure("unreachable", `pond could not be reached: ${error.message}`)));
+    req.end(body);
+  });
+}
+
+/**
  * Stops a server: closes its stdin (pond stops at EOF), then kills it if it is still there after a grace period.
  * @param {import("child_process").ChildProcess} child
  * @param {number} graceMs
@@ -349,9 +432,11 @@ module.exports = {
   PROJECT_FILES,
   ServerPool,
   declaresPond,
+  askServer,
   findProjectRoot,
   isInside,
   openTarget,
+  pondVersion,
   projectPath,
   resolvePond,
   serveArguments,

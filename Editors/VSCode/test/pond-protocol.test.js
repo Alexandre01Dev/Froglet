@@ -57,7 +57,8 @@ test("a parsed message is checked like its text", () => {
 test("the builders make only messages the protocol accepts, and say so when they cannot", () => {
   assert.deepEqual(protocol.hello("vscode"), { pond: 1, type: "hello", protocol: 1, host: "vscode" });
   assert.throws(() => protocol.hello("emacs"), /bad-field:host/u);
-  assert.deepEqual(protocol.view("<script>"), { pond: 1, type: "view", view: "file" });
+  assert.deepEqual(protocol.view("<script>"), { pond: 1, type: "view", view: "function" });
+  assert.deepEqual(protocol.view("file"), { pond: 1, type: "view", view: "file" });
   assert.deepEqual(protocol.follow("shop/price.flet", 12, 4),
     { pond: 1, type: "follow", file: "shop/price.flet", line: 12, column: 4 });
   // Outside the project, or a path the rules refuse: no file, the cursor still goes.
@@ -68,4 +69,16 @@ test("the builders make only messages the protocol accepts, and say so when they
   assert.deepEqual(protocol.theme("dark", colors, "a;}b{", 13),
     { pond: 1, type: "theme", kind: "dark", colors, fontSize: 13 });
   assert.throws(() => protocol.theme("dark", { ...colors, muted: "red" }), /bad-field:colors/u);
+});
+
+test("the function view is the default one, and the page may offer it first", () => {
+  assert.equal(protocol.DEFAULT_VIEW, "function");
+  assert.deepEqual(protocol.VIEWS, ["function", "file", "module", "map", "symbol"]);
+  assert.deepEqual(protocol.view("function"), { pond: 1, type: "view", view: "function" });
+  const ready = { pond: 1, type: "ready", protocol: 1, views: protocol.VIEWS };
+  assert.equal(protocol.check("page-to-host", ready).ok, true);
+  // Every view the extension knows is a name the protocol takes.
+  for (const view of protocol.VIEWS) {
+    assert.equal(protocol.check("host-to-page", { pond: 1, type: "view", view }).ok, true, view);
+  }
 });
