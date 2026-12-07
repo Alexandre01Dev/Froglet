@@ -1,0 +1,7 @@
+error FLET1474: 'names' is never null here ('List<Int>'): remove the '?'. In a for source, 'x?' skips the loop when a nullable x is null.
+  --> main.flet:2:11
+  |
+2 | for (n in names?) { print(n) }                 // names is never null: nothing to skip
+  |           ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1474 shows why, with an example and its fix.

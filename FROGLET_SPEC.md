@@ -572,6 +572,9 @@ false, null, 0, 0.0, "", [], {}
 
 Every other value is true.
 
+A nullable collection is iterated with `for (item in items?)`, which runs zero times when `items` is null and
+otherwise iterates it with `items` known not to be null in the body (?9.2).
+
 The current reference implementation stores a native type name and a positive 64-bit host handle in each
 `NativeObject`. It never stores or reflects over an arbitrary C# object. Native properties are read with
 `object.property`; native methods are called with `object.method(arguments)`.
@@ -745,6 +748,10 @@ zero, and other non-null values are retained. For `a: T?`, the fallback must be 
 if it can be null). The expression has type `T` when the fallback is statically non-null and `T?` when the fallback
 is statically nullable or `null`. A statically `Null` left operand takes the type of the fallback, while a dynamic
 operand can leave the result type dynamic. A statically non-optional left operand is rejected (`FLET1236`).
+
+Postfix `?` propagates the error of a `Result` (?11). In the source of a `for`, `for (item in x?)`, it has a second
+reading when `x` is nullable: the loop is skipped when `x` is null (?9.2). The operand's static type tells the two
+apart; everywhere else `?` is the Result operator.
 
 `start..end` includes `start` and excludes `end`.
 
@@ -1041,6 +1048,10 @@ for (name, score in scores) {
     print(name, score);
 }
 
+for (name, score in scores?) {      // scores is a Map?: nothing runs when it is null (?9.2)
+    print(name, score);
+}
+
 ```
 
 A `for` over a Map, SortedMap or PersistentMap may name two variables, `for (key, value in map)`: the first takes
@@ -1221,7 +1232,7 @@ fun hit(thing: Entity): Int {
 ```
 
 **Where a test holds.** `x is T` and `x != null` narrow `x` in the then-branch of an `if` statement or expression,
-in the body of a `while`, and in the right operand of `&&`; `!(x is T)` and `x == null` narrow it in the `else`
+in the body of a `while`, in the body of `for (item in x?)` for `x` (?9.2), and in the right operand of `&&`; `!(x is T)` and `x == null` narrow it in the `else`
 branch and in the right operand of `||`. A chain applies every test in order (`x is Enemy && x is Boss` ends at
 `Boss`), and an inner test refines an outer one. A branch that certainly leaves — every path ends in `return`,
 `throw`, `break` or `continue`, through nested blocks, both branches of an `if`, every arm of a `match` with `_`, a
@@ -1253,6 +1264,50 @@ store and a typed declaration their contract — so typed IL and the native C ba
 does not have. Where a test did not narrow, a missing-member error says why: ``Class 'Base' has no field 'dmg'
 (`thing` is not narrowed here: line 9 assigns it)``, and the language server's hover shows the narrowed type, or the
 reason.
+
+### 9.2 Optional iteration source: `for (item in x?)`
+
+When the collection of a `for` may be null, a postfix `?` after it says to iterate only if it is not:
+
+```flet
+Map<GreetingKey, String>? greetings = loadGreetings();
+for (_, value in greetings?) { print(value); }        // nothing happens when greetings is null
+for (key in greetings?) { print(greetings[key]); }    // inside, greetings is not null: no ! and no ??
+```
+
+`for (p in x?) body` evaluates `x` once. If the value is `null` the loop runs zero times and execution continues after
+it; otherwise the loop iterates the value exactly as `for (p in x)` does over the non-nullable type, with the same
+order, the same one or two names (`_` is an ordinary name here and in any `for`), the same `break` and `continue`, the
+same `FLET2504` on a change under the loop and the same typing of the loop variables. The source can be anything a
+plain `for` takes: a List, Map, SortedMap, PersistentMap, Set, Deque, SortedSet, PersistentList or SlotMap. A range has
+no optional form (`for (i in 0..n?)` is the Result `?` on `n`, as before) and neither does `for await`.
+
+**Which `?` it is.** The static type of the operand decides, and the Result `?` (?11) does not change:
+
+| Operand of the `?` in a for source | Reading |
+|---|---|
+| `T?` (a nullable type, `Any?` included) | optional source: the loop is skipped when it is null |
+| `Result<T, E>` | error propagation, with its `FLET1268` and `FLET1269` as everywhere |
+| `Any` | error propagation, checked at run time, as before |
+| a type that is never null (`List<Int>`, a value narrowed not null by an `if`, an earlier `?`) | `FLET1474`: the `?` has nothing to skip, remove it |
+| the literal `null` | `FLET1474`: the loop would never run |
+
+Only a `?` written directly on the source is read this way: `for (x in (items?))`, `var copy = items?;` and a `?` in
+a range bound or in the body are the Result operator.
+
+**Narrowing.** Inside the body the variable is not null, exactly as in the then-branch of `if (x != null)`: a local or
+a parameter is narrowed by the analysis of ?9.1 (the same rules end it: an assignment in the body, a closure that
+assigns it, a `ref`), and the body also reads it as the compiler already reads a variable tested by `if (x != null)`, so
+that `x[key]`, `x.get(key)` and `x.length` need no `!` or `??`; a top-level variable is refined as it is by an `if`. A
+source that is not a plain variable (`for (i in find()?)`) is evaluated once into a hidden temporary and narrows
+nothing. The compiler keeps the loop's own copy of the collection as the variable's value in the body only where
+nothing can assign the variable there, so the body cannot see a different collection from the one being iterated.
+
+**How it runs.** It is a lowering to what exists: `{ tmp = x; if (tmp != null) { for (p in tmp) body } }`. It adds no
+instruction, so the virtual machine, typed IL, the native C backend and the Froglet-written virtual machine run it as
+they run any loop; it works in an `async` function, including a body or a source that awaits. A `?` on a Result inside
+the body, or in the enclosing Result-returning function, keeps working. Line information, the debugger and stack
+traces are those of the loop and its body.
 
 ## 10. Functions and Events
 
@@ -1997,7 +2052,9 @@ unreachable match arms; `FLET1256` reports enum payload-pattern arity mismatches
 of the built-in `Result`; `FLET1258` reports a missing or invalid Result generic arity. `FLET1250` covers matches that
 lack a wildcard or recognized closed Bool/enum coverage, and `FLET1251` reports incompatible match-expression arm types.
 `FLET1268` reports postfix `?` outside an explicitly Result-returning function or on a statically non-Result operand;
-`FLET1269` reports an error type that cannot propagate to the enclosing Result error type.
+`FLET1269` reports an error type that cannot propagate to the enclosing Result error type. In the source of a `for`, a
+postfix `?` on a nullable operand is not the Result operator but the optional iteration source (?9.2), and one on an
+operand that is never null is `FLET1474`.
 
 The standard-library globals (§13) report `FLET2009` for a number with no `Int` value (`Int` of NaN, an infinity
 or an out-of-range value), `FLET2010` for `panic`, and `FLET2011` for a failed `assert`. Their invalid arguments

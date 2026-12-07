@@ -24,6 +24,8 @@ export fun App(): Node {
             <li>A member of a <code>T?</code> is read with <code>?.</code>, or after a test that
                 narrows it to <code>T</code>; <code>x.member</code> is <Diag code="FLET1245"/>. There is no <code>!</code> that
                 asserts a value.</li>
+            <li>A <code>T?</code> collection is iterated with <code>for (item in x?)</code>, which runs zero times when it is
+                null and has <code>x</code> not null in its body (<Xref page="reference/statements/loops">Loops</Xref>).</li>
             <li>A <code>T?</code> declared without an initializer is <code>null</code>.</li>
             <li>A value of unknown type that turns out to be null where a <code>T</code> is written stops the program
                 with <Diag code="FLET2005"/>.</li>

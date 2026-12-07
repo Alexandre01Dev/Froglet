@@ -80,6 +80,12 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `var`, `const`, assignment, and compound assignment
 - [x] Arithmetic, comparison, equality, logical, coalescing, indexing, slicing, and member expressions
 - [x] `if`, `else`, `while`, and `for`/`in` iteration
+- [x] Optional iteration source, `for (item in x?)` (spec ?9.2): over a nullable collection the loop runs when it is not
+  null and zero times when it is, `x` is evaluated once and is not null in the body (the narrowing of `x != null`, and
+  the `if` refinement for a top-level variable); the operand's static type picks the reading, so a Result keeps `?`
+  propagation (`FLET1268`/`FLET1269`) and an operand that is never null is `FLET1474`; a lowering to a null test
+  around the plain loop, with no new instruction, run by the VM, typed IL, native C, FletVm and the web target, and
+  by `async` functions
 - [x] Value-producing `if (...) ... else ...` expressions with branch type joining and lazy evaluation
 - [x] Contextual parenthesized `match` statements and expressions with literal/wildcard arms, one-time subject
   evaluation, first-match execution, Bool/wildcard exhaustiveness, and expression type joins

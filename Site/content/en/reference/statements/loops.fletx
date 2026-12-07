@@ -1,5 +1,5 @@
 // covers: lang.collections.iteration lang.control.break-continue lang.control.for-in lang.control.while
-// covers: language.grammar.for-range-step
+// covers: language.grammar.for-range-step lang.control.for-optional-source
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -54,6 +54,27 @@ export fun App(): Node {
         <Example id="reference/statements/loops/collections"/>
         <Example id="reference/statements/loops/not-iterable"/>
         <Example id="reference/statements/loops/modified"/>
+
+        <h2>for over an optional collection</h2>
+        <ul>
+            <li><code>for (item in items?)</code>, with a <code>?</code> after a nullable collection, runs the loop over the
+                collection when it is not null and not at all when it is null. The collection is evaluated once either
+                way; the loop is then the plain <code>for</code>: the same order, the same names (<code>for (key, value in
+                map?)</code> too), the same <code>break</code> and <code>continue</code>.</li>
+            <li>Inside the body the collection is not null, as in the branch of <code>if (items != null)</code>: its
+                index and members need no <code>!</code> and no <code>??</code>. The narrowing ends as that one does,
+                with an assignment to the variable in the body.</li>
+            <li>The type of the operand says which <code>?</code> it is. A <code>Result</code> keeps error propagation
+                (<Xref page="reference/types/optional-result">Optional and Result</Xref>); a value that is never null
+                is <Diag code="FLET1474"/>: remove the <code>?</code>. A range has no optional form, and the <code>?</code> on a
+                bound is the Result operator.</li>
+            <li>It adds no instruction: the compiler writes a null test around the loop, so every tier and the native
+                backend run it, and it works in an <code>async</code> function, an <code>await</code> in the body or in the
+                source included.</li>
+        </ul>
+        <Example id="reference/statements/loops/optional-source"/>
+        <Example id="reference/statements/loops/optional-source-narrowing"/>
+        <Example id="reference/statements/loops/optional-source-never-null"/>
 
         <h2>for over a range</h2>
         <ul>

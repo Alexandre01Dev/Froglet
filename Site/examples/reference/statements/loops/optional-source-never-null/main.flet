@@ -1,0 +1,2 @@
+List<Int> names = [1, 2]
+for (n in names?) { print(n) }                 // names is never null: nothing to skip

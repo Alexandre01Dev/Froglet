@@ -1,0 +1,10 @@
+fun show(label: String, scores: Map<String, Int>?) {
+    print(label)
+    for (name, score in scores?) { print(" ", name, score) }     // nothing runs when scores is null
+}
+var scores = {Kat: 3, Ada: 37}
+show("some", scores)
+show("none", null)
+List<Int>? maybe = null
+for (n in maybe?) { print("never printed", n) }
+print("done")

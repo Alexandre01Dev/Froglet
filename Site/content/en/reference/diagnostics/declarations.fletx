@@ -492,5 +492,20 @@ export fun App(): Node {
             <p>The same program, fixed:</p>
             <Example id="reference/diagnostics/flet1472/fixed"/>
         </section>
+        <h2>{"Names and types"}</h2>
+        <section id="FLET1474">
+            <h3><code>FLET1474</code></h3>
+            <p>{"Reported when the program is compiled. In a for source, a postfix '?' on a nullable value, for (item in items?), skips the loop when the value is null. The value in front of it is never null (its type has no '?', or it is the literal null, or an if test or an earlier ? already ruled null out), so there is nothing to skip."}</p>
+            <p><strong>Fix.</strong> {"Remove the '?': for (item in items). Declare the variable as T? where it may really be null."}</p>
+            <p>The messages it comes with:</p>
+            <ul>
+                <li><code>{"A for source written 'null?' never runs: null is always null. Iterate a collection, or remove the loop."}</code></li>
+                <li><code>{"… is never null here ('…'): remove the '?'. In a for source, 'x?' skips the loop when a nullable x is null."}</code></li>
+            </ul>
+            <p>A program that reports it:</p>
+            <Example id="reference/diagnostics/flet1474/wrong"/>
+            <p>The same program, fixed:</p>
+            <Example id="reference/diagnostics/flet1474/fixed"/>
+        </section>
     </Page>;
 }

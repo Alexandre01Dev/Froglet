@@ -1,0 +1,9 @@
+fun total(prices: Map<String, Int>?): Int {
+    var sum = 0
+    for (item in prices?) {
+        sum += prices[item]                    // prices is not null here: no ! and no ??
+    }
+    return sum
+}
+print(total({tea: 3, cake: 4}))
+print(total(null))

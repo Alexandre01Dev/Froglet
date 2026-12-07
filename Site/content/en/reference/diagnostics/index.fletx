@@ -208,6 +208,7 @@ export fun App(): Node {
                 <tr><td><a href={href("reference/diagnostics/declarations") + "#FLET1470"}>FLET1470</a></td><td>{"Casts and type patterns"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/declarations") + "#FLET1471"}>FLET1471</a></td><td>{"Casts and type patterns"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/declarations") + "#FLET1472"}>FLET1472</a></td><td>{"Casts and type patterns"}</td><td>compile</td></tr>
+                <tr><td><a href={href("reference/diagnostics/declarations") + "#FLET1474"}>FLET1474</a></td><td>{"Names and types"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1501"}>FLET1501</a></td><td>{"The project manifest"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1502"}>FLET1502</a></td><td>{"The project manifest"}</td><td>compile</td></tr>
                 <tr><td><a href={href("reference/diagnostics/project") + "#FLET1503"}>FLET1503</a></td><td>{"The project manifest"}</td><td>compile</td></tr>
