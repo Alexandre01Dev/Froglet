@@ -11,12 +11,13 @@ namespace Froglet.Mcp.Tests;
 /// what they wrote and changes it without touching what was written by hand, and the window's JSON goes both ways.
 /// No network: no dependency is added here (frog add has its own tests).
 /// </summary>
-public sealed class FrogProjectCreatorCliTests : IDisposable
+public sealed partial class FrogProjectCreatorCliTests : IDisposable
 {
     private const int Timeout = 120_000;
     private static readonly string Manifest = FletProjectManifest.DefaultFileName;
 
     private readonly TestFolder _folder = new();
+    private readonly Dictionary<string, string> _environment = [];
 
     public void Dispose() => _folder.Dispose();
 
@@ -295,21 +296,138 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
     }
 
     [Fact(Timeout = Timeout)]
-    public async Task GuiOpensTheProjectWindowForANewProjectAndForSettings()
+    public async Task GuiSaysWhatIsMissingWhenFrogLightOrTheWindowIsNotInstalled()
     {
-        // The window is not built yet: both say so, write nothing, and point at the terminal's equivalent.
+        _environment["FROG_FROGLIGHT"] = _folder.Full("nowhere/froglight.exe");
         FrogRun creating = await Frog(null, null, "new", "--gui");
         ExpectExit(1, creating);
+        Assert.Contains("FrogLight is not installed", creating.Error);
+        Assert.Contains("frog setup --only froglight", creating.Error);
         Assert.Contains("frog new asks the same questions in the terminal", creating.Error);
         Assert.Empty(Directory.EnumerateFileSystemEntries(_folder.Path).Where(entry => !entry.EndsWith("frog-home", StringComparison.Ordinal)));
 
+        if (!OperatingSystem.IsWindows())
+            return;
+        _environment["FROG_FROGLIGHT"] = FakeFrogLight();
+        _environment["FROG_PROJECT_WINDOW"] = _folder.Full("no-window");
         ExpectExit(0, await Frog(null, null, "new", "pond"));
         FrogRun editing = await Frog("pond", null, "config", "--gui");
         ExpectExit(1, editing);
+        Assert.Contains("The project window is not installed", editing.Error);
         Assert.Contains("frog config edits the same settings in the terminal", editing.Error);
 
         FrogRun both = await Frog(null, "{}", "new", "--gui", "--from-json");
         ExpectExit(64, both);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task GuiRunsTheWindowInFrogLightAsATrustedAppForThisFrogOnly()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        string froglight = FakeFrogLight();
+        string fake = Path.GetDirectoryName(froglight)!;
+        _environment["FROG_FROGLIGHT"] = froglight;
+        _environment["FROG_PROJECT_WINDOW"] = FakeWindow();
+
+        // Closed without creating anything: nothing written, exit 0.
+        FrogRun nothing = await Frog(null, null, "new", "--gui");
+        ExpectExit(0, nothing);
+        Assert.Contains("Nothing created.", nothing.Output);
+        string arguments = File.ReadAllText(Path.Combine(fake, "args.txt"));
+        Assert.Contains("--app", arguments);
+        Assert.Contains("--grant froglet-native,project", arguments);
+        Assert.Contains("--project-mode new", arguments);
+        Assert.Matches(@"--project-frog ""?[^""]*frog\.exe""? ", arguments);
+        Assert.Empty(Directory.EnumerateFiles(_folder.Full("frog-home/cache/project-window")));
+
+        // The window created a project: frog says what the terminal would have.
+        string form = """{"name":"marsh","kind":"game"}""";
+        ExpectExit(0, await Frog("made", form, "new", "--from-json"));
+        string made = _folder.Full("made/marsh");
+        File.WriteAllText(Path.Combine(fake, "result.jsonl"),
+            JsonSerializer.Serialize(new { verb = "create", input = form, output = JsonSerializer.Serialize(new { version = 1, directory = made }) }) + "\n");
+        FrogRun created = await Frog(null, null, "new", "--gui");
+        ExpectExit(0, created);
+        Assert.Contains("marsh", created.Output);
+        Assert.DoesNotContain("Nothing created.", created.Output);
+        File.Delete(Path.Combine(fake, "result.jsonl"));
+
+        // Settings: the window applied a change through this frog; frog reports it as frog config would.
+        ExpectExit(0, await Frog(null, null, "new", "pond"));
+        File.WriteAllText(Path.Combine(fake, "changes.json"), """[{"id":"description","op":"set","value":{"text":"A pond"}}]""");
+        File.WriteAllText(Path.Combine(fake, "result.jsonl"), JsonSerializer.Serialize(new { verb = "apply", input = "[]", output = "{}" }) + "\n");
+        FrogRun edited = await Frog("pond", null, "config", "--gui");
+        ExpectExit(0, edited);
+        Assert.Contains("description", edited.Output);
+        Assert.Contains("A pond", _folder.Read($"pond/{Manifest}"));
+        Assert.Contains("--project-mode config", File.ReadAllText(Path.Combine(fake, "args.txt")));
+
+        // FrogLight failed before anything ran: its log's end and a non-zero exit.
+        File.Delete(Path.Combine(fake, "result.jsonl"));
+        File.Delete(Path.Combine(fake, "changes.json"));
+        File.WriteAllText(Path.Combine(fake, "fail.txt"), "");
+        FrogRun failed = await Frog(null, null, "new", "--gui");
+        ExpectExit(1, failed);
+        Assert.Contains("boom from froglight", failed.Error);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task DoctorChecksTheProjectWindow()
+    {
+        FrogRun absent = await Frog(null, null, "doctor");
+        Assert.Contains("project window", absent.Output + absent.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("frog setup --only froglight --force", absent.Output + absent.Error);
+
+        _environment["FROG_PROJECT_WINDOW"] = FakeWindow();
+        FrogRun present = await Frog(null, null, "doctor");
+        Assert.Contains("project window", present.Output + present.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("frog setup --only froglight --force", present.Output + present.Error);
+    }
+
+    /// <summary>A built window's shape: its page and its page library (empty: the fake FrogLight never loads them).</summary>
+    private string FakeWindow()
+    {
+        string site = _folder.Full("window");
+        Directory.CreateDirectory(Path.Combine(site, ".lily", "froglet"));
+        File.WriteAllText(Path.Combine(site, "project.native.html"), "<html></html>");
+        string library = OperatingSystem.IsWindows() ? "project.dll" : OperatingSystem.IsMacOS() ? "project.dylib" : "project.so";
+        File.WriteAllText(Path.Combine(site, ".lily", "froglet", library), "");
+        return site;
+    }
+
+    /// <summary>
+    /// A FrogLight stand-in (a batch file): records its arguments, applies <c>changes.json</c> through the frog it was
+    /// given, copies <c>result.jsonl</c> where frog asked for the results, and fails when <c>fail.txt</c> exists.
+    /// </summary>
+    private string FakeFrogLight()
+    {
+        string folder = _folder.Full("fake-froglight");
+        Directory.CreateDirectory(folder);
+        string script = Path.Combine(folder, "froglight.cmd");
+        File.WriteAllText(script, """
+            @echo off
+            setlocal
+            set "frog="
+            set "result="
+            set "here=%~dp0"
+            echo %* > "%here%args.txt"
+            :loop
+            if "%~1"=="" goto done
+            if "%~1"=="--project-frog" set "frog=%~2"
+            if "%~1"=="--project-result" set "result=%~2"
+            shift
+            goto loop
+            :done
+            if exist "%here%fail.txt" (
+              echo boom from froglight 1>&2
+              exit /b 3
+            )
+            if exist "%here%changes.json" "%frog%" config apply --json --plain < "%here%changes.json" > nul
+            if exist "%here%result.jsonl" copy /y "%here%result.jsonl" "%result%" > nul
+            exit /b 0
+            """.ReplaceLineEndings("\r\n"));
+        return script;
     }
 
     private static string[] Items(JsonElement value) =>
@@ -345,6 +463,11 @@ public sealed class FrogProjectCreatorCliTests : IDisposable
         start.Environment["FROG_HOME"] = _folder.Full("frog-home");
         start.Environment.Remove("FROG_REGISTRY");
         start.Environment.Remove("FROG_TOKEN");
+        start.Environment.Remove("FROG_FROGLIGHT");
+        start.Environment.Remove("FROG_PROJECT_WINDOW");
+        start.Environment.Remove("FROG_PROJECT_WINDOW_ARGS");
+        foreach ((string name, string value) in _environment)
+            start.Environment[name] = value;
 
         using Process frog = Process.Start(start)!;
         if (input is not null)

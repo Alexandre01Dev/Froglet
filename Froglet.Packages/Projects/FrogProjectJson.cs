@@ -32,11 +32,12 @@ public static class FrogProjectJson
         writer.WriteString("manifest", manifestPath);
         writer.WriteString("directory", directory);
         writer.WriteStartArray("sections");
-        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
+        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>().Where(section => section != FrogProjectSection.Extension))
             writer.WriteStringValue(Name(section));
         writer.WriteEndArray();
+        WriteExtensionSections(writer);
         writer.WriteStartArray("settings");
-        foreach (FrogProjectSetting setting in FrogProjectSchema.All.Where(setting => includeAdvanced || !setting.Advanced))
+        foreach (FrogProjectSetting setting in FrogProjectSchema.Every.Where(setting => includeAdvanced || !setting.Advanced))
             WriteSetting(writer, setting, values.GetValueOrDefault(setting.Id) ?? FrogProjectValue.Empty);
         writer.WriteEndArray();
         writer.WriteEndObject();
@@ -48,8 +49,9 @@ public static class FrogProjectJson
         writer.WriteStartObject();
         writer.WriteNumber("version", Version);
         WriteChoices(writer, "kinds", FrogProjectSchema.Kinds);
+        WriteExtensionSections(writer);
         writer.WriteStartArray("settings");
-        foreach (FrogProjectSetting setting in FrogProjectSchema.All)
+        foreach (FrogProjectSetting setting in FrogProjectSchema.Every)
             WriteSetting(writer, setting, FrogProjectValue.Empty);
         writer.WriteEndArray();
         writer.WriteEndObject();
@@ -119,9 +121,43 @@ public static class FrogProjectJson
             JsonElement form = document.RootElement;
             if (form.ValueKind != JsonValueKind.Object)
                 throw new FrogProjectException("the project's form is an object: {\"name\": …}.");
-            CheckFields(form, "project's form", "name", "kind", "targets", "ui", "platforms", "forbid", "license",
-                "description", "dependencies", "extension");
+            CheckFields(form, "project's form", "name", "kind", "template", "location", "targets", "ui", "platforms", "forbid",
+                "license", "description", "dependencies", "extension", "answers", "trustGenerator");
             FrogProjectSpec spec = new() { Name = RequiredString(form, "name") };
+            string? templateId = OptionalString(form, "template");
+            if (templateId is not null)
+            {
+                if (FrogProjectCatalog.TryParseCoreTemplateId(templateId, out string coreKind))
+                {
+                    spec = spec with { TemplateId = templateId, Kind = coreKind, Targets = coreKind == "site" ? ["web"] : spec.Targets };
+                }
+                else if (FrogProjectCatalog.FindBuiltInExample(templateId) is { } builtIn)
+                {
+                    spec = spec with
+                    {
+                        TemplateId = "example:" + builtIn.Id,
+                        Kind = builtIn.Kind,
+                        Ui = builtIn.Ui,
+                        Targets = builtIn.Kind == "site" ? ["web"] : spec.Targets
+                    };
+                }
+                else if (FrogProjectCatalog.FindExtensionItem(templateId) is { } extItem)
+                {
+                    string extKind = extItem.Template?.Kind ?? "app";
+                    bool extUi = extItem.Template?.Ui ?? false;
+                    spec = spec with
+                    {
+                        TemplateId = templateId,
+                        Kind = extKind,
+                        Ui = extUi,
+                        Targets = extKind == "site" ? ["web"] : spec.Targets
+                    };
+                }
+                else
+                {
+                    throw new FrogProjectException($"unknown template '{templateId}'.");
+                }
+            }
             if (form.TryGetProperty("kind", out JsonElement kind))
             {
                 string text = kind.ValueKind == JsonValueKind.String ? kind.GetString()! : throw new FrogProjectException("\"kind\" is a string.");
@@ -138,6 +174,18 @@ public static class FrogProjectJson
                         JsonValueKind.True => true,
                         JsonValueKind.False => false,
                         _ => throw new FrogProjectException("\"ui\" is true or false.")
+                    }
+                };
+            }
+            if (form.TryGetProperty("trustGenerator", out JsonElement trustGenerator))
+            {
+                spec = spec with
+                {
+                    TrustGenerator = trustGenerator.ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => throw new FrogProjectException("\"trustGenerator\" is true or false.")
                     }
                 };
             }
@@ -160,10 +208,36 @@ public static class FrogProjectJson
                 Forbid = Strings(form, "forbid") ?? spec.Forbid,
                 Dependencies = Strings(form, "dependencies") ?? spec.Dependencies,
                 Description = OptionalString(form, "description"),
-                LanguageExtension = OptionalString(form, "extension")
+                LanguageExtension = OptionalString(form, "extension"),
+                Location = OptionalString(form, "location"),
+                Answers = ReadAnswers(form)
             };
             return spec;
         }
+    }
+
+    private static IReadOnlyDictionary<string, string>? ReadAnswers(JsonElement form)
+    {
+        if (!form.TryGetProperty("answers", out JsonElement answers) || answers.ValueKind == JsonValueKind.Null)
+            return null;
+        if (answers.ValueKind != JsonValueKind.Object)
+            throw new FrogProjectException("\"answers\" is an object.");
+        Dictionary<string, string> map = new(StringComparer.Ordinal);
+        foreach (JsonProperty entry in answers.EnumerateObject())
+        {
+            if (map.Count >= MaxChanges)
+                throw new FrogProjectException($"more than {MaxChanges} answers at once.");
+            string value = entry.Value.ValueKind switch
+            {
+                JsonValueKind.String => entry.Value.GetString()!,
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
+                JsonValueKind.Number when entry.Value.TryGetInt64(out long number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                _ => throw new FrogProjectException($"answer '{entry.Name}' must be a string, number, or boolean.")
+            };
+            map[entry.Name] = value;
+        }
+        return map;
     }
 
     private static IReadOnlyList<string>? Strings(JsonElement element, string name)
@@ -253,7 +327,9 @@ public static class FrogProjectJson
     {
         writer.WriteStartObject();
         writer.WriteString("id", setting.Id);
-        writer.WriteString("section", Name(setting.Section));
+        writer.WriteString("section", SectionOf(setting));
+        if (setting.Extension is { } extension)
+            writer.WriteString("extension", extension);
         writer.WriteString("label", setting.Label);
         writer.WriteString("help", setting.Help);
         writer.WriteString("kind", setting.Kind.ToString().ToLowerInvariant());
@@ -304,6 +380,25 @@ public static class FrogProjectJson
             writer.WriteEndObject();
         }
         writer.WriteEndObject();
+    }
+
+    /// <summary>A setting's section in JSON: its core section's name, or <c>ext.&lt;id&gt;</c> for an extension's.</summary>
+    public static string SectionOf(FrogProjectSetting setting) =>
+        setting.Extension is { } extension ? FrogExtensionManifest.SettingsBlock(extension) : Name(setting.Section);
+
+    /// <summary><c>"extensionSections": [{"id": "ext.lilyframe", "extension": "lilyframe", "label": "LilyFrame"}]</c>, in order.</summary>
+    private static void WriteExtensionSections(Utf8JsonWriter writer)
+    {
+        writer.WriteStartArray("extensionSections");
+        foreach (IGrouping<string?, FrogProjectSetting> group in FrogProjectSchema.Contributed.GroupBy(setting => setting.Extension))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", FrogExtensionManifest.SettingsBlock(group.Key!));
+            writer.WriteString("extension", group.Key);
+            writer.WriteString("label", group.First().SectionLabel ?? group.Key);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
     }
 
     /// <summary>A section's name in JSON and on the command line: <c>general</c>, <c>advanced</c>.</summary>

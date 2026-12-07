@@ -1,0 +1,201 @@
+/// A new project: the questions of the terminal wizard (frog new), as one form. Only those the kind asks are shown;
+/// the command line that makes the same project without questions is shown as it is written.
+include std.dom;
+include std.ui;
+include "../../styles/project.moss" as s;
+include app.store as st;
+include model as m;
+import model.{Choice};
+
+fun valueOf(e: Event): String {
+    const target = e.target;
+    if (target == null) { return ""; }
+    const el: Element = target;
+    return el.value;
+}
+
+fun KindCard(c: Choice): Node {
+    var help = "";
+    const h = c.help;
+    if (h != null) { help = h; }
+    return <button type="button" class={s.kindCard(lit: st.kind() == c.value)} aria-pressed={st.kind() == c.value} onClick={fun(e: Event) { st.pickKind(c.value); }}>
+        <span class={s.kindLabel}>{c.label}</span>
+        <span class={s.kindHelp}>{help}</span>
+    </button>;
+}
+
+fun TargetChip(c: Choice): Node {
+    return <button type="button" class={s.chip(lit: m.has(st.targets(), c.value))} aria-pressed={m.has(st.targets(), c.value)} onClick={fun(e: Event) { st.toggleTarget(c.value); }}>{c.label}</button>;
+}
+
+fun PlatformChip(c: Choice): Node {
+    return <button type="button" class={s.chip(lit: m.has(st.platforms(), c.value))} aria-pressed={m.has(st.platforms(), c.value)} onClick={fun(e: Event) { st.togglePlatform(c.value); }}>{c.label}</button>;
+}
+
+fun ForbidChip(c: Choice): Node {
+    var title = c.label;
+    const h = c.help;
+    if (h != null) { title = h; }
+    return <button type="button" title={title} class={s.chip(lit: m.has(st.forbid(), c.value))} aria-pressed={m.has(st.forbid(), c.value)} onClick={fun(e: Event) { st.toggleForbid(c.value); }}>{c.label}</button>;
+}
+
+export fun LicenseChip(c: Choice): Node {
+    return <button type="button" class={s.chip(lit: st.license() == c.value)} aria-pressed={st.license() == c.value} onClick={fun(e: Event) { st.setLicense(c.value); }}>{c.label}</button>;
+}
+
+fun nameHint(): String {
+    const problem = m.nameProblem(st.name());
+    if (problem != "") { return problem; }
+    var folder = st.folder();
+    if (folder == "") { folder = m.shortName(st.name().trim()); }
+    return "owner.name (ada.weather), or one word. Created in " + folder + ".";
+}
+
+fun platformText(): String {
+    if (st.platforms().length == 0) { return "None picked: this machine's."; }
+    return "Where it is built and shipped.";
+}
+
+export fun CardHead(title: String, lead: String): Node {
+    return <div class={s.cardHead}>
+        <h2 class={s.cardTitle}>{title}</h2>
+        {if (lead != "") <p class={s.cardLead}>{lead}</p>}
+    </div>;
+}
+
+export fun Where(): Node {
+    return <section class={s.card}>
+        <CardHead title="Where it runs" lead="Targets, platforms and what it may never use."/>
+        <div class={s.cardBody}>
+            <div class={s.row}>
+                <span class={s.rowLabel}>Targets</span>
+                <div class={s.rowControl}>
+                    <div class={s.chips} role="group" aria-label="Targets">
+                        {for (c in st.targetChoices()) key(c.value) <TargetChip c={c}/>}
+                    </div>
+                </div>
+            </div>
+            {if (m.asksWindow(st.kind())) <div class={s.row}>
+                <span class={s.rowLabel}>Window</span>
+                <div class={s.rowControl}>
+                    <div class={s.switchRow}>
+                        <button type="button" role="switch" aria-checked={st.ui()} aria-label="Give it a window" class={s.switch(lit: st.ui())} onClick={fun(e: Event) { st.setUi(!st.ui()); }}><span class={s.knob}></span></button>
+                        <span class={s.hint}>.fletx components with MOSS styles, shown by FrogLight or a browser</span>
+                    </div>
+                </div>
+            </div>}
+            <div class={s.row}>
+                <span class={s.rowLabel}>Platforms</span>
+                <div class={s.rowControl}>
+                    <div class={s.chips} role="group" aria-label="Platforms">
+                        {for (c in st.platformChoices()) key(c.value) <PlatformChip c={c}/>}
+                    </div>
+                    <span class={s.hint}>{platformText()}</span>
+                </div>
+            </div>
+            <div class={s.row}>
+                <span class={s.rowLabel}>Never uses</span>
+                <div class={s.rowControl}>
+                    <div class={s.chips} role="group" aria-label="Forbidden capabilities">
+                        {for (c in st.forbidChoices()) key(c.value) <ForbidChip c={c}/>}
+                    </div>
+                    <span class={s.hint}>Nor any of its dependencies: checked at frog add and by the compiler.</span>
+                </div>
+            </div>
+        </div>
+    </section>;
+}
+
+export fun Extension(): Node {
+    const initialExtension = st.extension();
+    return <div class={s.row}>
+        <label class={s.rowLabel} for="extension">File extension</label>
+        <div class={s.rowControl}>
+            <input id="extension" class={s.input(bad: m.extensionProblem(st.extension()) != "")} type="text" autocomplete="off" placeholder={"." + m.shortName(st.name().trim())} value={initialExtension} onInput={fun(e: Event) { st.setExtension(valueOf(e).trim()); }}/>
+            <span class={s.hint(bad: m.extensionProblem(st.extension()) != "")}>{if (m.extensionProblem(st.extension()) != "") m.extensionProblem(st.extension()) else "A dot, then letters and digits. Empty: the name's."}</span>
+        </div>
+    </div>;
+}
+
+fun packagesHint(): String {
+    if (st.kind() == "pack") { return "Each in full, owner first (frogengine.gpu, or frogengine.gpu@^0.3.0), separated by commas."; }
+    return "owner.name, or owner.name@range, separated by commas: frog add brings them.";
+}
+
+export fun Packages(): Node {
+    const initialPackages = st.packages();
+    return <div class={s.row}>
+        <label class={s.rowLabel} for="packages">{if (st.kind() == "pack") "Brings" else "Packages"}</label>
+        <div class={s.rowControl}>
+            <input id="packages" class={s.input} type="text" autocomplete="off" placeholder="none" value={initialPackages} onInput={fun(e: Event) { st.setPackages(valueOf(e)); }}/>
+            <span class={s.hint}>{packagesHint()}</span>
+        </div>
+    </div>;
+}
+
+/// The form.
+export fun CreateView(): Node {
+    const initialName = st.name();
+    const initialDescription = st.description();
+    return <div class={s.scroll}>
+        <div class={s.column}>
+            <section class={s.card}>
+                <CardHead title="What are you making?" lead="The kind decides the questions below."/>
+                <div class={s.cardBody}>
+                    <div class={s.kinds} role="group" aria-label="Kind of project">
+                        {for (c in st.kinds()) key(c.value) <KindCard c={c}/>}
+                    </div>
+                </div>
+            </section>
+            <section class={s.card}>
+                <CardHead title="About it" lead=""/>
+                <div class={s.cardBody}>
+                    <div class={s.row}>
+                        <label class={s.rowLabel} for="name">Name</label>
+                        <div class={s.rowControl}>
+                            <input id="name" class={s.input(bad: m.nameProblem(st.name()) != "")} type="text" autocomplete="off" value={initialName} onInput={fun(e: Event) { st.setName(valueOf(e)); }}/>
+                            <span class={s.hint(bad: m.nameProblem(st.name()) != "")}>{nameHint()}</span>
+                        </div>
+                    </div>
+                    <div class={s.row}>
+                        <label class={s.rowLabel} for="description">Description</label>
+                        <div class={s.rowControl}>
+                            <input id="description" class={s.input} type="text" autocomplete="off" placeholder="Optional" value={initialDescription} onInput={fun(e: Event) { st.setDescription(valueOf(e)); }}/>
+                        </div>
+                    </div>
+                    {if (st.kind() == "language") <Extension/>}
+                    {if (st.kind() != "language") <Packages/>}
+                    <div class={s.row}>
+                        <span class={s.rowLabel}>License</span>
+                        <div class={s.rowControl}>
+                            <div class={s.chips} role="group" aria-label="License">
+                                {for (c in st.licenseChoices()) key(c.value) <LicenseChip c={c}/>}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            {if (m.hasCode(st.kind())) <Where/>}
+            <section class={s.card}>
+                <CardHead title="The same in the terminal" lead="This command makes the same project without questions."/>
+                <div class={s.cardBody}>
+                    <pre class={s.command}>{m.commandLineOf(st.form())}</pre>
+                </div>
+            </section>
+        </div>
+    </div>;
+}
+
+fun createLabel(): String {
+    if (st.busy()) { return "Creating…"; }
+    return "Create project";
+}
+
+/// The bar at the bottom: what is wrong, Cancel and Create.
+export fun CreateFooter(): Node {
+    return <footer class={s.footer}>
+        <span class={s.status} role="status">{if (st.busy()) "frog is creating the project…" else "Nothing is written until you create it."}</span>
+        <button type="button" class={s.button} onClick={fun(e: Event) { st.close(); }}>Cancel</button>
+        <button id="create" type="button" class={s.button(primary: true)} disabled={st.busy() || m.formProblem(st.form()) != ""} onClick={fun(e: Event) { st.create(); }}>{createLabel()}</button>
+    </footer>;
+}

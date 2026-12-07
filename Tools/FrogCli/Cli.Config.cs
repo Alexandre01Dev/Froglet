@@ -26,6 +26,16 @@ internal sealed partial class Cli
             _out.Line(FrogProjectJson.Schema());
             return 0;
         }
+        if (verb == "open-ide")
+        {
+            string ideId = Single(_args.Positionals.Skip(1).ToArray(), "frog config open-ide <ide> [--root <dir>]");
+            string targetDir = _args.Value("root") is { } explicitRoot ? Path.GetFullPath(explicitRoot) : Environment.CurrentDirectory;
+            FrogDetectedIde ide = FrogIdeDetectorService.Find(ideId)
+                ?? throw new FrogPackageException($"IDE '{ideId}' was not found.");
+            ApproveExtensionIde(ide);
+            FrogIdeLauncher.Launch(ide, targetDir);
+            return 0;
+        }
         string root = ProjectRoot();
         // project.pad, or a froglet.fletproj not renamed yet: edited where it is.
         string manifestPath = FletProjectManifest.PathIn(root);
@@ -150,14 +160,11 @@ internal sealed partial class Cli
         }
         bool advanced = _args.Flag("advanced");
         _out.Line(_out.Bold($"Project {values["name"].Text ?? "(no name)"}") + _out.Dim("  " + DisplayPath(manifestPath)));
-        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
+        foreach ((string title, List<FrogProjectSetting> shown) in SettingGroups(setting =>
+                     setting.IsAvailable && (advanced || !setting.Advanced || !values[setting.Id].IsEmpty)))
         {
-            List<FrogProjectSetting> shown = FrogProjectSchema.In(section)
-                .Where(setting => setting.IsAvailable && (advanced || !setting.Advanced || !values[setting.Id].IsEmpty)).ToList();
-            if (shown.Count == 0)
-                continue;
             _out.Line();
-            _out.Line(_out.Bold(SectionTitle(section)));
+            _out.Line(_out.Bold(title));
             foreach (FrogProjectSetting setting in shown)
                 _out.Line("  " + Terminal.PadVisible(setting.Id, 22) + "  " + Shown(setting, values[setting.Id]));
         }
@@ -171,6 +178,22 @@ internal sealed partial class Cli
         value.IsEmpty
             ? _out.Dim(setting.Default is { } fallback ? $"({fallback}, the default)" : "(not set)")
             : value.Display();
+
+    /// <summary>
+    /// The settings <paramref name="shown"/> keeps, by section: the core sections in order, then one section for each
+    /// enabled extension that contributes settings, titled with its name.
+    /// </summary>
+    private static IEnumerable<(string Title, List<FrogProjectSetting> Settings)> SettingGroups(Func<FrogProjectSetting, bool> shown)
+    {
+        foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>().Where(section => section != FrogProjectSection.Extension))
+        {
+            List<FrogProjectSetting> settings = FrogProjectSchema.In(section).Where(shown).ToList();
+            if (settings.Count > 0)
+                yield return (SectionTitle(section), settings);
+        }
+        foreach (IGrouping<string?, FrogProjectSetting> extension in FrogProjectSchema.Contributed.Where(shown).GroupBy(setting => setting.Extension))
+            yield return (extension.First().SectionLabel ?? extension.Key ?? "Extension", extension.ToList());
+    }
 
     private static string SectionTitle(FrogProjectSection section) => section switch
     {
@@ -227,9 +250,16 @@ internal sealed partial class Cli
             _out.Line(FrogProjectJson.State(manifestPath, root, FrogProjectSettings.Read(ReadManifest(manifestPath), root)));
             return exit;
         }
-        IReadOnlyDictionary<string, FrogProjectValue> after = FrogProjectSettings.Read(ReadManifest(manifestPath), root);
+        ReportChanges(manifestPath, before, FrogProjectSettings.Read(ReadManifest(manifestPath), root), createdLanguages);
+        return exit;
+    }
+
+    /// <summary>The settings a change made different, as <c>frog config</c> prints them.</summary>
+    private void ReportChanges(string manifestPath, IReadOnlyDictionary<string, FrogProjectValue> before,
+        IReadOnlyDictionary<string, FrogProjectValue> after, List<string> createdLanguages)
+    {
         List<string> lines = [];
-        foreach (FrogProjectSetting setting in FrogProjectSchema.All)
+        foreach (FrogProjectSetting setting in FrogProjectSchema.Every)
         {
             if (!before[setting.Id].Equals(after[setting.Id]))
                 lines.Add(Terminal.PadVisible(setting.Id, 22) + "  " + Shown(setting, after[setting.Id]));
@@ -239,7 +269,6 @@ internal sealed partial class Cli
             _out.Line("Nothing changed: the project already says that.");
         else
             Succeed("Saved " + DisplayPath(manifestPath), lines);
-        return exit;
     }
 
     /// <summary>A language package is added with frog new language's template; removing one deletes files, which frog leaves to you.</summary>
@@ -350,12 +379,9 @@ internal sealed partial class Cli
             List<FrogProjectSetting> shown = [];
             _out.Line();
             _out.Line(_out.Bold($"Project {values["name"].Text}") + _out.Dim("  " + DisplayPath(manifestPath)));
-            foreach (FrogProjectSection section in Enum.GetValues<FrogProjectSection>())
+            foreach ((string title, List<FrogProjectSetting> settings) in SettingGroups(setting => setting.IsAvailable && (advanced || !setting.Advanced)))
             {
-                List<FrogProjectSetting> settings = FrogProjectSchema.In(section).Where(setting => setting.IsAvailable && (advanced || !setting.Advanced)).ToList();
-                if (settings.Count == 0)
-                    continue;
-                _out.Line(_out.Bold(" " + SectionTitle(section)));
+                _out.Line(_out.Bold(" " + title));
                 foreach (FrogProjectSetting setting in settings)
                 {
                     shown.Add(setting);
@@ -460,21 +486,5 @@ internal sealed partial class Cli
     // ───────────────────────────── the window ─────────────────────────────
 
     /// <summary><c>frog config --gui</c>: the project window on this project's settings.</summary>
-    private Task<int> ConfigWindow() => ProjectWindow(creating: false);
-
-    /// <summary>
-    /// The project window (Tools/FrogProjects, .fletx and MOSS) in FrogLight: <c>frog new --gui</c> opens it on a new
-    /// project's form, <c>frog config --gui</c> on the current project's settings. It changes nothing itself: it asks
-    /// this frog (<c>frog new --from-json</c>, <c>frog config list|apply --json</c>), so it agrees with the terminal.
-    /// </summary>
-    private Task<int> ProjectWindow(bool creating)
-    {
-        string command = creating ? "frog new --gui" : "frog config --gui";
-        string terminal = creating
-            ? "until then, frog new asks the same questions in the terminal."
-            : "until then, frog config edits the same settings in the terminal.";
-        Fail("The project window is not installed", $"{command} opens the project window in FrogLight.",
-            "Install it with frog setup; " + terminal);
-        return Task.FromResult(FailureExitCode);
-    }
+    private Task<int> ConfigWindow() => ProjectWindow("config");
 }

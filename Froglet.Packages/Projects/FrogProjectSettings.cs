@@ -20,7 +20,7 @@ public static class FrogProjectSettings
     {
         FletManifestDocument document = FrogManifestTreeEditor.Parse(text, FletProjectManifest.DefaultFileName);
         Dictionary<string, FrogProjectValue> values = new(StringComparer.Ordinal);
-        foreach (FrogProjectSetting setting in FrogProjectSchema.All)
+        foreach (FrogProjectSetting setting in FrogProjectSchema.Every)
             values[setting.Id] = ReadOne(document, setting, projectDirectory);
         return values;
     }
@@ -448,7 +448,7 @@ public static class FrogProjectSettings
     {
         if (FrogProjectSchema.Find(id) is { } setting)
             return setting;
-        string? close = FrogProjectSchema.All.Select(candidate => candidate.Id)
+        string? close = FrogProjectSchema.Every.Select(candidate => candidate.Id)
             .FirstOrDefault(candidate => candidate.StartsWith(id, StringComparison.Ordinal) || id.StartsWith(candidate, StringComparison.Ordinal));
         throw new FrogProjectException($"unknown setting '{id}'.",
             close is null ? "frog config list shows every setting." : $"Did you mean '{close}'? frog config list shows every setting.");

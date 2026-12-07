@@ -138,7 +138,8 @@ public sealed class BundledRegistryTests
         Assert.Contains("include std.http", page);
         Assert.Contains(">bundled<", page);
         Assert.Contains("Also imported as", page);
-        Assert.DoesNotContain("frog add", page);
+        // The page carries the package's README, which may name `frog add`; what a bundled page must not give is its install line.
+        Assert.DoesNotContain("frog add std.http", page);
         Assert.DoesNotContain("SHA-256", page);
         Assert.DoesNotContain("Downloads", page);
     }

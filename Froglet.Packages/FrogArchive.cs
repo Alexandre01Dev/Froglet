@@ -273,12 +273,32 @@ public static class FrogArchive
 
             if (Directory.Exists(target))
                 Directory.Delete(target, recursive: true);
-            Directory.Move(staging, target);
+            MoveFolder(staging, target);
         }
         finally
         {
             if (Directory.Exists(staging))
                 Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// <c>Directory.Move</c>, tried again for a second or so on Windows: a virus scanner or the indexer may hold a file of
+    /// a folder just written (a package with a few DLLs) and the move is then refused with "access denied" for a moment.
+    /// </summary>
+    internal static void MoveFolder(string from, string to)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception exception) when (OperatingSystem.IsWindows() && attempt < 10 && exception is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(150 * attempt);
+            }
         }
     }
 
@@ -369,6 +389,12 @@ public static class FrogFormat
     // Culture-independent on purpose: the CLI runs with invariant globalization.
     private static string Decimal(double value, string format) =>
         value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>An exception's message, or what it is when the system gave none (an I/O error can come with an empty text).</summary>
+    public static string Describe(Exception exception) =>
+        string.IsNullOrWhiteSpace(exception.Message)
+            ? $"{exception.GetType().Name} (0x{exception.HResult:X8})"
+            : exception.Message.Trim();
 
     public static string Bytes(long bytes) => bytes switch
     {

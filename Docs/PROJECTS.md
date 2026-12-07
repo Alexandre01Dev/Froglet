@@ -55,6 +55,7 @@ for a script, a README or CI. The test suite checks that both give byte-for-byte
 | `--dep frogengine.gpu[@^1.2.0]` (repeatable) | packages added with `frog add` once it exists | none |
 | `--extension .toy` | a language package's file extension | `.<name>` |
 | `--json` | prints what was made as JSON | |
+| `--base-dir <folder>`, `--trusted-form` | with `--from-json`: the folder the project goes under (the one frog was started in by default); `--trusted-form` is for a script that owns its input and lets the JSON's `location`, `trustGenerator` and Git dependencies count (without it they are ignored or refused: the form is a window's page text) | |
 | `--from-json` | reads the answers as JSON on stdin (§4) | |
 | `--gui` | asks them in the project window instead (`frog config --gui` opens it on an existing project) | |
 
@@ -145,3 +146,46 @@ The project window, and any other tool, talks to the same model through `frog` r
 
 Both readers refuse unknown fields, take at most 64 KiB and 256 changes, and exit with 1 and a message on stderr
 when they refuse. A tool should show `available: false` settings greyed out.
+
+## 5. The project window
+
+`frog new --gui` and `frog config --gui` open the project window: a FLETX and MOSS app (`Tools/ProjectWindow`, no
+JavaScript) that FrogLight runs natively as a trusted app. frog looks for FrogLight beside itself, then in
+`FROG_FROGLIGHT`, on the PATH, then in `~/.frog/bin`, and for the window in a `project-window/` folder beside frog,
+beside FrogLight, in `~/.frog` , `~/.frog/bin` or `~/.frog/share`, then in `FROG_PROJECT_WINDOW`. A developer's run
+(`FROG_DEV=1`) takes `FROG_FROGLIGHT` and `FROG_PROJECT_WINDOW` first and may add FrogLight arguments with
+`FROG_PROJECT_WINDOW_ARGS`; without `FROG_DEV=1` that variable is ignored (it comes after the fixed arguments, so it
+could replace the frog the bridge runs). FrogLight's release archive carries that folder
+(`build-release.sh --project-window <rid>=<site>`), so `frog setup --only froglight` installs it; `frog doctor` says
+whether it is there. Without FrogLight or the window, frog says so and the terminal wizard asks the same questions.
+
+The window changes nothing itself. FrogLight grants it, and only it, the native module `std.project` (`--grant
+project`, which a web page never gets) bound to the frog executable that started it and the folder it started in. That
+module runs that frog with a fixed list of invocations � the JSON protocol above (`config schema|list|apply --json`,
+`new --from-json --json`) � never a shell, never arguments the window writes. The grant limits what the bridge does,
+not what the window's native code could do: like any native app, the window runs with the user's rights, and is
+trusted because it ships with frog. When it closes, frog prints what the terminal would have (the files created, or
+the settings changed) and exits with 0, or with 1 when FrogLight failed.
+
+## 6. Extensions and libraries, and `frog install --gui`
+
+The project window is a browser: at the left the sections and categories, in the middle a searchable grid or list, at
+the right the details and, for a project type, the project's name, place and questions. `frog install --gui` opens it on
+the extensions and libraries (the search box focused) in the folder you are in; inside a project it can add a library
+(`frog add`).
+
+| Command | What it does |
+|---|---|
+| `frog install --gui` | opens the browser on Extensions and Libraries |
+| `frog install <owner.name \| file.frogpkg> [--yes]` | installs an extension: `frog extension install` |
+| `frog install` | installs the project's dependencies, as before |
+| `frog extension list \| search \| inspect \| install \| update \| enable \| disable \| remove [--json]` | the extension store |
+| `frog extension pack <folder> [--output file.frogpkg]` | checks `frog-extension.json` and packs the folder |
+| `frog search <text> [--json] [--kind libraries\|extensions\|packs\|bundled]` | the toolchain's and the registry's packages |
+| `frog info <package> [--json]` | one package: versions, license, dependencies, capabilities |
+
+An extension (`frog-extension.json` at the root of a `.frogpkg`) adds project types, examples and apps, settings kept
+in the project under `ext.<id>`, IDE detectors and a logo (PNG; an SVG without script is accepted but not shown). Core
+frog knows no framework: with no extension installed the catalogue holds the core kinds and the examples shipped with
+frog. Removing an extension takes its items away and keeps what projects stored. `Examples/Extensions/gamekit` (neutral)
+and `Examples/Extensions/lilyframe` are real examples: `frog extension pack Examples/Extensions/gamekit`.

@@ -116,6 +116,14 @@ internal static class FletCDom
         CNativeFunctions.Register(StandardLibrary.SystemInfo.SystemApi.NativeHostModule + ".available", 0,
             new CNativeFunctions.Native([], IlValueType.Boolean, "froglet_system_available", TakesStatus: false,
                 Definition: Runtime + SystemRuntime));
+        // std.project's natives (StandardProjectModule.cs): operation 191 of the attached page host, which answers only
+        // an app granted `project`.
+        CNativeFunctions.Register(StandardLibrary.Projects.ProjectApi.NativeHostModule + ".ask", 2,
+            new CNativeFunctions.Native([text, text], IlValueType.String, "froglet_project_ask", TakesStatus: true,
+                Definition: Runtime + ProjectRuntime));
+        CNativeFunctions.Register(StandardLibrary.Projects.ProjectApi.NativeHostModule + ".available", 0,
+            new CNativeFunctions.Native([], IlValueType.Boolean, "froglet_project_available", TakesStatus: false,
+                Definition: Runtime + ProjectRuntime));
         // std.platform's natives (StandardPlatformModule.cs): what the attached page's root says, else the build's.
         foreach (string function in (string[])["name", "form"])
             CNativeFunctions.Register(StandardPlatformModule.NativeHostModule + "." + function, 0,
@@ -934,6 +942,19 @@ internal static class FletCDom
         #endif
 
         """;
+
+    /// <summary>
+    /// std.project natively: std.system's runtime for operation 191 (<c>text</c> the verb, <c>text2</c> its argument),
+    /// with its own names, buffer and guard. A refusal — no host, a host that does not know the operation, a page not
+    /// granted <c>project</c> — fails with FLET3006 and the host's reason.
+    /// </summary>
+    internal static readonly string ProjectRuntime = SystemRuntime
+        .Replace("FROGLET_SYSTEM_RT", "FROGLET_PROJECT_RT", StringComparison.Ordinal)
+        .Replace("froglet_system_", "froglet_project_", StringComparison.Ordinal)
+        .Replace("call.op = 190u;", "call.op = 191u;", StringComparison.Ordinal)
+        .Replace("Operation 190", "Operation 191", StringComparison.Ordinal)
+        .Replace("is not granted `system`, or older than std.system", "is not granted `project`, or older than std.project", StringComparison.Ordinal)
+        .Replace("std.system:", "std.project:", StringComparison.Ordinal);
 
     /// <summary>std.json natively: the reader, its store, and each member (one block, guarded).</summary>
     internal static readonly string JsonRuntime = """

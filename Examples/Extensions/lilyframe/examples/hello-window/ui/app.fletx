@@ -1,0 +1,6 @@
+include std.dom;
+include std.ui;
+
+export fun App(): Node {
+    return <main><h1>Hello from {{name}}</h1></main>;
+}

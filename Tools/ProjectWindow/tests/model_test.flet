@@ -1,0 +1,87 @@
+// The project window's model (src/model.flet): the form written as frog new --from-json reads it, the command line
+// the terminal wizard would print, and the changes written as frog config apply --json reads them.
+include model as m;
+include std.json as json;
+import model.{Form, Setting, Value, Choice};
+
+fun form(kind: String): Form {
+    const none: List<String> = [];
+    return Form(name: "ada.weather", kind: kind, description: "", extension: "", targets: ["vm"], ui: false,
+        platforms: none, forbid: none, license: "MIT", packages: "");
+}
+
+fun setting(id: String, kind: String, value: Value?): Setting {
+    const none: List<Choice>? = null;
+    return Setting(id: id, section: "general", label: id, help: "", kind: kind, storage: "property", advanced: false, available: true,
+        openChoices: false, choices: none, value: value);
+}
+
+fun testAnApplicationIsWrittenAsTheWizardAsks() {
+    const f = Form(name: "ada.weather", kind: "app", description: "Rain, \"mostly\"", extension: "", targets: ["vm", "web"],
+        ui: true, platforms: ["windows"], forbid: ["net"], license: "none", packages: "json@^1.2.0, http");
+    assert(m.specOf(f) == "{\"name\":\"ada.weather\",\"kind\":\"app\",\"targets\":[\"vm\",\"web\"],\"ui\":true,\"platforms\":[\"windows\"],\"forbid\":[\"net\"],\"dependencies\":[\"json@^1.2.0\",\"http\"],\"license\":null,\"description\":\"Rain, \\\"mostly\\\"\"}", m.specOf(f));
+    assert(m.commandLineOf(f) == "frog new ada.weather --targets vm,web --ui --platforms windows --forbid net --dep json@^1.2.0 --dep http --license none --description \"Rain, \\\"mostly\\\"\"", m.commandLineOf(f));
+}
+
+fun testOnlyWhatTheKindAsksIsSent() {
+    const none: List<String> = [];
+    var lib = form("lib");
+    assert(m.specOf(lib) == "{\"name\":\"ada.weather\",\"kind\":\"lib\",\"targets\":[\"vm\"],\"ui\":false,\"platforms\":[],\"forbid\":[],\"dependencies\":[],\"license\":\"MIT\"}", m.specOf(lib));
+    assert(m.commandLineOf(lib) == "frog new ada.weather --kind lib", m.commandLineOf(lib));
+    const language = Form(name: "toy", kind: "language", description: "", extension: ".toy", targets: ["web"], ui: true,
+        platforms: ["ios"], forbid: ["fs"], license: "MIT", packages: "x");
+    assert(m.specOf(language) == "{\"name\":\"toy\",\"kind\":\"language\",\"targets\":[\"vm\"],\"extension\":\".toy\",\"license\":\"MIT\"}", m.specOf(language));
+    assert(m.commandLineOf(language) == "frog new toy --kind language", m.commandLineOf(language));
+    const pack = Form(name: "ada.kit", kind: "pack", description: "", extension: "", targets: ["web"], ui: true,
+        platforms: none, forbid: none, license: "MIT", packages: "frogengine.gpu");
+    assert(m.specOf(pack) == "{\"name\":\"ada.kit\",\"kind\":\"pack\",\"targets\":[\"vm\"],\"ui\":false,\"platforms\":[],\"forbid\":[],\"dependencies\":[\"frogengine.gpu\"],\"license\":\"MIT\"}", m.specOf(pack));
+}
+
+fun testNamesAndExtensionsAreCheckedAsFrogChecksThem() {
+    const none: List<String> = [];
+    assert(m.nameProblem("ada.weather") == "", "owner.name");
+    assert(m.nameProblem("weather_2") == "", "one word");
+    assert(m.nameProblem("") != "", "empty");
+    assert(m.nameProblem("Ada") != "", "upper case");
+    assert(m.nameProblem("2fast") != "", "a digit first");
+    assert(m.nameProblem("a.b.c") != "", "three parts");
+    assert(m.nameProblem("ada.") != "", "an empty part");
+    assert(m.extensionProblem(".toy") == "", ".toy");
+    assert(m.extensionProblem("toy") != "", "no dot");
+    assert(m.shortName("ada.weather") == "weather", "the short name");
+    var f = form("app");
+    f = Form(name: f.name, kind: "app", description: "", extension: "", targets: none, ui: false, platforms: none, forbid: none,
+        license: "MIT", packages: "");
+    assert(m.formProblem(f) != "", "no target");
+}
+
+fun testChoicesToggleInTheirOrder() {
+    const order = [Choice(value: "vm", label: "VM", help: null), Choice(value: "il", label: "IL", help: null),
+        Choice(value: "web", label: "Web", help: null)];
+    assert(m.joined(m.toggled(["web"], "vm", order)) == "vm, web", "added in its place");
+    assert(m.joined(m.toggled(["vm", "web"], "vm", order)) == "web", "taken out");
+    assert(m.joined(m.parts(" a, ,b\nc ")) == "a, b, c", "parts");
+}
+
+fun testOnlyChangedSettingsAreSent() {
+    const description = setting("description", "text", Value(text: "A program", items: null, entries: null));
+    const keywords = setting("keywords", "list", null);
+    const deps = setting("dependencies", "map", Value(text: null, items: null, entries: json.parse("{\"json\":\"^1.2.0\"}")));
+    const all = [description, keywords, deps];
+    assert(m.draftOf(deps) == "json@^1.2.0", m.draftOf(deps));
+    var drafts: Map<String, String> = {};
+    drafts.set("description", "A program");
+    drafts.set("keywords", "");
+    drafts.set("dependencies", "json@^1.2.0");
+    assert(m.changesOf(all, drafts) == "[]", "nothing changed");
+    assert(m.changeCount(all, drafts) == 0, "no change");
+    drafts.set("description", "A tool ");
+    drafts.set("keywords", "rain, sun");
+    drafts.set("dependencies", "json@^2.0.0, http@^1.0.0");
+    assert(m.changesOf(all, drafts) == "[{\"id\":\"description\",\"op\":\"set\",\"value\":{\"text\":\"A tool\"}},{\"id\":\"keywords\",\"op\":\"set\",\"value\":{\"items\":[\"rain\",\"sun\"]}},{\"id\":\"dependencies\",\"op\":\"set\",\"value\":{\"entries\":{\"json\":\"^2.0.0\",\"http\":\"^1.0.0\"}}}]", m.changesOf(all, drafts));
+    assert(m.changeCount(all, drafts) == 3, "three changes");
+    drafts.set("description", "");
+    assert(m.changeOf(description, "") == "{\"id\":\"description\",\"op\":\"unset\"}", "emptied is unset");
+    assert(m.mapProblem("json") != "", "a map entry needs its range");
+    assert(m.mapProblem("json@^1.0.0") == "", "name@range");
+}

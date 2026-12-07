@@ -1,0 +1,1177 @@
+// The project window's look, in typed MOSS. One spacing scale (4 · 8 · 12 · 16 · 20 · 24 · 32 px), one type scale
+// (12 meta · 13 controls and labels · 14 body · 15 card titles · 20 page title), frog-docs' greens in light and dark.
+// The window has no system frame: the top bar is the page's (app-region: drag), FrogLight draws minimise, maximise
+// and close on its right in the bar's colour (the Window Controls Overlay of project.webmanifest).
+
+tokens {
+    chrome: #e9ede6
+    chromeInk: #3d4a3f
+    page: #f4f6f1
+    surface: #ffffff
+    surfaceSunken: #f7f9f5
+    surfaceHover: #eef2eb
+    ink: #1c241d
+    muted: #5a655b
+    subtle: #808b81
+    line: #dbe1d7
+    lineStrong: #c3ccc0
+    accent: #1d6b43
+    accentHover: #165636
+    accentActive: #10432a
+    accentInk: #ffffff
+    accentSoft: #e3f0e7
+    focus: #2f7de1
+    codeBg: #1b241e
+    codeInk: #e8f2e9
+    danger: #b42318
+    dangerSoft: #fdeeec
+    thumb: #c4cdc1
+    thumbHover: #9aa79b
+    thumbActive: #6f7d71
+    window-border: #1d6b43
+    window-border-inactive: #c3ccc0
+    window-radius: 10px
+    shadow: 0 1px 2px rgba(20, 30, 22, 0.06)
+    lift: 0 2px 8px rgba(20, 30, 22, 0.08)
+
+    ui: "Segoe UI Variable Text", "Segoe UI", system-ui, "-apple-system", Roboto, "Noto Sans", sans-serif
+    mono: "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace
+}
+
+tokens @dark {
+    chrome: #101411
+    chromeInk: #c9d4c9
+    page: #141915
+    surface: #1b211c
+    surfaceSunken: #171c18
+    surfaceHover: #232b24
+    ink: #e9efe8
+    muted: #aab6aa
+    subtle: #858f86
+    line: #2e3830
+    lineStrong: #3f4b41
+    accent: #8fd3a8
+    accentHover: #a7e0bb
+    accentActive: #c0ebcf
+    accentInk: #0e1710
+    accentSoft: #1f3527
+    focus: #6cb2ff
+    codeBg: #0e120f
+    codeInk: #dfeadf
+    danger: #ff8f84
+    dangerSoft: #3a1e1b
+    thumb: #3a463c
+    thumbHover: #56645a
+    thumbActive: #7a897d
+    window-border: #8fd3a8
+    window-border-inactive: #3f4b41
+}
+
+page {
+    * { box-sizing: border-box }
+    html {
+        color-scheme: light
+        @dark { color-scheme: dark }
+    }
+    body {
+        margin: 0
+        background: page
+        color: ink
+        font: 400 14px 1.5 ui
+        height: 100vh
+        display: flex
+        direction: column
+        overflow: hidden
+        user-select: none
+    }
+    button {
+        font: inherit
+        color: inherit
+        cursor: pointer
+    }
+    input {
+        font: inherit
+        color: inherit
+        user-select: text
+    }
+    code { font-family: mono }
+}
+
+// ---- The window's top bar: the brand, the window's title, the room FrogLight's buttons take (3 × 46 px). ----
+
+style topbar {
+    display: flex
+    align: center
+    gap: 8px
+    height: 31px
+    padding: 0 146px 0 12px
+    background: chrome
+    color: chromeInk
+    border-bottom: 1px solid line
+    app-region: drag
+    user-select: none
+    shrink: 0
+    font-size: 12px
+}
+
+style brandMark {
+    display: flex
+    align: center
+    justify: center
+    width: 18px
+    height: 18px
+    radius: 5px 5px 5px 2px
+    background: accent
+    color: accentInk
+    font-weight: 700
+    font-size: 10px
+    line-height: 1
+    shrink: 0
+}
+
+style brandName {
+    font-weight: 600
+    color: ink
+}
+
+style topbarSep {
+    color: subtle
+}
+
+style topbarTitle {
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+}
+
+// ---- The page's own header: what the window does, and where. ----
+
+style header {
+    display: flex
+    direction: column
+    gap: 4px
+    padding: 20px 32px 16px
+    background: surface
+    border-bottom: 1px solid line
+    shrink: 0
+}
+
+style title {
+    margin: 0
+    font-size: 20px
+    font-weight: 650
+    line-height: 1.25
+    letter-spacing: -0.01em
+}
+
+style where {
+    color: muted
+    font-size: 12px
+    font-family: mono
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+}
+
+// ---- The body: one scrolling column (a new project), or the sections and their settings. ----
+
+style scroll {
+    flex: 1
+    overflow-y: auto
+    min-height: 0
+    ::scrollbar { width: 12px; height: 12px }
+    ::scrollbar-track { background: transparent }
+    ::scrollbar-thumb {
+        background: thumb
+        radius: 6px
+        border: 3px solid page
+        :hover { background: thumbHover }
+        :active { background: thumbActive }
+    }
+    ::scrollbar-corner { background: transparent }
+}
+
+style column {
+    max-width: 760px
+    margin: 0 auto
+    padding: 24px 32px 32px
+    display: flex
+    direction: column
+    gap: 16px
+}
+
+style card {
+    background: surface
+    border: 1px solid line
+    radius: 10px
+    shadow: shadow
+    display: flex
+    direction: column
+}
+
+style cardHead {
+    display: flex
+    direction: column
+    gap: 2px
+    padding: 16px 20px 0
+}
+
+style cardTitle {
+    margin: 0
+    font-size: 15px
+    font-weight: 600
+    line-height: 1.35
+}
+
+style cardLead {
+    margin: 0
+    color: muted
+    font-size: 13px
+}
+
+style cardBody {
+    display: flex
+    direction: column
+    gap: 16px
+    padding: 16px 20px 20px
+}
+
+style kinds {
+    display: grid
+    grid: 1fr 1fr 1fr
+    gap: 8px
+}
+
+style kindCard {
+    display: flex
+    direction: column
+    align: flex-start
+    gap: 4px
+    text-align: left
+    padding: 12px
+    border: 1px solid line
+    radius: 8px
+    background: surface
+    :hover { background: surfaceHover; border-color: lineStrong }
+    :active { background: accentSoft }
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+    variant lit {
+        border-color: accent
+        background: accentSoft
+        shadow: 0 0 0 1px accent
+        :hover { border-color: accent; background: accentSoft }
+    }
+}
+
+style kindLabel {
+    font-size: 13px
+    font-weight: 600
+}
+
+style kindHelp {
+    color: muted
+    font-size: 12px
+    line-height: 1.4
+}
+
+// A labelled row: the label in a column of its own, the control and its hint beside it, every row aligned.
+style row {
+    display: grid
+    grid: 168px 1fr
+    gap: 16px
+    align: start
+}
+
+style rowLabel {
+    padding-top: 6px
+    font-size: 13px
+    font-weight: 600
+    line-height: 1.4
+}
+
+style rowControl {
+    display: flex
+    direction: column
+    gap: 6px
+    min-width: 0
+}
+
+style hint {
+    color: muted
+    font-size: 12px
+    line-height: 1.45
+    variant bad { color: danger }
+}
+
+style input {
+    width: 100%
+    height: 34px
+    padding: 0 10px
+    border: 1px solid lineStrong
+    radius: 6px
+    background: surfaceSunken
+    font-size: 13px
+    :hover { border-color: subtle }
+    :focused {
+        outline: 2px solid focus
+        outline-offset: -1px
+        border-color: focus
+        background: surface
+    }
+    :disabled {
+        background: surfaceHover
+        color: muted
+        border-color: line
+        cursor: not-allowed
+    }
+    variant bad {
+        border-color: danger
+        background: dangerSoft
+    }
+}
+
+style chips {
+    display: flex
+    wrap: wrap
+    gap: 6px
+}
+
+style chip {
+    height: 28px
+    padding: 0 12px
+    border: 1px solid lineStrong
+    radius: 999px
+    background: surface
+    font-size: 13px
+    :hover { background: surfaceHover }
+    :active { background: accentSoft }
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+    :disabled { color: subtle; cursor: not-allowed }
+    variant lit {
+        background: accent
+        border-color: accent
+        color: accentInk
+        :hover { background: accentHover; border-color: accentHover }
+    }
+}
+
+style switchRow {
+    display: flex
+    align: center
+    gap: 12px
+}
+
+style switch {
+    width: 40px
+    height: 22px
+    radius: 999px
+    border: 1px solid lineStrong
+    background: surfaceHover
+    padding: 2px
+    display: flex
+    align: center
+    justify: flex-start
+    shrink: 0
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+    variant lit {
+        background: accent
+        border-color: accent
+        justify: flex-end
+    }
+}
+
+style knob {
+    width: 16px
+    height: 16px
+    radius: 999px
+    background: surface
+    shadow: 0 1px 2px rgba(0, 0, 0, 0.3)
+}
+
+style command {
+    margin: 0
+    padding: 12px 16px
+    radius: 8px
+    background: codeBg
+    color: codeInk
+    font-family: mono
+    font-size: 12px
+    line-height: 1.6
+    white-space: pre-wrap
+    word-break: break-all
+}
+
+// ---- The settings: the sections at the left, their settings at the right. ----
+
+style split {
+    flex: 1
+    min-height: 0
+    display: flex
+}
+
+style sidebar {
+    width: 200px
+    shrink: 0
+    padding: 16px 12px
+    border-right: 1px solid line
+    background: surface
+    display: flex
+    direction: column
+    gap: 2px
+}
+
+style sidebarTitle {
+    padding: 0 12px 8px
+    color: subtle
+    font-size: 12px
+    font-weight: 600
+}
+
+style sectionButton {
+    width: 100%
+    text-align: left
+    height: 32px
+    padding: 0 12px
+    border: 0
+    radius: 6px
+    background: transparent
+    font-size: 13px
+    font-weight: 500
+    :hover { background: surfaceHover }
+    :focus { outline: 2px solid focus; outline-offset: -2px }
+    variant lit {
+        background: accentSoft
+        color: accent
+        font-weight: 600
+    }
+}
+
+style sidebarFoot {
+    margin-top: auto
+    padding: 12px 12px 0
+    border-top: 1px solid line
+    display: flex
+    align: center
+    justify: space-between
+    gap: 8px
+    font-size: 13px
+    color: muted
+}
+
+style settingRow {
+    display: grid
+    grid: 200px 1fr
+    gap: 16px
+    align: start
+    padding: 16px 0
+    border-top: 1px solid line
+    variant first { border-top: 0; padding-top: 0 }
+}
+
+style settingHead {
+    display: flex
+    direction: column
+    gap: 2px
+    padding-top: 4px
+    min-width: 0
+}
+
+style settingId {
+    font-family: mono
+    font-size: 12px
+    color: subtle
+}
+
+style changed {
+    align-self: flex-start
+    margin-top: 4px
+    padding: 0 8px
+    radius: 999px
+    background: accentSoft
+    color: accent
+    font-size: 12px
+    font-weight: 600
+}
+
+style empty {
+    margin: 0
+    color: muted
+    padding: 20px
+}
+
+// ---- The bar of actions at the bottom. ----
+
+style footer {
+    display: flex
+    align: center
+    gap: 8px
+    padding: 12px 32px
+    background: surface
+    border-top: 1px solid line
+    shrink: 0
+}
+
+style status {
+    flex: 1
+    min-width: 0
+    color: muted
+    font-size: 13px
+    variant good { color: accent }
+}
+
+style errorBar {
+    padding: 12px 32px 0
+    shrink: 0
+}
+
+style error {
+    margin: 0
+    padding: 12px 16px
+    radius: 8px
+    background: dangerSoft
+    color: danger
+    border: 1px solid danger
+    font-size: 13px
+    white-space: pre-wrap
+}
+
+style button {
+    white-space: nowrap
+    shrink: 0
+    height: 34px
+    padding: 0 16px
+    border: 1px solid lineStrong
+    radius: 6px
+    background: surface
+    font-size: 13px
+    font-weight: 600
+    :hover { background: surfaceHover }
+    :active { background: line }
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+    :disabled {
+        color: subtle
+        background: surface
+        border-color: line
+        cursor: not-allowed
+    }
+    variant primary {
+        background: accent
+        border-color: accent
+        color: accentInk
+        :hover { background: accentHover; border-color: accentHover }
+        :active { background: accentActive }
+        :disabled { background: line; border-color: line; color: muted }
+    }
+}
+
+
+// ---- The browser: the sections at the left, a searchable list in the middle, the details at the right. ----
+
+style shell {
+    flex: 1
+    min-height: 0
+    display: flex
+}
+
+style rail {
+    width: 236px
+    shrink: 0
+    padding: 16px 12px 12px
+    border-right: 1px solid line
+    background: surface
+    display: flex
+    direction: column
+    gap: 2px
+    overflow-y: auto
+    ::scrollbar { width: 8px }
+    ::scrollbar-thumb { background: thumb; radius: 4px; :hover { background: thumbHover } }
+}
+
+style railGroup {
+    padding: 14px 12px 6px
+    color: subtle
+    font-size: 11px
+    font-weight: 700
+    letter-spacing: 0.06em
+    text-transform: uppercase
+}
+
+style railItem {
+    display: flex
+    align: center
+    gap: 10px
+    height: 34px
+    padding: 0 12px
+    border: 0
+    radius: 6px
+    background: transparent
+    text-align: left
+    font-size: 13px
+    font-weight: 500
+    color: ink
+    :hover { background: surfaceHover }
+    :focus { outline: 2px solid focus; outline-offset: -2px }
+    variant lit { background: accentSoft; color: accent; font-weight: 650 }
+    variant sub { height: 30px; padding-left: 38px; font-weight: 450; color: muted }
+}
+
+style railName {
+    flex: 1
+    min-width: 0
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+}
+
+style railCount {
+    min-width: 22px
+    padding: 1px 7px
+    radius: 999px
+    background: surfaceHover
+    color: muted
+    font-size: 11px
+    font-weight: 600
+    text-align: center
+}
+
+style railGlyph {
+    width: 20px
+    height: 20px
+    display: flex
+    align: center
+    justify: center
+    radius: 6px
+    background: accentSoft
+    color: accent
+    font-size: 11px
+    font-weight: 700
+    shrink: 0
+}
+
+style railFoot {
+    margin-top: auto
+    padding: 12px 12px 0
+    border-top: 1px solid line
+    color: subtle
+    font-size: 12px
+    line-height: 1.45
+    word-break: break-all
+}
+
+style mainPane {
+    flex: 1
+    min-width: 280px
+    display: flex
+    direction: column
+    background: page
+}
+
+style toolbar {
+    display: flex
+    align: center
+    gap: 12px
+    padding: 16px 24px 12px
+    shrink: 0
+}
+
+style toolbarTitle {
+    margin: 0
+    font-size: 20px
+    font-weight: 650
+    letter-spacing: -0.01em
+    shrink: 0
+}
+
+style searchBox {
+    flex: 1
+    min-width: 80px
+    display: flex
+    align: center
+    gap: 8px
+    height: 36px
+    padding: 0 12px
+    border: 1px solid lineStrong
+    radius: 8px
+    background: surface
+    :hover { border-color: subtle }
+    :focus-within { border-color: focus; outline: 2px solid focus; outline-offset: -1px }
+}
+
+style searchGlyph {
+    width: 14px
+    height: 14px
+    border: 2px solid subtle
+    radius: 999px
+    shrink: 0
+}
+
+style searchInput {
+    flex: 1
+    min-width: 0
+    height: 100%
+    border: 0
+    background: transparent
+    font-size: 13px
+    :focused { outline: 0 }
+}
+
+style toggle {
+    display: flex
+    shrink: 0
+    padding: 2px
+    border: 1px solid lineStrong
+    radius: 8px
+    background: surface
+}
+
+style toggleButton {
+    height: 28px
+    padding: 0 10px
+    border: 0
+    radius: 6px
+    background: transparent
+    font-size: 12px
+    font-weight: 600
+    color: muted
+    :hover { background: surfaceHover }
+    variant lit { background: accentSoft; color: accent }
+}
+
+style listScroll {
+    flex: 1
+    min-height: 0
+    overflow-y: auto
+    padding: 4px 24px 24px
+    ::scrollbar { width: 12px; height: 12px }
+    ::scrollbar-track { background: transparent }
+    ::scrollbar-thumb {
+        background: thumb
+        radius: 6px
+        border: 3px solid page
+        :hover { background: thumbHover }
+        :active { background: thumbActive }
+    }
+}
+
+style groupTitle {
+    margin: 16px 0 8px
+    color: muted
+    font-size: 12px
+    font-weight: 700
+    letter-spacing: 0.04em
+    text-transform: uppercase
+}
+
+style grid {
+    display: grid
+    grid: 1fr 1fr
+    gap: 12px
+}
+
+style gridOne {
+    display: flex
+    direction: column
+    gap: 8px
+}
+
+style cardItem {
+    display: flex
+    direction: column
+    align: flex-start
+    gap: 10px
+    padding: 14px
+    border: 1px solid line
+    radius: 10px
+    background: surface
+    text-align: left
+    shadow: shadow
+    min-width: 0
+    :hover { border-color: lineStrong; background: surfaceHover; shadow: lift }
+    :active { background: accentSoft }
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+    variant lit { border-color: accent; background: accentSoft; shadow: 0 0 0 1px accent }
+    variant row { direction: row; align: center; gap: 12px }
+}
+
+style cardTop {
+    display: flex
+    align: center
+    gap: 10px
+    width: 100%
+    min-width: 0
+}
+
+style cardName {
+    font-size: 14px
+    font-weight: 650
+    line-height: 1.3
+    overflow: hidden
+    text-overflow: ellipsis
+    white-space: nowrap
+}
+
+style cardText {
+    min-width: 0
+    flex: 1
+    display: flex
+    direction: column
+    gap: 2px
+}
+
+style cardDesc {
+    color: muted
+    font-size: 12px
+    line-height: 1.45
+    overflow: hidden
+    max-height: 52px
+}
+
+style cardMeta {
+    display: flex
+    align: center
+    gap: 6px
+    wrap: wrap
+}
+
+style badge {
+    padding: 1px 8px
+    radius: 999px
+    background: surfaceHover
+    color: muted
+    font-size: 11px
+    font-weight: 600
+    white-space: nowrap
+    variant good { background: accentSoft; color: accent }
+    variant warn { background: dangerSoft; color: danger }
+    variant info { background: codeBg; color: codeInk }
+}
+
+style tile {
+    width: 40px
+    height: 40px
+    display: flex
+    align: center
+    justify: center
+    radius: 10px
+    background: accent
+    color: accentInk
+    font-size: 14px
+    font-weight: 700
+    shrink: 0
+    overflow: hidden
+    variant big { width: 64px; height: 64px; radius: 14px; font-size: 22px }
+    variant small { width: 28px; height: 28px; radius: 8px; font-size: 11px }
+}
+
+style tileApp { background: #1d6b43; color: #ffffff; display: flex; align: center; justify: center; width: 100%; height: 100% }
+style tileLib { background: #2f5fa8; color: #ffffff; display: flex; align: center; justify: center; width: 100%; height: 100% }
+style tileGame { background: #c8532f; color: #ffffff; display: flex; align: center; justify: center; width: 100%; height: 100% }
+style tileSite { background: #0e7c86; color: #ffffff; display: flex; align: center; justify: center; width: 100%; height: 100% }
+style tilePack { background: #7a4fb0; color: #ffffff; display: flex; align: center; justify: center; width: 100%; height: 100% }
+style tileLanguage { background: #b0467a; color: #ffffff; display: flex; align: center; justify: center; width: 100%; height: 100% }
+style tileExt { background: #4a5568; color: #ffffff; display: flex; align: center; justify: center; width: 100%; height: 100% }
+
+style tileImage {
+    width: 100%
+    height: 100%
+}
+
+// ---- The details at the right. ----
+
+style detail {
+    width: 392px
+    min-width: 300px
+    shrink: 1
+    border-left: 1px solid line
+    background: surface
+    display: flex
+    direction: column
+    min-height: 0
+}
+
+style detailScroll {
+    flex: 1
+    min-height: 0
+    overflow-y: auto
+    display: flex
+    direction: column
+    ::scrollbar { width: 12px }
+    ::scrollbar-track { background: transparent }
+    ::scrollbar-thumb {
+        background: thumb
+        radius: 6px
+        border: 3px solid surface
+        :hover { background: thumbHover }
+        :active { background: thumbActive }
+    }
+}
+
+style banner {
+    height: 148px
+    shrink: 0
+    display: flex
+    align: flex-end
+    padding: 16px 20px
+    background: accentSoft
+    border-bottom: 1px solid line
+    overflow: hidden
+}
+
+style bannerImage {
+    width: 100%
+    height: 148px
+    shrink: 0
+    border-bottom: 1px solid line
+}
+
+style detailBody {
+    padding: 18px 20px 20px
+    display: flex
+    direction: column
+    gap: 14px
+}
+
+style detailHead {
+    display: flex
+    align: center
+    gap: 14px
+}
+
+style detailTitle {
+    margin: 0
+    font-size: 18px
+    font-weight: 650
+    line-height: 1.25
+    letter-spacing: -0.01em
+}
+
+style detailSub {
+    color: muted
+    font-size: 12px
+    margin-top: 2px
+}
+
+style prose {
+    margin: 0
+    color: ink
+    font-size: 13px
+    line-height: 1.55
+}
+
+style facts {
+    display: flex
+    direction: column
+    gap: 6px
+    font-size: 12px
+    padding: 12px 14px
+    radius: 8px
+    background: surfaceSunken
+    border: 1px solid line
+}
+
+style factRow {
+    display: grid
+    grid: 96px 1fr
+    gap: 12px
+}
+
+style factKey { color: muted }
+
+style tileLetters {
+    display: flex
+    align: center
+    justify: center
+    width: 100%
+    height: 100%
+}
+
+style factValue {
+    min-width: 0
+    overflow: hidden
+    text-overflow: ellipsis
+    word-break: break-all
+}
+
+style link {
+    border: 0
+    background: transparent
+    padding: 0
+    color: accent
+    font-size: 12px
+    font-weight: 600
+    text-align: left
+    :hover { text-decoration: underline }
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+}
+
+style fieldGroup {
+    display: flex
+    direction: column
+    gap: 12px
+    padding-top: 14px
+    border-top: 1px solid line
+}
+
+style fieldRow {
+    display: flex
+    direction: column
+    gap: 6px
+}
+
+style fieldLabel {
+    font-size: 12px
+    font-weight: 650
+}
+
+style pathRow {
+    display: flex
+    gap: 8px
+}
+
+style detailFoot {
+    display: flex
+    gap: 8px
+    padding: 12px 20px
+    border-top: 1px solid line
+    background: surface
+    shrink: 0
+}
+
+style grow { flex: 1 }
+
+style disclose {
+    display: flex
+    align: center
+    gap: 8px
+    border: 0
+    background: transparent
+    padding: 4px 0
+    font-size: 12px
+    font-weight: 650
+    color: muted
+    :hover { color: ink }
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+}
+
+style trust {
+    display: flex
+    direction: column
+    gap: 8px
+    padding: 12px 14px
+    radius: 8px
+    background: dangerSoft
+    border: 1px solid danger
+    color: ink
+    font-size: 12px
+    line-height: 1.5
+}
+
+style noteGood {
+    margin: 0
+    padding: 10px 12px
+    radius: 8px
+    background: accentSoft
+    color: accent
+    font-size: 12px
+    font-weight: 600
+}
+
+style noteBad {
+    margin: 0
+    padding: 10px 12px
+    radius: 8px
+    background: dangerSoft
+    color: danger
+    font-size: 12px
+    white-space: pre-wrap
+}
+
+style emptyState {
+    display: flex
+    direction: column
+    align: center
+    gap: 6px
+    padding: 48px 24px
+    text-align: center
+    color: muted
+    font-size: 13px
+}
+
+style emptyTitle {
+    font-size: 15px
+    font-weight: 650
+    color: ink
+}
+
+// ---- After the project is made: where to open it. ----
+
+style done {
+    flex: 1
+    min-height: 0
+    overflow-y: auto
+    display: flex
+    direction: column
+    align: center
+    padding: 40px 24px
+    gap: 20px
+}
+
+style doneCard {
+    width: 100%
+    max-width: 560px
+    display: flex
+    direction: column
+    gap: 16px
+    padding: 24px
+    border: 1px solid line
+    radius: 12px
+    background: surface
+    shadow: lift
+}
+
+style ideList {
+    display: flex
+    direction: column
+    gap: 8px
+}
+
+style ideRow {
+    display: flex
+    align: center
+    gap: 12px
+    height: 48px
+    padding: 0 14px
+    border: 1px solid line
+    radius: 8px
+    background: surface
+    text-align: left
+    font-size: 13px
+    font-weight: 600
+    :hover { background: surfaceHover; border-color: lineStrong }
+    :focus { outline: 2px solid focus; outline-offset: 2px }
+    :disabled { color: subtle; background: surfaceSunken; cursor: not-allowed }
+}
+
+style pathBox {
+    flex: 1
+    min-width: 0
+    height: 34px
+    padding: 0 10px
+    display: flex
+    align: center
+    border: 1px solid line
+    radius: 6px
+    background: surfaceSunken
+    font-size: 12px
+    font-family: mono
+    color: muted
+    overflow: hidden
+    white-space: nowrap
+    text-overflow: ellipsis
+}
+
+style railStack {
+    display: flex
+    direction: column
+    gap: 2px
+}

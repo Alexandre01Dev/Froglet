@@ -1,0 +1,132 @@
+/// frog's project window: `frog new --gui` opens it on the project browser, `frog config --gui` on the project's
+/// settings, `frog install --gui` on the extensions and libraries. It changes nothing itself: it asks the frog that
+/// opened it (std.project), so it agrees with the terminal.
+///
+/// The window has no system frame: TopBar is its title bar (a drag region; FrogLight draws minimise, maximise and
+/// close at its right, project.webmanifest's Window Controls Overlay), so the system still drags, snaps, maximises on
+/// a double click and resizes from the edges. Its border (Froglet's green when it is active, a muted one when not,
+/// rounded) is asked for in styles/project.moss (`window-border`, `window-border-inactive`, `window-radius`).
+///
+/// State and calls: app/store.fletx; what is computed: model.flet; the sections: views/*.fletx; the look:
+/// styles/project.moss.
+include std.dom;
+include std.ui;
+include "../styles/project.moss" as s;
+include app.store as st;
+import views.create.{CreateView, CreateFooter};
+import views.settings.{SettingsView, SettingsFooter, SettingsSide};
+import views.browser.{ProjectsMain, ProjectDetail, ProjectsFooter, DoneView};
+import views.extensions.{ExtensionsMain, ExtensionDetail, BrowseFooter};
+import views.libraries.{LibrariesMain, LibraryDetail};
+import model.{Category};
+
+fun titleText(): String {
+    if (st.page() == "extensions") { return "Extensions"; }
+    if (st.page() == "libraries") { return "Libraries"; }
+    if (st.mode() == "config") { return "Project settings"; }
+    return "New project";
+}
+
+fun TopBar(): Node {
+    return <div class={s.topbar}>
+        <span class={s.brandMark} aria-hidden="true">fl</span>
+        <span class={s.brandName}>Froglet</span>
+        <span class={s.topbarSep} aria-hidden="true">/</span>
+        <span class={s.topbarTitle}>{titleText()}</span>
+    </div>;
+}
+
+fun ErrorBar(): Node {
+    return <div class={s.errorBar}><p class={s.error} role="alert">{st.error()}</p></div>;
+}
+
+fun RailSection(id: String, label: String, glyph: String): Node {
+    return <button type="button" class={s.railItem(lit: st.page() == id)} aria-current={st.page() == id} onClick={fun(e: Event) { st.goto(id); }}>
+        <span class={s.railGlyph} aria-hidden="true">{glyph}</span>
+        <span class={s.railName}>{label}</span>
+    </button>;
+}
+
+fun CategoryItem(c: Category): Node {
+    return <div>{if (st.countIn(c.id) > 0) <button type="button" class={s.railItem(sub: true, lit: st.category() == c.id)} onClick={fun(e: Event) { st.setCategory(c.id); }}>
+        <span class={s.railName}>{c.label}</span>
+        <span class={s.railCount}>{str(st.countIn(c.id))}</span>
+    </button>}</div>;
+}
+
+fun FilterItem(scope: String, id: String, label: String): Node {
+    return <button type="button" class={s.railItem(sub: true, lit: filterOf(scope) == id)} onClick={fun(e: Event) { st.filter(scope, id); }}>
+        <span class={s.railName}>{label}</span>
+    </button>;
+}
+
+fun filterOf(scope: String): String {
+    if (scope == "extensions") { return st.extFilter(); }
+    return st.libFilter();
+}
+
+fun Rail(): Node {
+    return <nav class={s.rail} aria-label="Sections">
+        {if (st.mode() == "new") <RailSection id="projects" label="Projects" glyph="P"/>}
+        {if (st.mode() == "new" && st.page() == "projects") <div>{for (c in st.categories()) key(c.id) <CategoryItem c={c}/>}</div>}
+        {if (st.mode() == "config") <RailSection id="settings" label="Settings" glyph="S"/>}
+        {if (st.mode() == "config" && st.page() == "settings") <SettingsSide/>}
+        <div class={s.railGroup}>Discover</div>
+        <RailSection id="extensions" label="Extensions" glyph="E"/>
+        {if (st.page() == "extensions") <div>
+            <FilterItem scope="extensions" id="all" label="All"/>
+            <FilterItem scope="extensions" id="installed" label="Installed"/>
+            <FilterItem scope="extensions" id="available" label="Available"/>
+        </div>}
+        <RailSection id="libraries" label="Libraries" glyph="L"/>
+        {if (st.page() == "libraries") <div>
+            <FilterItem scope="libraries" id="all" label="All"/>
+            <FilterItem scope="libraries" id="libraries" label="Registry"/>
+            <FilterItem scope="libraries" id="bundled" label="Ships with frog"/>
+            <FilterItem scope="libraries" id="packs" label="Packs"/>
+        </div>}
+        <div class={s.railFoot}>{st.directory()}</div>
+    </nav>;
+}
+
+fun Section(): Node {
+    return <div class={s.shell}>
+        <Rail/>
+        {if (st.page() == "projects" && st.created() == "") <ProjectsMain/>}
+        {if (st.page() == "projects" && st.created() == "") <ProjectDetail/>}
+        {if (st.page() == "projects" && st.created() != "") <DoneView/>}
+        {if (st.page() == "settings") <SettingsView/>}
+        {if (st.page() == "extensions") <ExtensionsMain/>}
+        {if (st.page() == "extensions") <ExtensionDetail/>}
+        {if (st.page() == "libraries") <LibrariesMain/>}
+        {if (st.page() == "libraries") <LibraryDetail/>}
+    </div>;
+}
+
+fun Footer(): Node {
+    return <div>
+        {if (st.page() == "projects" && st.created() == "") <ProjectsFooter/>}
+        {if (st.page() == "settings") <SettingsFooter/>}
+        {if (st.page() == "extensions" || st.page() == "libraries") <BrowseFooter/>}
+    </div>;
+}
+
+/// Asks frog what the window is for, then lays it out.
+export fun start() {
+    st.begin();
+    document.title = "Froglet - " + titleText();
+    document.body.append(<TopBar/>);
+    document.body.append(<div>{if (st.error() != "") <ErrorBar/>}</div>);
+    document.body.append(<Section/>);
+    document.body.append(<Footer/>);
+    document.addEventListener("keydown", fun(e: Event) {
+        if (e.key == "Escape") { st.close(); }
+    });
+    if (st.mode() == "browse") {
+        const box = document.getElementById("search-extensions");
+        if (box != null) {
+            const field: Element = box;
+            field.focus();
+        }
+    }
+}

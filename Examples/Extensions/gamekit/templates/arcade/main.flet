@@ -1,0 +1,10 @@
+// The entry point of {{name}}, an arcade game (genre: {{answer.genre}}). Run it with: frog run
+import rules.{step, score};
+
+var state = 0;
+var frame = 0;
+while (frame < 5) {
+    state = step(state, frame);
+    frame = frame + 1;
+}
+print("{{name}}: score ${score(state)} after ${frame} frames");

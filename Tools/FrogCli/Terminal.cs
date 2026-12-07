@@ -11,13 +11,16 @@ internal sealed class Terminal
 {
     public const string Reset = "\u001b[0m";
 
-    private Terminal(bool interactive, int width)
+    private Terminal(bool interactive, bool ansiKeys, int width)
     {
         Interactive = interactive;
+        AnsiKeys = ansiKeys;
         Width = width;
     }
 
     public bool Interactive { get; }
+
+    public bool AnsiKeys { get; }
 
     public int Width { get; }
 
@@ -27,6 +30,7 @@ internal sealed class Terminal
         bool noColor = Environment.GetEnvironmentVariable("NO_COLOR") is { Length: > 0 };
         bool ci = IsSet("CI") || IsSet("GITHUB_ACTIONS") || IsSet("GITLAB_CI") || IsSet("TF_BUILD") || IsSet("BUILDKITE");
         bool dumb = string.Equals(Environment.GetEnvironmentVariable("TERM"), "dumb", StringComparison.Ordinal);
+        bool ansiKeys = !forcePlain && !redirected && !Console.IsInputRedirected && !ci && !dumb;
         bool interactive = !forcePlain && !redirected && !noColor && !ci && !dumb;
         int width = 80;
         if (!redirected)
@@ -39,7 +43,7 @@ internal sealed class Terminal
             {
             }
         }
-        return new Terminal(interactive, width);
+        return new Terminal(interactive, ansiKeys, width);
 
         static bool IsSet(string name) =>
             Environment.GetEnvironmentVariable(name) is { Length: > 0 } value &&

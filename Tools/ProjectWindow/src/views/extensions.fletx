@@ -1,0 +1,232 @@
+/// Extensions: the installed ones and the registry's, searched and filtered, with what each one brings; a .frogpkg
+/// from a file; what an extension holds is shown, and trusted, before it is installed.
+include std.dom;
+include std.ui;
+include "../../styles/project.moss" as s;
+include app.store as st;
+include model as m;
+import model.{Extension, Package, Inspection, Part};
+import views.kit.{Tile, Badge, SearchBar, Empty, Fact, orEmpty};
+
+fun plural(n: Int, one: String, many: String): String {
+    if (n == 1) { return "1 " + one; }
+    return str(n) + " " + many;
+}
+
+fun ProvidesLine(e: Extension): String {
+    return plural(e.templates, "project type", "project types") + ", " + plural(e.examples, "example", "examples") + ", " + plural(e.settings, "setting", "settings");
+}
+
+fun InstalledCard(e: Extension): Node {
+    return <button type="button" class={s.cardItem(lit: st.extPicked() == e.id, row: st.layout() == "list")} aria-pressed={st.extPicked() == e.id} onClick={fun(e2: Event) { st.pickExtension(e.id); }}>
+        <span class={s.cardTop}>
+            <Tile name={e.name} kind="extension" logo={orEmpty(e.logo)} size="normal"/>
+            <span class={s.cardText}>
+                <span class={s.cardName}>{e.name}</span>
+                <span class={s.cardMeta}>
+                    <Badge text={if (e.enabled) "Enabled" else "Disabled"} tone={if (e.enabled) "good" else "plain"}/>
+                    <Badge text={"v" + e.version} tone="plain"/>
+                </span>
+            </span>
+        </span>
+        <span class={s.cardDesc}>{e.description}</span>
+    </button>;
+}
+
+fun HitCard(p: Package): Node {
+    return <button type="button" class={s.cardItem(lit: st.extPicked() == p.name, row: st.layout() == "list")} aria-pressed={st.extPicked() == p.name} onClick={fun(e: Event) { st.pickExtension(p.name); }}>
+        <span class={s.cardTop}>
+            <Tile name={p.name} kind="extension" logo="" size="normal"/>
+            <span class={s.cardText}>
+                <span class={s.cardName}>{p.name}</span>
+                <span class={s.cardMeta}>
+                    <Badge text="Registry" tone="info"/>
+                    <Badge text={"v" + p.version} tone="plain"/>
+                </span>
+            </span>
+        </span>
+        <span class={s.cardDesc}>{p.description}</span>
+    </button>;
+}
+
+fun Cards(): Node {
+    return <div>
+        {if (st.shownExtensions().length > 0) <h2 class={s.groupTitle}>Installed</h2>}
+        {if (st.layout() == "grid") <div class={s.grid}>{for (e in st.shownExtensions()) key(e.id) <InstalledCard e={e}/>}</div> else <div class={s.gridOne}>{for (e in st.shownExtensions()) key(e.id) <InstalledCard e={e}/>}</div>}
+        {if (st.shownHits().length > 0) <h2 class={s.groupTitle}>Available in the registry</h2>}
+        {if (st.layout() == "grid") <div class={s.grid}>{for (p in st.shownHits()) key(p.name) <HitCard p={p}/>}</div> else <div class={s.gridOne}>{for (p in st.shownHits()) key(p.name) <HitCard p={p}/>}</div>}
+    </div>;
+}
+
+fun nothingText(): String {
+    if (st.registryProblem() != "") { return "The registry did not answer: " + st.registryProblem(); }
+    return "No extension is installed, and the registry " + st.registry() + " offers none yet. Install one from a file.";
+}
+
+/// The middle.
+export fun ExtensionsMain(): Node {
+    const initialQuery = st.extQuery();
+    return <div class={s.mainPane}>
+        <div class={s.toolbar}>
+            <h1 class={s.toolbarTitle}>Extensions</h1>
+            <SearchBar scope="extensions" placeholder="Search extensions" initial={initialQuery}/>
+            <button type="button" class={s.button} onClick={fun(e: Event) { st.chooseExtensionFile(); }}>Install from file</button>
+        </div>
+        <div class={s.listScroll}>
+            <Cards/>
+            {if (st.shownExtensions().length == 0 && st.shownHits().length == 0) <Empty title="No extension here" text={nothingText()}/>}
+        </div>
+    </div>;
+}
+
+// ---- The details. ----
+
+fun PartLine(p: Part): Node {
+    var label = "";
+    const n = p.name;
+    if (n != null) { label = n; }
+    const l = p.label;
+    if (l != null) { label = l; }
+    return <li>{label}</li>;
+}
+
+fun Trust(i: Inspection): Node {
+    return <div class={s.detailBody}>
+        <div class={s.detailHead}>
+            <Tile name={i.name} kind="extension" logo={orEmpty(i.logo)} size="big"/>
+            <div>
+                <h2 class={s.detailTitle}>{i.name}</h2>
+                <div class={s.detailSub}>{i.publisher + " - v" + i.extensionVersion}</div>
+            </div>
+        </div>
+        <p class={s.prose}>{i.description}</p>
+        <div class={s.facts}>
+            <Fact key="Project types" value={plural(i.templates.length, "type", "types")}/>
+            <Fact key="Examples" value={plural(i.examples.length, "example", "examples")}/>
+            <Fact key="Settings" value={plural(i.fields.length, "setting", "settings")}/>
+            <Fact key="Source" value={i.source}/>
+            <Fact key="Checksum" value={i.integrity}/>
+        </div>
+        <div class={s.trust} role="alert">
+            <strong>Install only what you trust.</strong>
+            <span>An extension adds project types, examples and settings to frog. {if (i.hasGenerator) "This one carries a generator: code that runs with your rights when you create a project from it." else "This one carries no generator."}</span>
+        </div>
+    </div>;
+}
+
+fun InstalledDetail(e: Extension): Node {
+    return <div class={s.detailBody}>
+        <div class={s.detailHead}>
+            <Tile name={e.name} kind="extension" logo={orEmpty(e.logo)} size="big"/>
+            <div>
+                <h2 class={s.detailTitle}>{e.name}</h2>
+                <div class={s.detailSub}>{e.publisher + " - v" + e.version}</div>
+            </div>
+        </div>
+        <div class={s.cardMeta}>
+            <Badge text={if (e.enabled) "Enabled" else "Disabled"} tone={if (e.enabled) "good" else "plain"}/>
+            {if (!e.usable) <Badge text="Broken" tone="warn"/>}
+            {if (e.hasGenerator) <Badge text="Has a generator" tone="warn"/>}
+        </div>
+        <p class={s.prose}>{e.description}</p>
+        <div class={s.facts}>
+            <Fact key="Provides" value={ProvidesLine(e)}/>
+            <Fact key="Source" value={e.source}/>
+        </div>
+        {if (orEmpty(e.homepage) != "") <button type="button" class={s.link} onClick={fun(x: Event) { st.openLink(orEmpty(e.homepage)); }}>Read more</button>}
+    </div>;
+}
+
+fun HitDetail(p: Package): Node {
+    return <div class={s.detailBody}>
+        <div class={s.detailHead}>
+            <Tile name={p.name} kind="extension" logo="" size="big"/>
+            <div>
+                <h2 class={s.detailTitle}>{p.name}</h2>
+                <div class={s.detailSub}>{"v" + p.version + " - " + st.registry()}</div>
+            </div>
+        </div>
+        <p class={s.prose}>{p.description}</p>
+        <p class={s.hint}>Choose Review to see what it brings before you trust it.</p>
+    </div>;
+}
+
+fun hitsPicked(): List<Package> {
+    var out: List<Package> = [];
+    if (st.inspection() != null || st.extensionOf(st.extPicked()) != null) { return out; }
+    for (p in st.extHits()) {
+        if (p.name == st.extPicked()) { out.add(p); }
+    }
+    return out;
+}
+
+fun inspections(): List<Inspection> {
+    var out: List<Inspection> = [];
+    const i = st.inspection();
+    if (i != null) {
+        const found: Inspection = i;
+        out.add(found);
+    }
+    return out;
+}
+
+fun installedPicked(): List<Extension> {
+    var out: List<Extension> = [];
+    if (st.inspection() != null) { return out; }
+    const e = st.extensionOf(st.extPicked());
+    if (e != null) {
+        const found: Extension = e;
+        out.add(found);
+    }
+    return out;
+}
+
+fun isInstalledPick(): Bool { return st.inspection() == null && st.extensionOf(st.extPicked()) != null; }
+
+fun isHitPick(): Bool { return st.inspection() == null && st.extensionOf(st.extPicked()) == null && st.extPicked() != ""; }
+
+fun DetailBody(): Node {
+    return <div>
+        {for (i in inspections()) key(i.id) <Trust i={i}/>}
+        {for (e in installedPicked()) key(e.id) <InstalledDetail e={e}/>}
+        {for (p in hitsPicked()) key(p.name) <HitDetail p={p}/>}
+    </div>;
+}
+
+fun Actions(): Node {
+    return <div class={s.detailFoot}>
+        {if (st.inspection() != null) <button type="button" class={s.button} onClick={fun(e: Event) { st.pickExtension(st.extPicked()); }}>Cancel</button>}
+        {if (st.inspection() != null) <span class={s.grow}></span>}
+        {if (st.inspection() != null) <button type="button" class={s.button(primary: true)} disabled={st.busy()} onClick={fun(e: Event) { st.install(); }}>{if (st.updating() != "") "Trust and update" else "Trust and install"}</button>}
+        {if (isInstalledPick()) <button type="button" class={s.button} onClick={fun(e: Event) { st.toggleExtension(st.extPicked()); }}>{if (isEnabled(st.extPicked())) "Disable" else "Enable"}</button>}
+        {if (isInstalledPick()) <button type="button" class={s.button} onClick={fun(e: Event) { st.reviewUpdate(st.extPicked()); }}>Update</button>}
+        {if (isInstalledPick()) <span class={s.grow}></span>}
+        {if (isInstalledPick()) <button type="button" class={s.button} onClick={fun(e: Event) { st.changeExtension("remove", st.extPicked()); }}>Remove</button>}
+        {if (isHitPick()) <button type="button" class={s.button(primary: true)} onClick={fun(e: Event) { st.inspect(st.extPicked()); }}>Review</button>}
+    </div>;
+}
+fun isEnabled(id: String): Bool {
+    const e = st.extensionOf(id);
+    if (e == null) { return false; }
+    const x: Extension = e;
+    return x.enabled;
+}
+
+export fun ExtensionDetail(): Node {
+    return <aside class={s.detail} aria-label="Details">
+        <div class={s.detailScroll}>
+            {if (st.extPicked() == "") <Empty title="Pick an extension" text="Its project types, examples and settings show here."/>}
+            <DetailBody/>
+            {if (st.extNote() != "") <div class={s.detailBody}><p class={if (st.extNote() == "Installed.") s.noteGood else s.noteBad}>{st.extNote()}</p></div>}
+        </div>
+        <Actions/>
+    </aside>;
+}
+
+/// The bar at the bottom.
+export fun BrowseFooter(): Node {
+    return <footer class={s.footer}>
+        <span class={s.status} role="status">{st.registry() + (if (st.registryProblem() != "") " - not reachable" else "")}</span>
+        <button type="button" class={s.button(primary: true)} onClick={fun(e: Event) { st.close(); }}>Close</button>
+    </footer>;
+}

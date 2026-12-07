@@ -190,7 +190,23 @@ internal static class FletProjectManifestLoader
         IsIdentifier(keyword) && !BuiltInKeywords.Contains(keyword);
 
     /// <summary>Whether <paramref name="keyword"/> is one of the manifest's own words.</summary>
-    internal static bool IsBuiltInKeyword(string keyword) => BuiltInKeywords.Contains(keyword);
+    internal static bool IsBuiltInKeyword(string keyword) => BuiltInKeywords.Contains(keyword) || IsExtensionSettingsKeyword(keyword);
+
+    /// <summary>The prefix of an extension's settings block: <c>ext.&lt;id&gt;</c>.</summary>
+    public const string ExtensionSettingsPrefix = "ext.";
+
+    /// <summary>
+    /// Whether <paramref name="keyword"/> opens an extension's settings: <c>ext.</c> then its id, lowercase letters,
+    /// digits and <c>-</c>, starting with a letter, at most 64 characters.
+    /// </summary>
+    public static bool IsExtensionSettingsKeyword(string keyword)
+    {
+        if (!keyword.StartsWith(ExtensionSettingsPrefix, StringComparison.Ordinal))
+            return false;
+        string id = keyword[ExtensionSettingsPrefix.Length..];
+        return id.Length is > 0 and <= 64 && char.IsAsciiLetterLower(id[0]) &&
+               id.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-');
+    }
 
     private static readonly HashSet<string> BuiltInKeywords = new(StringComparer.Ordinal)
     {
@@ -452,6 +468,14 @@ internal static class FletProjectManifestLoader
                 entry.Line,
                 entry.Words.Select(word => new FletManifestToken(word.Text, word.Span)).ToArray(),
                 span));
+            return;
+        }
+
+        if (IsExtensionSettingsKeyword(keyword))
+        {
+            // `ext.<id> { key = value }`: the settings of a frog extension (Docs/FROG-EXTENSIONS.md), kept for frog new
+            // and frog config, which read them through the extension's manifest; the compiler gives them no meaning,
+            // and they stay when the extension is removed.
             return;
         }
 

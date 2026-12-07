@@ -1,0 +1,12 @@
+project std.project {
+    bundled
+    description = "The project window's line to frog: read, create and change a Froglet project, browse extensions and libraries"
+    license     = "Froglet"
+    capabilities  process
+    modules       std.project
+    internal      nativeproject
+    implementation {
+        generated = "Froglet.StandardLibrary.Projects.StandardProjectModule"
+        module    = "Froglet.StandardLibrary.Projects.NativeProjectModule"
+    }
+}

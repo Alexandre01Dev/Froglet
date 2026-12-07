@@ -1,0 +1,18 @@
+// frog's project window: the questions of `frog new` and the settings of `frog config`, in a window of their own
+// (`frog new --gui`, `frog config --gui`). Froglet components (src/*.fletx) and MOSS styles, no JavaScript; it runs
+// natively in FrogLight as a trusted app and asks the frog that opened it through std.project (README.md).
+project froglet_project_window {
+    version     = "0.1.0"
+    description = "The project window of frog new --gui and frog config --gui"
+    include std
+    sources = "src"
+    site    = "dist"
+    // std.project has the frog that opened the window run (a fixed list of its commands).
+    capability process "Runs frog to read, create and change the project."
+
+    app {
+        title            = "Froglet project"
+        theme-color      = "#f7f8f5"
+        theme-color-dark = "#16191d"
+    }
+}

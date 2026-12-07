@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "id": "gamekit",
+  "name": "Game Kit",
+  "publisher": "frogengine",
+  "version": "0.1.0",
+  "description": "Project types for games: an arcade loop and a text adventure, a Snake example, and a game settings section.",
+  "homepage": "https://forge.home.taillet.net/alexandre/froglet",
+  "logo": "assets/gamekit.png",
+  "settingsLabel": "Game Kit",
+  "categories": [
+    { "id": "games", "label": "Games" }
+  ],
+  "templates": [
+    {
+      "id": "arcade",
+      "name": "Arcade game",
+      "description": "A fixed-step loop with its rules kept apart and tested.",
+      "category": "games",
+      "kind": "game",
+      "files": "templates/arcade",
+      "logo": "assets/arcade.png",
+      "banner": "assets/arcade-banner.png",
+      "readMore": "https://forge.home.taillet.net/alexandre/froglet"
+    },
+    {
+      "id": "adventure",
+      "name": "Text adventure",
+      "description": "Rooms, exits and a command loop, played in the terminal.",
+      "category": "games",
+      "kind": "app",
+      "files": "templates/adventure",
+      "logo": "assets/adventure.png"
+    }
+  ],
+  "examples": [
+    {
+      "id": "snake",
+      "name": "Snake",
+      "description": "The classic, in one file: moves, growth and a score.",
+      "category": "examples",
+      "folder": "examples/snake",
+      "logo": "assets/arcade.png"
+    }
+  ],
+  "fields": [
+    {
+      "id": "genre",
+      "label": "Genre",
+      "help": "What the game is, kept in the project for tools that read it.",
+      "type": "choice",
+      "choices": [
+        { "value": "arcade", "label": "Arcade", "help": "Fast, one screen" },
+        { "value": "puzzle", "label": "Puzzle", "help": "Slow, thoughtful" },
+        { "value": "story", "label": "Story", "help": "Words first" }
+      ],
+      "default": "arcade",
+      "stored": true,
+      "ask": ["ext:gamekit/*"]
+    },
+    {
+      "id": "players",
+      "label": "Players",
+      "help": "How many people play at once (1 to 8).",
+      "type": "text",
+      "default": "1",
+      "stored": true,
+      "ask": ["ext:gamekit/arcade"]
+    }
+  ]
+}

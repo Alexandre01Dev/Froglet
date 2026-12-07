@@ -20,6 +20,8 @@ internal sealed partial class Cli
     private FrogProjectSpec SpecFromFlags(string name)
     {
         string kind = "app";
+        string? templateId = null;
+        bool defaultUi = false;
         if (_args.Value("kind") is { } kindText)
         {
             if (!FrogProjectCreator.TryParseKind(kindText, out kind))
@@ -27,7 +29,36 @@ internal sealed partial class Cli
             if (_args.Value("template") is not null)
                 throw new CliUsageException("--kind and --template say the same thing: give one.");
         }
-        else if (_args.Value("template") is not null || _args.Flag("lib"))
+        else if (_args.Value("template") is { } templateText)
+        {
+            if (templateText.StartsWith("core:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!FrogProjectCatalog.TryParseCoreTemplateId(templateText, out kind))
+                    throw new CliUsageException($"unknown template '{templateText}'.");
+                templateId = templateText;
+            }
+            else if (templateText.StartsWith("example:", StringComparison.OrdinalIgnoreCase))
+            {
+                BuiltInExample builtIn = FrogProjectCatalog.FindBuiltInExample(templateText)
+                    ?? throw new CliUsageException($"unknown example template '{templateText}'.");
+                templateId = "example:" + builtIn.Id;
+                kind = builtIn.Kind;
+                defaultUi = builtIn.Ui;
+            }
+            else if (templateText.StartsWith("ext:", StringComparison.Ordinal))
+            {
+                var extItem = FrogProjectCatalog.FindExtensionItem(templateText)
+                    ?? throw new CliUsageException($"unknown extension template '{templateText}'.");
+                templateId = templateText;
+                kind = extItem.Template?.Kind ?? "app";
+                defaultUi = extItem.Template?.Ui ?? false;
+            }
+            else
+            {
+                kind = FrogTemplates.NameOf(SelectTemplate()) switch { "web" => "site", string other => other };
+            }
+        }
+        else if (_args.Flag("lib"))
         {
             kind = FrogTemplates.NameOf(SelectTemplate()) switch { "web" => "site", string other => other };
         }
@@ -38,8 +69,9 @@ internal sealed partial class Cli
         {
             Name = name,
             Kind = kind,
+            TemplateId = templateId,
             Targets = ListFlag("targets") ?? (kind == "site" ? ["web"] : ["vm"]),
-            Ui = _args.Flag("ui"),
+            Ui = _args.Flag("ui") || (!_args.Flag("no-ui") && defaultUi),
             Forbid = ListFlag("forbid") ?? [],
             License = _args.Value("license") is { } license ? (license == "none" ? null : license) : "MIT",
             Description = _args.Value("description"),
@@ -67,14 +99,30 @@ internal sealed partial class Cli
     private FrogProjectSpec? RunWizard(string? givenName)
     {
         Prompter ask = new(_out, Console.In);
+        try
+        {
+            return RunWizardSteps(ask, givenName);
+        }
+        catch (WizardCancelledException)
+        {
+            _out.Line();
+            _out.Line(_out.Dim("  Cancelled."));
+            return null;
+        }
+    }
+
+    private FrogProjectSpec? RunWizardSteps(Prompter ask, string? givenName)
+    {
         if (_out.Interactive)
         {
             _out.Line();
-            foreach (string line in Frogs.Banner(_out, "New Froglet project", "Enter takes the default · Ctrl+C leaves"))
+            foreach (string line in Frogs.Banner(_out, "New Froglet project", "Arrows / j·k move · Space toggle · Esc cancels"))
                 _out.Line(line);
         }
         FrogProjectSpec defaults = SpecFromFlags(givenName ?? "my_project");
 
+        if (_out.AnsiKeys && !Console.IsInputRedirected)
+            ask.Step(1, 3, "Project identity & kind");
         string name = givenName ?? ask.Text("Name of the project",
             "owner.name (ada.weather), or one word · the folder takes the last part", defaults.Name,
             answer => FletPackageNaming.Refusal(answer) ?? FolderProblem(FletPackageNaming.ShortName(answer)));
@@ -82,13 +130,19 @@ internal sealed partial class Cli
         string kind = ask.Choose("What are you making?", FrogProjectSchema.Kinds, defaults.Kind);
         if (kind == "language")
         {
+            if (_out.AnsiKeys && !Console.IsInputRedirected)
+                ask.Step(2, 3, "Language settings");
             string extension = ask.Text("File extension of the language", "a dot then letters: .toy", defaults.LanguageExtension ?? "." + FletPackageNaming.ShortName(name),
                 answer => FrogProjectCreator.IsExtension(answer) ? null : $"'{answer}' is not a file extension: a dot, then letters and digits.");
             string? languageLicense = AskLicense(ask, defaults.License);
+            if (_out.AnsiKeys && !Console.IsInputRedirected)
+                ask.Step(3, 3, "Review & confirm");
             return Confirm(ask, defaults with { Name = name, Kind = kind, LanguageExtension = extension, License = languageLicense, Targets = ["vm"] });
         }
         if (kind == "pack")
         {
+            if (_out.AnsiKeys && !Console.IsInputRedirected)
+                ask.Step(2, 3, "Pack dependencies & license");
             // A pack has no code: no targets, window, platforms or forbid to ask about, only what it brings.
             string? packLicense = AskLicense(ask, defaults.License);
             FrogProjectSpec pack = defaults with { Name = name, Kind = kind, Targets = ["vm"], Ui = false, Platforms = [], Forbid = [], License = packLicense };
@@ -98,6 +152,8 @@ internal sealed partial class Cli
                     .All(member => FrogProjectCreator.Check(pack with { Dependencies = [member] }) is null)
                     ? null
                     : "each package in full, owner first (frogengine.gpu, or frogengine.gpu@^0.3.0), separated by commas.");
+            if (_out.AnsiKeys && !Console.IsInputRedirected)
+                ask.Step(3, 3, "Review & confirm");
             return Confirm(ask, pack with
             {
                 Dependencies = members == "-"
@@ -106,6 +162,8 @@ internal sealed partial class Cli
             });
         }
 
+        if (_out.AnsiKeys && !Console.IsInputRedirected)
+            ask.Step(2, 3, "Targets, platforms & packages");
         IReadOnlyList<string> targets = ask.ChooseMany("Where does it run?", FrogProjectSchema.Targets,
             kind == "site" && defaults.Targets is ["vm"] ? ["web"] : defaults.Targets, allowNone: false);
         bool ui = kind is "app" or "game" && ask.YesNo("Give it a window? (.fletx components with MOSS styles)",
@@ -122,6 +180,8 @@ internal sealed partial class Cli
                 ? null
                 : "owner.name (frogengine.gpu) or that and a range (frogengine.gpu@^1.2.0), separated by commas.");
 
+        if (_out.AnsiKeys && !Console.IsInputRedirected)
+            ask.Step(3, 3, "Review & confirm");
         return Confirm(ask, defaults with
         {
             Name = name,
@@ -242,6 +302,33 @@ internal sealed partial class Cli
     {
         if (FrogProjectCreator.Check(spec) is { } error)
             throw new CliUsageException(error);
+
+        // Trust check before running an extension's generator for the first time.
+        string? generatorFile = null;
+        if (spec.TemplateId is { } templateId &&
+            FrogProjectCatalog.FindExtensionItem(templateId) is { } extItem &&
+            extItem.Entry.Manifest?.Generator is { } generator)
+        {
+            if (!extItem.Entry.Record.GeneratorTrusted && !spec.TrustGenerator && !_args.Flag("trust-generator") && !_args.Flag("yes"))
+            {
+                if (!CanAsk)
+                {
+                    throw new FrogPackageException(
+                        $"Extension '{extItem.Entry.Record.Id}' has a generator script '{generator}' that requires trust confirmation.",
+                        "Run frog new in a terminal and answer, or pass `--trust-generator` / `--yes` there: the project window cannot confirm a generator for you.");
+                }
+                Prompter ask = new(_out, Console.In);
+                if (!ask.YesNo($"Trust and run generator '{generator}' from '{extItem.Entry.Record.Name}'?",
+                        "This runs the extension's .flet generator once to finish creating the project.", @default: false))
+                {
+                    _out.Line("Cancelled.");
+                    return FailureExitCode;
+                }
+            }
+            FrogExtensions.MarkGeneratorTrusted(extItem.Entry.Record.Id);
+            generatorFile = extItem.Entry.Manifest.PathOf(generator);
+        }
+
         IReadOnlyList<FrogTemplateFile> files = FrogProjectCreator.Files(spec);
         IReadOnlyList<LanguagePackageFile> languageFiles = [];
         if (spec.Kind == "language")
@@ -267,9 +354,23 @@ internal sealed partial class Cli
         }
 
         int exit = 0;
+        if (generatorFile is not null)
+        {
+            exit = await RunInside(directory, ["run", "--vm", generatorFile, "--", directory]);
+            if (exit != 0)
+                throw new FrogPackageException($"Extension generator '{Path.GetFileName(generatorFile)}' failed (exit {exit}).");
+        }
+
         string? dependencyError = null;
         if (spec.Dependencies.Count > 0)
             (exit, dependencyError) = await AddInside(directory, spec.Dependencies);
+
+        if (exit == 0 && !_args.Flag("no-open") && _args.Value("open") is { } openIde)
+        {
+            FrogDetectedIde ide = RequireIde(openIde);
+            ApproveExtensionIde(ide);
+            FrogIdeLauncher.Launch(ide, directory);
+        }
 
         if (_args.Flag("json"))
         {
@@ -277,6 +378,65 @@ internal sealed partial class Cli
                 languageFiles.Select(file => $".froglet/languages/{spec.ShortName}/{file.Path}")), dependencyError));
             return exit;
         }
+        ReportCreation(spec, directory, created, requested, dependencyError);
+        return exit;
+    }
+
+    /// <summary>
+    /// An IDE an extension declares is started only once the user has said so, here, for this program: the extension chose
+    /// where to look, and what it found runs with the user's rights. The answer is kept in <c>~/.frog/config</c>
+    /// (<c>ide-trust.&lt;extension&gt;.&lt;ide&gt;</c> = the program) and holds for that program only. Neither <c>--yes</c> nor
+    /// a window can give it: without a terminal frog refuses and says how.
+    /// </summary>
+    private void ApproveExtensionIde(FrogDetectedIde ide)
+    {
+        if (!ide.Source.StartsWith("ext:", StringComparison.Ordinal) || ide.Executable is null)
+            return;
+        string extension = ide.Source["ext:".Length..];
+        string key = $"ide-trust.{extension}.{ide.Id}";
+        FrogUserConfig config = FrogUserConfig.Load();
+        if (string.Equals(config.Get(key), ide.Executable, StringComparison.Ordinal))
+            return;
+        if (!CanAsk)
+        {
+            throw new FrogPackageException(
+                $"The extension '{extension}' starts '{ide.Executable}' as {ide.Name}, and you have not allowed that yet.",
+                $"Allow it once, in a terminal: frog config open-ide {ide.Id}");
+        }
+        Prompter ask = new(_out, Console.In);
+        if (!ask.YesNo($"The extension '{extension}' wants to start {ide.Executable} ({ide.Name}). Allow it?",
+                "Only this program, from this extension. It runs with your rights.", @default: false))
+            throw new FrogPackageException($"{ide.Name} was not started.");
+        config.Set(key, ide.Executable);
+    }
+
+    private static FrogDetectedIde RequireIde(string id)
+    {
+        IReadOnlyList<FrogDetectedIde> all = FrogIdeDetectorService.DetectAll();
+        FrogDetectedIde? found = all.FirstOrDefault(ide => string.Equals(ide.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (found is { Available: true })
+            return found;
+        string available = string.Join(", ", all.Where(ide => ide.Available).Select(ide => ide.Id));
+        throw new FrogPackageException(
+            found is null ? $"Unknown IDE '{id}'." : $"IDE '{found.Name}' ({found.Id}) is not installed.",
+            available.Length > 0 ? $"Detected IDEs: {available}" : "No supported IDE was detected on this machine.");
+    }
+
+    /// <summary>The lines <c>frog new</c> prints for the files of <paramref name="spec"/>, as it writes them.</summary>
+    private List<string> CreatedLines(FrogProjectSpec spec)
+    {
+        List<string> lines = FrogProjectCreator.Files(spec).Select(CreatedLine).ToList();
+        if (spec.Kind == "language")
+        {
+            lines.AddRange(LanguagePackageTemplate.Files(spec.ShortName, spec.LanguageExtension ?? "." + spec.ShortName)
+                .Select(file => CreatedLine(new FrogTemplateFile($".froglet/languages/{spec.ShortName}/{file.Path}", file.Content, file.Description))));
+        }
+        return lines;
+    }
+
+    /// <summary>What <c>frog new</c> prints once the project is written: the banner, its files, what to type next.</summary>
+    private void ReportCreation(FrogProjectSpec spec, string directory, List<string> created, string? requested, string? dependencyError)
+    {
         Announce(spec.Template, spec.Name, directory, created, requested);
         if (spec.Kind == "language")
             _out.Line($"froglet-lsp serves *{spec.LanguageExtension ?? "." + spec.ShortName} the next time this folder is opened in an editor.");
@@ -290,7 +450,6 @@ internal sealed partial class Cli
             Fail("The project was created, its packages were not added", dependencyError,
                 $"cd {requested ?? "."} && frog add {string.Join(' ', spec.Dependencies)}");
         }
-        return exit;
     }
 
     /// <summary><c>frog add</c> run inside the new project, the same command a person would type next.</summary>

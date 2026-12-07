@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using Froglet.Packages;
 using Froglet.Packages.Native;
+using Froglet.Packages.Projects;
 
 namespace Froglet.Cli;
 
@@ -12,7 +13,7 @@ namespace Froglet.Cli;
 /// </summary>
 internal sealed partial class Cli
 {
-    private static readonly string[] SetupComponents = ["registry", "lsp", "vscode", "froglight"];
+    private static readonly string[] SetupComponents = ["registry", "lsp", "vscode", "froglight", "pond"];
 
     private enum Health { Ok, Missing, Optional }
 
@@ -23,6 +24,11 @@ internal sealed partial class Cli
     /// <summary><c>frog doctor</c>: each part of the toolchain, whether it is there, and the command that fixes it.</summary>
     private async Task<int> Doctor()
     {
+        if (_args.Flag("ides"))
+        {
+            _out.Line(FrogProjectCatalog.IdesJson(FrogIdeDetectorService.DetectAll()));
+            return 0;
+        }
         List<HealthCheck> checks = await CheckToolchain();
         _out.Line(_out.Bold("frog doctor") + _out.Dim($" · frog {FrogVersion.Text} · {FrogToolchain.RuntimeIdentifier}"));
         _out.Line();
@@ -67,8 +73,43 @@ internal sealed partial class Cli
             await CheckLanguageServer(code, extensionVersion),
             CheckExtension(code, extensionVersion),
             CheckFrogLight(),
+            CheckProjectWindow(),
+            await CheckPond(),
             CheckCompiler(),
+            .. CheckIdes(),
         ];
+    }
+
+    private static IEnumerable<HealthCheck> CheckIdes()
+    {
+        IReadOnlyList<FrogDetectedIde> ides = FrogIdeDetectorService.DetectAll();
+        FrogDetectedIde? tadpole = ides.FirstOrDefault(ide => ide.Id == "tadpole");
+        if (tadpole is not null)
+        {
+            yield return tadpole.Available
+                ? new HealthCheck("ide-tadpole", "Tadpole IDE", Health.Ok, DisplayPath(tadpole.Executable!))
+                : new HealthCheck("ide-tadpole", "Tadpole IDE", Health.Optional, "pond not found (optional visual IDE)",
+                    "install pond on PATH or in ~/.frog/bin");
+        }
+        List<FrogDetectedIde> others = ides.Where(ide => ide.Id != "tadpole" && ide.Available).ToList();
+        yield return others.Count > 0
+            ? new HealthCheck("ides", "IDEs", Health.Ok, string.Join(", ", others.Select(ide => $"{ide.Name} ({ide.Id})")))
+            : new HealthCheck("ides", "IDEs", Health.Optional, "no editor detected (VS Code, Cursor, Zed, Windsurf)");
+    }
+
+    /// <summary>The project window (<c>frog new --gui</c>, <c>frog config --gui</c>): its folder, and FrogLight to run it.</summary>
+    private static HealthCheck CheckProjectWindow()
+    {
+        string? froglight = FrogProjectWindow.FindFrogLight();
+        string? site = FrogProjectWindow.FindSite(FrogProjectWindow.FrogExecutable(), froglight);
+        if (site is null)
+            return new HealthCheck("project-window", "project window", Health.Optional,
+                "not installed (frog new --gui, frog config --gui; frog new asks in the terminal)",
+                "it comes with FrogLight's release archive: frog setup --only froglight --force");
+        if (froglight is null)
+            return new HealthCheck("project-window", "project window", Health.Optional, $"{DisplayPath(site)}, but FrogLight is missing to show it",
+                "frog setup --only froglight");
+        return new HealthCheck("project-window", "project window", Health.Ok, DisplayPath(site));
     }
 
     private static HealthCheck CheckFrog()
@@ -245,6 +286,7 @@ internal sealed partial class Cli
                     "lsp" => await SetupLanguageServer(source, force),
                     "vscode" => await SetupExtension(source, force),
                     "froglight" => await SetupFrogLight(source, force),
+                    "pond" => await SetupPond(force),
                     _ => null
                 };
                 if (result is not null)
@@ -277,7 +319,7 @@ internal sealed partial class Cli
     {
         string? only = _args.Value("only");
         if (only is null)
-            return [.. SetupComponents];
+            return [.. SetupComponents.Where(component => component != "pond" || !_args.Flag("no-pond"))];
         HashSet<string> selected = new(StringComparer.Ordinal);
         foreach (string part in only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -300,6 +342,7 @@ internal sealed partial class Cli
         "lsp" => "the language server",
         "vscode" => "the VS Code extension",
         "froglight" => "FrogLight",
+        "pond" => "pond",
         _ => component
     };
 
@@ -330,9 +373,38 @@ internal sealed partial class Cli
         SetupProgram(source, force, "froglet-lsp", "language server", FindLanguageServer(),
             "Install the language server (froglet-lsp) into " + DisplayPath(FrogToolchain.Bin) + "?");
 
-    private Task<string?> SetupFrogLight(ReleaseSource source, bool force) =>
-        SetupProgram(source, force, "froglight", "FrogLight", FrogNativeTools.ResolveExecutable("froglight") ?? Installed("froglight"),
+    private async Task<string?> SetupFrogLight(ReleaseSource source, bool force)
+    {
+        string? existing = FrogNativeTools.ResolveExecutable("froglight") ?? Installed("froglight");
+        string? done = await SetupProgram(source, force, "froglight", "FrogLight", existing,
             "Install FrogLight (LilyFrame pages in a window) into " + DisplayPath(FrogToolchain.Bin) + "?");
+        // A FrogLight that was there before the project window was made: the window alone comes from the release's archive.
+        if (done is null && existing is not null && !force && FrogProjectWindow.FindSite(FrogProjectWindow.FrogExecutable(), existing) is null)
+            return await InstallProjectWindowAlone(source);
+        return done;
+    }
+
+    /// <summary>The project window of the release's FrogLight archive, into <c>~/.frog/project-window</c>, FrogLight left as it is.</summary>
+    private async Task<string?> InstallProjectWindowAlone(ReleaseSource source)
+    {
+        string archive = FrogToolchain.ArchiveName("froglight", FrogToolchain.RuntimeIdentifier);
+        FrogRelease? release = await source.TryResolveAsync(candidate => candidate.Files.ContainsKey(archive));
+        if (release is null || !release.Files.ContainsKey(archive) || !Confirm("Install the project window (frog new --gui) into " + DisplayPath(Path.Combine(FrogPaths.Home, FrogProjectWindow.FolderName)) + "?"))
+            return null;
+        using TemporaryFolder work = new();
+        string downloaded = await source.FetchAsync(release, archive, work.Path);
+        string unpacked = Path.Combine(work.Path, "unpacked");
+        FrogToolchain.Extract(downloaded, unpacked);
+        string window = Path.Combine(unpacked, FrogProjectWindow.FolderName);
+        if (!FrogProjectWindow.IsSite(window))
+        {
+            Warn($"The release {release.Version}'s FrogLight archive carries no project window.");
+            return null;
+        }
+        string target = Path.Combine(FrogPaths.Home, FrogProjectWindow.FolderName);
+        ReplaceFolder(window, target);
+        return $"project window (frog {release.Version}'s): {DisplayPath(target)}";
+    }
 
     /// <summary>
     /// Installs a program of the release into ~/.frog/bin. One already there is kept: the user's own (elsewhere on
@@ -421,6 +493,10 @@ internal sealed partial class Cli
             MakeExecutable(library);
             FrogToolchain.Replace(library, Path.Combine(FrogToolchain.Bin, Path.GetFileName(library)));
         }
+        // FrogLight's archive carries the project window (frog new --gui): replaced whole, so no file of an older one stays.
+        string window = Path.Combine(unpacked, FrogProjectWindow.FolderName);
+        if (program == "froglight" && FrogProjectWindow.IsSite(window))
+            ReplaceFolder(window, Path.Combine(FrogPaths.Home, FrogProjectWindow.FolderName));
         MakeExecutable(candidate);
         string target = Path.Combine(FrogToolchain.Bin, executable);
         FrogToolchain.Replace(candidate, target);
@@ -433,6 +509,35 @@ internal sealed partial class Cli
 
     /// <summary>What <c>frog setup</c> installed, and from which release: <c>~/.frog/bin/.installed</c>.</summary>
     private static string InstalledVersionsPath => Path.Combine(FrogToolchain.Bin, ".installed");
+
+    /// <summary>Puts <paramref name="source"/> at <paramref name="target"/>, the old folder moved aside first and removed after.</summary>
+    private static void ReplaceFolder(string source, string target)
+    {
+        string old = target + ".old";
+        if (Directory.Exists(old))
+            Directory.Delete(old, recursive: true);
+        if (Directory.Exists(target))
+            Directory.Move(target, old);
+        CopyFolder(source, target);
+        try
+        {
+            if (Directory.Exists(old))
+                Directory.Delete(old, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A window still open holds its library: removed by the next setup.
+        }
+    }
+
+    private static void CopyFolder(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+        foreach (string folder in Directory.GetDirectories(source))
+            CopyFolder(folder, Path.Combine(target, Path.GetFileName(folder)));
+    }
 
     private bool Confirm(string question)
     {
@@ -500,30 +605,42 @@ internal sealed partial class Cli
             _out.Line("  " + _out.Green(_out.Interactive ? "✓ " : "ok ") + $"frog {FrogVersion.Text} is the newest.");
         }
 
-        // The parts frog setup installed follow the release.
-        FrogUserConfig installed = FrogUserConfig.Load(InstalledVersionsPath);
-        foreach ((string program, string title) in new[] { ("froglet-lsp", "language server"), ("froglight", "FrogLight") })
+        // After frog itself was replaced, a part that cannot be updated (a file an editor holds, a folder a scanner has) is
+        // said, not turned into a failed update: what was replaced stays replaced, and a second run finishes the rest.
+        string? problem = null;
+        try
         {
-            if (Installed(program) is null || installed.Get(program) is not { } version)
-                continue;
-            if (!FrogToolchain.IsNewer(release.Version, version) && !force)
-                continue;
-            if (!release.Files.ContainsKey(FrogToolchain.ArchiveName(program, FrogToolchain.RuntimeIdentifier)))
-                continue;
-            if (Confirm($"Update {title} {version} → {release.Version}?"))
-                done.Add(await InstallProgram(source, program, title, release));
+            // The parts frog setup installed follow the release.
+            FrogUserConfig installed = FrogUserConfig.Load(InstalledVersionsPath);
+            foreach ((string program, string title) in new[] { ("froglet-lsp", "language server"), ("froglight", "FrogLight") })
+            {
+                if (Installed(program) is null || installed.Get(program) is not { } version)
+                    continue;
+                if (!FrogToolchain.IsNewer(release.Version, version) && !force)
+                    continue;
+                if (!release.Files.ContainsKey(FrogToolchain.ArchiveName(program, FrogToolchain.RuntimeIdentifier)))
+                    continue;
+                if (Confirm($"Update {title} {version} → {release.Version}?"))
+                    done.Add(await InstallProgram(source, program, title, release));
+            }
+            if (FindVsCode() is { } code && await InstalledExtensionVersion(code) is { } extension &&
+                release.Extension is { } offered && (FrogToolchain.IsNewer(offered.Version, extension) || force) &&
+                Confirm($"Update the VS Code extension {extension} → {offered.Version}?"))
+            {
+                using TemporaryFolder work = new();
+                await InstallExtension(code, await source.FetchAsync(release, offered.Name, work.Path));
+                done.Add($"VS Code extension {offered.Version} (reload VS Code's windows)");
+            }
         }
-        if (FindVsCode() is { } code && await InstalledExtensionVersion(code) is { } extension &&
-            release.Extension is { } offered && (FrogToolchain.IsNewer(offered.Version, extension) || force) &&
-            Confirm($"Update the VS Code extension {extension} → {offered.Version}?"))
+        catch (Exception exception) when (done.Count > 0 && exception is IOException or UnauthorizedAccessException)
         {
-            using TemporaryFolder work = new();
-            await InstallExtension(code, await source.FetchAsync(release, offered.Name, work.Path));
-            done.Add($"VS Code extension {offered.Version} (reload VS Code's windows)");
+            problem = FrogFormat.Describe(exception);
         }
 
         if (done.Count > 0)
             Succeed("frog update --self", done);
+        if (problem is not null)
+            Warn("the rest of the update stopped: " + problem + " (frog update --self again finishes it)");
         return 0;
     }
 

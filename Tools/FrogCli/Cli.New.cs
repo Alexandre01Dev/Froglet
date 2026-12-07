@@ -15,6 +15,16 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<int> New()
     {
+        // frog new --catalog --json: the project browser's catalog (core types, examples, extensions, detected IDEs).
+        if (_args.Flag("catalog"))
+        {
+            _out.Line(FrogProjectCatalog.ToJson(FrogIdeDetectorService.DetectAll()));
+            return 0;
+        }
+        if (_args.Value("open") is not null && _args.Flag("no-open"))
+            throw new CliUsageException("--open and --no-open disagree: pick one.");
+        if (_args.Value("open") is { } requestedIde)
+            _ = RequireIde(requestedIde);
         // frog new language <id>: a language package, not a project (Cli.NewLanguage.cs). A project named
         // "language" is still frog new ./language.
         if (_args.Positionals is ["language", _, ..])
@@ -27,14 +37,29 @@ internal sealed partial class Cli
         {
             if (_args.Flag("from-json") || _args.Flag("wizard"))
                 throw new CliUsageException("--gui opens the project window: it takes neither --wizard nor --from-json.");
-            return await ProjectWindow(creating: true);
+            return await ProjectWindow("new");
         }
         // frog new [folder] --from-json: the project window's form, as JSON on the standard input.
         if (_args.Flag("from-json"))
         {
             FrogProjectSpec form = FrogProjectJson.ReadSpec(await ReadBoundedStdin(FrogProjectJson.MaxChangesBytes));
+            // The window's form is a page's text: where the project goes is the folder frog was started in (the launcher's),
+            // or --base-dir (which the host sets from a folder the user picked), never its "location"; it cannot confirm a
+            // generator for the user ("trustGenerator") or bring a Git source. A script that owns its input says --trusted-form.
+            string baseDir;
+            if (_args.Flag("trusted-form"))
+            {
+                baseDir = form.Location is { Length: > 0 } location ? Path.GetFullPath(location) : Environment.CurrentDirectory;
+            }
+            else
+            {
+                if (form.Dependencies.FirstOrDefault(FletGitSource.LooksLikeGit) is { } git)
+                    throw new CliUsageException($"'{git}': a project made from the window's form takes registry packages only (a script that owns its input passes --trusted-form).");
+                form = form with { Location = null, TrustGenerator = false };
+                baseDir = _args.Value("base-dir") is { Length: > 0 } picked ? Path.GetFullPath(picked) : Environment.CurrentDirectory;
+            }
             string folder = given ?? form.ShortName;
-            string target = Path.GetFullPath(folder);
+            string target = Path.GetFullPath(Path.Combine(baseDir, folder));
             CheckNewFolder(target, folder);
             return await CreateProject(form, target, folder);
         }
@@ -164,8 +189,10 @@ internal sealed partial class Cli
         }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, file.Content, new UTF8Encoding(false));
-        created.Add(Terminal.PadVisible(_out.Green(file.Path), 20) + "  " + file.Description);
+        created.Add(CreatedLine(file));
     }
+
+    private string CreatedLine(FrogTemplateFile file) => Terminal.PadVisible(_out.Green(file.Path), 20) + "  " + file.Description;
 
     /// <summary>The banner, the files written, and the commands to type next.</summary>
     private void Announce(FrogTemplateKind kind, string name, string directory, List<string> created, string? requested)

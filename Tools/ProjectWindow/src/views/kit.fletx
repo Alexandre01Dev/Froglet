@@ -1,0 +1,67 @@
+/// The small parts every section is made of: a tile for a logo (or the letters of a name), badges, the search box, the
+/// empty state, and what is read from optional text.
+include std.dom;
+include std.ui;
+include "../../styles/project.moss" as s;
+include model as m;
+include app.store as st;
+
+export fun orEmpty(text: String?): String {
+    if (text == null) { return ""; }
+    const t: String = text;
+    return t;
+}
+
+/// The style of the tile of a kind of project (or "extension").
+export fun tileStyle(kind: String): Style {
+    if (kind == "lib") { return s.tileLib; }
+    if (kind == "game") { return s.tileGame; }
+    if (kind == "site") { return s.tileSite; }
+    if (kind == "pack") { return s.tilePack; }
+    if (kind == "language") { return s.tileLanguage; }
+    if (kind == "extension") { return s.tileExt; }
+    if (kind == "bundled") { return s.tileExt; }
+    return s.tileApp;
+}
+
+/// A logo (a PNG an extension brought), or the letters of the name on the colour of its kind.
+export fun Tile(name: String, kind: String, logo: String, size: String): Node {
+    if (logo != "") {
+        return <span class={s.tile(big: size == "big", small: size == "small")}><img class={s.tileImage} src={logo} alt=""/></span>;
+    }
+    return <span class={s.tile(big: size == "big", small: size == "small")} aria-hidden="true">
+        <span class={tileStyle(kind)}>{m.monogram(name)}</span>
+    </span>;
+}
+
+/// A small pill: a source, a kind, a state.
+export fun Badge(text: String, tone: String): Node {
+    return <span class={s.badge(good: tone == "good", warn: tone == "warn", info: tone == "info")}>{text}</span>;
+}
+
+/// The search box of a list: `scope` says which (projects, extensions, libraries).
+export fun SearchBar(scope: String, placeholder: String, initial: String): Node {
+    return <label class={s.searchBox}>
+        <span class={s.searchGlyph} aria-hidden="true"></span>
+        <input id={"search-" + scope} class={s.searchInput} type="text" autocomplete="off" placeholder={placeholder} value={initial} onInput={fun(e: Event) { st.search(scope, valueOf(e)); }}/>
+    </label>;
+}
+export fun valueOf(e: Event): String {
+    const target = e.target;
+    if (target == null) { return ""; }
+    const el: Element = target;
+    return el.value;
+}
+
+/// What a list says when nothing is in it.
+export fun Empty(title: String, text: String): Node {
+    return <div class={s.emptyState}>
+        <span class={s.emptyTitle}>{title}</span>
+        <span>{text}</span>
+    </div>;
+}
+
+/// A row of the facts of a package or an extension.
+export fun Fact(key: String, value: String): Node {
+    return <div class={s.factRow}><span class={s.factKey}>{key}</span><span class={s.factValue}>{value}</span></div>;
+}

@@ -1,0 +1,7 @@
+// project.pad: the package of the LilyFrame example extension (frog extension pack builds its .frogpkg).
+project lilyframe {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "LilyFrame: desktop app project types and a hello-window example for frog new"
+    license     = "MIT"
+}
