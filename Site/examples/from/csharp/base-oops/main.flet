@@ -1,0 +1,7 @@
+class Animal {
+    var legs: Int = 4
+}
+
+// C# writes a base class after the colon; Froglet keeps the colon for interfaces.
+class Frog : Animal {
+}

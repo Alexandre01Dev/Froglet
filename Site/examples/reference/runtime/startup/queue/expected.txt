@@ -1,0 +1,2 @@
+the top-level code ends here
+then: Ok(42)

@@ -1,0 +1,4 @@
+target still there: false true
+live frogs: 2
+  lily 0
+  ana 9

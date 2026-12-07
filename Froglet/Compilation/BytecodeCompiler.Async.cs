@@ -185,6 +185,8 @@ internal sealed partial class BytecodeCompiler
         LoweredPropagationExpressionSyntax propagation => InferResultPropagationType(propagation.Operand),
         LoweredIterationExpressionSyntax { Part: LoweredIterationPart.Item } item =>
             GetIterationItemType(GetLoweredSymbolType(item.CollectionName)),
+        LoweredIterationExpressionSyntax { Part: LoweredIterationPart.Value } value =>
+            GetLoweredIterationValueType(GetLoweredSymbolType(value.CollectionName)),
         LoweredIterationExpressionSyntax or LoweredRangeValueExpressionSyntax => FletTypeFacts.Int,
         _ => FletTypeFacts.Any
     };
@@ -402,6 +404,12 @@ internal sealed partial class BytecodeCompiler
         return IsIterableElementCollection(collectionType, out string itemType) ? itemType : FletTypeFacts.Any;
     }
 
+    private static string GetLoweredIterationValueType(string collectionType)
+    {
+        TryGetIterationValueType(collectionType, out string valueType);
+        return valueType;
+    }
+
     private void CompileLoweredIteration(LoweredIterationExpressionSyntax node)
     {
         VariableSymbol collection = LookupLoweredName(node.CollectionName);
@@ -427,6 +435,21 @@ internal sealed partial class BytecodeCompiler
                 EmitLoad(LookupLoweredName(node.VersionName!), node.CollectionSpan);
                 Emit(OpCode.GetIterationCount, node.CollectionSpan);
                 break;
+            case LoweredIterationPart.Value:
+            {
+                // FLET1473 unless the collection is a map; one that is not iterable at all has its FLET1219.
+                string runtimeCollectionType = FletTypeFacts.GetRuntimeTypeName(collectionType);
+                bool iterable = runtimeCollectionType is FletTypeFacts.Any or FletTypeFacts.List or FletTypeFacts.Map ||
+                    IsIterableElementCollection(collectionType, out _);
+                if (iterable && !TryGetIterationValueType(collectionType, out _))
+                    ReportTwoNamesOverItems(collectionType, node.CollectionSpan);
+                EmitLoad(collection, node.CollectionSpan);
+                EmitLoad(LookupLoweredName(node.IndexName!), node.IdentifierSpan);
+                EmitLoad(LookupLoweredName(node.VersionName!), node.CollectionSpan);
+                Emit(OpCode.GetIterationValue, node.IdentifierSpan);
+                EmitCopyIfStruct(GetLoweredIterationValueType(collectionType), node.IdentifierSpan);
+                break;
+            }
             default:
                 EmitLoad(collection, node.CollectionSpan);
                 EmitLoad(LookupLoweredName(node.IndexName!), node.IdentifierSpan);

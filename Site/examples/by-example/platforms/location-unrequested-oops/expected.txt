@@ -1,0 +1,7 @@
+error FLET4205: 'location' is not requested by project.pad: add 'capability location "<why your app uses it>"'.
+  --> main.flet:4:39
+  |
+4 | print("location:", permissions.status("location"))
+  |                                       ^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

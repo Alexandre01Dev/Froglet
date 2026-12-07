@@ -1,0 +1,12 @@
+include std.fs as fs;
+
+// std.fs writes whole files: to add a line, read what is there and write it back longer.
+fun appendLine(path: String, line: String) {
+    var before = if (fs.exists(path)) fs.readText(path) else ""
+    fs.writeText(path, before + line + "\n")
+}
+
+var path = "logs/journal.txt"
+appendLine(path, "fed the frogs")
+appendLine(path, "cleaned the pond")
+print(fs.readText(path))

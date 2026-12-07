@@ -1,0 +1,11 @@
+/// A pond and the frogs in it.
+export record Pond { name: String, frogs: Int }
+
+/// The total number of frogs in several ponds.
+///
+/// An empty list gives 0.
+export fun total(ponds: List<Pond>): Int {
+    var sum = 0
+    for (p in ponds) { sum += p.frogs }
+    return sum
+}

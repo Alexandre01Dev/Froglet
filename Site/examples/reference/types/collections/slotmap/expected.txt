@@ -1,0 +1,9 @@
+false true true
+rat
+spider
+error FLET2509: SlotMap has no live value for handle '4294967296': it was removed, or never issued.
+  --> main.flet:8:7
+  |
+8 | print(enemies[bat])
+  |       ^^^^^^^^^^^^
+error: Runtime error

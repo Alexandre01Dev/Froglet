@@ -1,0 +1,17 @@
+// A SlotMap gives each value a handle; a handle to a removed value is stale, even when its slot is reused.
+record Frog { name: String, x: Int }
+
+SlotMap<Frog> frogs = SlotMap<Frog>()
+var lily = frogs.insert(Frog(name: "lily", x: 0))
+var max = frogs.insert(Frog(name: "max", x: 5))
+
+// Another part of the program keeps the handle, not the frog.
+var target = max
+frogs.remove(max)
+var ana = frogs.insert(Frog(name: "ana", x: 9))
+
+print("target still there:", frogs.contains(target), frogs.get(target) == null)
+print("live frogs:", frogs.length)
+for (frog in frogs) {
+    print(" ", frog.name, frog.x)
+}

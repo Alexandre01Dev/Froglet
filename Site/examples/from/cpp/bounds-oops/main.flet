@@ -1,0 +1,3 @@
+List<Int> values = [1, 2, 3]
+// No undefined behaviour: every index is checked.
+values[3] = 4

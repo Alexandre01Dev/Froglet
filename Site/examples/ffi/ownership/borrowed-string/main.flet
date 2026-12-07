@@ -1,0 +1,8 @@
+extern "c" {
+    fun strlen(text: String): UInt64
+    fun getenv(name: String): String?
+}
+
+print(strlen("froglet"));
+var missing = getenv("FROGLET_DOC_NO_SUCH_VAR") ?? "(unset)";
+print(missing);

@@ -1,0 +1,13 @@
+// project.pad — the manifest of 'words' (Docs/MANIFEST.md).
+project words {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "A Froglet library"
+    license     = "MIT"
+
+    // Native modules available in every file.
+    include std
+
+    // Dependencies, added by 'frog add <package>':
+    dependencies { }
+}

@@ -36,6 +36,14 @@ public interface IFrogRegistry : IFrogIndexSource
             ? PublishAsync(archive, token, cancellationToken)
             : throw new FrogPackageException($"The registry {Location} does not keep signatures.",
                 "Publish without a signing key (--no-sign), or to a registry that keeps them.");
+
+    /// <summary>
+    /// Publishes with the commit and tag it was made from (<see cref="FrogSources"/>). A registry that keeps no source
+    /// publishes without it: it is what the page shows, not part of what is installed.
+    /// </summary>
+    Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature, FrogPublishedSource? source,
+        CancellationToken cancellationToken = default) =>
+        PublishAsync(archive, token, signature, cancellationToken);
 }
 
 public static class FrogRegistries
@@ -222,6 +230,11 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         CancellationToken cancellationToken = default) =>
         PublishAsAsync(archive, publisher: null, signature, cancellationToken);
 
+    /// <summary>Publishes from this machine with a signature and the source it was made from, kept in the index.</summary>
+    public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature, FrogPublishedSource? source,
+        CancellationToken cancellationToken = default) =>
+        PublishAsAsync(archive, publisher: null, signature, cancellationToken, source);
+
     /// <summary>
     /// Publishes <paramref name="archive"/> on behalf of <paramref name="publisher"/> — the owner of the token the
     /// server checked, or null for an anonymous publish (a folder, or a server without tokens). A new name is
@@ -230,9 +243,9 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     /// owner: on an open registry anyone may publish any version anyway, so neither rule can mean more there.
     /// </summary>
     public async Task<FrogPublishedVersion> PublishAsAsync(byte[] archive, string? publisher,
-        FrogSignature? signature = null, CancellationToken cancellationToken = default)
+        FrogSignature? signature = null, CancellationToken cancellationToken = default, FrogPublishedSource? source = null)
     {
-        FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock() };
+        FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock(), Source = source };
         if (published.IsPack)
             await FrogPackRules.CheckMembersAsync(name, published, this, cancellationToken).ConfigureAwait(false);
         if (signature is not null)
@@ -411,6 +424,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
                     .ToDictionary(key => key, key => package.Sandbox.Get(key), StringComparer.Ordinal),
             Kind: package.IsPack ? FrogPublishedVersion.PackKind : null)
         {
+            Repository = package.Repository,
+            Homepage = package.Homepage,
             Ai = skills.Count == 0
                 ? null
                 : skills.Select(skill => new FrogPublishedSkill(skill.Skill.Name, skill.Skill.Origin, skill.Skill.Sha256, skill.Review.FlaggedCount)).ToArray(),

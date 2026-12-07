@@ -1,0 +1,4 @@
+include std.permissions as permissions;
+
+// A desktop asks the user nothing: the position is granted. A phone answers "prompt" until the user is asked.
+print("location:", permissions.status("location"))

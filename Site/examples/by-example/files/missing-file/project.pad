@@ -1,0 +1,4 @@
+project saves {
+    include std
+    capability fs "saves"
+}

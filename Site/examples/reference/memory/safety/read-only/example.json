@@ -1,0 +1,1 @@
+{"id":"reference/memory/safety/read-only","expectExit":1,"expectCodes":["FLET1231","FLET1274"]}

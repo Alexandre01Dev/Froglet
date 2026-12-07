@@ -106,7 +106,9 @@ internal sealed partial class Cli
         using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
         FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http,
             projectRoot: project?.Directory ?? ProjectRootOf(entry), grants: GrantsOf(project));
+        long compileStart = Stopwatch.GetTimestamp();
         FletCompilationResult compilation = FletCompilation.Create(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry).Compile(host);
+        ReportPhase("front end", compileStart);
         if (!compilation.IsSuccess)
         {
             Console.Out.Flush();
@@ -340,9 +342,23 @@ internal sealed partial class Cli
 
     // ───────────────────────────── IL ─────────────────────────────
 
+    /// <summary>
+    /// FROGLET_PHASE_TIMES=1 writes how long each phase of a run took to stderr, so that a timing of the whole
+    /// process can be split into compiling and running.
+    /// </summary>
+    private static readonly bool PhaseTimes = Environment.GetEnvironmentVariable("FROGLET_PHASE_TIMES") == "1";
+
+    private static void ReportPhase(string phase, long start)
+    {
+        if (PhaseTimes)
+            Console.Error.WriteLine($"phase {phase}: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
+    }
+
     private int RunOnIl(RunContext run)
     {
+        long compileStart = Stopwatch.GetTimestamp();
         FletIlModuleCompilationResult il = new FletIlCompiler(run.Module, run.Host).CompileModule(run.EntryFunction);
+        ReportPhase("IL compile", compileStart);
         if (!il.IsSuccess)
         {
             return RefusedTier(run, "The IL tier cannot compile this program yet",
@@ -354,7 +370,9 @@ internal sealed partial class Cli
         run.Http.AttachRuntime(module);
         try
         {
+            long runStart = Stopwatch.GetTimestamp();
             module.Initialize();
+            ReportPhase("IL run", runStart);
             if (run.EntryFunction is not null)
             {
                 // As on the VM: the entry function runs after the top-level code, and what it returns is shown.

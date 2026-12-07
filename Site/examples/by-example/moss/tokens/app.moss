@@ -1,0 +1,12 @@
+// Tokens name values once; a style uses them by name, and a theme may change them.
+tokens {
+    color.text: #1b2130
+    color.accent: #3d63dd
+    space.small: 4px
+}
+
+style link {
+    color: color.accent
+    padding: space.small
+    :hover { color: color.text }
+}

@@ -1,0 +1,7 @@
+error FLET1216: Argument for native parameter 'value' expects 'Any', but received 'Int?'.
+  --> main.flet:2:11
+  |
+2 | print(str(missing))
+  |           ^^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

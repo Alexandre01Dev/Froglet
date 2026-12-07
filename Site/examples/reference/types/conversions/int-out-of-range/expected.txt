@@ -1,0 +1,8 @@
+-9223372036854775808
+9223372036854774784
+error FLET2009: Cannot convert 9.223372036854776E+18 to Int: it is outside the Int range -9223372036854775808..9223372036854775807.
+  --> main.flet:3:7
+  |
+3 | print(Int(9223372036854775807.0))
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

@@ -1,0 +1,67 @@
+// covers: ffi.c-abi-calling-from-languages ffi.c-abi-library
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build-lib"]}>
+        <p>
+            <code>frog build --lib</code> compiles a Froglet module's exported functions, classes, records and enums
+            through the native C backend into a self-contained C library: a static library, a shared library and a
+            public C header. The native runtime (CCMEL) is compiled in privately, so the library needs only <code>libc</code> and <code>libm</code> and can be called from C, C++, Python, Rust, Go or Swift. Command
+            options are in <Xref page="tools/frog/build-lib">frog build --lib</Xref>; the full ABI contract is in <Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>.
+        </p>
+
+        <h2>A Froglet module to export</h2>
+        <p>
+            Mark the public surface with <code>export</code>. Records of scalars become C structs by value, payload-less
+            enums become <code>int32_t</code> constants, classes become opaque handles with constructors, methods and
+            field getters/setters, and every function returns a status code (<code>OK</code>, <code>ERR</code>, <code>FAILED</code> or <code>MISUSE</code>) carrying VM error codes.
+        </p>
+        <Example id="ffi/c-library/scoring"/>
+        <Code text={"frog build --lib scoring.flet -o build\n# Writes:\n#   build/scoring.h\n#   build/libscoring.a          (scoring_static.lib on Windows)\n#   build/libscoring.dylib      (libscoring.so on Linux, scoring.dll on Windows)\n#   build/src/                  (C11 sources for cross-building)"}/>
+        <p>
+            Exports that cannot cross the ABI fail the build with <Diag code="FLETC1515"/> or <Diag code="FLETC1516"/>;
+            class members or globals that cannot cross are skipped with a <Diag code="FLETC1518"/> warning listed in the
+            build output and in the header (<Xref page="reference/diagnostics/native">Native diagnostics</Xref>).
+        </p>
+
+        <h2>Calling from C and C++</h2>
+        <p>
+            The generated header wraps its declarations in <code>extern "C"</code> and compiles cleanly as C11 or C++
+            (tested with <code>-Werror</code>). Create one runtime with <code>{"<lib>_runtime_create"}</code>, pass it
+            as the first argument to every call, read results from the last pointer parameter, free returned strings with <code>{"<lib>_string_free"}</code> and handles with <code>{"<lib>_<Class>_release"}</code>, and
+            destroy the runtime when finished:
+        </p>
+        <Code text={"#include \"scoring.h\"\n#include <stdio.h>\n#include <string.h>\n\nint main(void) {\n    scoring_runtime *rt = NULL;\n    if (scoring_runtime_create(&rt) != SCORING_OK) {\n        fprintf(stderr, \"%s\\n\", scoring_error_message(rt));\n        scoring_runtime_destroy(rt);\n        return 1;\n    }\n    scoring_Jump jump = { 120, 30, true };\n    int64_t points = 0;\n    if (scoring_score(rt, jump, &points) == SCORING_OK)\n        printf(\"points: %lld\\n\", (long long)points);\n\n    const char *name = \"  froggy  \";\n    scoring_string line = { NULL, 0 };\n    if (scoring_banner(rt, name, strlen(name), points, &line) == SCORING_OK) {\n        printf(\"%s\\n\", line.utf8);\n        scoring_string_free(&line);\n    }\n    scoring_runtime_destroy(rt);\n    return 0;\n}"}/>
+        <Code text={"cc -std=c11 -I build main.c build/libscoring.a -lm -o scores\n./scores"}/>
+
+        <h2>Calling from Python, Rust, Swift and Go</h2>
+        <p>
+            Because the ABI uses standard C types and C struct layout, any language with a C FFI calls it directly:
+        </p>
+        <ul>
+            <li><strong>Python (<code>ctypes</code>):</strong> load the shared library with <code>ctypes.CDLL</code>,
+                mirror scalar records with <code>ctypes.Structure</code>, and declare <code>restype = ctypes.c_int32</code> and <code>argtypes</code> (<code>Examples/Froglet/c_library/scoring.py</code>).</li>
+            <li><strong>Rust (no external crates):</strong> write an <code>extern "C"</code> block matching the header,
+                mirror scalar records with <code>#[repr(C)]</code>, and link <code>libscoring.a</code> from <code>build.rs</code> (<code>Examples/Froglet/c_library/rust/</code>, built with <code>cargo run --offline</code>).</li>
+            <li><strong>Swift:</strong> import the header via a bridging header
+                (<code>swiftc -import-objc-header scoring.h main.swift libscoring.a</code>) or a module map. The runtime
+                and class handles appear as <code>OpaquePointer</code>, records as Swift structs and statuses as <code>Int32</code>.</li>
+            <li><strong>Go (<code>cgo</code>):</strong> include the header with <code>{"// #cgo LDFLAGS: -L\${SRCDIR}/build -lscoring -lm"}</code> and <code>// #include "scoring.h"</code> above <code>import "C"</code> (standard cgo recipe; not yet run by
+                an automated test).</li>
+        </ul>
+
+        <h2>Cross-building and sizes</h2>
+        <p>
+            To compile for another target, compile the generated C11 files in <code>build/src/</code> with your target's
+            C11 compiler (for mobile targets, see <Xref page="platforms/mobile">Android and iOS</Xref> and <Xref page="ffi/swift-kotlin">Swift and Kotlin glue</Xref>). On Windows, define <code>{"<LIB>_STATIC"}</code> when linking against the static library; the DLL exports symbols with <code>__declspec(dllexport)</code>.
+        </p>
+        <p>
+            Measured on macOS arm64 (Apple clang, <code>-O2</code>) for the six-function <code>scoring.flet</code> example: <code>libscoring.a</code> is about 45 KB (~30 KB of code for CCMEL plus the module) and the
+            stripped shared library <code>libscoring.dylib</code> is about 67 KB.
+        </p>
+        <Note>
+            For the reverse direction — calling an existing C, C++ or Rust library from Froglet — see <Xref page="cookbook/call-c">Call a C library</Xref>.
+        </Note>
+    </Page>;
+}

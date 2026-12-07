@@ -1,0 +1,21 @@
+// A small shop: a discount and a receipt.
+
+/// Price after the discount
+/// Ten percent off from 100.
+/// - amount: the price before the discount
+/// @fr Prix après la remise
+fun discounted(amount: Int): Int {
+    if (amount >= 100) {
+        return amount - amount / 10
+    }
+    return amount
+}
+
+/// Print one receipt line
+fun receipt(amount: Int) {
+    var total = discounted(amount)
+    print("total: ${total}")
+}
+
+receipt("lots")
+receipt(80)

@@ -1,0 +1,67 @@
+# FletVm against the C# virtual machine
+
+Where the port of the bytecode virtual machine to Froglet (Tools/FletVm) stands against the C# machine it ports
+(Froglet/Runtime/FletVirtualMachine*.cs). Measured on 2026-12-06, branch `feat/fletvm-complete`.
+
+## Opcodes
+
+The format is the `.fletbc` of `feat/caps-fletmod` (version 1.0); FletVm reads every section of it.
+
+| Opcodes | Count | Status |
+|---|---|---|
+| 0–7, 9–73, 75–81 (loads and stores, references, arithmetic, comparisons, jumps, calls, objects, lists, maps, slices, iteration including `for (key, value in map)`, try/catch, closures, enums, records, all 8 collections, futures/async, casts) | 80 | run as in C# |
+| 8 CreateNativePropertyReference, 74 CallExtern | 2 | refused with FLETVM01, naming the opcode |
+
+Natives and members: `print`, `str`, `typeOf`, `len`, `Int`, `Float`, `String`, `toUtf8`, `fromUtf8`, `range`, `min`, `max`, `clamp`, `panic`,
+`assert`; String (12 members incl. `utf8Length`), Int/Float (`toFixed`), List (12 incl. `sort`, `resize`, `truncate`), Map (6),
+Set (5), Deque (8), PriorityQueue (5), SlotMap (8), PersistentList (6), PersistentMap (5), SortedSet (10), SortedMap (11),
+Future (3), Error (3). Only host-bound facilities (`std.Worker`, `std.sleep`, `std.now`) are refused with FLETVM02 when the module is loaded, before any
+instruction runs. Refusals are the machine's: no `catch` and no `on runtime.error` handler of the program sees them.
+
+## Parity
+
+`FletVmParityTests` runs 99 Froglet corpus programs plus async/Future and `List.sort`/stdlib parity checks on both tiers against the C# reference VM (200 test cases total), comparing stdout and error codes/messages:
+
+| FletVm running on | Passed | Failed / Skipped | Notes |
+|---|---|---|---|
+| the C# virtual machine (`FletVmParityTests`) | 100 / 100 | 0 / 0 | 99 corpus programs (incl. `example-workers-move` FLETVM02 parity) + async/sort/stdlib |
+| the typed IL tier (`FletVmParityTests`) | 100 / 100 | 0 / 0 | All methods fit within `FLETIL1408` (<= 32,768 bytes IL) |
+| natively, `frog run --native` (`clang.exe`, Windows x64) | Builds cleanly (0 C-backend refusals) | 0 | Standalone native binary with zero .NET dependency |
+
+## Speed
+
+A mixed load, `bench/mixed.flet` (30,785,184 VM instructions): recursive `fib(24)`, a sieve to 200,000,
+100,000 Map updates on built words, 500 objects stepped 200 times, 200,000 closure calls (`fib 46368 sieve 17984 words 104 particles 124722 closures 2000000`). Windows x64, wall clock, best of 3 runs on compiled `.fletbc`:
+
+| How | Seconds | Against the C# machine |
+|---|---|---|
+| C# virtual machine (`bench-mixed.fletbc` standalone) | 0.2210 | 1.00× |
+| **FletVm native (`clang.exe`, Wave 6 superinstructions)** | **0.0865** | **0.39× (2.55× faster)** |
+| FletVm native (Wave 5) | 0.1042 | 0.47× |
+| FletVm native (Wave 4) | 0.1119 | 0.51× |
+| FletVm native (Wave 3) | 0.1380 | 0.62× |
+| FletVm native (Wave 2) | 0.2136 | 0.97× |
+| FletVm native (Wave 1) | 0.2385 | 1.08× |
+| FletVm native (pre-optimization baseline) | 3.1508 | 14.26× slower |
+
+Wave 6 per-workload sub-benchmarks (Windows x64, best of 3 runs, each including process spawn + `.fletbc` load + `init`):
+`fib` `0.0170 s`, `particles` `0.0221 s`, `closures` `0.0245 s`, `words` `0.0267 s`, `sieve` `0.0331 s`.
+
+## What the port changed in the compiler
+
+Three C backend fixes, each with its tests (CBackendTests.ErrorTexts, CBackendTests.NullableListMembers):
+
+1. A fused concatenation (`"E" + str(n)`) left its left literal as the slot's static string: an Error built from it took
+   `"E"` as its code, and a message lost its number. A miscompile, not only a refusal.
+2. `Error(code, message)` with a code computed at run time is emitted (froglet_error_of_texts); a computed code the
+   runtime keeps for uncatchable failures stops the program with FLET9032.
+3. `add`, `length`, `last` and indexed assignment on a `List<T>?` tested against null are emitted behind the virtual
+   machine's null-receiver failure.
+
+GAPS.md lists the 17 places where Froglet could not express what the C# does.
+
+## Not done
+
+- Milestone 3: fuel, the allowed host functions, errors as values to the host.
+- Milestone 4: a C entry point, a static library and a C test.
+- The collections beside List and Map, futures, native properties and extern calls.

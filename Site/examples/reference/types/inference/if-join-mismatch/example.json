@@ -1,0 +1,1 @@
+{ "id": "reference/types/inference/if-join-mismatch", "expectCodes": ["FLET1299"], "expectExit": 1 }

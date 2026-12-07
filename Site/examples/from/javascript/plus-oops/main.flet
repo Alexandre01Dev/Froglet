@@ -1,0 +1,2 @@
+var lives = 3
+print("lives: " + lives)

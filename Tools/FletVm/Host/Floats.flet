@@ -1,0 +1,75 @@
+// BitConverter.Int64BitsToDouble on the eight little-endian bytes of a double, by arithmetic: Froglet has neither
+// bitwise operators nor a reinterpretation of bits (GAPS.md §1, §5). Not a port of a C# file.
+//
+// Every step is exact: the 52-bit mantissa (plus the hidden bit) fits a Float exactly, and multiplying by a power of
+// two only moves the exponent, so the result is the double the bits name, subnormals and -0.0 included.
+
+/// 2^exponent for -1074 <= exponent <= 1023, built by doubling or halving 1.0 (each step exact).
+export fun powerOfTwo(exponent: Int): Float {
+    var result = 1.0;
+    if (exponent >= 0) {
+        for (i in 0..exponent) {
+            result = result * 2.0;
+        }
+    } else {
+        Int steps = 0 - exponent;
+        for (i in 0..steps) {
+            result = result * 0.5;
+        }
+    }
+    return result;
+}
+
+/// Positive infinity: a double that overflows (Froglet has no Float literal for it, and 1.0 / 0.0 fails, FLET2002).
+export fun positiveInfinity(): Float {
+    var value = powerOfTwo(1023);
+    return value * 2.0;
+}
+
+/// The double whose IEEE 754 bits are the eight bytes `bytes[offset]` (least significant) to `bytes[offset + 7]`.
+export fun floatFromBytes(bytes: List<UInt8>, offset: Int): Float {
+    Int b7 = bytes[offset + 7];
+    Int b6 = bytes[offset + 6];
+    Bool negative = b7 >= 128;
+    Int exponent = (b7 % 128) * 16 + b6 / 16;
+    var mantissa = b6 % 16;
+    var index = 5;
+    while (index >= 0) {
+        Int next = bytes[offset + index];
+        mantissa = mantissa * 256 + next;
+        index -= 1;
+    }
+    var value = 0.0;
+    if (exponent == 2047) {
+        Float infinity = positiveInfinity();
+        if (mantissa == 0) {
+            value = infinity;
+        } else {
+            // NaN; its payload is not kept (no Froglet operation can tell one NaN from another).
+            value = infinity - infinity;
+        }
+    } else if (exponent == 0) {
+        value = Float(mantissa) * powerOfTwo(-1074);
+    } else {
+        value = Float(mantissa + 4503599627370496) * powerOfTwo(exponent - 1075);
+    }
+    if (negative) {
+        return -value;
+    }
+    return value;
+}
+
+/// double.IsNaN, written with an ordered comparison: `value != value` is not portable, since the virtual machine
+/// compares Floats as .NET's double.Equals does, for which NaN equals NaN, and a C build as IEEE 754 does (GAPS.md §9).
+export fun isNaN(value: Float): Bool {
+    return !(value >= value);
+}
+
+/// double.IsFinite: neither NaN nor an infinity.
+export fun isFiniteFloat(value: Float): Bool {
+    if (isNaN(value)) {
+        return false;
+    }
+    Float infinity = positiveInfinity();
+    return value != infinity && value != -infinity;
+}

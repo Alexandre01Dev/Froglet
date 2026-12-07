@@ -1,0 +1,16 @@
+include std.process as process;
+
+// run gives the exit code; output fails when it is not 0.
+var code = when platform {
+    windows => process.run("cmd", ["/c", "exit 3"])
+    macos, linux => process.run("sh", ["-c", "exit 3"])
+}
+print("exit code:", code)
+try {
+    var text = when platform {
+        windows => process.output("cmd", ["/c", "exit 3"])
+        macos, linux => process.output("sh", ["-c", "exit 3"])
+    }
+} catch (e: Error) {
+    print(e.code, e.message)
+}

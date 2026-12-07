@@ -1,0 +1,145 @@
+// covers: ffi.ownership-rules
+include std.dom;
+import site.{Page, Example, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/types"]}>
+        <p>
+            The virtual machine, the typed IL tier and native C all invoke the same C symbol and enforce one set of
+            ownership rules: who allocates each value that crosses the boundary, who frees it, and how long a pointer
+            stays valid. Those rules are tested across all three tiers, with native runs checked under AddressSanitizer
+            and UndefinedBehaviorSanitizer so no cell or buffer is leaked.
+        </p>
+
+        <h2>The short rule</h2>
+        <Note>
+            Froglet never frees what a native library allocated — except a string result marked with <code>free "release"</code>. The native library must never free, resize or keep a pointer Froglet lent it.
+            Every pointer Froglet lends (a string's bytes, a list's elements, a <code>ref</code> cell) is valid only
+            until the call returns.
+        </Note>
+
+        <h2>Ownership by kind of value</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>What crosses</th>
+                    <th>C type</th>
+                    <th>Allocated by</th>
+                    <th>Freed by</th>
+                    <th>Valid for</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>number or <code>Bool</code> argument</td>
+                    <td><code>int32_t</code>, <code>double</code>, <code>bool</code>, …</td>
+                    <td>by value</td>
+                    <td>—</td>
+                    <td>—</td>
+                </tr>
+                <tr>
+                    <td><code>String</code> argument</td>
+                    <td><code>const char *</code> (UTF-8, NUL-terminated)</td>
+                    <td>Froglet (fresh copy)</td>
+                    <td>Froglet, when the call returns</td>
+                    <td>the call</td>
+                </tr>
+                <tr>
+                    <td><code>String?</code> argument</td>
+                    <td>same, or <code>NULL</code> for <code>null</code></td>
+                    <td>Froglet</td>
+                    <td>Froglet</td>
+                    <td>the call</td>
+                </tr>
+                <tr>
+                    <td><code>{"List<T>"}</code> argument</td>
+                    <td><code>T *</code>, <code>size_t</code></td>
+                    <td>Froglet's storage</td>
+                    <td>never by the library</td>
+                    <td>the call</td>
+                </tr>
+                <tr>
+                    <td><code>{"ref xs: List<T>"}</code> argument</td>
+                    <td><code>T *</code> (no count)</td>
+                    <td>Froglet's storage</td>
+                    <td>never by the library</td>
+                    <td>the call</td>
+                </tr>
+                <tr>
+                    <td><code>ref x: T</code> (scalar or <code>Pointer</code>)</td>
+                    <td><code>T *</code> / <code>void **</code></td>
+                    <td>Froglet (cell or variable)</td>
+                    <td>Froglet</td>
+                    <td>the call</td>
+                </tr>
+                <tr>
+                    <td>scalar <code>record</code> argument or result</td>
+                    <td>C <code>struct</code> by value</td>
+                    <td>by value</td>
+                    <td>—</td>
+                    <td>—</td>
+                </tr>
+                <tr>
+                    <td>borrowed <code>String</code> result</td>
+                    <td><code>const char *</code></td>
+                    <td>the library</td>
+                    <td>the library</td>
+                    <td>copied immediately on return</td>
+                </tr>
+                <tr>
+                    <td><code>String</code> result with <code>free "release"</code></td>
+                    <td><code>char *</code></td>
+                    <td>the library</td>
+                    <td>Froglet via <code>release(ptr)</code>, once</td>
+                    <td>until that release call</td>
+                </tr>
+                <tr>
+                    <td><code>Pointer</code> result</td>
+                    <td><code>void *</code></td>
+                    <td>the library</td>
+                    <td>your program via the library's release function</td>
+                    <td>until released</td>
+                </tr>
+                <tr>
+                    <td><code>handle H close release</code> result</td>
+                    <td><code>T *</code></td>
+                    <td>the library</td>
+                    <td><code>dispose()</code> via <code>release(ptr)</code>, once</td>
+                    <td>until <code>dispose()</code></td>
+                </tr>
+                <tr>
+                    <td>handle argument</td>
+                    <td><code>T *</code></td>
+                    <td>the handle's pointer</td>
+                    <td>never by the library</td>
+                    <td>until <code>dispose()</code></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h2>Borrowed strings and temporary copies</h2>
+        <p>
+            When you pass a <code>String</code> to C, Froglet encodes a NUL-terminated UTF-8 copy for the call and frees
+            it before returning (natively, even on an error path). When C returns a borrowed <code>const char *</code>,
+            Froglet decodes it into a new Froglet <code>String</code> immediately, so the library may reuse or overwrite
+            its internal buffer on the very next call.
+        </p>
+        <Example id="ffi/ownership/borrowed-string"/>
+
+        <h2>Pointers, handles and allocators</h2>
+        <p>
+            Always release a pointer with the same library and allocator that created it — especially on Windows, where
+            different DLLs can link different C runtimes with separate heaps. Prefer declaring an owned pointer as a <Xref page="ffi/handles">handle</Xref> so <code>dispose()</code> and <code>using</code> guarantee it is
+            released once and never used after release (<Diag code="FLET3107"/>). Keep raw <code>Pointer</code> for
+            borrowed pointers the library still owns.
+        </p>
+        <p>
+            For functions taking a byte count (<code>size_t</code>), declare the parameter as <code>UInt64</code> or <code>Int</code>; Froglet targets 64-bit platforms only, so both match <code>size_t</code>.
+        </p>
+        <Warning>
+            If a C function retains a pointer to a Froglet <code>String</code> or <code>List</code> past the return of
+            the call (for example, storing it in a global struct), that pointer dangles as soon as the call returns. Copy
+            the bytes inside the library, or allocate a library-owned buffer and manage it with a handle.
+        </Warning>
+    </Page>;
+}

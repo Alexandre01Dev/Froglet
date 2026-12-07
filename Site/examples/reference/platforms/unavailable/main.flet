@@ -1,0 +1,7 @@
+@platform(web)
+fun vibrate(ms: Int) { }
+
+@platform(tablet)
+fun bigLayout() { }
+
+vibrate(10)

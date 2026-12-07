@@ -1,0 +1,29 @@
+include std.process as process;
+
+// Run the steps of a build in order and stop at the first that fails.
+record Step { name: String, program: String, arguments: List<String> }
+
+fun runSteps(steps: List<Step>): Bool {
+    for (step in steps) {
+        var code = 0
+        try {
+            code = process.run(step.program, step.arguments)
+        } catch (e: Error) {
+            print("FAILED", step.name + ":", e.code, "(" + step.program + " did not run)")
+            return false
+        }
+        if (code != 0) {
+            print("FAILED", step.name + ": exit code", code)
+            return false
+        }
+        print("ok", step.name)
+    }
+    return true
+}
+
+List<Step> steps = [
+    Step(name: "check", program: "frog", arguments: ["check"]),
+    Step(name: "test", program: "frog", arguments: ["test"]),
+    Step(name: "lint", program: "frog-lint", arguments: ["."])
+]
+print(if (runSteps(steps)) "all steps passed" else "stopped")

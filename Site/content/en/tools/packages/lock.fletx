@@ -1,0 +1,137 @@
+// covers: packages.frog-lock-and-install packages.installer packages.integrity-cache packages.lockfile
+// covers: packages.per-project-install
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            <code>frog.lock</code> is the <Term id="lock-file">lock file</Term>: the exact version of every package a
+            project uses, with the SHA-256 of its archive. frog writes it next to <code>project.pad</code>, and it is
+            committed with the project, so every machine installs the same bytes. This page gives its format, what
+            an install does, where packages are unpacked and cached, and what the compiler checks before it
+            compiles.
+        </p>
+        <Example id="tools/packages/lock/installed"/>
+
+        <h2>The format</h2>
+        <p>
+            JSON, format 1. This one was written by <code>frog add words@^0.2.0</code> from a registry where the
+            version is signed:
+        </p>
+        <Code text={"{\n  \"formatVersion\": 1,\n  \"requires\": {\n    \"words\": \"^0.2.0\"\n  },\n  \"packages\": {\n    \"words\": {\n      \"version\": \"0.2.0\",\n      \"integrity\": \"sha256:e4982405eca46f771a95238efb14d263dbfa403f728fd61a74c68d83bcc11589\",\n      \"froglet\": \"0.1\",\n      \"dependencies\": {},\n      \"signer\": \"ed25519:cb3774797fb68962ac24fdf4862b0356507183c3\"\n    }\n  }\n}"}/>
+        <table>
+            <thead><tr><th>Field</th><th>What it holds</th></tr></thead>
+            <tbody>
+                <tr><td><code>formatVersion</code></td><td>1</td></tr>
+                <tr><td><code>requires</code></td><td>the manifest's dependencies as they were written when the lock was computed; when the manifest says otherwise, the lock is out of date</td></tr>
+                <tr><td><code>packages</code></td><td>every package of the graph, direct or not, by name</td></tr>
+                <tr><td><code>version</code></td><td>the exact version installed</td></tr>
+                <tr><td><code>integrity</code></td><td><code>sha256:</code> and the SHA-256 of the archive's exact bytes, in lowercase hexadecimal</td></tr>
+                <tr><td><code>froglet</code></td><td>the language version the package declared, when it did</td></tr>
+                <tr><td><code>dependencies</code></td><td>the exact version each of its dependencies resolved to</td></tr>
+                <tr><td><code>capabilities</code></td><td>only when there are some: what the project granted the package's code (<code>["net"]</code>); a package without the field is granted nothing</td></tr>
+                <tr><td><code>natives</code></td><td>only for a package that downloads native files: every file, for every platform, as <code>library</code>, <code>platform</code>, <code>sha256</code>, <code>url</code>, so the lock is the same on every machine</td></tr>
+                <tr><td><code>cargoAllowed</code></td><td><code>true</code> when the project allowed the package's Rust crate to be built</td></tr>
+                <tr><td><code>source</code>, <code>commit</code></td><td>for a package taken from Git: its <code>git+…@tag</code> and the full commit the tag pointed to</td></tr>
+                <tr><td><code>signer</code></td><td>the key id that signed this version: <code>ed25519:</code> and 40 hexadecimal digits</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>The bytes depend only on the content: keys in ordinal order, two blanks of indentation, LF line ends,
+                a final new line. An optional field is written only when present, so an older lock keeps its bytes.
+                The same resolution writes the same file on every machine, whatever the order of the manifest or of
+                the registry's answers.</li>
+            <li>The lock records no registry address. Packages are identified by their integrity, so any registry
+                or mirror serving the same bytes satisfies it.</li>
+            <li>It is read as untrusted input: an unknown format version, an invalid name, range, version or
+                integrity, an unknown capability, a package listed twice, a dependency the lock does not pin, or a
+                required package missing is an error with a message, never a crash.</li>
+        </ul>
+        <p>
+            The lock's capability grants and signers are how frog notices a package that suddenly wants more, or
+            changed hands: <Xref page="security/supply-chain">the supply chain</Xref> and <Xref page="tools/frogpkg/signing">signatures</Xref> explain
+            them.
+        </p>
+
+        <h2>What an install does</h2>
+        <p>
+            <code>frog install</code>, and <code>add</code>, <code>remove</code>, <code>update</code> after editing
+            the manifest, bring the lock and <code>.frog/packages</code> in line with the manifest, in this order:
+        </p>
+        <ol>
+            <li>check out and pack the Git sources, if any;</li>
+            <li>resolve again, if the lock no longer fits the manifest, preferring the versions it pins; with <code>--frozen</code>,
+                fail instead of changing the lock;</li>
+            <li>fetch each missing archive, from the cache first, else the registry, else the locked Git commit;</li>
+            <li>check each archive's SHA-256 against the lock: a mismatch stops everything, before anything is
+                unpacked;</li>
+            <li>check signatures and pin the signers;</li>
+            <li>read each archive's declared capabilities, check them against the lock's grants, and refuse or ask
+                about anything new;</li>
+            <li>plan the native libraries, and download this platform's files, each checked against its SHA-256;</li>
+            <li>unpack each changed package into <code>.frog/packages/name</code> through a temporary folder, and
+                check that the unpacked manifest has the expected name and version;</li>
+            <li>copy or build the native libraries into <code>.frog/native</code>;</li>
+            <li>remove the packages no longer in the graph;</li>
+            <li>write <code>.frog/state.json</code>, then <code>frog.lock</code> last, so an interrupted install never
+                leaves a lock that describes packages that are not there.</li>
+        </ol>
+        <p>
+            The report lists what was added, updated and removed, the capabilities granted, the versions held back by
+            the <Term id="cooldown">cooldown</Term>, the native libraries, and two notices that never block: a version
+            published by another owner than the previous one, and a version that binds <code>extern</code> functions
+            the previous one did not. Nothing runs package code: there are no install scripts, files are written
+            without the permission to execute, and the only programs started are git, a C or C++ compiler, and cargo
+            for a Rust crate you added by name. The commands and their options
+            are in <Xref page="tools/frog/packages">frog install</Xref>.
+        </p>
+
+        <h2>The folders</h2>
+        <Code text={"my-project/\n  project.pad\n  frog.lock              committed\n  .frog/                 not committed (frog new writes it into .gitignore)\n    state.json           what is unpacked, by integrity\n    packages/\n      words/             the words archive, unpacked\n        project.pad\n        words.flet       import words.{…}\n    native/              native libraries built or downloaded, and index.json\n    doc/                 what frog doc writes\n~/.frog/                 FROG_HOME\n  cache/\n    <sha256>.zip         archives, shared by every project\n    native-files/<sha256>\n    native-builds/<stamp>/\n  registry/              the default folder registry"}/>
+        <p>
+            Packages are installed per project, never for the whole machine: two projects may use two versions of
+            one package. Only the archive cache is shared. The commands of tools installed with <code>frog tool
+            install</code> are the one global install, in <code>~/.frog/tools</code> and <code>~/.frog/bin</code>.
+        </p>
+
+        <h2>The cache</h2>
+        <p>
+            Archives are cached by their <Term id="integrity">integrity</Term>, in <code>~/.frog/cache/</code> (<code>FROG_HOME</code> moves <code>~/.frog</code>).
+            An archive is written through a temporary file and a
+            rename, and every read hashes it again: a damaged entry is deleted and fetched anew. Because a lock
+            holds no address, an archive already in the cache is used whichever registry it came from: below, the
+            same bytes were published to a folder and to an HTTP registry, and the second install downloads nothing.
+        </p>
+        <Code text={"frog add words --registry http://localhost:48791 --allow-new\nAdded words ^0.1.0\n  + words 0.1.0\n  1 package in 350 ms"}/>
+        <p>
+            An archive whose bytes do not give the lock's integrity is refused: <code>The integrity of words 0.1.0
+            does not match: the registry served sha256:…, the lock expects sha256:…</code>
+        </p>
+
+        <h2>Before compiling</h2>
+        <p>
+            The compiler checks the install against the lock and never downloads anything. <code>frog run</code>, <code>check</code>, <code>test</code> and <code>build</code> install
+            first when needed, so these codes
+            show mostly in other hosts, such as the language server. Each message ends with the command to run.
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>When</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1730"/></td><td>the manifest declares dependencies and there is no <code>frog.lock</code></td></tr>
+                <tr><td><Diag code="FLET1731"/></td><td><code>frog.lock</code> is malformed or unreadable</td></tr>
+                <tr><td><Diag code="FLET1732"/></td><td><code>frog.lock</code> does not match the manifest's dependencies</td></tr>
+                <tr><td><Diag code="FLET1733"/></td><td>a locked package is missing from <code>.frog/packages</code>, or its manifest gives another name or version</td></tr>
+                <tr><td><Diag code="FLET1734"/></td><td>a module imports a package its manifest does not declare</td></tr>
+                <tr><td><Diag code="FLET1735"/></td><td>a package includes a native module the host does not provide</td></tr>
+                <tr><td><Diag code="FLET1737"/></td><td>an installed package declares a capability the lock does not grant it</td></tr>
+                <tr><td><Diag code="FLET1747"/></td><td>an installed package is forbidden by the project's <code>forbid</code> lines</td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog publish --dry-run\nerror: Failed\n  words.flet does not compile; nothing was published:\n    …/project.pad:12:1 FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'.\n  → Fix these errors, then run frog publish again."}/>
+        <p>
+            A project without dependencies and without a lock compiles as if packages did not exist. <Xref page="book/ch14-frog-and-frogpkg">The book's chapter on frog</Xref> walks
+            through a lock, <code>--frozen</code> and <code>frog update</code>.
+        </p>
+    </Page>;
+}

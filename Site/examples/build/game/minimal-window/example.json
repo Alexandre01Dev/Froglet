@@ -1,0 +1,1 @@
+{ "id": "build/game/minimal-window", "run": false, "reason": "opens a FrogEngine window and reads live keyboard input; needs the FrogEngine host and a display" }

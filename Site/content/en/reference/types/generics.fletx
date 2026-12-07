@@ -1,0 +1,110 @@
+// covers: language.generics language.generics~d types.generics
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/items/records", "reference/items/enums"]}>
+        <p>
+            Module-level functions, records and enums may take type parameters. Generics are simple: there are
+            no constraints, no bounds, no variance annotations and no traits, and they exist only while the program
+            is checked. Declaring the items themselves is in <Xref page="reference/items/functions">Functions</Xref>, the
+            pages <Xref page="reference/items/records">Records</Xref> and <Xref page="reference/items/enums">Enums</Xref>.
+        </p>
+        <Code text={"typeParameters = \"<\" identifier { \",\" identifier } \">\" ;\ntypeArguments  = \"<\" typeRef { \",\" typeRef } \">\" ;\ngenericFun     = \"fun\" identifier typeParameters \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\ngenericRecord  = \"record\" identifier typeParameters \"{\" fields \"}\" ;\ngenericEnum    = \"enum\" identifier typeParameters \"{\" variants \"}\" ;\ngenericType    = identifier typeArguments ;\ngenericCall    = identifier [ typeArguments ] \"(\" [ arguments ] \")\" ;"}/>
+        <Example id="reference/types/generics/declare"/>
+
+        <h2>Declarations</h2>
+        <ul>
+            <li>Only a module-level function, a record and an enum take type parameters. A method, a local function, a
+                lambda and a class cannot (<Diag code="FLET1277"/>); <code>{"class Box<T>"}</code> is a syntax error. A
+                closure made inside a generic function may use that function's parameters.</li>
+            <li>A parameter name is unique in its list and is not the name of an existing type
+                (<Diag code="FLET1277"/>).</li>
+            <li>There are no constraints: <code>{"<T: Number>"}</code> is a syntax error, and so is
+                a <code>where</code> clause.</li>
+            <li>A generic function cannot be overloaded (<Diag code="FLET1445"/>).</li>
+            <li>A generic record or enum named in a type takes exactly its number of type arguments, and a type
+                parameter takes none (<Diag code="FLET1278"/>).</li>
+        </ul>
+        <Example id="reference/types/generics/generic-class"/>
+        <Example id="reference/types/generics/generic-method"/>
+        <Example id="reference/types/generics/local-generic"/>
+        <Example id="reference/types/generics/parameter-names"/>
+        <Example id="reference/types/generics/no-constraints"/>
+        <Example id="reference/types/generics/no-overload"/>
+        <Example id="reference/types/generics/argument-count"/>
+
+        <h2>Type parameters are opaque</h2>
+        <p>
+            Inside its declaration a value of type <code>T</code> can be stored, passed, returned, compared
+            with <code>==</code>, displayed and given to <code>str</code>, and assigned to <code>T?</code> or <code>Any</code>.
+            No member (<Diag code="FLET1218"/>) and no operator (<Diag code="FLET1224"/>) accepts it, and only
+            a <code>T</code>, <code>null</code> for a <code>T?</code>, or a dynamic <code>Any</code> is assignable to it.
+        </p>
+        <Example id="reference/types/generics/opaque"/>
+        <Example id="reference/types/generics/opaque-member"/>
+        <Example id="reference/types/generics/opaque-operator"/>
+
+        <h2>Instantiation</h2>
+        <ul>
+            <li>A call, a record construction and an enum variant are instantiated by inference: the arguments, field
+                values or payload are lined up against the declared types, and each parameter takes the widest type
+                seen in its positions. <code>pick(1, 2.5)</code> gives <code>T = Float</code>.</li>
+            <li>Types that do not meet keep the first: <code>pick(1, "one")</code> binds <code>T = Int</code> and the
+                second argument is <Diag code="FLET1216"/>.</li>
+            <li>A parameter that no argument fixes takes the expected type (a typed declaration, a parameter, a return,
+                a field). Without one it is <code>Any</code> for a function and <code>Never</code> for a record or
+                enum, so <code>Tree.Empty</code> fits every <code>{"Tree<T>"}</code>.</li>
+            <li>Type arguments may be written: <code>{"first<Float>([1.5])"}</code>, <code>{"Pair<Int, String>(left: 2, right: \"y\")"}</code>.
+                The arguments are then checked against them (<Diag code="FLET1216"/>); a wrong count
+                is <Diag code="FLET1278"/>. An enum variant takes its arguments from its payload or the context
+                only.</li>
+            <li>A function type may mention the parameters: <code>{"fun mapAll<A, B>(items: List<A>, f: fun(A): B)"}</code>.
+                A lambda's parameters are not inferred from it: write their types.</li>
+        </ul>
+        <Example id="reference/types/generics/inference"/>
+        <Example id="reference/types/generics/inference-mismatch"/>
+        <Example id="reference/types/generics/explicit-check"/>
+        <Example id="reference/types/generics/context"/>
+        <Example id="reference/types/generics/higher-order"/>
+
+        <h2>Variance</h2>
+        <p>
+            Records and enums cannot change, so a generic record or enum is covariant in each
+            argument: a <code>{"Box<Int>"}</code> is a <code>{"Box<Number>"}</code> and a <code>{"Box<Any>"}</code>, never
+            a <code>{"Box<String>"}</code>. <code>List</code>, <code>Map</code> and the other mutable collections are
+            invariant (<Diag code="FLET1215"/>); the persistent ones are covariant
+            (<Xref page="reference/types/persistent">Persistent collections</Xref>). The arms of an <code>if</code> or
+            a <code>match</code> that give two instances of one generic record or enum join argument by argument.
+        </p>
+        <Example id="reference/types/generics/variance"/>
+        <Example id="reference/types/generics/collection-invariant"/>
+
+        <h2>Erasure</h2>
+        <ul>
+            <li>Type arguments do not exist when the program runs. In a runtime contract a type parameter
+                is <code>Any?</code>, a generic record or enum keeps only its name, and a List or Map keeps only its
+                kind: a dynamic value reaching a <code>{"Box<Int>"}</code> is checked to be a <code>Box</code>.</li>
+            <li><code>typeOf</code> gives the name alone: <code>Pair</code>.</li>
+            <li>A type test cannot name an instance or a type parameter: <code>{"is Box<Int>"}</code> and <code>is T</code> are <Diag code="FLET1279"/>.</li>
+            <li>A generic function is not a function value (<Diag code="FLET1279"/>): call it, or wrap the call in a
+                function that is not generic (<Xref page="reference/types/functions">Function types</Xref>).</li>
+            <li>Generic functions, records and enums are exported, imported and included like the others.</li>
+        </ul>
+        <Example id="reference/types/generics/erased"/>
+        <Example id="reference/types/generics/erased-parameter"/>
+        <Planned>
+            Generic classes and methods, and constraints on type parameters, are not in the language yet; no
+            syntax is decided.
+        </Planned>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL: both run the same erased contracts; every example above gives the same output on
+                both.</li>
+            <li>native C: a generic function or record whose values it can represent is emitted; a program whose
+                values it cannot represent is refused with a <code>FLETC15xx</code> reason, as any other.</li>
+            <li>web: generic functions, records and enums compile.</li>
+        </ul>
+    </Page>;
+}

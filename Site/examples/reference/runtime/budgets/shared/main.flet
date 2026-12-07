@@ -1,0 +1,8 @@
+fun work(label: String) {
+    var i = 0
+    while (i < 100) { i += 1 }
+    print(label, "done")
+}
+work("first")                        // each call spends from the same budget
+work("second")
+work("third")

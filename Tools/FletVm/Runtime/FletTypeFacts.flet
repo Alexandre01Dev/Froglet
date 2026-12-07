@@ -1,0 +1,530 @@
+// Port of the parts of Froglet/Runtime/FletTypeFacts.cs (with .Functions.cs, .Results.cs, .ReadOnlyViews.cs and
+// FletNumericType.cs) that a running program asks: what a type name says, and whether one type is assignable to
+// another. Whether a value is assignable needs the module (a closure's function, a record's definition) and lives in
+// FletVirtualMachine.flet, as C#'s IsUnresolvedRuntimeValueAssignableTo does in FletVirtualMachine.Records.cs.
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletObject, FletEnumValue, FletRecordValue, FletClosure, FletReference, FletRuntimeError};
+import Runtime.Length.{FletLength, FletLengthUnit};
+import Bytecode.FletClass.{FletClass};
+import Bytecode.FletEnum.{FletRecordDefinition};
+
+/// GetTypeName: the runtime type name of a value.
+export fun typeNameOf(value: Any?): String {
+    if (value == null) {
+        return "Null";
+    }
+    if (value is Bool) {
+        return "Bool";
+    }
+    if (value is Int) {
+        return "Int";
+    }
+    if (value is Float) {
+        return "Float";
+    }
+    if (value is String) {
+        return "String";
+    }
+    if (value is FletObject objectValue) {
+        return objectValue.classDefinition.name;
+    }
+    if (value is FletList) {
+        return "List";
+    }
+    if (value is FletMap) {
+        return "Map";
+    }
+    if (value is FletSet) {
+        return "Set";
+    }
+    if (value is FletDeque) {
+        return "Deque";
+    }
+    if (value is FletPriorityQueue) {
+        return "PriorityQueue";
+    }
+    if (value is FletSlotMap) {
+        return "SlotMap";
+    }
+    if (value is FletSortedSet) {
+        return "SortedSet";
+    }
+    if (value is FletSortedMap) {
+        return "SortedMap";
+    }
+    if (value is FletPersistentList) {
+        return "PersistentList";
+    }
+    if (value is FletPersistentMap) {
+        return "PersistentMap";
+    }
+    if (value is FletFuture) {
+        return "Future";
+    }
+    if (value is FletRuntimeError) {
+        return "Error";
+    }
+    if (value is FletReference) {
+        return "Ref";
+    }
+    if (value is FletClosure) {
+        return "Function";
+    }
+    if (value is FletEnumValue enumValue) {
+        return enumValue.enumName;
+    }
+    if (value is FletRecordValue recordValue) {
+        return recordValue.definition.name;
+    }
+    if (value is FletLength) {
+        return "Length";
+    }
+    if (value is FletLengthUnit) {
+        return "LengthUnit";
+    }
+    return "Any";
+}
+
+/// DescribeFailedCast.
+export fun describeFailedCast(value: Any?, displayTargetTypeName: String): String {
+    if (value == null) {
+        return "Cannot cast null to '${displayTargetTypeName}'.";
+    }
+    String actual = typeNameOf(value);
+    var article = "a";
+    if (actual.length > 0 && "AEIOU".contains(actual.substring(0, 1))) {
+        article = "an";
+    }
+    return "Cannot cast ${article} '${actual}' to '${displayTargetTypeName}'.";
+}
+
+export fun isFunctionType(typeName: String): Bool {
+    return typeName.startsWith("fun(");
+}
+
+/// TryGetFunctionType: the parameter types then the return type, or null.
+export fun functionTypeParts(typeName: String): List<String>? {
+    if (!isFunctionType(typeName)) {
+        return null;
+    }
+    var depth = 1;
+    var close = -1;
+    var i = 4;
+    while (i < typeName.length) {
+        String c = typeName.substring(i, 1);
+        if (c == "(") {
+            depth += 1;
+        } else if (c == ")") {
+            depth -= 1;
+            if (depth == 0) {
+                close = i;
+                break;
+            }
+        }
+        i += 1;
+    }
+    if (close < 0 || close + 1 >= typeName.length || typeName.substring(close + 1, 1) != ":") {
+        return null;
+    }
+    String body = typeName.substring(4, close - 4);
+    List<String> parts = [];
+    var level = 0;
+    var start = 0;
+    for (k in 0..body.length) {
+        String c = body.substring(k, 1);
+        if (c == "(" || c == "<") {
+            level += 1;
+        } else if (c == ")" || c == ">") {
+            level -= 1;
+        } else if (c == "," && level == 0) {
+            parts.add(body.substring(start, k - start).trim());
+            start = k + 1;
+        }
+    }
+    if (body.length != 0) {
+        parts.add(body.substring(start).trim());
+    }
+    String returnType = typeName.substring(close + 2).trim();
+    for (part in parts) {
+        if (part.length == 0) {
+            return null;
+        }
+    }
+    if (returnType.length == 0) {
+        return null;
+    }
+    parts.add(returnType);
+    return parts;
+}
+
+/// TryGetGenericArguments: the arguments of `generic<...>` (a trailing '?' ignored), or null when the name is not that
+/// generic with that many arguments.
+export fun genericArguments(typeName: String, genericTypeName: String, expectedCount: Int): List<String>? {
+    var name = typeName;
+    if (name.endsWith("?")) {
+        name = name.substring(0, name.length - 1);
+    }
+    Int contentStart = genericTypeName.length + 1;
+    if (name.length <= contentStart || !name.endsWith(">") || !name.startsWith(genericTypeName) || name.substring(genericTypeName.length, 1) != "<") {
+        return null;
+    }
+    String contents = name.substring(contentStart, name.length - 1 - contentStart);
+    List<String> parsed = [];
+    var depth = 0;
+    var argumentStart = 0;
+    for (index in 0..contents.length) {
+        String c = contents.substring(index, 1);
+        if (c == "<" || c == "(") {
+            depth += 1;
+        } else if (c == ">" || c == ")") {
+            depth -= 1;
+            if (depth < 0) {
+                return null;
+            }
+        } else if (c == "," && depth == 0) {
+            parsed.add(contents.substring(argumentStart, index - argumentStart).trim());
+            argumentStart = index + 1;
+        }
+    }
+    if (depth != 0) {
+        return null;
+    }
+    parsed.add(contents.substring(argumentStart).trim());
+    if (parsed.length != expectedCount) {
+        return null;
+    }
+    for (argument in parsed) {
+        if (argument.length == 0) {
+            return null;
+        }
+    }
+    return parsed;
+}
+
+export fun optionalValueType(typeName: String): String? {
+    List<String>? arguments = genericArguments(typeName, "Optional", 1);
+    if (arguments == null) {
+        return null;
+    }
+    return arguments[0];
+}
+
+export fun isNullableType(typeName: String): Bool {
+    if (isFunctionType(typeName) || typeName.length <= 1) {
+        return false;
+    }
+    return typeName.endsWith("?") || optionalValueType(typeName) != null;
+}
+
+export fun nonNullableTypeName(typeName: String): String {
+    if (isFunctionType(typeName)) {
+        return typeName;
+    }
+    if (typeName.length > 1 && typeName.endsWith("?")) {
+        return typeName.substring(0, typeName.length - 1);
+    }
+    String? valueType = optionalValueType(typeName);
+    if (valueType != null) {
+        return valueType;
+    }
+    return typeName;
+}
+
+/// TryGetListElementType (List<T> or ReadList<T>), or null.
+export fun listElementType(typeName: String): String? {
+    String name = nonNullableTypeName(typeName);
+    if (name.startsWith("List<") && name.endsWith(">") && name.length > 6) {
+        String element = name.substring(5, name.length - 6).trim();
+        if (element.length > 0) {
+            return element;
+        }
+        return null;
+    }
+    if (name.startsWith("ReadList<") && name.endsWith(">") && name.length > 10) {
+        String viewElement = name.substring(9, name.length - 10).trim();
+        if (viewElement.length > 0) {
+            return viewElement;
+        }
+    }
+    return null;
+}
+
+export fun isListType(typeName: String): Bool {
+    return nonNullableTypeName(typeName) == "List" || listElementType(typeName) != null;
+}
+
+/// TryGetMapTypes (Map<K, V> or ReadMap<K, V>), or null.
+export fun mapTypes(typeName: String): List<String>? {
+    List<String>? arguments = genericArguments(typeName, "Map", 2);
+    if (arguments != null) {
+        return arguments;
+    }
+    return genericArguments(typeName, "ReadMap", 2);
+}
+
+export fun isMapType(typeName: String): Bool {
+    return nonNullableTypeName(typeName) == "Map" || mapTypes(typeName) != null;
+}
+
+/// TryGetResultTypes: the success then the error type, or null.
+export fun resultTypes(typeName: String): List<String>? {
+    return genericArguments(typeName, "Result", 2);
+}
+
+/// FletNumericType: what a numeric type name accepts.
+export class FletNumericType {
+    var name: String;
+    var bitWidth: Int;
+    var isInteger: Bool;
+    var minimum: Int;
+    var maximum: Int;
+
+    init(name: String, bitWidth: Int, isInteger: Bool, minimum: Int, maximum: Int) {
+        this.name = name;
+        this.bitWidth = bitWidth;
+        this.isInteger = isInteger;
+        this.minimum = minimum;
+        this.maximum = maximum;
+    }
+
+    /// Contains(long). UInt64's upper bound is past Int's, so every Int at or above zero is in it.
+    fun containsInteger(value: Int): Bool {
+        if (!this.isInteger) {
+            return true;
+        }
+        return value >= this.minimum && value <= this.maximum;
+    }
+
+    /// Contains(double).
+    fun containsFloat(value: Float): Bool {
+        if (this.isInteger) {
+            return false;
+        }
+        // float.MaxValue. `value - value` is 0 for every finite value and NaN for NaN and the infinities.
+        Float largestSingle = 340282346638528859811704183484516925440.0;
+        if (!(value - value == 0.0) || this.bitWidth == 64) {
+            return true;
+        }
+        return value >= 0.0 - largestSingle && value <= largestSingle;
+    }
+}
+
+/// TryGetNumericType. CLong and CULong are 32 bits wide as on Windows, where the C# virtual machine this one is
+/// compared with runs (GAPS.md §12).
+export fun numericType(typeName: String): FletNumericType? {
+    Int largest = 9223372036854775807;
+    Int smallest = -9223372036854775807 - 1;
+    match (typeName) {
+        "Int" => { return FletNumericType("Int64", 64, true, smallest, largest); }
+        "Int64" => { return FletNumericType("Int64", 64, true, smallest, largest); }
+        "Int8" => { return FletNumericType("Int8", 8, true, -128, 127); }
+        "Int16" => { return FletNumericType("Int16", 16, true, -32768, 32767); }
+        "Int32" => { return FletNumericType("Int32", 32, true, -2147483648, 2147483647); }
+        "CLong" => { return FletNumericType("Int32", 32, true, -2147483648, 2147483647); }
+        "UInt8" => { return FletNumericType("UInt8", 8, true, 0, 255); }
+        "Byte" => { return FletNumericType("UInt8", 8, true, 0, 255); }
+        "UInt16" => { return FletNumericType("UInt16", 16, true, 0, 65535); }
+        "UInt32" => { return FletNumericType("UInt32", 32, true, 0, 4294967295); }
+        "CULong" => { return FletNumericType("UInt32", 32, true, 0, 4294967295); }
+        "UInt64" => { return FletNumericType("UInt64", 64, true, 0, largest); }
+        "Float" => { return FletNumericType("Float64", 64, false, 0, 0); }
+        "Float64" => { return FletNumericType("Float64", 64, false, 0, 0); }
+        "Float32" => { return FletNumericType("Float32", 32, false, 0, 0); }
+        _ => { return null; }
+    }
+}
+
+export fun isNumericType(typeName: String): Bool {
+    return typeName == "Number" || numericType(typeName) != null;
+}
+
+/// TryGetReadOnlyViewAssignability: null when neither name is a read-only view, else the answer.
+fun readOnlyViewAssignability(sourceTypeName: String, targetTypeName: String): Bool? {
+    Bool sourceIsView = genericArguments(sourceTypeName, "ReadList", 1) != null || genericArguments(sourceTypeName, "ReadMap", 2) != null;
+    Bool targetIsView = genericArguments(targetTypeName, "ReadList", 1) != null || genericArguments(targetTypeName, "ReadMap", 2) != null;
+    if (!sourceIsView && !targetIsView) {
+        return null;
+    }
+    List<String>? targetElement = genericArguments(targetTypeName, "ReadList", 1);
+    if (targetElement != null) {
+        if (sourceTypeName == "List") {
+            return true;
+        }
+        if (!isMapType(sourceTypeName)) {
+            String? sourceElement = listElementType(sourceTypeName);
+            if (sourceElement != null) {
+                return isTypeAssignableTo(sourceElement, targetElement[0]);
+            }
+        }
+        return false;
+    }
+    List<String>? targetEntry = genericArguments(targetTypeName, "ReadMap", 2);
+    if (targetEntry != null) {
+        if (sourceTypeName == "Map") {
+            return true;
+        }
+        List<String>? sourceEntry = mapTypes(sourceTypeName);
+        if (sourceEntry != null) {
+            return sourceEntry[0] == targetEntry[0] && isTypeAssignableTo(sourceEntry[1], targetEntry[1]);
+        }
+        return false;
+    }
+    return false;
+}
+
+/// IsTypeAssignableTo. The branches for Set, Deque and the other collections, futures and workers are left out: this
+/// machine has none of those values, so no runtime type name it asks about is one of them (GAPS.md §13).
+export fun isTypeAssignableTo(sourceTypeName: String, targetTypeName: String): Bool {
+    if (sourceTypeName == targetTypeName) {
+        return true;
+    }
+    if (sourceTypeName == "Never") {
+        return true;
+    }
+    if (isNullableType(targetTypeName)) {
+        String targetValueType = nonNullableTypeName(targetTypeName);
+        return sourceTypeName == "Null" || isTypeAssignableTo(nonNullableTypeName(sourceTypeName), targetValueType);
+    }
+    if (isNullableType(sourceTypeName)) {
+        return false;
+    }
+    if (sourceTypeName == "Any") {
+        return true;
+    }
+    if (targetTypeName == "Any") {
+        return sourceTypeName != "Null";
+    }
+    List<String>? sourceResult = resultTypes(sourceTypeName);
+    List<String>? targetResult = resultTypes(targetTypeName);
+    if (sourceResult != null && targetResult != null) {
+        return isTypeAssignableTo(sourceResult[0], targetResult[0]) && isTypeAssignableTo(sourceResult[1], targetResult[1]);
+    }
+    Bool? viewAssignable = readOnlyViewAssignability(sourceTypeName, targetTypeName);
+    if (viewAssignable != null) {
+        return viewAssignable;
+    }
+    if (isListType(sourceTypeName) && targetTypeName == "List") {
+        return true;
+    }
+    if (sourceTypeName == "List" && isListType(targetTypeName)) {
+        return true;
+    }
+    String? sourceElement = listElementType(sourceTypeName);
+    String? targetElement = listElementType(targetTypeName);
+    if (sourceElement != null && targetElement != null) {
+        return sourceElement == targetElement;
+    }
+    if (isMapType(sourceTypeName) && targetTypeName == "Map") {
+        return true;
+    }
+    if (sourceTypeName == "Map" && isMapType(targetTypeName)) {
+        return true;
+    }
+    List<String>? sourceEntry = mapTypes(sourceTypeName);
+    List<String>? targetEntry = mapTypes(targetTypeName);
+    if (sourceEntry != null && targetEntry != null) {
+        return sourceEntry[0] == targetEntry[0] && sourceEntry[1] == targetEntry[1];
+    }
+    Bool? collectionAssignable = collectionAssignability(sourceTypeName, targetTypeName);
+    if (collectionAssignable != null) {
+        return collectionAssignable;
+    }
+    Bool? futureAssignable = futureAssignability(sourceTypeName, targetTypeName);
+    if (futureAssignable != null) {
+        return futureAssignable;
+    }
+    if (targetTypeName == "Number") {
+        return isNumericType(sourceTypeName);
+    }
+    FletNumericType? sourceNumeric = numericType(sourceTypeName);
+    FletNumericType? targetNumeric = numericType(targetTypeName);
+    if (sourceNumeric != null && targetNumeric != null) {
+        return !targetNumeric.isInteger || sourceNumeric.isInteger;
+    }
+    if (targetTypeName == "Void") {
+        return sourceTypeName == "Null";
+    }
+    return false;
+}
+
+fun collectionAssignability(sourceTypeName: String, targetTypeName: String): Bool? {
+    List<String> elementNames = ["Set", "Deque", "PriorityQueue", "PersistentList", "SortedSet", "SlotMap"];
+    for (name in elementNames) {
+        Bool sourceMatches = sourceTypeName == name || genericArguments(sourceTypeName, name, 1) != null;
+        Bool targetMatches = targetTypeName == name || genericArguments(targetTypeName, name, 1) != null;
+        if (sourceMatches && targetMatches) {
+            if (sourceTypeName == name || targetTypeName == name) {
+                return true;
+            }
+            List<String>? sArgs = genericArguments(sourceTypeName, name, 1);
+            List<String>? tArgs = genericArguments(targetTypeName, name, 1);
+            if (sArgs != null && tArgs != null) {
+                if (name == "PersistentList") {
+                    return isTypeAssignableTo(sArgs[0], tArgs[0]);
+                }
+                return sArgs[0] == tArgs[0];
+            }
+            return false;
+        }
+    }
+    List<String> keyedNames = ["PersistentMap", "SortedMap"];
+    for (name in keyedNames) {
+        Bool sourceMatches = sourceTypeName == name || genericArguments(sourceTypeName, name, 2) != null;
+        Bool targetMatches = targetTypeName == name || genericArguments(targetTypeName, name, 2) != null;
+        if (sourceMatches && targetMatches) {
+            if (sourceTypeName == name || targetTypeName == name) {
+                return true;
+            }
+            List<String>? sArgs = genericArguments(sourceTypeName, name, 2);
+            List<String>? tArgs = genericArguments(targetTypeName, name, 2);
+            if (sArgs != null && tArgs != null) {
+                if (name == "PersistentMap") {
+                    return sArgs[0] == tArgs[0] && isTypeAssignableTo(sArgs[1], tArgs[1]);
+                }
+                return sArgs[0] == tArgs[0] && sArgs[1] == tArgs[1];
+            }
+            return false;
+        }
+    }
+    return null;
+}
+
+fun futureAssignability(sourceTypeName: String, targetTypeName: String): Bool? {
+    Bool sourceIsFuture = sourceTypeName == "Future" || genericArguments(sourceTypeName, "Future", 1) != null;
+    Bool targetIsFuture = targetTypeName == "Future" || genericArguments(targetTypeName, "Future", 1) != null;
+    if (!sourceIsFuture && !targetIsFuture) {
+        return null;
+    }
+    if (!sourceIsFuture || !targetIsFuture) {
+        return false;
+    }
+    if (sourceTypeName == "Future" || targetTypeName == "Future") {
+        return true;
+    }
+    List<String>? sArgs = genericArguments(sourceTypeName, "Future", 1);
+    List<String>? tArgs = genericArguments(targetTypeName, "Future", 1);
+    if (sArgs != null && tArgs != null) {
+        return isTypeAssignableTo(sArgs[0], tArgs[0]);
+    }
+    return false;
+}
+
+/// DisplayRuntimeTypeName: a record's runtime key (U+001F ... U+001E name) shown as its name.
+export fun displayRuntimeTypeName(runtimeTypeName: String, keyMarker: String, displaySeparator: String): String {
+    var result = "";
+    var index = 0;
+    while (index < runtimeTypeName.length) {
+        String c = runtimeTypeName.substring(index, 1);
+        if (c == keyMarker) {
+            Int separator = runtimeTypeName.substring(index + 1).indexOf(displaySeparator);
+            if (separator < 0) {
+                result = result + "<record>";
+                break;
+            }
+            index = index + 1 + separator + 1;
+            continue;
+        }
+        result = result + c;
+        index += 1;
+    }
+    return result;
+}

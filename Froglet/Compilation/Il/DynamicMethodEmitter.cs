@@ -926,6 +926,12 @@ internal sealed partial class DynamicMethodEmitter(
                 if (!IsInt64(GetNextStackType(function, instructionIndex)))
                     EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
+            case FletOpCode.GetIterationValue:
+                EmitIterationOperands(il, state);
+                il.Emit(OpCodes.Call,
+                    IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIterationValue)));
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
             case FletOpCode.CheckRangeStep:
                 // A dynamic step and a numeric one take the same path: through Int, checked, and back.
                 EmitConversion(il, state.Stack[^1], IntType());
@@ -1295,6 +1301,15 @@ internal sealed partial class DynamicMethodEmitter(
 
     private static void EmitIterationItem(ILGenerator il, FlowState state, bool asInt64)
     {
+        EmitIterationOperands(il, state);
+        il.Emit(OpCodes.Call, IlCollectionOperations.Method(asInt64
+            ? nameof(IlCollectionOperations.GetIterationInt64)
+            : nameof(IlCollectionOperations.GetIterationItem)));
+    }
+
+    // The collection, then the index and the version as longs, whatever form they had on the stack.
+    private static void EmitIterationOperands(ILGenerator il, FlowState state)
+    {
         EmitConversion(il, state.Stack[^1], IntType());
         LocalBuilder version = il.DeclareLocal(typeof(long));
         il.Emit(OpCodes.Stloc, version);
@@ -1303,9 +1318,6 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Stloc, index);
         il.Emit(OpCodes.Ldloc, index);
         il.Emit(OpCodes.Ldloc, version);
-        il.Emit(OpCodes.Call, IlCollectionOperations.Method(asInt64
-            ? nameof(IlCollectionOperations.GetIterationInt64)
-            : nameof(IlCollectionOperations.GetIterationItem)));
     }
 
     private void EmitNativeProperty(ILGenerator il, Instruction instruction, FieldBuilder contextField)

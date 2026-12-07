@@ -1,0 +1,1 @@
+{ "id": "reference/names/scopes/undeclared", "expectCodes": ["FLET1202"], "expectExit": 1 }

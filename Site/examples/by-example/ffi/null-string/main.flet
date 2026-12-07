@@ -1,0 +1,6 @@
+// C may answer NULL: a String? result turns it into null.
+extern "c" fun getenv(name: String): String?
+
+var value = getenv("FROG_SURELY_NOT_SET")
+print(value == null)
+print(value ?? "(not set)")

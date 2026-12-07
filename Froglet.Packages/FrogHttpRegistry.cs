@@ -91,13 +91,21 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
     /// Publishes, with the signature in the <see cref="FrogSignatures.Header"/> header. A registry that predates
     /// signatures ignores the header; frogpkg checks it and keeps it in the index (protocol v1, unchanged otherwise).
     /// </summary>
+    public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
+        CancellationToken cancellationToken = default) =>
+        PublishAsync(archive, token, signature, null, cancellationToken);
+
+    /// <summary>
+    /// Publishes with the signature, if any, and the source it was made from in the <see cref="FrogSources.Header"/>
+    /// header (ignored by a registry that predates it).
+    /// </summary>
     public async Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, FrogSignature? signature,
-        CancellationToken cancellationToken = default)
+        FrogPublishedSource? source, CancellationToken cancellationToken = default)
     {
         ByteArrayContent content = new(archive);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
         using HttpResponseMessage response = await Send(HttpMethod.Put, "v1/packages", content, token, cancellationToken,
-            signature is null ? null : FrogSignatures.ToHeader(signature));
+            signature is null ? null : FrogSignatures.ToHeader(signature), source is null ? null : FrogSources.ToHeader(source));
         FrogPublishedVersion published = FrogJson.ReadVersion(await Read(response, cancellationToken));
         if (signature is not null && published.Signature is null)
         {
@@ -142,7 +150,7 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
 
     private async Task<HttpResponseMessage> Send(
         HttpMethod method, string relative, HttpContent? content, string? token, CancellationToken cancellationToken,
-        string? signatureHeader = null)
+        string? signatureHeader = null, string? sourceHeader = null)
     {
         token ??= _token;
         Uri target = new(_base, relative);
@@ -160,6 +168,8 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", presented);
                 if (signatureHeader is not null)
                     request.Headers.TryAddWithoutValidation(FrogSignatures.Header, signatureHeader);
+                if (sourceHeader is not null)
+                    request.Headers.TryAddWithoutValidation(FrogSources.Header, sourceHeader);
                 try
                 {
                     response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);

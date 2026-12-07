@@ -1,0 +1,6 @@
+export abstract fun size(): Int { return 1 }
+
+fun draw() {
+    @platform(desktop)
+    var width = 1
+}

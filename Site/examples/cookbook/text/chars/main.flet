@@ -1,0 +1,34 @@
+// A byte of UTF-8 from 128 to 191 continues a character; any other byte starts one.
+fun startsCharacter(b: UInt8): Bool {
+    return b < 128 || b >= 192
+}
+
+fun characterCount(text: String): Int {
+    var count = 0
+    for (b in toUtf8(text)) {
+        if (startsCharacter(b)) {
+            count += 1
+        }
+    }
+    return count
+}
+
+// Keep at most maxBytes bytes of UTF-8 without cutting a character in two.
+fun cutToBytes(text: String, maxBytes: Int): String {
+    var bytes = toUtf8(text)
+    if (bytes.length <= maxBytes) {
+        return text
+    }
+    var end = maxBytes
+    while (end > 0 && !startsCharacter(bytes[end])) {
+        end -= 1
+    }
+    bytes.truncate(end)
+    return fromUtf8(bytes)
+}
+
+for (word in ["frog", "été", "🐸 pond"]) {
+    print(word, "length", word.length, "characters", characterCount(word), "bytes", word.utf8Length)
+}
+print("[" + cutToBytes("café crème", 4) + "]", "[" + cutToBytes("café crème", 5) + "]")
+print("[" + cutToBytes("🐸🐸", 6) + "]")

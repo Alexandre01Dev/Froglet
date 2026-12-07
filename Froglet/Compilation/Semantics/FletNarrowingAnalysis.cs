@@ -530,7 +530,8 @@ public sealed class FletNarrowingAnalysis
                     ReferenceExpressionSyntax reference => PathOf(reference.Target) == path,
                     VariableDeclarationSyntax declaration => !member && declaration.Identifier.Text == field,
                     ParameterSyntax parameter => !member && parameter.Identifier.Text == field,
-                    ForStatementSyntax loop => !member && loop.Identifier.Text == field,
+                    ForStatementSyntax loop => !member &&
+                        (loop.Identifier.Text == field || loop.GetValueIdentifier()?.Text == field),
                     MatchBindingPatternSyntax binding => !member && binding.Identifier.Text == field,
                     TypePatternSyntax pattern => !member && pattern.Identifier.Text == field,
                     IsExpressionSyntax { BindingIdentifier: { } binding } => !member && binding.Text == field,
@@ -569,7 +570,9 @@ public sealed class FletNarrowingAnalysis
                     break;
                 case ForStatementSyntax loop:
                     Expression(loop.Collection);
-                    _scopes.Add(new HashSet<string>(StringComparer.Ordinal) { loop.Identifier.Text });
+                    _scopes.Add(loop.GetValueIdentifier() is { } value
+                        ? new HashSet<string>(StringComparer.Ordinal) { loop.Identifier.Text, value.Text }
+                        : new HashSet<string>(StringComparer.Ordinal) { loop.Identifier.Text });
                     Statement(loop.Body);
                     _scopes.RemoveAt(_scopes.Count - 1);
                     break;

@@ -1,0 +1,14 @@
+// No #include, no header, no int main(): the top level of the entry file runs.
+// A function can be called before its declaration: the whole file is read first.
+print(square(12))
+
+fun square(n: Int): Int {
+    return n * n
+}
+
+// for (int i = 0; i < 3; ++i): a range, end excluded. There is no ++.
+var total = 0
+for (i in 0..3) {
+    total += square(i)
+}
+print(total)

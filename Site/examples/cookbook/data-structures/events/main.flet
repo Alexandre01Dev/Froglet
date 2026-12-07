@@ -1,0 +1,22 @@
+// A simulation: events wait in a PriorityQueue by the time they happen, and the earliest always comes out first.
+record Event { at: Int, what: String }
+
+PriorityQueue<Event> agenda = PriorityQueue<Event>()
+
+fun schedule(at: Int, what: String) {
+    agenda.push(Event(at: at, what: what), at)
+}
+
+schedule(30, "the heron lands")
+schedule(10, "a fly passes")
+schedule(20, "the frog jumps")
+schedule(10, "the wind rises")
+
+while (agenda.length > 0) {
+    var next = agenda.pop()
+    print("t=" + str(next.at), next.what)
+    // Handling an event may schedule others, later than now.
+    if (next.what == "the frog jumps") {
+        schedule(next.at + 5, "the frog lands")
+    }
+}

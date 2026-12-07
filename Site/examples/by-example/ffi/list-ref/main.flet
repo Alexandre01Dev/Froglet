@@ -1,0 +1,4 @@
+extern "c" fun memset(ref bytes: List<UInt8>, value: Int32, count: UInt64): Pointer
+var bytes: List<UInt8> = [1, 2, 3, 4, 5]
+memset(ref bytes, 9, 3)
+print(bytes)

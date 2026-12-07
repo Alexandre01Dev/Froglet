@@ -1,0 +1,4 @@
+project corner {
+    include std
+    platforms desktop mobile
+}

@@ -1,0 +1,3 @@
+include models.combat as combat
+
+emit combat.damaged(3)

@@ -1,0 +1,136 @@
+// covers: lang.modules.strict-edition types.builtin-table types.gradual-typing types.grammar.type-ref
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation", "reference/items/variables"]}>
+        <p>
+            Froglet has <Term id="gradual-typing">gradual typing</Term>: a type may be written on a variable, a
+            parameter, a result or a field, and may be left out. Where types are written, the compiler checks them
+            when the program compiles; where a value of unknown type reaches a written type, the check is made when
+            the program runs. This page gives the rules shared by every type, the list of built-in types and the
+            grammar of a type. An introduction is in <Xref page="book/ch03-02-types">the Book's chapter on types</Xref>.
+        </p>
+
+        <h2>Type references</h2>
+        <Code text={"typeRef       = qualifiedName [ typeArguments ] [ \"?\" ]\n              | functionType ;\nqualifiedName = IDENT { \".\" IDENT } ;\ntypeArguments = \"<\" typeRef { \",\" typeRef } \">\" ;\nfunctionType  = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
+        <ul>
+            <li>A name is a built-in type, a type declared in the file, an imported type or a type reached through a
+                module alias, <code>models.Player</code> (<Xref page="reference/names/qualified">Qualified and type modules</Xref>).
+                An unknown name is <Diag code="FLET1214"/>.</li>
+            <li>A generic type takes exactly its count of type arguments: one for <code>List</code>, two
+                for <code>Map</code>, none for <code>Int</code> (<Diag code="FLET1225"/> otherwise).</li>
+            <li><code>?</code> makes the type nullable (<Xref page="reference/types/nullable">Nullable types</Xref>).</li>
+            <li>A function type always names its result, <code>Void</code> for none. Its <code>?</code> belongs to the
+                result: <code>fun(Int): Int?</code> returns an <code>Int?</code>, and a function type cannot be made
+                nullable (<Xref page="reference/types/functions">Function types</Xref>).</li>
+        </ul>
+        <Example id="reference/types/overview/unknown-type"/>
+        <Example id="reference/types/overview/type-arguments"/>
+
+        <h2>Built-in types</h2>
+        <p>These names are types in every file, without an import:</p>
+        <table>
+            <thead><tr><th>Kind</th><th>Types</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td>numbers</td><td><code>Int Int8 Int16 Int32 Int64 Byte UInt8 UInt16 UInt32 UInt64 Float Float32 Float64 Number</code></td><td><Xref page="reference/types/numbers">Numeric types</Xref></td></tr>
+                <tr><td>text and truth</td><td><code>String Bool</code></td><td><Xref page="reference/types/text">String and Char</Xref>, <Xref page="reference/types/bool">Bool</Xref></td></tr>
+                <tr><td>absence</td><td><code>Null Void</code>, and <code>T?</code>, <code>{"Optional<T>"}</code></td><td><Xref page="reference/types/nullable">Nullable types</Xref></td></tr>
+                <tr><td>dynamic</td><td><code>Any</code>, <code>Any?</code></td><td><Xref page="reference/types/any">Any and dynamic values</Xref></td></tr>
+                <tr><td>units</td><td><code>Duration Angle Length LengthUnit</code></td><td><Xref page="reference/types/units">Units and newtypes</Xref></td></tr>
+                <tr><td>collections</td><td><code>List Map ReadList ReadMap Set Deque PriorityQueue SortedSet SortedMap SlotMap</code></td><td><Xref page="reference/types/collections">Collections</Xref></td></tr>
+                <tr><td>persistent collections</td><td><code>PersistentList PersistentMap</code></td><td><Xref page="reference/types/persistent">Persistent collections</Xref></td></tr>
+                <tr><td>results and errors</td><td><code>{"Result<T, E>"}</code>, <code>Error</code></td><td><Xref page="reference/types/optional-result">Optional and Result</Xref>, <Xref page="reference/statements/try">try</Xref></td></tr>
+                <tr><td>functions</td><td><code>fun(A, B): R</code></td><td><Xref page="reference/types/functions">Function types</Xref></td></tr>
+                <tr><td>concurrency</td><td><code>{"Future<T>"}</code>, <code>{"Worker<R>"}</code>, <code>{"WorkerChannel<T>"}</code></td><td><Xref page="reference/concurrency/async">async</Xref>, <Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
+                <tr><td>resources</td><td><code>Disposable</code></td><td><Xref page="reference/statements/using">using</Xref></td></tr>
+                <tr><td>C interop</td><td><code>Pointer CLong CULong</code></td><td><Xref page="reference/items/extern">extern blocks</Xref></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>A program adds its own types: records, classes, structs, enums, interfaces and newtypes
+                (<Xref page="reference/items/records">Items</Xref>). Records, enums and functions may be generic
+                (<Xref page="reference/types/generics">Generics</Xref>).</li>
+            <li><code>Never</code>, the type of <code>panic(...)</code> and <code>throw</code>, is produced by the
+                checker and cannot be written. <code>Object</code>, <code>Function</code> and <code>NativeObject</code> are
+                not type names either: a class instance is typed by its class or <code>Any</code>, a function by its
+                function type, a host object by the type its module declares.</li>
+            <li><code>Void</code> is the result type of a function that returns nothing; the only value it holds
+                is <code>null</code>.</li>
+            <li>Types are nominal: two records, classes or newtypes with the same fields are still two types.</li>
+        </ul>
+        <Example id="reference/types/overview/nominal"/>
+
+        <h2>Static checks</h2>
+        <ul>
+            <li>A typed variable, parameter, field or result accepts a value whose static type is assignable to its
+                type (<Xref page="reference/types/conversions">Conversions</Xref> lists the cases). Anything else
+                is <Diag code="FLET1215"/> for a declaration or an assignment, <Diag code="FLET1216"/> for an
+                argument, <Diag code="FLET1226"/> for a collection element.</li>
+            <li>A variable without a type, <code>var x = 0</code>, takes the type of its initializer for its operators
+                and members, but accepts any value later. An operator whose operand types are known and do not fit
+                is <Diag code="FLET1224"/>.</li>
+            <li>A variable declared without an initializer must have a type, and that type a default value
+                (<Diag code="FLET1234"/>; <Xref page="reference/items/variables">Variables</Xref>).</li>
+        </ul>
+        <Example id="reference/types/overview/gradual"/>
+        <Example id="reference/types/overview/annotated"/>
+        <Example id="reference/types/overview/untyped-operators"/>
+
+        <h2>Checks when the program runs</h2>
+        <p>
+            A value whose static type is <code>Any</code>, untyped, or a type parameter may reach a written type. The
+            check is then made when the line runs, and a value that does not fit stops the program:
+        </p>
+        <table>
+            <thead><tr><th>Place</th><th>Code</th></tr></thead>
+            <tbody>
+                <tr><td>an argument, a typed declaration or assignment, a field, an element, a width</td><td><Diag code="FLET2005"/></td></tr>
+                <tr><td>a function's result</td><td><Diag code="FLET2006"/></td></tr>
+                <tr><td>an operator on values of the wrong kinds</td><td><Diag code="FLET2001"/></td></tr>
+                <tr><td>a cast with <code>as</code></td><td><Diag code="FLET2012"/></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/types/overview/boundary"/>
+        <Example id="reference/types/overview/return-contract"/>
+        <Example id="reference/types/overview/dynamic-operators"/>
+
+        <h2>Types at run time</h2>
+        <p>
+            When the program runs, a value carries its kind, not its static type. <code>typeOf(x)</code> gives that kind
+            (<Xref page="std/prelude">std: prelude</Xref>): every integer width is <code>Int</code>, <code>Float32</code>,
+            a <code>Duration</code> and an <code>Angle</code> are <code>Float</code>, a newtype is its underlying type,
+            type arguments are erased (<code>List</code>, not <code>{"List<Int>"}</code>), and a record, an enum or an
+            object is its declared name. A test with <code>is</code> sees the same kinds
+            (<Xref page="reference/expressions/casts">Casts and is</Xref>).
+        </p>
+        <Example id="reference/types/overview/runtime-types"/>
+
+        <h2>Editions</h2>
+        <p>
+            A project is gradual by default. The strict edition is chosen by the line <code>edition = strict</code> in
+            the project's <code>project.pad</code> (<Xref page="tools/manifest/directives">Manifest directives</Xref>),
+            or for one file by <code>strict;</code> as its first statement. Strict code adds two rules:
+        </p>
+        <ul>
+            <li>the condition of an <code>if</code> expression must be a <code>Bool</code> (<Diag code="FLET1801"/>);
+                an <code>if</code> statement, a <code>while</code> and <code>!</code> still test truth
+                (<Xref page="reference/types/bool">Bool</Xref>);</li>
+            <li>a Future that nothing awaits is an error, not the
+                warning <Diag code="FLET1961"/> (<Xref page="reference/concurrency/async">async</Xref>).</li>
+        </ul>
+        <Example id="reference/types/overview/strict"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>The static rules are the compiler's and the same for every tier.</li>
+            <li>VM: every check of the tables above is made, with the codes shown.</li>
+            <li>typed IL: a function whose types all map to CLR types is compiled with them, so most checks vanish;
+                values of unknown type are checked with the VM's codes. A function it cannot type runs on the VM.</li>
+            <li>native C: the same codes; some dynamic forms are refused when the program is built
+                (<Xref page="reference/diagnostics/native">FLETC</Xref>).</li>
+            <li>web: the sized numbers and several types (classes, structs, the collections other than List and
+                Map) are refused (<Xref page="reference/diagnostics/web">FLETJS</Xref>).</li>
+        </ul>
+    </Page>;
+}

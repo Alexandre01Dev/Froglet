@@ -1,0 +1,1 @@
+{ "id": "reference/names/modules/bad-path", "expectCodes": ["FLET1301"], "expectExit": 1 }

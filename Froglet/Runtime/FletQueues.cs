@@ -253,7 +253,7 @@ internal sealed class FletPriorityQueue
     }
 
     internal static string FormatPriority(double priority) =>
-        priority.ToString("G", CultureInfo.InvariantCulture);
+        FletFloatText.Shortest(priority);
 
     // Push refuses NaN, so CompareTo orders exactly as < and == would; equal priorities pop in push order.
     private static bool Precedes(in Entry left, in Entry right)

@@ -1,0 +1,19 @@
+error FLET1277: Local function 'inner' cannot declare type parameters; only module-level functions, records and enums are generic.
+  --> main.flet:2:14
+  |
+2 |     fun inner<T>(value: T): T { return value }
+  |              ^^^
+
+error FLET1214: Unknown type 'T'.
+  --> main.flet:2:25
+  |
+2 |     fun inner<T>(value: T): T { return value }
+  |                         ^
+
+error FLET1214: Unknown type 'T'.
+  --> main.flet:2:29
+  |
+2 |     fun inner<T>(value: T): T { return value }
+  |                             ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1214 shows why, with an example and its fix.

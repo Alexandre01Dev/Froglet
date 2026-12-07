@@ -1,0 +1,6 @@
+a.txt
+sub/
+  b.txt
+  deeper/
+    c.md
+3 files, 9 characters

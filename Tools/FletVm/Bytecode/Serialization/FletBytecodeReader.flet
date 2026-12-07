@@ -1,0 +1,649 @@
+// Port of Froglet/Bytecode/Serialization/FletBytecodeReader.cs and the tables of FletBytecodeFile.cs.
+//
+// Reads the layout FletBytecodeWriter writes (FROGLET_SPEC.md §15.9). Every count is checked against the bytes left
+// before anything is allocated, every index against the table it names, every tag against the file's tables, so a
+// hostile file costs at most its own size and ends in an Error with code FLET6001 (malformed) or FLET6002 (another
+// major version), as C#'s FletBytecodeFormatException does.
+//
+// Differences from C#, all of shape:
+// - The section readers are called from one loop rather than handed as delegates.
+// - Native functions are not bound to a host here: their qualified names stay in the module, and the virtual machine
+//   binds them when it is created (FLET6003 there, as in C#'s ReadNatives).
+// - Instructions are parallel lists (GAPS.md §6); opcodes, value kinds and other enums are their file tags (§3).
+import Bytecode.Serialization.ByteSource.{ByteSource, formatError};
+import Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
+import Bytecode.FletClass.{FletClass, FletField, FletMethod, FletStaticField, FletConstructor};
+import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler, FletExportedGlobal};
+import Bytecode.OpCode.{opCodeCount};
+import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitCount};
+import Host.Floats.{isFiniteFloat};
+
+/// FletBytecodeFile.FormatMajor.
+export fun formatMajor(): Int {
+    return 1;
+}
+
+/// FletBytecodeFile.FormatMinor.
+export fun formatMinor(): Int {
+    return 0;
+}
+
+// Section tags (FletBytecodeFile.Section*): 1 strings, 2 sources, 3 natives, 4 constants, 5 code, 6 globals,
+// 7 functions, 8 classes, 9 enums, 10 records, 11 events; 129 (0x80 | 1) debug; a tag with 128 set is optional.
+// Header flags: 1 has debug information, 2 has source text.
+// Constant tags: 0 null, 1 false, 2 true, 3 Int, 4 Float, 5 String, 6 Length, 7 LengthUnit.
+// Table sizes: 81 opcodes, 26 value kinds, 7 length units, 3 capture sources, 9 field defaults, 3 value points.
+
+export class FletBytecodeReader {
+    var data: List<UInt8> = [];
+    var strings: List<String> = [];
+    var sources: List<FletSourceText> = [];
+    var nativeNames: List<String> = [];
+    var nativeIsGlobal: List<Bool> = [];
+    var hasSourceText: Bool;
+
+    var constants: List<Any?> = [];
+    var ops: List<Int> = [];
+    var operands: List<Int> = [];
+    var operands2: List<Int> = [];
+    var sourceIndexes: List<Int> = [];
+    var spanStarts: List<Int> = [];
+    var spanLengths: List<Int> = [];
+    var globalNames: List<String> = [];
+    var exported: List<FletExportedGlobal> = [];
+    var functions: List<FletFunction> = [];
+    var classes: List<FletClass> = [];
+    var enums: List<FletEnumDefinition> = [];
+    var records: List<FletRecordDefinition> = [];
+    var events: List<FletEventHandler> = [];
+
+    init(bytes: List<UInt8>) {
+        this.data = bytes;
+        this.hasSourceText = false;
+    }
+
+    fun read(): BytecodeModule {
+        this.readSections();
+        return BytecodeModule(this.sources, this.constants, this.ops, this.operands, this.operands2, this.sourceIndexes, this.spanStarts, this.spanLengths, this.globalNames, this.exported, this.functions, this.classes, this.enums, this.records, this.events, this.nativeNames, this.nativeIsGlobal);
+    }
+
+    /// Walks the header and the sections in their fixed order, handing each known one to its reader.
+    fun readSections() {
+        ByteSource file = ByteSource(this.data, 0, this.data.length);
+        // "FLBC"
+        if (this.data.length < 12 || this.data[0] != 70 || this.data[1] != 76 || this.data[2] != 66 || this.data[3] != 67) {
+            throw formatError("FLET6001", "this is not a Froglet bytecode file (no 'FLBC' header).", 0);
+        }
+        file.skip(4);
+        Int major = file.readUInt16();
+        Int minor = file.readUInt16();
+        if (major != formatMajor()) {
+            throw formatError("FLET6002", "the file is bytecode format ${major}.${minor}; this Froglet reads format ${formatMajor()}.x only: build the mod again with this version of frog.", 4);
+        }
+        Int flags = file.readUInt32();
+        if (flags > 3) {
+            throw formatError("FLET6001", "unknown header flags 0x${hexText(flags)}.", 8);
+        }
+        this.hasSourceText = flags >= 2;
+        Bool hasDebug = flags % 2 == 1;
+
+        var next = 1;
+        var sawDebug = false;
+        while (!file.atEnd()) {
+            Int tagOffset = file.offset();
+            Int tag = file.readByte();
+            Int length = file.readCount();
+            ByteSource section = file.slice(length);
+            if (next <= 11 && tag == next) {
+                next += 1;
+                this.readSection(tag, section);
+                section.expectEnd();
+            } else if (tag == 129 && next == 12 && hasDebug && !sawDebug) {
+                sawDebug = true;
+                this.readDebug(section, this.ops.length, this.functions.length, this.globalNames.length);
+            } else if (tag >= 128 && tag != 129 && next == 12) {
+                // An optional section of a later minor version: skipped.
+            } else {
+                String expected = if (next <= 11) "section ${next}" else "the end of the file";
+                throw formatError("FLET6001", "section ${tag} where ${expected} was expected.", tagOffset);
+            }
+        }
+        if (next <= 11) {
+            throw formatError("FLET6001", "the file ends before section ${next}.", file.offset());
+        }
+        if (hasDebug && !sawDebug) {
+            throw formatError("FLET6001", "the header announces debug information the file lacks.", file.offset());
+        }
+    }
+
+    fun readSection(tag: Int, source: ByteSource) {
+        if (tag == 1) {
+            this.readStrings(source);
+        } else if (tag == 2) {
+            this.readSources(source);
+        } else if (tag == 3) {
+            this.readNatives(source);
+        } else if (tag == 4) {
+            this.readConstants(source);
+        } else if (tag == 5) {
+            this.readCode(source);
+        } else if (tag == 6) {
+            this.readGlobals(source);
+        } else if (tag == 7) {
+            this.readFunctions(source);
+        } else if (tag == 8) {
+            this.readClasses(source);
+        } else if (tag == 9) {
+            this.readEnums(source);
+        } else if (tag == 10) {
+            this.readRecords(source);
+        } else {
+            this.readEvents(source);
+        }
+    }
+
+    fun readStrings(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            this.strings.add(source.readUtf8());
+        }
+    }
+
+    fun str(source: ByteSource): String {
+        Int offset = source.offset();
+        Int id = source.readIndex();
+        if (id >= this.strings.length) {
+            throw formatError("FLET6001", "string ${id} of ${this.strings.length}.", offset);
+        }
+        return this.strings[id];
+    }
+
+    fun optStr(source: ByteSource): String? {
+        Int offset = source.offset();
+        Int id = source.readIndex();
+        if (id == 0) {
+            return null;
+        }
+        if (id - 1 >= this.strings.length) {
+            throw formatError("FLET6001", "string ${id - 1} of ${this.strings.length}.", offset);
+        }
+        return this.strings[id - 1];
+    }
+
+    fun readSources(source: ByteSource) {
+        Int count = source.readCount();
+        if (count == 0) {
+            throw formatError("FLET6001", "a module has at least one source.", source.offset());
+        }
+        for (i in 0..count) {
+            Int offset = source.offset();
+            String path = this.str(source);
+            if (path.trim().length == 0) {
+                throw formatError("FLET6001", "a source without a path.", offset);
+            }
+            var text = "";
+            if (this.hasSourceText) {
+                text = source.readUtf8();
+            }
+            this.sources.add(FletSourceText(text, path));
+        }
+    }
+
+    fun readNatives(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            this.nativeNames.add(this.str(source));
+            this.nativeIsGlobal.add(source.readBool());
+        }
+    }
+
+    fun readConstants(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            this.constants.add(this.constant(source));
+        }
+    }
+
+    fun constant(source: ByteSource): Any? {
+        Int offset = source.offset();
+        Int tag = source.readByte();
+        if (tag == 0) {
+            return null;
+        }
+        if (tag == 1) {
+            return false;
+        }
+        if (tag == 2) {
+            return true;
+        }
+        if (tag == 3) {
+            return source.readLong();
+        }
+        if (tag == 4) {
+            return source.readDouble();
+        }
+        if (tag == 5) {
+            return this.str(source);
+        }
+        if (tag == 6) {
+            Float value = source.readDouble();
+            Int unit = this.tag(source, lengthUnitCount(), "length unit");
+            if (!isFiniteFloat(value)) {
+                throw formatError("FLET6001", "a Length constant that is not finite.", offset);
+            }
+            return FletLength(value, unit);
+        }
+        if (tag == 7) {
+            return FletLengthUnit(this.tag(source, lengthUnitCount(), "length unit"));
+        }
+        throw formatError("FLET6001", "unknown constant tag ${tag}.", offset);
+    }
+
+    /// Tag<T>: a tag below the size of its table.
+    fun tag(source: ByteSource, tableLength: Int, what: String): Int {
+        Int offset = source.offset();
+        Int value = source.readIndex();
+        if (value >= tableLength) {
+            throw formatError("FLET6001", "unknown ${what} tag ${value}.", offset);
+        }
+        return value;
+    }
+
+    fun sourceIndex(source: ByteSource): Int {
+        Int offset = source.offset();
+        Int index = source.readIndex();
+        if (index >= this.sources.length) {
+            throw formatError("FLET6001", "source ${index} of ${this.sources.length}.", offset);
+        }
+        return index;
+    }
+
+    /// Span: start and length, or (0, 0) in a stripped file. Stored by the caller, since Froglet has no tuple
+    /// (GAPS.md §8): spanStart then spanLength.
+    fun span(source: ByteSource, sourceIndex: Int, starts: List<Int>, lengths: List<Int>) {
+        if (!this.hasSourceText) {
+            starts.add(0);
+            lengths.add(0);
+            return;
+        }
+        Int offset = source.offset();
+        Int start = source.readIndex();
+        Int length = source.readIndex();
+        if (start + length > this.sources[sourceIndex].text.length) {
+            throw formatError("FLET6001", "a span (${start}, ${length}) past the end of source ${sourceIndex}.", offset);
+        }
+        starts.add(start);
+        lengths.add(length);
+    }
+
+    fun readCode(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            Int op = this.tag(source, opCodeCount(), "opcode");
+            Int operandOffset = source.offset();
+            Int operand = source.readInt();
+            Int operand2 = source.readInt();
+            Int index = this.sourceIndex(source);
+            this.span(source, index, this.spanStarts, this.spanLengths);
+            // CallNative
+            if (op == 35) {
+                if (operand < 0 || operand >= this.nativeNames.length) {
+                    throw formatError("FLET6001", "native function ${operand} of ${this.nativeNames.length}.", operandOffset);
+                }
+            // CreateCollection: the operand stays the value kind's tag (FletBytecodeFile.ValueKindByTag).
+            } else if (op == 75) {
+                if (operand < 0 || operand >= 26) {
+                    throw formatError("FLET6001", "unknown value kind tag ${operand}.", operandOffset);
+                }
+            }
+            this.ops.add(op);
+            this.operands.add(operand);
+            this.operands2.add(operand2);
+            this.sourceIndexes.add(index);
+        }
+    }
+
+    fun readGlobals(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            this.globalNames.add(this.str(source));
+        }
+        Int exportedCount = source.readCount();
+        for (i in 0..exportedCount) {
+            String name = this.str(source);
+            Int slot = source.readIndex();
+            String? typeName = this.optStr(source);
+            this.exported.add(FletExportedGlobal(name, slot, typeName));
+        }
+    }
+
+    fun parameters(source: ByteSource): List<FletParameterInfo> {
+        Int count = source.readCount();
+        List<FletParameterInfo> parameters = [];
+        for (i in 0..count) {
+            String name = this.str(source);
+            String? typeName = this.optStr(source);
+            String? runtimeTypeName = this.optStr(source);
+            Bool isReference = source.readBool();
+            parameters.add(FletParameterInfo(name, typeName, runtimeTypeName, isReference));
+        }
+        return parameters;
+    }
+
+    fun readFunctions(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            String name = this.str(source);
+            Int entry = source.readIndex();
+            List<FletParameterInfo> parameters = this.parameters(source);
+            Int localCount = source.readIndex();
+            String? returnType = this.optStr(source);
+            String? runtimeReturnType = this.optStr(source);
+            List<Int> capturedLocals = [];
+            Int capturedCount = source.readCount();
+            for (slot in 0..capturedCount) {
+                capturedLocals.add(source.readIndex());
+            }
+            List<FletCapture> captures = [];
+            Int captureCount = source.readCount();
+            for (capture in 0..captureCount) {
+                Int captureSource = this.tag(source, 3, "capture");
+                captures.add(FletCapture(captureSource, source.readIndex()));
+            }
+            // CellTypeNames: read and checked, not kept (only the typed tiers read it).
+            Int cellCount = source.readCountPlusOne();
+            if (cellCount >= 0) {
+                List<Int> typedSlots = [];
+                for (cell in 0..cellCount) {
+                    Int offset = source.offset();
+                    Int slot = source.readIndex();
+                    for (seen in typedSlots) {
+                        if (seen == slot) {
+                            throw formatError("FLET6001", "cell ${slot} typed twice.", offset);
+                        }
+                    }
+                    typedSlots.add(slot);
+                    this.str(source);
+                }
+            }
+            // CaptureTypeNames: read and checked, not kept.
+            Int captureTypeCount = source.readCountPlusOne();
+            if (captureTypeCount >= 0) {
+                for (capture in 0..captureTypeCount) {
+                    this.optStr(source);
+                }
+            }
+            this.functions.add(FletFunction(name, entry, parameters, localCount, returnType, runtimeReturnType, capturedLocals, captures));
+        }
+    }
+
+    fun stringList(source: ByteSource): List<String> {
+        Int count = source.readCount();
+        List<String> values = [];
+        for (i in 0..count) {
+            values.add(this.str(source));
+        }
+        return values;
+    }
+
+    fun method(source: ByteSource): FletMethod {
+        String name = this.str(source);
+        String sourceName = this.str(source);
+        // -1 for an abstract method
+        Int functionId = source.readInt();
+        Int parameterCount = source.readIndex();
+        String? returnType = this.optStr(source);
+        String? runtimeReturnType = this.optStr(source);
+        Bool isAbstract = source.readBool();
+        return FletMethod(name, functionId, parameterCount, returnType, isAbstract, runtimeReturnType, sourceName);
+    }
+
+    fun constructorDefinition(source: ByteSource): FletConstructor {
+        Int functionId = source.readIndex();
+        List<FletParameterInfo> parameters = this.parameters(source);
+        return FletConstructor(functionId, parameters, this.optStr(source));
+    }
+
+    /// Flags: a byte with no bit outside `allowed` (allowed is 2^n - 1, so "no other bit" is "at most allowed").
+    fun flags(source: ByteSource, allowed: Int): Int {
+        Int offset = source.offset();
+        Int value = source.readByte();
+        if (value > allowed) {
+            throw formatError("FLET6001", "unknown flags 0x${hexText(value)}.", offset);
+        }
+        return value;
+    }
+
+    fun readClasses(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            Int id = source.readIndex();
+            String name = this.str(source);
+            Int classFlags = this.flags(source, 15);
+            Int baseId = source.readIndex();
+            List<String> interfaces = this.stringList(source);
+            List<Int> compatible = [];
+            Int compatibleCount = source.readCount();
+            for (item in 0..compatibleCount) {
+                compatible.add(source.readIndex());
+            }
+            List<String> assignable = this.stringList(source);
+
+            List<FletField> fields = [];
+            Int fieldCount = source.readCount();
+            for (field in 0..fieldCount) {
+                String fieldName = this.str(source);
+                String? typeName = this.optStr(source);
+                String? runtimeType = this.optStr(source);
+                Int fieldFlags = this.flags(source, 7);
+                Int defaultKind = this.tag(source, 9, "field default");
+                Any? defaultValue = this.constant(source);
+                fields.add(FletField(fieldName, typeName, hasBit(fieldFlags, 1), hasBit(fieldFlags, 2), hasBit(fieldFlags, 4), defaultValue, defaultKind, runtimeType));
+            }
+            List<FletStaticField> staticFields = [];
+            Int staticCount = source.readCount();
+            for (field in 0..staticCount) {
+                String fieldName = this.str(source);
+                String? typeName = this.optStr(source);
+                String? runtimeType = this.optStr(source);
+                Int fieldFlags = this.flags(source, 7);
+                Int slot = source.readIndex();
+                staticFields.add(FletStaticField(fieldName, typeName, hasBit(fieldFlags, 1), hasBit(fieldFlags, 2), hasBit(fieldFlags, 4), slot, runtimeType));
+            }
+            List<FletConstructor> constructors = [];
+            Int constructorCount = source.readCount();
+            for (item in 0..constructorCount) {
+                constructors.add(this.constructorDefinition(source));
+            }
+            Int unnamedOffset = source.offset();
+            Int form = source.readIndex();
+            FletConstructor? unnamed = null;
+            if (form == 1) {
+                Int index = source.readIndex();
+                if (index >= constructors.length) {
+                    throw formatError("FLET6001", "constructor ${index} of ${constructors.length}.", unnamedOffset);
+                }
+                unnamed = constructors[index];
+            } else if (form == 2) {
+                unnamed = this.constructorDefinition(source);
+            } else if (form != 0) {
+                throw formatError("FLET6001", "unknown constructor form ${form}.", unnamedOffset);
+            }
+            List<FletMethod> methods = [];
+            Int methodCount = source.readCount();
+            for (item in 0..methodCount) {
+                methods.add(this.method(source));
+            }
+            List<FletMethod> staticMethods = [];
+            Int staticMethodCount = source.readCount();
+            for (item in 0..staticMethodCount) {
+                staticMethods.add(this.method(source));
+            }
+            Int? baseClassId = null;
+            if (baseId != 0) {
+                baseClassId = baseId - 1;
+            }
+            this.classes.add(FletClass(id, name, hasBit(classFlags, 1), hasBit(classFlags, 2), hasBit(classFlags, 4), baseClassId, interfaces, compatible, assignable, fields, staticFields, unnamed, methods, staticMethods, hasBit(classFlags, 8), constructors));
+        }
+    }
+
+    fun readEnums(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            Int id = source.readIndex();
+            String name = this.str(source);
+            List<FletEnumVariantDefinition> variants = [];
+            Int variantCount = source.readCount();
+            for (variant in 0..variantCount) {
+                String variantName = this.str(source);
+                List<String> payload = this.stringList(source);
+                List<String>? runtimePayload = null;
+                Int runtimeCount = source.readCountPlusOne();
+                if (runtimeCount >= 0) {
+                    List<String> types = [];
+                    for (item in 0..runtimeCount) {
+                        types.add(this.str(source));
+                    }
+                    runtimePayload = types;
+                }
+                variants.add(FletEnumVariantDefinition(variantName, payload, runtimePayload));
+            }
+            this.enums.add(FletEnumDefinition(id, name, variants));
+        }
+    }
+
+    fun readRecords(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            Int id = source.readIndex();
+            String name = this.str(source);
+            String key = this.str(source);
+            List<FletRecordFieldDefinition> fields = [];
+            Int fieldCount = source.readCount();
+            for (field in 0..fieldCount) {
+                String fieldName = this.str(source);
+                String typeName = this.str(source);
+                fields.add(FletRecordFieldDefinition(fieldName, typeName, this.optStr(source)));
+            }
+            this.records.add(FletRecordDefinition(id, name, key, fields));
+        }
+    }
+
+    fun readEvents(source: ByteSource) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            String name = this.str(source);
+            Int functionId = source.readIndex();
+            Int parameterCount = source.readIndex();
+            Int index = this.sourceIndex(source);
+            List<Int> starts = [];
+            List<Int> lengths = [];
+            this.span(source, index, starts, lengths);
+            this.events.add(FletEventHandler(name, functionId, parameterCount, index, starts[0], lengths[0]));
+        }
+    }
+
+    /// Locals: read and checked, not kept (the virtual machine never reads debug information).
+    fun locals(source: ByteSource, instructionCount: Int) {
+        Int count = source.readCount();
+        for (i in 0..count) {
+            this.str(source);
+            source.readIndex();
+            this.flags(source, 3);
+            this.optStr(source);
+            Int offset = source.offset();
+            Int start = source.readIndex();
+            Int end = source.readIndex();
+            if (start > end || end > instructionCount) {
+                throw formatError("FLET6001", "a local's range ${start}..${end} is not in the code.", offset);
+            }
+        }
+    }
+
+    /// ReadDebug: the debug section, checked as C# checks it, then dropped (FletDebugInfo is for debuggers).
+    fun readDebug(source: ByteSource, instructionCount: Int, functionCount: Int, globalCount: Int) {
+        Int sequenceCount = source.readCount();
+        for (i in 0..sequenceCount) {
+            instructionIndex(source, instructionCount);
+            this.sourceIndex(source);
+            source.readIndex();
+            source.readIndex();
+        }
+        Int valueCount = source.readCount();
+        for (i in 0..valueCount) {
+            instructionIndex(source, instructionCount);
+            this.sourceIndex(source);
+            source.readIndex();
+            this.optStr(source);
+            this.tag(source, 3, "value point");
+            Int offset = source.offset();
+            Int result = source.readInt();
+            if (result < -1 || result >= instructionCount) {
+                throw formatError("FLET6001", "instruction ${result} of ${instructionCount}.", offset);
+            }
+        }
+        this.locals(source, instructionCount);
+        Int functionsOffset = source.offset();
+        if (source.readCount() != functionCount) {
+            throw formatError("FLET6001", "the debug information counts other functions.", functionsOffset);
+        }
+        for (function in 0..functionCount) {
+            this.locals(source, instructionCount);
+            Int names = source.readCount();
+            for (name in 0..names) {
+                this.optStr(source);
+            }
+        }
+        Int globalsOffset = source.offset();
+        if (source.readCount() != globalCount) {
+            throw formatError("FLET6001", "the debug information counts other globals.", globalsOffset);
+        }
+        for (slot in 0..globalCount) {
+            this.optStr(source);
+            source.readIndex();
+        }
+        source.expectEnd();
+    }
+}
+
+fun instructionIndex(source: ByteSource, instructionCount: Int): Int {
+    Int offset = source.offset();
+    Int index = source.readIndex();
+    if (index >= instructionCount) {
+        throw formatError("FLET6001", "instruction ${index} of ${instructionCount}.", offset);
+    }
+    return index;
+}
+
+/// `(flags & bit) != 0` for a power of two `bit` (GAPS.md §1).
+export fun hasBit(flags: Int, bit: Int): Bool {
+    return (flags / bit) % 2 == 1;
+}
+
+/// The value's hexadecimal digits, upper case, as C#'s {value:X} writes them.
+export fun hexText(value: Int): String {
+    if (value == 0) {
+        return "0";
+    }
+    List<String> digits = [];
+    var rest = value;
+    while (rest > 0) {
+        Int digit = rest % 16;
+        digits.add(match (digit) { 10 => "A", 11 => "B", 12 => "C", 13 => "D", 14 => "E", 15 => "F", _ => "${digit}" });
+        rest = rest / 16;
+    }
+    List<String> reversed = [];
+    var at = digits.length - 1;
+    while (at >= 0) {
+        reversed.add(digits[at]);
+        at -= 1;
+    }
+    return reversed.join("");
+}
+
+/// FletBytecodeFile.Read: the module the bytes describe; throws an Error (FLET6001, FLET6002) for a file it refuses.
+export fun readBytecode(bytes: List<UInt8>): BytecodeModule {
+    FletBytecodeReader reader = FletBytecodeReader(bytes);
+    return reader.read();
+}

@@ -1,0 +1,6 @@
+use frog.gpu;
+
+@gpu(mode: "fast")
+fun k(xs: List<Float32>) {
+    for (i in 0..1) { }
+}

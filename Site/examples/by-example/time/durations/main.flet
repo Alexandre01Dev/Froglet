@@ -1,0 +1,9 @@
+// A Duration is a number of seconds with a unit; print shows the seconds.
+var lap = 1min + 30s
+print(lap, lap > 1min, lap == 90s)
+print(1500ms == 1.5s, 250ms * 4 == 1s, 2s / 4)
+
+// A count becomes a Duration when multiplied by a unit.
+var frames = 3
+var frame = 16ms
+print(frames * frame, frames * frame < 50ms)

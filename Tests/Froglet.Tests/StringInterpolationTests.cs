@@ -113,6 +113,42 @@ public sealed class StringInterpolationTests
         Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == "FLET1006");
     }
 
+    /// <summary>`var value = "${"${ ... 1 ... }"}";` with <paramref name="levels"/> interpolations, each inside the last.</summary>
+    internal static string NestedInterpolations(int levels, bool closed = true) =>
+        "var value = " + string.Concat(Enumerable.Repeat("\"${", levels)) + "1" +
+        (closed ? string.Concat(Enumerable.Repeat("}\"", levels)) : string.Empty) + ";";
+
+    [Fact]
+    public void Parse_AcceptsInterpolationsNestedToTheLimit()
+    {
+        SyntaxTree tree = SyntaxTree.Parse(NestedInterpolations(Lexing.Lexer.MaxInterpolationDepth));
+
+        Assert.Empty(tree.Diagnostics);
+    }
+
+    [Fact]
+    public void Parse_ReportsInterpolationsNestedPastTheLimit()
+    {
+        SyntaxTree tree = SyntaxTree.Parse(NestedInterpolations(Lexing.Lexer.MaxInterpolationDepth + 1));
+
+        Assert.Single(tree.Diagnostics, diagnostic => diagnostic.Code == "FLET1007");
+    }
+
+    /// <summary>
+    /// Each nested interpolation was lexed by a lexer called from the one around it, so a string nesting deep enough
+    /// overflowed the stack and killed the process (a DoS on any input lexed, a package's manifest included). Before
+    /// the limit, this test crashed the test host.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Parse_ReportsADeeplyNestedInterpolationInsteadOfOverflowingTheStack(bool closed)
+    {
+        SyntaxTree tree = SyntaxTree.Parse(NestedInterpolations(100_000, closed));
+
+        Assert.Contains(tree.Diagnostics, diagnostic => diagnostic.Code == "FLET1007");
+    }
+
     [Fact]
     public void Execute_PreservesExistingStringEscapes()
     {

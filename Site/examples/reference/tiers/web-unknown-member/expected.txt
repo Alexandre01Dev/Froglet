@@ -1,0 +1,7 @@
+error FLETJS007: The module's top-level code: the member 'length' of a value whose type is not known when it is compiled is not in the web build yet (give the value a type).
+  --> main.flet:2:7
+  |
+2 | print(v.length)
+  |       ^^^^^^^^
+error: The web build failed: 1 error
+  → frog explain <code> says why; Docs/froglet/web.md lists what the web build takes.

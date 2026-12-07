@@ -1,0 +1,18 @@
+fun addTen(ref value: Int): Void {
+    value += 10
+}
+fun swap(ref a: Int, ref b: Int) {
+    var t = a
+    a = b
+    b = t
+}
+Int score = 5
+addTen(ref score)
+print(score)
+List<Int> xs = [1, 2, 3]
+swap(ref xs[0], ref xs[2])           // two elements at distinct constant indices
+print(xs)
+class Player { var hp = 3 }
+var player = Player()
+addTen(ref player.hp)                // a field
+print(player.hp)

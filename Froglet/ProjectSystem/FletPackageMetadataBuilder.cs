@@ -18,7 +18,7 @@ internal sealed partial class FletPackageMetadataBuilder
 
     public static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
-        "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
+        "name", "version", "froglet", "description", "license", "author", "repository", "homepage", "keywords",
         "dependency", "native", "registry", "capabilities", "upstream", "command", "sandbox", "tool", "json-errors"
     };
 
@@ -29,6 +29,7 @@ internal sealed partial class FletPackageMetadataBuilder
     private string? _license;
     private readonly List<string> _authors = [];
     private string? _repository;
+    private string? _homepage;
     private readonly List<string> _keywords = [];
     private readonly List<FletProjectDependency> _dependencies = [];
     private readonly List<FletNativeLibrary> _natives = [];
@@ -50,7 +51,7 @@ internal sealed partial class FletPackageMetadataBuilder
 
     public FletPackageMetadata Build() =>
         _name is null && _version is null && _froglet is null && _description is null && _license is null &&
-        _authors.Count == 0 && _repository is null && _keywords.Count == 0 && _dependencies.Count == 0 &&
+        _authors.Count == 0 && _repository is null && _homepage is null && _keywords.Count == 0 && _dependencies.Count == 0 &&
         _natives.Count == 0 && _nativeNames.Count == 0 && _registry is null && !_declaresCapabilities &&
         _upstreams.Count == 0 && _downloads.Count == 0 && _sources.Count == 0 && _registries.Count == 0 &&
         _commands.Count == 0 && _sandbox.Count == 0 && _tools.Count == 0 && !_isPack
@@ -60,6 +61,7 @@ internal sealed partial class FletPackageMetadataBuilder
                 _nativeNames.ToArray(), FletCapabilities.Normalize(_capabilities), _upstreams.ToArray())
             {
                 DeclaresCapabilities = _declaresCapabilities,
+                Homepage = _homepage,
                 OptionalCapabilities = FletCapabilities.Normalize(_optionalCapabilities),
                 IsPack = _isPack,
                 NativeDownloads = _downloads.ToArray(),
@@ -278,6 +280,9 @@ internal sealed partial class FletPackageMetadataBuilder
                 return;
             case "repository":
                 _repository = rest;
+                return;
+            case "homepage":
+                _homepage = rest;
                 return;
             case "keywords":
                 foreach (string word in parts.Skip(1))

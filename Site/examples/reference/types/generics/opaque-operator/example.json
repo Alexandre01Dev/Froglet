@@ -1,0 +1,1 @@
+{ "id": "reference/types/generics/opaque-operator", "expectCodes": ["FLET1224"], "expectExit": 1 }

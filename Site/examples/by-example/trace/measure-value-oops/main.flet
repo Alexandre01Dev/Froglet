@@ -1,0 +1,4 @@
+include std.trace as trace;
+
+var timed = trace.measure
+timed("physics", fun() { print("step") })

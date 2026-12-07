@@ -1,0 +1,10 @@
+import std.actors.{ spawn, send }
+
+enum Light { On, Off, Blink(Int) }
+
+async fun handle(state: Int, message: Light): Int {
+    return match (message) {
+        Light.On => 1
+        Light.Off => 0
+    }
+}

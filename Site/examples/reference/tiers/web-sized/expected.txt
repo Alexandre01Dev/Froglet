@@ -1,0 +1,7 @@
+error FLETJS003: Int32 values are not in the web build yet: only Int and Float numbers are.
+  --> main.flet:1:7
+  |
+1 | Int32 a = 7
+  |       ^
+error: The web build failed: 1 error
+  → frog explain <code> says why; Docs/froglet/web.md lists what the web build takes.

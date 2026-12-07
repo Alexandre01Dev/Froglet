@@ -1,0 +1,27 @@
+class Point {
+    var x: Float
+    var y: Float
+    init at(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+    }
+    fun toString(): String { return "(${this.x}, ${this.y})" }
+}
+
+fun double(x: Int): Int { return x * 2 }
+
+fun adder(n: Int): fun(Int): Int {
+    return fun(x: Int): Int => x + n
+}
+
+List<fun(Int): Int> steps = [double, adder(1), fun(x: Int): Int => x * x]
+var value = 3
+for (step in steps) {
+    value = step(value)
+}
+print(value)
+
+fun(Float, Float): Point make = Point.at
+fun(): Void hello = fun() { print("hello") }
+hello()
+print(make(1.5, 2.0), typeOf(double))

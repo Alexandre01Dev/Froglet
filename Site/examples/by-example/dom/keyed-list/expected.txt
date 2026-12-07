@@ -1,0 +1,2 @@
+[ana: 3] [bo: 9] [cy: 5] - elements made: 3
+[bo: 9] [cy: 5] [ana: 3] - elements made: 3

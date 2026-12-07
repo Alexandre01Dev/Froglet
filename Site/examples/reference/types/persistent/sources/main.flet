@@ -1,0 +1,10 @@
+Set<Int> seen = Set()
+seen.add(4)
+seen.add(2)
+Deque<String> line = Deque()
+line.pushBack("a")
+PersistentList<Int> fromSet = PersistentList(seen)
+var fromDeque = PersistentList(line)
+var fromMap = PersistentMap<String, Int>({a: 1})
+PersistentList<Int> empty
+print(fromSet, fromDeque, fromMap, empty)

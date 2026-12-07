@@ -1,0 +1,168 @@
+// Port of Froglet/Bytecode/FletClass.cs.
+//
+// FletFieldDefaultKind is an Int (GAPS.md §3): 0 Value, 1 EmptyList, 2 EmptyMap, 3 EmptySet, 4 EmptyDeque,
+// 5 EmptyPriorityQueue, 6 EmptySortedSet, 7 EmptySortedMap, 8 EmptySlotMap, the file's tags.
+import Bytecode.FletFunction.{FletParameterInfo};
+
+export class FletField {
+    var name: String;
+    var typeName: String?;
+    var isConst: Bool;
+    var isReadOnly: Bool;
+    var isPrivate: Bool;
+    var defaultValue: Any?;
+    var defaultKind: Int;
+    /// Nominal runtime type contract, separate from the source-visible field type.
+    var runtimeTypeName: String?;
+
+    init(name: String, typeName: String?, isConst: Bool, isReadOnly: Bool, isPrivate: Bool, defaultValue: Any?, defaultKind: Int, runtimeTypeName: String?) {
+        this.name = name;
+        this.typeName = typeName;
+        this.isConst = isConst;
+        this.isReadOnly = isReadOnly;
+        this.isPrivate = isPrivate;
+        this.defaultValue = defaultValue;
+        this.defaultKind = defaultKind;
+        this.runtimeTypeName = runtimeTypeName;
+    }
+}
+
+export class FletMethod {
+    var name: String;
+    var functionId: Int;
+    var parameterCount: Int;
+    var returnTypeName: String?;
+    var isAbstract: Bool;
+    /// Nominal runtime return contract, separate from the source-visible return type.
+    var runtimeReturnTypeName: String?;
+    /// The name the method is declared with; `name`, which dispatch uses, names an overload by its parameter types.
+    var sourceName: String;
+
+    init(name: String, functionId: Int, parameterCount: Int, returnTypeName: String?, isAbstract: Bool, runtimeReturnTypeName: String?, sourceName: String) {
+        this.name = name;
+        this.functionId = functionId;
+        this.parameterCount = parameterCount;
+        this.returnTypeName = returnTypeName;
+        this.isAbstract = isAbstract;
+        this.runtimeReturnTypeName = runtimeReturnTypeName;
+        this.sourceName = sourceName;
+    }
+}
+
+export class FletStaticField {
+    var name: String;
+    var typeName: String?;
+    var isConst: Bool;
+    var isReadOnly: Bool;
+    var isPrivate: Bool;
+    var globalSlot: Int;
+    var runtimeTypeName: String?;
+
+    init(name: String, typeName: String?, isConst: Bool, isReadOnly: Bool, isPrivate: Bool, globalSlot: Int, runtimeTypeName: String?) {
+        this.name = name;
+        this.typeName = typeName;
+        this.isConst = isConst;
+        this.isReadOnly = isReadOnly;
+        this.isPrivate = isPrivate;
+        this.globalSlot = globalSlot;
+        this.runtimeTypeName = runtimeTypeName;
+    }
+}
+
+export class FletConstructor {
+    var functionId: Int;
+    var parameters: List<FletParameterInfo>;
+    /// The name of a named constructor (`init polar(...)`), or null.
+    var name: String?;
+
+    init(functionId: Int, parameters: List<FletParameterInfo>, name: String?) {
+        this.functionId = functionId;
+        this.parameters = parameters;
+        this.name = name;
+    }
+}
+
+export class FletClass {
+    var id: Int;
+    var name: String;
+    var isAbstract: Bool;
+    var isInterface: Bool;
+    var isStruct: Bool;
+    var baseClassId: Int?;
+    var interfaceNames: List<String>;
+    var compatibleClassIds: List<Int>;
+    var assignableTypeNames: List<String>;
+    var fields: List<FletField>;
+    var staticFields: List<FletStaticField>;
+    /// C#'s Constructor: the unnamed constructor when the class has exactly one (`constructor` reads as a keyword to
+    /// a C reader, so the name says what it is).
+    var unnamedConstructor: FletConstructor?;
+    var methods: List<FletMethod>;
+    var staticMethods: List<FletMethod>;
+    var isExported: Bool;
+    /// Every constructor, unnamed and named.
+    var constructors: List<FletConstructor>;
+    /// Pre-computed expected field kind tags (-2=const, 1=Bool, 2=Int, 3=Float, 4=String, 97=Any?/untyped, 98=Any, -1=other).
+    var fieldExpectedKinds: List<Int> = [];
+
+    init(id: Int, name: String, isAbstract: Bool, isInterface: Bool, isStruct: Bool, baseClassId: Int?, interfaceNames: List<String>, compatibleClassIds: List<Int>, assignableTypeNames: List<String>, fields: List<FletField>, staticFields: List<FletStaticField>, unnamedConstructor: FletConstructor?, methods: List<FletMethod>, staticMethods: List<FletMethod>, isExported: Bool, constructors: List<FletConstructor>) {
+        this.id = id;
+        this.name = name;
+        this.isAbstract = isAbstract;
+        this.isInterface = isInterface;
+        this.isStruct = isStruct;
+        this.baseClassId = baseClassId;
+        this.interfaceNames = interfaceNames;
+        this.compatibleClassIds = compatibleClassIds;
+        this.assignableTypeNames = assignableTypeNames;
+        this.fields = fields;
+        this.staticFields = staticFields;
+        this.unnamedConstructor = unnamedConstructor;
+        this.methods = methods;
+        this.staticMethods = staticMethods;
+        this.isExported = isExported;
+        this.constructors = constructors;
+    }
+
+    fun findMethod(name: String): FletMethod? {
+        for (method in this.methods) {
+            if (method.name == name) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    fun findStaticMethod(name: String): FletMethod? {
+        for (method in this.staticMethods) {
+            if (method.name == name) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    fun isAssignableTo(typeName: String): Bool {
+        if (this.name == typeName) {
+            return true;
+        }
+        for (assignable in this.assignableTypeNames) {
+            if (assignable == typeName) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fun isCompatibleWithClassId(classId: Int): Bool {
+        if (this.id == classId) {
+            return true;
+        }
+        for (compatible in this.compatibleClassIds) {
+            if (compatible == classId) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

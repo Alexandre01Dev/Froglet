@@ -1,0 +1,607 @@
+// Superinstruction compiler for FletVirtualMachine.executeFast.
+// Pre-decodes fused multi-instruction sequences and fast single instructions into 7 parallel List<Int> tables
+// indexed by instruction pointer, falling back to fop=0 (slow reference path) on any jump-into-middle or mismatch.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction};
+
+export class FastProgram {
+    var ops: List<Int> = [];
+    var a: List<Int> = [];
+    var b: List<Int> = [];
+    var c: List<Int> = [];
+    var d: List<Int> = [];
+    var e: List<Int> = [];
+    var next: List<Int> = [];
+    var leafKind: List<Int> = [];
+    var leafSlotA: List<Int> = [];
+    var leafSlotB: List<Int> = [];
+    var leafConstHi: List<Int> = [];
+    var leafConstLo: List<Int> = [];
+    var leafClassId: List<Int> = [];
+}
+
+fun noInnerJumps(counts: List<Int>, startIp: Int, length: Int): Bool {
+    Int endIp = startIp + length;
+    var k = startIp + 1;
+    while (k < endIp) {
+        if (counts[k] != 0) {
+            return false;
+        }
+        k += 1;
+    }
+    return true;
+}
+
+fun isNumericConst(constKinds: List<Int>, idx: Int): Bool {
+    if (idx < 0 || idx >= constKinds.length) {
+        return false;
+    }
+    Int kind = constKinds[idx];
+    return kind == 2 || kind == 3;
+}
+
+fun isValidConst(constKinds: List<Int>, idx: Int): Bool {
+    return idx >= 0 && idx < constKinds.length;
+}
+
+fun populateLeafFunctions(module: BytecodeModule, constKinds: List<Int>, program: FastProgram) {
+    Int codeLen = module.ops.length;
+    for (f in module.functions) {
+        var lk = 0;
+        var sa = 0;
+        var sb = 0;
+        var chi = 0;
+        var clo = 0;
+        var lcid = 0;
+        Int e = f.entryPoint;
+        if (f.parameters.length == 2 && f.capturedLocals.length == 0 && f.captures.length == 0 && e >= 0 && e + 29 < codeLen) {
+            if (program.ops[e] == 40 && program.a[e] == 0 && program.d[e] == 1 && program.next[e] == e + 10) {
+                Int slotX = program.b[e];
+                Int slotV = program.c[e];
+                Int cid = program.e[e];
+                if (cid >= 0 && program.ops[e + 10] == 11 && program.a[e + 10] == 0 && program.b[e + 10] == slotX && program.e[e + 10] == cid && program.d[e + 10] == e + 17 && program.next[e + 10] == e + 23) {
+                    if (program.ops[e + 17] == 11 && program.a[e + 17] == 0 && program.b[e + 17] == slotX && program.e[e + 17] == -1 - cid && program.d[e + 17] == e + 29 && program.next[e + 17] == e + 23) {
+                        if (program.ops[e + 23] == 16 && program.a[e + 23] == 0 && program.b[e + 23] == slotV && program.c[e + 23] == cid && program.next[e + 23] == e + 29) {
+                            if (program.ops[e + 29] == 19 && constKinds[program.a[e + 29]] == 0) {
+                                Int kcHi = constKinds[program.c[e + 10]];
+                                Int kcLo = constKinds[program.c[e + 17]];
+                                if ((kcHi == 2 || kcHi == 3) && (kcLo == 2 || kcLo == 3)) {
+                                    lk = 2;
+                                    sa = slotX;
+                                    sb = slotV;
+                                    chi = program.c[e + 10];
+                                    clo = program.c[e + 17];
+                                    lcid = cid;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        program.leafKind.add(lk);
+        program.leafSlotA.add(sa);
+        program.leafSlotB.add(sb);
+        program.leafConstHi.add(chi);
+        program.leafConstLo.add(clo);
+        program.leafClassId.add(lcid);
+    }
+}
+
+export fun compileFastProgram(module: BytecodeModule, constKinds: List<Int>, constInts: List<Int>, constMemberKind: List<Int>, constSimpleType: List<Int>, strNativeIndex: Int): FastProgram {
+    FastProgram program = FastProgram();
+    List<Int> ops = module.ops;
+    List<Int> operands = module.operands;
+    List<Int> operands2 = module.operands2;
+    Int codeLen = ops.length;
+
+    List<Int> jumpTargetCounts = [];
+    for (i in 0..codeLen) {
+        jumpTargetCounts.add(0);
+    }
+    for (i in 0..codeLen) {
+        Int op = ops[i];
+        if (op == 31 || op == 32 || op == 50) {
+            Int target = operands[i];
+            if (target >= 0 && target < codeLen) {
+                jumpTargetCounts[target] = jumpTargetCounts[target] + 1;
+            }
+        }
+    }
+    for (f in module.functions) {
+        Int entry = f.entryPoint;
+        if (entry >= 0 && entry < codeLen) {
+            jumpTargetCounts[entry] = jumpTargetCounts[entry] + 1;
+        }
+    }
+
+    for (ip in 0..codeLen) {
+        var fop = 0;
+        var fa = 0;
+        var fb = 0;
+        var fc = 0;
+        var fd = 0;
+        var fe = 0;
+        var fnext = ip + 1;
+
+        Int op0 = ops[ip];
+        Int o0 = operands[ip];
+        Int o02 = operands2[ip];
+
+        // 37: FOP_WHILE_LIST_SET_STEP [15 ops]
+        if (op0 == 3 && ip + 15 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 15)) {
+            if (ops[ip + 1] == 3 && ops[ip + 2] == 26 && ops[ip + 3] == 32 && ops[ip + 4] == 3 && ops[ip + 5] == 3 && ops[ip + 6] == 9 && ops[ip + 7] == 0 && ops[ip + 8] == 12 && ops[ip + 9] == 3 && ops[ip + 10] == 3 && ops[ip + 11] == 17 && ops[ip + 12] == 15 && ops[ip + 13] == 4 && ops[ip + 14] == 31 && operands[ip + 14] == ip) {
+                Int jLoc = o0;
+                Int limLoc = operands[ip + 1];
+                Int listLoc = operands[ip + 4];
+                Int stepLoc = operands[ip + 10];
+                Int cFill = operands[ip + 7];
+                if (operands[ip + 5] == jLoc && operands[ip + 9] == jLoc && operands[ip + 13] == jLoc && jLoc != listLoc && jLoc != limLoc && jLoc != stepLoc) {
+                    if (cFill >= 0 && cFill < constKinds.length && constKinds[cFill] >= 1 && constKinds[cFill] <= 3) {
+                        fop = 37;
+                        fa = listLoc;
+                        fb = jLoc;
+                        fc = limLoc;
+                        fd = stepLoc;
+                        fe = cFill;
+                        fnext = operands[ip + 3];
+                    }
+                }
+            }
+        }
+
+        // 38: FOP_MAP_GET_ADD_SET_POP [10 ops]
+        if (fop == 0 && op0 == 3 && ip + 10 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 10)) {
+            if (ops[ip + 1] == 3 && ops[ip + 2] == 3 && ops[ip + 3] == 3 && ops[ip + 4] == 0 && ops[ip + 5] == 55 && ops[ip + 6] == 0 && ops[ip + 7] == 17 && ops[ip + 8] == 55 && ops[ip + 9] == 57) {
+                Int keyLoc = operands[ip + 1];
+                Int defC = operands[ip + 4];
+                Int mGet = operands[ip + 5];
+                Int deltaC = operands[ip + 6];
+                Int mSet = operands[ip + 8];
+                if (operands[ip + 2] == o0 && operands[ip + 3] == keyLoc && operands2[ip + 5] == 2 && operands2[ip + 8] == 2 && mGet >= 0 && mGet < constMemberKind.length && mSet >= 0 && mSet < constMemberKind.length && constMemberKind[mGet] == 3 && constMemberKind[mSet] == 4 && defC >= 0 && defC < constKinds.length && constKinds[defC] == 2 && deltaC >= 0 && deltaC < constKinds.length && constKinds[deltaC] == 2) {
+                    fop = 38;
+                    fa = o0;
+                    fb = keyLoc;
+                    fc = defC;
+                    fd = deltaC;
+                    fnext = ip + 10;
+                }
+            }
+        }
+
+        // 40: FOP_FIELD_FMA_STORE [10 ops, dstSlot == s1]
+        if (fop == 0 && op0 == 3 && ip + 10 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 10)) {
+            if (ops[ip + 1] == 7 && ops[ip + 2] == 3 && ops[ip + 3] == 38 && ops[ip + 4] == 3 && ops[ip + 5] == 38 && ops[ip + 6] == 3 && ops[ip + 7] == 19 && ops[ip + 8] == 17 && ops[ip + 9] == 12) {
+                Int cid = operands2[ip + 1];
+                Int dstSlot = operands[ip + 1];
+                if (operands[ip + 2] == o0 && operands[ip + 4] == o0 && cid >= 0 && dstSlot == operands[ip + 3] && operands2[ip + 3] == cid && operands2[ip + 5] == cid) {
+                    fop = 40;
+                    fa = o0;
+                    fb = dstSlot;
+                    fc = operands[ip + 5];
+                    fd = operands[ip + 6];
+                    fe = cid;
+                    fnext = ip + 10;
+                }
+            }
+        }
+
+        // 34: FOP_LOAD_LOCAL_CONST_CALL_OBJ [3 ops, optional trailing Pop]
+        if (fop == 0 && op0 == 3 && ip + 3 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 3)) {
+            if (ops[ip + 1] == 0 && ops[ip + 2] == 34 && operands2[ip + 2] == 1 && isValidConst(constKinds, operands[ip + 1])) {
+                fop = 34;
+                fa = o0;
+                fb = operands[ip + 1];
+                fc = ip + 2;
+                fnext = ip + 3;
+                if (ip + 4 <= codeLen && jumpTargetCounts[ip + 3] == 0 && ops[ip + 3] == 57) {
+                    fd = 1;
+                    fnext = ip + 4;
+                }
+            }
+        }
+
+        // 36: FOP_RANGE_LIST_ADD_CONST [23 ops]
+        if (fop == 0 && op0 == 3 && ip + 23 <= codeLen) {
+            if (ops[ip + 1] == 0 && ops[ip + 2] == 28 && ops[ip + 3] == 32 && operands[ip + 3] == ip + 8 && ops[ip + 4] == 3 && ops[ip + 5] == 3 && ops[ip + 6] == 26 && ops[ip + 7] == 31 && operands[ip + 7] == ip + 11 && ops[ip + 8] == 3 && ops[ip + 9] == 3 && ops[ip + 10] == 28 && ops[ip + 11] == 32 && operands[ip + 8] == operands[ip + 4] && operands[ip + 9] == operands[ip + 5]) {
+                Int c0 = operands[ip + 1];
+                Int curLoc = operands[ip + 4];
+                Int endLoc = operands[ip + 5];
+                Int listLoc = operands[ip + 14];
+                Int fillC = operands[ip + 15];
+                Int mAdd = operands[ip + 16];
+                if (c0 >= 0 && c0 < constKinds.length && constKinds[c0] == 2 && constInts[c0] == 0 && ops[ip + 12] == 3 && operands[ip + 12] == curLoc && ops[ip + 13] == 4 && ops[ip + 14] == 3 && ops[ip + 15] == 0 && ops[ip + 16] == 55 && operands2[ip + 16] == 1 && ops[ip + 17] == 57 && ops[ip + 18] == 3 && operands[ip + 18] == curLoc && ops[ip + 19] == 3 && operands[ip + 19] == o0 && ops[ip + 20] == 17 && ops[ip + 21] == 4 && operands[ip + 21] == curLoc && ops[ip + 22] == 31 && operands[ip + 22] == ip) {
+                    if (isValidConst(constKinds, fillC) && mAdd >= 0 && mAdd < constMemberKind.length && constMemberKind[mAdd] == 2 && listLoc != curLoc && listLoc != o0 && listLoc != endLoc && curLoc != o0 && curLoc != endLoc) {
+                        if (jumpTargetCounts[ip + 8] == 1 && jumpTargetCounts[ip + 11] == 1 && noInnerJumps(jumpTargetCounts, ip, 8) && jumpTargetCounts[ip + 9] == 0 && jumpTargetCounts[ip + 10] == 0 && noInnerJumps(jumpTargetCounts, ip + 11, 12)) {
+                            fop = 36;
+                            fa = listLoc;
+                            fb = curLoc;
+                            fc = endLoc;
+                            fd = o0;
+                            fe = fillC;
+                            fnext = operands[ip + 11];
+                        }
+                    }
+                }
+            }
+        }
+
+        // 39: FOP_LIST_MOD_GET [6 ops]
+        if (fop == 0 && op0 == 3 && ip + 6 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 6)) {
+            if (ops[ip + 1] == 3 && ops[ip + 2] == 3 && ops[ip + 3] == 54 && ops[ip + 4] == 21 && ops[ip + 5] == 43) {
+                Int mLen = operands[ip + 3];
+                if (operands[ip + 2] == o0 && mLen >= 0 && mLen < constMemberKind.length && constMemberKind[mLen] == 1) {
+                    fop = 39;
+                    fa = o0;
+                    fb = operands[ip + 1];
+                    fnext = ip + 6;
+                }
+            }
+        }
+
+        // 10: FOP_RANGE_SKIP_TRUE [19 ops + 5-op step increment loop]
+        if (fop == 0 && op0 == 3 && ip + 19 <= codeLen) {
+            if (ops[ip + 1] == 0 && ops[ip + 2] == 28 && ops[ip + 3] == 32 && operands[ip + 3] == ip + 8 && ops[ip + 4] == 3 && ops[ip + 5] == 3 && ops[ip + 6] == 26 && ops[ip + 7] == 31 && operands[ip + 7] == ip + 11 && ops[ip + 8] == 3 && ops[ip + 9] == 3 && ops[ip + 10] == 28 && ops[ip + 11] == 32 && operands[ip + 8] == operands[ip + 4] && operands[ip + 9] == operands[ip + 5]) {
+                Int c0 = operands[ip + 1];
+                if (c0 >= 0 && c0 < constKinds.length && constKinds[c0] == 2 && constInts[c0] == 0 && ops[ip + 12] == 3 && operands[ip + 12] == operands[ip + 4] && ops[ip + 13] == 4) {
+                    Int loopVar = operands[ip + 13];
+                    Int listLoc = operands[ip + 14];
+                    Int incIp = operands[ip + 18];
+                    if (ops[ip + 14] == 3 && ops[ip + 15] == 3 && ops[ip + 15] == loopVar && ops[ip + 16] == 43 && ops[ip + 17] == 23 && ops[ip + 18] == 32 && incIp >= 0 && incIp + 5 <= codeLen && noInnerJumps(jumpTargetCounts, incIp, 5)) {
+                        if (ops[incIp] == 3 && operands[incIp] == operands[ip + 4] && ops[incIp + 1] == 3 && operands[incIp + 1] == o0 && ops[incIp + 2] == 17 && ops[incIp + 3] == 4 && operands[incIp + 3] == operands[ip + 4] && ops[incIp + 4] == 31 && operands[incIp + 4] == ip) {
+                            if (jumpTargetCounts[ip + 8] == 1 && jumpTargetCounts[ip + 11] == 1 && noInnerJumps(jumpTargetCounts, ip, 8) && jumpTargetCounts[ip + 9] == 0 && jumpTargetCounts[ip + 10] == 0 && noInnerJumps(jumpTargetCounts, ip + 11, 8)) {
+                                if (listLoc >= 0 && listLoc < 32768 && loopVar >= 0 && loopVar < 32768 && listLoc != o0 && listLoc != operands[ip + 4] && listLoc != operands[ip + 5] && loopVar != o0 && loopVar != operands[ip + 4] && loopVar != operands[ip + 5] && loopVar != listLoc) {
+                                    fop = 10;
+                                    fa = o0;
+                                    fb = operands[ip + 4];
+                                    fc = operands[ip + 5];
+                                    fd = operands[ip + 11];
+                                    fe = listLoc * 65536 + loopVar;
+                                    fnext = ip + 19;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1: FOP_RANGE_CHECK_JUMP [12 ops, optional trailing CopyLocal]
+        if (fop == 0 && op0 == 3 && ip + 12 <= codeLen) {
+            if (ops[ip + 1] == 0 && ops[ip + 2] == 28 && ops[ip + 3] == 32 && operands[ip + 3] == ip + 8 && ops[ip + 4] == 3 && ops[ip + 5] == 3 && ops[ip + 6] == 26 && ops[ip + 7] == 31 && operands[ip + 7] == ip + 11 && ops[ip + 8] == 3 && ops[ip + 9] == 3 && ops[ip + 10] == 28 && ops[ip + 11] == 32 && operands[ip + 8] == operands[ip + 4] && operands[ip + 9] == operands[ip + 5]) {
+                Int c0 = operands[ip + 1];
+                if (c0 >= 0 && c0 < constKinds.length && constKinds[c0] == 2 && constInts[c0] == 0) {
+                    if (jumpTargetCounts[ip + 1] == 0 && jumpTargetCounts[ip + 2] == 0 && jumpTargetCounts[ip + 3] == 0 && jumpTargetCounts[ip + 4] == 0 && jumpTargetCounts[ip + 5] == 0 && jumpTargetCounts[ip + 6] == 0 && jumpTargetCounts[ip + 7] == 0 && jumpTargetCounts[ip + 8] == 1 && jumpTargetCounts[ip + 9] == 0 && jumpTargetCounts[ip + 10] == 0 && jumpTargetCounts[ip + 11] == 1) {
+                        fop = 1;
+                        fa = o0;
+                        fb = operands[ip + 4];
+                        fc = operands[ip + 5];
+                        fd = operands[ip + 11];
+                        fe = -1;
+                        fnext = ip + 12;
+                        if (ip + 14 <= codeLen && jumpTargetCounts[ip + 12] == 0 && jumpTargetCounts[ip + 13] == 0 && ops[ip + 12] == 3 && operands[ip + 12] == fb && ops[ip + 13] == 4) {
+                            fe = operands[ip + 13];
+                            fnext = ip + 14;
+                        } else if (ip + 15 <= codeLen && jumpTargetCounts[ip + 12] == 0 && jumpTargetCounts[ip + 13] == 0 && jumpTargetCounts[ip + 14] == 1 && ops[ip + 12] == 3 && operands[ip + 12] == fb && ops[ip + 13] == 31 && operands[ip + 13] == ip + 14 && ops[ip + 14] == 4) {
+                            fe = operands[ip + 14];
+                            fnext = ip + 15;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2: FOP_CMP_LOCAL_LOCAL_JUMP [4 ops]
+        if (fop == 0 && op0 == 3 && ip + 4 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 4)) {
+            if (ops[ip + 1] == 3 && ops[ip + 2] == 26 && ops[ip + 3] == 32) {
+                fop = 2;
+                fa = o0;
+                fb = operands[ip + 1];
+                fc = 26;
+                fd = operands[ip + 3];
+                fnext = ip + 4;
+            }
+        }
+
+        // 3: FOP_CMP_LOCAL_CONST_JUMP [4 ops]
+        if (fop == 0 && op0 == 3 && ip + 4 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 4)) {
+            if (ops[ip + 1] == 0 && ops[ip + 2] == 26 && ops[ip + 3] == 32) {
+                Int ci = operands[ip + 1];
+                if (isNumericConst(constKinds, ci)) {
+                    fop = 3;
+                    fa = o0;
+                    fb = ci;
+                    fc = 26;
+                    fd = operands[ip + 3];
+                    fnext = ip + 4;
+                }
+            }
+        }
+
+        // 4: FOP_ARITH_LOCAL_LOCAL_STORE [4..6 ops]
+        if (fop == 0 && op0 == 3 && ip + 4 <= codeLen && ops[ip + 1] == 3) {
+            Int arithOp = ops[ip + 2];
+            if (arithOp == 17) {
+                var storeAt = ip + 3;
+                if (ops[storeAt] == 15 && ip + 5 <= codeLen) {
+                    storeAt += 1;
+                }
+                if (ops[storeAt] == 4) {
+                    var totalLen = storeAt - ip + 1;
+                    var endNext = storeAt + 1;
+                    if (endNext < codeLen && ops[endNext] == 31 && noInnerJumps(jumpTargetCounts, ip, totalLen + 1)) {
+                        fop = 4;
+                        fa = o0;
+                        fb = operands[ip + 1];
+                        fc = operands[storeAt];
+                        fd = arithOp;
+                        fnext = operands[endNext];
+                    } else if (noInnerJumps(jumpTargetCounts, ip, totalLen)) {
+                        fop = 4;
+                        fa = o0;
+                        fb = operands[ip + 1];
+                        fc = operands[storeAt];
+                        fd = arithOp;
+                        fnext = ip + totalLen;
+                    }
+                }
+            }
+        }
+
+        // 5: FOP_ARITH_LOCAL_CONST_STORE [4..6 ops]
+        if (fop == 0 && op0 == 3 && ip + 4 <= codeLen && ops[ip + 1] == 0) {
+            Int ci = operands[ip + 1];
+            if (ops[ip + 2] == 17 && isNumericConst(constKinds, ci)) {
+                var storeAt = ip + 3;
+                if (ops[storeAt] == 15 && ip + 5 <= codeLen) {
+                    storeAt += 1;
+                }
+                if (ops[storeAt] == 4) {
+                    var totalLen = storeAt - ip + 1;
+                    var endNext = storeAt + 1;
+                    if (endNext < codeLen && ops[endNext] == 31 && noInnerJumps(jumpTargetCounts, ip, totalLen + 1)) {
+                        fop = 5;
+                        fa = o0;
+                        fb = ci;
+                        fc = operands[storeAt];
+                        fd = 17;
+                        fnext = operands[endNext];
+                    } else if (noInnerJumps(jumpTargetCounts, ip, totalLen)) {
+                        fop = 5;
+                        fa = o0;
+                        fb = ci;
+                        fc = operands[storeAt];
+                        fd = 17;
+                        fnext = ip + totalLen;
+                    }
+                }
+            }
+        }
+
+        // 6: FOP_GET_LIST_INDEX_NOT_JUMP [5 ops]
+        if (fop == 0 && op0 == 3 && ip + 5 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 5)) {
+            if (ops[ip + 1] == 3 && ops[ip + 2] == 43 && ops[ip + 3] == 23 && ops[ip + 4] == 32) {
+                fop = 6;
+                fa = o0;
+                fb = operands[ip + 1];
+                fd = operands[ip + 4];
+                fnext = ip + 5;
+            }
+        }
+
+        // 9: FOP_LIST_ITER_NEXT_JUMP [11 ops]
+        if (fop == 0 && op0 == 3 && ip + 11 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 11)) {
+            if (ops[ip + 1] == 3 && ops[ip + 2] == 3 && ops[ip + 3] == 47 && ops[ip + 4] == 26 && ops[ip + 5] == 32 && ops[ip + 6] == 3 && operands[ip + 6] == operands[ip + 1] && ops[ip + 7] == 3 && operands[ip + 7] == o0 && ops[ip + 8] == 3 && operands[ip + 8] == operands[ip + 2] && ops[ip + 9] == 48 && ops[ip + 10] == 4) {
+                fop = 9;
+                fa = o0;
+                fb = operands[ip + 1];
+                fc = operands[ip + 2];
+                fd = operands[ip + 5];
+                fe = operands[ip + 10];
+                fnext = ip + 11;
+            }
+        }
+
+        // 16: FOP_FIELD_NEGATE_STORE [6 ops]
+        if (fop == 0 && op0 == 3 && ip + 6 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 6)) {
+            if (ops[ip + 1] == 7 && ops[ip + 2] == 3 && ops[ip + 3] == 38 && ops[ip + 4] == 22 && ops[ip + 5] == 12) {
+                Int slot = operands[ip + 1];
+                Int cid = operands2[ip + 1];
+                if (operands[ip + 2] == o0 && cid >= 0 && operands[ip + 3] == slot && operands2[ip + 3] == cid) {
+                    fop = 16;
+                    fa = o0;
+                    fb = slot;
+                    fc = cid;
+                    fnext = ip + 6;
+                }
+            }
+        }
+
+        // 11: FOP_FIELD_CMP_CONST_JUMP [5 or 6 ops]
+        if (fop == 0 && op0 == 3 && ip + 5 <= codeLen) {
+            if (ops[ip + 1] == 38 && operands2[ip + 1] >= 0 && ops[ip + 2] == 0 && (ops[ip + 3] == 26 || ops[ip + 3] == 28)) {
+                Int ci = operands[ip + 2];
+                if (isNumericConst(constKinds, ci)) {
+                    var jIdx = ip + 4;
+                    if (ops[jIdx] == 30 && ip + 6 <= codeLen) {
+                        jIdx += 1;
+                    }
+                    if (ops[jIdx] == 32) {
+                        Int patLen = jIdx - ip + 1;
+                        if (noInnerJumps(jumpTargetCounts, ip, patLen - 1) && jumpTargetCounts[jIdx] <= 1) {
+                            Int cid = operands2[ip + 1];
+                            fop = 11;
+                            fa = o0;
+                            fb = operands[ip + 1];
+                            fc = ci;
+                            fd = operands[jIdx];
+                            if (ops[ip + 3] == 26) {
+                                fe = -1 - cid;
+                            } else {
+                                fe = cid;
+                            }
+                            fnext = ip + patLen;
+                            Int scIp = ip + patLen;
+                            if (scIp + 1 < codeLen && jumpTargetCounts[scIp] == 0 && jumpTargetCounts[scIp + 1] == 0 && ops[scIp] == 0 && ops[scIp + 1] == 31) {
+                                Int cTrue = operands[scIp];
+                                Int scTarget = operands[scIp + 1];
+                                if (cTrue >= 0 && cTrue < constKinds.length && constKinds[cTrue] == 1 && constInts[cTrue] == 1) {
+                                    if (scTarget >= 0 && scTarget + 1 < codeLen && ops[scTarget] == 32) {
+                                        fnext = scTarget + 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 13: FOP_MUL_ADD_CONST_RETURN [6 ops]
+        if (fop == 0 && op0 == 3 && ip + 6 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 6)) {
+            if (ops[ip + 1] == 0 && ops[ip + 2] == 19 && ops[ip + 3] == 0 && ops[ip + 4] == 17 && ops[ip + 5] == 56) {
+                Int c1 = operands[ip + 1];
+                Int c2 = operands[ip + 3];
+                if (c1 >= 0 && c1 < constKinds.length && constKinds[c1] == 2 && c2 >= 0 && c2 < constKinds.length && constKinds[c2] == 2) {
+                    fop = 13;
+                    fa = o0;
+                    fb = c1;
+                    fc = c2;
+                    fnext = ip + 6;
+                }
+            }
+        }
+
+        // 12: FOP_ARITH_LOCAL_CONST [3 ops]
+        if (fop == 0 && op0 == 3 && ip + 3 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 3)) {
+            Int ci = operands[ip + 1];
+            Int arithOp = ops[ip + 2];
+            if (ops[ip + 1] == 0 && isNumericConst(constKinds, ci) && (arithOp == 18 || arithOp == 19 || arithOp == 21)) {
+                fop = 12;
+                fa = o0;
+                fb = ci;
+                fc = arithOp;
+                fnext = ip + 3;
+            }
+        }
+
+        // 14: FOP_ADD_POP_STORE_LOCAL [2 or 3 ops]
+        if (fop == 0 && op0 == 17 && ip + 2 <= codeLen) {
+            if (ops[ip + 1] == 4 && noInnerJumps(jumpTargetCounts, ip, 2)) {
+                fop = 14;
+                fa = operands[ip + 1];
+                fnext = ip + 2;
+            } else if (ip + 3 <= codeLen && ops[ip + 1] == 15 && ops[ip + 2] == 4 && noInnerJumps(jumpTargetCounts, ip, 3)) {
+                fop = 14;
+                fa = operands[ip + 2];
+                fnext = ip + 3;
+            }
+        }
+
+        // 15: FOP_COPY_LOCAL [2 or 3 ops]
+        if (fop == 0 && op0 == 3 && ip + 2 <= codeLen) {
+            if (ops[ip + 1] == 4 && noInnerJumps(jumpTargetCounts, ip, 2)) {
+                fop = 15;
+                fa = o0;
+                fb = operands[ip + 1];
+                fnext = ip + 2;
+            } else if (ip + 3 <= codeLen && ops[ip + 1] == 31 && operands[ip + 1] == ip + 2 && ops[ip + 2] == 4 && jumpTargetCounts[ip + 1] == 0 && jumpTargetCounts[ip + 2] == 1) {
+                fop = 15;
+                fa = o0;
+                fb = operands[ip + 2];
+                fnext = ip + 3;
+            }
+        }
+
+        // 18: FOP_RETURN_LOCAL [2 ops]
+        if (fop == 0 && op0 == 3 && ip + 2 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 2)) {
+            if (ops[ip + 1] == 56) {
+                fop = 18;
+                fa = o0;
+                fnext = ip + 2;
+            }
+        }
+
+        // 19: FOP_RETURN_CONST [2 ops]
+        if (fop == 0 && op0 == 0 && ip + 2 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 2)) {
+            if (isValidConst(constKinds, o0) && ops[ip + 1] == 56) {
+                fop = 19;
+                fa = o0;
+                fnext = ip + 2;
+            }
+        }
+
+        // 20: FOP_LOAD_LOCAL_LOCAL [2 ops]
+        if (fop == 0 && op0 == 3 && ip + 2 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 2)) {
+            if (ops[ip + 1] == 3) {
+                fop = 20;
+                fa = o0;
+                fb = operands[ip + 1];
+                fnext = ip + 2;
+            }
+        }
+
+        // 35: FOP_STR_CONCAT_STORE [4 ops]
+        if (fop == 0 && op0 == 35 && o0 == strNativeIndex && o02 == 1 && ip + 4 <= codeLen && noInnerJumps(jumpTargetCounts, ip, 4)) {
+            if (ops[ip + 1] == 17 && ops[ip + 2] == 13 && ops[ip + 3] == 4) {
+                Int ct = operands[ip + 2];
+                if (ct >= 0 && ct < constSimpleType.length && constSimpleType[ct] == 4) {
+                    fop = 35;
+                    fa = operands[ip + 3];
+                    fnext = ip + 4;
+                }
+            }
+        }
+
+        // 21..32: Single fast ops (and 2-op CopyValue+StoreLocal)
+        if (fop == 0) {
+            if (op0 == 3) {
+                fop = 21;
+                fa = o0;
+            } else if (op0 == 15 && ip + 2 <= codeLen && ops[ip + 1] == 4 && noInnerJumps(jumpTargetCounts, ip, 2)) {
+                fop = 22;
+                fa = operands[ip + 1];
+                fb = 1;
+                fnext = ip + 2;
+            } else if (op0 == 4) {
+                fop = 22;
+                fa = o0;
+                fb = 0;
+            } else if (op0 == 0 && isValidConst(constKinds, o0)) {
+                fop = 23;
+                fa = o0;
+            } else if (op0 == 57) {
+                fop = 24;
+            } else if (op0 == 31) {
+                fop = 25;
+                fnext = o0;
+            } else if (op0 == 32) {
+                fop = 26;
+                fd = o0;
+            } else if (op0 == 17 || op0 == 18 || op0 == 21 || op0 == 22 || op0 == 26 || op0 == 28) {
+                fop = 27;
+                fa = op0;
+            } else if (op0 == 33) {
+                fop = 29;
+                fa = o0;
+                fb = o02;
+            } else if (op0 == 64) {
+                fop = 31;
+                fa = o02;
+            } else if (op0 == 56) {
+                fop = 32;
+            }
+        }
+
+        program.ops.add(fop);
+        program.a.add(fa);
+        program.b.add(fb);
+        program.c.add(fc);
+        program.d.add(fd);
+        program.e.add(fe);
+        program.next.add(fnext);
+    }
+
+    populateLeafFunctions(module, constKinds, program);
+    return program;
+}

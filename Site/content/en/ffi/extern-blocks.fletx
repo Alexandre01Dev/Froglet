@@ -1,0 +1,77 @@
+// covers: ffi.constants ffi.extern-as-name ffi.extern-functions
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/index", "reference/items/extern"]}>
+        <p>
+            An <code>extern</code> declaration binds a Froglet function signature to a symbol in a native library through
+            the C ABI. Because every systems language can export C symbols, the same mechanism calls C, C++ (through an <code>extern "C"</code> shim), Rust (<code>#[no_mangle] extern "C"</code>), Zig and Go. The formal syntax and
+            every compile-time check live in <Xref page="reference/items/extern">the extern reference</Xref>; this page
+            walks through how to structure a real binding module.
+        </p>
+
+        <h2>One function or a block</h2>
+        <p>
+            A single function is written on one line: <code>extern "m" fun cos(x: Float): Float</code>. On the VM it
+            compiles to a single <code>CallExtern</code> instruction; typed IL and native C emit direct calls to the same
+            symbol (<Xref page="internals/15-ffi">FFI glue</Xref>). An extern behaves like any other Froglet function: it
+            supports named arguments, constant default parameters, compile-time and runtime contract checks, and use as a
+            function value.
+        </p>
+        <p>
+            When a module binds more than one symbol from the same library, group them in an <code>extern "lib" {"{ … }"}</code> block.
+            A block holds functions, named constants and <Xref page="ffi/handles">handle</Xref> declarations in one place,
+            and <code>export extern "lib" {"{ … }"}</code> exports every member (or mark individual members with <code>export</code>).
+        </p>
+        <Example id="ffi/extern-blocks/math-block"/>
+        <p>
+            Every project with a <code>project.pad</code> manifest must list each library it calls with a <code>native</code> line (<code>native m</code> above), or the compiler refuses the declaration with <Diag code="FLET1851"/>. See <Xref page="ffi/native-libraries">Linking native libraries</Xref> for host and
+            package opt-in rules.
+        </p>
+
+        <h2>Renaming symbols with as</h2>
+        <p>
+            C symbols often carry a library prefix (<code>sqlite3_step</code>) or clash with a Froglet name. Appending <code>as "foreignName"</code> binds a Froglet function name to a different symbol in the library, as <code>absVal</code> binds <code>fabs</code> in the example above.
+        </p>
+        <p>
+            The same <code>as</code> clause works for mobile platform externs
+            (<Xref page="ffi/swift-kotlin">Swift and Kotlin glue</Xref>, <Xref page="platforms/expect-actual">expect,
+            actual and @platform</Xref>):
+        </p>
+        <Code text={"extern \"kotlin:dev.froglet.haptics.FrogletHaptics\" fun kotlinVibrate(milliseconds: Int32): Bool as \"vibrate\"\nextern \"swift:FrogletHaptics\" fun swiftVibrate(milliseconds: Int32): Bool as \"vibrate\""}/>
+        <p>
+            With <code>swift:</code> externs, the Froglet parameter names also become the Swift argument labels
+            (<code>vibrate(milliseconds:)</code>).
+        </p>
+
+        <h2>Constants inside a block</h2>
+        <p>
+            C headers define status codes, flags and sentinel pointers with <code>#define</code> or <code>enum</code>.
+            Inside an extern block, <code>const NAME: Type = literal</code> declares them beside the functions that use
+            them:
+        </p>
+        <Code text={"extern \"sqlite3\" {\n    const SQLITE_OK: Int32 = 0\n    const SQLITE_ROW: Int32 = 100\n    const SQLITE_DONE: Int32 = 101\n    const SQLITE_TRANSIENT: Pointer = -1\n}"}/>
+        <ul>
+            <li>A constant is inlined as a literal at every use and is never a variable: assigning to it is <Diag code="FLET1206"/>, a local variable of the same name shadows it, and it exists even in modules that
+                cannot run top-level code.</li>
+            <li>Allowed types are <code>Bool</code>, any number type, <code>String</code> and <code>Pointer</code>. The
+                value must be a literal in range (a negated number is allowed); expressions, out-of-range values,
+                unsupported types and duplicates are <Diag code="FLET1861"/>.</li>
+            <li>A <code>Pointer</code> constant takes a non-zero integer literal naming a sentinel address such as <code>SQLITE_TRANSIENT</code> (<code>-1</code>). Zero is <code>NULL</code>, which is written <code>null</code> for a <code>Pointer?</code> parameter.</li>
+            <li><code>export const</code> is refused (<Diag code="FLET1861"/>): extern constants stay private to the
+                binding module while the facade exports the public Froglet API.</li>
+        </ul>
+
+        <h2>Crossing records and lists</h2>
+        <p>
+            Records whose fields are all scalar numbers or <code>Bool</code> cross by value as C structs, and exact-width <code>{"List<T>"}</code> parameters cross as two C arguments (pointer and <code>size_t</code> count) on
+            every backend. For the full type table, see <Xref page="ffi/types">Type mapping across the boundary</Xref>.
+        </p>
+        <Note>
+            Keep the raw <code>extern</code> block private inside one module and expose a small Froglet facade on top:
+            handles for owned pointers, <code>Result</code> for error codes, and <code>free</code> clauses for owned
+            strings. That way callers never see raw pointers or C error codes.
+        </Note>
+    </Page>;
+}

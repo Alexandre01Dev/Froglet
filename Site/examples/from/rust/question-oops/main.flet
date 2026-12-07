@@ -1,0 +1,12 @@
+// ? works on a Result only. On a nullable value, use ?? (or a test).
+fun firstOf(names: List<String>): String? {
+    if (names.length == 0) {
+        return null
+    }
+    return names[0]
+}
+
+fun greet(names: List<String>): Result<String, String> {
+    var name = firstOf(names)?
+    return Ok("hello ${name}")
+}

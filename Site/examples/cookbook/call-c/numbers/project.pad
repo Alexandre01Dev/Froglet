@@ -1,0 +1,5 @@
+project numbers {
+    include std
+    native c
+    native m
+}

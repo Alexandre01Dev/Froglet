@@ -1,0 +1,7 @@
+error FLET1215: Cannot assign a value of type 'PersistentList<Int>' to variable 'floats' of type 'PersistentList<Float>'.
+  --> main.flet:2:32
+  |
+2 | PersistentList<Float> floats = ints
+  |                                ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1215 shows why, with an example and its fix.

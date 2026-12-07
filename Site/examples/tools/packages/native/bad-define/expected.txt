@@ -1,0 +1,3 @@
+error: Failed
+  The project.pad manifest is invalid:
+    project.pad:4 Invalid definition '-D-O3': expected -DNAME or -DNAME=value, a C identifier and a value of letters, digits and _ . + -.

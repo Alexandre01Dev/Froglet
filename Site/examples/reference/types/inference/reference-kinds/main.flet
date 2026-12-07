@@ -1,0 +1,6 @@
+record Point { x: Int, y: Int }
+var p = Point(x: 1, y: 2)
+var names = ["Kat"]
+var wait = 2s
+var label = "pond"
+print(p.x + p.y, names.length, wait, label.length)

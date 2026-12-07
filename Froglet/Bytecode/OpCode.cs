@@ -115,5 +115,13 @@ public enum OpCode : byte
     /// stack unchanged; the compiler follows the guard with a <see cref="CheckType"/> against the same type, which
     /// narrows the value for the typed tiers and can no longer fail.
     /// </summary>
-    CastType
+    CastType,
+
+    /// <summary>
+    /// The value half of <c>for (key, value in map)</c>: pops the expected version, the index and the map, as
+    /// <see cref="GetIterationItem"/> does, and pushes the value of the entry whose key GetIterationItem gives at that
+    /// index (FLET2504 when the map changed since the version was taken). Only a Map, SortedMap or PersistentMap
+    /// has values; anything else fails with FLET2503.
+    /// </summary>
+    GetIterationValue
 }

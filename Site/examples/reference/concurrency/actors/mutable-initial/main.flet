@@ -1,0 +1,25 @@
+import std.actors.{ Reply, Supervisor, Strategy, spawn, send, call, answer }
+
+enum Log { Add(String), Fail, Read(Reply<Int>) }
+
+async fun keep(lines: List<String>, message: Log): List<String> {
+    match (message) {
+        Log.Add(line) => { lines.add(line) }
+        Log.Fail => { throw Error("BOOM", "asked to fail") }
+        Log.Read(reply) => { answer(reply, lines.length) }
+    }
+    return lines
+}
+
+fun main() {
+    var logs = Supervisor("logs", Strategy.OneForOne)
+    List<String> start = []              // mutable: shared, not copied, on restart
+    var log = spawn(name: "log", initial: start, handle: keep, supervisor: logs)
+    await send(log, Log.Add("one"))
+    await send(log, Log.Add("two"))
+    await send(log, Log.Fail)            // restarted "from" start...
+    Int count = await call<Log, Int>(log, fun(reply) => Log.Read(reply))
+    print("lines after the restart:", count)   // ...which still holds two lines
+    logs.stop()
+}
+main().detach()

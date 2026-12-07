@@ -360,6 +360,32 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>
+    /// Whether <c>for (key, value in collection)</c> may name two variables over this collection type, and the
+    /// value's type: a Map (ReadMap included), a SortedMap or a PersistentMap yields each entry's key and value. A
+    /// collection whose type is not known statically (<c>Any</c>, a bare <c>Map</c>) is accepted with an
+    /// <c>Any</c> value and checked when the loop runs.
+    /// </summary>
+    private static bool TryGetIterationValueType(string collectionType, out string valueType)
+    {
+        if (FletTypeFacts.TryGetMapTypes(collectionType, out _, out valueType) ||
+            FletTypeFacts.TryGetKeyedCollectionType(collectionType, out _, out _, out valueType))
+        {
+            return true;
+        }
+
+        valueType = FletTypeFacts.Any;
+        return FletTypeFacts.GetRuntimeTypeName(collectionType) is FletTypeFacts.Any or FletTypeFacts.Map;
+    }
+
+    /// <summary>FLET1473: <c>for (a, b in …)</c> over a collection that yields one item per step.</summary>
+    private void ReportTwoNamesOverItems(string collectionType, TextSpan span) =>
+        Report(
+            "FLET1473",
+            $"'{collectionType}' yields one item per step, so its for-in names one variable. Only a Map, SortedMap " +
+            "or PersistentMap yields a key and a value: for (key, value in map).",
+            span);
+
+    /// <summary>
     /// What a collection method returns, where the native declaration says only Any or the bare collection: the
     /// element a pop yields, the value a PersistentMap lookup yields, and, for a persistent update, a collection of
     /// the receiver's own type.

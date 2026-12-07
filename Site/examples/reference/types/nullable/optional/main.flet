@@ -1,0 +1,13 @@
+fun find(names: List<String>, start: String): Optional<String> {
+    for (name in names) {
+        if (name.startsWith(start)) { return Optional<String>(name) }
+    }
+    return Optional<String>()
+}
+
+var found = find(["Kat", "Lily"], "L")
+var lost = find(["Kat"], "Z")
+print(found.hasValue, found.value, lost.hasValue, lost.orElse("nobody"))
+String? plain = found
+Optional<String> again = plain
+print("${plain} ${again}", typeOf(found))

@@ -1,0 +1,4 @@
+List<Int> scores = [1, 2]
+ReadList<Int> view = scores
+List<Int> again = view
+ReadList raw = scores

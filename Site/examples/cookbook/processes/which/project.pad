@@ -1,0 +1,4 @@
+project tools {
+    include std
+    capability process "Runs git and the build tools."
+}

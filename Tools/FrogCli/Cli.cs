@@ -5,6 +5,7 @@ using Froglet.Extensions;
 using Froglet.Fory;
 using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.Packages.Native;
 using Froglet.Packages.Projects;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
@@ -858,6 +859,10 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 using RegistryScope packScope = new(OpenRegistry(project));
                 (packLines, bumpWarning) = await CheckPack(preview, packScope.Registry);
             }
+            // The commit and tag it is published from, when the manifest names its repository (Docs/PACKAGES.md).
+            FrogGitSourceProbeResult source = project.Package.Repository is null || _args.Flag("no-source")
+                ? new(null, null)
+                : await FrogGitSourceProbe.ReadAsync(project.Directory, preview.Version);
             if (_args.Flag("dry-run"))
             {
                 loader.Complete(success: true);
@@ -867,6 +872,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                              $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {preview.Integrity[..19]}…"),
                     _out.Dim(examples > 0 ? $"{FrogFormat.Count(examples, "runnable example", "runnable examples")} checked" : "no runnable example"),
+                    .. SourceLines(source),
                     .. AiSkillLines(preview.AiSkills),
                     .. preview.Files.Select(file => "  " + file)
                 ];
@@ -879,9 +885,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             using RegistryScope scope = new(OpenRegistry(project));
             loader.Report(0.6, "Uploading", DisplayRegistry(scope.Registry));
             byte[]? signingKey = SigningKey();
-            FrogPublishedVersion published = signingKey is null
-                ? await FrogPublisher.PublishAsync(preview, scope.Registry, Token(scope.Registry))
-                : await FrogPublisher.PublishSignedAsync(preview, scope.Registry, Token(scope.Registry), signingKey);
+            FrogPublishedVersion published = await FrogPublisher.PublishAsync(preview, scope.Registry, Token(scope.Registry), signingKey, source.Source);
             loader.Complete(success: true);
             Succeed($"Published {preview.Name} {published.Version}",
             [
@@ -889,6 +893,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                          $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {published.Integrity[..19]}…"),
                 published.Signature is { } signature ? _out.Dim("signed by " + signature.KeyId) : _out.Dim("unsigned (frog key generate)"),
+                .. SourceLines(source),
                 .. packLines,
                 _checkedExamples > 0 ? _out.Dim($"{FrogFormat.Count(_checkedExamples, "runnable example", "runnable examples")} checked") : _out.Dim("no runnable example"),
                 .. AiSkillLines(preview.AiSkills),
@@ -900,6 +905,15 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         foreach (string warning in preview.Warnings)
             Warn(warning);
         return 0;
+    }
+
+    /// <summary>The commit and tag a publish records, or why it records none.</summary>
+    private IEnumerable<string> SourceLines(FrogGitSourceProbeResult probe)
+    {
+        if (probe.Source is { } source)
+            yield return _out.Dim("from " + (source.Tag is null ? "" : $"tag {source.Tag}, ") + $"commit {source.Commit?[..12]}");
+        else if (probe.Note is { } note)
+            yield return _out.Yellow(note);
     }
 
     /// <summary>One line per AI skill an archive carries, with what its review flagged.</summary>

@@ -1,0 +1,21 @@
+include std.json as json;
+
+// Read a few values out of a large answer without declaring its shape.
+var answer = "{\"page\": 2, \"results\": [{\"id\": 7, \"name\": \"lily\", \"price\": 2.5, \"tags\": [\"pond\"]}, {\"id\": 9, \"name\": \"reed\", \"price\": 4, \"stock\": null}, {\"id\": 12, \"name\": \"moss\"}], \"next\": \"/items?page=3\"}"
+
+var doc = json.parse(answer)
+var total = 0.0
+List<String> unpriced = []
+var results = doc.get("results")
+if (results != null) {
+    for (item in results.items()) {
+        var price = item.get("price")
+        if (price != null && price.isNumber) {
+            total += price.float
+        } else {
+            unpriced.add(item.get("name")?.text ?? "?")
+        }
+    }
+}
+print("page", doc.get("page")?.int ?? 1, "total", total, "without a price:", unpriced)
+print("next:", doc.get("next")?.text ?? "none")

@@ -1,0 +1,4 @@
+project example {
+    include std
+    native c
+}

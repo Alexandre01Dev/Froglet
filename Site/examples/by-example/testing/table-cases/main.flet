@@ -1,0 +1,24 @@
+// One test, many cases: a list of records and a loop.
+record Case { text: String, expected: Int }
+
+fun vowels(text: String): Int {
+    var count = 0
+    for (i in 0..text.length) {
+        if ("aeiou".contains(text.substring(i, 1).toLower())) {
+            count += 1
+        }
+    }
+    return count
+}
+
+List<Case> cases = [
+    Case(text: "", expected: 0),
+    Case(text: "frog", expected: 1),
+    Case(text: "AQUA", expected: 3),
+    Case(text: "rhythm", expected: 0)
+]
+for (c in cases) {
+    var got = vowels(c.text)
+    assert(got == c.expected, "vowels(\"${c.text}\") gave ${got}, expected ${c.expected}")
+}
+print(cases.length, "cases pass")

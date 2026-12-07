@@ -1,0 +1,88 @@
+// covers: language.studio.use-qualified-imports
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/names/modules"]}>
+        <p>
+            A module included with an alias keeps its names behind that alias: <code>math.isOdd(3)</code>,
+            a type <code>models.Player</code>, a variant <code>math.Dir.South</code>, an
+            event <code>combat.damaged</code>. This page says where such qualified names may stand, how a type is
+            imported by its own name, and what <code>use</code> does. Paths, <code>import</code> and <code>include</code> are
+            in <Xref page="reference/names/modules">Modules, import and include</Xref>.
+        </p>
+        <Code text={"qualifiedName = identifier \".\" identifier { \".\" identifier } ;\nqualifiedType = qualifiedName [ typeArguments ] ;"}/>
+
+        <h2>Qualified functions</h2>
+        <ul>
+            <li><code>alias.f(...)</code> calls an exported function of the module, source or native: <code>include std as standard</code> makes <code>standard.print</code>.</li>
+            <li><code>alias.f</code> without a call is a function value, as the name of a function is
+                (<Xref page="reference/types/functions">Function types</Xref>).</li>
+            <li>A name the module does not export is <Diag code="FLET1204"/> for a call.</li>
+        </ul>
+        <Example id="reference/names/qualified/functions"/>
+
+        <h2>Qualified types</h2>
+        <ul>
+            <li><code>alias.Type</code> stands wherever a type may: a declaration, a parameter, a result, a type
+                argument (<code>{"List<models.Player>"}</code>), a nullable type (<code>models.Player?</code>), a type
+                test (<code>is models.Player</code>), and after <code>extends</code>.</li>
+            <li><code>alias.Type(...)</code> constructs one, and <code>alias.Type.member</code> reaches its static
+                members.</li>
+            <li>The type keeps the identity of its declaration, on every tier. <code>typeOf</code> gives the
+                declared name without the alias: <code>Player</code>.</li>
+            <li>An unknown <code>alias.Type</code> is <Diag code="FLET1214"/>. A type included under an alias is not
+                reachable by its bare name (<Diag code="FLET1214"/>, <Diag code="FLET1204"/>).</li>
+        </ul>
+        <Example id="reference/names/qualified/types"/>
+        <Example id="reference/names/qualified/not-in-scope"/>
+        <Example id="reference/names/qualified/unknown-member"/>
+
+        <h2>Importing a type by name</h2>
+        <p>
+            A type is imported like a function: <code>import models.player.Player</code>, <code>{"import models.player.{Player}"}</code>, <code>import models.player.*</code>,
+            or <code>include models.player</code> without an alias. It is then
+            written without a qualifier, with its constructor and static members.
+        </p>
+        <Example id="reference/names/qualified/type-import"/>
+
+        <h2>Enums</h2>
+        <ul>
+            <li>A variant value is written <code>alias.Enum.Variant</code>, and a record's <code>with</code> works on a
+                qualified record as on any other.</li>
+            <li>In a <code>match</code> on a value of a qualified enum, the patterns name the variants bare
+                (<code>North</code>). A qualified pattern, <code>math.Dir.North</code>, is a syntax error, and the
+                enum's own name, <code>Dir.North</code>, is <Diag code="FLET1253"/>. Patterns are
+                in <Xref page="reference/patterns">Patterns</Xref>.</li>
+        </ul>
+        <Example id="reference/names/qualified/enums"/>
+        <Example id="reference/names/qualified/enum-pattern"/>
+
+        <h2>Events</h2>
+        <p>
+            An event declared in a module is handled through its alias, <code>{"on combat.damaged(amount) { ... }"}</code>,
+            in the entry file. Only the module that declares it may emit it: <code>emit combat.damaged(3)</code> in
+            another file is <Diag code="FLET1267"/>. Without the alias the name is unknown
+            (<Diag code="FLET1262"/>).
+        </p>
+        <Example id="reference/names/qualified/events"/>
+        <Example id="reference/names/qualified/emit-elsewhere"/>
+
+        <h2>use</h2>
+        <p>
+            <code>use vendor.feature</code> activates, for one file, a language extension the project has
+            installed and authorized: new keywords and shapes compiled from a package. It is written at module scope
+            (<Diag code="FLET1309"/>) and emits no code. A feature that is not installed
+            is <Diag code="FLET1601"/>; a keyword of an installed feature that the file did not activate reports
+            the <code>use</code> line to add (<Diag code="FLET1709"/>). Packages and their features are described
+            in <Xref page="workbench/extension-packages">Extension packages</Xref>.
+        </p>
+        <Example id="reference/names/qualified/use-unknown"/>
+
+        <h2>Tiers</h2>
+        <p>
+            Qualified names are resolved before any tier sees the program. The examples above give the same output
+            on the VM and on typed IL.
+        </p>
+    </Page>;
+}

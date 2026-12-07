@@ -355,6 +355,7 @@ public sealed class ManifestDocumentAnalyzer : IDocumentLanguageAnalyzer
         new("license", CompletionEntryKind.Property, "license MIT", "an SPDX licence expression."),
         new("authors", CompletionEntryKind.Property, "author A", "the authors: `authors = [\"A\", \"B\"]`."),
         new("repository", CompletionEntryKind.Property, "repository <url>", "where the source lives."),
+        new("homepage", CompletionEntryKind.Property, "homepage <url>", "the package's web page, if not its repository."),
         new("keywords", CompletionEntryKind.Property, "keywords a b", "search words of the registry: `keywords = [\"a\", \"b\"]`."),
         new("registry", CompletionEntryKind.Property, "registry <url>", "the registry dependencies come from, unless they name another one: `registry = \"https://frogpkg.example.org\"`."),
         new("registries", CompletionEntryKind.Module, "registry <name> <url>", "other registries some dependencies come from, by name: `registries { work = \"https://pkg.example.com\" }`; a dependency then says `{ version = \"^1.0\", registry = work }`."),

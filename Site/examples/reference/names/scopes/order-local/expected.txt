@@ -1,0 +1,7 @@
+error FLET1204: Undefined function 'helper'.
+  --> main.flet:2:13
+  |
+2 |     var r = helper(1)
+  |             ^^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1204 shows why, with an example and its fix.

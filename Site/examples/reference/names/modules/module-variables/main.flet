@@ -1,0 +1,4 @@
+import scores.board.add
+
+add(3)
+print(add(4))

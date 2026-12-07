@@ -1,0 +1,6 @@
+Item                  Qty    Total
+flies                  12     3.00
+lily pad                1    14.50
+pond water (litre)     30     3.00
+----------------------------------
+Sum                          20.50

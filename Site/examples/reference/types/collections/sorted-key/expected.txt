@@ -1,0 +1,7 @@
+error FLET1249: A SortedSet keeps its keys in order, so its key type must be a number type or String, not 'Bool'.
+  --> main.flet:1:11
+  |
+1 | SortedSet<Bool> flags = SortedSet()
+  |           ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

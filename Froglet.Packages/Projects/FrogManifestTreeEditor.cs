@@ -16,7 +16,7 @@ internal static class FrogManifestTreeEditor
     /// <summary>The order new top-level entries are placed in: an entry goes after the last one listed before it.</summary>
     public static IReadOnlyList<string> CanonicalOrder { get; } =
     [
-        "version", "froglet", "description", "license", "authors", "repository", "keywords", "registry", "edition",
+        "version", "froglet", "description", "license", "authors", "repository", "homepage", "keywords", "registry", "edition",
         "targets", "platforms", "startup", "include", "forbid", "capabilities", "grant", "capability", "native",
         "extensions", "features", "dependencies", "upstream", "blackbox", "app", "ios", "android", "macos", "windows",
         "linux", "mods"

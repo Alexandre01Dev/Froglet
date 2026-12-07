@@ -1,0 +1,5 @@
+strict;
+
+Int count = 2
+if (count) { print("a statement still tests truth") }
+print(if (count) "some" else "none")

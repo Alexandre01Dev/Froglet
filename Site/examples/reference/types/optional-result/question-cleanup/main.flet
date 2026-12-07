@@ -1,0 +1,13 @@
+fun fail(): Result<Int, String> { return Err("no") }
+
+fun work(): Result<Int, String> {
+    defer print("defer runs")
+    try {
+        var x = fail()?
+        return Ok(x)
+    } finally {
+        print("finally runs")
+    }
+}
+
+print(work())

@@ -1,0 +1,8 @@
+class SaveError extends Error {
+    String slot
+}
+class LoadError extends Error {
+    String path
+}
+print(SaveError("slot-1").message)
+print(LoadError("level.json").message)

@@ -751,7 +751,7 @@ public sealed partial class CBackendTests
     {
         if (FindCCompiler() is not { } compiler)
             return;
-        // Every power of two, and random doubles: the runtime's formatter against double.ToString("G").
+        // Every power of two, and random doubles: the runtime's formatter against the shortest round trip (FletFloatText).
         Random random = new(20261121);
         List<double> values = [];
         for (int exponent = -1074; exponent <= 1023; exponent++)
@@ -765,7 +765,7 @@ public sealed partial class CBackendTests
             double.MaxValue, 1e15, 1e16, 1e17, 0.0001, 0.00001, 56210138090652800.0]);
 
         string expected = string.Join("\n", values.Select(value =>
-            value.ToString("G", System.Globalization.CultureInfo.InvariantCulture)));
+            Froglet.Runtime.FletFloatText.Shortest(value)));
         string program = """
             #include "froglet-rt.h"
             #include <stdio.h>

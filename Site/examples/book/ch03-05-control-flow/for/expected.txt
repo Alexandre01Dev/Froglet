@@ -8,5 +8,7 @@ once 0
 once 1
 word frog
 word toad
+key frog
+key toad
 frog 3
 toad 5

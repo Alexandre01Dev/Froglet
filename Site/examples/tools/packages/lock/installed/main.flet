@@ -1,0 +1,3 @@
+// words is found in .frog/packages/words: the manifest declares it and frog.lock pins it.
+import words.{shout};
+print(shout("ribbit"));

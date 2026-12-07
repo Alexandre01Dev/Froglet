@@ -1,0 +1,31 @@
+// A trait is an interface; a type says which ones it implements, in its declaration.
+interface Describe {
+    fun describe(): String
+}
+
+struct Point : Describe {
+    var x: Int = 0
+    var y: Int = 0
+
+    fun describe(): String {
+        return "(${this.x}, ${this.y})"
+    }
+}
+
+class Pond : Describe {
+    var frogs: Int = 0
+
+    fun describe(): String {
+        return "a pond with ${this.frogs} frogs"
+    }
+}
+
+// &dyn Describe: a parameter of the interface type takes any of them.
+fun show(item: Describe) {
+    print(item.describe())
+}
+
+show(Point())
+var pond = Pond()
+pond.frogs = 3
+show(pond)

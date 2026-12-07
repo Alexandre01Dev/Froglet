@@ -1,0 +1,2 @@
+Int score = 3
+print("score: " + score)

@@ -1,0 +1,89 @@
+// covers: ffi.c-abi-entry-points-low-level interop-dotnet.host-builder language.module-providers
+// covers: language.modules.generated-module-providers platforms.host-builder-for-platform
+include std.dom;
+import site.{Page, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/c-library", "ffi/c-abi"]}>
+        <p>
+            You can embed Froglet inside another application in three ways: link a compiled C library from <code>frog build --lib</code> (<Xref page="ffi/c-library">Building a C library from Froglet</Xref>), compile
+            a single low-level native entry point with <code>FletCCompiler</code>, or host the full compiler, VM and
+            typed IL runtime in a .NET process through <code>FletHostBuilder</code>.
+        </p>
+
+        <h2>Choosing an embedding path</h2>
+        <table>
+            <thead>
+                <tr><th>Host</th><th>How it embeds Froglet</th><th>When to use it</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>C, C++, Rust, Swift, Python, Go</td>
+                    <td><code>frog build --lib</code> (<Xref page="ffi/c-abi">ABI 2</Xref>)</td>
+                    <td>Trusted Froglet modules with stable C names, handles, classes and memory controls</td>
+                </tr>
+                <tr>
+                    <td>Custom C/C++ native build</td>
+                    <td><code>FletCCompiler.CompileFunction</code></td>
+                    <td>Calling one compiled Froglet kernel directly without the C library wrapper layer</td>
+                </tr>
+                <tr>
+                    <td>.NET 10 host (games, editors, tools)</td>
+                    <td><code>FletHostBuilder</code> (<Xref page="ffi/dotnet">Froglet and .NET</Xref>)</td>
+                    <td>Dynamic script loading, instruction budgets, custom host modules, analyzers and providers</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h2>Low-level C entry points</h2>
+        <p>
+            Below <code>frog build --lib</code>, <code>FletCCompiler.CompileFunction("kernel")</code> emits a single C
+            translation unit whose entry point (<code>FletCCompilationResult.EntryPointName</code>) is named <code>{"flet_<name>_<function id>"}</code>. Scalar parameters map to their exact C types followed by a
+            trailing <code>FrogletStatus *</code>; a non-<code>NULL</code> <code>status.code</code> reports a Froglet
+            runtime error with the same code and message as the VM. Records and lists at the entry point cross as <code>FrogletValue</code> constructed with the runtime header API (<code>froglet_record_new</code>, …).
+        </p>
+        <p>
+            Compile the emitted unit with any C11 compiler alongside <code>froglet-rt.c</code> (<code>FletCCompiler.RuntimeSource</code> and <code>RuntimeHeaderSource</code>). Because function IDs shift
+            when a module changes, use <code>frog build --lib</code> whenever you need stable public symbol names.
+        </p>
+
+        <h2>Configuring a .NET host with FletHostBuilder</h2>
+        <p>
+            A .NET host builds a <code>FletHost</code> through <code>FletHostBuilder</code>, wiring the runtime's
+            scheduler, clock, worker pool, packages, target platform, capabilities and native-library policy:
+        </p>
+        <Code text={"FletHost host = new FletHostBuilder()\n    .ForPlatform(\"ios\")\n    .AddCapability(\"camera\")\n    .UseScheduler(scheduler)\n    .UseClock(clock)\n    .RunWorkersOn(workerPool)\n    .AllowNativeLibraries(options => options.Map(\"sqlite3\", sqlitePath))\n    .AddPackage(myPackage)\n    .AddForyModules()\n    .Build();"}/>
+        <ul>
+            <li><strong>Target and platform:</strong> <code>ForTarget(name)</code> and <code>ForPlatform(name)</code>
+                select the compilation platform using the same names as <code>{"--target <platform>"}</code>;
+                <code>AddCapability(name)</code> grants a platform capability.</li>
+            <li><strong>Runtime services:</strong> <code>UseScheduler</code>, <code>UseClock</code> and <code>RunWorkersOn</code> connect Froglet's async scheduler, timers and workers to the host's own loop;
+                <code>ReleaseNativeObject</code> releases a host-owned object handle.</li>
+            <li><strong>Packages and codecs:</strong> <code>AddPackage</code> registers bundled packages and <code>AddForyModules</code> wires the optional binary codec modules.</li>
+            <li><strong>GPU hosting:</strong> hosts that run <code>@gpu</code> compute kernels connect their device
+                backend as described in <Xref page="perf/gpu">GPU computing with @gpu</Xref>.</li>
+        </ul>
+
+        <h2>Module providers, directives and analyzers</h2>
+        <p>
+            An embedding host can extend what Froglet projects can <code>include</code> and configure in <code>project.pad</code> without modifying the compiler:
+        </p>
+        <ul>
+            <li><strong>Source module providers (<code>AddSourceModuleProvider</code>):</strong> implement <code>IFletSourceModuleProvider</code> to claim a file extension such as <code>.moss</code> or <code>.kv</code>. A script imports the file with <code>include "styles/main.moss" as s;</code> and
+                receives a typed constant module (<code>FletConstantModule</code>).</li>
+            <li><strong>Generated module providers (<code>AddGeneratedModuleProvider</code>):</strong> implement <code>IFletGeneratedModuleProvider</code> to synthesize Froglet source for a virtual module name
+                (built-in modules such as <code>std.sync</code>, <code>std.actors</code>, <code>std.platform</code> and <code>std.memory</code> use this mechanism). Generated modules compile under a virtual path; provider
+                failures report <Diag code="FLET1286"/> at the requesting <code>include</code>. Declaring input paths,
+                globs and a content hash lets the language server cache the generated source until an input changes.</li>
+            <li><strong>Manifest directive providers (<code>AddManifestDirectiveProvider</code>):</strong> claim custom
+                top-level directives in <code>project.pad</code> (<Xref page="tools/manifest/directives">Every
+                project.pad directive</Xref>).</li>
+            <li><strong>Host analyzers (<code>IFletAnalyzer</code>):</strong> inspect compiled modules and emit custom
+                diagnostics or fixes; scripts can suppress them with <code>@allow(CODE, reason: "…")</code> (<Xref page="reference/items/attributes">Attributes and annotations</Xref>).</li>
+        </ul>
+        <Note>
+            For the full .NET module registration API, <code>.fleti</code> interface files and Roslyn source generators,
+            continue to <Xref page="ffi/dotnet">Froglet and .NET</Xref>.
+        </Note>
+    </Page>;
+}

@@ -30,7 +30,8 @@ public static class FletBytecodeFile
 
     public const int FormatMajor = 1;
 
-    public const int FormatMinor = 0;
+    /// <summary>1: <see cref="OpCode.GetIterationValue"/> (for (key, value in map)).</summary>
+    public const int FormatMinor = 1;
 
     /// <summary>The usual extension of a bytecode file.</summary>
     public const string Extension = ".fletbc";
@@ -109,7 +110,8 @@ public static class FletBytecodeFile
         OpCode.CreateUpvalueReference, OpCode.CallValue, OpCode.FreshLocalCell, OpCode.FreshGlobalCell,
         OpCode.MakeEnum, OpCode.IsEnumVariant, OpCode.GetEnumPayload, OpCode.MakeRecord, OpCode.CopyRecord,
         OpCode.GetRecordField, OpCode.UpdateRecordField, OpCode.CallExtern, OpCode.CreateCollection,
-        OpCode.CreateFuture, OpCode.CompleteFuture, OpCode.CompletedFuture, OpCode.FutureThen, OpCode.CastType
+        OpCode.CreateFuture, OpCode.CompleteFuture, OpCode.CompletedFuture, OpCode.FutureThen, OpCode.CastType,
+        OpCode.GetIterationValue
     ];
 
     /// <summary>The value kinds <see cref="OpCode.CreateCollection"/> may name, by tag. Append only.</summary>

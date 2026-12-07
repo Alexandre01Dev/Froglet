@@ -1,0 +1,9 @@
+// Int / Int is an Int, truncated toward zero (Python's // rounds down instead).
+print(7 / 2, -7 / 2, -7 % 3)
+// A Float on either side gives a Float.
+print(7 / 2.0, Float(7) / 2)
+// Int(x) truncates; toFixed rounds for display.
+print(Int(3.9), (2.0 / 3).toFixed(3))
+// Integers are 64-bit and checked: no silent big numbers, no silent wrap.
+Int big = 9223372036854775807
+print(big)

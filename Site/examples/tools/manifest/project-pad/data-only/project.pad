@@ -1,0 +1,4 @@
+project hello {
+    description = "Built on ${today}"
+    include std
+}

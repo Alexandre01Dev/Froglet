@@ -1,0 +1,25 @@
+include std.dom;
+
+export fun start(): Void {
+    const form = document.getElementById("signup");
+    const handleInput = document.getElementById("handle");
+    const agreeInput = document.getElementById("agree");
+    const feedback = document.getElementById("feedback");
+
+    form.addEventListener("submit", fun(e: Event) {
+        e.preventDefault();
+        const name: String = handleInput.value.trim();
+        const accepted: Bool = agreeInput.checked;
+        const badName = name.length < 3 || name.contains(" ");
+        handleInput.classList.toggle("invalid", badName);
+        feedback.hidden = false;
+
+        if (badName) {
+            feedback.textContent = "Handle must be at least 3 characters with no spaces.";
+        } else if (!accepted) {
+            feedback.textContent = "Please accept the rules first.";
+        } else {
+            feedback.textContent = "Ready to register @" + name + ".";
+        }
+    });
+}

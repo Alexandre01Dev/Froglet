@@ -1,0 +1,14 @@
+record Point { x: Int, y: Int }
+
+// A record is immutable, so it crosses by copy, both ways, without move.
+fun mirror(p: Point): Point {
+    return p with { x: -p.x }
+}
+
+fun main() {
+    var p = Point(x: 3, y: 4)
+    var worker = Worker.spawn(mirror, p)
+    print("sent", p, "got", await worker.join())
+}
+
+main().detach()

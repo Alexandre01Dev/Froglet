@@ -1,0 +1,9 @@
+include std.env as env;
+
+// get answers null for a granted variable that is not set.
+print(env.get("FROG_COLOR") ?? "FROG_COLOR is not set")
+try {
+    print("${env.get("PATH")}")
+} catch (e: Error) {
+    print(e.code, e.message)
+}

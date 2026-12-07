@@ -1,0 +1,94 @@
+// covers: examples.froglet-platforms-tour
+include std.dom;
+import site.{Page, Example, Diag, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/ffi", "by-example/process"]}>
+        <p>
+            One code base runs on Windows, macOS, Linux, Android and iOS. The line <code>platforms</code> of <code>project.pad</code> says which, and every compilation checks the program for each of them, whatever
+            the machine: a case forgotten for iOS is an error on a Windows desktop. Where the systems differ, the
+            code says so in two ways, both decided when compiling: a function with one body per system,
+            marked <code>@platform</code>, and the expression <code>when platform</code>.
+        </p>
+
+        <h2>The repository's tour</h2>
+        <Example id="by-example/platforms/tour"/>
+        <p>
+            The project of <code>Examples/FrogletPlatforms</code> asks for two C libraries, the right to start
+            programs and the device's position. <code>ticks</code> is declared once, without a body, and bound to
+            each system's own counter; <code>kernel</code> answers by family, <code>apple</code> for macOS and
+            iOS. This run was on Windows; Linux prints <code>Linux</code> on the second line. Its
+            function <code>systemName</code> runs each system's own command, <code>ver</code> on Windows.
+        </p>
+
+        <h2>One body per system</h2>
+        <Example id="by-example/platforms/native-counter"/>
+        <p>
+            The <code>abstract</code> function has no body. Each <code>@platform</code> variant gives one, with
+            the <code>extern</code> it calls, and only the variant of the system being built is compiled in. The
+            family <code>unix</code> takes in macOS and Linux. In the tour, both <code>apple</code> and <code>unix</code> cover macOS and iOS, and the more precise <code>apple</code> wins. A system that no
+            variant covers is <Diag code="FLET4122"/> at the declaration, on every machine.
+        </p>
+
+        <h2>Every arm, once</h2>
+        <Example id="by-example/platforms/missing-ios-oops"/>
+        <p>
+            A <code>when platform</code> must cover each platform the project targets: this project
+            says <code>desktop, mobile</code>, and nothing answers for iOS, <Diag code="FLET4140"/>. The program was
+            compiled on Windows, for which it is complete; the check does not wait for an iOS build.
+        </p>
+        <Example id="by-example/platforms/family-overlap-oops"/>
+        <p>
+            Families overlap with the systems they hold: <code>apple</code> is macOS and iOS, so an arm
+            for <code>macos</code> after it names macOS twice, <Diag code="FLET4141"/>. The order of the arms does
+            not matter, and no arm wins over another.
+        </p>
+        <Example id="by-example/platforms/wildcard-nothing"/>
+        <p>
+            The arm <code>_</code> takes every platform that has no arm of its own. When the others already cover
+            all the targets, it covers nothing: the program runs, and the compiler warns
+            with <Diag code="FLET4142"/> on its standard error:
+        </p>
+        <Code text={"warning FLET4142: '_' covers no targeted platform: every one has an arm of its own.\n  --> main.flet:4:5"}/>
+
+        <h2>Asking for what the code uses</h2>
+        <Example id="by-example/platforms/capability-oops"/>
+        <p>
+            Starting the system's programs is a capability: <code>include std.process</code> needs the
+            line <code>{"capability process \"why\""}</code> in <code>project.pad</code>,
+            or it is <Diag code="FLET4202"/> at the include. The tour has the line.
+        </p>
+        <Example id="by-example/platforms/location"/>
+        <p>
+            A device capability is asked for with the reason the user will read. At run
+            time, <code>permissions.status</code> says what the system answers: a desktop asks nothing and
+            answers <code>granted</code>; a phone answers <code>prompt</code> until the user has been asked,
+            then <code>granted</code> or <code>denied</code>.
+        </p>
+        <Example id="by-example/platforms/location-unrequested-oops"/>
+        <p>
+            Without the line, asking for the position does not compile: <Diag code="FLET4205"/>, at the name of
+            the capability.
+        </p>
+
+        <h2>What the systems receive</h2>
+        <p>
+            The reason and the app's identity go into each system's own files.
+            With <code>--print-native-files</code>, <code>frog build</code> prints them; for the project above,
+            among the lines of <code>.frog/build/ios/Info.plist</code>:
+        </p>
+        <Code text={"frog build --target ios --print-native-files .\n    <key>CFBundleIdentifier</key>\n    <string>org.example.weather</string>\n    <key>NSLocationWhenInUseUsageDescription</key>\n    <string>Shows the weather where you are.</string>"}/>
+        <p>
+            and in <code>.frog/build/android/AndroidManifest.xml</code>, the permissions the position needs:
+        </p>
+        <Code text={"frog build --target android --print-native-files .\n  <uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\" />\n  <uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />"}/>
+
+        <p>
+            Every rule of <code>when platform</code>, <code>@platform</code>, <code>expect</code> and <code>actual</code>, with their diagnostics, is in <Xref page="reference/platforms">Platform conditions</Xref>;
+            the platform names and families in <Xref page="platforms/manifest">The platforms line and platform settings</Xref>.
+        </p>
+        <p>
+            More: <Xref page="platforms/index">Platforms</Xref>, <Xref page="platforms/when-platform">when platform</Xref> and <Xref page="platforms/expect-actual">expect, actual and @platform</Xref>; <Xref page="reference/platforms">Platform conditions: expect, actual, when platform</Xref> in the Reference; <Xref page="platforms/mobile">Android and iOS</Xref>; <Xref page="std/permissions">std.permissions</Xref>.
+        </p>
+    </Page>;
+}

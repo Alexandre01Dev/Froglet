@@ -87,8 +87,8 @@ export fun App(): Node {
         </section>
         <section id="FLETJS010">
             <h3><code>FLETJS010</code></h3>
-            <p>{"Reported when the program is compiled. The web build refuses control flow or types the emitter could not rebuild (a compiler bug: please report it)."}</p>
-            <p><strong>Fix.</strong> {"Report it with the program: the emitter should rebuild every program the compiler accepts."}</p>
+            <p>{"Reported when the program is compiled. The web build could not type the module's top-level code or one of its functions for JavaScript; the message names the function and the reason, such as an async body or a value whose type is only known at run time."}</p>
+            <p><strong>Fix.</strong> {"Give the function and its values static types the web build accepts (see the web target's limits), move the code to a module built for another target, or report the program if the compiler accepts it on every other tier."}</p>
             <p>The messages it comes with:</p>
             <ul>
                 <li><code>{"The module's top-level code could not be typed for the web build: …"}</code></li>

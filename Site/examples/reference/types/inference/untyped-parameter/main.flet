@@ -1,0 +1,5 @@
+fun show(value) {
+    return "${value}"
+}
+
+print(show(1), show(null), show([1]))

@@ -1,0 +1,19 @@
+error FLET1231: Cannot reference constant 'limit'.
+  --> main.flet:5:12
+  |
+5 | addTen(ref limit)                    // a constant
+  |            ^^^^^
+
+error FLET1274: Immutable record fields cannot be passed by ref.
+  --> main.flet:6:12
+  |
+6 | addTen(ref s.points)                 // a record field
+  |            ^^^^^^^^
+
+error FLET1231: A ref target must be a variable, field, index, or writable native property.
+  --> main.flet:7:12
+  |
+7 | addTen(ref 4)                        // a value
+  |            ^
+error: Compilation failed: 3 errors
+  → frog check lists every problem of the project without running it.

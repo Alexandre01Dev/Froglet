@@ -1,0 +1,2 @@
+Kat entity 2 2 true
+true true Player entity

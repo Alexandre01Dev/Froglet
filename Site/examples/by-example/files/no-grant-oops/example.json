@@ -1,0 +1,1 @@
+{"id":"by-example/files/no-grant-oops","expectExit":2,"expectCodes":["FLET3006"],"run":false,"reason":"std.fs and std.env exist only on the branch feat/caps-grants, and need the grants of project.pad; the output shown is a run of that branch's frog run"}

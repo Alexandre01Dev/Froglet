@@ -1,0 +1,12 @@
+fun total(values: List<Int>): Int { return values.length }
+fun send(values: List<Int>) {
+    var worker = Worker.spawn(total, move values)    // a parameter: the caller still holds it
+    worker.joinBlocking()
+}
+fun main() {
+    List<Int> numbers = [1, 2]
+    List<Int> alias = numbers
+    var worker = Worker.spawn(total, move numbers)   // alias still refers to it
+    print(await worker.join())
+}
+main().detach()

@@ -1,0 +1,9 @@
+import std.sync.{ Channel }
+
+var inbox = Channel()
+fun listen() {
+    var message = await inbox.receive()
+    print("never printed", message)
+}
+listen().detach()
+print("the top-level code ends; listen still waits")

@@ -1,0 +1,10 @@
+fun blink(): Int {
+    var started = now()
+    await sleep(20ms)
+    print("waited at least 20ms:", now() - started >= 20ms)
+    return 0
+}
+blink().detach()
+var timeout = sleep(5s)
+print("cancelled:", timeout.cancel())    // never completes, holds nothing
+print("cancel a done Future:", Future.resolved(1).cancel())

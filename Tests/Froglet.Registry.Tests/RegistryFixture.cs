@@ -83,7 +83,7 @@ public sealed partial class RegistryFixture : IAsyncDisposable
     /// under docs/, as frog publish packs it, unless <paramref name="docs"/> is false (a frog that predates them).
     /// </summary>
     public byte[] Archive(string name, string version = "1.0.0", string? source = null, string manifestExtra = "",
-        IReadOnlyDictionary<string, string>? files = null, bool docs = true)
+        IReadOnlyDictionary<string, string>? files = null, bool docs = true, IReadOnlyDictionary<string, byte[]>? binaries = null)
     {
         string folder = Path.Combine(Root, "src-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -96,6 +96,12 @@ public sealed partial class RegistryFixture : IAsyncDisposable
             string target = Path.Combine(folder, path);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllText(target, text);
+        }
+        foreach ((string path, byte[] bytes) in binaries ?? new Dictionary<string, byte[]>())
+        {
+            string target = Path.Combine(folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllBytes(target, bytes);
         }
         return docs ? FrogArchive.Pack(folder, FrogDocPackage.Build(folder)) : FrogArchive.Pack(folder);
     }
@@ -128,13 +134,15 @@ public sealed partial class RegistryFixture : IAsyncDisposable
     public static byte[] Manifest(string name, string version = "1.0.0") =>
         Encoding.UTF8.GetBytes($"name {name}\nversion {version}\nlicense MIT\n");
 
-    public async Task<HttpResponseMessage> PublishAsync(string? token, byte[] archive, FrogSignature? signature = null)
+    public async Task<HttpResponseMessage> PublishAsync(string? token, byte[] archive, FrogSignature? signature = null, string? source = null)
     {
         using HttpRequestMessage request = new(HttpMethod.Put, "v1/packages") { Content = new ByteArrayContent(archive) };
         if (token is not null)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (signature is not null)
             request.Headers.TryAddWithoutValidation(FrogSignatures.Header, FrogSignatures.ToHeader(signature));
+        if (source is not null)
+            request.Headers.TryAddWithoutValidation(FrogSources.Header, source);
         return await Http.SendAsync(request);
     }
 

@@ -1,0 +1,79 @@
+// covers: ffi.frog-bind ffi.frog-bind~f
+include std.dom;
+import site.{Page, Code, Note, Upcoming, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["ffi/extern-blocks", "ffi/handles", "ffi/ownership"]}>
+        <p>
+            Writing an <code>extern</code> block by hand for a large C or C++ header is tedious and error-prone. <code>frog bind</code> reads C or C++ headers offline through <code>clang</code> and generates a reviewed
+            Froglet package skeleton — one raw <code>extern</code> block, a rules file recording every ownership and
+            type decision, a facade starter and a C ABI verification file. The full command reference is in <Xref page="tools/frog/bind">frog bind</Xref>; this page explains the workflow, how to steer it with <code>bind.rules</code> and what the branch currently supports.
+        </p>
+
+        <Upcoming branch="claude/frog-bind-96f1ad">
+            <h2>How frog bind works</h2>
+            <p>
+                <code>frog bind</code> runs <code>clang</code> (its JSON AST dump and <code>-E -dD</code> preprocessor
+                output) on the headers you name and writes a package folder:
+            </p>
+            <ul>
+                <li><strong><code>lib_raw.flet</code>:</strong> one <code>extern "lib" {"{ … }"}</code> block with
+                    every bound function, handle, constant and scalar record. Regenerated on every run.</li>
+                <li><strong><code>lib.flet</code>:</strong> a starter Froglet facade over the raw layer, written once
+                    and then owned by you.</li>
+                <li><strong><code>bind.rules</code>:</strong> your settings and explicit overrides at the top, followed
+                    by a marker line and every default decision <code>frog bind</code> took, commented with why.</li>
+                <li><strong><code>abi_check.c</code>:</strong> C static assertions checking every bound type, constant
+                    and function signature against the original headers.</li>
+                <li><strong><code>shim/shim.c</code> or <code>shim/shim.cpp</code>:</strong> generated exported
+                    wrappers when binding header-only libraries, <code>static inline</code> functions, macros or C++
+                    classes.</li>
+            </ul>
+            <p>
+                Headers on the compiler's include path can be referenced by angle-bracket name
+                (<code>{"header <sqlite3.h>"}</code>) so the package does not hardcode a machine-specific folder. Only
+                the package author needs <code>clang</code>; consumers of the published package do not.
+            </p>
+
+            <h2>Steering ownership with bind.rules</h2>
+            <p>
+                C headers do not distinguish owned pointers from borrowed pointers or out-parameters from arrays. <code>frog bind</code> makes conservative defaults and records each one below the marker line in <code>bind.rules</code>. To override a decision, copy the commented line above the marker, edit it and
+                re-run <code>{"frog bind --out <folder>"}</code>:
+            </p>
+            <Code text={"lang c\nlib sqlite3\nheader <sqlite3.h>\nhandle sqlite3 Connection close sqlite3_close_v2\nhandle sqlite3_stmt Prepared close sqlite3_finalize\nparam sqlite3_bind_text arg5 Pointer\nfree sqlite3_expanded_sql sqlite3_free"}/>
+            <p>
+                In CI, run <code>{"frog bind --check --out <folder>"}</code>: it regenerates in memory and fails if
+                any committed file is out of date or if <code>abi_check.c</code> or the shim no longer compiles against
+                the headers.
+            </p>
+
+            <h2>C++ and Rust libraries</h2>
+            <p>
+                With <code>--lang c++</code>, <code>frog bind</code> wraps header-only and class-based C++ libraries
+                through a guarded <code>extern "C"</code> shim: C++ classes become handles with a delete shim, <code>std::string</code>, <code>std::string_view</code>, <code>std::vector</code> and <code>std::span</code> map to pointer + length, C++ exceptions are caught and exposed through <code>{"<lib>_take_error"}</code>, and class/function templates are bound via <code>instantiate</code> rules.
+            </p>
+            <p>
+                Passing <code>--lang rust</code> is refused: bind a Rust crate through its own <code>extern "C"</code> wrapper crate declared with <code>{"native <lib> cargo <folder>"}</code> (<Xref page="tools/packages/native">Packages with native libraries</Xref>).
+            </p>
+
+            <h2>Known gaps on the branch</h2>
+            <Warning>
+                <code>claude/frog-bind-96f1ad</code> is not merged into <code>main</code> yet and has documented gaps
+                that require manual rules or follow-up work:
+            </Warning>
+            <ul>
+                <li>arrays of scalar records by pointer + count, single structs by pointer, and records with non-scalar
+                    fields (<code>const char *</code>, nested records, fixed arrays, <code>void *</code>);</li>
+                <li>C callbacks (currently handled by passing <code>NULL</code> via <code>param … Pointer?</code> rules);</li>
+                <li>output buffers are not automatically marked <code>ref</code>, and <code>uint32_t</code> count/capacity pairs are not merged (unsafe when capacity exceeds the list length);</li>
+                <li>the pointer + <code>size_t</code> heuristic can be fooled by unrelated pairs such as <code>void *user, size_t memory_limit</code>;</li>
+                <li>text or byte buffers returned with an out-length;</li>
+                <li>writes the older <code>froglet.fletproj</code> line format instead of <code>project.pad</code>, uses <code>--lib</code> as the package name rather than a separate <code>--name owner.name</code>, keeps
+                    an absolute header path in <code>bind.rules</code> when passed a path, and does not yet link <code>static inline</code> shims automatically.</li>
+            </ul>
+        </Upcoming>
+        <Note>
+            LilyFrame's own C APIs (<Xref page="lilyframe/c-apis">LilyFrame C APIs</Xref>, <Xref page="lilyframe/c-api-host">host</Xref>, <Xref page="lilyframe/c-api-ui">UI core</Xref> and <Xref page="lilyframe/c-api-jsbridge">JS bridge</Xref>) follow the same thin-raw-layer plus facade pattern.
+        </Note>
+    </Page>;
+}

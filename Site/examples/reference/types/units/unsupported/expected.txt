@@ -1,0 +1,13 @@
+error FLET1247: Operator '/' requires a dimensional value scaled by a number; found 'Duration' and 'Duration'.
+  --> main.flet:2:13
+  |
+2 | var ratio = t / 1s
+  |             ^^^^^^
+
+error FLET1247: Operator '*' requires a dimensional value scaled by a number; found 'Duration' and 'Duration'.
+  --> main.flet:3:12
+  |
+3 | var area = t * t
+  |            ^^^^^
+error: Compilation failed: 2 errors
+  → frog check lists every problem of the project without running it.

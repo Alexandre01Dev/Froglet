@@ -1,0 +1,42 @@
+include std.dom;
+
+record Pkg { name: String, summary: String }
+
+const CATALOG: List<Pkg> = [
+    Pkg(name: "append_log", summary: "Checksummed append-only log"),
+    Pkg(name: "bounded_cache", summary: "Size and age bounded cache folder"),
+    Pkg(name: "paged_list", summary: "List backed by block storage"),
+    Pkg(name: "paged_map", summary: "Map with values paged to disk")
+];
+
+fun render(query: String): Void {
+    const needle = query.trim().toLower();
+    var matches: List<Pkg> = [];
+    for (p in CATALOG) {
+        if (needle.isEmpty || p.name.toLower().contains(needle) || p.summary.toLower().contains(needle)) {
+            matches.add(p);
+        }
+    }
+    const tpl = document.getElementById("pkg-row");
+    const results = document.getElementById("results");
+    if (tpl == null || results == null) {
+        return;
+    }
+    list(results, matches, fun(p: Pkg): String { return p.name; }, fun(p: Pkg): Element {
+        const li = tpl.content.cloneNode(true).firstElementChild;
+        if (li != null) {
+            bind(li, p);
+            return li;
+        }
+        panic("template has no element");
+    });
+    document.getElementById("summary").textContent = str(matches.length) + " of " + str(CATALOG.length) + " packages";
+}
+
+export fun start(): Void {
+    render("");
+    document.getElementById("search").addEventListener("change", fun(e: Event) {
+        const text: String = e.target.value;
+        render(text);
+    });
+}

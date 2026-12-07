@@ -1,0 +1,16 @@
+record Point { x: Int, y: Int }
+enum Shape { Dot, Box(Int, Int) }
+
+fun area(s: Shape): Int {
+    return match (s) {
+        Shape.Dot => 0,
+        Shape.Box(w, h) => w * h
+    }
+}
+
+var total = 0
+for (i in 1..5) {
+    total += area(Shape.Box(i, i + 1))
+}
+var p = Point(x: 3, y: 4)
+print(total, p with { y: 9 }, 9007199254740993 + 1, 7 / 2, 7.0 / 2, "${p.x}")

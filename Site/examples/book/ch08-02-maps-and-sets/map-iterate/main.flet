@@ -3,6 +3,6 @@ votes["kiwi"] = 2
 votes.remove("pear")
 votes["pear"] = 4
 
-for (fruit in votes) {
-    print(fruit, votes[fruit])
+for (fruit, count in votes) {
+    print(fruit, count)
 }

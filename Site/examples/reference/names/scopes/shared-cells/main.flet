@@ -1,0 +1,14 @@
+fun pair(): List<fun(): Int> {
+    var shared = 0
+    var inc = fun(): Int {
+        shared += 1
+        return shared
+    }
+    var read = fun(): Int => shared
+    return [inc, read]
+}
+
+var fs = pair()
+fs[0]()
+fs[0]()
+print(fs[1]())

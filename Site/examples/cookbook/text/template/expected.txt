@@ -1,0 +1,2 @@
+Lily reached the Pond with 1200 points.
+Lily, your rank is {rank}.

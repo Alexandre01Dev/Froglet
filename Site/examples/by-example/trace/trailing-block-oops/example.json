@@ -1,0 +1,1 @@
+{"id":"by-example/trace/trailing-block-oops","expectExit":1,"expectCodes":["FLET1205"]}

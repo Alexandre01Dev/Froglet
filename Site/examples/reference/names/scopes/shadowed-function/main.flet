@@ -1,0 +1,7 @@
+fun size(): Int {
+    return 1
+}
+
+String size = "large"
+print(size)
+print(size())

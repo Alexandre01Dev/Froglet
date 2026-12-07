@@ -1,0 +1,18 @@
+// Three tasks start together; each resumes when its own timer fires.
+async fun after(name: String, wait: Duration) {
+    await sleep(wait)
+    print(name, "wakes up")
+}
+
+fun main() {
+    var slow = after("slow", 300ms)
+    var quick = after("quick", 100ms)
+    var middle = after("middle", 200ms)
+    print("all three started")
+    await slow
+    await quick
+    await middle
+    print("all three done")
+}
+
+main().detach()

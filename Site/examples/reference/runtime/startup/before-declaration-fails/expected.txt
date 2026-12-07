@@ -1,0 +1,6 @@
+error FLET2001: Operator '+' requires numeric operands, found Null and Integer.
+  --> main.flet:2:12
+  |
+2 |     return count + 1
+  |            ^^^^^^^^^
+error: Runtime error

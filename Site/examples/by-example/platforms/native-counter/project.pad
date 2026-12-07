@@ -1,0 +1,6 @@
+project counter {
+    include std
+    platforms desktop
+    native kernel32
+    native c
+}

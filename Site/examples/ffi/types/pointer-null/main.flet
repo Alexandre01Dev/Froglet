@@ -1,0 +1,4 @@
+extern "c" fun strtoll(text: String, end: Pointer?, base: Int32): Int64
+
+print(strtoll("2a", null, 16));
+print(strtoll("1010", null, 2));

@@ -1,0 +1,182 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/ch01-02-hello-world"]}>
+        <p>
+            This page is for programmers who know JavaScript or TypeScript. Froglet reads much like TypeScript:
+            braces, <code>const</code>, types after a colon, <code>?.</code> and <code>??</code>, lambdas,
+            classes, <code>async</code> and <code>await</code>, and a <code>.fletx</code> file is to Froglet what
+            a <code>.tsx</code> file is to TypeScript. The differences are underneath. The types are checked for
+            real and stay at run time, there is no <code>undefined</code>, nothing converts by itself, and an Int is
+            not a Float. Each section shows the JavaScript habit, then the Froglet program, which runs.
+        </p>
+
+        <h2>The same shapes</h2>
+        <Code text={"const name = \"Ribbit\";\nlet jumps = 0;\nfor (let i = 0; i < 3; i++) jumps += i;\nconsole.log(`\${name} jumped \${jumps} times`);\n\nconst double = (x: number): number => x * 2;\nconsole.log(double(21));\n\nlet nickname: string | null = null;\nconsole.log(nickname?.length ?? 0, nickname ?? \"no nickname\");"}/>
+        <Example id="from/javascript/basics"/>
+        <ul>
+            <li><code>console.log</code> is <code>print</code>, which separates its values with spaces.</li>
+            <li>Every string literal interpolates <code>{"\${…}"}</code>; there are no backticks.</li>
+            <li>A <code>for</code> walks a range (<code>0..3</code>, end left out) or a collection. There is no
+                three-part <code>for (;;)</code>; a <code>while</code> does the rest.</li>
+            <li>A lambda starts with <code>fun</code>: <code>{"fun(x: Int): Int => x * 2"}</code>, or a block body
+                in braces.</li>
+            <li>There is no <code>++</code> or <code>--</code> (write <code>+= 1</code>) and no <code>c ? a : b</code> (write <code>if (c) a else b</code>).</li>
+            <li>A line break ends a statement. Semicolons are allowed, never needed.</li>
+        </ul>
+
+        <h2>var and const, no let</h2>
+        <p>
+            <code>var</code> is JavaScript's <code>let</code>: block-scoped, and assignable. <code>const</code> is
+            the same as in JavaScript: the binding is fixed, the value it holds may still change. <code>let</code> is
+            not a keyword, so the compiler reads it as an unknown type name:
+        </p>
+        <Example id="from/javascript/let-oops"/>
+
+        <h2>No undefined</h2>
+        <p>
+            Froglet has one "no value", <code>null</code>, and a type says whether it allows it: <code>String</code> never
+            holds it, <code>String?</code> may. A typed declaration without a value takes its type's default, a map
+            lookup that may fail says so in its type, and nothing is ever <code>undefined</code>:
+        </p>
+        <Example id="from/javascript/no-undefined"/>
+        <p>
+            Where JavaScript answers <code>undefined</code> to a missing index or key, Froglet stops the program with
+            an error that names the line (exit status 2): <Diag code="FLET2501"/> for a list, <Diag code="FLET2502"/> for
+            a map read with <code>m[key]</code>.
+        </p>
+        <Example id="from/javascript/index-oops"/>
+        <Note>
+            <code>print</code> refuses a value whose type is nullable (<Diag code="FLET1216"/>), which is why the example
+            interpolates <code>title</code> and <code>age</code>. Give a fallback with <code>??</code> or test the value
+            first. See <Xref page="book/ch04-02-nullability">Nullability</Xref>.
+        </Note>
+
+        <h2>Lists are typed</h2>
+        <p>
+            A list holds one type of element, which the declaration names or the first value gives. Even without a
+            type written, <code>[3, 7]</code> is a list of Ints:
+        </p>
+        <Example id="from/javascript/typed-lists"/>
+        <p>A list of anything says so, and <code>is</code> tests a value's type, as <code>typeof</code> would:</p>
+        <Example id="from/javascript/any-list"/>
+        <p>
+            Arrays' methods have other names, and the functional ones are missing: <code>push</code> is <code>add</code>, <code>includes</code> is <code>contains</code>, <code>slice(a, b)</code> is <code>[a:b]</code>, <code>at(-1)</code> is <code>[-1]</code>.
+            There is no <code>map</code>, <code>filter</code>, <code>reduce</code> or <code>forEach</code>: a loop does
+            their work.
+        </p>
+        <Example id="from/javascript/arrays"/>
+        <p>
+            An empty <code>[]</code> passed straight to a parameter typed <code>{"List<String>"}</code> is refused
+            (<Diag code="FLET1216"/>): declare a typed variable first and pass it.
+            See <Xref page="book/ch08-01-lists">Lists</Xref> and <Xref page="std/collections">the collections</Xref>.
+        </p>
+
+        <h2>Nothing converts by itself</h2>
+        <p>
+            <code>==</code> is JavaScript's <code>===</code>, and there is no <code>===</code>. A String is never
+            equal to a number, and <code>0</code> is not <code>false</code>. Records compare by their fields, objects
+            and lists by identity:
+        </p>
+        <Example id="from/javascript/equality"/>
+        <p>
+            <code>+</code> adds two numbers or joins two Strings, nothing else. When the compiler knows the types, a
+            mix is refused before the program runs (<Diag code="FLET1224"/>); here <code>lives</code> has no declared
+            type, so the check happens when the line runs:
+        </p>
+        <Example id="from/javascript/plus-oops"/>
+        <p>Interpolate instead: <code>{"\"lives: \${lives}\""}</code>.</p>
+
+        <h2>Numbers: Int and Float</h2>
+        <p>
+            JavaScript has one <code>number</code>. Froglet has <code>Int</code>, a 64-bit integer, exact well
+            beyond <code>2^53</code>, and <code>Float</code>, the same double as JavaScript's. A literal with a decimal
+            point is a Float; dividing two Ints gives an Int:
+        </p>
+        <Example id="from/javascript/numbers"/>
+        <p>
+            A division by zero is an error, not <code>Infinity</code>, and an Int that overflows stops the program
+            instead of losing precision:
+        </p>
+        <Example id="from/javascript/divide-oops"/>
+
+        <h2>Objects: records and classes</h2>
+        <p>
+            There is no object literal: <code>{"{ \"x\": 1 }"}</code> is a <code>Map</code>, whose entries are read
+            with <code>m["x"]</code>, not <code>m.x</code>. A value with named fields is a <code>record</code>, which
+            is immutable and compared by value; <code>with</code> copies it with changes, as a spread does. A class
+            has fields, a constructor named <code>init</code>, and methods, and an object is made without <code>new</code>:
+        </p>
+        <Example id="from/javascript/objects"/>
+        <p>
+            Types are nominal, not structural: a class has an interface's type only if it declares it
+            (<code>{"class Frog : Named"}</code>), even when it has every method. See <Xref page="book/ch05-01-records">Records</Xref>, <Xref page="book/ch05-02-classes">Classes</Xref> and <Xref page="book/ch10-02-interfaces">Interfaces</Xref>.
+        </p>
+
+        <h2>Union types are enums</h2>
+        <p>
+            TypeScript has no counterpart for <code>|</code> in Froglet's types. A discriminated union becomes an enum
+            whose variants carry values, and a <code>match</code> takes it apart. The compiler refuses a match that
+            forgets a variant:
+        </p>
+        <Example id="from/javascript/unions"/>
+        <p>See <Xref page="book/ch06-01-enums">Enums</Xref> and <Xref page="book/ch06-02-match">Match</Xref>.</p>
+
+        <h2>async and await</h2>
+        <Example id="from/javascript/async"/>
+        <ul>
+            <li>An <code>async fun</code> returns a <code>{"Future<T>"}</code>, the counterpart of a Promise. It starts
+                running at once, in its caller, until its first <code>await</code>.</li>
+            <li><code>await</code> is allowed inside functions only (<Diag code="FLET1962"/> at the top level of a file),
+                so a program starts an async function and calls <code>detach()</code> on its future.</li>
+            <li><code>setTimeout</code> is <code>await sleep(10ms)</code>: durations have units.</li>
+            <li>Workers and actors, which JavaScript does not have, run code on other threads
+                (<Xref page="book/ch15-02-workers-actors">Workers and actors</Xref>).</li>
+        </ul>
+
+        <h2>Events</h2>
+        <p>
+            An event emitter is part of the language. An event is declared with typed parameters, handlers are
+            added with <code>on</code>, and <code>emit</code> calls them all, in order, before going on:
+        </p>
+        <Example id="from/javascript/events"/>
+        <p>See <Xref page="book/ch11-02-events">Events</Xref>.</p>
+
+        <h2>On the web</h2>
+        <p>
+            <code>frog build --target web</code> turns a Froglet program into plain JavaScript, HTML and CSS, and the
+            module <code>std.dom</code> reaches the page under the web's own names
+            (<code>querySelector</code>, <code>addEventListener</code>). The web build takes a subset of the
+            language: classes and structs, for example, are refused there today.
+            See <Xref page="book/ch17-web">Froglet on the web</Xref> and <Xref page="web/index">the Web part</Xref>.
+        </p>
+        <Upcoming branch="feat/fletx-moss">
+            A <code>.fletx</code> file holds markup expressions, as TSX does: a component is a function that returns
+            a <code>Node</code>, and <code>state</code> and <code>derived</code> declarations rewrite only what reads
+            them, with no virtual DOM. MOSS styles are typed values rather than CSS selectors.
+            See <Xref page="book/ch16-ui">User interfaces</Xref> and <Xref page="build/desktop-app">the desktop app project</Xref>.
+        </Upcoming>
+
+        <h2>Tools</h2>
+        <table>
+            <thead><tr><th>JavaScript</th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>node app.js</code></td><td><code>frog run app.flet</code></td></tr>
+                <tr><td><code>tsc --noEmit</code></td><td><code>frog check</code></td></tr>
+                <tr><td><code>npm install x</code>, <code>package.json</code>, the lock file</td><td><code>frog add x</code>, <code>project.pad</code>, <code>frog.lock</code></td></tr>
+                <tr><td><code>npm test</code></td><td><code>frog test</code></td></tr>
+                <tr><td><code>process.argv</code>, <code>fs</code></td><td>not available to <code>frog run</code> yet; <code>std.fs</code> is on a branch (<Xref page="std/fs">std.fs</Xref>)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Read next</h2>
+        <ul>
+            <li>The Book from <Xref page="book/ch03-01-variables">Variables</Xref>, quickly: gradual typing and <Xref page="book/ch04-01-values-and-references">values and references</Xref> are what differ most.</li>
+            <li>The reference for <Xref page="reference/types/nullable">nullable types</Xref>, <Xref page="reference/types/numbers">numbers</Xref>, <Xref page="reference/types/collections">collections</Xref> and <Xref page="reference/concurrency/async">async</Xref>.</li>
+            <li><Xref page="backends/js">The JavaScript backend</Xref>, for what the web build takes.</li>
+            <li><Xref page="build/index">Learn by building</Xref>.</li>
+        </ul>
+    </Page>;
+}

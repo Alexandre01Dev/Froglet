@@ -1,0 +1,112 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/ch16-ui", "book/ch12-testing"]}>
+        <p>
+            <Xref page="book/ch16-ui">Chapter 16 of the Book</Xref> built a single-file todo list. This project goes
+            further and builds <em>Field Notes</em>, a multi-module desktop note application with a shared store,
+            tag filtering, live search, pinned notes, typed MOSS style variants and a live word counter.
+        </p>
+        <Upcoming branch="feat/fletx-moss">
+            <code>.fletx</code> components, <code>store</code>, <code>derived</code>, <code>effect</code>,
+            application entries with no HTML file, and <code>.moss</code> style sheets are on
+            the <code>feat/fletx-moss</code> branch. On released Froglet 0.1.0, user interfaces are written with plain
+            HTML, CSS and <code>std.dom</code> (<Xref page="book/ch17-web">chapter 17</Xref>).
+        </Upcoming>
+        <p>
+            The project has five files in one folder, <code>notes-app</code>:
+        </p>
+        <ul>
+            <li><code>notes.flet</code>: the <code>Note</code> record, pure CRUD helpers and a word counter.</li>
+            <li><code>filter.flet</code>: tag filtering, case-insensitive search and pinned-first ordering.</li>
+            <li><code>notes_store.fletx</code>: a shared reactive <code>store</code> read by every pane.</li>
+            <li><code>app.moss</code>: design tokens, flex layout and typed boolean and multi-value style variants.</li>
+            <li><code>app.fletx</code>: the <Term id="component">components</Term> (<code>Sidebar</code>, <code>NoteCard</code>, <code>NoteEditor</code>, <code>Editor</code> and <code>App</code>).</li>
+        </ul>
+
+        <h2>Step 1: The note model and word counter</h2>
+        <p>
+            Keep every rule in plain <code>.flet</code> modules so it runs anywhere and tests cleanly
+            with <code>frog test</code>. Each update returns a new list rather than mutating the old one in place,
+            because the reactive store detects a change when a new list is written to it. Notice also that we copy
+            lists with a loop instead of slicing (<code>notes[:]</code>) so the exact same module compiles for the web
+            and native UI targets without change.
+        </p>
+        <Example id="build/desktop-app/model"/>
+
+        <h2>Step 2: Filtering, search and pinned-first order</h2>
+        <p>
+            <code>filter.flet</code> keeps pinned notes at the top of the sidebar, filters by tag and searches both
+            titles and bodies without case sensitivity. <code>distinctTags</code> collects every tag currently in use
+            so the filter bar updates automatically as notes are added or removed:
+        </p>
+        <Example id="build/desktop-app/filter"/>
+
+        <h2>Step 3: Shared state in a store</h2>
+        <p>
+            In a multi-pane app, both the sidebar and the editor read the same note list and the same selected ID.
+            Putting them in <code>notes_store.fletx</code> with a <code>store</code> block gives every file typed
+            getters (<code>store.notes()</code>, <code>store.selectedId()</code>) and setters
+            (<code>store.setNotes(...)</code>, <code>store.setSelectedId(...)</code>) without passing callbacks through
+            every layer:
+        </p>
+        <Code text={"include std.dom;\nimport notes.{Note};\n\nstore {\n    notes: List<Note> = [\n        Note(id: 1, title: \"Release checklist\", tag: \"work\", body: \"Run frog test and build docs\", pinned: true),\n        Note(id: 2, title: \"Weekend hike\", tag: \"home\", body: \"Pack water and a trail map\", pinned: false)\n    ]\n    selectedId: Int = 1\n    activeTag: String = \"all\"\n    query: String = \"\"\n}"}/>
+
+        <h2>Step 4: Typed styles in MOSS</h2>
+        <p>
+            <code>app.moss</code> defines the palette once under <code>tokens</code> and describes each visual piece as
+            a named <code>style</code>. Boolean variants (<code>variant selected</code>, <code>variant pinned</code>, <code>variant active</code>)
+            take a <code>Bool</code>, while the multi-value <code>variant tone</code> generates a typed
+            enum (<code>ButtonTone.neutral</code>, <code>ButtonTone.accent</code>, <code>ButtonTone.danger</code>) so a
+            misspelt variant name is caught at compile time:
+        </p>
+        <Code text={"tokens {\n    color.bg: #f6f7f9\n    color.panel: #ffffff\n    color.border: #dcdfe6\n    color.text: #1b2130\n    color.muted: #667085\n    color.accent: #15803d\n    color.danger: #b42318\n}\n\nstyle shell {\n    display: flex\n    direction: row\n    min-height: 100vh\n    background: color.bg\n    color: color.text\n    font: 15px 1.5 system-ui\n}\n\nstyle sidebar {\n    display: flex\n    direction: column\n    width: 280px\n    padding: 16px\n    gap: 12px\n    background: color.panel\n    border-right: 1px solid color.border\n}\n\nstyle tags {\n    display: flex\n    direction: row\n    gap: 6px\n}\n\nstyle chip {\n    padding: 4px 10px\n    radius: 999px\n    background: color.bg\n    color: color.muted\n    font-size: 13px\n    variant active {\n        background: color.accent\n        color: color.panel\n    }\n}\n\nstyle list {\n    display: flex\n    direction: column\n    gap: 6px\n}\n\nstyle card {\n    display: flex\n    direction: column\n    padding: 10px 12px\n    radius: 8px\n    background: color.bg\n    :hover { opacity: 0.9 }\n    variant selected {\n        background: color.accent\n        color: color.panel\n    }\n    variant pinned {\n        font-weight: 600\n    }\n}\n\nstyle mainPane {\n    display: flex\n    direction: column\n    flex: 1\n    padding: 24px\n    gap: 12px\n}\n\nstyle statusbar {\n    display: flex\n    direction: row\n    justify: space-between\n    color: color.muted\n    font-size: 13px\n}\n\nstyle button {\n    padding: 6px 12px\n    radius: 6px\n    background: color.panel\n    color: color.text\n    border: 1px solid color.border\n    variant tone: default neutral | accent | danger {\n        accent {\n            background: color.accent\n            color: color.panel\n        }\n        danger {\n            background: color.danger\n            color: color.panel\n        }\n    }\n}"}/>
+
+        <h2>Step 5: Components, derived views and effects</h2>
+        <p>
+            <code>app.fletx</code> connects the store, the logic and the styles. Because it exports <code>fun App(): Node</code>,
+            the build generates its host page (<code>app.html</code>) automatically and links the compiled style sheet
+            without requiring a hand-written HTML file (<Xref page="ui/fletx">applications without a page</Xref>).
+        </p>
+        <Code text={"include std.dom;\ninclude \"app.moss\" as s;\ninclude notes_store as store;\nimport notes.{Note, addNote, updateBody, togglePin, removeNote, findNote, wordCount};\nimport filter.{filterNotes, distinctTags, summaryLine};\n\nfun NoteCard(note: Note, selected: Bool): Node {\n    return <li class={s.card(selected: selected, pinned: note.pinned)} onClick={fun(e: Event) {\n        store.setSelectedId(note.id);\n    }}>\n        <span>{note.title}</span>\n        <small>{note.tag}</small>\n    </li>;\n}\n\nfun Sidebar(): Node {\n    derived tags = distinctTags(store.notes());\n    derived visible = filterNotes(store.notes(), store.activeTag(), store.query());\n    return <aside class={s.sidebar}>\n        <h2>Field Notes</h2>\n        <input\n            placeholder=\"Search notes...\"\n            value={store.query()}\n            onInput={fun(e: Event) {\n                const value: String = e.target.value;\n                store.setQuery(value);\n            }}\n        />\n        <div class={s.tags}>\n            {for (tag in tags) key(tag) <button\n                class={s.chip(active: store.activeTag() == tag)}\n                onClick={fun(e: Event) { store.setActiveTag(tag); }}\n            >{tag}</button>}\n        </div>\n        <button class={s.button(tone: ButtonTone.accent)} onClick={fun(e: Event) {\n            const updated = addNote(store.notes(), \"Untitled note\", \"ideas\", \"\");\n            store.setNotes(updated);\n            store.setSelectedId(updated[updated.length - 1].id);\n        }}>New note</button>\n        <ul class={s.list}>\n            {for (n in visible) key(n.id) <NoteCard note={n} selected={store.selectedId() == n.id}/>}\n        </ul>\n    </aside>;\n}\n\nfun NoteEditor(note: Note): Node {\n    return <div class={s.mainPane}>\n        <h1>{note.title}</h1>\n        <div class={s.tags}>\n            <button class={s.button} onClick={fun(e: Event) {\n                store.setNotes(togglePin(store.notes(), note.id));\n            }}>{if (note.pinned) \"Unpin\" else \"Pin\"}</button>\n            <button class={s.button(tone: ButtonTone.danger)} onClick={fun(e: Event) {\n                store.setNotes(removeNote(store.notes(), note.id));\n            }}>Delete</button>\n        </div>\n        <textarea value={note.body} onInput={fun(e: Event) {\n            const text: String = e.target.value;\n            store.setNotes(updateBody(store.notes(), note.id, text));\n        }}/>\n        <div class={s.statusbar}>\n            <span>Tag: {note.tag}</span>\n            <span>{wordCount(note.body)} words</span>\n        </div>\n    </div>;\n}\n\nfun renderEditor(current: Note?): Node {\n    if (current == null) {\n        return <p>Select a note or create a new one.</p>;\n    }\n    return <NoteEditor note={current}/>;\n}\n\nfun Editor(): Node {\n    derived current = findNote(store.notes(), store.selectedId());\n    return <section class={s.mainPane}>\n        {renderEditor(current)}\n    </section>;\n}\n\nexport fun App(): Node {\n    derived visibleCount = filterNotes(store.notes(), store.activeTag(), store.query()).length;\n    effect {\n        document.title = \"Field Notes (\" + summaryLine(visibleCount, store.notes().length) + \")\";\n    }\n    return <main class={s.shell}>\n        <Sidebar/>\n        <Editor/>\n    </main>;\n}"}/>
+        <Note>
+            Why is <code>NoteEditor</code> a separate function from <code>Editor</code>? A <code>derived</code> value
+            of type <code>Note?</code> is read through a reactive getter inside each hole and event listener, so an
+            inline <code>if (current != null)</code> cannot narrow its type inside nested callbacks
+            (<Diag code="FLET1245"/>). Handing <code>current</code> to <code>renderEditor</code> narrows it once and
+            passes a non-null <code>Note</code> into <code>NoteEditor</code>.
+        </Note>
+
+        <h2>Step 6: Building for the web and for a native desktop window</h2>
+        <p>
+            Check and build the entire application for the web target:
+        </p>
+        <Code text={"frog build --target web notes-app -o notes-app-web\nBuilt the site for the web\n  notes-app-web/app.js  35.7 KiB (10.7 KiB gzipped)\n  notes-app-web/froglet-page.js  879 B (534 B gzipped)\n  4 files written to notes-app-web\n  page runtime parts: none (text, attributes and logs only)"}/>
+        <p>
+            Serve <code>notes-app-web</code> over HTTP to preview it in a browser: typing in the search box filters the
+            sidebar live, clicking a tag chip narrows the list, pinning moves a note to the top, editing updates the
+            word count, and the window title follows the visible count through the <code>effect</code>.
+        </p>
+        <p>
+            To run the same application in a native desktop window without a browser, compile it as a native library
+            for LilyFrame and <Term id="froglight">FrogLight</Term>:
+        </p>
+        <Code text={"frog build --lib notes-app/app.fletx"}/>
+        <p>
+            If you place a web app manifest beside <code>app.fletx</code>, the generated page links it automatically so
+            desktop hosts can pick up the app's name, icon and Window Controls Overlay.
+        </p>
+
+        <h2>Going further</h2>
+        <ul>
+            <li>Add a <code>notes_test.flet</code> file to test pinning, filtering and word counting
+                with <code>frog test</code> (<Xref page="book/ch12-testing">chapter 12</Xref>).</li>
+            <li>Add a second file, <code>app.mobile.fletx</code>, to provide a narrow-screen layout for the same store.</li>
+            <li>Read the UI guides for <Xref page="ui/fletx">.fletx</Xref>, <Xref page="ui/signals">signals and stores</Xref>,
+                the style language <Xref page="ui/moss">MOSS</Xref> and <Xref page="ui/lilyframe">LilyFrame</Xref> for the complete UI
+                reference.</li>
+        </ul>
+    </Page>;
+}

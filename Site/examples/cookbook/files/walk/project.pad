@@ -1,0 +1,4 @@
+project walk {
+    include std
+    capability fs-read "data"
+}

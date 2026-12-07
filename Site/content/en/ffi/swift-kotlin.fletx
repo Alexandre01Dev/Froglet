@@ -1,0 +1,74 @@
+// covers: examples.froglet-foreign-glue ffi.jni-host-bridge-init ffi.kotlin-swift ffi.kotlin-swift-extern
+// covers: ffi.kotlin-swift-toolchain-verification
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/c-library", "platforms/expect-actual"]}>
+        <p>
+            A shared Froglet library compiled with <code>frog build --lib</code> for Android or iOS can call static
+            Kotlin/Java methods and static Swift functions directly, synchronously on the calling thread, without writing
+            hand-rolled JNI or C wrappers. Froglet generates the JNI C glue, Swift <code>@_cdecl</code> shims and
+            compile-time verification files alongside the library. For mobile packaging and app setup, see <Xref page="platforms/mobile">Android and iOS</Xref>.
+        </p>
+
+        <h2>Declaring Kotlin and Swift externs</h2>
+        <p>
+            Prefix the library string with <code>kotlin:</code> (followed by the fully qualified JVM class name) or <code>swift:</code> (followed by the Swift type name). Neither requires a <code>native</code> line in <code>project.pad</code>, and nothing extra is linked at compile time. Use <code>as "foreignName"</code> when the Froglet function name differs from the Kotlin or Swift method name:
+        </p>
+        <Code text={"// greeter.flet — shared abstract contract\nabstract fun greet(name: String): String\nabstract fun isQuiet(hour: Int32): Bool\n\n// greeter.android.flet — replaces greeter.flet on Android\nextern \"kotlin:dev.froglet.greeting.Greeter\" fun greet(name: String): String as \"greet\"\nextern \"kotlin:dev.froglet.greeting.Greeter\" fun isQuiet(hour: Int32): Bool as \"isQuiet\"\n\n// greeter.ios.flet — replaces greeter.flet on iOS\nextern \"swift:Greeter\" fun greet(name: String): String as \"greet\"\nextern \"swift:Greeter\" fun isQuiet(hour: Int32): Bool as \"isQuiet\""}/>
+        <ul>
+            <li><strong>Platform scoping:</strong> <code>kotlin:</code> externs are allowed only in the <code>android</code> program and <code>swift:</code> externs only in <code>macos</code> or <code>ios</code>; using them elsewhere fails with <Diag code="FLET1859"/> (scope them with <code>@platform(android)</code>, <code>@platform(apple)</code> or per-platform files such as <code>greeter.android.flet</code> / <code>greeter.ios.flet</code>).</li>
+            <li><strong>Kotlin side:</strong> the target must be a JVM static method (<code>@JvmStatic</code> inside a
+                Kotlin <code>object</code> or <code>companion object</code>, or a Java <code>static</code> method).</li>
+            <li><strong>Swift side:</strong> the target must be a synchronous, non-actor-isolated <code>static func</code>; the Froglet extern's parameter names become the Swift argument labels
+                (<code>Greeter.greet(name:)</code>). A Swift function that is <code>async</code>, <code>@MainActor</code> or mismatched fails the Swift build.</li>
+        </ul>
+
+        <h2>Supported types</h2>
+        <p>
+            Currently, six value types cross the Kotlin and Swift glue: <code>Bool</code>, <code>Int32</code>, <code>Int64</code> / <code>Int</code>, <code>Float32</code>, <code>Float64</code> / <code>Float</code> and
+            non-null <code>String</code>. Any other type (<code>List</code>, records, <code>Pointer</code>, <code>ref</code>, <code>String?</code>, or a <code>free</code> clause) is refused with <Diag code="FLET1858"/>. Byte buffers, opaque handles and callbacks are planned follow-ups.
+        </p>
+
+        <h2>Building and generated bindings</h2>
+        <Code text={"frog build --lib greeting.flet --target android --cc <ndk-clang>\nfrog build --lib greeting.flet --target ios"}/>
+        <p>
+            <code>frog build --lib</code> compiles the glue into the library (<code>greeting.h</code> and <code>libgreeting.so</code> / <code>libgreeting.a</code>) and writes LF-only helper files under <code>bindings/</code> for your host app project:
+        </p>
+        <ul>
+            <li><strong>Android (<code>froglet_foreign_jni.c</code> + checks):</strong> handles thread attach/detach,
+                JNI local frames, UTF-8/UTF-16 conversion and exception checks. Two compile-time check files go into the
+                Android app build so mismatches fail at build time instead of load time: <code>FrogletBindingsCheck.kt</code> (checks parameter and return types) and <code>FrogletBindingsStaticCheck.java</code> (checks <code>@JvmStatic</code>).</li>
+            <li><strong>iOS / Apple (<code>FrogletBindings.swift</code> + <code>froglet_foreign.h</code>):</strong> emits <code>@_cdecl</code> shims that compile cleanly in Swift 5 and Swift 6 language modes with warnings
+                as errors; the app's bridging header imports <code>froglet_foreign.h</code>.</li>
+        </ul>
+
+        <h2>Initialising the JNI bridge and handling errors</h2>
+        <p>
+            On Android, <code>System.loadLibrary</code> invokes the glue's <code>JNI_OnLoad</code> automatically. A C or
+            desktop host that starts its own JVM includes <code>froglet_foreign.h</code> and calls <code>fletkt_bridge_init(vm, env)</code> before creating the Froglet runtime:
+        </p>
+        <Code text={"#include \"froglet_foreign.h\"\n\nif (JNI_CreateJavaVM(&vm, (void **)&env, &args) != JNI_OK || fletkt_bridge_init(vm, env) != 0) {\n    return 1;\n}"}/>
+        <p>
+            Any Java exception, Swift thrown error, invalid UTF-8 or <code>null</code> string returned from Kotlin/Java
+            is caught by the glue and reported in Froglet (and across the C ABI) as <Diag code="FLET3106"/> with the
+            foreign exception's message:
+        </p>
+        <Code text={"welcome(\"Ada\", 9) = Hello, Ada!\nwelcome(\"Grace\", 23) = (quietly) Hello, Grace!\nwelcome(\"\", 9) failed: FLET3106 dev.froglet.greeting.Greeter.greet threw java.lang.IllegalArgumentException: a name is needed"}/>
+
+        <h2>Verification status and limits</h2>
+        <Warning>
+            Kotlin and Swift glue is partially verified on desktop toolchains and has not yet been run on a physical
+            Android or iOS phone or against UIKit in Xcode:
+        </Warning>
+        <ul>
+            <li><strong>Verified:</strong> <code>Examples/FrogletForeignGlue</code> runs end to end on a desktop JVM
+                (<code>-Xcheck:jni</code>, ASan, UBSan), with Swift 6.4.3 on Linux (<code>FROGLET_SWIFTC</code>, ASan,
+                LSan), with <code>kotlinc 2.2.20</code>, and with Android NDK r29/r30 linking 64-bit Android ABIs
+                (<code>arm64-v8a</code>, <code>x86_64</code>) with 16 KB page alignment.</li>
+            <li><strong>32-bit Android ABIs:</strong> the JNI glue itself compiles for all 4 Android ABIs with <code>-Werror</code>, but <code>froglet-rt.h</code> uses <code>__int128</code>, so 32-bit Android
+                libraries (<code>armeabi-v7a</code>, <code>x86</code>) do not build.</li>
+        </ul>
+    </Page>;
+}

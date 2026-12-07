@@ -1,0 +1,19 @@
+error FLET1104: Expected a block after 'event declaration'.
+  --> main.flet:2:13
+  |
+2 | on tick(dt) budget 1ms {
+  |             ^^^^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:20
+  |
+2 | on tick(dt) budget 1ms {
+  |                    ^^^
+
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:2:24
+  |
+2 | on tick(dt) budget 1ms {
+  |                        ^
+error: Compilation failed: 3 errors
+  → frog explain FLET1104 shows why, with an example and its fix.

@@ -51,7 +51,8 @@ internal static partial class Markup
 
     /// <summary>
     /// The markup without its class attributes but the colours of code, named as the editor names them
-    /// (<c>tok-kw</c>, <c>tok-str</c>, <c>tok-num</c>, <c>tok-com</c>, <c>tok-type</c>, <c>tok-fn</c>, <c>tok-punct</c>):
+    /// (<c>tok-kw</c>, <c>tok-str</c>, <c>tok-num</c>, <c>tok-com</c>, <c>tok-type</c>, <c>tok-fn</c>, <c>tok-punct</c>, and for
+    /// other languages <c>tok-const</c>, <c>tok-head</c>, <c>tok-strong</c>, <c>tok-em</c>, <c>tok-del</c>):
     /// what a test reads to check that code is coloured, and how.
     /// </summary>
     public static string Readable(string html) => ClassAttribute().Replace(html, match =>
@@ -63,10 +64,10 @@ internal static partial class Markup
     /// <summary>The classes the components give each kind of token, found by drawing one token of each kind.</summary>
     private static readonly Lazy<Dictionary<string, string>> TokenClasses = new(() =>
     {
-        string[] kinds = ["keyword", "string", "number", "comment", "type", "function", "punct"];
+        string[] kinds = ["keyword", "string", "number", "comment", "type", "function", "punct", "constant", "heading", "strong", "emphasis", "deleted"];
         string page = Doc(new Md("doc") { Children = [new Md("code") { Tokens = kinds.Select((kind, index) => new Token(kind, "TOKEN" + index)).ToList() }] });
         Dictionary<string, string> classes = new(StringComparer.Ordinal);
-        foreach (Match span in Regex.Matches(page, "<span class=\"([^\"]+)\">TOKEN([0-9])</span>"))
+        foreach (Match span in Regex.Matches(page, "<span class=\"([^\"]+)\">TOKEN([0-9]+)</span>"))
             classes[span.Groups[1].Value] = FrogletHighlighter.ClassOfKind(kinds[int.Parse(span.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)]);
         if (classes.Count != kinds.Length)
             throw new InvalidOperationException("The code's colours changed shape: " + page);
@@ -88,6 +89,8 @@ internal static partial class Markup
         "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "d", "x", "y", "width", "height", "rx", "cx", "cy", "r",
         "data-copy-code", "colspan", "align", "hidden", "data-froglet-run", "data-package", "data-version", "data-surface",
         "data-values", "data-run-bar", "data-run", "data-edit", "data-run-note", "alt",
+        // Frogdoc Markdown's tabs (Docs/FROGDOC-MARKDOWN.md): marks app.js reads, and the tab list's roles.
+        "data-tabs", "data-tab", "data-tab-label", "data-tab-list", "data-tab-button", "role",
     };
 
     /// <summary>

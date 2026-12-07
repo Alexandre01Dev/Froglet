@@ -1,0 +1,5 @@
+import shop.{Item, readItems};
+
+for (item in readItems("[{\"name\": \"fly\", \"price\": 2}, {\"name\": \"moth\", \"price\": 3.5}]")) {
+    print(item.name, item.price)
+}

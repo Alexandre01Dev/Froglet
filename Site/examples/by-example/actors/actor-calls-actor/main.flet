@@ -1,0 +1,42 @@
+import std.actors.{ ActorRef, Reply, spawn, call, answer, stop }
+
+enum PriceMsg { Price(String, Reply<Int>) }
+enum CartMsg { Total(List<String>, Reply<Int>) }
+
+async fun prices(state: Int, message: PriceMsg): Int {
+    match (message) {
+        PriceMsg.Price(item, reply) => {
+            answer(reply, if (item == "tea") 3 else 5)
+            return state
+        }
+    }
+}
+
+// The cart's handler awaits calls to the price actor; its own mailbox waits meanwhile.
+fun cartHandler(shop: ActorRef<PriceMsg>): fun(Int, CartMsg): Future<Int> {
+    return async fun(state: Int, message: CartMsg): Int {
+        match (message) {
+            CartMsg.Total(items, reply) => {
+                var sum = 0
+                for (item in items) {
+                    Int price = await call<PriceMsg, Int>(shop, fun(r) => PriceMsg.Price(item, r))
+                    sum += price
+                }
+                answer(reply, sum)
+                return state + 1
+            }
+        }
+    }
+}
+
+fun main() {
+    var shop = spawn(name: "prices", initial: 0, handle: prices)
+    var cart = spawn(name: "cart", initial: 0, handle: cartHandler(shop))
+    List<String> items = ["tea", "cake", "tea"]
+    Int total = await call<CartMsg, Int>(cart, fun(r) => CartMsg.Total(items, r))
+    print("total:", total)
+    await stop(cart)
+    await stop(shop)
+}
+
+main().detach()

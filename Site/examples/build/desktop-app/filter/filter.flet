@@ -1,0 +1,49 @@
+import notes.{Note};
+
+fun matches(note: Note, tag: String, query: String): Bool {
+    if (tag != "all" && note.tag != tag) {
+        return false;
+    }
+    const q = query.trim().toLower();
+    if (q == "") {
+        return true;
+    }
+    const inTitle = note.title.toLower().indexOf(q) >= 0;
+    const inBody = note.body.toLower().indexOf(q) >= 0;
+    return inTitle || inBody;
+}
+
+// Returns matching notes with pinned notes first.
+export fun filterNotes(notes: List<Note>, tag: String, query: String): List<Note> {
+    var pinned: List<Note> = [];
+    var regular: List<Note> = [];
+    for (n in notes) {
+        if (matches(n, tag, query)) {
+            if (n.pinned) {
+                pinned.add(n);
+            } else {
+                regular.add(n);
+            }
+        }
+    }
+    for (n in regular) {
+        pinned.add(n);
+    }
+    return pinned;
+}
+
+export fun distinctTags(notes: List<Note>): List<String> {
+    var seen: Map<String, Bool> = {};
+    var tags: List<String> = ["all"];
+    for (n in notes) {
+        if (n.tag != "" && !seen.containsKey(n.tag)) {
+            seen[n.tag] = true;
+            tags.add(n.tag);
+        }
+    }
+    return tags;
+}
+
+export fun summaryLine(shown: Int, total: Int): String {
+    return "Showing ${shown} of ${total} notes";
+}

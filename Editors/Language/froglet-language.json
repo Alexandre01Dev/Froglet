@@ -3048,6 +3048,10 @@
       "summary": "'as' between two numeric types: a cast never converts a number; use Int(x) or Float(x)."
     },
     {
+      "code": "FLET1473",
+      "summary": "A for-in names a key and a value over something that yields one item per step (only maps yield two), or names both with one name."
+    },
+    {
       "code": "FLET1501",
       "summary": "Unknown project.pad setting, or invalid native module name."
     },

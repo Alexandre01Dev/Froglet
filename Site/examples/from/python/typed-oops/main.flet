@@ -1,0 +1,3 @@
+Int total = 0
+total = "zero"
+print(total)

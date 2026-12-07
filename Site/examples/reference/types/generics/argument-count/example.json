@@ -1,0 +1,1 @@
+{ "id": "reference/types/generics/argument-count", "expectCodes": ["FLET1278", "FLET1215"], "expectExit": 1 }

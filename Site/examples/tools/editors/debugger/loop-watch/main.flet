@@ -1,0 +1,10 @@
+fun sumFirst(scores: List<Int>, limit: Int): Int {
+    var total = 0
+    for (i in 0..limit) {
+        total += scores[i]
+    }
+    return total
+}
+
+const scores = [10, 20, 30, 40, 50]
+print(sumFirst(scores, 4))

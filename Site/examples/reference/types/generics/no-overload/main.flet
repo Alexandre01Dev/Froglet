@@ -1,0 +1,2 @@
+fun show<T>(value: T): String { return "one" }
+fun show<T>(a: T, b: T): String { return "two" }

@@ -1,0 +1,102 @@
+{
+  "name": "TOML",
+  "scopeName": "source.toml",
+  "comment": "The registry's own TOML grammar (TOML 1.0): tables, keys, the four kinds of string, dates and times, numbers, booleans, comments.",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#table" },
+    { "include": "#keyValue" },
+    { "include": "#value" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comment": {
+      "match": "(#).*$",
+      "name": "comment.line.number-sign.toml",
+      "captures": { "1": { "name": "punctuation.definition.comment.toml" } }
+    },
+    "table": {
+      "match": "^\\s*(\\[\\[?)\\s*((?:[A-Za-z0-9_-]+|\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*')(?:\\s*\\.\\s*(?:[A-Za-z0-9_-]+|\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'))*)\\s*(\\]\\]?)",
+      "captures": {
+        "1": { "name": "punctuation.definition.table.toml" },
+        "2": { "name": "entity.name.type.table.toml" },
+        "3": { "name": "punctuation.definition.table.toml" }
+      }
+    },
+    "keyValue": {
+      "match": "(?:^|(?<=[{,]))\\s*((?:[A-Za-z0-9_-]+|\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*')(?:\\s*\\.\\s*(?:[A-Za-z0-9_-]+|\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'))*)\\s*(=)",
+      "captures": {
+        "1": { "name": "support.type.property-name.toml" },
+        "2": { "name": "punctuation.separator.key-value.toml" }
+      }
+    },
+    "value": {
+      "patterns": [
+        { "include": "#string" },
+        { "include": "#dateTime" },
+        {
+          "match": "\\b(?:true|false)\\b",
+          "name": "constant.language.boolean.toml"
+        },
+        {
+          "match": "(?<![\\w.-])[+-]?(?:0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*|inf|nan|(?:0|[1-9](?:_?[0-9])*)(?:\\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?)(?![\\w.])",
+          "name": "constant.numeric.toml"
+        }
+      ]
+    },
+    "dateTime": {
+      "patterns": [
+        {
+          "match": "\\b\\d{4}-\\d{2}-\\d{2}(?:[Tt ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:[Zz]|[+-]\\d{2}:\\d{2})?)?\\b",
+          "name": "constant.other.date.toml"
+        },
+        {
+          "match": "\\b\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?\\b",
+          "name": "constant.other.time.toml"
+        }
+      ]
+    },
+    "string": {
+      "patterns": [
+        {
+          "begin": "\"\"\"",
+          "end": "\"\"\"(?!\")",
+          "name": "string.quoted.triple.basic.toml",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.toml" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.toml" } },
+          "patterns": [ { "include": "#escape" } ]
+        },
+        {
+          "begin": "'''",
+          "end": "'''(?!')",
+          "name": "string.quoted.triple.literal.toml",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.toml" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.toml" } }
+        },
+        {
+          "begin": "\"",
+          "end": "\"|$",
+          "name": "string.quoted.double.basic.toml",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.toml" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.toml" } },
+          "patterns": [ { "include": "#escape" } ]
+        },
+        {
+          "begin": "'",
+          "end": "'|$",
+          "name": "string.quoted.single.literal.toml",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.toml" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.toml" } }
+        }
+      ]
+    },
+    "escape": {
+      "match": "\\\\(?:[btnfr\"\\\\e]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})",
+      "name": "constant.character.escape.toml"
+    },
+    "punctuation": {
+      "match": "[\\[\\]{},=.]",
+      "name": "punctuation.separator.toml"
+    }
+  }
+}

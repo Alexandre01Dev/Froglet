@@ -1,0 +1,12 @@
+import parser.{splitLines, parseLine};
+
+const raw = "level=INFO service=api ms=18 msg=health ok\nlevel=ERROR service=auth ms=142 msg=token expired\nbroken line without fields\nlevel=WARN service=api ms=abc msg=bad latency";
+
+var lineNo = 1;
+for (line in splitLines(raw)) {
+    match (parseLine(lineNo, line)) {
+        Ok(entry) => print("ok  #${entry.line}: [${entry.level}] ${entry.service} ${entry.ms}ms - ${entry.msg}"),
+        Err(err) => print("err #${lineNo}: ${err.message}")
+    }
+    lineNo += 1;
+}

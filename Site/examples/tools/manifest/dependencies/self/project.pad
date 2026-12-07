@@ -1,0 +1,4 @@
+project weather {
+    include std
+    dependencies { weather = "^1.0.0" }
+}

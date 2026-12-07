@@ -265,8 +265,26 @@ internal abstract class FletSortedTable<TPayload>
     /// <summary>The key at a position in ascending order; sequential reads advance in O(1).</summary>
     public FletValue GetKeyAt(int index)
     {
+        MoveCursorTo(index);
+        return _cursorLeaf!.Keys[_cursorSlot];
+    }
+
+    /// <summary>
+    /// The payload at a position in ascending order: what <c>for (key, value in sorted)</c> reads after the key at
+    /// the same position, which the cursor already holds.
+    /// </summary>
+    private protected TPayload GetPayloadAt(int index)
+    {
+        MoveCursorTo(index);
+        return _cursorLeaf!.Payloads[_cursorSlot];
+    }
+
+    private void MoveCursorTo(int index)
+    {
         if ((uint)index >= (uint)Count)
             throw new ArgumentOutOfRangeException(nameof(index));
+        if (_cursorVersion == Version && _cursorLeaf is not null && index == _cursorIndex)
+            return;
         if (_cursorVersion == Version && _cursorLeaf is not null && index == _cursorIndex + 1)
         {
             _cursorSlot++;
@@ -282,7 +300,6 @@ internal abstract class FletSortedTable<TPayload>
         }
         _cursorIndex = index;
         _cursorVersion = Version;
-        return _cursorLeaf.Keys[_cursorSlot];
     }
 
     private protected bool TryGetPayload(FletValue key, out TPayload payload)
@@ -738,6 +755,9 @@ internal sealed class FletSortedMap : FletSortedTable<FletValue>
     }
 
     public bool TryGetValue(FletValue key, out FletValue value) => TryGetPayload(key, out value);
+
+    /// <summary>The value of the entry whose key <see cref="FletSortedTable{TPayload}.GetKeyAt"/> gives.</summary>
+    public FletValue GetValueAt(int index) => GetPayloadAt(index);
 
     /// <summary>Stores a value for a key the caller has checked with <c>TryAccept</c>; every store moves the version.</summary>
     public void Set(FletValue key, FletValue value)

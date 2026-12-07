@@ -1,0 +1,9 @@
+Duration wait = 250ms
+Duration long = 2min
+Angle quarter = 90deg
+Angle turn = 0.5turn
+Length width = 32px
+Length half = 50%
+print(wait, long, quarter, turn, width, half)
+print(1s == 1000ms, 90deg == 0.25turn, -3s)
+print(5 % 2, 50%.value, 50%.unit)

@@ -1,0 +1,4 @@
+// No uninitialized variable: a number starts at 0, a String must be given a value.
+Int count
+String name
+print(count, name)

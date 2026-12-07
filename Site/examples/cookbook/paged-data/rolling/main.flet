@@ -1,0 +1,21 @@
+import paged_list.{PagedList, PagedListOptions};
+import paged_list.codecs.{floatCodec};
+import block_storage.{MemoryStorage};
+
+// A day of temperature readings, one a second: at most 64 KiB in memory, 32 KiB stored, the oldest dropped.
+var storage = MemoryStorage()
+var options = PagedListOptions()
+options.name = "temperature"
+options.maxMemoryBytes = 65536
+options.maxStoredBytes = 32768
+options.segmentBytes = 8192
+var readings = PagedList(storage, floatCodec(), options)
+
+for (second in 0..86400) {
+    readings.add(Float(180 + second % 60) / 10.0)
+}
+readings.sync()
+print(readings.length, "readings; memory under the ceiling:", readings.memoryBytes() <= 65536)
+print("stored under the ceiling:", readings.storedBytes() <= 32768, "- oldest kept:", readings.firstAvailable())
+print("last three:", readings.slice(-3, readings.length))
+print("the first reading is gone:", readings.tryGet(0))

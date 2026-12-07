@@ -1,0 +1,76 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async", "reference/items/enums"]}>
+        <p>
+            An actor is a piece of state that only messages reach. Froglet has no actor syntax: actors are a
+            library, <Xref page="std/actors">std.actors</Xref>, written in Froglet on top of Futures and channels, in the
+            manner of Erlang/OTP. This page gives the guarantees of the model; the functions, the supervisor and the
+            registry are in std.actors, more programs in <Xref page="by-example/actors">Actors by example</Xref>.
+        </p>
+        <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, spawn, send, call, answer }\n\nspawn(name: String, initial: S, handle: fun(S, M): Future<S>, capacity: Int = 64,\n      supervisor: Supervisor? = null): ActorRef<M>"}/>
+
+        <h2>The guarantees</h2>
+        <ul>
+            <li><strong>Private state.</strong> An actor's state is the value its handler returns, passed to the next
+                call of the handler. Nothing else holds it, so nothing else can change it.</li>
+            <li><strong>One message at a time, in order.</strong> The actor awaits its handler before it takes the next
+                message, even when the handler itself awaits (a sleep, a call to another actor). Messages from one
+                sender are handled in the order sent.</li>
+            <li><strong>Typed messages.</strong> The messages are a type of the program, usually an enum. The
+                functions <code>send</code> and <code>call</code> are checked against <code>{"ActorRef<M>"}</code> when the program
+                compiles (<Diag code="FLET1216"/> for another type), and a <code>match</code> that forgets a variant
+                is <Diag code="FLET1254"/>. A message the actor cannot understand is a compile error, not a run-time
+                surprise.</li>
+            <li><strong>Backpressure.</strong> The mailbox is bounded (<code>capacity</code>, 64 by default). A sender
+                faster than the actor waits in <code>send</code>; <code>trySend</code> answers false instead. An actor that
+                sends to itself must use <code>trySend</code> or a mailbox large enough, since it is the only one
+                that could make room.</li>
+            <li><strong>Errors land somewhere.</strong> A handler's error goes to the actor's supervisor, to the caller
+                of the <code>call</code> whose message failed, or to whoever awaits <code>exited(actor)</code>. If none of
+                them exists, the run fails with <Diag code="FLET2032"/> at the place of the throw.</li>
+        </ul>
+        <Example id="reference/concurrency/actors/one-at-a-time"/>
+        <Example id="reference/concurrency/actors/forgotten-variant"/>
+
+        <h2>Restarts and the initial state</h2>
+        <p>
+            A supervisor restarts an actor whose handler failed: <code>OneForOne</code> that actor, <code>OneForAll</code> all
+            those it supervises. A restart puts the state back to <code>initial</code>; the handle, the name and the
+            messages still in the mailbox stay, and the message that failed is dropped. More than <code>maxRestarts</code> within <code>period</code> and
+            the supervisor gives up.
+        </p>
+        <p>
+            <code>initial</code> is a value, not a recipe: it is not copied. An immutable one (a number, a record, an
+            enum, a PersistentMap) is a clean start. A mutable List or object is the same object again, with
+            whatever the failed incarnation did to it.
+        </p>
+        <Example id="reference/concurrency/actors/mutable-initial"/>
+
+        <h2>Actors and threads</h2>
+        <p>
+            Every actor of a runtime runs on that runtime's scheduler, on one thread: actors give isolation and order,
+            not parallelism. The registry of names belongs to one runtime too. For work on several cores, start
+            workers (<Xref page="reference/concurrency/workers">Workers</Xref>) and connect them with
+            a <code>WorkerChannel</code>.
+        </p>
+
+        <h2>What is not there</h2>
+        <p>
+            Classes cannot take type parameters yet, so the typed handles are generic records and the operations are
+            module functions: <code>send(room, RoomMsg.Join("ana"))</code>, not <code>room.send(…)</code>. Nested
+            supervisors, restart limits per actor, links and monitors between actors, and actors on other machines
+            are not done.
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: everything on this page.</li>
+            <li>typed IL: a module that uses std.actors stays on the VM (<Diag code="FLETIL1407"/>).</li>
+            <li>native C: refused, with async code (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
+            <li>web: refused, with async code (<Diag code="FLETJS010"/>).</li>
+        </ul>
+    </Page>;
+}

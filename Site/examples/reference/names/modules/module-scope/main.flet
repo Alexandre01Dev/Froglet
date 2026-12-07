@@ -1,0 +1,4 @@
+fun check(): Bool {
+    import game.math.isOdd
+    return isOdd(1)
+}

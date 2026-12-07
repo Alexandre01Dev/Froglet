@@ -1,0 +1,7 @@
+error FLET1736: Package 'page' reaches module 'http' (the 'include http' line of its manifest), which needs the 'net' capability (network access: servers, sockets, HTTP), but its project.pad does not declare it; add 'net' to its 'capabilities' line.
+  --> main.flet:1:1
+  |
+1 | print(escapeHtml("<b>"));
+  | ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

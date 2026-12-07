@@ -1,0 +1,17 @@
+import std.actors.{ spawn, send }
+
+enum Door { Open, Close, Lock }
+
+async fun door(open: Bool, message: Door): Bool {
+    match (message) {
+        Door.Open => { return true }
+        Door.Close => { return false }
+    }
+}
+
+fun main() {
+    var front = spawn(name: "front", initial: false, handle: door)
+    await send(front, Door.Lock)
+}
+
+main().detach()

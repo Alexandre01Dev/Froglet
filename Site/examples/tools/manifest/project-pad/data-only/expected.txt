@@ -1,0 +1,3 @@
+error: Failed
+  The project.pad manifest is invalid:
+    project.pad:2 A manifest string cannot interpolate: the manifest holds data only. Write \$ for a literal '$'.

@@ -1,0 +1,119 @@
+import parser.{LogEntry, splitLines, parseLine};
+import query.{Command, Format, Query};
+
+export record ParseResult {
+    entries: List<LogEntry>,
+    skipped: Int
+}
+
+export fun loadEntries(raw: String): ParseResult {
+    var entries: List<LogEntry> = [];
+    var skipped = 0;
+    var lineNo = 1;
+    for (line in splitLines(raw)) {
+        if (line.trim().length > 0) {
+            match (parseLine(lineNo, line)) {
+                Ok(entry) => entries.add(entry),
+                Err(_) => { skipped += 1; }
+            }
+        }
+        lineNo += 1;
+    }
+    return ParseResult(entries: entries, skipped: skipped);
+}
+
+export fun filterEntries(entries: List<LogEntry>, q: Query): List<LogEntry> {
+    var out: List<LogEntry> = [];
+    for (e in entries) {
+        if (q.level != "" && e.level != q.level) { continue; }
+        if (q.service != "" && e.service != q.service) { continue; }
+        if (e.ms < q.minMs) { continue; }
+        out.add(e);
+    }
+    return out;
+}
+
+fun formatEntries(entries: List<LogEntry>, format: Format): List<String> {
+    var lines: List<String> = [];
+    match (format) {
+        Format.Text => {
+            for (e in entries) {
+                lines.add("L${e.line} [${e.level}] ${e.service} (${e.ms} ms): ${e.msg}");
+            }
+        }
+        Format.Csv => {
+            lines.add("line,level,service,ms,msg");
+            for (e in entries) {
+                lines.add("${e.line},${e.level},${e.service},${e.ms},${e.msg}");
+            }
+        }
+        Format.Json => {
+            for (e in entries) {
+                lines.add("{\"line\":${e.line},\"level\":\"${e.level}\",\"service\":\"${e.service}\",\"ms\":${e.ms},\"msg\":\"${e.msg}\"}");
+            }
+        }
+    }
+    return lines;
+}
+
+fun formatSummary(entries: List<LogEntry>, skipped: Int, format: Format): List<String> {
+    var byLevel: Map<String, Int> = {};
+    var totalMs = 0;
+    var minMs = 0;
+    var maxMs = 0;
+    var first = true;
+
+    for (e in entries) {
+        byLevel[e.level] = byLevel.get(e.level, 0) + 1;
+        totalMs += e.ms;
+        if (first) {
+            minMs = e.ms;
+            maxMs = e.ms;
+            first = false;
+        } else {
+            if (e.ms < minMs) { minMs = e.ms; }
+            if (e.ms > maxMs) { maxMs = e.ms; }
+        }
+    }
+    const avgMs = if (entries.length == 0) 0 else totalMs / entries.length;
+
+    var lines: List<String> = [];
+    match (format) {
+        Format.Json => {
+            lines.add("{\"count\":${entries.length},\"skipped\":${skipped},\"minMs\":${minMs},\"avgMs\":${avgMs},\"maxMs\":${maxMs}}");
+        }
+        Format.Csv => {
+            lines.add("count,skipped,min_ms,avg_ms,max_ms");
+            lines.add("${entries.length},${skipped},${minMs},${avgMs},${maxMs}");
+        }
+        Format.Text => {
+            lines.add("entries: ${entries.length} (skipped: ${skipped})");
+            lines.add("latency: min=${minMs}ms avg=${avgMs}ms max=${maxMs}ms");
+            for (lvl in ["INFO", "WARN", "ERROR"]) {
+                const n = byLevel.get(lvl, 0);
+                if (n > 0) {
+                    lines.add("  ${lvl}: ${n}");
+                }
+            }
+        }
+    }
+    return lines;
+}
+
+export fun runQuery(raw: String, q: Query): List<String> {
+    const parsed = loadEntries(raw);
+    const matched = filterEntries(parsed.entries, q);
+    match (q.command) {
+        Command.Summary => {
+            return formatSummary(matched, parsed.skipped, q.format);
+        }
+        Command.Filter => {
+            return formatEntries(matched, q.format);
+        }
+        Command.Slow => {
+            const threshold = if (q.minMs > 0) q.minMs else 100;
+            const slowQuery = q with { minMs: threshold };
+            return formatEntries(filterEntries(parsed.entries, slowQuery), q.format);
+        }
+    }
+}

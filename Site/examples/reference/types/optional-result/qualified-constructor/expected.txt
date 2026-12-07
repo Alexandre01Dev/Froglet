@@ -1,0 +1,13 @@
+error FLET1253: Use the unqualified Ok(value) or Err(error) Result constructor.
+  --> main.flet:1:30
+  |
+1 | Result<Int, String> parsed = Result.Ok(1)
+  |                              ^^^^^^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'Result' to variable 'parsed' of type 'Result<Int, String>'.
+  --> main.flet:1:30
+  |
+1 | Result<Int, String> parsed = Result.Ok(1)
+  |                              ^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

@@ -1,0 +1,13 @@
+error FLET1225: Type 'Map' does not accept 1 type argument(s).
+  --> main.flet:1:1
+  |
+1 | Map<String> names = {}
+  | ^^^^^^^^^^^
+
+error FLET1215: Cannot assign a value of type 'Map<Any, Any>' to variable 'names' of type 'Map<String>'.
+  --> main.flet:1:21
+  |
+1 | Map<String> names = {}
+  |                     ^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1215 shows why, with an example and its fix.

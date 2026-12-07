@@ -1,0 +1,7 @@
+team: Started(left)
+team: Started(right)
+team: Restarted(left, Error(Crash): asked to crash)
+team: Restarted(right, Error(Crash): asked to crash)
+restarts: 1 1
+team: Stopped(left)
+team: Stopped(right)

@@ -23,6 +23,7 @@ condition	condition	A question whose answer is a Bool, such as `age >= 18`, that
 constant	constant	A name declared with `const`, whose value cannot change.
 contextual-word	contextual word	An identifier that the language reads as a word in one position only, such as `record` before a type name, and that stays a name everywhere else.
 contract	contract	A type written on a variable, parameter, result or field, which every value reaching that place is checked against, when the program compiles and, for a value of unknown type, when it runs.
+cooldown	cooldown	The 24 hours during which frog does not let a version range pick a version newly published on an HTTP registry, so that a version published from a hijacked account can be noticed and yanked first.
 declaration	declaration	The line that creates a name, such as `var score = 0` or `fun greet() { }`.
 diagnostic	diagnostic	A message from the compiler or the runtime with a severity, a stable code such as FLET1202, a position in the source and an explanation.
 diagnostic-code	diagnostic code	The code at the start of an error message, such as `FLET1202`, which names the kind of mistake.
@@ -37,15 +38,19 @@ exit-code	exit code	The number a program gives back to whatever started it when 
 extern	extern	A declaration of a function of a C library: its Froglet signature, with no body.
 field	field	One named value inside a record, such as the `name` of a `Pet`.
 float	float	The type `Float`: a number written with a decimal point, such as `3.5`.
+footprint	footprint	The memory a process holds as its system charges it: what it wrote, plus what was compressed or swapped out (Activity Monitor's Memory column on macOS; private bytes and GPU memory on Windows). Scalpel measures memory as footprint, not as resident memory.
+froglight	froglight	FrogLight: LilyFrame's native host, a Rust program that shows a LilyFrame page (HTML, CSS and scripts) in a FrogEngine window, with no .NET in its process.
 function	function	A piece of work that has a name, run by calling it.
 future	future	A value that is not ready yet: a Future<T> completes once, with a value or an error, and await waits for it.
 gradual-typing	gradual typing	A type system in which a variable or parameter may be declared with a type, checked at compile time, or without one, its value then checked at run time where it is used.
 index	index	The position of an element in a list, counted from 0.
 input	input	Data that comes into a program from outside: what a person types, a file, the command line.
 int	int	The type `Int`: a whole number, such as `42` or `-7`.
+integrity	integrity	The SHA-256 of a package archive's exact bytes, written sha256: and 64 hexadecimal digits. The registry's index and frog.lock record it, and frog refuses an archive whose bytes give another one.
 interface	interface	A named set of method signatures without bodies, which classes and structs declare that they implement.
 interpolation	interpolation	Putting the value of an expression inside a String, written `${expression}`.
 iteration	iteration	One pass through the block of a loop.
+js-bridge	js bridge	The optional library (lilyframe_jsbridge) that runs a LilyFrame page's scripts in an emulated DOM; FrogLight loads it at run time, from a project's package or beside the program.
 key	key	What a map looks a value up by.
 keyword	keyword	A word reserved by the language, such as `fun` or `class`, which can never be used as a name.
 list	list	A value holding other values in order, written `[1, 2, 3]`.
@@ -55,6 +60,7 @@ lock-file	lock file	Frog.lock: the exact version, integrity hash and granted cap
 loop	loop	A part of a program that runs again and again, written with `while` or `for`.
 manifest	manifest	The project.pad file at the root of a project, which names the project, its version, the modules it includes and its settings.
 map	map	A value holding key and value pairs, which finds a value by its key.
+mcp	mcp	Model Context Protocol: the way an AI agent such as Claude Code starts a server and calls the tools it offers, as JSON-RPC messages on its standard input and output.
 method	method	A function that belongs to a value and is called after it and a dot, such as `list.add(3)`.
 module	module	One source file of a program; its declarations are private to it unless marked export.
 named-constructor	named constructor	A constructor with its own name, declared `init name(...)` and called as `Type.name(...)`.
@@ -73,6 +79,8 @@ record	record	A value that groups named fields describing one thing, declared wi
 registry	registry	A place packages are published to and downloaded from: a frogpkg server reached over HTTP, or a folder. frog picks one with --registry, FROG_REGISTRY, the manifest, ~/.frog/config, or the local folder ~/.frog/registry.
 runtime-error	runtime error	A mistake found while the program runs; the program stops at that line, and its code starts with FLET2 or higher.
 scope	scope	The part of a program where a name can be used.
+semver	semver	Semantic Versioning: a version written major.minor.patch (1.4.2), with an optional pre-release after a - (1.5.0-beta.1) and build metadata after a +.
+signing-key	signing key	An Ed25519 key pair a publisher makes with frog key generate: the private half signs each published version, the public half lets the registry and frog check the signature.
 source-code	source code	The text of a program as a person writes it.
 string	string	A piece of text, written between double quotes.
 struct	struct	A type whose values are copied at every assignment, argument and return, with fields, methods and static members like a class.
@@ -87,3 +95,4 @@ value	value	A piece of data a program works on, such as `42`, `"frog"` or `true`
 variable	variable	A name that holds a value, declared with `var`.
 variant	variant	One of the named cases of an enum, such as `Direction.North`, possibly carrying a payload of values.
 worker	worker	A thread running a Froglet runtime of its own, started with Worker.spawn; workers share no mutable memory and pass values to each other.
+yank	yank	To withdraw a published version of a package: version ranges and frog add no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted.

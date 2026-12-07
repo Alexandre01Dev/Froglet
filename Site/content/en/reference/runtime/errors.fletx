@@ -1,0 +1,146 @@
+// covers: language.error-model-details types.error
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/try"]}>
+        <p>
+            An error is a value of type <code>Error</code>, or of a class that extends it, thrown by <code>throw</code> or
+            by the runtime when an operation cannot be done. This page gives the <code>Error</code> type, error
+            classes, the errors the runtime raises, and what happens to an error that nothing catches. Catching is
+            in <Xref page="reference/statements/try">try, catch, finally and throw</Xref>; <code>Result</code>, for
+            failures a caller is expected to handle, in <Xref page="reference/types/optional-result">Optional and Result</Xref>.
+        </p>
+
+        <h2>An error nothing catches</h2>
+        <p>
+            An error that leaves the top-level code, an entry function, an event handler or a scheduled callback
+            without being caught stops the program:
+        </p>
+        <ul>
+            <li>what was printed before stays printed, and nothing after runs: no other handler, no queued callback;</li>
+            <li>the error is written to the standard error stream as <code>error CODE: message</code>, then the place
+                where it was thrown, <code>--{">"} file:line:column</code>, with the source line and a mark under the
+                expression, then the line <code>error: Runtime error</code>;</li>
+            <li><code>frog run</code> exits with status 2 (status 1 is a compile error; 0 a run that ended).</li>
+        </ul>
+        <Example id="reference/runtime/errors/uncaught"/>
+        <p>
+            The place is the expression that threw, not the calls that led to it: there is no stack trace. Before
+            the program stops, the handlers of <code>runtime.error</code> observe the error, without hiding it
+            (<Xref page="reference/items/events">Events and handlers</Xref>).
+        </p>
+
+        <h2>The Error type</h2>
+        <Code text={"Error(message: String)                 // code FLET4000\nError(code: String, message: String)\n\nerror.code: String\nerror.message: String\nerror.filePath: String                 // the file where the error was made"}/>
+        <ul>
+            <li>The constructor takes positional arguments only (<Diag code="FLET1294"/>). With one argument the code
+                is <code>FLET4000</code>.</li>
+            <li>An <code>Error</code> displays as <code>Error(code): message</code>; an instance of an error class displays as any object.</li>
+            <li><code>code</code> and <code>message</code> are fields an error class may assign in its constructor.</li>
+            <li>Error values are compared by identity. <code>is</code> and a typed <code>catch</code> test the class.</li>
+        </ul>
+        <Example id="reference/runtime/errors/error-values"/>
+        <Example id="reference/runtime/errors/named-arguments"/>
+        <Planned>
+            The specification describes errors as immutable values with a <code>kind</code>, a <code>context</code>,
+            a <code>cause</code>, a source location and a stack, and kinds such as <code>FileError</code>, <code>FormatError</code>, <code>AssetError</code>, <code>RealtimeViolation</code> or <code>PoolExhausted</code>.
+            None of them exists: an error has its code, its message and its file, and the runtime's errors are told
+            apart by their <code>FLET</code> codes.
+        </Planned>
+
+        <h2>Error classes</h2>
+        <ul>
+            <li><code>class Name extends Error {"{"} … {"}"}</code> declares an error class, caught
+                by <code>catch (e: Name)</code> and by every untyped <code>catch</code>.</li>
+            <li>A class that declares no constructor gets a positional one over its fields, in order. Its code is the
+                class name, and its message is the value of its first <code>String</code> field, or the class name
+                when it has none.</li>
+            <li>A class that declares <code>init</code> sets <code>this.code</code> and <code>this.message</code> itself; without them
+                both are the class name.</li>
+            <li>An error keeps its class across calls, across a VM and IL boundary, and through <code>runtime.error</code>.</li>
+        </ul>
+        <Example id="reference/runtime/errors/error-class"/>
+        <Example id="reference/runtime/errors/error-class-init"/>
+        <Warning>
+            Only the first error class of a program that relies on the implicit constructor gets a working one: the
+            implicit constructor of a second one stops with <Diag code="FLET2401"/> when it is called, on 0.1.0 as on
+            the branch. Give every error class but one an <code>init</code>.
+        </Warning>
+        <Example id="reference/runtime/errors/second-implicit"/>
+
+        <h2>Errors the runtime raises</h2>
+        <p>
+            An operation that cannot be done raises an <code>Error</code> with a code, caught like any other. The most
+            common:
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>Raised by</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET2001"/></td><td>an operator given operands of the wrong kinds, such as null</td></tr>
+                <tr><td><Diag code="FLET2002"/></td><td>a division or a remainder by zero, Int or Float</td></tr>
+                <tr><td><Diag code="FLET2003"/></td><td>an integer operation that overflows its type</td></tr>
+                <tr><td><Diag code="FLET2005"/></td><td>a value that does not fit the type written on a variable, a parameter or a result</td></tr>
+                <tr><td><Diag code="FLET2006"/></td><td>a function that returns a value of another type than its result type, or null</td></tr>
+                <tr><td><Diag code="FLET2010"/></td><td><code>panic(message)</code></td></tr>
+                <tr><td><Diag code="FLET2011"/></td><td><code>assert(condition, message)</code> with a false condition</td></tr>
+                <tr><td><Diag code="FLET2012"/></td><td>an <code>as</code> cast that the value does not fit</td></tr>
+                <tr><td><Diag code="FLET2401"/></td><td>an object that cannot be created or used, such as a field of a class read through a value that has none</td></tr>
+                <tr><td><Diag code="FLET2501"/>, <Diag code="FLET2502"/>, <Diag code="FLET2503"/></td><td>a list index out of range, a missing map key, an index on a value that has none</td></tr>
+                <tr><td><Diag code="FLET3004"/></td><td>a member that a dynamic value does not have, and a standard function given an argument it cannot take</td></tr>
+                <tr><td><code>FLET4000</code></td><td><code>throw</code> of a value that is not an Error, and <code>Error(message)</code></td></tr>
+                <tr><td><Diag code="FLET4008"/>, <Diag code="FLET4010"/></td><td>an entry function that is missing, or called with the wrong number of arguments</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/runtime/errors/runtime-codes"/>
+        <p>
+            <code>panic</code> and <code>assert</code> are in <Xref page="std/prelude">the prelude</Xref>. <code>panic</code> has
+            the type of the checker that fits any expected type, so it can stand in an <code>if</code> branch or
+            after <code>??</code>.
+        </p>
+        <Example id="reference/runtime/errors/panic"/>
+        <p>
+            The complete list of codes, with each one's reason and fix, is
+            in <Xref page="reference/diagnostics/runtime">FLET20xx-33xx</Xref> and <Xref page="reference/diagnostics/platforms">FLET40xx-42xx</Xref>.
+        </p>
+
+        <h2>Errors no handler catches</h2>
+        <ul>
+            <li>An exhausted instruction budget (<Diag code="FLET5001"/>) stops the entry point and is caught by
+                no <code>catch</code> (<Xref page="reference/runtime/budgets">Instruction and memory budgets</Xref>).</li>
+            <li>On the VM, a recursion without end is stopped by the budget alone: the VM keeps its frames on the
+                heap and has no depth limit, so without a budget it grows until memory runs out. Under typed IL it
+                ends the process with the .NET runtime's "Stack overflow", which no handler sees.</li>
+            <li>A Future that failed and that nothing awaited, nor observed with <code>then</code>, fails the run
+                with <Diag code="FLET2032"/> once the queue is empty, even if it was kept in a variable
+                or <code>detach</code>ed. An error thrown in a <code>then</code> callback stops the run like any uncaught
+                error.</li>
+            <li>An error in a worker reaches whoever joins it; if nothing joins it, the run fails
+                with <Diag code="FLET2041"/> (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+        </ul>
+        <Example id="reference/runtime/errors/unobserved-future"/>
+
+        <h2>Cleanup</h2>
+        <p>
+            <code>finally</code>, <code>defer</code> and <code>using</code> run when an error leaves their scope,
+            before it goes on (<Xref page="reference/statements/try">try</Xref>, <Xref page="reference/statements/using">using</Xref>). The
+            statement <code>using</code> takes a value whose class implements the built-in
+            interface <code>Disposable</code>, a parameterless <code>dispose()</code> (<Diag code="FLET1243"/> otherwise). Entering a <code>try</code> allocates nothing. The
+            word <code>free</code> is kept for a future API over native memory, and is read as a word inside
+            an <code>extern</code> block only.
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM: everything on this page.</li>
+            <li>typed IL: the same codes; the messages of the runtime's errors may differ, and an uncaught error is
+                written <code>error: Runtime error</code> then <code>{"<generated-il>"}:1:1 CODE: message</code>,
+                without the source line. Exit status 2.</li>
+            <li>native C: errors, error classes and the runtime's codes as on the VM; <code>FLET5001</code> under a
+                fuel build is not catchable either. A library returns an error to its host as a status with a code
+                and a message (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).</li>
+            <li>web: <code>throw</code>, <code>panic</code> and <code>assert</code> stop the program; <code>try</code> is
+                refused (<Diag code="FLETJS002"/>).</li>
+        </ul>
+    </Page>;
+}

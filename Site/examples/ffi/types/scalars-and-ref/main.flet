@@ -1,0 +1,12 @@
+extern "m" {
+    fun modf(x: Float, ref whole: Float): Float
+    fun frexp(x: Float, ref exponent: Int32): Float
+}
+
+Float whole = 0.0;
+Float frac = modf(3.75, ref whole);
+print("${whole} + ${frac}");
+
+Int32 exp = 0;
+Float mantissa = frexp(8.0, ref exp);
+print("${mantissa} * 2^${exp}");

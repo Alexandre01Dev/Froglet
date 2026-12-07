@@ -1,0 +1,2 @@
+Result<Int, String> parsed = Err("bad")
+print(parsed.orElse(0))

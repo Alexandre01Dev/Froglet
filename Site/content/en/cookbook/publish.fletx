@@ -1,0 +1,89 @@
+// covers: examples.frogpackages.run-frogpkg examples.frogpackages.walkthrough.publish examples.frogpackages.walkthrough.yank
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/publish", "tools/frogpkg/signing"]}>
+        <p>
+            Publishing a Froglet library checks its types and capabilities, builds its documentation, runs every
+            runnable example in its markdown files, signs the archive with an Ed25519 key, and uploads it to a
+            registry. Every command's flags are in <Xref page="tools/frog/publish">frog publish and frog yank</Xref>,
+            the registry's rules in <Xref page="tools/frogpkg/rules">names, yanks and cooldown</Xref>, and signing
+            details in <Xref page="tools/frogpkg/signing">signatures and keys</Xref>.
+        </p>
+
+        <h2>Prepare a library and run a dry run</h2>
+        <p>
+            Start from the library template, fill in <code>project.pad</code> (including <code>version</code>, <code>description</code> and <code>license</code>),
+            add doc comments and runnable examples in <code>README.md</code> or <code>docs/</code>,
+            then inspect both the generated documentation and the exact archive before sending anything:
+        </p>
+        <Code text={"frog new units --template lib\ncd units\nfrog test\nfrog doc\nfrog doc --json\nfrog publish --dry-run"}/>
+        <Code text={"Ready to publish units 0.1.0 (dry run)\n  8 files · 3.1 KiB · sha256:...\n  no runnable example\n    README.md\n    docs/api.json\n    docs/frogdoc.json\n    docs/index.md\n    main.flet\n    project.pad\n    units.flet\n    units_test.flet"}/>
+        <p>
+            <code>frog doc</code> writes the documentation package to <code>.frog/doc</code> (and <code>--json</code> prints <code>api.json</code>).
+            During <code>--dry-run</code> and <code>frog publish</code>, every runnable fenced example in <code>README.md</code> and <code>docs/</code> is
+            compiled and run against the package as it is about to be published, and any mismatch fails the publish
+            (<Xref page="tools/frogpkg/runnable">runnable examples</Xref>).
+        </p>
+
+        <h2>Generate a signing key and publish a signed version</h2>
+        <p>
+            Create an Ed25519 signing key once in <code>FROG_HOME</code>, register its public half with your
+            registry's address using a token that carries the <code>keys</code> scope, and publish:
+        </p>
+        <Code text={"export FROG_REGISTRY=\"<your registry's address>\"\nexport FROG_TOKEN=\"<your token>\"\n\nfrog key generate\nfrog key register --label workstation\nfrog publish"}/>
+        <Code text={"Published units 0.1.0\n  to <your registry's address>\n  8 files · 3.1 KiB · sha256:...\n  signed by ed25519:<key-id>\n  To use it: frog add units"}/>
+        <p>
+            Once a key is registered, the registry refuses unsigned publishes from that account:
+        </p>
+        <Code text={"frog publish --no-sign\nerror: Publishing refused\n  '<owner>' signs their packages: this publish carries no signature."}/>
+        <p>
+            A published version is immutable. Publishing the same version again exits with 1
+            (<code>units 0.1.0 is already published: a published version never changes.</code>): raise <code>version</code> in <code>project.pad</code> to
+            ship a fix. When a dependent package builds against a freshly published HTTP version, pass <code>--allow-new</code> to
+            bypass the 24-hour cooldown (<code>frog install --allow-new</code>), and verify discovery
+            with <code>frog search units</code>.
+        </p>
+        <Warning>
+            Never share your private key or commit a publish token. Consumers pin <code>"signer": "ed25519:..."</code> in <code>frog.lock</code> on
+            first install, so losing a key forces every downstream project to review and
+            pass <code>--allow-signer-change</code>.
+        </Warning>
+
+        <h2>Yank a broken version without breaking locked builds</h2>
+        <p>
+            Published versions are never deleted, so existing lockfiles keep working. To stop new projects and
+            version ranges from picking a faulty release, yank it with a token that has the <code>yank</code> scope:
+        </p>
+        <Code text={"frog yank units@0.1.0\nYanked units 0.1.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
+        <ul>
+            <li>A project whose <code>frog.lock</code> already pins <code>units 0.1.0</code> still installs and runs
+                even after deleting <code>.frog/</code>.</li>
+            <li>A fresh project running <code>frog add units --allow-new</code> when no unyanked version exists exits
+                with 1 (<code>Every published version is yanked.</code>).</li>
+            <li>If the yank was a mistake, restore the version with <code>frog yank units@0.1.0 --undo</code> (prints <code>Restored units 0.1.0</code>).</li>
+        </ul>
+
+        <h2>Test the full lifecycle on a local frogpkg instance</h2>
+        <p>
+            Before publishing to a live registry, you can run a complete local <code>frogpkg</code> server
+            (as <code>Examples/FrogPackages/run-frogpkg.sh</code> does) with SQLite storage and local blobs:
+        </p>
+        <Code text={"export FROGPKG_DB=\"sqlite:/tmp/frogpkg-test/registry.db\"\nexport FROGPKG_BLOBS=\"file:/tmp/frogpkg-test/blobs\"\n\nfrogpkg admin user add publisher\nfrogpkg admin token add publisher --scopes publish,yank,keys --label local-test\nfrogpkg serve --port 8790"}/>
+        <p>
+            Wait for <code>/healthz</code>, then point <code>FROG_REGISTRY=http://localhost:8790</code> and <code>FROG_TOKEN</code> at
+            the local server, register your key, publish, inspect the package page (showing <code>signature valid</code> and <code>new:
+            24 h cooldown</code>) and its rendered docs (<code>/docs/units/0.1.0/</code>, <code>/api/units</code>, <code>/search?q=...</code>, <code>/api.md</code> and <code>/llms.txt</code>),
+            install into a consumer project and check <code>"signer": "ed25519:..."</code> in <code>frog.lock</code>,
+            and test <code>frog yank</code>. Pass <code>--playground &lt;wasm-folder&gt;</code> to <code>frogpkg serve</code> to
+            enable interactive runnable examples on the docs site.
+        </p>
+
+        <Note>
+            For sharing packages inside a team or company instead of a public registry, see <Xref page="cookbook/private-package">Share
+            a package privately</Xref>. For a step-by-step library project, see <Xref page="build/library">Build and
+            publish a library on frogpkg</Xref>.
+        </Note>
+    </Page>;
+}

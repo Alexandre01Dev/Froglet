@@ -1,0 +1,1 @@
+{ "id": "reference/names/qualified/enum-pattern", "expectCodes": ["FLET1101", "FLET1102"], "expectExit": 1 }

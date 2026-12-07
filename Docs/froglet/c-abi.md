@@ -478,8 +478,9 @@ C, C++, Python, Rust and Swift are tested here; the Go recipe is the standard cg
 
 Other platforms: the library is built for the machine `frog` runs on. `build/src/` holds the one translation unit and
 CCMEL's three files; any C11 compiler builds them for another target
-(`cc -std=c11 -O2 -fvisibility=hidden -fPIC -c scoring.c`). On Windows, define `<LIB>_STATIC` when linking the static
-library; the DLL exports with `__declspec(dllexport)`. The Windows path is written but not yet tested on Windows.
+(`cc -std=c11 -O2 -fvisibility=hidden -fPIC -c scoring.c`). On Windows the DLL exports with `__declspec(dllexport)`;
+the header declares no `dllimport`, so a caller links the DLL, the static library or the `.c` itself with the same
+header (`<LIB>_STATIC` is still accepted). MinGW gcc builds and runs the library tests on Windows.
 
 ## Sizes
 

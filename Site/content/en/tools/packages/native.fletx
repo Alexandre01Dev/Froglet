@@ -1,0 +1,195 @@
+// covers: ffi.package-author-guide manifest.native manifest.native-block-form manifest.native-line manifest.upstream
+// covers: packages.native-cargo packages.native-index packages.native-libraries packages.native-prebuilt
+// covers: packages.native-source-builds packages.native-sources
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            A package may wrap a library written in C, C++ or Rust: its Froglet modules
+            declare <code>extern</code> functions, and its manifest says where the library comes from on each
+            platform. frog then brings that library onto the installing machine, for that machine's platform only:
+            from the archive, by a download checked against its SHA-256, or by building it from sources. This page
+            gives the <code>native</code> and <code>upstream</code> entries, what <code>frog install</code> does with
+            each form, and what a registry asks of such a package. How the Froglet side calls C is
+            in <Xref page="ffi/native-libraries">native libraries</Xref>.
+        </p>
+
+        <h2>Authorizing a library</h2>
+        <p>
+            The short statement names the libraries an <code>extern</code> declaration may load: a logical name such
+            as <code>m</code>, or a quoted path. It is the C interface's opt-in; without it, the declaration
+            is <Diag code="FLET1851"/>:
+        </p>
+        <Example id="tools/packages/native/not-authorized"/>
+        <Example id="tools/packages/native/authorized"/>
+        <p>
+            Every <code>native</code> block authorizes its own library as well. A package that also calls a system
+            library directly lists it with the short form: the package <code>file_storage</code> has <code>native
+            c</code> beside its block. In a package, the project's consent to native code is the <code>ffi</code> capability,
+            granted in <code>frog.lock</code>; the project does not repeat the package's <code>native</code> entries.
+        </p>
+
+        <h2>The four forms of a library</h2>
+        <Code text={"native mylib {\n    osx-arm64 = \"native/libmylib.dylib\"                                  // a file the archive ships\n    win-x64 { url = \"https://example.org/v1/mylib.dll\", sha256 = \"<hex>\" }  // a file frog downloads\n}\nnative fnv { source = \"csrc\", files = [\"fnv1a.c\"], defines = [\"FNV_UNROLL=4\"] }   // C or C++ that frog builds\nnative rfnv { cargo = \"crate\" }                                         // a Rust crate built with cargo"}/>
+        <table>
+            <thead><tr><th>Form</th><th>What frog install does on the installing machine</th></tr></thead>
+            <tbody>
+                <tr><td><code>platform = "path"</code></td><td>nothing to fetch: the file came in the archive</td></tr>
+                <tr><td><code>{"platform { url = …, sha256 = … }"}</code></td><td>downloads this platform's file only, over HTTPS, checks its SHA-256 before anything reads it, and caches it by hash</td></tr>
+                <tr><td><code>source = "folder"</code></td><td>compiles the listed <code>.c</code>, <code>.cpp</code>, <code>.cc</code> or <code>.cxx</code> files (with none listed, every one directly in the folder, in ordinal order) into one shared library</td></tr>
+                <tr><td><code>cargo = "folder"</code></td><td>runs <code>cargo rustc --release --lib --crate-type cdylib</code> on the folder's <code>Cargo.toml</code>, only for a package you added by name</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Platforms are .NET runtime identifiers: <code>osx-arm64</code>, <code>osx-x64</code>, <code>linux-x64</code>, <code>linux-arm64</code>, <code>win-x64</code>, <code>win-arm64</code>, <code>browser-wasm</code>.</li>
+            <li>Paths and folders are relative to the package root and cannot leave it.</li>
+            <li>One entry per library and platform for files; at most one <code>source</code> or <code>cargo</code> per
+                library. <code>files</code> and <code>defines</code> are optional and go
+                with <code>source</code>.</li>
+            <li>A <code>defines</code> element is <code>NAME</code> or <code>NAME=value</code>, nothing else: no other
+                compiler flag (<code>-O3</code>, <code>-lfoo</code>) can be passed.</li>
+            <li>When a library has both a prebuilt file for this platform and sources, the file wins. <code>frog install --from-source</code> builds
+                instead, and the project remembers it
+                until <code>--prebuilt</code>.</li>
+            <li>A library with nothing for this platform is a warning, not an error: the program
+                fails with <Diag code="FLET3102"/> only if it calls it.</li>
+        </ul>
+        <p>
+            A malformed entry is <Diag code="FLET1512"/>:
+        </p>
+        <Example id="tools/packages/native/bad-define"/>
+        <p>
+            The compiler reads only the names; nothing is loaded or built while compiling.
+        </p>
+
+        <h2>Downloaded files</h2>
+        <ul>
+            <li>HTTPS only. Plain <code>http://</code> is accepted for the local machine alone (a mirror, a test) and
+                refused by <code>frog publish</code>. No credentials and no <code>#</code> fragment in the URL.</li>
+            <li>The body is hashed while it streams into a temporary file; only a file with the declared SHA-256
+                gets its cache name, in <code>~/.frog/cache/native-files/sha256</code>. A mismatch deletes it and stops
+                the install before anything is unpacked.</li>
+            <li>Redirects are followed by hand, at most 5, each held to the same rules: one to another host is
+                followed and reported, one from HTTPS to HTTP refused.</li>
+            <li>A file over 256 MiB is refused, by its announced length and by the bytes received. A download has
+                10 minutes. A cached file is hashed again when used.</li>
+            <li><code>frog.lock</code> records the URL and hash of every platform's file, so the lock is the same on
+                every machine; <code>--frozen</code> downloads nothing the lock does not list.</li>
+        </ul>
+        <p>
+            Compute a hash with <code>shasum -a 256 file</code> on macOS and Linux, or <code>Get-FileHash</code> on
+            Windows. On macOS, build a dylib with <code>-install_name @rpath/libname.dylib</code> so programs find it
+            wherever it is installed.
+        </p>
+
+        <h2>C and C++ from source</h2>
+        <Code text={"project fnv {\n    version = \"1.0.0\"\n    license = \"MIT\"\n    upstream { url = \"https://example.org/fnv\", version = \"1.0.0\" }\n    capabilities ffi\n    include std\n    native fnv { source = \"csrc\", files = [\"fnv1a.c\"], defines = [\"FNV_UNROLL=4\"] }\n}"}/>
+        <ul>
+            <li>The C compiler is <code>--cc</code>, else <code>FROGLET_CC</code>, else <code>CC</code>, else the first
+                of clang, gcc and cc on the <code>PATH</code>. The C++ compiler is <code>--cxx</code>,
+                else <code>FROGLET_CXX</code>, else <code>CXX</code>, else the C++ driver beside the C compiler, else
+                clang++, g++, c++. A compiler named by an option or a variable that does not exist is an error.</li>
+            <li>frog chooses every flag, so every machine builds the same library: <code>-O2 -Wall -fPIC</code>, <code>-std=c11</code> or <code>-std=c++20</code> (with
+                libc++ under clang; on Linux, install libc++ or
+                pass <code>--cxx g++</code>), the source folder and frog's <code>froglet_boundary.hpp</code> on the
+                include path, no absolute path in the binary, and a fixed <code>SOURCE_DATE_EPOCH</code>. MinGW runtimes
+                are linked statically.</li>
+            <li>Warnings are shown; an error stops the install with the compiler's output, and the lock keeps
+                describing what was installed before.</li>
+            <li>A build is stamped with the tools and their versions, every flag, every input file and the output
+                path. A library whose stamp has not changed is not rebuilt; a fresh checkout takes it
+                from <code>~/.frog/cache/native-builds/stamp/</code>.</li>
+        </ul>
+        <p>
+            C++ exceptions never cross into Froglet: the VM, the IL tier and native C cannot be unwound through. A
+            boundary function is <code>FROGLET_EXPORT … noexcept</code> and runs its body
+            in <code>froglet::guard(body, fallback)</code>, which catches every exception, records a code for the
+            thread (<code>invalid_argument</code> 2, <code>out_of_range</code> 3, <code>out_of_memory</code> 4, any
+            other <code>std::exception</code> 1, anything else 5, a library's own from 100
+            with <code>froglet::fail</code>) and returns the fallback. <code>FROGLET_ERRORS(prefix)</code> defines <code>prefix_take_error()</code>,
+            which the package's Froglet wrapper calls to throw a
+            Froglet <code>Error</code>. A body without its guard is still <code>noexcept</code>, so it ends the process
+            instead of unwinding through foreign frames.
+        </p>
+        <Code text={"// shim/shim.cpp\n#include <cstdint>\n#include <vector>\n#include <froglet_boundary.hpp>   // supplied by frog on every build\n#include \"ministats.hpp\"           // a vendored header-only library\n\nFROGLET_ERRORS(stats)              // defines int64_t stats_take_error(void)\n\nFROGLET_EXPORT std::int64_t stats_median(const std::int64_t* values, std::size_t count) noexcept {\n    return froglet::guard([&] {\n        return ministats::median(std::vector<std::int64_t>(values, values + count));\n    }, std::int64_t{0});\n}"}/>
+
+        <h2>Rust crates</h2>
+        <p>
+            cargo runs the crate's <code>build.rs</code> and its dependencies' build scripts, which is package code
+            running at install time. So frog builds a crate only for a package you added by
+            name: <code>frog add rfnv</code> grants it, says that cargo runs <code>build.rs</code>, and records the
+            grant in <code>frog.lock</code> as <code>"cargoAllowed": true</code>. A crate that comes in through
+            another package, or through a dependency written by hand, is refused before anything is unpacked,
+            with <code>frog add name</code> as the fix.
+        </p>
+        <ul>
+            <li>Builds are offline; path dependencies inside the package work.</li>
+            <li>When the crate's shipped <code>Cargo.lock</code> pins crates from a registry or Git, cargo may
+                download them only with <code>--allow-network-build</code>, or a yes on a terminal to a question that
+                lists them; it then builds <code>--locked</code>. <code>--frozen</code> builds <code>--locked</code> too.</li>
+            <li>cargo is <code>--cargo</code>, else <code>cargo</code> on the <code>PATH</code>,
+                else <code>~/.cargo/bin/cargo</code>.</li>
+        </ul>
+
+        <h2>Where libraries go</h2>
+        <p>
+            Downloaded and built libraries are put in <code>.frog/native/package/library/</code>,
+            and <code>.frog/native/index.json</code> maps each logical name to its file for this platform: the
+            project's own libraries first, then each package's; a name given twice goes to the first. <code>frog
+            run</code> maps those names for <code>extern</code> on every tier, and checks cheaply, without running any
+            tool, whether a library is missing or its sources changed, in which case it installs first. The install
+            report says where each library came from: in the archive, downloaded, from the download cache, compiled
+            now, built with cargo, already in place, or from the build cache.
+        </p>
+        <p>
+            The project's own <code>native</code> sources, crates and downloads are handled the same way, under the
+            owner <code>_project</code> (no package name starts with <code>_</code>), so an author runs and tests a
+            package before publishing it. Another host asks for the same map:
+        </p>
+        <Code text={"FletInstalledPackageSet? installed = FletInstalledPackageSet.Load(project.Manifest, diagnostics);\nforeach (FletNativeLibrary library in FrogNativeInstaller.LoadableLibraries(project, installed))\n    options.Map(library.Name, library.Path);      // inside FletHostBuilder.AllowNativeLibraries(options => …)"}/>
+
+        <h2>upstream and publishing</h2>
+        <Code text={"upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" }"}/>
+        <p>
+            <code>upstream</code> says where repackaged code comes from: an <code>http(s)</code>, <code>git</code> or <code>ssh</code> URL
+            and the upstream version, without blanks. It may be repeated, one per origin, and
+            is <Diag code="FLET1520"/> when malformed or repeated. <code>frog add</code> and <code>frog list</code> print
+            each native package's licence, upstream and the kind of native code it carries. To be published, a
+            native package declares:
+        </p>
+        <ul>
+            <li><code>capabilities ffi</code>, so whoever adds it sees that it runs native code;</li>
+            <li><code>license</code>, at least one <code>upstream</code>, and the upstream's licence file at its
+                root (<code>LICENSE</code>, <code>LICENCE</code>, <code>COPYING</code> or <code>UNLICENSE</code>);</li>
+            <li>HTTPS download URLs, and every source folder, file and <code>Cargo.toml</code> it names.</li>
+        </ul>
+        <p>
+            A package counts as repackaged code when it declares a native library or ships C, C++, Rust or binary
+            files, whatever it says about itself (<Xref page="tools/frogpkg/publishing">publishing</Xref>).
+        </p>
+
+        <h2>Writing the package's facade</h2>
+        <ol>
+            <li>Declare the C API word for word in one module with an <code>extern "lib" {"{ }"}</code> block, and its
+                constants with their C names.</li>
+            <li>Declare each pointer the package owns as a <code>handle</code> with its release function; keep <code>Pointer</code> for
+                borrowed ones.</li>
+            <li>Turn the library's error conventions into <code>Result</code>, with the library's own message.</li>
+            <li>Mark string results the library allocates with <code>free</code>.</li>
+            <li>List the library in the package's manifest (<code>native sqlite3</code>) and
+                declare <code>capabilities ffi</code>.</li>
+        </ol>
+        <p>
+            The repository's examples wrap SQLite, zlib, curl, a C++ library and a Rust crate this way;
+            <Xref page="cookbook/call-c">calling C</Xref> runs the C, C++ and prebuilt cases end to end. The
+            LilyFrame packages ship their native libraries the same way (<Xref page="ui/lilyframe-packages">LilyFrame
+            packages</Xref>), and every install option is in <Xref page="tools/frog/packages">frog install</Xref>.
+        </p>
+        <Note>
+            This machine has no C compiler, so the builds on this page are described from the sources; its examples use the
+            system's C maths library, which needs no build.
+        </Note>
+    </Page>;
+}

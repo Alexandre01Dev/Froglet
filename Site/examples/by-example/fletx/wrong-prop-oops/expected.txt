@@ -1,0 +1,7 @@
+error FLET1216: Argument for parameter 'value' expects 'Int', but received 'String'.
+  --> app.fletx:8:38
+  |
+8 |     return <Stat label="Frogs" value="two"/>;
+  |                                      ^^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1216 shows why, with an example and its fix.

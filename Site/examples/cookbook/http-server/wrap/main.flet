@@ -1,0 +1,24 @@
+include http;
+
+// A function that takes a handler and returns another: here, timing and a header for every route.
+var served = 0
+
+fun logged(name: String, handler: fun(HttpRequest, HttpResponse): Void): fun(HttpRequest, HttpResponse): Void {
+    return fun(request: HttpRequest, response: HttpResponse) {
+        served += 1
+        response.header("X-Request-Number", str(served))
+        var started = now()
+        handler(request, response)
+        print(name, request.method, request.path, (now() - started) < 1s)
+    }
+}
+
+var server = HttpServer()
+server.get("/hello", logged("hello", fun(request: HttpRequest, response: HttpResponse) {
+    response.text("hello, " + str(request.query.get("name", "frog")))
+}))
+server.get("/count", logged("count", fun(request: HttpRequest, response: HttpResponse) {
+    response.json({ served: served })
+}))
+server.listen(8092)
+print("listening on", server.url)

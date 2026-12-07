@@ -1,0 +1,167 @@
+// covers: docs-tooling.package-doc-site registry.code-tab registry.docs.ai registry.docs.pages registry.docs.search
+// covers: registry.docs.versions-selector registry.download-counts registry.frogpkg.doc-display
+// covers: registry.frogpkg.package-pages registry.search-suggest registry.site.code-tab registry.site.home-search
+// covers: registry.site.markdown-safety registry.site.package-page registry.site.publisher-page
+include std.dom;
+import site.{Page, Code, Note, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/overview"]}>
+        <p>
+            This page walks through frogpkg's site as a reader meets it: the home page and search, a package's page
+            and its tabs, a publisher's page, and each version's documentation, with the files it gives AI tools.
+            Every page is rendered on the server and works without script.
+        </p>
+
+        <h2>Home and search</h2>
+        <ul>
+            <li><code>/</code> shows a search box (a name, a keyword or a description, at most 200 characters), the
+                line <code>frog add package</code>, the number of packages, versions and downloads, and two rows of
+                nine cards: recently updated and most downloaded. A card gives the name, the latest version, the
+                description, the downloads and the age.</li>
+            <li><code>/search?q=</code> shows up to 50 cards, ranked as the API ranks them
+                (<Xref page="tools/frogpkg/api">the API</Xref>), or "Nothing matches".</li>
+            <li><code>/</code> or Ctrl+K (Cmd+K) puts the cursor in the search box.</li>
+        </ul>
+        <Upcoming branch="feat/frogpkg-ui">
+            <p>
+                Suggestions appear under both search boxes as one types: <code>GET /search/suggest?q=</code>, at
+                most 200 characters, the first 8 hits, as an accessible combo box, 120 milliseconds after the last
+                key.
+            </p>
+        </Upcoming>
+
+        <h2>A package's page</h2>
+        <p>
+            <code>/packages/name</code> shows the latest version, <code>/packages/name/version</code> another one.
+        </p>
+        <ul>
+            <li>The header gives the name; a menu of the 50 newest versions, yanked ones marked; badges for signed,
+                yanked, latest, pre-release, and "new: 24 h cooldown", whose tooltip says from when frog takes it
+                through a range, or now with <code>--allow-new</code> or its exact version; the description; and
+                the line <code>frog add name</code>, with <code>@version</code> on an older version.</li>
+            <li>The Readme tab, the default, starts with what changed since the previous version: capabilities
+                gained or dropped, dependencies added, changed or removed, a new publisher, a new signing key or a
+                version no longer signed. The first version says so.</li>
+            <li>The metadata card gives the install line; the signature (signer, key id, valid or invalid, key
+                revoked or not registered); the date and publisher, with a verified mark; the downloads, in all and
+                for this version; the licence; the capabilities, or "none: computation only"; the upstream links;
+                the size and Froglet version; the SHA-256 with a copy button; the documentation's state, with its <code>llms.txt</code> and <code>api.json</code>;
+                the owners; the keywords, each a search.</li>
+        </ul>
+        <table>
+            <thead><tr><th>Tab (<code>?tab=</code>)</th><th>Shows</th></tr></thead>
+            <tbody>
+                <tr><td>Readme</td><td>the README, rendered safely</td></tr>
+                <tr><td>Code</td><td>the files of the version's archive</td></tr>
+                <tr><td>Versions</td><td>the 200 newest, signed or yanked, with date and downloads, and a comparison of two versions</td></tr>
+                <tr><td>Dependencies</td><td>each dependency with the range asked for</td></tr>
+                <tr><td>Dependents</td><td>50 packages that depend on it, with their ranges</td></tr>
+                <tr><td>Docs</td><td>a link to the version's documentation</td></tr>
+                <tr><td>Settings</td><td>for owners: the owners, yank and restore (<Xref page="tools/frogpkg/publishing">publishing</Xref>)</td></tr>
+            </tbody>
+        </table>
+
+        <h3>The Code tab</h3>
+        <p>
+            <code>?tab=code</code> lists the files of the published archive, the very bytes <code>frog install</code> checks,
+            with their sizes, and shows one: <code>?file=</code> and the exact entry name, the first <code>.flet</code> at
+            the root by default. Text files are shown with line numbers (<code>.flet .fleti
+            .fletproj .pad .md .txt .json .toml .yml .yaml .lock .c .h .rs .cs .js .css .html .svg</code>,
+            and <code>LICENSE</code>, <code>README</code>, <code>NOTICE</code>), Froglet coloured by the compiler's
+            lexer, cut after 256 KiB; other files are listed and not shown. Nothing in a file is ever run or
+            rendered as a page.
+        </p>
+
+        <h3>Downloads</h3>
+        <p>
+            Every archive request, served or redirected, counts one download. A node keeps its counts in memory and
+            writes them every 30 seconds and at shutdown, per version, per package and per day; a failed write keeps
+            them for the next one. The counts are shown on cards, on the metadata card, on the home page and in the
+            v2 package JSON, and they order "Most downloaded" and <code>llms.txt</code>.
+        </p>
+
+        <h3>README safety</h3>
+        <ul>
+            <li>Markdown is rendered with raw HTML turned off: a tag comes out as text.</li>
+            <li>Link and image addresses are checked in the syntax tree: only <code>http</code>, <code>https</code>, <code>mailto</code> and
+                plain relative paths survive, anything else becomes <code>#</code>.
+                Outside images are never loaded: each becomes a link, so reading a page tells no other server who
+                read it. Links get <code>rel="nofollow noopener noreferrer ugc"</code>.</li>
+            <li>The output is checked again against the tags the renderer writes, and falls back to escaped
+                text. Every other text of a page is encoded by construction.</li>
+            <li><code>froglet</code> fences are coloured. In documentation pages, <code>[`sym`]</code> and <code>[text](sym:x)</code> link
+                to symbols, and relative links stay inside the package.</li>
+        </ul>
+
+        <h2>A publisher's page</h2>
+        <p>
+            <code>/users/name</code> shows the publisher, a verified badge when an administrator gave it, the
+            signing keys (key id with a copy button, label, date, active or revoked), or "No signing key: This
+            publisher's packages are unsigned.", and the packages they own. An unknown or disabled publisher
+            answers "There is no publisher 'x'."
+        </p>
+
+        <h2>Documentation</h2>
+        <p>
+            Like docs.rs for crates.io: each version's documentation package, made by <code>frog doc</code> and <code>frog publish</code> (<Xref page="tools/packages/docs">documenting a package</Xref>),
+            is checked
+            when published, then rendered by a background job with the site's own theme.
+        </p>
+        <table>
+            <thead><tr><th>Route</th><th>Shows</th></tr></thead>
+            <tbody>
+                <tr><td><code>/docs/name</code></td><td>redirects to <code>/docs/name/latest/</code></td></tr>
+                <tr><td><code>/docs/name/latest/path</code></td><td>redirects to the latest version</td></tr>
+                <tr><td><code>/docs/name/version/</code></td><td>the first page, or the API index</td></tr>
+                <tr><td><code>…/page</code></td><td>a page, its path without <code>.md</code></td></tr>
+                <tr><td><code>…/api</code>, <code>…/api/module</code></td><td>the API by module, each symbol with an anchor (<code>sym-json.quote</code>), its source file and line, and its runnable examples</td></tr>
+                <tr><td><code>…/examples</code></td><td>the examples</td></tr>
+                <tr><td><code>…/search?q=</code></td><td>a search of the version's pages and symbols</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Pages have three columns: the navigation, the content at 75 characters a line, and "On this page".
+                Paths that start with <code>_</code> are the registry's own.</li>
+            <li>The raw files are served as they are, cached for good: each page's <code>.md</code> as <code>text/markdown</code>, <code>api.json</code>, <code>api.md</code>, <code>llms.txt</code>,
+                images and examples.</li>
+            <li>A version whose documentation is not built yet answers 404: "The docs of this version are being
+                built. Come back in a minute."</li>
+            <li>The search runs on the server: titles first, then text, ignoring case and accents, at most 50
+                results, for a query cut to 100 characters.</li>
+            <li>No script runs on a documentation page except the site's own, for runnable examples
+                (<Xref page="tools/frogpkg/runnable">runnable examples</Xref>).</li>
+        </ul>
+
+        <h3>The version selector</h3>
+        <table>
+            <thead><tr><th>Route</th><th>Gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>/docs/name/versions.json</code></td><td><code>{"{package, latest, versions}"}</code>, newest first, releases before pre-releases, yanked versions left out</td></tr>
+                <tr><td><code>/docs/name/versions.js</code></td><td>the same as <code>window.__FD_VERSIONS__=…;</code>, for pages opened from disk</td></tr>
+                <tr><td><code>/docs/name/versions.html</code></td><td>an HTML list of every version</td></tr>
+            </tbody>
+        </table>
+        <p>
+            These follow the conventions of <Xref page="tools/frog-docs">frog-docs</Xref>' own version selector.
+        </p>
+
+        <h3>For AI tools</h3>
+        <ul>
+            <li><code>/llms.txt</code>: the registry's index in the llmstxt.org style, the most downloaded packages
+                first (at most 1,000, "Most used packages (n of total)"), and how each package's files are laid
+                out.</li>
+            <li><code>/docs/name/llms.txt</code>: a package's versions; <code>/docs/name/version/llms.txt</code>: a
+                version's pages and API.</li>
+            <li>Per version also: each page as Markdown, <code>api.json</code> as shipped, and <code>api.md</code>,
+                the whole API as one Markdown page.</li>
+            <li>Links are absolute when the registry knows its public address. The documentation's navigation has a
+                section "For AI agents".</li>
+        </ul>
+        <Code text={"curl http://127.0.0.1:8790/docs/json/llms.txt"}/>
+        <Note>
+            <code>frog doc --json</code> prints the same <code>api.json</code> locally, before anything is
+            published.
+        </Note>
+    </Page>;
+}

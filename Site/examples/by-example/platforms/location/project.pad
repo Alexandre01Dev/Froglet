@@ -1,0 +1,6 @@
+project weather {
+    include std
+    platforms desktop, mobile
+    app { id = "org.example.weather" }
+    capability location "Shows the weather where you are."
+}

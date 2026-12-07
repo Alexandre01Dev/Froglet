@@ -1,0 +1,7 @@
+2147483648
+error FLET2005: Expected a value of type 'Int32', found 'Int'.
+  --> main.flet:5:7
+  |
+5 | Int32 d = a + b
+  |       ^
+error: Runtime error

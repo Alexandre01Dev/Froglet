@@ -1,0 +1,6 @@
+fun show(x: Int): String { return "Int ${x}" }
+fun show(x: String): String { return "String ${x}" }
+
+fun(String): String s = show
+print(s("frog"))
+var any = show

@@ -1,0 +1,67 @@
+// A game room as an actor: who is in it and where. Its state is an immutable record, so a restart from the initial
+// state cannot be undone by a mutation done before the crash; the handler returns the next state.
+import std.actors.{ Reply, answer }
+
+export record Player { name: String, x: Int, y: Int }
+export record Room { players: PersistentMap, moves: Int }
+
+/// Everything a room understands. The handler matches it exhaustively: a variant added here and forgotten there is
+/// a compile error, where an Erlang process would find an unknown message at run time.
+export enum RoomMsg {
+    Join(String),
+    Move(String, Int, Int),
+    Leave(String),
+    Look(Reply<String>),
+    Glitch
+}
+
+export fun emptyRoom(): Room {
+    return Room(players: PersistentMap(), moves: 0);
+}
+
+export async fun handleRoom(room: Room, message: RoomMsg): Room {
+    match (message) {
+        RoomMsg.Join(name) => {
+            if (room.players.containsKey(name)) {
+                print("  room: ${name} is already here");
+                return room;
+            }
+            print("  room: ${name} joins at (0, 0)");
+            return room with { players: room.players.set(name, Player(name: name, x: 0, y: 0)) };
+        }
+        RoomMsg.Move(name, x, y) => {
+            if (!room.players.containsKey(name)) {
+                print("  room: ignores a move from ${name}, who is not here");
+                return room;
+            }
+            print("  room: ${name} moves to (${x}, ${y})");
+            return Room(players: room.players.set(name, Player(name: name, x: x, y: y)), moves: room.moves + 1);
+        }
+        RoomMsg.Leave(name) => {
+            print("  room: ${name} leaves");
+            return room with { players: room.players.remove(name) };
+        }
+        RoomMsg.Look(reply) => {
+            answer(reply, describe(room));
+            return room;
+        }
+        RoomMsg.Glitch => {
+            throw Error("RoomGlitch", "the physics step diverged");
+        }
+    }
+}
+
+export fun describe(room: Room): String {
+    if (room.players.length == 0) {
+        return "empty, ${room.moves} moves";
+    }
+    var text = "";
+    for (name in room.players) {
+        Player player = room.players.get(name);
+        if (text != "") {
+            text = text + ", ";
+        }
+        text = text + "${player.name} at (${player.x}, ${player.y})";
+    }
+    return "${text}; ${room.moves} moves";
+}

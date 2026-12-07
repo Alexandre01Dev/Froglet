@@ -1,0 +1,94 @@
+// covers: lang.literals.units types.dimensional types.grammar.unit-literals types.units
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/literals", "reference/types/numbers"]}>
+        <p>
+            A number written with a unit has a dimensional type: <code>Duration</code> for time, <code>Angle</code> for
+            angles, <code>Length</code> for lengths on a screen. The compiler keeps the dimensions apart, so a
+            duration is never added to an angle or passed where a plain number is expected. How the literals are
+            read is in <Xref page="reference/lexical/literals">Literals</Xref>.
+        </p>
+        <Code text={"unitLiteral  = ( integer | float ) unitSuffix ;\nunitSuffix   = \"ms\" | \"s\" | \"min\" | \"deg\" | \"rad\" | \"turn\"\n             | \"px\" | \"em\" | \"rem\" | \"vw\" | \"vh\" | \"%\" | \"fr\" ;\nunitType     = \"Duration\" | \"Angle\" | \"Length\" | \"LengthUnit\" ;"}/>
+
+        <h2>Literals</h2>
+        <ul>
+            <li>The number and the suffix are one token, with nothing between them. <code>-3s</code> is the negation
+                of <code>3s</code>.</li>
+            <li><code>ms</code>, <code>s</code> and <code>min</code> make a Duration, held in seconds: <code>250ms</code> is <code>0.25</code>.</li>
+            <li><code>deg</code>, <code>rad</code> and <code>turn</code> make an Angle, held in radians.</li>
+            <li><code>px</code>, <code>em</code>, <code>rem</code>, <code>vw</code>, <code>vh</code>, <code>%</code> and <code>fr</code> make a
+                Length, which keeps its unit.</li>
+            <li><code>%</code> is a suffix only right after the number and before a character that is not a digit, a
+                letter or <code>(</code>: <code>50%</code> is a Length, <code>5 % 2</code> and <code>5%2</code> are the
+                remainder.</li>
+            <li>A literal whose value does not fit a Float is <Diag code="FLET1002"/>.</li>
+        </ul>
+        <Example id="reference/types/units/literals"/>
+
+        <h2>Operations</h2>
+        <ul>
+            <li><code>+</code> and <code>-</code> take two values of the same dimension; two Lengths must also have the
+                same unit.</li>
+            <li><code>*</code> takes a number and a dimensional value, in either order. <code>/</code> takes a
+                dimensional value on the left and a number on the right. The result keeps the dimension and the
+                unit.</li>
+            <li>Comparisons and <code>==</code> take two values of the same dimension (Lengths of the same
+                unit). <code>1s == 1000ms</code> is true.</li>
+            <li>Two dimensions in one operation are <Diag code="FLET1247"/>; so are <code>{"Duration / Duration"}</code> and <code>{"Duration * Duration"}</code>. A
+                dimensional value with a plain number in <code>+</code>, <code>-</code> or a comparison
+                is <Diag code="FLET1246"/>.</li>
+            <li>Two Lengths of different units are <Diag code="FLET1246"/> when the units are known statically,
+                and <Diag code="FLET2001"/> when the line runs otherwise. No unit is converted into another: there
+                is no viewport, font or container to convert against.</li>
+            <li>A Length that grows past the Float range is <Diag code="FLET2003"/>; a Duration or an Angle
+                becomes <code>Infinity</code>, as a Float does.</li>
+        </ul>
+        <Example id="reference/types/units/arithmetic"/>
+        <Example id="reference/types/units/mixed-dimensions"/>
+        <Example id="reference/types/units/unsupported"/>
+        <Example id="reference/types/units/length-units"/>
+        <Example id="reference/types/units/length-units-runtime"/>
+        <Example id="reference/types/units/length-overflow"/>
+
+        <h2>The types</h2>
+        <ul>
+            <li><code>Duration</code> and <code>Angle</code> are a Float when the program runs. Statically they are
+                assignable to neither <code>Float</code>, <code>Number</code> nor each other
+                (<Diag code="FLET1215"/>).</li>
+            <li>They are erased: <code>typeOf</code> gives <code>Float</code>, and a value reaching
+                an <code>Angle</code> through <code>Any</code> is only checked to be a Float. Going
+                through <code>Any</code> is also the only way to take the number out
+                (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
+            <li>A Duration displays in seconds and an Angle in radians, as plain numbers.</li>
+            <li><code>Length</code> is a value with two fields, <code>value</code> (a Float) and <code>unit</code> (a <code>LengthUnit</code>). It
+                displays as <code>32px</code>. <code>typeOf</code> gives <code>Length</code>.</li>
+            <li>A <code>LengthUnit</code> has no constant that can be named: <code>LengthUnit.px</code> is <Diag code="FLET1202"/>. Compare
+                with the unit of a literal, <code>{"w.unit == 1rem.unit"}</code>.</li>
+            <li>A variable or field declared without a value holds <code>0</code> (a Duration or an Angle)
+                or <code>0px</code> (a Length).</li>
+        </ul>
+        <Example id="reference/types/units/not-a-number"/>
+        <Example id="reference/types/units/erased"/>
+        <Example id="reference/types/units/to-number"/>
+        <Example id="reference/types/units/unit-compare"/>
+        <Example id="reference/types/units/defaults"/>
+
+        <h2>Newtypes</h2>
+        <p>
+            A program makes its own nominal type over another with <code>type UserId = Int</code>: a
+            distinct type, erased as Duration is, built with <code>UserId(41)</code> and read
+            with <code>.value</code>. Newtypes are described with the other type declarations
+            in <Xref page="reference/items/type-aliases">Type aliases and newtypes</Xref>.
+        </p>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL: the same rules and codes; every example above gives the same output on both. Typed
+                IL carries a Duration or an Angle as a Float64.</li>
+            <li>web: Duration and Angle compile; a Length is refused
+                (<Xref page="reference/diagnostics/web">FLETJS002</Xref>).</li>
+        </ul>
+    </Page>;
+}

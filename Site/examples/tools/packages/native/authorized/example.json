@@ -1,0 +1,1 @@
+{ "id": "tools/packages/native/authorized", "run": false, "reason": "It loads the C maths library through extern; a page cannot load a native library." }

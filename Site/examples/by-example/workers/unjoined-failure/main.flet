@@ -1,0 +1,9 @@
+fun check(n: Int): Int {
+    if (n < 0) {
+        throw Error("Negative", "cannot check ${n}")
+    }
+    return n
+}
+
+Worker.spawn(check, -1)
+print("spawned, never joined")

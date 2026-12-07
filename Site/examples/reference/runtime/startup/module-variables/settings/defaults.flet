@@ -1,0 +1,6 @@
+fun computeLimit(): Int {
+    print("settings.defaults: its variables are initialised first")
+    return 10
+}
+var limit = computeLimit()
+export fun currentLimit(): Int { return limit }

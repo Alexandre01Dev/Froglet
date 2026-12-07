@@ -1,0 +1,13 @@
+include std.process as process;
+include std.json as json;
+
+// POST a JSON body. Each list element reaches curl as one argument: no quoting, no shell.
+record Note { id: Int, text: String, done: Bool }
+
+fun postJson(url: String, body: String): String {
+    return process.output("curl", ["-s", "-f", "--max-time", "10", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", body, url])
+}
+
+var text = "buy \"fresh\" flies"
+var created = json.decode<Note>(postJson("http://127.0.0.1:8090/notes", "{\"text\": " + json.quote(text) + "}"))
+print("created note", created.id, created.text)

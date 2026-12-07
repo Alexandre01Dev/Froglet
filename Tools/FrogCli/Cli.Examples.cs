@@ -68,7 +68,7 @@ internal sealed partial class Cli
                         outcomes.Add(new ExampleOutcome(example.Id, example.Origin, "", "invalid", exception.Message, null));
                         continue;
                     }
-                    outcomes.AddRange(CheckExample(example, runner, onlyTiers));
+                    outcomes.AddRange(CheckExample(example, runner, onlyTiers, commandScratch: scratch));
                 }
             }
         }
@@ -192,8 +192,23 @@ internal sealed partial class Cli
         return runner;
     }
 
-    private IEnumerable<ExampleOutcome> CheckExample(CodeRunExample example, CodeRunner runner, IReadOnlySet<string>? onlyTiers)
+    /// <summary>
+    /// One example's outcomes. A command example runs frog in a folder of <paramref name="commandScratch"/>; with none
+    /// (frog publish, whose checks use the page's runner only) it is skipped.
+    /// </summary>
+    private IEnumerable<ExampleOutcome> CheckExample(CodeRunExample example, CodeRunner runner, IReadOnlySet<string>? onlyTiers,
+        string? commandScratch = null)
     {
+        if (example.IsCommand)
+        {
+            yield return !example.Run
+                ? new ExampleOutcome(example.Id, example.Origin, CodeRunCommands.Tier, "skipped", example.Reason ?? "not run", null)
+                : commandScratch is null
+                    ? new ExampleOutcome(example.Id, example.Origin, CodeRunCommands.Tier, "skipped",
+                        $"{example.CommandLine} is checked by frog examples check, not here", null)
+                    : RunCommandExample(example, commandScratch);
+            yield break;
+        }
         if (!example.Runs)
         {
             yield return CompileOnly(example, runner);
@@ -246,6 +261,115 @@ internal sealed partial class Cli
         }
         return new ExampleOutcome(example.Id, example.Origin, CodeRunTiers.Vm, mismatch is null ? "compiled" : "failed",
             mismatch ?? why, result);
+    }
+
+    /// <summary>
+    /// A command example (Froglet.CodeRun.CodeRunCommands): its files written in a folder of their own, this frog started
+    /// there with the command's words, colours off and its errors in its output, the example's input on its standard
+    /// input, stopped past the time limit; its output, the folder's path read as <c>.</c>, compared with the expected one.
+    /// </summary>
+    private static ExampleOutcome RunCommandExample(CodeRunExample example, string scratch)
+    {
+        string folder = Path.Combine(scratch, "command-" + Guid.NewGuid().ToString("N")[..12]);
+        try
+        {
+            foreach (CodeRunFile file in example.Files)
+            {
+                string path = Path.Combine(folder, file.Name.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Text);
+            }
+            Directory.CreateDirectory(folder);
+            (int exit, string output, bool timedOut, bool cut) = RunFrogItself(example.Command, folder, example.Stdin);
+            string shown = CodeRunCommands.Masked(output, Path.GetFullPath(folder), durations: false);
+            CodeRunResult result = new() { ExitCode = exit, Stdout = shown, StdoutTruncated = cut };
+            string? mismatch = timedOut
+                ? $"{example.CommandLine} ran past {FrogFormat.Duration(CodeRunCommands.TimeLimit)} and was stopped"
+                : cut
+                    ? $"{example.CommandLine} printed more than {CodeRunCommands.MaxOutputChars / 1024} K characters"
+                    : example.Expect.CommandMismatch(exit, shown);
+            return new ExampleOutcome(example.Id, example.Origin, CodeRunCommands.Tier, mismatch is null ? "passed" : "failed", mismatch, result);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(folder))
+                    Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The scratch folder is removed as a whole at the end.
+            }
+        }
+    }
+
+    /// <summary>This frog run as a process in <paramref name="folder"/>: its exit code and output (stderr merged).</summary>
+    private static (int Exit, string Output, bool TimedOut, bool Cut) RunFrogItself(IReadOnlyList<string> words, string folder, string? stdin)
+    {
+        ProcessStartInfo start;
+        if (FrogLaunchers.FrogExecutable() is { } frog)
+        {
+            start = new ProcessStartInfo(frog);
+        }
+        else if (Environment.ProcessPath is { } self && typeof(Cli).Assembly.Location is { Length: > 0 } assembly)
+        {
+            // `dotnet frog.dll` with no apphost beside it.
+            start = new ProcessStartInfo(self);
+            start.ArgumentList.Add(assembly);
+        }
+        else
+        {
+            throw new FrogPackageException("frog cannot tell where it is, so it cannot run a command example.");
+        }
+        foreach (string word in words)
+            start.ArgumentList.Add(word);
+        start.WorkingDirectory = folder;
+        start.UseShellExecute = false;
+        start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+        System.Text.UTF8Encoding utf8 = new(encoderShouldEmitUTF8Identifier: false);
+        start.StandardInputEncoding = start.StandardOutputEncoding = start.StandardErrorEncoding = utf8;
+        start.Environment["NO_COLOR"] = "1";
+        start.Environment[CodeRunCommands.MergeStreamsVariable] = "1";
+
+        using Process process = Process.Start(start) ?? throw new FrogPackageException("frog could not start itself for a command example.");
+        Task<(string Text, bool Cut)> output = ReadCapped(process.StandardOutput, CodeRunCommands.MaxOutputChars);
+        // Empty unless frog fails before it merges its streams.
+        Task<(string Text, bool Cut)> error = ReadCapped(process.StandardError, CodeRunCommands.MaxOutputChars);
+        try
+        {
+            process.StandardInput.Write(stdin ?? "");
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // It exited without reading its input.
+        }
+        if (!process.WaitForExit(CodeRunCommands.TimeLimit))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+            return (CodeRunExitCodes.TimeLimit, output.Result.Text + error.Result.Text, true, false);
+        }
+        process.WaitForExit();
+        return (process.ExitCode, output.Result.Text + error.Result.Text, false, output.Result.Cut || error.Result.Cut);
+    }
+
+    /// <summary>A stream read to its end, at most <paramref name="most"/> characters kept.</summary>
+    private static async Task<(string Text, bool Cut)> ReadCapped(StreamReader reader, int most)
+    {
+        System.Text.StringBuilder kept = new();
+        char[] buffer = new char[8192];
+        bool cut = false;
+        int read;
+        while ((read = await reader.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+        {
+            int room = most - kept.Length;
+            if (read > room)
+                cut = true;
+            kept.Append(buffer, 0, Math.Max(0, Math.Min(read, room)));
+        }
+        return (kept.ToString(), cut);
     }
 
     /// <summary>The IL tier as frog run --il runs a program: its top-level code, under the example's budget.</summary>

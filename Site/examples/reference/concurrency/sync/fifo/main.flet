@@ -1,0 +1,19 @@
+import std.sync.{ Semaphore, Permit }
+
+var gate = Semaphore(1)
+fun visit(name: String): Int {
+    using Permit permit = await gate.acquire() {
+        print(name, "in")
+        await sleep(1ms)
+    }
+    return 0
+}
+fun main() {
+    List<Future<Int>> visits = []
+    for (name in ["ana", "bo", "cy"]) {
+        visits.add(visit(name))
+    }
+    print("waiting:", gate.waiting())
+    for (v in visits) { await v }
+}
+main().detach()

@@ -1,0 +1,11 @@
+extern "m" {
+    const ZERO: Float = 0.0
+    fun cos(x: Float = 0.0): Float
+    fun hypot(x: Float, y: Float): Float
+    fun absVal(x: Float): Float as "fabs"
+}
+
+print(cos());
+print(cos(x: ZERO));
+print(hypot(3.0, 4.0));
+print(absVal(-7.5));

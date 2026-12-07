@@ -658,8 +658,14 @@ internal sealed partial class CFunctionEmitter(
             // A slot above the current stack top is dead; what it last held must not leak into a later push.
             PruneAbove(state.Stack.Count);
 
+            // An instruction emitted with the one before it consumes its operands all the same: a C literal the
+            // sum-types emitter kept for one of them would otherwise describe the slot that now holds the result
+            // (`"E" + str(n)` fused into one concatenation left "E" as the Error code built from it).
             if (_fused.Contains(index))
+            {
+                ForgetConsumedStaticStrings(index, module.Instructions[index], state.Stack.Count);
                 continue;
+            }
             // An instrumented build: the C that follows is this Froglet statement's, so a debugger and a profiler's
             // call stacks show the Froglet file and line instead of the generated C.
             if (Zone is not null && module.DebugInfo.TryGetSequencePointAt(index, out FletSequencePoint point) &&
@@ -1670,10 +1676,25 @@ internal sealed partial class CFunctionEmitter(
         return true;
     }
 
+    /// <summary>
+    /// The check a member of a <c>List&lt;T&gt;?</c> held as its list (TryGetNullableListAt) runs first: on null, what the
+    /// virtual machine says when no member of that name is registered for the type <c>Null</c>.
+    /// </summary>
+    private void EmitNullReceiverCheck(string value, string kind, string name) =>
+        EmitNullReceiverFailure(value, "FLET3004", $"Type 'Null' has no {kind} '{name}'.");
+
+    /// <summary>The failure the virtual machine gives a null receiver, <paramref name="code"/> and its message.</summary>
+    private void EmitNullReceiverFailure(string value, string code, string message) =>
+        _body.Append("    if (").Append(value).Append(".kind == FROGLET_NULL) { froglet_fail(status, ")
+            .Append(CStringLiteral(code)).Append(", ").Append(CStringLiteral(message)).Append("); goto ")
+            .Append(EpilogueLabel).AppendLine("; }");
+
     private bool TryEmitSetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
     {
         reason = null;
-        if (!TryGetListAt(state, depth - 3, out CValueModel.ListElement? element) ||
+        bool nullable = false;
+        CValueModel.ListElement? element = null;
+        if (!TryGetListAt(state, depth - 3, out element) && !(nullable = TryGetNullableListAt(state, depth - 3, out element)) ||
             CValueModel.TryGetCType(module, Effective(state, depth - 2)) != "int64_t")
         {
             reason = UnsupportedList("this indexed assignment");
@@ -1683,6 +1704,9 @@ internal sealed partial class CFunctionEmitter(
             !TryPeek(state, depth - 2, out string? position, out reason) ||
             !TryElementValue(state, depth - 1, element!, out string? value, out reason))
             return false;
+        // What the virtual machine says when the receiver is null (TryWriteIndex's last case).
+        if (nullable)
+            EmitNullReceiverFailure(list!, "FLET2503", "Type 'Null' does not support indexed assignment.");
         int? loanRoot = IsBorrowed(depth - 3) && _loanRoots.TryGetValue(depth - 3, out int root) ? root : null;
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
@@ -1696,7 +1720,9 @@ internal sealed partial class CFunctionEmitter(
     private bool TryEmitCreateIndexReference(int index, FlowState state, int depth, out FletCFallbackReason? reason)
     {
         reason = null;
-        if (!TryGetListAt(state, depth - 2, out CValueModel.ListElement? element) ||
+        bool nullable = false;
+        CValueModel.ListElement? element = null;
+        if (!TryGetListAt(state, depth - 2, out element) && !(nullable = TryGetNullableListAt(state, depth - 2, out element)) ||
             CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
         {
             reason = UnsupportedList($"an indexed assignment into '{Effective(state, depth - 2).DisplayName}'");
@@ -1705,6 +1731,9 @@ internal sealed partial class CFunctionEmitter(
         if (!TryPeek(state, depth - 2, out string? list, out reason) ||
             !TryPeek(state, depth - 1, out string? position, out reason))
             return false;
+        // What the virtual machine says when the receiver is null (ExecuteCreateIndexReference), before the value.
+        if (nullable)
+            EmitNullReceiverFailure(list!, "FLET2503", "Type 'Null' does not support indexed assignment.");
 
         // The reference holds the list alive until the store, as the virtual machine's reference value does,
         // and captures the index now: bounds are checked at the store, against the index as it was here.
@@ -1856,13 +1885,18 @@ internal sealed partial class CFunctionEmitter(
         string name = module.Constants[instruction.Operand].Kind == FletValueKind.String
             ? module.Constants[instruction.Operand].AsString()
             : string.Empty;
-        if (name is not ("length" or "last") || !TryGetListAt(state, depth - 1, out CValueModel.ListElement? element))
+        bool nullable = false;
+        CValueModel.ListElement? element = null;
+        if (name is not ("length" or "last") || !TryGetListAt(state, depth - 1, out element) &&
+            !(nullable = TryGetNullableListAt(state, depth - 1, out element)))
         {
             reason = UnsupportedList($"the property '{name}' on '{Effective(state, depth - 1).DisplayName}'");
             return false;
         }
         if (!TryPeek(state, depth - 1, out string? list, out reason))
             return false;
+        if (nullable)
+            EmitNullReceiverCheck(list!, "property", name);
         if (name == "last")
         {
             // FletList's last: FLET2507 on an empty list, else the element at count - 1.
@@ -2009,13 +2043,20 @@ internal sealed partial class CFunctionEmitter(
             : string.Empty;
         int arguments = instruction.Operand2;
         int receiverDepth = depth - arguments - 1;
+        bool nullable = false;
         if (!TryGetListAt(state, receiverDepth, out CValueModel.ListElement? element))
         {
-            reason = UnsupportedList($"the method '{name}' on '{Effective(state, receiverDepth).DisplayName}'");
-            return false;
+            if (!TryGetNullableListAt(state, receiverDepth, out element))
+            {
+                reason = UnsupportedList($"the method '{name}' on '{Effective(state, receiverDepth).DisplayName}'");
+                return false;
+            }
+            nullable = true;
         }
         if (!TryPeek(state, receiverDepth, out string? list, out reason))
             return false;
+        if (nullable)
+            EmitNullReceiverCheck(list!, "method", name);
 
         switch (name, arguments)
         {
@@ -3944,7 +3985,7 @@ internal sealed partial class CFunctionEmitter(
                         ? "INFINITY"
                         : double.IsNegativeInfinity(value)
                             ? "-INFINITY"
-                            : value.ToString("R", CultureInfo.InvariantCulture);
+                            : Froglet.Runtime.FletFloatText.Shortest(value);
                 if (text.IndexOfAny(['.', 'e', 'E', 'N', 'I']) < 0)
                     text += ".0";
                 literal = pushed.IsDynamic ? $"froglet_from_f64({text})" : text;

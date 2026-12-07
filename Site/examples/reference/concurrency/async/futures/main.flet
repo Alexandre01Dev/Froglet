@@ -1,0 +1,10 @@
+fun ready(): Future<Int> { return Future.resolved(42) }
+fun broken(): Future<Int> { return Future.failed(Error("LOAD", "not found")) }
+ready().then(fun(result) { print("ready:", result) })
+broken().then(fun(result) {
+    match (result) {
+        Ok(value) => print("value", value)
+        Err(error) => print("broken:", error.code, error.message)
+    }
+})
+print("callbacks run after the current code")

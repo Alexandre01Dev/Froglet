@@ -1,0 +1,8 @@
+include std.json as json;
+
+// get and at answer null for what is not there, so ?. and ?? walk a path safely.
+var doc = json.parse("{\"user\": {\"name\": \"lily\", \"langs\": [\"fr\", \"en\"]}}")
+print(doc.get("user")?.get("name")?.text ?? "no name")
+print(doc.get("user")?.get("langs")?.at(1)?.text ?? "no second language")
+print(doc.get("user")?.get("email")?.text ?? "no email")
+print(doc.get("users")?.at(0)?.get("name")?.text ?? "no users")

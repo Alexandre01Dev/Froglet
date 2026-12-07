@@ -65,7 +65,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             string owner = PackageOwner.Of(package.Name, firstOwners.GetValueOrDefault(package.Name));
             return new Card(package.Name, SafeUrl.Path("packages", package.Name), package.Latest ?? "",
                 package.Description ?? "No description.", Format.Count(package.Downloads), Format.Ago(package.UpdatedAt),
-                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner));
+                owner, PackageOwner.Initial(owner), PackageOwner.Tone(owner), Commands: package.Commands ?? "",
+                Pack: package.Kind == RegistryService.FrogletPack);
         }).ToList();
     }
 
@@ -138,14 +139,22 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         FrogPublishedVersion entry = record.Entry;
         Meta meta = await MetaAsync(record, package, owners, c);
         RunnableClosure closure = await registry.RunnableAsync(name, shown, c);
-        MarkdownLinks readmeLinks = new(null, null, null, null)
-        {
-            Runnable = new RunnableExample(name, shown, closure.Runnable, closure.Reason),
-        };
         string self = version is null ? SafeUrl.Path("packages", name) : SafeUrl.Path("packages", name, shown);
 
         // The version's files, read from its published archive (the bytes frog install checks).
         IReadOnlyList<(string Path, long Size)> files = await FilesAsync(entry, c);
+        // The README's images: files of this archive, served by PackageAsset (Docs/FROGDOC-MARKDOWN.md).
+        string assets = SafeUrl.Path("packages", name, shown) + "/assets/";
+        MarkdownLinks readmeLinks = new(null, null, url => ReadmeImage(url, files, assets), assets)
+        {
+            Runnable = new RunnableExample(name, shown, closure.Runnable, closure.Reason),
+            Facts = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["version"] = shown,
+                ["license"] = entry.License ?? "none",
+                ["downloads"] = Format.Count(package.Downloads),
+            },
+        };
         (List<FileLink> fileLinks, CodeView? code) = tab == "code"
             ? await CodeAsync(self, entry, files, context.Request.Query["file"].ToString(), c)
             : ([], null);
@@ -159,7 +168,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             TabOf(self, "readme", tab, "book", "Readme", null),
             TabOf(self, "code", tab, "package", "Code", files.Count),
             TabOf(self, "versions", tab, "tag", "Versions", versions.Count),
-            TabOf(self, "dependencies", tab, "package", "Dependencies", entry.Dependencies.Count),
+            // A pack's dependencies are its members: the packages it brings.
+            TabOf(self, "dependencies", tab, "package", entry.IsPack ? "Packages" : "Dependencies", entry.Dependencies.Count),
             TabOf(self, "dependents", tab, "link", "Dependents", dependents.Count),
         ];
         // The AI tab only for a version that carries skills (or when asked by its address).
@@ -168,7 +178,7 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             tabs.Add(TabOf(self, "ai", tab, "shield", "AI skills", skills));
         PackageModel model = new(
             chrome, name, shown,
-            versions.AsEnumerable().Reverse().Take(50).Select(v => new VersionLink(v.Version, SafeUrl.Path("packages", name, v.Version), v.Yanked)).ToList(),
+            versions.AsEnumerable().Reverse().Take(50).Select(v => new VersionLink(v.Version, SafeUrl.Path("packages", name, v.Version) + Kept(tab, context.Request.Query["file"].ToString()), v.Yanked)).ToList(),
             Status(record, index), entry.Description ?? "", "frog add " + name + (version is null ? "" : "@" + shown), record.Yanked, tabs,
             SafeUrl.Path("docs", name, shown) + "/", isOwner ? SafeUrl.Path("packages", name, "settings") : "", tab,
             changesTitle, changes, showChanges && tab == "readme", readme, fileLinks, code,
@@ -178,10 +188,12 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
                     .Select(pair => new Dependency(pair.Key, SafeUrl.Path("packages", pair.Key), pair.Value, "")).ToList()
                 : [],
             tab == "dependents"
-                ? dependents.Select(d => new Dependency(d.Package, SafeUrl.Path("packages", d.Package, d.Version), d.Range, d.Version)).ToList()
+                ? dependents.Select(d => new Dependency(d.Package, SafeUrl.Path("packages", d.Package, d.Version), d.Range, d.Version,
+                    d.Kind == RegistryService.FrogletPack)).ToList()
                 : [],
             meta,
-            tab == "ai" ? await AiTabAsync(name, shown, c) : null);
+            tab == "ai" ? await AiTabAsync(name, shown, c) : null,
+            tab == "dependencies" && entry.IsPack && await registry.PackOfAsync(name, shown, c) is { } contents ? PackViewOf(contents) : null);
         RunPage? run = readme is not null && HasRunnable(readme) && registry.Run is { } host && RunOrigins.For(context, registry.Options) is { } frames
             ? new RunPage(host, frames + host.Base)
             : null;
@@ -247,6 +259,83 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         ".flet", ".fleti", ".fletproj", FletProjectManifest.FileExtension, ".md", ".txt", ".json", ".toml", ".yml", ".yaml", ".lock", ".c", ".h", ".rs", ".cs", ".js", ".css", ".html", ".svg",
     };
 
+    /// <summary>
+    /// What the version menu keeps of the page: the tab (but the Readme, the default) and, in the Code tab, the file,
+    /// shown in the other version when it has it (else its first file).
+    /// </summary>
+    internal static string Kept(string tab, string file) =>
+        tab == "readme" ? "" : "?tab=" + tab + (tab == "code" && file.Length is > 0 and <= 500 ? "&file=" + Uri.EscapeDataString(file) : "");
+
+    /// <summary>The largest image of an archive a README shows (Docs/FROGDOC-MARKDOWN.md, « Images the package ships »).</summary>
+    internal const int MaxReadmeImageBytes = 1024 * 1024;
+
+    /// <summary>
+    /// The archive path an image of a README names, when it names one the page may show: relative to the archive's
+    /// root (<c>./</c> allowed), no empty, <c>.</c> or <c>..</c> segment, no scheme, query, fragment or backslash, an
+    /// image kind by its name (<see cref="FrogDocPackage.ImageTypes"/>: never SVG). Else null.
+    /// </summary>
+    internal static string? AssetPath(string url)
+    {
+        string path = url.Trim();
+        if (path.StartsWith("./", StringComparison.Ordinal))
+            path = path[2..];
+        if (path.Length is 0 or > 300 || path.IndexOfAny(['\\', ':', '?', '#', '%']) >= 0 || path.Any(char.IsControl) ||
+            path.Split('/').Any(segment => segment is "" or "." or ".."))
+            return null;
+        return FrogDocPackage.ImageTypes.ContainsKey(Path.GetExtension(path)) ? path : null;
+    }
+
+    /// <summary>The registry's URL for an image a README names, when the version's archive holds it within the size limit.</summary>
+    internal static string? ReadmeImage(string url, IReadOnlyList<(string Path, long Size)> files, string prefix) =>
+        AssetPath(url) is { } path && files.Any(file => file.Path == path && file.Size <= MaxReadmeImageBytes)
+            ? prefix + string.Join('/', path.Split('/').Select(Uri.EscapeDataString))
+            : null;
+
+    /// <summary>The content type an image's first bytes say it is (PNG, JPEG, GIF, WebP), or null.</summary>
+    internal static string? SniffImage(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+            return "image/png";
+        if (bytes.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]))
+            return "image/jpeg";
+        if (bytes.StartsWith("GIF87a"u8) || bytes.StartsWith("GIF89a"u8))
+            return "image/gif";
+        if (bytes.Length >= 12 && bytes.StartsWith("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8))
+            return "image/webp";
+        return null;
+    }
+
+    /// <summary>
+    /// <c>GET /packages/{name}/{version}/assets/{path}</c>: an image of a version's archive, for its README. Only an
+    /// image kind by its name and by its first bytes, at most <see cref="MaxReadmeImageBytes"/>; served inert
+    /// (nosniff, <c>default-src 'none'; sandbox</c>) and cached for good, as the version never changes.
+    /// </summary>
+    public async Task<IResult> PackageAsset(HttpContext context, string name, string version, string? path)
+    {
+        CancellationToken c = context.RequestAborted;
+        if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _) ||
+            AssetPath(path ?? "") is not { } asset || asset != path)
+            return Results.NotFound();
+        if (await Store.VersionAsync(name, version, c) is not { Entry.Integrity: { } integrity } ||
+            await registry.Blobs.GetAsync(RegistryService.ArchiveKey(integrity), c) is not { } archive)
+            return Results.NotFound();
+        byte[]? bytes;
+        try
+        {
+            bytes = FrogArchive.ReadBinaryEntries(archive, entry => entry == asset, MaxReadmeImageBytes, MaxReadmeImageBytes)
+                .GetValueOrDefault(asset);
+        }
+        catch (Exception exception) when (exception is FrogPackageException or InvalidDataException)
+        {
+            return Results.NotFound();
+        }
+        if (bytes is null || SniffImage(bytes) is not { } type || type != FrogDocPackage.ImageTypes[Path.GetExtension(asset)])
+            return Results.NotFound();
+        SecurityHeaders.UseInertPolicy(context);
+        context.Response.Headers.CacheControl = BlobKeys.CacheControl(registry.Options.Private ? BlobCache.Private : BlobCache.Immutable);
+        return Results.Bytes(bytes, type);
+    }
+
     /// <summary>The files of a version's archive and their sizes, or none when the archive cannot be read.</summary>
     private async Task<IReadOnlyList<(string Path, long Size)>> FilesAsync(FrogPublishedVersion entry, CancellationToken c)
     {
@@ -266,8 +355,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
     }
 
     /// <summary>
-    /// The Code tab: the version's files, and one of them shown (Froglet coloured by the compiler's lexer, the rest as
-    /// text), with line numbers. The file asked for must be one of the archive's entries, by its exact name.
+    /// The Code tab: the version's files, and one of them shown with line numbers, coloured when the site knows its
+    /// language (Froglet by the compiler's lexer, the others by their TextMate grammar: <see cref="Highlight.CodeHighlighter"/>).
+    /// The file asked for must be one of the archive's entries, by its exact name.
     /// </summary>
     private async Task<(List<FileLink> Files, CodeView? Code)> CodeAsync(string self, FrogPublishedVersion entry,
         IReadOnlyList<(string Path, long Size)> files, string asked, CancellationToken c)
@@ -280,8 +370,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         List<FileLink> links = files.Select(file => new FileLink(file.Path, Format.Bytes(file.Size),
             self + "?tab=code&file=" + Uri.EscapeDataString(file.Path), file.Path == chosen)).ToList();
         long size = files.First(file => file.Path == chosen).Size;
-        if (!TextExtensions.Contains(Path.GetExtension(chosen)) && Path.GetFileName(chosen) is not ("LICENSE" or "README" or "NOTICE"))
-            return (links, new CodeView("binary", chosen, "", "", "", false, [], "", ""));
+        Highlight.CodeLanguage? language = Highlight.CodeHighlighter.ForFile(chosen);
+        if (language is null && !TextExtensions.Contains(Path.GetExtension(chosen)) && Path.GetFileName(chosen) is not ("LICENSE" or "README" or "NOTICE"))
+            return (links, new CodeView("binary", chosen, "", "", "", "", false, [], "", ""));
         byte[] archive = (await registry.Blobs.GetAsync(RegistryService.ArchiveKey(entry.Integrity!), c))!;
         IReadOnlyDictionary<string, string> text = FrogArchive.ReadTextEntries(archive, path => path == chosen,
             _ => Math.Max(size, 1), Math.Max(size, 1));
@@ -290,15 +381,51 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
         if (cut)
             content = content[..MaxShownFileBytes];
         int lines = content.Split('\n').Length - (content.EndsWith('\n') ? 1 : 0);
-        bool froglet = chosen.EndsWith(".flet", StringComparison.Ordinal) || chosen.EndsWith(".fleti", StringComparison.Ordinal);
+        bool coloured = language is not null && language.Engine != Highlight.CodeEngine.None;
         string numbers = string.Join('\n', Enumerable.Range(1, Math.Max(1, lines)));
-        return (links, new CodeView("text", chosen, lines.ToString(System.Globalization.CultureInfo.InvariantCulture), Format.Bytes(size), numbers,
-            froglet, froglet ? FrogletHighlighter.Tokens(content) : [], froglet ? "" : content, cut ? Format.Bytes(MaxShownFileBytes) : ""));
+        return (links, new CodeView("text", chosen, lines.ToString(System.Globalization.CultureInfo.InvariantCulture), Format.Bytes(size),
+            language?.DisplayName ?? "", numbers, coloured, coloured ? Highlight.CodeHighlighter.Tokens(language, content) : [],
+            coloured ? "" : content, cut ? Format.Bytes(MaxShownFileBytes) : ""));
+    }
+
+    /// <summary>
+    /// The Packages tab of a pack (Docs/FROGPKG.md, "Packs"): each member with its range and the version it takes today,
+    /// then what they bring in turn, each with what a reader checks before trusting it.
+    /// </summary>
+    internal static PackView PackViewOf(PackContents contents)
+    {
+        PackRow Row(string name, string range, PackPackage? taken)
+        {
+            List<Pill> pills = [];
+            if (taken is null)
+            {
+                pills.Add(new Pill("nothing fits", "bad", "alert", "No published version in this range resolves with the other packages"));
+                return new PackRow(name, SafeUrl.Path("packages", name), range, "", "", pills, []);
+            }
+            if (taken.Kind == FrogPublishedVersion.PackKind)
+                pills.Add(new Pill("pack", "pre", "package", "A pack: it brings packages of its own"));
+            pills.Add(taken.Signer is null
+                ? new Pill("unsigned", "warn", Title: "Nothing proves who made this version")
+                : new Pill("signed", "ok", "shield", "Signed by " + taken.Signer));
+            if (taken.Yanked)
+                pills.Add(new Pill("yanked", "bad", Title: "Its publisher withdrew it"));
+            if (taken.Young)
+                pills.Add(new Pill("new: 24 h cooldown", "warn", "clock", "Published within the cooldown: frog add asks before taking it"));
+            return new PackRow(name, SafeUrl.Path("packages", name, taken.Version), range, taken.Version, taken.Publisher ?? "", pills,
+                taken.Capabilities.Select(cap => new Capability(cap, FletCapabilities.Describe(cap))).ToList());
+        }
+
+        return new PackView(
+            contents.Members.Select(member => Row(member.Name, member.Range, member.Resolved)).ToList(),
+            contents.Brings?.Select(package => Row(package.Name, "", package)).ToList() ?? [],
+            contents.Error ?? "");
     }
 
     private static List<Pill> Status(VersionRecord record, FrogPackageIndex index)
     {
         List<Pill> badges = [];
+        if (record.Entry.IsPack)
+            badges.Add(new Pill("pack", "pre", "package", "Brings other packages and has no code of its own"));
         if (record.Entry.Signature is not null)
             badges.Add(new Pill("signed", "ok", "shield"));
         if (record.Yanked)
@@ -313,6 +440,9 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             badges.Add(new Pill("latest", "ok"));
         if (record.Version.Contains('-'))
             badges.Add(new Pill("pre-release", "pre"));
+        if (IsNative(record.Entry))
+            badges.Add(new Pill("native code", "warn", "alert",
+                "Ships or builds native code (ffi): it runs with your rights, outside Froglet's checks"));
         return badges;
     }
 
@@ -339,6 +469,14 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             lines.Add(new Change("dependency-removed", removed));
         if (previous is not null && previous.Publisher != record.Publisher && previous.Publisher is not null)
             lines.Add(new Change("publisher", record.Publisher ?? "?", previous.Publisher));
+        IReadOnlyList<FrogPublishedCommand> commands = record.Entry.Commands ?? [];
+        IReadOnlyList<FrogPublishedCommand> oldCommands = previous?.Entry.Commands ?? [];
+        foreach (FrogPublishedCommand command in commands.Where(command => oldCommands.All(old => old.Name != command.Name)))
+            lines.Add(new Change("command-new", command.Name, command.Description ?? ""));
+        foreach (FrogPublishedCommand command in oldCommands.Where(old => commands.All(now => now.Name != old.Name)))
+            lines.Add(new Change("command-removed", command.Name));
+        foreach (string grant in SandboxOf(previous?.Entry).Added(SandboxOf(record.Entry)))
+            lines.Add(new Change("sandbox-gained", grant));
         if (previous?.Entry.Signature?.KeyId is { } oldKey && record.Entry.Signature?.KeyId != oldKey)
             lines.Add(new Change("key", Truncate.Middle(oldKey), record.Entry.Signature?.KeyId is { } key ? Truncate.Middle(key) : "unsigned"));
         string title = previous is null ? "First version" : $"Since {previous.Version}";
@@ -358,6 +496,8 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
                 Truncate.Middle(signed.KeyId), key?.RevokedAt is not null, key is not null);
         }
         User? publisher = record.Publisher is null ? null : await Store.UserAsync(record.Publisher, c);
+        int today = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 86_400);
+        long[] weeks = await Store.WeeklyDownloadsAsync(record.Package, ChartWeeks, today, c);
         List<Link> docLinks = record.DocStatus is "pending" or "failed"
             ? []
             :
@@ -377,8 +517,116 @@ public sealed partial class Pages(RegistryService registry, WebAuth auth, Limits
             entry.Integrity, Truncate.Middle(entry.Integrity),
             record.DocStatus is "pending" or "failed" ? record.DocStatus : "ready", docLinks,
             owners.Select(owner => new Link(owner, SafeUrl.Path("users", owner))).ToList(),
-            (entry.Keywords ?? []).Select(k => new Link(k, "/search?q=" + Uri.EscapeDataString(k))).ToList());
+            (entry.Keywords ?? []).Select(k => new Link(k, "/search?q=" + Uri.EscapeDataString(k))).ToList(),
+            LinkOf(entry.Repository), LinkOf(entry.Homepage), Format.Count(weeks[^1]), Bars(weeks, today),
+            $"Downloads of the last {ChartWeeks} weeks",
+            entry.Commands is { Count: > 0 } ? "frog tool install " + record.Package : "",
+            (entry.Commands ?? []).Select(command => new CommandRow(command.Name, command.Description ?? "")).ToList(),
+            SandboxRows(SandboxOf(entry)), SourceOf(entry.Repository, entry.Source));
     }
+
+    /// <summary>
+    /// The side card's Source: the tag and short commit the version was published from (the publisher's word), a
+    /// link to that commit (else that tag) on the repository when it is on a forge whose addresses are known.
+    /// </summary>
+    internal static Link? SourceOf(string? repository, FrogPublishedSource? source)
+    {
+        if (source is null || (source.Commit is null && source.Tag is null))
+            return null;
+        string text = string.Join(" · ", new[] { source.Tag, source.Commit?[..12] }.OfType<string>());
+        return new Link(text, TreeUrl(repository, source) ?? "");
+    }
+
+    /// <summary>
+    /// The address of a commit (or a tag) on a repository of GitHub, GitLab or Codeberg; null elsewhere, where the
+    /// form of the address is not known.
+    /// </summary>
+    internal static string? TreeUrl(string? repository, FrogPublishedSource source)
+    {
+        if (SafeUrl.External(repository) is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
+            return null;
+        string path = uri.AbsolutePath.TrimEnd('/');
+        if (path.EndsWith(".git", StringComparison.Ordinal))
+            path = path[..^4];
+        if (path.Split('/', StringSplitOptions.RemoveEmptyEntries).Length < 2 || path.Contains("/-/", StringComparison.Ordinal))
+            return null;
+        string origin = uri.GetLeftPart(UriPartial.Authority);
+        string? commit = source.Commit is { } hash && FrogSources.IsCommit(hash) ? hash : null;
+        string? tag = source.Tag is { } name && FrogSources.IsTag(name) ? string.Join('/', name.Split('/').Select(Uri.EscapeDataString)) : null;
+        string? reference = commit ?? tag;
+        if (reference is null)
+            return null;
+        return uri.Host.ToLowerInvariant() switch
+        {
+            "github.com" => $"{origin}{path}/tree/{reference}",
+            "gitlab.com" => $"{origin}{path}/-/tree/{reference}",
+            "codeberg.org" => commit is not null ? $"{origin}{path}/src/commit/{commit}" : $"{origin}{path}/src/tag/{tag}",
+            _ => null,
+        };
+    }
+
+    /// <summary>How many weeks the side card's downloads chart shows.</summary>
+    internal const int ChartWeeks = 12;
+
+    /// <summary>
+    /// The downloads chart: each week's height from 0 to 8 of the busiest week shown (a week with any download is at
+    /// least 1), and its count in words. Heights are variants of the style, never a number written into the page.
+    /// </summary>
+    internal static List<Bar> Bars(IReadOnlyList<long> weeks, int today)
+    {
+        long busiest = weeks.Count == 0 ? 0 : weeks.Max();
+        List<Bar> bars = [];
+        for (int i = 0; i < weeks.Count; i++)
+        {
+            long count = weeks[i];
+            int level = busiest == 0 || count <= 0 ? 0 : (int)Math.Max(1, Math.Ceiling(count * 8.0 / busiest));
+            DateTime end = DateTime.UnixEpoch.AddDays(today - (weeks.Count - 1 - i) * 7);
+            bars.Add(new Bar(level.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                $"{Format.Count(count)} {(count == 1 ? "download" : "downloads")} in the week to {end:yyyy-MM-dd}"));
+        }
+        return bars;
+    }
+
+    /// <summary>A link the publisher wrote (repository, homepage): followable when it is http(s), else shown as text.</summary>
+    private static Link? LinkOf(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return null;
+        string text = url.Trim();
+        if (text.Length > 200)
+            text = text[..200] + "…";
+        if (SafeUrl.External(url) is not { } href)
+            return new Link(text, "");
+        int scheme = text.IndexOf("://", StringComparison.Ordinal);
+        return new Link((scheme >= 0 ? text[(scheme + 3)..] : text).TrimEnd('/'), href);
+    }
+
+    /// <summary>Whether a version brings native code: it declares ffi, or ships native libraries.</summary>
+    private static bool IsNative(FrogPublishedVersion entry) =>
+        entry.DeclaredCapabilities.Contains(FletCapabilities.Ffi) || entry.NativePlatforms is { Count: > 0 };
+
+    /// <summary>A version's sandbox as the index lists it, or nothing granted.</summary>
+    private static FletCommandSandbox SandboxOf(FrogPublishedVersion? entry)
+    {
+        if (entry?.Sandbox is not { } sandbox)
+            return FletCommandSandbox.Empty;
+        IReadOnlyList<string> Get(string key) => sandbox.TryGetValue(key, out IReadOnlyList<string>? values) ? values : [];
+        return new FletCommandSandbox(Get("net"), Get("fs"), Get("fs-read"), Get("env"));
+    }
+
+    private static List<SandboxRow> SandboxRows(FletCommandSandbox sandbox) =>
+        FletCommandSandbox.Keys.Where(key => sandbox.Get(key).Count > 0).Select(key =>
+        {
+            string values = string.Join(", ", sandbox.Get(key));
+            string meaning = key switch
+            {
+                "net" => "may connect to " + values,
+                "fs" => "may read and write in " + values,
+                "fs-read" => "may read in " + values,
+                _ => "may read the variables " + values,
+            };
+            return new SandboxRow(key, values, meaning);
+        }).ToList();
 
     private static List<VersionRow> VersionRows(string name, IReadOnlyList<VersionRecord> versions, string shown) =>
         versions.AsEnumerable().Reverse().Take(200).Select(v => new VersionRow(v.Version, SafeUrl.Path("packages", name, v.Version),

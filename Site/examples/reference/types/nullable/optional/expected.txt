@@ -1,0 +1,2 @@
+true Lily false nobody
+Lily Lily String

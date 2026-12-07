@@ -1,0 +1,22 @@
+include std.dom;
+
+// Writes that could run code are refused. The web build has no try yet: each write runs in its
+// own timer, and a refused one fails that callback only, reported on the console.
+fun attempt(what: String, delay: Int, write: fun(): Void) {
+    setTimeout(fun() {
+        write()
+        console.log("${what}: done")
+    }, delay)
+}
+
+export fun start() {
+    var link = document.getElementById("link")
+    if (link == null) {
+        return
+    }
+    attempt("a title", 0, fun() { link.setAttribute("title", "Pond") })
+    attempt("an onclick", 100, fun() { link.setAttribute("onclick", "alert(1)") })
+    attempt("a javascript: URL", 200, fun() { link.setAttribute("href", " JavaScript:alert(1)") })
+    attempt("a script element", 300, fun() { document.body.append(document.createElement("script")) })
+    attempt("markup as text", 400, fun() { link.append(" <b>bold?</b>") })
+}

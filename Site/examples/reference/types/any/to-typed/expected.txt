@@ -1,0 +1,7 @@
+3
+error FLET2005: Expected a value of type 'String', found 'Int'.
+  --> main.flet:4:8
+  |
+4 | String label = value
+  |        ^^^^^
+error: Runtime error

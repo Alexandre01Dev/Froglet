@@ -18,7 +18,7 @@ export fun Cards(cards: List<m.Card>): Node {
         return <Empty title="No package yet" text="Publish the first one with frog publish."/>;
     }
     return <ul class={s.cards}>{for (c in cards) <li><a class={s.card(link: true)} href={c.href}>
-        <div class={s.cardTitle}><span class={s.cardName}>{c.name}</span><span class={s.pill}>{c.latest}</span>{if (c.bundled) <span class={s.pill(tone: PillTone.pre)} title="Ships with Froglet: nothing to install">bundled</span>}</div>
+        <div class={s.cardTitle}><span class={s.cardName}>{c.name}</span><span class={s.pill}>{c.latest}</span>{if (c.bundled) <span class={s.pill(tone: PillTone.pre)} title="Ships with Froglet: nothing to install">bundled</span>}{if (c.commands != "") <span class={s.pill} title={"Commands: " + c.commands}>commands</span>}{if (c.pack) <span class={s.pill(tone: PillTone.pre)} title="A pack: it brings other packages">pack</span>}</div>
         {CardOwner(c)}
         <p class={s.cardDesc}>{c.description}</p>
         <CardMeta c={c}/>

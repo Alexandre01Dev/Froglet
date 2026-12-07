@@ -1,0 +1,1 @@
+{ "id": "reference/types/persistent/dropped-update", "expectCodes": ["FLET1259"], "expectExit": 1 }

@@ -1,0 +1,7 @@
+error FLET1299: If expression branches have incompatible types 'Int' and 'String'. Both branches must produce a common type.
+  --> main.flet:2:13
+  |
+2 | var mixed = if (big) 10 else "small"
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

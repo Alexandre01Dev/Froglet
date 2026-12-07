@@ -1,0 +1,12 @@
+Frogs 2
+Pond depth 120 cm
+Tadpoles 0 none yet
+Lily
+Max
+(one click)
+Frogs 3
+Pond depth 120 cm
+Tadpoles 0 none yet
+Lily
+Max
+Frog 3

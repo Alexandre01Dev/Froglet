@@ -1,0 +1,4 @@
+project hop {
+    include std
+    capability fs "saves"
+}

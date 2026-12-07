@@ -101,8 +101,9 @@ public static class DeclarationIndex
 
         foreach (SyntaxNode child in node.GetChildren())
         {
-            // Bindings a pattern or a type test introduces, visible only where the test holds.
+            // Bindings a pattern, type test, or for-in loop introduces, visible only in their body/scope.
             declarations.AddRange(DescribeNarrowingBindings(child));
+            declarations.AddRange(DescribeLoopBindings(child));
             Declaration? declaration = Describe(child);
 
             if (declaration is not null)
@@ -112,6 +113,37 @@ public static class DeclarationIndex
         }
 
         return declarations;
+    }
+
+    private static IEnumerable<Declaration> DescribeLoopBindings(SyntaxNode node)
+    {
+        if (node is not ForStatementSyntax loop)
+            yield break;
+
+        if (loop.Identifier.Text.Length > 0)
+        {
+            yield return new Declaration(
+                loop.Identifier.Text,
+                DeclarationKind.Variable,
+                loop.Identifier.Span,
+                loop.Span,
+                null,
+                []);
+        }
+
+        foreach (SyntaxToken extra in loop.AdditionalIdentifiers)
+        {
+            if (extra.Text.Length > 0)
+            {
+                yield return new Declaration(
+                    extra.Text,
+                    DeclarationKind.Variable,
+                    extra.Span,
+                    loop.Span,
+                    null,
+                    []);
+            }
+        }
     }
 
     private static Declaration? Describe(SyntaxNode node) => node switch

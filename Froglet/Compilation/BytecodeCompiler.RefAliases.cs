@@ -194,6 +194,8 @@ internal sealed partial class BytecodeCompiler
                     Discover(loop.Collection, scope);
                     RefScope loopScope = new(scope);
                     loopScope.Declare(new RefBinding(loop.Identifier.Text));
+                    if (loop.GetValueIdentifier() is { } loopValue)
+                        loopScope.Declare(new RefBinding(loopValue.Text));
                     Discover(loop.Body, loopScope);
                     return;
                 case UsingStatementSyntax usingStatement:
@@ -305,7 +307,8 @@ internal sealed partial class BytecodeCompiler
                 case WhileStatementSyntax loop:
                     return Loop(loop.Condition, loop.Body, null, scope, flow);
                 case ForStatementSyntax loop:
-                    return Loop(null, loop.Body, loop.Identifier.Text, scope, Expression(loop.Collection, scope, flow));
+                    return Loop(null, loop.Body, loop.Identifier.Text, scope, Expression(loop.Collection, scope, flow),
+                        loop.GetValueIdentifier()?.Text);
                 case ReturnStatementSyntax returnStatement:
                     if (returnStatement.Expression is not null)
                         Expression(returnStatement.Expression, scope, flow);
@@ -364,7 +367,8 @@ internal sealed partial class BytecodeCompiler
             BlockStatementSyntax body,
             string? loopVariable,
             RefScope scope,
-            RefFlow flow)
+            RefFlow flow,
+            string? valueVariable = null)
         {
             RefFlow entry = flow;
             RefFlow exit = RefFlow.Unreachable;
@@ -377,6 +381,8 @@ internal sealed partial class BytecodeCompiler
                 RefScope bodyScope = new(scope);
                 if (loopVariable is not null)
                     bodyScope.Declare(new RefBinding(loopVariable));
+                if (valueVariable is not null)
+                    bodyScope.Declare(new RefBinding(valueVariable));
                 RefFlow bodyExit = Statement(body, bodyScope, head);
                 _loops.Pop();
 

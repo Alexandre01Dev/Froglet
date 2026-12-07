@@ -1,0 +1,10 @@
+include http;
+
+// Port 0 asks the system for any free port; server.url and server.port say which one it gave.
+var server = HttpServer()
+server.get("/health", fun(request: HttpRequest, response: HttpResponse) {
+    response.json({ ok: true, port: server.port })
+})
+server.listen(0)
+print("listening:", server.listening, "port given:", server.port > 0)
+print("ask it at", server.url + "/health")

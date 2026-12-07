@@ -1,0 +1,6 @@
+error FLET2042: Deadlock: every runtime of this program waits — for a WorkerChannel value or a worker's end — and none of them can make progress. Close the channels a 'for await' reads once nothing more will be sent, and check that every receive has a sender.
+  --> main.flet:1:1
+  |
+1 | fun wait(channel: WorkerChannel<Int>): Int {
+  | ^
+error: Runtime error

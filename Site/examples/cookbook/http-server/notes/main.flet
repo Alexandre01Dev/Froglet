@@ -1,0 +1,61 @@
+include http;
+include std.json as json;
+
+// A small JSON API over a map kept in memory.
+record Note { id: Int, text: String, done: Bool }
+record NewNote { text: String }
+
+Map<Int, Note> notes = {}
+var nextId = 1
+
+fun idOf(request: HttpRequest): Int {
+    var text = str(request.params.get("id", ""))
+    var id = 0
+    for (i in 0..text.length) {
+        var digit = "0123456789".indexOf(text.substring(i, 1))
+        if (digit < 0) {
+            return 0
+        }
+        id = id * 10 + digit
+    }
+    return id
+}
+
+var server = HttpServer()
+
+server.get("/notes", fun(request: HttpRequest, response: HttpResponse) {
+    List<Note> all = []
+    for (id in notes) {
+        all.add(notes[id])
+    }
+    response.json(all)
+})
+
+server.post("/notes", fun(request: HttpRequest, response: HttpResponse) {
+    try {
+        var input = json.decode<NewNote>(request.body)
+        var note = Note(id: nextId, text: input.text, done: false)
+        notes[note.id] = note
+        nextId += 1
+        response.status(201).header("Location", "/notes/${note.id}").json(note)
+    } catch (e: Error) {
+        response.status(400).json({ error: e.message })
+    }
+})
+
+server.get("/notes/{id}", fun(request: HttpRequest, response: HttpResponse) {
+    var note = notes.get(idOf(request))
+    if (note == null) {
+        response.status(404).json({ error: "no note ${request.params.get("id", "")}" })
+    } else {
+        response.json(note)
+    }
+})
+
+server.route("DELETE", "/notes/{id}", fun(request: HttpRequest, response: HttpResponse) {
+    var removed = notes.remove(idOf(request))
+    response.status(if (removed) 204 else 404).text("")
+})
+
+server.listen(8090)
+print("notes API on", server.url)

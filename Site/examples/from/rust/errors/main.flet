@@ -1,0 +1,15 @@
+// A panic can be caught here: every runtime failure is an Error with a code.
+List<Int> numbers = [1, 2, 3]
+try {
+    print(numbers[7])
+} catch (error) {
+    print("caught", error.code)
+}
+
+// Arithmetic overflow is always checked, in every build: never a silent wrap.
+try {
+    Int big = 9223372036854775807
+    print(big + 1)
+} catch (error) {
+    print("caught", error.code)
+}

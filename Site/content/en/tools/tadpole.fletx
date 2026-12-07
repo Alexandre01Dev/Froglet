@@ -1,0 +1,418 @@
+// covers: tools.tadpole.overview tools.tadpole.cli tools.tadpole.operations tools.tadpole.layout-sidecar
+// covers: tools.tadpole.mcp tools.tadpole.workbench tools.tadpole.view-wires tools.tadpole.view-rows-blocks
+// covers: tools.tadpole.view-files tools.tadpole.view-classes-overview tools.tadpole.toolbox tools.tadpole.doc-titles
+// covers: tools.tadpole.run-replay tools.tadpole.navigation tools.tadpole.security tools.tadpole.toolchain-integration
+// covers: tools.frog-graph.index
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["learn/09-functions"]}>
+        <p>
+            Tadpole turns your own Froglet project into a graph, lets you work in the graph, and writes every change
+            back as real Froglet code. The code stays the source of truth: the graph is computed from it each time,
+            and an edit made in the graph is the smallest text edit that says the same thing, checked by the compiler
+            before it is kept. People and AI agents use the same graph: a person through a page in the browser, an
+            agent through MCP tools.
+        </p>
+        <p>
+            It was made for two kinds of readers. A developer gets the structure of a project at a glance (who calls
+            whom, which types hold which), and can rename, move and wire code without leaving the picture. Someone who
+            did not write the code, or who guides an AI rather than typing every line, can see the whole process,
+            run it step by step, and copy an exact reference to what should change.
+        </p>
+        <Note>
+            Tadpole lives today in its own repository, frog-graph, beside the Froglet toolchain: it is not part
+            of <code>frog</code> yet. Its commands are <code>frog-graph tadpole …</code> and the
+            engine's <code>tadpole …</code>. A <code>frog tadpole</code> command is planned (at the end of this page).
+        </Note>
+
+        <h2>What it promises</h2>
+        <ul>
+            <li><strong>The code is the truth.</strong> Your files stay plain text, in git, reviewed and merged as
+                usual. Nothing is stored in a second format that could disagree with them.</li>
+            <li><strong>The layout lives beside the code, never in it.</strong> Where you put the nodes goes to a
+                folder <code>.tadpole/</code> next to your files. Deleting it loses the arrangement, never the
+                program.</li>
+            <li><strong>A round trip without an edit changes no byte.</strong> Turning a file into a graph and back
+                gives the same bytes, comments, blank lines, line endings and byte-order mark included.</li>
+            <li><strong>Every edit is the smallest one.</strong> A rename changes the name and its uses; the text
+                around them is never printed again, so comments, alignment and your <code>;</code> style survive.</li>
+            <li><strong>The compiler checks every edit.</strong> An edit that would not compile is refused, with the
+                compiler's diagnostics. You can still apply it on purpose ("Apply anyway").</li>
+            <li><strong>One model for people and agents.</strong> The page and the MCP tools call the same
+                operations.</li>
+        </ul>
+        <p>
+            Tadpole is not a code generator. A graph that produces a second program, which nobody reads and which must
+            behave exactly as the graph does, drifts from it in corner cases; Unreal Engine's Blueprint Nativization,
+            which did this, was removed in Unreal Engine 5. In Tadpole the graph never produces anything: each graph
+            edit is a code edit.
+        </p>
+
+        <h2>A first look</h2>
+        <p>
+            This small project is the one used on this page. It has a doc comment in two languages (below), a function
+            with a branch, and a script at the end:
+        </p>
+        <Example id="tools/tadpole/shop"/>
+        <p>
+            In the Wires view, <code>receipt</code> reads from left to right: a start block with its
+            input <code>amount</code> (a badge in its own colour), then a call block "↗ discounted( )" whose pin takes
+            that colour, then "Set total", then a call to the library function <code>print</code>. The
+            function <code>discounted</code> shows a branch block "Compare amount ≥ 100" with two exits, "yes" and
+            "no", each ending in a return block with an orange-pink border. Above the graph a context line
+            says <code>main.flet › receipt</code>.
+        </p>
+
+        <h2>The model</h2>
+        <p>
+            A project is one graph with three levels; each view shows some of it.
+        </p>
+        <table>
+            <thead><tr><th>Level</th><th>Nodes</th><th>Edges</th></tr></thead>
+            <tbody>
+                <tr><td>1, architecture</td><td>the project, its modules (files), their <code>import</code>, <code>use</code> and <code>include</code> lines, packages, native modules, externs</td><td><code>imports</code>, <code>depends_on</code></td></tr>
+                <tr><td>2, functions</td><td>functions, methods, types, event handlers, native functions the code calls</td><td><code>contains</code>, <code>calls</code> (as the compiler resolved them, not by matching names), <code>native</code>, <code>handles</code></td></tr>
+                <tr><td>3, inside a function</td><td>each statement: a variable, an assignment, a call, an <code>if</code>, a loop, a <code>return</code>…</td><td><code>next</code> (order), <code>body</code>, <code>then</code> and <code>else</code> (nesting), <code>data</code> (a variable to the statements that read it)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A declaration's id is its name: <code>fn:receipt</code>, <code>fn:Shop.total</code>, <code>type:Shop</code>.
+            A statement's id is <code>st:</code>, its function, and a hash of its text with every run of white space
+            made one: <code>st:receipt:4c0530b4</code>; equal statements of one function get <code>~2</code>, <code>~3</code>,
+            in order. A top-level statement belongs to <code>@top</code>. A statement keeps its id when it moves or
+            when code around it changes; its id changes when its own text does. So every edit returns
+            an <strong>id map</strong>, old id to new id, which the layout and an agent follow.
+        </p>
+
+        <h2>Getting it</h2>
+        <p>
+            Tadpole has two parts. Its engine, <code>tadpole</code>, is a .NET 10 program built on the Froglet
+            compiler: it turns a file into a graph and applies operations. frog-graph, a Rust program, hosts it for a
+            whole project: it keeps the graph in a SQLite file, serves the page and the MCP tools. In a checkout of the
+            frog-graph repository:
+        </p>
+        <Code text={"tadpole/test.sh                  # builds tadpole.dll and runs its tests\ncargo build --release            # builds frog-graph"}/>
+        <p>
+            frog-graph starts the engine with <code>dotnet tadpole.dll serve</code>; set <code>TADPOLE_DLL</code> to
+            the engine you built when it is not in frog-graph's default build folder. A request to the engine that
+            takes longer than 120 seconds is abandoned and the engine restarted (<code>TADPOLE_TIMEOUT_SECS</code> changes
+            the limit).
+        </p>
+
+        <h2>frog-graph tadpole</h2>
+        <Code text={"frog-graph tadpole index <project> [--db <file>]\nfrog-graph tadpole check <project> [--db <file>]\nfrog-graph tadpole view  <project> [--port <n>] [--db <file>] [--read-only]\nfrog-graph tadpole mcp   <project> [--db <file>] [--allow-write]"}/>
+        <table>
+            <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>index</code></td><td>turns every <code>.flet</code> file of the project that changed since last time into the graph database, and says how many were projected, unchanged, dropped and refused</td></tr>
+                <tr><td><code>check</code></td><td>indexes, then writes every file back from the database alone and compares the bytes with the file: code to graph to code, byte for byte</td></tr>
+                <tr><td><code>view</code></td><td>serves the page on <code>127.0.0.1</code>, port 8791 by default; edits are shown as a dry run with their diff and the compiler's verdict, then applied. <code>--read-only</code> shows and proposes, never writes</td></tr>
+                <tr><td><code>mcp</code></td><td>an MCP server on standard input and output, for an AI agent (below). Without <code>--allow-write</code> it only answers dry runs</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The page asks for a random token, printed when <code>view</code> starts and kept in the address after
+            the <code>#</code>, so that it is never sent to a server; it answers only to a loopback host name. The graph
+            database is a cache outside the project, <code>{"\$XDG_CACHE_HOME/tadpole/<hash of the root>.sqlite"}</code> (under
+            the home folder's <code>.cache</code> when the variable is unset); <code>--db</code> chooses another file.
+            Inside the project, Tadpole writes your <code>.flet</code> files (only when asked) and
+            the <code>.tadpole/</code> folder, nothing else.
+        </p>
+
+        <h3>The layout file</h3>
+        <p>
+            Positions of nodes, groups, folded regions and sticky notes go
+            to <code>{"<project>/.tadpole/<file>.layout.json"}</code>, keyed by the ids above. After each edit the file
+            follows the id map and forgets ids that no longer exist. The default is to commit it with the code; a
+            project that does not want it can ignore the folder. The browser workbench has no file system: it keeps
+            positions in the browser's storage instead.
+        </p>
+
+        <h2>The engine on its own</h2>
+        <p>
+            The engine is also a command line, useful in a script and to see exactly what an operation does:
+        </p>
+        <Code text={"tadpole graph <file.flet> [--level 1|2|3] [--gaps]\ntadpole apply <file.flet> <ops.json|-> [--write] [--force]\ntadpole check <file.flet|folder>...\ntadpole serve --root <folder> [--allow-write]"}/>
+        <p>
+            <code>graph</code> prints the graph as JSON, down to the level asked (3 by default). <code>check</code> prints
+            each file that does not come back identical, then a count, and exits with 1 if any did not:
+        </p>
+        <Code text={"\$ tadpole check main.flet\n1 files, 1 identical"}/>
+        <p>
+            At level 2 the example's function <code>discounted</code> is this node; its doc comment is read in each
+            language (below):
+        </p>
+        <Code text={"{ \"id\": \"fn:discounted\", \"kind\": \"function\", \"name\": \"discounted\", \"level\": 2, \"line\": 7,\n  \"signature\": \"fun discounted(amount: Int): Int\",\n  \"docs\": { \"\": { \"title\": \"Price after the discount\", \"text\": \"Ten percent off from 100. - amount: the price before the discount\" },\n            \"fr\": { \"title\": \"Prix après la remise\", \"text\": \"\" } } }"}/>
+        <p>
+            <code>apply</code> takes one operation or a list of them (at most 64), applied in order, all or none. It
+            prints each step, the diff and the id map, and writes the file only with <code>--write</code>, and only
+            when the result compiles (or <code>--force</code>). Renaming <code>discounted</code>:
+        </p>
+        <Code text={"\$ echo '{\"op\":\"rename\",\"node\":\"fn:discounted\",\"name\":\"withDiscount\"}' | tadpole apply main.flet -\n{ \"applied\": true,\n  \"steps\": [ { \"applied\": true, \"refusal\": null,\n               \"edits\": [ { \"start\": 180, \"length\": 10, \"text\": \"withDiscount\" },\n                          { \"start\": 369, \"length\": 10, \"text\": \"withDiscount\" } ],\n               \"new_errors\": [] } ],\n  \"diff\": \"--- a/main.flet\\n+++ b/main.flet\\n@@ -7,10 +7,10 @@\\n…\",\n  \"id_map\": { \"fn:discounted\": \"fn:withDiscount\", \"st:discounted:d2547d52\": \"st:withDiscount:d2547d52\", …,\n              \"st:receipt:4c0530b4\": \"st:receipt:8890415d\" } }"}/>
+        <p>
+            Two edits of ten characters each: the declaration and its one call. The statement that calls it changed
+            text, so it changed id. An argument that does not fit is refused, with the compiler's diagnostic:
+        </p>
+        <Code text={"\$ echo '{\"op\":\"set_argument\",\"node\":\"st:@top:48226f01\",\"index\":0,\"expr\":\"\\\"lots\\\"\"}' | tadpole apply main.flet -\n{ \"applied\": false,\n  \"steps\": [ { \"applied\": false, \"refusal\": \"the edit does not compile\",\n               \"edits\": [ { \"start\": 428, \"length\": 3, \"text\": \"\\\"lots\\\"\" } ],\n               \"new_errors\": [ { \"code\": \"FLET1216\", \"severity\": \"Error\",\n                                \"message\": \"Argument for parameter 'amount' expects 'Int', but received 'String'.\",\n                                \"line\": 20, \"column\": 9, \"start\": 428, \"length\": 6 } ] } ],\n  \"diff\": \"\", \"id_map\": {} }"}/>
+        <p>
+            It is the error the compiler gives for the same file written by hand, <Diag code="FLET1216"/>:
+        </p>
+        <Example id="tools/tadpole/refused"/>
+        <p>
+            <code>serve</code> is what frog-graph talks to: one JSON request a line on standard input, one answer a
+            line on standard output, until the input ends. Its commands
+            are <code>files</code>, <code>graph</code>, <code>check</code>, <code>palette</code>, <code>apply</code> (a
+            dry run unless <code>"dry_run": false</code>, which needs <code>--allow-write</code>; <code>expect</code> refuses
+            the edit when the file's hash changed since it was read), <code>layout</code> and <code>set_layout</code>.
+            Paths are named from the root and stay under it:
+        </p>
+        <Code text={">> {\"id\":1,\"cmd\":\"files\"}\n<< {\"id\":1,\"ok\":true,\"result\":{\"root\":\".\",\"files\":[\"main.flet\"],\"allow_write\":false}}\n>> {\"id\":2,\"cmd\":\"check\",\"file\":\"main.flet\"}\n<< {\"id\":2,\"ok\":true,\"result\":{\"identical\":true,\"nodes\":12,\"edges\":18,\"compiled\":true}}\n>> {\"id\":3,\"cmd\":\"apply\",\"file\":\"main.flet\",\"ops\":[{\"op\":\"rename\",\"node\":\"fn:receipt\",\"name\":\"printReceipt\"}],\"dry_run\":false}\n<< {\"id\":3,\"ok\":false,\"error\":\"writing is not allowed: the server was started without --allow-write\"}\n>> {\"id\":4,\"cmd\":\"apply\",\"file\":\"../outside.flet\",\"ops\":[]}\n<< {\"id\":4,\"ok\":false,\"error\":\"`../outside.flet` has an empty, `.` or `..` segment\"}"}/>
+        <Note>
+            Tadpole has no formatter: it prints only new fragments, in the style of their neighbours (indentation, a
+            final <code>;</code> or not, line endings). A lossless syntax tree and a formatter are planned
+            with <Xref page="tools/frog/fmt">frog fmt</Xref>.
+        </Note>
+
+        <h2>Operations</h2>
+        <p>
+            Every gesture in the page, and every change an agent asks for, is one of these. Each is planned on spans of
+            the current text, applied, turned into a graph again, and compiled.
+        </p>
+        <table>
+            <thead><tr><th>Operation</th><th>Fields</th><th>The edit</th></tr></thead>
+            <tbody>
+                <tr><td><code>add_call</code></td><td><code>in</code>, <code>at</code>, <code>callee</code>, <code>args</code></td><td>a new line before statement <code>at</code> (or at the end), indented like its neighbours</td></tr>
+                <tr><td><code>connect</code></td><td><code>from</code>, <code>to</code>, <code>args</code></td><td>a call to <code>to</code> at the end of <code>from</code></td></tr>
+                <tr><td><code>remove</code></td><td><code>node</code></td><td>the statement's whole lines, or its span when it shares a line</td></tr>
+                <tr><td><code>rename</code></td><td><code>node</code>, <code>name</code></td><td>the declaration's name and every call the compiler resolved to it; an extern keeps its C symbol with <code>as "old"</code></td></tr>
+                <tr><td><code>add_function</code></td><td><code>name</code>, <code>params</code>, <code>returns</code>, <code>body</code></td><td>after the last declaration</td></tr>
+                <tr><td><code>move</code></td><td><code>node</code>, <code>before</code> or <code>after</code>, or <code>into</code> and <code>block</code></td><td>the statement's lines with the comments above it, re-indented, to another place of the same function or into an empty block</td></tr>
+                <tr><td><code>add_statement</code></td><td><code>text</code>, <code>after</code>, <code>before</code>, <code>into</code>, <code>block</code></td><td>one statement, at that place</td></tr>
+                <tr><td><code>set_value</code>, <code>set_argument</code></td><td><code>node</code>, <code>expr</code>; <code>call</code>, <code>index</code></td><td>one value or one argument, parsed as one expression; index -1 is a method's object</td></tr>
+                <tr><td><code>set_expression</code>, <code>set_operator</code></td><td><code>node</code>, <code>start</code>, <code>length</code>, <code>expr</code> or <code>to</code></td><td>part of a condition (a compared value, the comparison)</td></tr>
+                <tr><td><code>rename_variable</code>, <code>rename_field</code>, <code>rename_type</code></td><td><code>function</code> or <code>type</code>, <code>name</code>, <code>to</code></td><td>a variable in its function; a field at every <code>this.field</code>; a type</td></tr>
+                <tr><td><code>add_field</code>, <code>set_field</code></td><td><code>type</code>, <code>declaration</code>; <code>name</code>, <code>field_type</code>, <code>value</code></td><td>a field, its type or default</td></tr>
+                <tr><td><code>add_parameter</code>, <code>remove_parameter</code>, <code>move_parameter</code>, <code>set_parameter</code></td><td><code>function</code>, <code>parameter</code> or <code>name</code>, <code>argument</code>, <code>to</code>, <code>parameter_type</code></td><td>a parameter; the calls of the file pass the new argument</td></tr>
+                <tr><td><code>add_annotation</code>, <code>set_annotation</code>, <code>remove_annotation</code></td><td><code>node</code>, <code>text</code>, <code>index</code></td><td>an annotation such as <code>@allow</code></td></tr>
+                <tr><td><code>add_include</code>, <code>add_use</code></td><td><code>module</code>, <code>alias</code>; <code>feature</code></td><td>an <code>include</code> or <code>use</code> line, on a line of its own, never inside a comment</td></tr>
+                <tr><td><code>set_doc</code></td><td><code>node</code>, <code>language</code>, <code>title</code>, <code>text</code></td><td>one language's block of a doc comment</td></tr>
+            </tbody>
+        </table>
+        <p>
+            What is tested, on the 242 <code>.flet</code> files of Froglet's own examples, standard library, tests and
+            benchmarks: no edit gives the same bytes; <code>add_call</code> then <code>remove</code> gives the bytes back;
+            a rename and a move are undone exactly by their inverse; Windows line endings and a byte-order mark stay. A
+            move is refused when it could not be undone exactly (into itself, out of its function, a statement that
+            shares its line with other code). No operation writes a control character, even forced.
+        </p>
+        <p>
+            Not done yet: a rename across files; a member used on another object (<code>p.name</code>), which is
+            refused. Wrapping statements in an <code>if</code>, extracting a function, adding a variable and adding an
+            extern are planned.
+        </p>
+
+        <h2>For AI agents</h2>
+        <p>
+            <code>frog-graph tadpole mcp</code> serves these tools:
+        </p>
+        <table>
+            <thead><tr><th>Tool</th><th>Arguments</th><th>What it returns</th></tr></thead>
+            <tbody>
+                <tr><td><code>tadpole_files</code></td><td></td><td>the project's files</td></tr>
+                <tr><td><code>tadpole_graph</code></td><td><code>path</code>, <code>level</code>, <code>focus</code>, <code>depth</code></td><td>nodes and edges, by pages, ids first</td></tr>
+                <tr><td><code>tadpole_node</code></td><td><code>id</code></td><td>one node: its span, signature, doc and diagnostics</td></tr>
+                <tr><td><code>tadpole_palette</code></td><td><code>at</code></td><td>what can be called or used at that place, with types: the toolbox, filtered by words and family, bounded</td></tr>
+                <tr><td><code>tadpole_apply</code></td><td><code>path</code>, <code>ops</code>, <code>dry_run</code> (true)</td><td>the diff, the new nodes and the compiler's diagnostics; writes only with <code>dry_run: false</code>, a server started with <code>--allow-write</code>, a path inside the project, and code that compiles. Its description names every operation</td></tr>
+            </tbody>
+        </table>
+        <p>
+            With Claude Code, in the project's folder:
+        </p>
+        <Code text={"claude mcp add tadpole --scope project -- <path to>/frog-graph tadpole mcp ."}/>
+        <p>
+            <code>frog mcp</code>, Froglet's own MCP server, does not serve these tools yet:
+            see <Xref page="tools/frog/mcp">frog mcp</Xref> for what it serves.
+        </p>
+
+        <h2>The workbench in a browser</h2>
+        <p>
+            The workbench is Tadpole laid out like an editor, in an ordinary browser. The Froglet compiler and
+            Tadpole's model run in the page, compiled to WebAssembly in a worker (about 1.8 MiB compressed); a request
+            that takes more than 20 seconds restarts it. The project is kept in memory, with its includes resolved as
+            on disk, and no code runs on a server. It is a set of static files (<code>tadpole/Tadpole.Web</code>),
+            served on <code>127.0.0.1</code> by its <code>serve.py</code> or as a user service on port 8792, with a
+            content security policy that allows WebAssembly and nothing more.
+        </p>
+        <p>
+            The window has four parts. On the left, <strong>Files</strong>: the folders and files, and under each file
+            its script, its functions (ƒ) and its types (◇); <code>+ file</code> creates one, ✎ renames or moves one (the
+            includes that name it follow), × deletes. In the middle, <strong>Code</strong>: the open files as tabs, in
+            a light editor with highlighting, line numbers and the compiler's errors underlined. On the right,
+            the <strong>Graph</strong>, with its views. Under it, the <strong>Panel</strong>: the selected node in words,
+            "Show in the code", and a proposed edit with the compiler's verdict.
+        </p>
+        <ul>
+            <li><strong>Go to</strong> (Ctrl+K, or the button that says where you are): one search box for every
+                function, type, script and file; a few letters in order are enough: "chko"
+                finds <code>checkout</code>.</li>
+            <li><strong>Open</strong>: "Shop project (5 files)", "Project with a package", "Language tour: every
+                construct", or a one-file quick start. <strong>Reset</strong> puts the example back.</li>
+            <li><strong>Code</strong> (Alt+C) puts the editor aside so that files and graph take the window; edits and
+                undo keep working.</li>
+            <li>The header holds the project, Run, a search field, help, and light or dark (the system's by
+                default).</li>
+        </ul>
+
+        <h3>The views</h3>
+        <p>
+            Seven views of the same code, Alt+1 to Alt+7. Every edit is an operation: if it compiles it is applied as
+            one undoable change, with a toast that offers to undo it; if not, it is refused with the compiler's
+            message.
+        </p>
+        <table>
+            <thead><tr><th>View</th><th>Shows</th><th>Edits</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Wires</strong> (the main view)</td><td>a function as nodes with execution pins and typed, named data pins. A branch's exits are "yes" and "no", a diamond shows where paths join, the end has no block. Expressions stay text in pins; a comparison is a "Compare" block, a logical one "Both / either". A colour per variable, the same on its badge, its links and inside any value that names it</td><td>values typed into pins, wires (a variable into a value; the order of statements), the toolbox (also from a wire dropped in empty space, filtered by its type), Delete, copy and paste, undo and redo, several selected at once, comment boxes</td></tr>
+                <tr><td><strong>Blocks</strong></td><td>the Rows view as pieces that plug into each other, as in Scratch or Blockly, drawn in Tadpole's own style; <code>return</code>, <code>throw</code>, <code>break</code> and <code>continue</code> are caps nothing plugs under</td><td>grab a piece anywhere and drop it (a <code>move</code>); the toolbox is docked on the left. Mouse and pen only, not touch</td></tr>
+                <tr><td><strong>Rows</strong></td><td>a function as a frame: annotations, signature, inputs and variables with their types, then statements top to bottom, each block labelled ("if yes", "if no", "each time", try, catch, finally, one per match arm). Calls marked ↗ (this project) or ⇢ (a library); comments shown as notes</td><td>values in place; drag ⋮⋮ to move; + through the toolbox; ×; F2 renames a variable in the function; "+ input"; Alt+← and Alt+→ reorder parameters; double-click a type to change it; annotations ("+ @"); × beside the signature deletes the function, refused while something calls it</td></tr>
+                <tr><td><strong>Overview</strong></td><td>one file's functions in columns by who calls whom, and a function's statements</td><td>rename, move, connect, change a value, each through a dry run that shows the diff</td></tr>
+                <tr><td><strong>Files</strong></td><td>each file as a card with its functions and types; calls between files counted, or function to function</td><td>none: a click lights the code, a double click opens</td></tr>
+                <tr><td><strong>Classes</strong></td><td>a UML class diagram of the project's classes, structs, interfaces, records, enums, newtypes and events: fields with type and default, methods, inheritance, interfaces, composition by field type, use by signature</td><td>"+ field", ✎ renames a type, F2 renames a field at every <code>this.field</code>, ":" changes a type, "=" a default, × removes. "Copy as Mermaid"</td></tr>
+                <tr><td><strong>Sequence</strong></td><td>the last run as a sequence diagram, and the objects at a step as an object diagram (below)</td><td>none</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Wires can show several functions at once. Its bar reads as a sentence, "Show <em>this function</em> with <em>1 layer</em> <em>both ways</em>": this function alone, or with what it calls and what calls it, 1 to
+            5 layers or all; every function of the file; or the whole project, through a folder and a name filter.
+            Each function is a frame; calls between frames are dashed arrows, callers on the left, callees on the
+            right. Up to 40 frames on screen are drawn in full, more as cards, more than 500 as rectangles; a minimap
+            in the corner shows where you are.
+        </p>
+        <p>
+            UML, in short: class, package, activity (Wires and Rows), composite structure, sequence and object
+            diagrams are drawn. Communication, timing, state machine and interaction overview diagrams are not built.
+            Use case, deployment and profile diagrams are left out on purpose: they cannot be read from code.
+        </p>
+
+        <h3>Files, focus and saved views</h3>
+        <p>
+            The Files view chooses a focus: the whole project, a file or a function,
+            with <strong>Show</strong> both ways, calls or callers, <strong>Depth</strong> 1 to 5 or all,
+            and <strong>Functions</strong> and <strong>Includes</strong> on or off. Filters: a folder, a name pattern
+            (<code>price*</code>), functions, types, scripts or includes, by name or by signature. A click only lights
+            the code; focusing is a choice of its own. The <strong>Views</strong> menu holds ready-made views, views you
+            saved by name (per project, in this browser), and "Copy a link to this view". "Copy for an AI" copies the
+            view in words: the focus, the files, the calls with their counts, the includes, ready to paste into a
+            conversation with an agent.
+        </p>
+        <p>
+            Past 80 files a view without a focus shows folders instead of files (one card per folder, with its files,
+            functions and errors); "As: auto / files / folders" overrides it. At most 300 cards are drawn. It was
+            measured on a synthetic project of 5,000 files and 100,000 functions.
+        </p>
+
+        <h3>The toolbox</h3>
+        <p>
+            The toolbox lists everything the code can use, by origin: <strong>Flow</strong> (branch, while, for each,
+            return, set variable, match, try, throw, defer, break, continue, block, emit, using), <strong>This
+            file</strong> and its classes, <strong>Project</strong> (the other files' exported functions and types:
+            picking one adds the <code>include</code> it needs), <strong>Extensions</strong> (each installed package,
+            read-only, from <code>frog.lock</code> and <code>.frog/packages</code>) and <strong>Library</strong> (the host's
+            standard modules). Typing searches names, signatures, documentation and titles in every language; ↑ ↓
+            choose, Enter adds, Tab goes to the next section. Every item it inserts is one the compiler accepts: a
+            test inserts all of them, about 3,300. A file that turns on a package's syntax with <code>use</code> is read
+            with that syntax in every view.
+        </p>
+
+        <h3>Titles in several languages</h3>
+        <p>
+            Tadpole reads a convention of doc comments (not a rule of the language). The first line of
+            the <code>///</code> comment above a declaration is its title, the following lines its explanation.
+            A line <code>@fr</code> (or <code>@pt-BR</code>) starts another language's block, with its own title and
+            text. A line <code>- name: text</code> documents a parameter and becomes the tooltip of its pin. In the
+            example, <code>discounted</code> has an English title and a French one. The globe in the header shows blocks
+            by <strong>Titles</strong>, by a language found in the project, or by <strong>Code names</strong>; the name in
+            the code stays under the title. "Title and documentation…" edits them through <code>set_doc</code>, one
+            language at a time.
+        </p>
+        <Planned>
+            Tags such as <code>/// @category Shop</code> or <code>/// @title …</code>, or an annotation, to group
+            and name nodes: proposed, not built.
+        </Planned>
+
+        <h3>Run and replay</h3>
+        <p>
+            <strong>Run</strong> (F5), in every view, runs the file's script, then a call typed in the bar
+            (<code>receipt(120)</code>), else <code>main()</code>. A strip then replays the run: play and pause (F8), a
+            step back or forward (F9, F10), by call or by return, a slider, the speed, Auto-play (on by default, about
+            five steps a second), Follow (the code and the view go where the step is), and end the replay
+            (Shift+F5). Every view lights what the step uses: now, waiting for a call, already run, not yet run;
+            Wires writes on each variable its value at that step. A panel shows what the program printed and its
+            error, the variables of the step (objects open two levels deep) and the calls being made.
+        </p>
+        <p>
+            The Sequence view draws the run: one lifeline per function, a solid arrow per call and a dashed one per
+            return, "Copy as Mermaid"; and at a step, an object diagram of the variables whose values have fields,
+            "Copy as PlantUML". It shows values, not identities: two variables holding the same object show as two.
+        </p>
+        <Warning>
+            A run happens only in your browser, under Froglet's own debugger compiled to WebAssembly: at most 4,000
+            steps and 5,000,000 instructions, the standard library only, no native library and no file of your
+            machine. <code>frog-graph tadpole view</code> has no Run: the engine on the server never runs your code.
+        </Warning>
+
+        <h3>Moving around</h3>
+        <table>
+            <thead><tr><th>Input</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td>mouse wheel</td><td>zooms at the pointer</td></tr>
+                <tr><td>two fingers on a trackpad</td><td>pan</td></tr>
+                <tr><td>pinch, or Ctrl + wheel</td><td>zooms at the fingers</td></tr>
+                <tr><td>drag the ground; middle button or Space + drag</td><td>pan (the second even over a block)</td></tr>
+                <tr><td>Shift + wheel</td><td>pans sideways</td></tr>
+                <tr><td>arrows (Shift: faster), + and −, 0, 1</td><td>pan, zoom, 100 %, show everything</td></tr>
+                <tr><td>?</td><td>the keys and a legend of the marks</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A mouse is told from a trackpad event by event; when the guess is wrong, the control in the corner of
+            every canvas sets it (automatic, always zoom, always pan). Zoomed out under 50 %, names are written above
+            the blocks at a readable size. There are no drop-down fields: a few choices are buttons side by side; a
+            long list is a menu.
+        </p>
+
+        <h2>Security</h2>
+        <p>
+            Tadpole writes your files, so it is held to the strictest of Froglet's review classes. Paths stay inside
+            the project: on Linux every file is opened from the root's descriptor without following links; on Windows
+            the other spellings of <code>.frog/</code> (a trailing dot, a short name, a stream after <code>:</code>) are
+            refused. Installed packages are never written. The compiler reads a private copy of the bytes that were
+            checked. The layout is written to a new file and renamed into place; a write checks the file's hash again
+            right before. No operation writes a control character, and an <code>include</code> or <code>use</code> is
+            never put inside a comment. Projects are bounded in size. The page answers on the loopback address only,
+            with its token. Three independent reviews were made, and their findings fixed.
+        </p>
+
+        <h2>frog-graph, the base</h2>
+        <p>
+            frog-graph began as an index of code: one SQLite graph of a set of repositories (Rust, C and C++, C#,
+            Froglet through its compiler), the chain from a Froglet <code>extern</code> to its C header and the
+            library's export (with the type sizes that disagree), and dependencies with their versions and licences.
+            Its commands are <code>build [--full]</code>, <code>query {"<tool> '<json>'"}</code>, <code>abi-report</code>, <code>stats</code>, <code>mcp</code> (read-only tools: <code>overview</code>, <code>search</code>, <code>describe</code>, <code>who_calls</code>, <code>what_calls</code>, <code>impact</code>, <code>path_between</code>, <code>abi_links</code>, <code>deps</code>, <code>find_existing</code>, <code>available_here</code>, <code>subgraph</code>, <code>tools_catalog</code>)
+            and <code>{"view [--export <folder>]"}</code>, a page on <code>127.0.0.1:8790</code>. It is not a product for
+            your project: it is the storage and the queries Tadpole's project level is built on.
+        </p>
+
+        <h2>Planned</h2>
+        <Planned>
+            Tadpole inside the toolchain: the model as a library next to the compiler and the language server; a
+            command <code>frog tadpole graph|apply|check|view</code>; its MCP tools served by <code>frog mcp</code> instead
+            of a second server, with <code>tadpole_find_existing</code> (a function that already does what you are
+            about to write); language server requests <code>tadpole/graph</code> and <code>tadpole/apply</code> answering
+            with workspace edits; the editor as a panel of the VS Code extension; a project level with packages,
+            native modules, externs and their C ABI. None of these names is final.
+        </Planned>
+    </Page>;
+}

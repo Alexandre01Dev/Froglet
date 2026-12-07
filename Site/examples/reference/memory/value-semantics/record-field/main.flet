@@ -1,0 +1,3 @@
+record Team { name: String }
+var team = Team(name: "frogs")
+team.name = "toads"

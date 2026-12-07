@@ -1,0 +1,3 @@
+Press Ctrl+K (or Cmd+K). Last action: None
+(after Ctrl+K and clicking "Open folder")
+Press Ctrl+K (or Cmd+K). Last action: Open folder

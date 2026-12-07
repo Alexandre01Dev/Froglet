@@ -1,0 +1,121 @@
+// covers: examples.minimal-window
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/ch05-01-records", "book/ch06-01-enums", "book/ch12-testing"]}>
+        <p>
+            This project builds a small 2D arcade game, <em>Pond Catch</em>, from an empty folder to a script that
+            runs inside FrogEngine. The player slides a catcher along the bottom of an 800 by 600 playfield, catching
+            falling fireflies for a growing combo while dodging falling stones. Three stone hits end the round, and
+            pressing Space starts a fresh one.
+        </p>
+        <p>
+            A window cannot open inside a documentation page, and a game whose rules live inside draw calls is hard to
+            test. We therefore split the game in two: plain Froglet <Term id="module">modules</Term> hold every rule
+            (movement, spawning, collisions, scoring, game over and restart), and a thin engine script only reads the
+            keyboard, advances the simulation and moves sprites. Every rule runs and is tested here before a window is
+            ever opened.
+        </p>
+
+        <h2>Step 1: The arena and the player</h2>
+        <p>
+            Start with the geometry in <code>world.flet</code>. Both <code>Arena</code> and <code>Player</code> are
+            immutable <Term id="record">records</Term>: a move returns a new <code>Player</code> rather than mutating
+            coordinates in place. Keeping the player inside the walls uses the built-in <code>clamp</code> function.
+        </p>
+        <Example id="build/game/world"/>
+        <Note>
+            <code>clamp</code> returns a <code>Number</code>, while <code>Player.x</code> has type <code>Float</code>.
+            Passing the result straight into a <code>Float</code> record field fails with <Diag code="FLET1275"/>, so
+            the code wraps it in <code>Float(clamp(...))</code>.
+        </Note>
+
+        <h2>Step 2: Falling items and collisions</h2>
+        <p>
+            Next, add <code>items.flet</code>. An <Term id="enum">enum</Term>, <code>Kind</code>, distinguishes a
+            firefly from a stone so every branch is checked for <Term id="exhaustive">exhaustiveness</Term>. Because
+            Froglet 0.1 does not ship a random-number module yet, <code>nextSeed</code> uses a small linear
+            congruential generator. Passing the seed explicitly also makes spawns deterministic in tests.
+        </p>
+        <p>
+            Two rectangles overlap when the horizontal distance between their centres is at most the sum of their
+            half-widths and the vertical distance is at most the sum of their half-heights:
+        </p>
+        <Example id="build/game/items"/>
+
+        <h2>Step 3: The fixed-step simulation</h2>
+        <p>
+            <code>sim.flet</code> puts movement, spawning, collisions, combos, lives and restart into one pure
+            function: <code>tick(state, arena, input, step)</code>. Giving <code>tick</code> a fixed time
+            step (such as 1/60 of a second) keeps physics identical on a 60 Hz laptop and a 144 Hz monitor.
+        </p>
+        <ul>
+            <li>Catching a firefly increments <code>combo</code> and adds <code>10 * combo</code> to the score.</li>
+            <li>Missing a firefly resets <code>combo</code> to zero; letting a stone fall past the floor is safe.</li>
+            <li>Hitting a stone costs a life and breaks the combo. At zero lives, <code>phase</code> becomes <code>Phase.GameOver</code>.</li>
+            <li>While in <code>Phase.GameOver</code>, <code>tick</code> ignores movement until <code>input.restart</code> is
+                true, then returns a fresh <code>newGame</code> state.</li>
+        </ul>
+        <Example id="build/game/simulation"/>
+        <p>
+            Notice how <code>main.flet</code> stages two fireflies and three stones right above the player: you can
+            verify catching, combo scoring (10 + 20 = 30), losing lives, game over and restart in a few milliseconds
+            with <code>frog test</code>, without touching a keyboard or waiting for spawns.
+        </p>
+
+        <h2>Step 4: A minimal FrogEngine window</h2>
+        <p>
+            Before wiring the whole game, look at the smallest FrogEngine program from the language specification. It
+            opens an 800 by 600 window, sets a dark-blue background, creates a 60 by 60 blue square at the centre,
+            moves it left and right at 300 pixels per second inside an <code>on win.update(dt)</code> handler, and
+            clamps it between 30 and 770:
+        </p>
+        <Example id="build/game/minimal-window"/>
+        <p>
+            When run under a FrogEngine host that exposes <code>Window</code>, <code>Key</code> and <code>keyDown</code>,
+            a dark-blue window opens with a centred blue square. Holding the left or right arrow key glides the square
+            smoothly across the window and stops it cleanly at either edge. This example cannot run standalone
+            under <code>frog run</code> because <code>Window</code>, <code>Key</code> and <code>keyDown</code> are
+            host-provided native bindings, not part of the standard library.
+        </p>
+
+        <h2>Step 5: Wiring the simulation to FrogEngine's core host</h2>
+        <p>
+            In FrogEngine's current C# host (<code>core.fleti</code>), the engine owns the window and delivers three
+            native <Term id="event">events</Term> to your script: <code>game.start()</code> once on startup, the fixed
+            step <code>game.fixedUpdate(step: Float)</code> at the simulation rate, and <code>game.update(dt: Float)</code> once
+            per rendered frame. Keyboard checks take engine key names as strings, such as <code>keyDown("LEFT")</code> or
+            the press check <code>keyPressed("SPACE")</code>, and sprites are created with <code>createSprite(x, y)</code> and updated
+            through methods such as <code>setSize</code>, <code>setColor</code>, <code>setPosition</code> and <code>destroy</code>.
+        </p>
+        <p>
+            With the rules already in <code>world.flet</code>, <code>items.flet</code> and <code>sim.flet</code>, the
+            engine shell only translates input into an <code>Input</code> record in <code>game.fixedUpdate</code> and
+            keeps one <code>Sprite</code> per active item in <code>game.update</code>:
+        </p>
+        <Example id="build/game/engine-shell"/>
+        <p>
+            When you launch this script in FrogEngine, you see a deep night-blue pond with a green catcher near the
+            bottom. Golden fireflies and grey stones drift down faster as each 15-second wave passes. The catcher moves
+            with the left and right arrow keys, turns red when the third stone hits, and resets the pond when you press
+            Space.
+        </p>
+        <Warning>
+            Keep allocations out of <code>game.fixedUpdate</code> and <code>game.update</code> when scaling up: the
+            host marks <code>createSprite</code> and <code>destroy</code> as non-real-time because they touch engine
+            storage. For a larger game, pre-create a small pool of sprites in <code>game.start</code> and toggle
+            them with <code>setVisible(false)</code> instead of creating and destroying them every wave.
+        </Warning>
+
+        <h2>Going further</h2>
+        <ul>
+            <li>Add a <code>sim_test.flet</code> file and run <code>frog test</code> (<Xref page="book/ch12-testing">chapter 12</Xref>) to
+                lock down edge cases such as catching a firefly and hitting a stone on the same tick.</li>
+            <li>Replace the solid-colour squares with sprite textures by passing a texture path as the third argument
+                to <code>createSprite(x, y, "firefly.png")</code>.</li>
+            <li>Read <Xref page="ui/engine">FrogEngine</Xref> for the full list of host bindings, camera functions and
+                render layers.</li>
+        </ul>
+    </Page>;
+}

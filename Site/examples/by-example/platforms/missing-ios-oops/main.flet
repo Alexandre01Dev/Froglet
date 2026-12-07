@@ -1,0 +1,7 @@
+// The command that names the system, per system. iOS has none, and its arm was forgotten.
+var command = when platform {
+    windows => "ver"
+    macos => "sw_vers"
+    linux, android => "uname"
+}
+print(command)

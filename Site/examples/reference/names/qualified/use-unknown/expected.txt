@@ -1,0 +1,7 @@
+error FLET1601: Feature manifest 'vendor.shortcuts' is not installed in this host.
+  --> main.flet:1:1
+  |
+1 | use vendor.shortcuts
+  | ^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

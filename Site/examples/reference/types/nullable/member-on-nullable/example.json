@@ -1,0 +1,1 @@
+{ "id": "reference/types/nullable/member-on-nullable", "expectCodes": ["FLET1245"], "expectExit": 1 }

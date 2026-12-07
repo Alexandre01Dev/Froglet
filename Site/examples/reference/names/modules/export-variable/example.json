@@ -1,0 +1,1 @@
+{ "id": "reference/names/modules/export-variable", "expectCodes": ["FLET1305"], "expectExit": 1 }

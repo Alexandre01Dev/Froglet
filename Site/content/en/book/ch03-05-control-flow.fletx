@@ -37,7 +37,8 @@ export fun App(): Node {
         <h2>for</h2>
         <p>
             <code>for (name in source)</code> visits a range of integers, the elements of a list, a set or a deque, or
-            the keys of a map. A range <code>start..end</code> includes its start and excludes its end; <code>step
+            the keys of a map. Over a map, <code>for (key, value in map)</code> names a second variable that takes
+            each key's value. A range <code>start..end</code> includes its start and excludes its end; <code>step
             n</code> sets the increment, which may be negative and may not be zero. The bounds and the step are
             evaluated once, before the first iteration, and a range loop allocates nothing.
         </p>

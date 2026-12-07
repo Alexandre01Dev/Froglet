@@ -1,0 +1,30 @@
+export record Arena {
+    width: Float,
+    height: Float,
+    margin: Float
+}
+
+export record Player {
+    x: Float,
+    y: Float,
+    halfWidth: Float,
+    halfHeight: Float,
+    speed: Float
+}
+
+export fun createPlayer(arena: Arena): Player {
+    return Player(
+        x: arena.width / 2.0,
+        y: arena.height - 54.0,
+        halfWidth: 36.0,
+        halfHeight: 16.0,
+        speed: 320.0
+    );
+}
+
+export fun stepPlayer(player: Player, arena: Arena, dir: Int, dt: Float): Player {
+    const moved = player.x + Float(dir) * player.speed * dt;
+    const minX = arena.margin + player.halfWidth;
+    const maxX = arena.width - arena.margin - player.halfWidth;
+    return player with { x: Float(clamp(moved, minX, maxX)) };
+}

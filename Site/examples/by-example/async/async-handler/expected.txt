@@ -1,0 +1,3 @@
+both ticks emitted
+handled tick 1
+handled tick 2

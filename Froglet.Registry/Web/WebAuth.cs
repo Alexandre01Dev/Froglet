@@ -162,8 +162,9 @@ public static class SecurityHeaders
         "frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
     /// <summary>
-    /// The policy of third-party text served as is (an AI skill's raw text): nothing loads, nothing runs, and a browser
-    /// that rendered it anyway would show it in a sandbox. A route asks for it with <see cref="UseInertPolicy"/>.
+    /// The policy of third-party content served as is (an AI skill's raw text, an image of a package's README): nothing
+    /// loads, nothing runs, and a browser that rendered it anyway would show it in a sandbox. A route asks for it with
+    /// <see cref="UseInertPolicy"/>; such an answer says its own caching (<see cref="Apply"/> leaves it).
     /// </summary>
     public const string InertPolicy = "default-src 'none'; sandbox";
 
@@ -223,7 +224,8 @@ public static class SecurityHeaders
         if (context.Request.IsHttps)
             headers.StrictTransportSecurity = "max-age=63072000; includeSubDomains";
         if (!runFrame && !path.StartsWith("/v1/", StringComparison.Ordinal) && !path.StartsWith("/static/", StringComparison.Ordinal) &&
-            !path.StartsWith("/docs/", StringComparison.Ordinal) && !path.StartsWith("/api/", StringComparison.Ordinal))
-            headers.CacheControl = "no-store";
+            !path.StartsWith("/docs/", StringComparison.Ordinal) && !path.StartsWith("/api/", StringComparison.Ordinal) &&
+            !context.Items.ContainsKey(InertKey))
+            headers.CacheControl = "no-store";   // an inert answer (a package's image, a skill's text) says its own caching
     }
 }

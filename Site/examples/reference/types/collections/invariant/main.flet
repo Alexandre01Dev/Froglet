@@ -1,0 +1,8 @@
+fun total(values: List<Number>): Number {
+    var sum: Number = 0
+    for (v in values) { sum = sum + v }
+    return sum
+}
+
+List<Int> scores = [1, 2, 3]
+print(total(scores))

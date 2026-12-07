@@ -459,7 +459,7 @@ public static partial class RegistryApp
             context.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = FrogArchive.MaxArchiveBytes;
             byte[] body = await ReadBounded(context.Request.Body, FrogArchive.MaxArchiveBytes, context.RequestAborted);
             FrogPublishedVersion published = await registry.PublishAsync(caller, body, context.Request.Headers[FrogSignatures.Header], ip,
-                context.RequestAborted);
+                context.RequestAborted, context.Request.Headers[FrogSources.Header]);
             await Json(context, 201, FrogJson.Serialize(published));
         }
         app.MapPut("/v1/packages", Publish);
@@ -508,6 +508,11 @@ public static partial class RegistryApp
                     ["integrity"] = v.Entry.Integrity,
                     ["signer"] = v.Entry.Signature?.KeyId,
                     ["capabilities"] = v.Entry.DeclaredCapabilities,
+                    // Where its source and web page are, as its manifest said (shown, never fetched).
+                    ["repository"] = v.Entry.Repository,
+                    ["homepage"] = v.Entry.Homepage,
+                    // The commit and tag it was published from, as the publisher's frog read them.
+                    ["source"] = v.Entry.Source is { } source ? new Dictionary<string, object?> { ["commit"] = source.Commit, ["tag"] = source.Tag } : null,
                     // A pack's members as its manifest asks for them (Docs/DESIGN-PACKS.md §5).
                     ["members"] = v.Entry.IsPack
                         ? v.Entry.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -691,7 +696,7 @@ public static partial class RegistryApp
             "GET /api/v2/bundled": "the packages that ship with this Froglet release: never installed, never published",
             "GET /api/v2/packages/{name}": "package, owners, versions (yanked, signer, capabilities, docs status); bundled: true for std.* and froglet.*",
             "GET /api/v2/packages/{name}/dependents": "packages that depend on it",
-            "PUT /api/v2/packages": "publish (as PUT /v1/packages); Frog-Signature header when signed; token scope 'publish'",
+            "PUT /api/v2/packages": "publish (as PUT /v1/packages); Frog-Signature header when signed, Frog-Source with the commit and tag; token scope 'publish'",
             "POST /api/v2/packages/{name}/{version}/yank": "token scope 'yank', owner",
             "POST /api/v2/packages/{name}/{version}/unyank": "token scope 'yank', owner",
             "GET /api/v2/users/{name}": "publisher, verified, signing keys, packages",
@@ -813,6 +818,8 @@ public static partial class RegistryApp
         app.MapGet("/packages/{name}", (HttpContext context, string name) => pages.Package(context, name, null));
         app.MapGet("/packages/{name}/settings", (HttpContext context, string name) => pages.Settings(context, name));
         app.MapGet("/packages/{name}/{version}", (HttpContext context, string name, string version) => pages.Package(context, name, version));
+        app.MapGet("/packages/{name}/{version}/assets/{**path}", (HttpContext context, string name, string version, string? path) =>
+            pages.PackageAsset(context, name, version, path));
         app.MapPost("/packages/{name}/settings/yank", (HttpContext context, string name) => pages.SettingsAction(context, name, "yank"));
         app.MapPost("/packages/{name}/settings/unyank", (HttpContext context, string name) => pages.SettingsAction(context, name, "unyank"));
         app.MapPost("/packages/{name}/settings/owners/add", (HttpContext context, string name) => pages.SettingsAction(context, name, "owners/add"));

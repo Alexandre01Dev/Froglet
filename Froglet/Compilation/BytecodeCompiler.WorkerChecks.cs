@@ -477,6 +477,7 @@ internal sealed partial class BytecodeCompiler
                 case ForStatementSyntax loop:
                     return Loop(null, loop.Body, loop.Identifier.Text, scope,
                         Expression(loop.Collection, scope, state, MoveUse.Inspect),
+                        valueVariable: loop.GetValueIdentifier()?.Text,
                         // `for await` over a WorkerChannel receives each item: it crossed by move, or is immutable.
                         freshItems: loop.AwaitKeyword is not null &&
                             compiler._forAwaitChannelStarts.Contains(loop.Collection.Span.Start));
@@ -552,6 +553,7 @@ internal sealed partial class BytecodeCompiler
             string? loopVariable,
             MoveScope scope,
             MoveState state,
+            string? valueVariable = null,
             bool freshItems = false)
         {
             MoveState entry = state;
@@ -569,6 +571,14 @@ internal sealed partial class BytecodeCompiler
                     head = head.With(item, new MoveFact(null, freshItems
                         ? null
                         : "it is an element of the collection the loop reads, which still holds it"));
+                }
+                if (valueVariable is not null)
+                {
+                    // for (key, value in map): the value stays in the map as the key does.
+                    MoveBinding value = new(valueVariable, MoveBindingKind.Local);
+                    bodyScope.Declare(value);
+                    head = head.With(value,
+                        new MoveFact(null, "it is a value of the map the loop reads, which still holds it"));
                 }
                 MoveState bodyExit = Statement(body, bodyScope, head);
                 _loops.Pop();
@@ -840,6 +850,8 @@ internal sealed partial class BytecodeCompiler
                         break;
                     case ForStatementSyntax loop:
                         declaredInside.Add(loop.Identifier.Text);
+                        if (loop.GetValueIdentifier() is { } loopValue)
+                            declaredInside.Add(loopValue.Text);
                         break;
                 }
             }

@@ -1,0 +1,17 @@
+// An index outside a list fails on every tier, as on the virtual machine: the shader checks each access.
+use frog.gpu;
+
+@gpu(minItems: 0, mode: "gpu")
+fun differences(xs: List<Float32>, out: List<Float32>) {
+    for (i in 0..xs.length) {
+        out[i] = xs[i + 1] - xs[i];
+    }
+}
+
+List<Float32> xs = [1.0, 4.0, 9.0, 16.0];
+List<Float32> out = [0.0, 0.0, 0.0, 0.0];
+try {
+    differences(xs, out);
+} catch (e) {
+    print(e.code);
+}

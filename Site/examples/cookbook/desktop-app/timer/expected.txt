@@ -1,0 +1,3 @@
+25:00  [Start] [Reset]
+(after clicking Start and waiting 3 seconds)
+24:57  [Pause] [Reset]

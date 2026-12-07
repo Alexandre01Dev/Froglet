@@ -1,0 +1,7 @@
+import game.math.isOdd
+import game.math.*
+
+fun isEven(value: Int): Bool {
+    return true
+}
+import game.math.isEven

@@ -316,6 +316,14 @@ internal sealed class FletPersistentMap
         return Flattened[index * 2];
     }
 
+    /// <summary>The value bound to the key <see cref="GetKeyAt"/> gives at the same position.</summary>
+    public FletValue GetValueAt(int index)
+    {
+        if ((uint)index >= (uint)Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        return Flattened[index * 2 + 1];
+    }
+
     /// <summary>Keys and values interleaved in iteration order: the map's structural children.</summary>
     internal IReadOnlyList<FletValue> Flattened
     {

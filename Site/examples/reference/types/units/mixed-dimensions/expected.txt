@@ -1,0 +1,7 @@
+error FLET1247: Operator '+' requires matching dimensional values; found 'Duration' and 'Angle'.
+  --> main.flet:1:14
+  |
+1 | Duration t = 1s + 90deg
+  |              ^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

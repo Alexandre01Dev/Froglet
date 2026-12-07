@@ -1,0 +1,4 @@
+project maths {
+    include std
+    native m
+}

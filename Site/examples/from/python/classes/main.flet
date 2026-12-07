@@ -1,0 +1,30 @@
+// @dataclass(frozen=True): a record, compared by value, copied with `with`.
+record Point { x: Int, y: Int }
+
+var a = Point(x: 1, y: 2)
+var b = a with { y: 5 }
+print(a, b, a == Point(x: 1, y: 2))
+
+// class Pond: __init__ is init, self is this, and there is no `new`.
+class Pond {
+    var name: String
+    var frogs: Int
+
+    init(name: String) {
+        this.name = name
+    }
+
+    fun add(count: Int) {
+        this.frogs += count
+    }
+
+    fun toString(): String {
+        return "${this.name} (${this.frogs} frogs)"
+    }
+}
+
+var pond = Pond("Lily")
+pond.add(3)
+var same = pond
+same.add(1)
+print(pond)

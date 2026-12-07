@@ -1,0 +1,3 @@
+the executor runs at once
+pending: 1
+completed with Ok(done)

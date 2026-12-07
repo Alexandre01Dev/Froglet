@@ -1,0 +1,89 @@
+// Port of Froglet/Bytecode/BytecodeModule.cs, with Froglet/Bytecode/Instruction.cs and the part of
+// Froglet/Text/SourceText.cs the virtual machine reads (a path and a text).
+//
+// C#'s Instruction is a readonly record struct in an array. Froglet has no struct array (GAPS.md §6), so the module
+// keeps one List<Int> per field of Instruction: ops[i], operands[i], operands2[i], sourceIndexes[i] and the span.
+import Bytecode.FletFunction.{FletFunction};
+import Bytecode.FletClass.{FletClass};
+import Bytecode.FletEnum.{FletEnumDefinition, FletRecordDefinition, FletEventHandler, FletExportedGlobal};
+import Host.Text.{recordDisplaySeparator};
+
+/// SourceText: the file path and the text (empty when the file was stripped).
+export class FletSourceText {
+    var filePath: String;
+    var text: String;
+
+    init(text: String, filePath: String) {
+        this.text = text;
+        this.filePath = filePath;
+    }
+}
+
+export class BytecodeModule {
+    var sources: List<FletSourceText>;
+    var constants: List<Any?>;
+    // Instruction, one list per field (GAPS.md §6).
+    var ops: List<Int>;
+    var operands: List<Int>;
+    var operands2: List<Int>;
+    var sourceIndexes: List<Int>;
+    var spanStarts: List<Int>;
+    var spanLengths: List<Int>;
+    var globalNames: List<String>;
+    var exportedGlobals: List<FletExportedGlobal>;
+    var functions: List<FletFunction>;
+    var classes: List<FletClass>;
+    var enums: List<FletEnumDefinition>;
+    var records: List<FletRecordDefinition>;
+    var eventHandlers: List<FletEventHandler>;
+    /// The qualified names of the native functions the code calls: the operand of CallNative indexes this list.
+    /// (C# binds them to the host's function ids while reading; this machine binds them when it is created.)
+    var nativeNames: List<String>;
+    var nativeIsGlobal: List<Bool>;
+
+    init(sources: List<FletSourceText>, constants: List<Any?>, ops: List<Int>, operands: List<Int>, operands2: List<Int>, sourceIndexes: List<Int>, spanStarts: List<Int>, spanLengths: List<Int>, globalNames: List<String>, exportedGlobals: List<FletExportedGlobal>, functions: List<FletFunction>, classes: List<FletClass>, enums: List<FletEnumDefinition>, records: List<FletRecordDefinition>, eventHandlers: List<FletEventHandler>, nativeNames: List<String>, nativeIsGlobal: List<Bool>) {
+        if (sources.length == 0) {
+            throw Error("Argument", "A bytecode module requires at least one source. (Parameter 'sources')");
+        }
+        this.sources = sources;
+        this.constants = constants;
+        this.ops = ops;
+        this.operands = operands;
+        this.operands2 = operands2;
+        this.sourceIndexes = sourceIndexes;
+        this.spanStarts = spanStarts;
+        this.spanLengths = spanLengths;
+        this.globalNames = globalNames;
+        this.exportedGlobals = exportedGlobals;
+        this.functions = functions;
+        this.classes = classes;
+        this.enums = enums;
+        this.records = records;
+        this.eventHandlers = eventHandlers;
+        this.nativeNames = nativeNames;
+        this.nativeIsGlobal = nativeIsGlobal;
+    }
+
+    fun source(): FletSourceText {
+        return this.sources[0];
+    }
+
+    fun instructionCount(): Int {
+        return this.ops.length;
+    }
+
+    /// TryGetRecordDefinition: the record a runtime type name (its key, before the display separator U+001E) names.
+    fun findRecordDefinition(typeName: String): FletRecordDefinition? {
+        var key = typeName;
+        Int separator = typeName.indexOf(recordDisplaySeparator());
+        if (separator >= 0) {
+            key = typeName.substring(0, separator);
+        }
+        for (record in this.records) {
+            if (record.runtimeTypeKey == key) {
+                return record;
+            }
+        }
+        return null;
+    }
+}

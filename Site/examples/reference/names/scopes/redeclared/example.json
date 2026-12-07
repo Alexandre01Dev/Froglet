@@ -1,0 +1,1 @@
+{ "id": "reference/names/scopes/redeclared", "expectCodes": ["FLET1201", "FLET1209"], "expectExit": 1 }

@@ -1,0 +1,5 @@
+export fun ready(): Bool {
+    return true
+}
+
+print("loading")

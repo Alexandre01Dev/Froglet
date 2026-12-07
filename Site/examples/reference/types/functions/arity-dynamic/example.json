@@ -1,0 +1,1 @@
+{ "id": "reference/types/functions/arity-dynamic", "expectCodes": ["FLET2029"], "expectExit": 2 }

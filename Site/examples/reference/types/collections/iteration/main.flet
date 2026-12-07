@@ -1,0 +1,10 @@
+Map<String, Int> ages = {lily: 5, kat: 3}
+for (name in ages) { print(name, ages[name]) }
+Set<Int> s = Set()
+s.add(3)
+s.add(1)
+for (v in s) { print(v) }
+SortedSet<Int> sorted = SortedSet()
+sorted.add(3)
+sorted.add(1)
+for (v in sorted) { print(v) }

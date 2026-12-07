@@ -1,0 +1,7 @@
+error FLET1236: The left side of '??' must be optional, but found 'Bool'.
+  --> main.flet:3:7
+  |
+3 | print(false || n ?? true)
+  |       ^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

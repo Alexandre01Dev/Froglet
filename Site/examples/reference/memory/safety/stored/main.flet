@@ -1,0 +1,4 @@
+fun keep(ref value: Int): Int {
+    var copy = ref value
+    return ref value
+}

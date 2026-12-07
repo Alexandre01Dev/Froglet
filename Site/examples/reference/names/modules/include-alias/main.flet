@@ -1,0 +1,5 @@
+include game.math as math
+
+math.Vec v = math.Vec(x: 1, y: 2)
+print(math.isOdd(3), v, math.Dir.South)
+print(isOdd(3))

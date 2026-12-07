@@ -1,0 +1,8 @@
+include std.json as json;
+
+export record Item { name: String, price: Float }
+
+// The decoder is written where the record is declared, and exported with it.
+export fun readItems(text: String): List<Item> {
+    return json.decode<List<Item>>(text)
+}

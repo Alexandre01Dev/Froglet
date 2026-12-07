@@ -1,0 +1,7 @@
+error FLET1971: Future.from needs a function that receives the completer, 'fun(Result<Any?, Error>): Void', but found 'Any'.
+  --> main.flet:1:21
+  |
+1 | var f = Future.from(fun() { print("no completer") })
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

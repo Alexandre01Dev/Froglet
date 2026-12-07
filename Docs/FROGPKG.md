@@ -38,9 +38,48 @@ without HTML strings. The suggestions are `GET /search/suggest?q=` (JSON: the qu
 and the search's first 8 hits in its order, each with its name, latest version and description); the boxes become
 ARIA comboboxes (arrows, Enter opens the package, Escape closes), each option a copy of the list's hidden
 model option, filled as text. The CSP allows scripts, styles and images from the site's own files
-only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`). Froglet
-code is coloured on the server by the compiler's own lexer (`Web/Ui.cs`, `FrogletHighlighter`). Package pages have
-tabs (Readme, Versions, Dependencies, Dependents, Docs) and a metadata card; docs pages three columns (navigation,
+only (`script-src 'self'`, nothing inline, no `eval`), and requests to the site only (`connect-src 'self'`).
+
+Code is coloured on the server, in a README's code blocks (by the block's info string: an id, an alias or an
+extension) and in the Code tab (by the file's name, then its extension, the language named above the file). Froglet
+and its variants (`.flet`, `.fleti`, `.fletx`, `*.web.flet`...) go through the compiler's own lexer (`Web/Ui.cs`,
+`FrogletHighlighter`). Every other language goes through its TextMate grammar (`Web/Highlight`): Froglet's languages
+of `Editors/Languages/*/language.json` with their grammars from `Editors/VSCode/syntaxes` (MOSS, project.pad; a
+language without a grammar is coloured from the comments and quotes its language.json declares), and those of
+`Web/Grammars/languages.json`: JSON, JSON with comments, TOML (the registry's own grammar), Markdown (with the
+languages of its code blocks), C, Rust, shell, PowerShell, Python, JavaScript, TypeScript, CSS, XML, INI, diff, C#,
+Lua. The third-party grammars are the files Visual Studio Code ships, listed with their upstream commit and licence
+in `Web/Grammars/THIRD-PARTY-NOTICES.txt`; all are built into frogpkg.dll. The grammars run on .NET's `Regex`, not
+Oniguruma: `Oniguruma.Translate` rewrites what the two read differently (`\h`, possessive quantifiers, `{,n}`,
+nested and POSIX classes, `(?m)`, named groups numbered in order, `$` before the line's end, `\g<name>` inlined two
+levels deep), and a pattern .NET cannot read (`\K`, `\X`, absent operators, class intersections) drops its rule,
+which colours less, never wrongly. A publisher's file is untrusted: every match has a
+40 ms timeout, a text 400 ms in all, a line past 4,000 characters and a text past 64 KB stay plain, and a rule that
+makes no progress is stepped over; past a limit the rest is plain, and the pieces always put back the text exactly.
+Scopes become a dozen kinds (keyword, string, number, comment, type, function, punctuation, constant, heading,
+strong, emphasis, deleted), coloured by the `syn*` tokens of each theme, light and dark.
+
+Package pages have tabs (Readme, Code, Versions, Dependencies, Dependents, AI skills when the version has some, Docs)
+and a side card, as npm's: the `frog add` line, and for a package with commands the `frog tool install` line; the
+repository and homepage of its manifest (`repository`, `homepage`), links only when they are http(s) addresses (with
+`rel="nofollow noopener noreferrer"`), plain text otherwise; the weekly downloads (the last seven days) and a chart of
+the last 12 weeks, each bar one of nine heights of the busiest week shown (style variants, no number written into the
+page), its count in its title; signature, publisher, licence, capabilities, upstream, size, SHA-256, docs, owners,
+keywords; for a package with commands, each command and what it does, and its sandbox, one line per key with what it
+grants in words (`nothing` when it grants nothing). A version that ships or builds native code (`ffi`, native
+libraries) carries a « native code » badge beside its name. Above the README, what changed since the previous
+version also lists the commands added and removed and every sandbox grant the commands gain (`fs cwd`, `net host`):
+an update that reaches further says so before it is installed. Cards carry a « commands » badge, the command names in
+its title. `GET /api/v2/packages/{name}` gives each version's `repository` and `homepage`. Every tab shows the version
+chosen in the version menu, which keeps the tab (and the Code tab's file) from one version to another; the side card's
+Source is the tag and commit the version was published from (Docs/PACKAGES.md, `source`), a link to that commit on
+GitHub, GitLab or Codeberg, text elsewhere; the v2 API gives it as `source`.
+
+READMEs and docs pages are Frogdoc Markdown (Docs/FROGDOC-MARKDOWN.md): CommonMark with GitHub's tables, the
+package's own images (a README's from `/packages/{name}/{version}/assets/{path}`, checked by their first bytes, served
+inert and cached for good), admonitions (`> [!NOTE]`), tabs (`:::: tabs`), badges drawn from their text
+(`![build: passing](badge:ok)`, `![](badge:version)`) and titled code blocks; never HTML, a script or a file from
+elsewhere. Docs pages have three columns (navigation,
 content at 75 characters, On this page). `Web/frog-docs-style.css` is the same design for frog-docs' own
 `assets/style.css`, proposed on the `docs-frogpkg` thread.
 
@@ -203,6 +242,14 @@ What the page needs, in `GET /api/v2/packages/{name}`:
 * each version's `members` (null for a library): `{name, range}` as that version's manifest asks.
 * `GET /api/v2/packages/{name}/dependents` gives each dependent's `kind`, so a member's page can list the packs that
   bring it apart from the libraries that use it; search hits carry `kind: "pack"` for a pack.
+
+The site shows it (`PackPageTests`): a pack's page carries a `pack` pill, and its Dependencies tab becomes Packages,
+for the version chosen in the version menu: what a pack is and the `frog add` line, then each package with the range
+the pack asks, the version that range takes today and who published it, signed or not, yanked, within the cooldown,
+a pack itself, and the capabilities it declares; then, under Also installed, what those packages depend on in turn.
+When they no longer resolve together the tab says why, and the packages have no version. A package's Dependents tab
+lists the packs that bring it (In packs) apart from the packages that use it (Used by); cards in search and on the
+home page mark packs. The tab and the API's `pack` are both written from `RegistryService.PackOfAsync`.
 
 ## Documentation packages
 
@@ -383,7 +430,7 @@ the project's rules. What guards each surface, and the tests that hold it (`Test
 | Surface | Guard | Tests |
 |---|---|---|
 | Archives | the same extraction as frog: no absolute, escaping, duplicate (case-insensitive) or unportable name (control characters, `<>:"\|?*`, trailing dots, Windows device names), at most 10 000 entries, 50 MiB packed, 200 MiB unpacked, never more read than an entry declares; the central directory read inside the guard | `ArchiveSecurityTests`, `FuzzTests` |
-| Pages | every hole of every page HTML-encoded by construction (`Html.Of`), Markdown with raw HTML disabled and links filtered in the syntax tree (`SafeMarkdown`), no image loaded from elsewhere, a Content-Security-Policy without script on the site | `WebSecurityTests` (30 payloads through README, doc comments, keywords, upstream, search) |
+| Pages | every hole of every page HTML-encoded by construction (`Html.Of`), Markdown with raw HTML disabled and links filtered in the syntax tree (`SafeMarkdown`), no image loaded from elsewhere (a README's own images served only when their bytes are PNG, JPEG, GIF or WebP, at most 1 MiB, nosniff, `default-src 'none'; sandbox`), a Content-Security-Policy without script on the site | `WebSecurityTests` (30 payloads through README, doc comments, keywords, upstream, search), `FrogdocMarkdownTests` |
 | Docs | the documentation package read like any archive content: paths checked, every size and count bounded (500 pages of 512 KiB, 20 000 symbols, 200 images of 2 MiB, 24 MiB in all), strict UTF-8, api.json checked (schema, references, modules of this package); pages rendered by `SafeMarkdown`, relative links resolved inside the package or to nothing, images only the package's own; no script on any docs page | `DocPackageTests` |
 | Accounts | PBKDF2-SHA256 600 000 iterations, sessions of 256 random bits stored hashed, cookies HttpOnly, SameSite=Strict, `__Host-` and Secure over HTTPS; sign-in limited per address and per account (across nodes) | `WebSecurityTests` |
 | CSRF | a token per session (double-submit before sign-in), Origin and Sec-Fetch-Site checked | `WebSecurityTests` |

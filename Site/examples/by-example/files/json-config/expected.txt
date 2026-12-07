@@ -1,0 +1,2 @@
+Pond at 1280x720
+fullscreen: false

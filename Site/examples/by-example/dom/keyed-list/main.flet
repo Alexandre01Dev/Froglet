@@ -1,0 +1,34 @@
+include std.dom;
+
+// list keeps one element per key: re-rendering moves the elements, it does not make them again.
+record Score { player: String, points: Int }
+
+List<Score> scores = [Score(player: "ana", points: 3), Score(player: "bo", points: 9), Score(player: "cy", points: 5)]
+var made = 0
+
+fun draw(parent: Element) {
+    list(parent, scores, fun(s: Score): String { return s.player }, fun(s: Score): Element {
+        made += 1
+        var li = document.createElement("li")
+        li.textContent = "${s.player}: ${s.points}"
+        return li
+    })
+    var order = ""
+    for (li in parent.children) {
+        order += "[" + li.textContent + "] "
+    }
+    console.log(order + "- elements made: ${made}")
+}
+
+export fun start() {
+    var parent = document.getElementById("scores")
+    var sort = document.getElementById("sort")
+    if (parent == null || sort == null) {
+        return
+    }
+    draw(parent)
+    sort.addEventListener("click", fun(e: Event) {
+        scores.sort(fun(a: Score, b: Score): Int { return b.points - a.points })
+        draw(parent)
+    })
+}

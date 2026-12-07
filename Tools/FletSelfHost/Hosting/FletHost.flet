@@ -246,6 +246,8 @@ export class FletHost {
     var eventsByName: Map<String, NativeEventDescriptor> = {};
     var eventOrder: List<NativeEventDescriptor> = [];
     var features: Map<String, FletFeatureManifest> = {};
+    /// _moduleAliases: the older paths of renamed bundled modules (http for std.http), with the module each names.
+    var moduleAliases: Map<String, String> = {};
     var sourceModuleProviderCount: Int = 0;
     var generatedModuleProviderCount: Int = 0;
 
@@ -260,7 +262,7 @@ export class FletHost {
     fun getFunctionsForModule(moduleName: String): List<NativeFunctionDescriptor> {
         List<NativeFunctionDescriptor> result = [];
         for (function in this.functionsById) {
-            if (function.moduleName == moduleName) {
+            if (function.moduleName == this.canonicalModuleName(moduleName)) {
                 result.add(function);
             }
         }
@@ -292,7 +294,13 @@ export class FletHost {
     }
 
     fun tryGetModuleInfo(moduleName: String): FletModuleInfo? {
-        return this.modules.get(moduleName);
+        return this.modules.get(this.canonicalModuleName(moduleName));
+    }
+
+    /// The module an import path names on this host: itself, or for the older path of a renamed bundled module the
+    /// module it stands for (`http` for `std.http`, Docs/DESIGN-BUNDLED-PACKAGES.md §4.3).
+    fun canonicalModuleName(moduleName: String): String {
+        return this.moduleAliases.get(moduleName) ?? moduleName;
     }
 
     fun tryResolveEvent(name: String): NativeEventDescriptor? {
@@ -312,7 +320,7 @@ export class FletHost {
     fun getEventsForModule(moduleName: String): List<NativeEventDescriptor> {
         List<NativeEventDescriptor> matching = [];
         for (descriptor in this.eventOrder) {
-            if (descriptor.moduleName == moduleName) {
+            if (descriptor.moduleName == this.canonicalModuleName(moduleName)) {
                 matching.add(descriptor);
             }
         }
@@ -417,6 +425,9 @@ export class FletHost {
                 String? capability = reader.optionalText();
                 String? platforms = reader.optionalText();
                 host.modules[key] = FletModuleInfo(name, capability, platforms, reader.integer());
+            } else if (kind == "moduleAlias") {
+                String alias = reader.text();
+                host.moduleAliases[alias] = reader.text();
             } else if (kind == "feature") {
                 String key = reader.text();
                 String name = reader.text();

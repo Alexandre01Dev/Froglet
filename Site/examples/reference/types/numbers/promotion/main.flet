@@ -1,0 +1,13 @@
+Int8 small = 100
+Int8 other = 100
+var sum = small + other
+print(sum)
+
+UInt32 a = 7
+Int32 b = -2
+Int64 wide = a + b
+print(wide)
+
+Float32 f = 0.5
+Float g = f * 2
+print(g)

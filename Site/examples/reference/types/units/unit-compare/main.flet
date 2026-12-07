@@ -1,0 +1,4 @@
+Length w = 3rem
+print(w.unit == 1rem.unit, w.unit == 1px.unit, w.unit)
+LengthUnit u = w.unit
+print(u)

@@ -283,7 +283,8 @@ scores["froggy"] = 12;
 var safeScore = scores.get("missing", 0);
 
 for (item in inventory) { print(item); }
-for (name in scores) { print(name, scores[name]); }</code></pre>
+for (name in scores) { print(name); }
+for (name, score in scores) { print(name, score); }</code></pre>
         <p>A negative index counts from the end; slices such as <code>values[::-1]</code> create a new list. Iteration does not allocate, but structurally modifying a collection while iterating over it is forbidden. Literals, slices, insertions that grow a collection and several transformations are not suited to real-time callbacks.</p>
       </section>
 

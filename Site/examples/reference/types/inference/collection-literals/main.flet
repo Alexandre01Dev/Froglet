@@ -1,0 +1,9 @@
+var ints = [1, 2]
+var mixed = [1, 2.5]
+var empty = []
+var ages = {"Kat": 3, "Lou": 4.5}
+List<Int> a = ints
+List<Float> b = mixed
+Map<String, Float> c = ages
+empty.add("anything")
+print(a, b, c, empty)

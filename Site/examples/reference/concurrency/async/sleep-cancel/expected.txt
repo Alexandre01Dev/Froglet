@@ -1,0 +1,3 @@
+cancelled: true
+cancel a done Future: false
+waited at least 20ms: true

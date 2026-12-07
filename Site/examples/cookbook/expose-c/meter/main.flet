@@ -1,0 +1,8 @@
+import meter.{RateMeter};
+
+const m = RateMeter(100);
+print(m.tryTake(60));
+print(m.tryTake(50));
+print(m.used);
+m.reset();
+print(m.used);

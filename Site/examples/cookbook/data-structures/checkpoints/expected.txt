@@ -1,0 +1,6 @@
+120 m: last start - next reeds at 250
+400 m: last lily pads - next waterfall at 650
+777 m: last waterfall - next finish at 900
+1000 m: last finish - next nothing
+between 200 and 700: PersistentList[250, 400, 650]
+in order: 0 to 900

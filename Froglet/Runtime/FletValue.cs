@@ -456,9 +456,9 @@ public readonly partial struct FletValue : IEquatable<FletValue>
             FletValueKind.Null => context.Append("null"),
             FletValueKind.Bool => context.Append(_bits != 0 ? "true" : "false"),
             FletValueKind.Integer => context.Append(_bits.ToString(CultureInfo.InvariantCulture)),
-            FletValueKind.Float => context.Append(FloatBits.ToString("G", CultureInfo.InvariantCulture)),
+            FletValueKind.Float => context.Append(FletFloatText.Shortest(FloatBits)),
             FletValueKind.Length => context.Append(
-                $"{FloatBits.ToString("G", CultureInfo.InvariantCulture)}{AsLength().UnitText}"),
+                $"{FletFloatText.Shortest(FloatBits)}{AsLength().UnitText}"),
             FletValueKind.LengthUnit => context.Append(LengthUnitText((LengthUnit)_bits)),
             FletValueKind.String => context.Append(ReferenceText!),
             FletValueKind.NativeObject => context.Append($"<{ReferenceText} #{_bits}>"),
@@ -499,6 +499,22 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         }
         if (Kind != other.Kind)
             return false;
+        // Two enum values of different variants, or two without payload (a token kind against SyntaxKind.Dot):
+        // decided here, as the walk below would decide them, without the two cycle searches and the walk's own
+        // collections — five allocations for every `==` between enum values.
+        if (Kind == FletValueKind.Enum)
+        {
+            FletEnumValue left = AsEnum();
+            FletEnumValue right = other.AsEnum();
+            if (!string.Equals(left.EnumName, right.EnumName, StringComparison.Ordinal) ||
+                !string.Equals(left.VariantName, right.VariantName, StringComparison.Ordinal) ||
+                left.Payload.Count != right.Payload.Count)
+            {
+                return false;
+            }
+            if (left.Payload.Count == 0)
+                return true;
+        }
         if (HasStructuralCycle(this) || HasStructuralCycle(other))
             return false;
 

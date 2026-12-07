@@ -1,0 +1,7 @@
+error FLET1224: Operator '<' requires numeric operands, but found 'String' and 'String'.
+  --> main.flet:1:7
+  |
+1 | print("apple" < "banana")
+  |       ^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

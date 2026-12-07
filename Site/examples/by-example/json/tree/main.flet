@@ -1,0 +1,14 @@
+include std.json as json;
+
+// A record may refer to itself: a whole tree decodes in one call.
+record Folder { name: String, children: List<Folder> }
+
+fun show(folder: Folder, indent: String) {
+    print(indent + folder.name)
+    for (child in folder.children) {
+        show(child, indent + "  ")
+    }
+}
+
+var text = "{\"name\": \"site\", \"children\": [{\"name\": \"content\", \"children\": [{\"name\": \"en\", \"children\": []}]}, {\"name\": \"shell\", \"children\": []}]}"
+show(json.decode<Folder>(text), "")

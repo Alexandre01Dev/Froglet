@@ -1,0 +1,92 @@
+// covers: examples.actors-workers
+include std.dom;
+import site.{Page, Example, Diag, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["by-example/async", "by-example/enums"]}>
+        <p>
+            An actor is an async loop over a mailbox, with a state nothing else touches. Its handler takes the
+            state and one message, and returns the next state. The actors of <code>std.actors</code> run on one
+            thread, so the programs below run in the page. The Book's
+            chapter <Xref page="book/ch15-02-workers-actors">Workers, actors and threads</Xref> starts with a
+            supervised counter; here are larger cases.
+        </p>
+
+        <h2>A supervised game room</h2>
+        <Example id="by-example/actors/supervised-room"/>
+        <p>
+            This is the repository's program <code>actors/supervised_room.flet</code>, with the
+            module <code>game_room</code> beside it. The room's state is an immutable record, and its handler
+            matches the enum RoomMsg. The message <code>Glitch</code> throws, so the supervisor restarts the
+            room from its initial state: the players are gone, but the handle <code>lobby</code> still works.
+        </p>
+
+        <h2>Every message is handled</h2>
+        <Example id="by-example/actors/missing-variant-oops"/>
+        <p>
+            The handler's <code>match</code> must cover every variant of the message type. A message the actor
+            would not understand is <Diag code="FLET1254"/> when the program is compiled, not a surprise at run
+            time.
+        </p>
+
+        <h2>A room fed by a stream</h2>
+        <Example id="by-example/actors/debounced-room"/>
+        <p>
+            The repository's <code>actors/debounced_room.flet</code>, with longer delays so that its output does
+            not depend on the machine. The client sends a position every 20 ms while a piece is dragged,
+            and <code>debounce(positions, 150ms)</code> lets through only the last position of each burst. The
+            room handles two moves instead of seven.
+        </p>
+
+        <h2>An actor that calls another</h2>
+        <Example id="by-example/actors/actor-calls-actor"/>
+        <p>
+            A handler may await, here a <code>call</code> to the price actor. The cart handles no other message
+            until it returns. A function that returns an async lambda gives the handler the handle it needs.
+        </p>
+
+        <h2>A full mailbox</h2>
+        <Example id="by-example/actors/mailbox-full"/>
+        <p>
+            The mailbox holds two messages. The actor takes the first one at once, so three are accepted
+            and <code>trySend</code> answers false for the others, where <code>send</code> would have waited. The
+            function <code>stop</code> lets the actor finish the waiting messages.
+        </p>
+
+        <h2>Errors without a supervisor</h2>
+        <Example id="by-example/actors/exited"/>
+        <p>
+            An actor with no supervisor ends at its first error. The Future of <code>exited(jobs)</code> fails
+            with that error, so a <code>try</code> around its <code>await</code> receives it.
+        </p>
+
+        <h2>Restarting the whole team</h2>
+        <Example id="by-example/actors/one-for-all"/>
+        <p>
+            With <code>Strategy.OneForAll</code>, one failure restarts every actor of the supervisor, from its
+            initial state. The listener given to <code>onEvent</code> sees each start, restart and stop.
+        </p>
+
+        <h2>The repository's workers</h2>
+        <p>
+            The folder <code>workers</code> beside the actors holds two programs that need threads, so they are not
+            run here. The program <code>noise.flet</code> renders a value-noise image in bands, one worker per
+            band: each band's List moves to its worker and comes back filled, and a checksum shows that the bands
+            add up to the image one thread draws. The program <code>move.flet</code> moves a List of 100 numbers
+            to a worker, and explains in comments the errors <Diag code="FLET1987"/> and <Diag code="FLET1988"/>.
+        </p>
+        <Code text={"frog run Examples/Froglet/workers/move.flet\nsum of 1..100 computed by a worker: 5050"}/>
+        <p>
+            Their rules are taken one at a time on the page <Xref page="by-example/workers">Workers</Xref>.
+        </p>
+
+        <p>
+            The module's every function, the registry and the supervisor's limits are
+            in <Xref page="std/actors">std actors</Xref>. Nested supervisors, a restart budget per actor, links,
+            monitors and actors on other machines are not done.
+        </p>
+        <p>
+            More: <Xref page="book/ch15-02-workers-actors">Workers, actors and threads</Xref> in the Book; <Xref page="std/actors">Actors</Xref> and <Xref page="std/streams">Streams</Xref> in std; <Xref page="reference/concurrency/actors">Actors and messages</Xref> in the Reference.
+        </p>
+    </Page>;
+}

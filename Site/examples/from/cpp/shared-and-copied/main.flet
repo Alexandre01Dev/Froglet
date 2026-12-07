@@ -1,0 +1,20 @@
+// A class instance is always reached through a reference, like a shared_ptr: assigning it shares it.
+class Tank {
+    var litres: Int = 0
+}
+
+var a = Tank()
+var b = a
+b.litres = 50
+print(a.litres)
+
+// A struct is a value, like a C++ object held by value: assigning it copies it.
+struct Point {
+    var x: Int = 0
+    var y: Int = 0
+}
+
+var p = Point()
+var q = p
+q.x = 9
+print(p.x, q.x)

@@ -1,0 +1,13 @@
+--- logstat summary --format text ---
+entries: 5 (skipped: 1)
+latency: min=18ms avg=101ms max=210ms
+  INFO: 2
+  WARN: 1
+  ERROR: 2
+--- logstat filter --level error --format csv ---
+line,level,service,ms,msg
+3,ERROR,auth,142,token expired
+6,ERROR,api,44,bad payload
+--- logstat slow --min-ms 100 --format json ---
+{"line":3,"level":"ERROR","service":"auth","ms":142,"msg":"token expired"}
+{"line":4,"level":"INFO","service":"billing","ms":210,"msg":"invoice sent"}

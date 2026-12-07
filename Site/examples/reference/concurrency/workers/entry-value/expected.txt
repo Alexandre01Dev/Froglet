@@ -1,0 +1,7 @@
+error FLET1981: Worker.spawn needs a function declared at module scope or a lambda written in the call, so the compiler can check what the worker captures and which statics it reaches; a function held in a variable could capture anything.
+  --> main.flet:4:31
+  |
+4 |     var worker = Worker.spawn(f, 21)
+  |                               ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

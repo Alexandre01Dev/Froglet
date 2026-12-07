@@ -1,0 +1,5 @@
+async fun load(): Int {
+    throw Error("LOAD", "file missing")
+}
+var pending = load()                 // kept, never awaited
+print("the top-level code ends")

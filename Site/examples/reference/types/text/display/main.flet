@@ -1,0 +1,8 @@
+record Point { x: Int, y: Int }
+enum Signal { Off, Level(Int) }
+class Named { fun toString(): String { return "a frog" } }
+String? missing = null
+print(42, 2.0, 0.1 + 0.2, -0.0, true, "text")
+print(Point(x: 1, y: 2), Signal.Off, Signal.Level(3), Named())
+print([1, 2], {"k": "v"}, 1500ms, 32px, Ok(1))
+print("missing: ${missing}")

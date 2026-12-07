@@ -1,0 +1,4 @@
+project counter {
+    include std
+    edition = strict
+}

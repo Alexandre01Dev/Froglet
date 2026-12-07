@@ -1,0 +1,6 @@
+List<Int> items = [1, 2, 3]
+fun setLast(ref slot: Int) {
+    items.clear()                    // reaches the lent list through a global
+    slot = 9                         // the element is gone: checked, never a stray write
+}
+setLast(ref items[2])

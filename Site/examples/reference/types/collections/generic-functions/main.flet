@@ -1,0 +1,10 @@
+fun drain<T>(queue: Deque<T>): List<T> {
+    List<T> out = []
+    while (queue.length > 0) { out.add(queue.popFront()) }
+    return out
+}
+
+Deque<String> q = Deque()
+q.pushBack("a")
+q.pushBack("b")
+print(drain(q), q.length)

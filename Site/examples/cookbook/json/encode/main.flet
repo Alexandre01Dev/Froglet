@@ -1,0 +1,12 @@
+include std.json as json;
+
+// A report built from records and maps, written as JSON in one call.
+record Score { player: String, points: Int }
+record Report { game: String, finished: Bool, scores: List<Score>, byLevel: Map<String, Int>, winner: String? }
+
+Map<String, Int> byLevel = {}
+byLevel["pond"] = 3
+byLevel["marsh"] = 1
+var report = Report(game: "hop", finished: true, scores: [Score(player: "lily", points: 120), Score(player: "max", points: 95)], byLevel: byLevel, winner: "lily")
+print(json.encode<Report>(report))
+print(json.encode<List<Score>>(report.scores))

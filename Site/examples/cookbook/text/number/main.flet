@@ -1,0 +1,27 @@
+// Strings have no parse method yet: read the digits one by one.
+fun parseInt(text: String): Result<Int, String> {
+    var digits = text.trim()
+    var negative = digits.startsWith("-")
+    if (negative || digits.startsWith("+")) {
+        digits = digits.substring(1)
+    }
+    if (digits.isEmpty) {
+        return Err("'${text}' has no digits")
+    }
+    var value = 0
+    for (i in 0..digits.length) {
+        var digit = "0123456789".indexOf(digits.substring(i, 1))
+        if (digit < 0) {
+            return Err("'${text}' is not a whole number")
+        }
+        value = value * 10 + digit
+    }
+    return Ok(if (negative) -value else value)
+}
+
+for (input in ["42", " -17 ", "+8", "3.5", "", "12abc"]) {
+    match (parseInt(input)) {
+        Ok(n) => { print("number", n, "doubled", n * 2); }
+        Err(why) => { print("refused:", why); }
+    }
+}

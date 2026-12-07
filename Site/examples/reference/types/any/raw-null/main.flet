@@ -1,0 +1,2 @@
+List raw = [1, "a"]
+raw.add(null)

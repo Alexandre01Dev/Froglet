@@ -1,0 +1,4 @@
+Any value = 3
+Int count = value
+print(count)
+String label = value

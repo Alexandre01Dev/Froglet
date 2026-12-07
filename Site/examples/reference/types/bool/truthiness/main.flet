@@ -1,0 +1,12 @@
+fun truth(value: Any?): String {
+    if (value) { return "true" }
+    return "false"
+}
+
+Float big = 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.0
+var nan = big * big - big * big
+List<Int> none = []
+Map<String, Int> empty = {}
+Set<Int> noSet = Set()
+print(truth(false), truth(null), truth(0), truth(0.0), truth(-0.0), truth(""), truth(none), truth(empty), truth(noSet))
+print(truth(-1), truth(nan), truth(" "), truth("0"), truth([0]), truth(Error("e")))

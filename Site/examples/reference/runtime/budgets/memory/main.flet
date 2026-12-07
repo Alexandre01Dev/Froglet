@@ -1,0 +1,9 @@
+include std.memory as memory;
+List<String> names = []
+for (i in 0..10000) {
+    names.add("frog " + str(i))
+}
+print(names.length)
+print(memory.bytes() > 0)            // .NET's managed heap on the VM
+print(memory.collect())              // asks .NET to collect: 0 on the VM
+print(memory.underPressure())        // no quota on the VM

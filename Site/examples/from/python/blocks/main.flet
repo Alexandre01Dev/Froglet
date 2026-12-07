@@ -1,0 +1,11 @@
+// Indentation means nothing to Froglet: braces make the blocks.
+fun sign(n: Int): String {
+if (n < 0) {
+        return "negative"
+  }
+    return if (n == 0) "zero" else "positive"
+}
+
+// A line break ends a statement; a semicolon does too, so two fit on one line.
+var a = sign(-2); var b = sign(0)
+print(a, b, sign(5))

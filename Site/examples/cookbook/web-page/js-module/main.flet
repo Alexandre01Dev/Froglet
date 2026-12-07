@@ -1,0 +1,4 @@
+import slug.{slugify};
+
+print(slugify("  Hello, Froglet 0.1!  "));
+print(slugify("C ABI & Web Builds"));

@@ -1,0 +1,36 @@
+// At most 3 calls in any 1 s: a call waits until the oldest of the last 3 is a second old.
+var window = 1s
+var limit = 3
+Deque<Duration> recent = Deque<Duration>()
+
+fun allow(): Duration {
+    var t = now()
+    while (recent.length > 0 && t - recent.front >= window) {
+        recent.popFront()
+    }
+    if (recent.length < limit) {
+        recent.pushBack(t)
+        return 0s
+    }
+    return recent.front + window - t
+}
+
+fun limited(name: String) {
+    var wait = allow()
+    while (wait > 0s) {
+        await sleep(wait)
+        wait = allow()
+    }
+    print("call", name)
+}
+
+fun main() {
+    var started = now()
+    for (name in ["a", "b", "c", "d", "e"]) {
+        await limited(name)
+    }
+    var took = now() - started
+    print("5 calls took a second or more:", took >= 1s, "and less than two:", took < 2s)
+}
+
+main().detach()

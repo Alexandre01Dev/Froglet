@@ -1,0 +1,5 @@
+fun describe(name: String?) {
+    if (name) { print(name.length) }
+}
+
+describe("frog")

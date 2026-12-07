@@ -1,0 +1,13 @@
+// now() runs on typed IL too: this example runs with frog run --il.
+fun sum(n: Int): Int {
+    var total = 0
+    for (i in 0..n) {
+        total += i
+    }
+    return total
+}
+
+var started = now()
+var total = sum(100000)
+var elapsed = now() - started
+print(total, elapsed >= 0s)

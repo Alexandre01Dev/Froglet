@@ -1,0 +1,13 @@
+fun counter(): fun(): Int {
+    var n = 0
+    return fun(): Int {
+        n += 1
+        return n
+    }
+}
+
+var next = counter()
+var other = counter()
+next()
+next()
+print(next(), other())

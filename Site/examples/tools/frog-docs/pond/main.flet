@@ -1,0 +1,3 @@
+import pond.{Pond, total};
+
+print(total([Pond(name: "north", frogs: 3), Pond(name: "south", frogs: 4)]))

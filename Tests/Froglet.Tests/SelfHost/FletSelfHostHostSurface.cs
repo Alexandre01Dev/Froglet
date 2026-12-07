@@ -146,6 +146,10 @@ internal static class FletSelfHostHostSurface
             Line(text, fields);
         }
 
+        // The older paths of renamed bundled modules (http for std.http), with the module each names.
+        foreach (KeyValuePair<string, string> entry in host.ModuleAliases)
+            Line(text, ["moduleAlias", entry.Key, entry.Value]);
+
         foreach (KeyValuePair<string, FletFeatureManifest> entry in
                  Field<IReadOnlyDictionary<string, FletFeatureManifest>>(host, "_features"))
         {
@@ -176,6 +180,7 @@ internal static class FletSelfHostHostSurface
                $"types {Field<IReadOnlyDictionary<string, NativeTypeDescriptor>>(host, "_nativeTypes").Count}\n" +
                $"events {Field<IReadOnlyDictionary<string, NativeEventDescriptor>>(host, "_eventsByName").Count}\n" +
                $"modules {Field<IReadOnlyDictionary<string, FletModuleInfo>>(host, "_modules").Count}\n" +
+               $"moduleAliases {host.ModuleAliases.Count}\n" +
                $"features {Field<IReadOnlyDictionary<string, FletFeatureManifest>>(host, "_features").Count}\n" +
                $"sourceModuleProviders {host.SourceModuleProviders.Count}\n" +
                $"generatedModuleProviders {host.GeneratedModuleProviders.Count}\n";

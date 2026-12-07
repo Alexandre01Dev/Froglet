@@ -1046,7 +1046,7 @@ under `/api/v2` (yank, keys, publishers) without changing v1:
 | `GET  v1/packages/{name}` | the package index (JSON), 404 if unknown |
 | `GET  v1/packages/{name}/{version}.zip` | the archive |
 | `GET  v1/search?q={text}` | an array of `{name, version, description, keywords, versionCount}` |
-| `PUT  v1/packages` | publish; body = archive; `Authorization: Bearer <token>` when the server has one; optional `Frog-Signature: keyid=…, pub=…, sig=…`; 201, 400 (invalid archive or manifest), 401 (token), 403 (name owned by someone else, or confusable with someone else's; a missing or wrong signature on frogpkg), 409 (already published), 413, 429 (too many attempts; `Retry-After`) |
+| `PUT  v1/packages` | publish; body = archive; `Authorization: Bearer <token>` when the server has one; optional `Frog-Signature: keyid=…, pub=…, sig=…`; optional `Frog-Source: commit=…, tag=…`; 201, 400 (invalid archive or manifest, a malformed header), 401 (token), 403 (name owned by someone else, or confusable with someone else's; a missing or wrong signature on frogpkg), 409 (already published), 413, 429 (too many attempts; `Retry-After`) |
 | `GET  /` | a plain-text page listing the packages |
 
 Errors are `{"error": "…"}` with a message shown to the user as is. The index carries the dependency
@@ -1071,12 +1071,19 @@ A package index entry:
   "capabilities": ["net"],
   "publisher": "alice",
   "upstream": [{ "url": "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", "version": "3.46.0" }],
-  "signature": { "algorithm": "ed25519", "keyId": "ed25519:8e49…", "publicKey": "…", "value": "…" }
+  "signature": { "algorithm": "ed25519", "keyId": "ed25519:8e49…", "publicKey": "…", "value": "…" },
+  "repository": "https://github.com/alice/json",
+  "homepage": "https://json.example.org",
+  "source": { "commit": "4f1c…", "tag": "v1.0.0" }
 }
 ```
 
 `capabilities` and `upstream` come from the archive's manifest (frog checks the archive agrees before installing);
-`publishedAt` and `publisher` are stamped by the registry, never read from the archive. The fields after `yanked`
+`publishedAt` and `publisher` are stamped by the registry, never read from the archive. `source` is the commit and
+tag the version was published from: `frog publish` reads them with git when the manifest names a `repository` and
+the package's folder has nothing uncommitted (tracked or not), and sends them in `Frog-Source` (`--no-source` sends
+nothing); a full lowercase hash of 40 or 64 digits, a tag of at most 100 letters, digits and `. _ / + -`. It is the
+publisher's word, not checked against the repository, and shown as such. The fields after `yanked`
 are optional, and the index itself may carry `"owners": ["alice"]`: older indexes read unchanged. An index frog
 cannot use — a version that is not SemVer, an integrity that is not a SHA-256, a missing list — is refused with a
 message, never a crash.

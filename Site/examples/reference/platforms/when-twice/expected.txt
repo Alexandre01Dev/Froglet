@@ -1,0 +1,13 @@
+error FLET4141: ios is already covered by an earlier arm: the arms of 'when platform' do not overlap (on ios).
+  --> main.flet:3:5
+  |
+3 |     ios => 10
+  |     ^^^
+
+warning FLET4142: '_' covers no targeted platform: every one has an arm of its own.
+  --> main.flet:5:5
+  |
+5 |     _ => 0
+  |     ^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

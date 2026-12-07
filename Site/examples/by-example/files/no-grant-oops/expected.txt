@@ -1,0 +1,6 @@
+error FLET3006: files are not granted: 'notes.txt' cannot be read; add 'capability fs-read "<folder>" (or capability fs "<folder>")' to project.pad.
+  --> main.flet:3:7
+  |
+3 | print(fs.exists("notes.txt"))
+  |       ^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

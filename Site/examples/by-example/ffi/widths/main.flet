@@ -1,0 +1,8 @@
+// Int is 64 bits, as C's long long; C's int is Int32.
+extern "c" {
+    fun llabs(n: Int): Int
+    fun abs(n: Int32): Int32
+}
+
+print(llabs(-9000000000))
+print(abs(-42))

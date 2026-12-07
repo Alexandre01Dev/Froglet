@@ -1,0 +1,65 @@
+// covers: ffi.strings
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/ownership"]}>
+        <p>
+            C functions pass text in two ways: as NUL-terminated <code>const char *</code> strings, or as raw byte
+            buffers with an explicit length. Froglet supports both cleanly while keeping UTF-8 conversion consistent
+            across the VM, typed IL and native C.
+        </p>
+
+        <h2>String and String? arguments</h2>
+        <p>
+            A <code>String</code> argument crosses as a fresh NUL-terminated UTF-8 copy that Froglet frees as soon as
+            the call returns. Any lone UTF-16 surrogate in the Froglet string is encoded as U+FFFD (the three bytes <code>EF BF BD</code>).
+        </p>
+        <p>
+            Because C strings terminate at the first zero byte, passing a <code>String</code> containing <code>U+0000</code> fails at run time with <Diag code="FLET2005"/> so the library can never silently read a
+            truncated string. Use <code>{"List<UInt8>"}</code> when zero bytes are valid data.
+        </p>
+        <p>
+            <code>String?</code> maps <code>null</code> to <code>NULL</code> and <code>NULL</code> back to <code>null</code>. A non-nullable <code>String</code> result that receives <code>NULL</code> throws <Diag code="FLET3105"/>. Declaring <code>ref s: String</code> (for a <code>char **</code> out-parameter) is
+            refused with <Diag code="FLET1855"/>.
+        </p>
+
+        <h2>Borrowed vs owned string results</h2>
+        <p>
+            By default, a <code>String</code> or <code>String?</code> result is treated as borrowed: Froglet decodes the
+            UTF-8 bytes into a new Froglet <code>String</code> immediately (replacing ill-formed UTF-8 with one U+FFFD
+            per maximal subpart) and never frees the C pointer.
+        </p>
+        <p>
+            When the library allocates a fresh string that the caller must release, add a <code>free "release"</code> clause
+            after the return type:
+        </p>
+        <Code text={"extern \"c\" fun strdup(text: String): String free \"free\"\nextern \"curl\" fun curl_easy_escape(handle: Pointer, text: String, length: Int32): String? free \"curl_free\""}/>
+        <ul>
+            <li>Froglet copies the returned string and then calls <code>void release(void *)</code> from the same
+                library exactly once; a <code>NULL</code> result is never passed to it.</li>
+            <li>Only <code>String</code> and <code>String?</code> results accept a <code>free</code> clause
+                (<Diag code="FLET1857"/> for any other return type).</li>
+            <li>The release symbol is resolved alongside the extern, so a missing release function fails with <Diag code="FLET3103"/> before the call runs.</li>
+            <li>If the same release symbol is also declared as an extern in the module, its signature must be <code>void (Pointer)</code> (<Diag code="FLET1856"/>).</li>
+        </ul>
+
+        <h2>Pointer + length and byte buffers</h2>
+        <p>
+            For C or Rust functions that take <code>(const char *text, size_t length)</code>, pass the string together
+            with <code>text.utf8Length</code>, which equals the exact byte length of the UTF-8 copy Froglet passes
+            (including three bytes per lone surrogate).
+        </p>
+        <p>
+            For binary data or output buffers that C writes into, convert with the UTF-8 helpers in <Xref page="std/utf8">UTF-8 helpers</Xref> (<code>toUtf8</code> and <code>fromUtf8</code>), size the output
+            buffer with <code>resize</code> before the call, pass it as <code>{"ref bytes: List<UInt8>"}</code> when the
+            function takes a pointer without an implicit count, and trim it with <code>truncate</code> afterwards.
+            Real-world examples using zlib and Rust live in <Xref page="cookbook/call-c">Call a C library</Xref>.
+        </p>
+        <Example id="ffi/strings-buffers/utf8-bytes"/>
+        <Note>
+            Unlike a <code>String</code> argument, <code>toUtf8(text)</code> preserves embedded <code>U+0000</code> as a
+            zero byte in the resulting <code>{"List<UInt8>"}</code>.
+        </Note>
+    </Page>;
+}

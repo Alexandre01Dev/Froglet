@@ -1,0 +1,6 @@
+import pricing.{Tier, LineItem, totalCents};
+
+const order = LineItem(unitCents: 1200, qty: 3, taxable: true);
+print(totalCents(order, Tier.Standard));
+print(totalCents(order, Tier.Member));
+print(totalCents(order, Tier.Wholesale));

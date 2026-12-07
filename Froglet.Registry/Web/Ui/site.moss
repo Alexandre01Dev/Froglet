@@ -52,6 +52,9 @@ tokens {
     synType: #0e7490
     synFunction: #1d4ed8
     synPunct: #52525b
+    synConstant: #be185d
+    synHeading: #1e3a8a
+    synDeleted: #b91c1c
 }
 
 tokens @dark {
@@ -89,6 +92,9 @@ tokens @dark {
     synType: #67e8f9
     synFunction: #93c5fd
     synPunct: #b4b4bd
+    synConstant: #f9a8d4
+    synHeading: #bfdbfe
+    synDeleted: #fca5a5
 }
 
 // ───────── the page: elements by their tag ─────────
@@ -684,6 +690,22 @@ style sectionTitle {
     justify: space-between
     margin: 0 0 16px
     font-size: 18px
+    // A second section in the same tab.
+    variant below { margin: 32px 0 16px }
+}
+
+// A pack's Packages tab: what it is, then each package's version and tags.
+style packLead {
+    margin: 0 0 16px
+    color: fgMuted
+    font-size: 14px
+}
+
+style packTags {
+    display: flex
+    wrap: wrap
+    gap: 6px
+    align: center
 }
 
 style empty {
@@ -1082,6 +1104,59 @@ style metaValue {
     overflow-wrap: anywhere
 }
 
+// The side card's weekly downloads: last week's count beside a chart of the last weeks.
+style weekly {
+    display: flex
+    align: end
+    justify: space-between
+    gap: 12px
+}
+
+style weeklyCount {
+    font-size: 20px
+    font-weight: 600
+    line-height: 1
+}
+
+style chart {
+    display: flex
+    align: end
+    gap: 2px
+    height: 32px
+    flex: 1
+    max-width: 160px
+}
+
+// One week: its height is a step of eight, of the busiest week shown (Pages.Bars).
+style chartBar {
+    flex: 1
+    min-width: 3px
+    height: 2px
+    radius: 1px
+    background: accent
+    variant level: l0 | l1 | l2 | l3 | l4 | l5 | l6 | l7 | l8 {
+        l0 { background: line }
+        l1 { height: 4px }
+        l2 { height: 8px }
+        l3 { height: 12px }
+        l4 { height: 16px }
+        l5 { height: 20px }
+        l6 { height: 24px }
+        l7 { height: 28px }
+        l8 { height: 32px }
+    }
+}
+
+style commandList {
+    list-style: none
+    margin: 0
+    padding: 0
+    display: grid
+    gap: 4px
+    font-size: 13px
+    overflow-wrap: anywhere
+}
+
 style signedBy {
     display: flex
     align: flex-start
@@ -1207,7 +1282,156 @@ style inlineCode {
     font-size: 0.88em
 }
 
-style proseImage { radius: 8px }
+style proseImage {
+    radius: 8px
+    max-width: 100%
+    height: auto
+    vertical-align: middle
+}
+
+// ───────── Frogdoc Markdown (Docs/FROGDOC-MARKDOWN.md) ─────────
+
+// An admonition: a soft panel in its colour, its title in bold.
+style admonition {
+    margin: 0 0 16px
+    // 1 px below: the last block's own margin is the space under it (the pixel keeps it inside the panel).
+    padding: 12px 16px 1px
+    radius: 8px
+    border-left: 3px solid infoFg
+    background: infoSoft
+    variant first { margin-top: 0 }
+    variant tone: note | tip | important | warning | caution {
+        tip {
+            border-left: 3px solid accent
+            background: accentSoft
+        }
+        important {
+            border-left: 3px solid violetFg
+            background: violetSoft
+        }
+        warning {
+            border-left: 3px solid warnFg
+            background: warnSoft
+        }
+        caution {
+            border-left: 3px solid dangerFg
+            background: dangerSoft
+        }
+    }
+}
+
+style admonitionTitle {
+    margin: 0 0 4px
+    font-weight: 600
+}
+
+// Tabs: stacked under their labels without script; app.js shows the list and one panel.
+style tabGroup {
+    margin: 0 0 16px
+    border: 1px solid line
+    radius: 8px
+    padding: 0 16px
+    variant first { margin-top: 0 }
+}
+
+style tabList {
+    display: flex
+    wrap: wrap
+    gap: 4px
+    margin: 0 -16px 12px
+    padding: 0 12px
+    border-bottom: 1px solid line
+    [hidden] { display: none }
+}
+
+style tabButton {
+    padding: 8px 10px
+    margin-bottom: -1px
+    border: 0
+    border-bottom: 2px solid transparent
+    background: none
+    color: fgMuted
+    font: inherit
+    font-size: 14px
+    cursor: pointer
+    :hover { color: fg }
+    [aria-selected=true] {
+        color: fg
+        border-bottom: 2px solid accent
+        font-weight: 600
+    }
+}
+
+style tabPanel {
+    padding: 12px 0 0
+    [hidden] { display: none }
+}
+
+style tabLabel {
+    margin: 0 0 8px
+    font-weight: 600
+    color: fgMuted
+    [hidden] { display: none }
+}
+
+// A badge drawn from its text: a grey label, then the message in its colour.
+style badge {
+    display: inline-flex
+    vertical-align: middle
+    radius: 6px
+    overflow: hidden
+    font-size: 12px
+    line-height: 20px
+    white-space: nowrap
+    margin-right: 4px
+}
+
+style badgeLabel {
+    padding: 0 6px
+    background: bgMuted
+    color: fgMuted
+}
+
+style badgeMessage {
+    padding: 0 6px
+    background: bgMuted
+    color: fg
+    font-weight: 500
+    variant tone: plain | ok | warn | bad | info {
+        ok {
+            background: accentSoft
+            color: accentSoftFg
+        }
+        warn {
+            background: warnSoft
+            color: warnFg
+        }
+        bad {
+            background: dangerSoft
+            color: dangerFg
+        }
+        info {
+            background: infoSoft
+            color: infoFg
+        }
+    }
+}
+
+// A code block with a title: the title on a bar above it.
+style codeTitled {
+    margin: 0 0 16px
+    variant first { margin-top: 0 }
+}
+
+style codeTitle {
+    padding: 6px 12px
+    border: 1px solid line
+    border-bottom: 0
+    radius: 8px 8px 0 0
+    background: bgSubtle
+    color: fgMuted
+    font: 12px 18px mono
+}
 
 style proseTable {
     margin-bottom: 16px
@@ -1237,6 +1461,11 @@ style codeBlock {
     variant note {
         margin-bottom: 0
         radius: 8px 8px 0 0
+    }
+    // Under its title (codeTitle).
+    variant titled {
+        margin: 0
+        radius: 0 0 8px 8px
     }
     // Under "Expected output".
     variant output {
@@ -1297,7 +1526,7 @@ style preCode {
 
 // The colours of code, by the kind of token.
 style tok {
-    variant kind: plain | keyword | string | number | comment | type | function | punct {
+    variant kind: plain | keyword | string | number | comment | type | function | punct | constant | heading | strong | emphasis | deleted {
         keyword {
             color: synKeyword
             font-weight: 500
@@ -1311,6 +1540,14 @@ style tok {
         type { color: synType }
         function { color: synFunction }
         punct { color: synPunct }
+        constant { color: synConstant }
+        heading {
+            color: synHeading
+            font-weight: 700
+        }
+        strong { font-weight: 700 }
+        emphasis { font-style: italic }
+        deleted { color: synDeleted }
     }
 }
 

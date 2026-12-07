@@ -62,6 +62,9 @@ public sealed class FletPackageMetadata
 
     public string? Repository { get; }
 
+    /// <summary>The package's web page, when it has one besides its repository (shown by the registry).</summary>
+    public string? Homepage { get; init; }
+
     public IReadOnlyList<string> Keywords { get; }
 
     public IReadOnlyList<FletProjectDependency> Dependencies { get; }

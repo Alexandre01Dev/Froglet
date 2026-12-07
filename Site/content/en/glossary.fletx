@@ -9,7 +9,7 @@ export fun App(): Node {
             Every word this site uses with a meaning of its own, in alphabetical order. A word in a page that links
             here is defined below; the page named after it explains it in full.
         </p>
-        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-N">N</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a> <a href="#letter-W">W</a></p>
+        <p><a href="#letter-A">A</a> <a href="#letter-B">B</a> <a href="#letter-C">C</a> <a href="#letter-D">D</a> <a href="#letter-E">E</a> <a href="#letter-F">F</a> <a href="#letter-G">G</a> <a href="#letter-I">I</a> <a href="#letter-J">J</a> <a href="#letter-K">K</a> <a href="#letter-L">L</a> <a href="#letter-M">M</a> <a href="#letter-N">N</a> <a href="#letter-O">O</a> <a href="#letter-P">P</a> <a href="#letter-R">R</a> <a href="#letter-S">S</a> <a href="#letter-T">T</a> <a href="#letter-V">V</a> <a href="#letter-W">W</a> <a href="#letter-Y">Y</a></p>
         <h2 id="letter-A">A</h2>
         <section id="actor">
             <h3>{"actor"}</h3>
@@ -133,6 +133,11 @@ export fun App(): Node {
             <p>{"A type written on a variable, parameter, result or field, which every value reaching that place is checked against, when the program compiles and, for a value of unknown type, when it runs."}</p>
             <p>Explained in <Xref page="reference/types/numbers">{"Numeric types"}</Xref>.</p>
         </section>
+        <section id="cooldown">
+            <h3>{"cooldown"}</h3>
+            <p>{"The 24 hours during which frog does not let a version range pick a version newly published on an HTTP registry, so that a version published from a hijacked account can be noticed and yanked first."}</p>
+            <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>; also used in <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
+        </section>
         <h2 id="letter-D">D</h2>
         <section id="declaration">
             <h3>{"declaration"}</h3>
@@ -153,7 +158,7 @@ export fun App(): Node {
         <section id="edition">
             <h3>{"edition"}</h3>
             <p>{"The set of rules a file is checked under: gradual, the default, or strict."}</p>
-            <p>Explained in <Xref page="book/ch15-01-async">{"async and await"}</Xref>; also used in <Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch15-01-async">{"async and await"}</Xref>; also used in <Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>, <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>.</p>
         </section>
         <section id="element">
             <h3>{"element"}</h3>
@@ -206,6 +211,16 @@ export fun App(): Node {
             <p>{"The type "}<code>{"Float"}</code>{": a number written with a decimal point, such as "}<code>{"3.5"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>.</p>
         </section>
+        <section id="footprint">
+            <h3>{"footprint"}</h3>
+            <p>{"The memory a process holds as its system charges it: what it wrote, plus what was compressed or swapped out (Activity Monitor's Memory column on macOS; private bytes and GPU memory on Windows). Scalpel measures memory as footprint, not as resident memory."}</p>
+            <p>Explained in <Xref page="tools/scalpel">{"Scalpel"}</Xref>.</p>
+        </section>
+        <section id="froglight">
+            <h3>{"froglight"}</h3>
+            <p>{"FrogLight: LilyFrame's native host, a Rust program that shows a LilyFrame page (HTML, CSS and scripts) in a FrogEngine window, with no .NET in its process."}</p>
+            <p>Explained in <Xref page="tools/froglight">{"froglight: options, captures and environment variables"}</Xref>.</p>
+        </section>
         <section id="function">
             <h3>{"function"}</h3>
             <p>{"A piece of work that has a name, run by calling it."}</p>
@@ -238,6 +253,11 @@ export fun App(): Node {
             <p>{"The type "}<code>{"Int"}</code>{": a whole number, such as "}<code>{"42"}</code>{" or "}<code>{"-7"}</code>{"."}</p>
             <p>Explained in <Xref page="learn/04-values">{"Values: numbers, text, true and false"}</Xref>.</p>
         </section>
+        <section id="integrity">
+            <h3>{"integrity"}</h3>
+            <p>{"The SHA-256 of a package archive's exact bytes, written sha256: and 64 hexadecimal digits. The registry's index and frog.lock record it, and frog refuses an archive whose bytes give another one."}</p>
+            <p>Explained in <Xref page="tools/packages/overview">{"Packages"}</Xref>; also used in <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
+        </section>
         <section id="interface">
             <h3>{"interface"}</h3>
             <p>{"A named set of method signatures without bodies, which classes and structs declare that they implement."}</p>
@@ -252,6 +272,12 @@ export fun App(): Node {
             <h3>{"iteration"}</h3>
             <p>{"One pass through the block of a loop."}</p>
             <p>Explained in <Xref page="learn/07-repeating">{"Repeating: loops"}</Xref>.</p>
+        </section>
+        <h2 id="letter-J">J</h2>
+        <section id="js-bridge">
+            <h3>{"js bridge"}</h3>
+            <p>{"The optional library (lilyframe_jsbridge) that runs a LilyFrame page's scripts in an emulated DOM; FrogLight loads it at run time, from a project's package or beside the program."}</p>
+            <p>Explained in <Xref page="tools/froglight">{"froglight: options, captures and environment variables"}</Xref>.</p>
         </section>
         <h2 id="letter-K">K</h2>
         <section id="key">
@@ -283,7 +309,7 @@ export fun App(): Node {
         <section id="lock-file">
             <h3>{"lock file"}</h3>
             <p>{"Frog.lock: the exact version, integrity hash and granted capabilities of every package a project uses, committed with the project."}</p>
-            <p>Explained in <Xref page="book/ch14-frog-and-frogpkg">{"More about frog and frogpkg"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch14-frog-and-frogpkg">{"More about frog and frogpkg"}</Xref>; also used in <Xref page="tools/packages/lock">{"frog.lock, installation and the cache"}</Xref>.</p>
         </section>
         <section id="loop">
             <h3>{"loop"}</h3>
@@ -294,12 +320,17 @@ export fun App(): Node {
         <section id="manifest">
             <h3>{"manifest"}</h3>
             <p>{"The project.pad file at the root of a project, which names the project, its version, the modules it includes and its settings."}</p>
-            <p>Explained in <Xref page="book/ch01-03-hello-project">{"Hello, project: frog new and project.pad"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch01-03-hello-project">{"Hello, project: frog new and project.pad"}</Xref>; also used in <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>.</p>
         </section>
         <section id="map">
             <h3>{"map"}</h3>
             <p>{"A value holding key and value pairs, which finds a value by its key."}</p>
             <p>Explained in <Xref page="learn/10-maps">{"Looking things up: maps"}</Xref>.</p>
+        </section>
+        <section id="mcp">
+            <h3>{"mcp"}</h3>
+            <p>{"Model Context Protocol: the way an AI agent such as Claude Code starts a server and calls the tools it offers, as JSON-RPC messages on its standard input and output."}</p>
+            <p>Explained in <Xref page="tools/inspector-agents">{"The inspector for agents: endpoint, protocol and MCP tools"}</Xref>.</p>
         </section>
         <section id="method">
             <h3>{"method"}</h3>
@@ -342,7 +373,7 @@ export fun App(): Node {
         <section id="package">
             <h3>{"package"}</h3>
             <p>{"A project published to a registry under a name and a version, which other projects can depend on and import."}</p>
-            <p>Explained in <Xref page="book/ch07-02-projects">{"Projects, packages and visibility"}</Xref>.</p>
+            <p>Explained in <Xref page="book/ch07-02-projects">{"Projects, packages and visibility"}</Xref>; also used in <Xref page="tools/packages/overview">{"Packages"}</Xref>.</p>
         </section>
         <section id="parameter">
             <h3>{"parameter"}</h3>
@@ -373,7 +404,7 @@ export fun App(): Node {
         <section id="range">
             <h3>{"range"}</h3>
             <p>{"The numbers from a start up to an end left out, written "}<code>{"1..5"}</code>{", used by "}<code>{"for"}</code>{" loops."}</p>
-            <p>Explained in <Xref page="learn/07-repeating">{"Repeating: loops"}</Xref>.</p>
+            <p>Explained in <Xref page="learn/07-repeating">{"Repeating: loops"}</Xref>; also used in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>.</p>
         </section>
         <section id="record">
             <h3>{"record"}</h3>
@@ -383,6 +414,7 @@ export fun App(): Node {
         <section id="registry">
             <h3>{"registry"}</h3>
             <p>{"A place packages are published to and downloaded from: a frogpkg server reached over HTTP, or a folder. frog picks one with --registry, FROG_REGISTRY, the manifest, ~/.frog/config, or the local folder ~/.frog/registry."}</p>
+            <p>Explained in <Xref page="tools/packages/overview">{"Packages"}</Xref>; also used in <Xref page="tools/frogpkg/overview">{"frogpkg"}</Xref>.</p>
         </section>
         <section id="runtime-error">
             <h3>{"runtime error"}</h3>
@@ -394,6 +426,16 @@ export fun App(): Node {
             <h3>{"scope"}</h3>
             <p>{"The part of a program where a name can be used."}</p>
             <p>Explained in <Xref page="learn/09-functions">{"Functions: naming a piece of work"}</Xref>.</p>
+        </section>
+        <section id="semver">
+            <h3>{"semver"}</h3>
+            <p>{"Semantic Versioning: a version written major.minor.patch (1.4.2), with an optional pre-release after a - (1.5.0-beta.1) and build metadata after a +."}</p>
+            <p>Explained in <Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>; also used in <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>, <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>.</p>
+        </section>
+        <section id="signing-key">
+            <h3>{"signing key"}</h3>
+            <p>{"An Ed25519 key pair a publisher makes with frog key generate: the private half signs each published version, the public half lets the registry and frog check the signature."}</p>
+            <p>Explained in <Xref page="tools/frogpkg/signing">{"Signatures and keys"}</Xref>.</p>
         </section>
         <section id="source-code">
             <h3>{"source code"}</h3>
@@ -434,7 +476,7 @@ export fun App(): Node {
         <section id="truthiness">
             <h3>{"truthiness"}</h3>
             <p>{"Whether a value counts as true where a condition expects one: false, null, zero, the empty String and empty collections count as false, every other value as true."}</p>
-            <p>Explained in <Xref page="reference/types/bool">{"Bool"}</Xref>.</p>
+            <p>Explained in <Xref page="reference/types/bool">{"Bool"}</Xref>; also used in <Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>.</p>
         </section>
         <section id="type">
             <h3>{"type"}</h3>
@@ -467,6 +509,12 @@ export fun App(): Node {
             <h3>{"worker"}</h3>
             <p>{"A thread running a Froglet runtime of its own, started with Worker.spawn; workers share no mutable memory and pass values to each other."}</p>
             <p>Explained in <Xref page="book/ch15-02-workers-actors">{"Workers, actors and threads"}</Xref>.</p>
+        </section>
+        <h2 id="letter-Y">Y</h2>
+        <section id="yank">
+            <h3>{"yank"}</h3>
+            <p>{"To withdraw a published version of a package: version ranges and frog add no longer pick it, but a project whose lock file holds it still installs it. Nothing is deleted."}</p>
+            <p>Explained in <Xref page="tools/manifest/dependencies">{"Dependencies and version ranges"}</Xref>; also used in <Xref page="tools/frogpkg/rules">{"Names, reservations, look-alikes, yanks and cooldown"}</Xref>.</p>
         </section>
     </Page>;
 }

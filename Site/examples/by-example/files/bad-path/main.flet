@@ -1,0 +1,7 @@
+include std.fs as fs;
+
+try {
+    print(fs.exists(""))
+} catch (e: Error) {
+    print(e.code, e.message)
+}

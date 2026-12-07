@@ -1,0 +1,51 @@
+// frog.gpu and integers. On the GPU, integers are 32 bits; on the CPU cores, an `Int` stays 64 bits, as everywhere
+// in Froglet. A call whose data does not fit in 32 bits therefore stays on the CPU: the result never changes.
+use frog.gpu;
+
+// The number of Collatz steps from each start to 1. A `while` loop inside an iteration runs as long as it needs:
+// iterations do not have to take the same time.
+@gpu(minItems: 0)
+fun collatzSteps(starts: List<Int>, steps: List<Int>) {
+    for (i in 0..starts.length) {
+        var n = starts[i];
+        var k = 0;
+        while (n != 1) {
+            if (n % 2 == 0) {
+                n = n / 2;
+            } else {
+                n = 3 * n + 1;
+            }
+            k += 1;
+        }
+        steps[i] = k;
+    }
+}
+
+List<Int> starts = [1, 6, 7, 27, 97];
+List<Int> steps = [0, 0, 0, 0, 0];
+collatzSteps(starts, steps);
+print(steps); // [0, 8, 16, 111, 118]
+
+// The same function with a start beyond 2^31: the values do not fit the GPU's 32 bits, so this call runs on the
+// CPU cores, in 64 bits. Nothing else to do.
+List<Int> big = [3000000001];
+List<Int> bigSteps = [0];
+collatzSteps(big, bigSteps);
+print(bigSteps); // [360]
+
+// Exact-width lists are allowed too: Int32 and UInt32 (and Float32). A narrower integer comes from an implicit
+// conversion, here `Int32 half = …`.
+@gpu(minItems: 0)
+fun halves(values: List<Int32>, rounded: List<UInt32>) {
+    for (i in 0..values.length) {
+        Int32 half = values[i] / 2;
+        values[i] = half;
+        UInt32 magnitude = Int(abs(half)); // abs gives a Number on the VM: Int(…) makes it an integer again
+        rounded[i] = magnitude;
+    }
+}
+
+List<Int32> values = [10, -7, 2147483647];
+List<UInt32> rounded = [0, 0, 0];
+halves(values, rounded);
+print(values, rounded); // [5, -3, 1073741823] [5, 3, 1073741823]

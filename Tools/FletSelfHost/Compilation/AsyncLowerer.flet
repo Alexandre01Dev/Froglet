@@ -475,6 +475,12 @@ export class AsyncLowerer {
                 LoweredIterationExpressionSyntax(LoweredIterationPart.Count, collection, null, version, loop.collection.span(), loop.identifier.span()));
             LoweredIterationExpressionSyntax item = LoweredIterationExpressionSyntax(LoweredIterationPart.Item, collection, index, version, loop.collection.span(), loop.identifier.span());
             prologue.add(LoweredTypedDeclarationSyntax(loop.identifier, item, item));
+            SyntaxToken? valueIdentifier = loop.getValueIdentifier();
+            if (valueIdentifier != null) {
+                // for (key, value in map): the value at the same index, against the same version.
+                LoweredIterationExpressionSyntax value = LoweredIterationExpressionSyntax(LoweredIterationPart.Value, collection, index, version, loop.collection.span(), valueIdentifier.span());
+                prologue.add(LoweredTypedDeclarationSyntax(valueIdentifier, value, value));
+            }
             prologue.add(assign(index, binary(name(index, span), SyntaxKind.PlusToken, "+", intLiteral(1, span)), span));
         }
 
@@ -747,7 +753,8 @@ export class AsyncLowerer {
                     collection = this.linearize(forLoop.collection, before);
                 }
                 before.add(ForStatementSyntax(forLoop.forKeyword, forLoop.openParenthesisToken, forLoop.identifier,
-                    forLoop.inKeyword, collection as ExpressionSyntax, forLoop.closeParenthesisToken, forLoop.body));
+                    forLoop.inKeyword, collection as ExpressionSyntax, forLoop.closeParenthesisToken, forLoop.body, null,
+                    forLoop.commaTokens, forLoop.additionalIdentifiers));
                 return before;
             }
         }
@@ -1243,7 +1250,8 @@ export class AsyncLowerer {
         if (statement is ForStatementSyntax forLoop) {
             return ForStatementSyntax(forLoop.forKeyword, forLoop.openParenthesisToken, forLoop.identifier,
                 forLoop.inKeyword, this.rewriteExpression(forLoop.collection, context, state), forLoop.closeParenthesisToken,
-                this.rewriteStatement(forLoop.body, context, state.inLoop()) as BlockStatementSyntax, forLoop.awaitKeyword);
+                this.rewriteStatement(forLoop.body, context, state.inLoop()) as BlockStatementSyntax, forLoop.awaitKeyword,
+                forLoop.commaTokens, forLoop.additionalIdentifiers);
         }
         if (statement is TryStatementSyntax tryStatement) {
             List<CatchClauseSyntax> clauses = [];

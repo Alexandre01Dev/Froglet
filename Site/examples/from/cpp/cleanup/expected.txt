@@ -1,0 +1,4 @@
+lock pond
+working
+work done
+unlock pond

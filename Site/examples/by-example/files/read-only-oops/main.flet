@@ -1,0 +1,4 @@
+include std.fs as fs;
+
+print(fs.readText("assets/title.txt"))
+fs.writeText("assets/title.txt", "changed")

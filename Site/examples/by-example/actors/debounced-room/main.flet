@@ -1,0 +1,41 @@
+// The repository's debounced_room.flet with longer delays: a position every 20ms while ana drags, and
+// debounce(150ms), so that each burst of positions reaches the room as its last one.
+import std.actors.{ ActorRef, Supervisor, Strategy, spawn, send, call }
+import std.streams.{ Stream, Sink, generate, push, debounce, forEach }
+import game_room.{ Room, RoomMsg, emptyRoom, handleRoom }
+
+fun look(lobby: ActorRef<RoomMsg>): String {
+    String text = await call<RoomMsg, String>(lobby, fun(reply) => RoomMsg.Look(reply), timeout: 1s);
+    return text;
+}
+
+// Two drags with a pause between them: (1, 0) to (4, 0), then (4, 1) to (4, 3).
+async fun drag(sink: Sink<RoomMsg>) {
+    for (x in 1..5) {
+        print("client: ana at (${x}, 0)");
+        await push(sink, RoomMsg.Move("ana", x, 0));
+        await sleep(20ms);
+    }
+    await sleep(500ms);
+    for (y in 1..4) {
+        print("client: ana at (4, ${y})");
+        await push(sink, RoomMsg.Move("ana", 4, y));
+        await sleep(20ms);
+    }
+}
+
+fun main() {
+    var rooms = Supervisor("rooms", Strategy.OneForOne, maxRestarts: 2, period: 10s);
+    var lobby = spawn(name: "lobby", initial: emptyRoom(), handle: handleRoom, supervisor: rooms);
+    await send(lobby, RoomMsg.Join("ana"));
+
+    Stream<RoomMsg> positions = generate(drag);
+    var settled = debounce(positions, 150ms);
+    await forEach(settled, fun(move) { await send(lobby, move); });
+
+    print("look: ${await look(lobby)}");
+    await rooms.stop();
+    print("closed");
+}
+
+main().detach();

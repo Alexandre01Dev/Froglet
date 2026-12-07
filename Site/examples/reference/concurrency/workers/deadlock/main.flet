@@ -1,0 +1,9 @@
+fun wait(channel: WorkerChannel<Int>): Int {
+    return await channel.receive()   // nobody ever sends
+}
+fun main() {
+    var channel = WorkerChannel<Int>()
+    var worker = Worker.spawn(wait, channel)
+    print(await worker.join())
+}
+main().detach()

@@ -1,0 +1,4 @@
+// The entry point of hello. Run it with: frog run
+import greeting.{greet};
+
+print(greet("world"));

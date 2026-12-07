@@ -1,0 +1,43 @@
+// Port of Froglet/Runtime/Length.cs: a CSS-like length and its unit, the values of `4px`.
+//
+// LengthUnit is an Int (GAPS.md §3), in the file's tag order: 0 px, 1 em, 2 rem, 3 vw, 4 vh, 5 %, 6 fr.
+
+/// A Length value: `Value` and `Unit` of the C# record struct.
+export class FletLength {
+    var value: Float;
+    var unit: Int;
+
+    init(value: Float, unit: Int) {
+        this.value = value;
+        this.unit = unit;
+    }
+
+    fun unitText(): String {
+        return lengthUnitText(this.unit);
+    }
+}
+
+/// A LengthUnit value (FletValueKind.LengthUnit), such as the result of `4px.unit`.
+export class FletLengthUnit {
+    var unit: Int;
+
+    init(unit: Int) {
+        this.unit = unit;
+    }
+}
+
+export fun lengthUnitCount(): Int {
+    return 7;
+}
+
+export fun lengthUnitText(unit: Int): String {
+    return match (unit) {
+        0 => "px",
+        1 => "em",
+        2 => "rem",
+        3 => "vw",
+        4 => "vh",
+        5 => "%",
+        _ => "fr"
+    };
+}

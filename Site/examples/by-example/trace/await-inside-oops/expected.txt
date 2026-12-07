@@ -1,0 +1,6 @@
+error FLET2005: Parameter 'body' expects 'fun(): Void', but received 'Function'.
+  --> main.flet:3:5
+  |
+3 |     trace.measure("load", fun() {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

@@ -1,0 +1,1420 @@
+// The runtime values of the machine, a port of the value classes of Froglet/Runtime: FletList and FletMap
+// (FletCollections.cs, FletOrderedTable.cs), FletObject.cs, FletEnumValue.cs, FletRecordValue.cs, FletClosure.cs,
+// FletReferenceCell.cs, FletRuntimeError.cs, the reference forms of FletValue.cs and FletValueDisplayContext.cs.
+//
+// C#'s FletValue is a tagged struct (a kind, 64 bits, a reference). Here a value is an `Any?` holding what Froglet
+// already has (null, Bool, Int, Float, String) or one of the classes below, and its kind is asked with `is`
+// (GAPS.md §10). What needs the machine (equality through an `equals` hook, display through `toString`, a Map's
+// hashing) lives in FletVirtualMachine.flet, since C# reaches it through IFletObjectRuntime and Froglet has no import
+// cycle to do the same.
+import Bytecode.FletClass.{FletClass, FletField};
+import Bytecode.FletEnum.{FletRecordDefinition};
+import Host.Floats.{isNaN};
+
+/// FletList: the values, the identity a display shows, and the version every change moves (a `for` loop over the
+/// list compares it, FLET2504).
+export class FletList {
+    var identity: Int;
+    var items: List<Any?> = [];
+    var version: Int = 0;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun count(): Int {
+        return this.items.length;
+    }
+
+    /// Add: appends and moves the version.
+    fun append(value: Any?) {
+        this.items.add(value);
+        this.version += 1;
+    }
+
+    /// The indexer's setter: stores and moves the version.
+    fun store(index: Int, value: Any?) {
+        this.items[index] = value;
+        this.version += 1;
+    }
+
+    /// RemoveAt: removes, moves the version and returns what was there.
+    fun removeAtIndex(index: Int): Any? {
+        Any? value = this.items[index];
+        this.items.removeAt(index);
+        this.version += 1;
+        return value;
+    }
+
+    /// Clear: an empty list keeps its version.
+    fun clearAll() {
+        if (this.items.length == 0) {
+            return;
+        }
+        this.items.clear();
+        this.version += 1;
+    }
+
+    /// Truncate: removes from `length` on, returns true if the list was at least `length` long.
+    fun truncateTo(length: Int): Bool {
+        if (this.items.length < length) {
+            return false;
+        }
+        if (this.items.length > length) {
+            while (this.items.length > length) {
+                this.items.removeAt(this.items.length - 1);
+            }
+            this.version += 1;
+        }
+        return true;
+    }
+}
+
+fun setStringSlotOn(slots: Map<String, Int>, key: String, position: Int) {
+    slots.set(key, position);
+}
+
+/// FletMap: an insertion-ordered table. C# keeps a SwissTable over entries with their hashes; this one keeps the
+/// entries in order (keys, values, and the hash text each key was filed under) and, for each hash text, the
+/// positions holding it. The machine computes the hash text (FletVirtualMachine.hashText) and compares the keys of one
+/// bucket with the language's equality, as C# compares the keys of one hash.
+export class FletMap {
+    var identity: Int;
+    var keys: List<Any?> = [];
+    var values: List<Any?> = [];
+    var hashes: List<String> = [];
+    var buckets: Map<String, List<Int>> = {};
+    var stringSlots: Map<String, Int> = {};
+    var version: Int = 0;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun getStringSlot(key: String): Int {
+        Int? pos = this.stringSlots.get(key);
+        if (pos == null) {
+            return -1;
+        }
+        return pos;
+    }
+
+    fun setStringSlot(key: String, position: Int) {
+        this.stringSlots.set(key, position);
+    }
+
+    fun count(): Int {
+        return this.keys.length;
+    }
+
+    /// The positions whose key was filed under `hash`, an empty list when there is none.
+    fun bucket(hash: String): List<Int> {
+        List<Int>? found = this.buckets.get(hash);
+        if (found == null) {
+            List<Int> none = [];
+            return none;
+        }
+        return found;
+    }
+
+    /// Appends a new entry (the caller has checked the key is absent). Moves no version: Set does that.
+    fun appendEntry(key: Any?, value: Any?, hash: String) {
+        Int position = this.keys.length;
+        this.keys.add(key);
+        this.values.add(value);
+        this.hashes.add(hash);
+        if (key is String s) {
+            this.setStringSlot(s, position);
+        }
+        List<Int>? found = this.buckets.get(hash);
+        if (found == null) {
+            List<Int> positions = [position];
+            this.buckets.set(hash, positions);
+        } else {
+            found.add(position);
+        }
+    }
+
+    /// Fast append for a String key (avoids hashText allocation when only stringSlots is used).
+    fun appendStringEntry(key: String, value: Any?) {
+        Int position = this.keys.length;
+        this.keys.add(key);
+        this.values.add(value);
+        this.hashes.add("");
+        this.stringSlots.set(key, position);
+    }
+
+    fun incrementSlotInt(pos: Int, cur: Int, delta: Int): Bool {
+        if (cur > -4000000000000000000 && cur < 4000000000000000000 && delta > -4000000000000000000 && delta < 4000000000000000000) {
+            this.values[pos] = cur + delta;
+            this.version += 1;
+            return true;
+        }
+        return false;
+    }
+
+    fun incrementStringInt(key: String, defaultVal: Int, delta: Int): Bool {
+        Int pos = this.getStringSlot(key);
+        if (pos >= 0) {
+            if (this.values[pos] is Int cur) {
+                return this.incrementSlotInt(pos, cur, delta);
+            }
+            return false;
+        }
+        if (defaultVal > -4000000000000000000 && defaultVal < 4000000000000000000 && delta > -4000000000000000000 && delta < 4000000000000000000) {
+            this.appendStringEntry(key, defaultVal + delta);
+            this.version += 1;
+            return true;
+        }
+        return false;
+    }
+
+    /// RemoveKey's removal of the entry at `position`: the later entries move up, keeping their order, and the
+    /// buckets are filed again from the stored hashes (no hook runs again). Moves the version.
+    fun removeEntry(position: Int) {
+        this.keys.removeAt(position);
+        this.values.removeAt(position);
+        this.hashes.removeAt(position);
+        this.refile();
+        this.version += 1;
+    }
+
+    /// Clear: an empty map keeps its version.
+    fun clearAll() {
+        if (this.keys.length == 0) {
+            return;
+        }
+        this.keys.clear();
+        this.values.clear();
+        this.hashes.clear();
+        this.refile();
+        this.version += 1;
+    }
+
+    fun refile() {
+        Map<String, List<Int>> buckets = {};
+        Map<String, Int> sSlots = {};
+        for (position in 0..this.hashes.length) {
+            Any? k = this.keys[position];
+            if (k is String s) {
+                setStringSlotOn(sSlots, s, position);
+                continue;
+            }
+            String hash = this.hashes[position];
+            List<Int>? found = buckets.get(hash);
+            if (found == null) {
+                List<Int> positions = [position];
+                buckets.set(hash, positions);
+            } else {
+                found.add(position);
+            }
+        }
+        this.buckets = buckets;
+        this.stringSlots = sSlots;
+    }
+}
+
+/// FletSet: insertion-ordered set backed by a FletMap (values are null).
+export class FletSet {
+    var identity: Int;
+    var table: FletMap;
+
+    init(identity: Int) {
+        this.identity = identity;
+        this.table = FletMap(identity);
+    }
+
+    fun count(): Int {
+        return this.table.keys.length;
+    }
+
+    fun version(): Int {
+        return this.table.version;
+    }
+
+    fun clearAll() {
+        this.table.clearAll();
+    }
+}
+
+/// FletDeque: double-ended queue over a ring buffer (port of Froglet/Runtime/FletQueues.cs).
+export class FletDeque {
+    var identity: Int;
+    var items: List<Any?> = [];
+    var head: Int = 0;
+    var count: Int = 0;
+    var version: Int = 0;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun physical(index: Int): Int {
+        Int slot = this.head + index;
+        if (slot >= this.items.length) {
+            return slot - this.items.length;
+        }
+        return slot;
+    }
+
+    fun ensureRoom() {
+        if (this.count < this.items.length) {
+            return;
+        }
+        var newSize = 4;
+        if (this.items.length > 0) {
+            newSize = this.items.length * 2;
+        }
+        List<Any?> grown = [];
+        for (index in 0..this.count) {
+            grown.add(this.items[this.physical(index)]);
+        }
+        while (grown.length < newSize) {
+            grown.add(null);
+        }
+        this.items = grown;
+        this.head = 0;
+    }
+
+    fun getAt(index: Int): Any? {
+        return this.items[this.physical(index)];
+    }
+
+    fun setAt(index: Int, value: Any?) {
+        this.items[this.physical(index)] = value;
+        this.version += 1;
+    }
+
+    fun front(): Any? {
+        return this.getAt(0);
+    }
+
+    fun back(): Any? {
+        return this.getAt(this.count - 1);
+    }
+
+    fun pushBack(value: Any?) {
+        this.ensureRoom();
+        this.items[this.physical(this.count)] = value;
+        this.count += 1;
+        this.version += 1;
+    }
+
+    fun pushFront(value: Any?) {
+        this.ensureRoom();
+        if (this.head == 0) {
+            this.head = this.items.length - 1;
+        } else {
+            this.head -= 1;
+        }
+        this.items[this.head] = value;
+        this.count += 1;
+        this.version += 1;
+    }
+
+    fun popFront(): Any? {
+        Any? value = this.items[this.head];
+        this.items[this.head] = null;
+        if (this.head + 1 == this.items.length) {
+            this.head = 0;
+        } else {
+            this.head += 1;
+        }
+        this.count -= 1;
+        if (this.count == 0) {
+            this.head = 0;
+        }
+        this.version += 1;
+        return value;
+    }
+
+    fun popBack(): Any? {
+        Int slot = this.physical(this.count - 1);
+        Any? value = this.items[slot];
+        this.items[slot] = null;
+        this.count -= 1;
+        if (this.count == 0) {
+            this.head = 0;
+        }
+        this.version += 1;
+        return value;
+    }
+
+    fun clearAll() {
+        if (this.count == 0) {
+            return;
+        }
+        for (index in 0..this.count) {
+            this.items[this.physical(index)] = null;
+        }
+        this.head = 0;
+        this.count = 0;
+        this.version += 1;
+    }
+
+    fun toList(): List<Any?> {
+        List<Any?> result = [];
+        for (index in 0..this.count) {
+            result.add(this.items[this.physical(index)]);
+        }
+        return result;
+    }
+}
+
+/// FletPriorityQueue: binary min-heap with FIFO tie-breaking (port of Froglet/Runtime/FletQueues.cs).
+export class FletPriorityQueue {
+    var identity: Int;
+    var items: List<Any?> = [];
+    var priorities: List<Float> = [];
+    var sequences: List<Int> = [];
+    var nextSequence: Int = 0;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun count(): Int {
+        return this.items.length;
+    }
+
+    fun precedes(leftPriority: Float, leftSeq: Int, rightPriority: Float, rightSeq: Int): Bool {
+        if (leftPriority < rightPriority) {
+            return true;
+        }
+        if (leftPriority > rightPriority) {
+            return false;
+        }
+        return leftSeq < rightSeq;
+    }
+
+    fun peek(): Any? {
+        return this.items[0];
+    }
+
+    fun push(item: Any?, priority: Float) {
+        Int seq = this.nextSequence;
+        this.nextSequence += 1;
+        Int index = this.items.length;
+        this.items.add(item);
+        this.priorities.add(priority);
+        this.sequences.add(seq);
+        var current = index;
+        while (current > 0) {
+            Int parent = (current - 1) / 2;
+            if (!this.precedes(priority, seq, this.priorities[parent], this.sequences[parent])) {
+                break;
+            }
+            this.items[current] = this.items[parent];
+            this.priorities[current] = this.priorities[parent];
+            this.sequences[current] = this.sequences[parent];
+            current = parent;
+        }
+        this.items[current] = item;
+        this.priorities[current] = priority;
+        this.sequences[current] = seq;
+    }
+
+    fun pop(): Any? {
+        Any? result = this.items[0];
+        Int last = this.items.length - 1;
+        Any? movedItem = this.items[last];
+        Float movedPriority = this.priorities[last];
+        Int movedSeq = this.sequences[last];
+        this.items.removeAt(last);
+        this.priorities.removeAt(last);
+        this.sequences.removeAt(last);
+        if (last > 0) {
+            var index = 0;
+            while (true) {
+                var child = index * 2 + 1;
+                if (child >= last) {
+                    break;
+                }
+                if (child + 1 < last && this.precedes(this.priorities[child + 1], this.sequences[child + 1], this.priorities[child], this.sequences[child])) {
+                    child += 1;
+                }
+                if (!this.precedes(this.priorities[child], this.sequences[child], movedPriority, movedSeq)) {
+                    break;
+                }
+                this.items[index] = this.items[child];
+                this.priorities[index] = this.priorities[child];
+                this.sequences[index] = this.sequences[child];
+                index = child;
+            }
+            this.items[index] = movedItem;
+            this.priorities[index] = movedPriority;
+            this.sequences[index] = movedSeq;
+        }
+        if (this.items.length == 0) {
+            this.nextSequence = 0;
+        }
+        return result;
+    }
+
+    fun clearAll() {
+        if (this.items.length == 0) {
+            return;
+        }
+        this.items.clear();
+        this.priorities.clear();
+        this.sequences.clear();
+        this.nextSequence = 0;
+    }
+
+    /// Indices sorted in pop order (insertion sort for display).
+    fun popOrderIndices(): List<Int> {
+        List<Int> order = [];
+        for (i in 0..this.items.length) {
+            order.add(i);
+        }
+        var i = 1;
+        while (i < order.length) {
+            Int keyIdx = order[i];
+            Float keyP = this.priorities[keyIdx];
+            Int keyS = this.sequences[keyIdx];
+            var j = i - 1;
+            while (j >= 0 && this.precedes(keyP, keyS, this.priorities[order[j]], this.sequences[order[j]])) {
+                order[j + 1] = order[j];
+                j -= 1;
+            }
+            order[j + 1] = keyIdx;
+            i += 1;
+        }
+        return order;
+    }
+}
+
+/// FletSlotMap: generational slot map with swap-remove dense array (port of Froglet/Runtime/FletSlotMap.cs).
+export class FletSlotMap {
+    var identity: Int;
+    var generations: List<Int> = [];
+    var densePositions: List<Int> = [];
+    var nextFree: List<Int> = [];
+    var freeHead: Int;
+    var values: List<Any?> = [];
+    var slotOfValue: List<Int> = [];
+    var version: Int = 0;
+    var lastFound: Bool = false;
+
+    init(identity: Int) {
+        this.identity = identity;
+        this.freeHead = -1;
+    }
+
+    fun count(): Int {
+        return this.values.length;
+    }
+
+    fun makeHandle(slot: Int, generation: Int): Int {
+        return generation * 4294967296 + slot;
+    }
+
+    fun resolveSlot(handle: Int): Int {
+        if (handle <= 0) {
+            return -1;
+        }
+        Int slot = handle % 4294967296;
+        Int generation = handle / 4294967296;
+        if (slot < 0 || slot >= this.generations.length || generation <= 0) {
+            return -1;
+        }
+        if (this.generations[slot] != generation || this.densePositions[slot] < 0) {
+            return -1;
+        }
+        return slot;
+    }
+
+    fun insert(value: Any?): Int {
+        var slot = -1;
+        if (this.freeHead >= 0) {
+            slot = this.freeHead;
+            this.freeHead = this.nextFree[slot];
+        } else {
+            slot = this.generations.length;
+            this.generations.add(1);
+            this.densePositions.add(-1);
+            this.nextFree.add(-1);
+        }
+        Int dense = this.values.length;
+        this.values.add(value);
+        this.slotOfValue.add(slot);
+        this.densePositions[slot] = dense;
+        this.version += 1;
+        return this.makeHandle(slot, this.generations[slot]);
+    }
+
+    fun tryGetHandle(handle: Int): Any? {
+        Int slot = this.resolveSlot(handle);
+        if (slot >= 0) {
+            this.lastFound = true;
+            return this.values[this.densePositions[slot]];
+        }
+        this.lastFound = false;
+        return null;
+    }
+
+    fun containsHandle(handle: Int): Bool {
+        return this.resolveSlot(handle) >= 0;
+    }
+
+    fun setHandle(handle: Int, value: Any?): Bool {
+        Int slot = this.resolveSlot(handle);
+        if (slot < 0) {
+            return false;
+        }
+        this.values[this.densePositions[slot]] = value;
+        this.version += 1;
+        return true;
+    }
+
+    fun releaseSlot(slot: Int) {
+        // LastGeneration = int.MaxValue (2147483647)
+        if (this.generations[slot] == 2147483647) {
+            this.densePositions[slot] = -2;
+            return;
+        }
+        this.generations[slot] = this.generations[slot] + 1;
+        this.densePositions[slot] = -1;
+        this.nextFree[slot] = this.freeHead;
+        this.freeHead = slot;
+    }
+
+    fun removeHandle(handle: Int): Bool {
+        Int slot = this.resolveSlot(handle);
+        if (slot < 0) {
+            return false;
+        }
+        Int position = this.densePositions[slot];
+        Int last = this.values.length - 1;
+        if (position != last) {
+            this.values[position] = this.values[last];
+            Int movedSlot = this.slotOfValue[last];
+            this.slotOfValue[position] = movedSlot;
+            this.densePositions[movedSlot] = position;
+        }
+        this.values.removeAt(last);
+        this.slotOfValue.removeAt(last);
+        this.releaseSlot(slot);
+        this.version += 1;
+        return true;
+    }
+
+    fun handleAt(position: Int): Int {
+        Int slot = this.slotOfValue[position];
+        return this.makeHandle(slot, this.generations[slot]);
+    }
+
+    fun clearAll() {
+        if (this.values.length == 0) {
+            return;
+        }
+        for (position in 0..this.slotOfValue.length) {
+            this.releaseSlot(this.slotOfValue[position]);
+        }
+        this.values.clear();
+        this.slotOfValue.clear();
+        this.version += 1;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sorted key ordering (port of FletKeyOrder in Froglet/Runtime/FletSortedTable.cs)
+// ---------------------------------------------------------------------------------------------------------------
+
+export fun isOrderableKey(value: Any?): Bool {
+    if (value is Int) {
+        return true;
+    }
+    if (value is String) {
+        return true;
+    }
+    if (value is Float f) {
+        return !isNaN(f);
+    }
+    return false;
+}
+
+export fun areKeysComparable(left: Any?, right: Any?): Bool {
+    return (left is String) == (right is String);
+}
+
+fun compareIntToFloat(integer: Int, value: Float): Int {
+    if (value >= 9223372036854775808.0) {
+        return -1;
+    }
+    if (value < -9223372036854775808.0) {
+        return 1;
+    }
+    Int truncated = Int(value);
+    if (integer != truncated) {
+        if (integer < truncated) {
+            return -1;
+        }
+        return 1;
+    }
+    Float fraction = value - Float(truncated);
+    if (fraction > 0.0) {
+        return -1;
+    }
+    if (fraction < 0.0) {
+        return 1;
+    }
+    return 0;
+}
+
+fun compareStringsOrdinal(left: String, right: String): Int {
+    List<UInt8> a = toUtf8(left);
+    List<UInt8> b = toUtf8(right);
+    var limit = a.length;
+    if (b.length < limit) {
+        limit = b.length;
+    }
+    for (i in 0..limit) {
+        Int x = Int(a[i]);
+        Int y = Int(b[i]);
+        if (x < y) {
+            return -1;
+        }
+        if (x > y) {
+            return 1;
+        }
+    }
+    if (a.length < b.length) {
+        return -1;
+    }
+    if (a.length > b.length) {
+        return 1;
+    }
+    return 0;
+}
+
+export fun compareSortedKeys(left: Any?, right: Any?): Int {
+    if (left is String ls) {
+        if (right is String rs) {
+            return compareStringsOrdinal(ls, rs);
+        }
+    }
+    if (left is Int li) {
+        if (right is Int ri) {
+            if (li < ri) {
+                return -1;
+            }
+            if (li > ri) {
+                return 1;
+            }
+            return 0;
+        }
+        if (right is Float rf) {
+            return compareIntToFloat(li, rf);
+        }
+    }
+    if (left is Float lf) {
+        if (right is Float rf) {
+            if (lf < rf) {
+                return -1;
+            }
+            if (lf > rf) {
+                return 1;
+            }
+            return 0;
+        }
+        if (right is Int ri) {
+            return 0 - compareIntToFloat(ri, lf);
+        }
+    }
+    return 0;
+}
+
+fun insertAtPosition(list: List<Any?>, position: Int, value: Any?) {
+    list.add(value);
+    var i = list.length - 1;
+    while (i > position) {
+        list[i] = list[i - 1];
+        i -= 1;
+    }
+    list[position] = value;
+}
+
+/// FletSortedSet: ordered unique keys (all numbers or all Strings).
+export class FletSortedSet {
+    var identity: Int;
+    var keys: List<Any?> = [];
+    var version: Int = 0;
+    var lastFound: Bool = false;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun count(): Int {
+        return this.keys.length;
+    }
+
+    fun tryAccept(key: Any?): Bool {
+        if (!isOrderableKey(key)) {
+            return false;
+        }
+        if (this.keys.length == 0) {
+            return true;
+        }
+        return areKeysComparable(this.keys[0], key);
+    }
+
+    fun lowerBound(key: Any?): Int {
+        var lo = 0;
+        var hi = this.keys.length;
+        while (lo < hi) {
+            Int mid = lo + (hi - lo) / 2;
+            if (compareSortedKeys(this.keys[mid], key) < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
+    fun contains(key: Any?): Bool {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            return false;
+        }
+        Int pos = this.lowerBound(key);
+        return pos < this.keys.length && compareSortedKeys(this.keys[pos], key) == 0;
+    }
+
+    fun add(key: Any?): Bool {
+        Int pos = this.lowerBound(key);
+        if (pos < this.keys.length && compareSortedKeys(this.keys[pos], key) == 0) {
+            return false;
+        }
+        insertAtPosition(this.keys, pos, key);
+        this.version += 1;
+        return true;
+    }
+
+    fun remove(key: Any?): Bool {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            return false;
+        }
+        Int pos = this.lowerBound(key);
+        if (pos >= this.keys.length || compareSortedKeys(this.keys[pos], key) != 0) {
+            return false;
+        }
+        this.keys.removeAt(pos);
+        this.version += 1;
+        return true;
+    }
+
+    fun tryFloor(key: Any?): Any? {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            this.lastFound = false;
+            return null;
+        }
+        Int pos = this.lowerBound(key);
+        if (pos < this.keys.length && compareSortedKeys(this.keys[pos], key) == 0) {
+            this.lastFound = true;
+            return this.keys[pos];
+        }
+        if (pos > 0) {
+            this.lastFound = true;
+            return this.keys[pos - 1];
+        }
+        this.lastFound = false;
+        return null;
+    }
+
+    fun tryCeiling(key: Any?): Any? {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            this.lastFound = false;
+            return null;
+        }
+        Int pos = this.lowerBound(key);
+        if (pos < this.keys.length) {
+            this.lastFound = true;
+            return this.keys[pos];
+        }
+        this.lastFound = false;
+        return null;
+    }
+
+    fun rangeKeys(fromKey: Any?, toKey: Any?): List<Any?> {
+        List<Any?> out = [];
+        if (this.keys.length == 0 || compareSortedKeys(fromKey, toKey) >= 0) {
+            return out;
+        }
+        var pos = this.lowerBound(fromKey);
+        while (pos < this.keys.length && compareSortedKeys(this.keys[pos], toKey) < 0) {
+            out.add(this.keys[pos]);
+            pos += 1;
+        }
+        return out;
+    }
+
+    fun clearAll() {
+        if (this.keys.length == 0) {
+            return;
+        }
+        this.keys.clear();
+        this.version += 1;
+    }
+}
+
+/// FletSortedMap: ordered key-value map (all numbers or all Strings).
+export class FletSortedMap {
+    var identity: Int;
+    var keys: List<Any?> = [];
+    var values: List<Any?> = [];
+    var version: Int = 0;
+    var lastFound: Bool = false;
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+
+    fun count(): Int {
+        return this.keys.length;
+    }
+
+    fun tryAccept(key: Any?): Bool {
+        if (!isOrderableKey(key)) {
+            return false;
+        }
+        if (this.keys.length == 0) {
+            return true;
+        }
+        return areKeysComparable(this.keys[0], key);
+    }
+
+    fun lowerBound(key: Any?): Int {
+        var lo = 0;
+        var hi = this.keys.length;
+        while (lo < hi) {
+            Int mid = lo + (hi - lo) / 2;
+            if (compareSortedKeys(this.keys[mid], key) < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
+    fun containsKey(key: Any?): Bool {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            return false;
+        }
+        Int pos = this.lowerBound(key);
+        return pos < this.keys.length && compareSortedKeys(this.keys[pos], key) == 0;
+    }
+
+    fun tryGet(key: Any?): Any? {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            this.lastFound = false;
+            return null;
+        }
+        Int pos = this.lowerBound(key);
+        if (pos < this.keys.length && compareSortedKeys(this.keys[pos], key) == 0) {
+            this.lastFound = true;
+            return this.values[pos];
+        }
+        this.lastFound = false;
+        return null;
+    }
+
+    fun setEntry(key: Any?, value: Any?) {
+        Int pos = this.lowerBound(key);
+        if (pos < this.keys.length && compareSortedKeys(this.keys[pos], key) == 0) {
+            this.values[pos] = value;
+            this.version += 1;
+            return;
+        }
+        insertAtPosition(this.keys, pos, key);
+        insertAtPosition(this.values, pos, value);
+        this.version += 1;
+    }
+
+    fun remove(key: Any?): Bool {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            return false;
+        }
+        Int pos = this.lowerBound(key);
+        if (pos >= this.keys.length || compareSortedKeys(this.keys[pos], key) != 0) {
+            return false;
+        }
+        this.keys.removeAt(pos);
+        this.values.removeAt(pos);
+        this.version += 1;
+        return true;
+    }
+
+    fun tryFloor(key: Any?): Any? {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            this.lastFound = false;
+            return null;
+        }
+        Int pos = this.lowerBound(key);
+        if (pos < this.keys.length && compareSortedKeys(this.keys[pos], key) == 0) {
+            this.lastFound = true;
+            return this.keys[pos];
+        }
+        if (pos > 0) {
+            this.lastFound = true;
+            return this.keys[pos - 1];
+        }
+        this.lastFound = false;
+        return null;
+    }
+
+    fun tryCeiling(key: Any?): Any? {
+        if (this.keys.length == 0 || !this.tryAccept(key)) {
+            this.lastFound = false;
+            return null;
+        }
+        Int pos = this.lowerBound(key);
+        if (pos < this.keys.length) {
+            this.lastFound = true;
+            return this.keys[pos];
+        }
+        this.lastFound = false;
+        return null;
+    }
+
+    fun rangeKeys(fromKey: Any?, toKey: Any?): List<Any?> {
+        List<Any?> out = [];
+        if (this.keys.length == 0 || compareSortedKeys(fromKey, toKey) >= 0) {
+            return out;
+        }
+        var pos = this.lowerBound(fromKey);
+        while (pos < this.keys.length && compareSortedKeys(this.keys[pos], toKey) < 0) {
+            out.add(this.keys[pos]);
+            pos += 1;
+        }
+        return out;
+    }
+
+    fun clearAll() {
+        if (this.keys.length == 0) {
+            return;
+        }
+        this.keys.clear();
+        this.values.clear();
+        this.version += 1;
+    }
+}
+
+/// FletPersistentList: immutable value list.
+export class FletPersistentList {
+    var items: List<Any?>;
+    var serial: Int;
+
+    init(items: List<Any?>, serial: Int) {
+        this.items = items;
+        this.serial = serial;
+    }
+
+    fun count(): Int {
+        return this.items.length;
+    }
+
+    fun withAdded(value: Any?, newSerial: Int): FletPersistentList {
+        List<Any?> copy = [];
+        for (item in this.items) {
+            copy.add(item);
+        }
+        copy.add(value);
+        return FletPersistentList(copy, newSerial);
+    }
+
+    fun withSet(index: Int, value: Any?, newSerial: Int): FletPersistentList {
+        List<Any?> copy = [];
+        for (item in this.items) {
+            copy.add(item);
+        }
+        copy[index] = value;
+        return FletPersistentList(copy, newSerial);
+    }
+
+    fun withRemovedLast(newSerial: Int): FletPersistentList {
+        List<Any?> copy = [];
+        for (i in 0..(this.items.length - 1)) {
+            copy.add(this.items[i]);
+        }
+        return FletPersistentList(copy, newSerial);
+    }
+}
+
+/// FletPersistentMap: immutable value map backed by an unshared FletMap table.
+export class FletPersistentMap {
+    var table: FletMap;
+    var serial: Int;
+
+    init(table: FletMap, serial: Int) {
+        this.table = table;
+        this.serial = serial;
+    }
+
+    fun count(): Int {
+        return this.table.keys.length;
+    }
+
+    fun cloneTable(newIdentity: Int): FletMap {
+        FletMap copy = FletMap(newIdentity);
+        for (i in 0..this.table.keys.length) {
+            copy.appendEntry(this.table.keys[i], this.table.values[i], this.table.hashes[i]);
+        }
+        return copy;
+    }
+}
+
+/// FletFuture: a value that completes once with a Result<T, Error> (port of Froglet/Runtime/FletFuture.cs).
+export class FletFuture {
+    var identity: Int;
+    var completed: Bool = false;
+    var observed: Bool = false;
+    var result: Any? = null;
+    var pending: List<Any?> = [];
+
+    init(identity: Int) {
+        this.identity = identity;
+    }
+}
+
+/// A queued continuation for the VM's microtask scheduler.
+export class FletScheduledTask {
+    var callback: Any?;
+    var result: Any?;
+
+    init(callback: Any?, result: Any?) {
+        this.callback = callback;
+        this.result = result;
+    }
+}
+
+/// FletObject (FletArrayObject): an instance of a Froglet class.
+export class FletObject {
+    var classDefinition: FletClass;
+    var identity: Int;
+    var fieldKinds: List<Int> = [];
+    var fieldInts: List<Int> = [];
+    var fieldFloats: List<Float> = [];
+    var fieldRefs: List<Any?> = [];
+
+    init(classDefinition: FletClass, identity: Int) {
+        this.classDefinition = classDefinition;
+        this.identity = identity;
+    }
+
+    fun addBoolField(value: Bool) {
+        this.fieldKinds.add(1);
+        if (value) { this.fieldInts.add(1); } else { this.fieldInts.add(0); }
+        this.fieldFloats.add(0.0);
+        this.fieldRefs.add(null);
+    }
+
+    fun addIntField(value: Int) {
+        this.fieldKinds.add(2);
+        this.fieldInts.add(value);
+        this.fieldFloats.add(0.0);
+        this.fieldRefs.add(null);
+    }
+
+    fun addFloatField(value: Float) {
+        this.fieldKinds.add(3);
+        this.fieldInts.add(0);
+        this.fieldFloats.add(value);
+        this.fieldRefs.add(null);
+    }
+
+    fun addRefField(value: Any?) {
+        this.fieldKinds.add(4);
+        this.fieldInts.add(0);
+        this.fieldFloats.add(0.0);
+        this.fieldRefs.add(value);
+    }
+
+    fun appendField(value: Any?) {
+        if (value == null) {
+            this.fieldKinds.add(0);
+            this.fieldInts.add(0);
+            this.fieldFloats.add(0.0);
+            this.fieldRefs.add(null);
+        } else if (value is Int i) {
+            this.addIntField(i);
+        } else if (value is Float f) {
+            this.addFloatField(f);
+        } else if (value is Bool b) {
+            this.addBoolField(b);
+        } else {
+            this.addRefField(value);
+        }
+    }
+
+    fun getField(slot: Int): Any? {
+        Int k = this.fieldKinds[slot];
+        if (k == 0) { return null; }
+        if (k == 2) { return this.fieldInts[slot]; }
+        if (k == 3) { return this.fieldFloats[slot]; }
+        if (k == 1) { return this.fieldInts[slot] != 0; }
+        return this.fieldRefs[slot];
+    }
+
+    fun setIntField(slot: Int, value: Int) {
+        if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+        this.fieldKinds[slot] = 2;
+        this.fieldInts[slot] = value;
+    }
+
+    fun setFloatField(slot: Int, value: Float) {
+        if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+        this.fieldKinds[slot] = 3;
+        this.fieldFloats[slot] = value;
+    }
+
+    fun setField(slot: Int, value: Any?) {
+        if (value == null) {
+            if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+            this.fieldKinds[slot] = 0;
+        } else if (value is Int i) {
+            this.setIntField(slot, i);
+        } else if (value is Float f) {
+            this.setFloatField(slot, f);
+        } else if (value is Bool b) {
+            if (this.fieldKinds[slot] == 4) { this.fieldRefs[slot] = null; }
+            this.fieldKinds[slot] = 1;
+            if (b) { this.fieldInts[slot] = 1; } else { this.fieldInts[slot] = 0; }
+        } else {
+            this.fieldKinds[slot] = 4;
+            this.fieldRefs[slot] = value;
+        }
+    }
+
+    fun fieldsSnapshot(): List<Any?> {
+        List<Any?> out = [];
+        for (i in 0..this.fieldKinds.length) {
+            out.add(this.getField(i));
+        }
+        return out;
+    }
+
+    /// TryGetField by name: the slot, or -1.
+    fun fieldSlot(name: String): Int {
+        for (index in 0..this.classDefinition.fields.length) {
+            if (this.classDefinition.fields[index].name == name) {
+                return index;
+            }
+        }
+        return -1;
+    }
+}
+
+/// FletEnumValue: a variant and its payload. `serial` only tells two values apart while a display or a
+/// comparison walks them (C# uses the object's reference); nothing shows it.
+export class FletEnumValue {
+    var enumName: String;
+    var variantName: String;
+    var payload: List<Any?>;
+    var serial: Int;
+
+    init(enumName: String, variantName: String, payload: List<Any?>, serial: Int) {
+        this.enumName = enumName;
+        this.variantName = variantName;
+        this.payload = payload;
+        this.serial = serial;
+    }
+}
+
+/// FletRecordValue: a record's definition and its fields, never changed after construction (WithField copies).
+export class FletRecordValue {
+    var definition: FletRecordDefinition;
+    var fields: List<Any?>;
+    var serial: Int;
+
+    init(definition: FletRecordDefinition, fields: List<Any?>, serial: Int) {
+        this.definition = definition;
+        this.fields = fields;
+        this.serial = serial;
+    }
+}
+
+/// FletReferenceCell: a boxed value shared by a closure and the frame or global it captured.
+export class FletReferenceCell {
+    var value: Any?;
+
+    init(value: Any?) {
+        this.value = value;
+    }
+}
+
+/// FletClosure: a function of the module and the cells it captured.
+export class FletClosure {
+    var functionId: Int;
+    var cells: List<FletReferenceCell>;
+    var serial: Int;
+
+    init(functionId: Int, cells: List<FletReferenceCell>, serial: Int) {
+        this.functionId = functionId;
+        this.cells = cells;
+        this.serial = serial;
+    }
+}
+
+// FletReferenceKind (C# enum; GAPS.md §3).
+export fun referenceLocal(): Int { return 0; }
+export fun referenceGlobal(): Int { return 1; }
+export fun referenceObjectField(): Int { return 2; }
+export fun referenceIndex(): Int { return 4; }
+export fun referenceExternal(): Int { return 5; }
+
+/// A `ref` value (FletValue of kind Reference): a stack slot, a global slot, an object's field, an index of a
+/// collection or a cell. Native property references (FletReferenceKind.NativeProperty) need native objects, which
+/// this machine does not have.
+export class FletReference {
+    var kind: Int;
+    var slot: Int;
+    var target: FletObject?;
+    var receiver: Any?;
+    var index: Any?;
+    var cell: FletReferenceCell?;
+
+    init(kind: Int, slot: Int) {
+        this.kind = kind;
+        this.slot = slot;
+        this.target = null;
+        this.receiver = null;
+        this.index = null;
+        this.cell = null;
+    }
+}
+
+/// FletRuntimeError: a code, a message, the file and the span of source it points at. As a value it is an Error
+/// (FletValueKind.Error).
+export class FletRuntimeError {
+    var code: String;
+    var message: String;
+    var filePath: String;
+    var spanStart: Int;
+    var spanLength: Int;
+
+    init(code: String, message: String, filePath: String, spanStart: Int, spanLength: Int) {
+        this.code = code;
+        this.message = message;
+        this.filePath = filePath;
+        this.spanStart = spanStart;
+        this.spanLength = spanLength;
+    }
+}
+
+/// FletVirtualMachine.CallFrame.
+export class CallFrame {
+    var returnInstructionPointer: Int;
+    var basePointer: Int;
+    var localCount: Int;
+    var functionId: Int;
+    var localCells: List<FletReferenceCell?>?;
+    var upvalues: List<FletReferenceCell>?;
+
+    init(returnInstructionPointer: Int, basePointer: Int, localCount: Int, functionId: Int, localCells: List<FletReferenceCell?>?, upvalues: List<FletReferenceCell>?) {
+        this.returnInstructionPointer = returnInstructionPointer;
+        this.basePointer = basePointer;
+        this.localCount = localCount;
+        this.functionId = functionId;
+        this.localCells = localCells;
+        this.upvalues = upvalues;
+    }
+}
+
+/// FletVirtualMachine.ExceptionHandler.
+export class ExceptionHandler {
+    var catchInstructionPointer: Int;
+    var catchTypeName: String;
+    var callFrameDepth: Int;
+    var stackPointer: Int;
+
+    init(catchInstructionPointer: Int, catchTypeName: String, callFrameDepth: Int, stackPointer: Int) {
+        this.catchInstructionPointer = catchInstructionPointer;
+        this.catchTypeName = catchTypeName;
+        this.callFrameDepth = callFrameDepth;
+        this.stackPointer = stackPointer;
+    }
+}
+
+/// FletVirtualMachine.FletThrownError: the value a catch receives and the error it stands for.
+export class FletThrownError {
+    var value: Any?;
+    var runtimeError: FletRuntimeError;
+
+    init(value: Any?, runtimeError: FletRuntimeError) {
+        this.value = value;
+        this.runtimeError = runtimeError;
+    }
+}
+
+/// FletValueDisplayContext: the limits of one display (characters, elements, depth) and the composites being shown,
+/// by the key `identityKey` gives them. C# counts UTF-16 code units; this counts what String.length counts (GAPS.md §11).
+export class DisplayContext {
+    // 16384 less the length of "<output-limit>".
+    var remainingCharacters: Int = 16370;
+    var remainingElements: Int = 4096;
+    var isLimited: Bool = false;
+    var active: List<String> = [];
+
+    init() {}
+
+    fun tryVisit(depth: Int): Bool {
+        if (this.isLimited || depth >= 256 || this.remainingElements == 0) {
+            return false;
+        }
+        this.remainingElements -= 1;
+        return true;
+    }
+
+    fun enterComposite(key: String): Bool {
+        for (existing in this.active) {
+            if (existing == key) {
+                return false;
+            }
+        }
+        this.active.add(key);
+        return true;
+    }
+
+    fun leaveComposite(key: String) {
+        for (index in 0..this.active.length) {
+            if (this.active[index] == key) {
+                this.active.removeAt(index);
+                return;
+            }
+        }
+    }
+
+    fun cycle(): String {
+        return this.append("<cycle>");
+    }
+
+    fun limit(): String {
+        if (this.isLimited) {
+            return "";
+        }
+        this.isLimited = true;
+        this.remainingCharacters = 0;
+        return "<output-limit>";
+    }
+
+    fun append(text: String): String {
+        if (this.isLimited || text.length == 0) {
+            return "";
+        }
+        if (text.length <= this.remainingCharacters) {
+            this.remainingCharacters -= text.length;
+            return text;
+        }
+        Int prefixLength = this.remainingCharacters;
+        var prefix = "";
+        if (prefixLength > 0) {
+            prefix = text.substring(0, prefixLength);
+        }
+        this.isLimited = true;
+        this.remainingCharacters = 0;
+        return prefix + "<output-limit>";
+    }
+}

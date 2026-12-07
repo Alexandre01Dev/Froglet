@@ -1,0 +1,6 @@
+fun greeting(): String { return "hello" }          // the base: the default
+
+@platform(ios)
+fun greeting(): String { return "hello from ios" }
+
+print(greeting())

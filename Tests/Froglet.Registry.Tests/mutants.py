@@ -298,6 +298,34 @@ MUTANTS = [
     ("M225", "Froglet.Registry/Store/Repository.AiSkills.cs", "if (state is not null && Convert.ToInt64(state, System.Globalization.CultureInfo.InvariantCulture) == 0)", "if (false)", "a held skill held again, its owners notified twice"),
     ("M226", "Froglet.Registry/Store/Repository.AiSkills.cs", "WHERE package = @p AND version = @v AND skill = @s AND released_at IS NULL", "WHERE package = @p AND version = @v AND skill = @s", "a released skill released again"),
     ("M227", "Froglet/ProjectSystem/FletDependencyLock.cs", 'Expect(formatVersion >= FormatVersionWithSources, $"aiSkills of \'{name}\' needs lock format {FormatVersionWithSources}");', "", "aiSkills read from a format 1 lock"),
+    # Code colouring (feat/frogpkg-ui item 4; numbered M186 to M193 on its branch)
+    ("M229", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "            if (clock.Elapsed > budget)\n            {", "            if (false)\n            {", "a publisher's file coloured for as long as it takes"),
+    ("M230", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (length <= MaxLineLength)", "if (true)", "lines of any length matched against every pattern"),
+    ("M231", "Froglet.Registry/Web/Highlight/Grammar.cs", "Regex = new Regex(translated, RegexOptions.CultureInvariant, MatchTimeout),", "Regex = new Regex(translated, RegexOptions.CultureInvariant),", "a grammar's pattern backtracks without a timeout"),
+    ("M232", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (stuck > 8 || next == position && !bestIsEnd && bestRule?.Begin is null)", "if (false)", "a rule matching nothing loops for ever"),
+    ("M233", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "if (rule.Patterns.Count == 0 || depth >= MaxCaptureDepth)", "if (rule.Patterns.Count == 0)", "a capture scanning itself recurses without bound"),
+    ("M234", "Froglet.Registry/Web/Highlight/CodeHighlighter.cs", "language.Engine == CodeEngine.None || code.Length > MaxChars)", "language.Engine == CodeEngine.None)", "a text of any size coloured"),
+    ("M235", "Froglet.Registry/Web/Ui.cs", "if (code.Length <= SmallCode)", "if (true)", "Froglet's lexer on a 1 MB stack: nested interpolations end the process"),
+    ("M236", "Froglet.Registry/Web/Highlight/Tokenizer.cs", "!pattern.Anchored || position == anchor ? pattern.Regex : pattern.Unanchored", "pattern.Regex", "\\G matches wherever a search starts (rules never close)"),
+    # The package page's side card (feat/frogpkg-ui item 5): the publisher's links, what an update's commands gain
+    ("M237", "Froglet.Registry/Web/Pages.cs", "if (SafeUrl.External(url) is not { } href)", "if (url is not { } href)", "a repository or homepage of any scheme followed"),
+    ("M238", "Froglet.Registry/Web/Pages.cs", "foreach (string grant in SandboxOf(previous?.Entry).Added(SandboxOf(record.Entry)))", "foreach (string grant in Array.Empty<string>())", "an update whose commands reach further says nothing"),
+    ("M239", "Froglet.Registry/Web/Pages.cs", "foreach (FrogPublishedCommand command in commands.Where(command => oldCommands.All(old => old.Name != command.Name)))", "foreach (FrogPublishedCommand command in Array.Empty<FrogPublishedCommand>())", "an update's new commands not said"),
+    ("M240", "Froglet.Registry/Web/Pages.cs", "        if (IsNative(record.Entry))\n", "        if (false)\n", "native code not said"),
+    # Frogdoc Markdown (feat/frogpkg-ui item 5b): a README's own images, served inert; the bounds of the new kinds
+    ("M241", "Froglet.Registry/Web/Pages.cs", 'path.Split(\'/\').Any(segment => segment is "" or "." or ".."))', 'path.Split(\'/\').Any(segment => segment is ""))', "an asset path climbing out with '..'"),
+    ("M242", "Froglet.Registry/Web/Pages.cs", "path.IndexOfAny(['\\\\', ':', '?', '#', '%']) >= 0 ||", "", "an asset path with a scheme, a query or a backslash"),
+    ("M243", "Froglet.Registry/Web/Pages.cs", "SniffImage(bytes) is not { } type || type != FrogDocPackage.ImageTypes[Path.GetExtension(asset)]", "FrogDocPackage.ImageTypes[Path.GetExtension(asset)] is not { } type", "an asset served by its name whatever its bytes"),
+    ("M244", "Froglet.Registry/Web/Pages.cs", "entry => entry == asset, MaxReadmeImageBytes, MaxReadmeImageBytes)", "entry => entry == asset, long.MaxValue, long.MaxValue)", "an asset of any size read and served"),
+    ("M245", "Froglet.Registry/Web/Pages.cs", " && file.Size <= MaxReadmeImageBytes", "", "a README shows an image of any size"),
+    ("M246", "Froglet.Registry/Security/SafeMarkdown.cs", "if (images < MaxImages && links?.Image", "if (links?.Image", "a document shows any number of images"),
+    ("M247", "Froglet.Registry/Web/WebAuth.cs", " &&\n            !context.Items.ContainsKey(InertKey))", ")", "a package's images never cached"),
+    ("M248", "Froglet.Registry/Security/SafeMarkdownModel.cs", "if (tabs.Count is 0 or > MaxTabs ||", "if (tabs.Count is 0 ||", "a tab group of any size"),
+    ("M249", "Froglet.Registry/Security/SafeMarkdownModel.cs", "string text = Label(PlainText(image), MaxBadgeText);", "string text = PlainText(image);", "a badge's text of any length"),
+    # Each version's source (feat/frogpkg-ui item 6): the Frog-Source header checked before it is kept and shown
+    ("M250", "Froglet.Packages/FrogSources.cs", "text is { Length: > 0 and <= MaxTag } && TagShape().IsMatch(text) &&", "text is { Length: > 0 and <= MaxTag } &&", "a tag of any characters kept and shown"),
+    ("M251", "Froglet.Packages/FrogSources.cs", "text is { Length: 40 or 64 } && text.All(", "text is not null && text.All(", "a commit of any length kept"),
+    ("M252", "Froglet.Registry/RegistryService.cs", "FrogSources.FromHeader(sourceHeader) ??\n            throw new RegistryException(400, $\"The {FrogSources.Header} header is malformed.\");", "FrogSources.FromHeader(sourceHeader);", "a malformed source published silently"),
 ]
 
 

@@ -1,0 +1,15 @@
+class LoadError extends Error {
+    String path = ""
+    Int line = 0
+    init(path: String, line: Int) {
+        this.code = "LOAD"
+        this.message = path + ", line " + str(line)
+        this.path = path
+        this.line = line
+    }
+}
+try {
+    throw LoadError("level.json", 12)
+} catch (error: LoadError) {
+    print(error.code, "/", error.message, "/", error.line)
+}

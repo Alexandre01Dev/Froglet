@@ -1,0 +1,4 @@
+import counter.{next};
+
+print("top-level code of the test file")
+assert(next() == 1)

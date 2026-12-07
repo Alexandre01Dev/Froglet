@@ -1,0 +1,32 @@
+/// One file of a package shown in its Code tab: a head with its path, language, lines and size, then the numbered
+/// lines, coloured by its language when the server knows it (Web/Highlight), or plain. Shared by the pages of
+/// published packages and of packages that ship with Froglet.
+include std.dom;
+include std.ui;
+include "site.moss" as s;
+include model as m;
+import parts.{Empty};
+import markdown.{Tokens};
+
+fun CodeFacts(code: m.CodeView): String {
+    if (code.language == "") { return code.lines + " lines · " + code.size; }
+    return code.language + " · " + code.lines + " lines · " + code.size;
+}
+
+export fun Shown(code: m.CodeView): List<Node> {
+    var out: List<Node> = [];
+    if (code.state == "binary") {
+        out.add(Empty("Not shown", "This file is not text; it is in the archive."));
+        return out;
+    }
+    out.add(<div class={s.codeHead}><span class={s.mono}>{code.path}</span><span class={s.muted}>{CodeFacts(code)}</span></div>);
+    if (code.coloured) {
+        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{Tokens(code.tokens)}</code></pre></div>);
+    } else {
+        out.add(<div class={s.codeFile}><pre class={s.codeFilePre(gutter: true)} aria-hidden="true">{code.numbers}</pre><pre class={s.codeFilePre(text: true)}><code class={s.preCode}>{code.text}</code></pre></div>);
+    }
+    if (code.cut != "") {
+        out.add(<p class={s.muted}>Cut after {code.cut}: the whole file is in the archive.</p>);
+    }
+    return out;
+}

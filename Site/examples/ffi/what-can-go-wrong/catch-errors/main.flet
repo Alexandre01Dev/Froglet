@@ -1,0 +1,12 @@
+extern "no_such_lib_doc" fun nope(): Int32
+extern "c" {
+    fun missing_sym(): Int32 as "froglet_no_such_symbol_xyz"
+    fun getenv_strict(name: String): String as "getenv"
+    fun strlen(text: String): UInt64
+}
+
+try { nope(); } catch (e) { print(e.code); }
+try { missing_sym(); } catch (e) { print(e.code); }
+try { getenv_strict("FROGLET_DOC_NO_SUCH_VAR"); } catch (e) { print(e.code); }
+List<UInt8> withNul = [97, 0, 98];
+try { strlen(fromUtf8(withNul)); } catch (e) { print(e.code); }

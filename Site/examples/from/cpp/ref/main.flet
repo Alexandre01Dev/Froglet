@@ -1,0 +1,18 @@
+// void grow(int& size, int by): ref at the parameter and at the call.
+fun grow(ref size: Int, by: Int) {
+    size += by
+}
+
+var size = 10
+grow(ref size, 5)
+print(size)
+
+// ref var is a local reference, like int& middle = values[1], inside a function.
+fun setMiddle(values: List<Int>, value: Int) {
+    ref var middle = values[1]
+    middle = value
+}
+
+List<Int> values = [1, 2, 3]
+setMiddle(values, 20)
+print(values)

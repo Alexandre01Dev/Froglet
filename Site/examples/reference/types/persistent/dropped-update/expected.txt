@@ -1,0 +1,7 @@
+error FLET1259: 'add' returns a new PersistentList and leaves this one unchanged, so dropping its result does nothing. Keep it: value = value.add(...).
+  --> main.flet:2:1
+  |
+2 | history.add("move")
+  | ^^^^^^^^^^^^^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

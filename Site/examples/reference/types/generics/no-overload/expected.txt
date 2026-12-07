@@ -1,0 +1,7 @@
+error FLET1445: Function 'show' is generic, so it cannot be overloaded yet: give the other declaration another name.
+  --> main.flet:2:5
+  |
+2 | fun show<T>(a: T, b: T): String { return "two" }
+  |     ^^^^
+error: Compilation failed: 1 error
+  → frog explain FLET1445 shows why, with an example and its fix.

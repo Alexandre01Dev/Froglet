@@ -1,0 +1,31 @@
+// Percent-encode each byte of the UTF-8 that is not a letter, a digit or one of - . _ ~
+fun encodeComponent(text: String): String {
+    var hex = "0123456789ABCDEF"
+    var safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    var result = ""
+    for (b in toUtf8(text)) {
+        var c = fromUtf8([b])
+        if (b < 128 && safe.contains(c)) {
+            result += c
+        } else {
+            result += "%" + hex.substring(b / 16, 1) + hex.substring(b % 16, 1)
+        }
+    }
+    return result
+}
+
+fun withQuery(url: String, parameters: Map<String, String>): String {
+    var result = url
+    var separator = "?"
+    for (name in parameters) {
+        result += separator + encodeComponent(name) + "=" + encodeComponent(parameters[name])
+        separator = "&"
+    }
+    return result
+}
+
+Map<String, String> parameters = {}
+parameters["q"] = "frogs & toads"
+parameters["lang"] = "fr"
+parameters["near"] = "étang"
+print(withQuery("https://api.example.org/search", parameters))

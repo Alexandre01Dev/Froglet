@@ -1,0 +1,5 @@
+project tools {
+    include std
+    platforms desktop
+    capability process "Runs system commands for the examples."
+}

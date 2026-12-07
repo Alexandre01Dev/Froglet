@@ -153,3 +153,35 @@ M225 killed by 1 test(s): AnAdministrator_HoldsASkillBackDirectly_AndTheIndexSay
 M226 killed by 1 test(s): AnAdministrator_HoldsASkillBackDirectly_AndTheIndexSaysSo — a released skill released again (Froglet.Registry/Store/Repository.AiSkills.cs, 11 s)
 M227 killed by 1 test(s): MalformedLocksAreRejected(json: "{\"formatVersion\": 1, \"packages\": {\"a\": {\"ve"···) — aiSkills read from a format 1 lock (Froglet/ProjectSystem/FletDependencyLock.cs, 27 s)
 M228 killed by 3 test(s): APublishedSkill_IsListedInTheIndex_ReviewedInTheApi_AndServedAsPlainText; TheComponentsScriptsKeepTheFramesIsolated; TokensAreStoredOnlyAsTheirHash — the sandbox asked for and not given (Froglet.Registry/Web/WebAuth.cs, 40 s)
+
+# Code colouring, 2026-12-06 (numbered M186 to M193 on its branch) (PC, Windows): 8/8 killed
+M229 killed by 1 test(s): PastItsBudgetTheRestIsPlain — a publisher's file coloured for as long as it takes (Froglet.Registry/Web/Highlight/Tokenizer.cs, 29 s)
+M230 killed by 1 test(s): PastItsBudgetTheRestIsPlain — lines of any length matched against every pattern (Froglet.Registry/Web/Highlight/Tokenizer.cs, 30 s)
+M231 killed by 2 test(s): HostileTextStaysWholeAndEndsInTime; BadGrammarsEndToo — a grammar's pattern backtracks without a timeout (Froglet.Registry/Web/Highlight/Grammar.cs, 28 s)
+M232 killed by 1 test(s): BadGrammarsEndToo — a rule matching nothing loops for ever (Froglet.Registry/Web/Highlight/Tokenizer.cs, 29 s)
+M233 killed (the test host crashed) — a capture scanning itself recurses without bound (Froglet.Registry/Web/Highlight/Tokenizer.cs, 19 s)
+M234 killed by 1 test(s): PastItsBudgetTheRestIsPlain — a text of any size coloured (Froglet.Registry/Web/Highlight/CodeHighlighter.cs, 79 s)
+M235 killed (the test host crashed) — Froglet's lexer on a 1 MB stack: nested interpolations end the process (Froglet.Registry/Web/Ui.cs, 39 s)
+M236 killed by 1 test(s): EachLanguageColoursItsPiecesAsTheirKind(id: "shell", code: "echo \"hi $USER\" # done\nif — \G matches wherever a search starts (rules never close) (Froglet.Registry/Web/Highlight/Tokenizer.cs, 20 s)
+
+# Package page side card, 2026-12-06 (PC, Windows; judged by RichPageTests): 4/4 killed
+M237 killed by 1 test(s): TheSideCardLinksTheRepositoryAndHomepageOnlyWhenTheyAreWebAddresses — a repository or homepage of any scheme followed (Froglet.Registry/Web/Pages.cs, 32 s)
+M238 killed by 1 test(s): ANewVersionSaysWhichCommandsItAddsOrDropsAndWhatItsSandboxGains — an update whose commands reach further says nothing (Froglet.Registry/Web/Pages.cs, 28 s)
+M239 killed by 1 test(s): ANewVersionSaysWhichCommandsItAddsOrDropsAndWhatItsSandboxGains — an update's new commands not said (Froglet.Registry/Web/Pages.cs, 31 s)
+M240 killed by 1 test(s): NativeCodeIsSaidAtTheTopOfThePage — native code not said (Froglet.Registry/Web/Pages.cs, 164 s)
+
+# Frogdoc Markdown, 2026-12-06 (PC, Windows; judged by FrogdocMarkdownTests): 9/9 killed
+M241 killed by 3 test(s): png", path: null); png", path: null); png", path: null) — an asset path climbing out with '..' (Froglet.Registry/Web/Pages.cs, 36 s)
+M242 killed by 2 test(s): png", path: null); png", path: null) — an asset path with a scheme, a query or a backslash (Froglet.Registry/Web/Pages.cs, 14 s)
+M243 killed by 1 test(s): AnAssetIsServedInertAndForGoodOnlyWhenItsBytesAreAnImage — an asset served by its name whatever its bytes (Froglet.Registry/Web/Pages.cs, 13 s)
+M244 killed by 1 test(s): AnAssetIsServedInertAndForGoodOnlyWhenItsBytesAreAnImage — an asset of any size read and served (Froglet.Registry/Web/Pages.cs, 13 s)
+M245 killed by 1 test(s): TheReadmeShowsThePackagesOwnImagesAndLinksEveryOther — a README shows an image of any size (Froglet.Registry/Web/Pages.cs, 11 s)
+M246 killed by 1 test(s): ADocumentShowsAtMostItsShareOfImagesAndLinksTheRest — a document shows any number of images (Froglet.Registry/Security/SafeMarkdown.cs, 11 s)
+M247 killed by 1 test(s): AnAssetIsServedInertAndForGoodOnlyWhenItsBytesAreAnImage — a package's images never cached (Froglet.Registry/Web/WebAuth.cs, 11 s)
+M248 killed by 1 test(s): AGroupThatIsNotOnlyTabsOrHasTooManyIsShownAsItsContent — a tab group of any size (Froglet.Registry/Security/SafeMarkdownModel.cs, 11 s)
+M249 killed by 1 test(s): ABadgeIsDrawnFromItsTextAndFetchesNothing — a badge's text of any length (Froglet.Registry/Security/SafeMarkdownModel.cs, 12 s)
+
+# Each version's source, 2026-12-06 (PC, Windows; judged by VersionSourceTests): 3/3 killed
+M250 killed by 1 test(s): AMalformedSourceIsRefused(header: "tag=<script>") — a tag of any characters kept and shown (Froglet.Packages/FrogSources.cs, 80 s)
+M251 killed by 1 test(s): AMalformedSourceIsRefused(header: "commit=abc") — a commit of any length kept (Froglet.Packages/FrogSources.cs, 54 s)
+M252 killed by 3 test(s): AMalformedSourceIsRefused(header: "tag=<script>"); AMalformedSourceIsRefused(header: "commit=abc"); AMalformedSourceIsRefused(header: "branch=main") — a malformed source published silently (Froglet.Registry/RegistryService.cs, 82 s)

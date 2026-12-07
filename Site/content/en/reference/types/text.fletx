@@ -1,0 +1,100 @@
+// covers: lang.strings.display types.string-semantics
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview", "reference/lexical/strings"]}>
+        <p>
+            <code>String</code> is immutable Unicode text, held as UTF-16 code units. Froglet has no separate character
+            type: a character is a String of one code unit, or two for a character outside the Basic Multilingual
+            Plane. Literals and interpolation are in <Xref page="reference/lexical/strings">String literals and interpolation</Xref>;
+            the members (<code>substring</code>, <code>indexOf</code>, <code>replace</code> and the others)
+            in <Xref page="std/core">std: core</Xref>.
+        </p>
+
+        <h2>The String type</h2>
+        <ul>
+            <li>A String is a value: <code>==</code> compares the code units, and a String is a map key by its
+                content. Two Strings that look the same may differ: <code>{"\"e\\u0301\""}</code>, an e and a
+                combining accent, is not <code>"é"</code>. No normalisation is done.</li>
+            <li>It never changes. <code>+</code> and the members that seem to edit it return a new String.
+                Its <code>length</code> cannot be assigned.</li>
+            <li><code>length</code> counts UTF-16 code units: <code>"é".length</code> is 1, an emoji's is 2.</li>
+            <li><code>+</code> joins two Strings and nothing else: a String and a number
+                is <Diag code="FLET1224"/> (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
+            <li>A String has no default value: a <code>String</code> declared without an initializer
+                is <Diag code="FLET1234"/>. Write <code>""</code>, or use <code>String?</code>.</li>
+            <li>An empty String is false in a condition (<Xref page="reference/types/bool">Bool</Xref>).</li>
+        </ul>
+        <Example id="reference/types/text/strings"/>
+
+        <h2>No Char type</h2>
+        <p>
+            <code>Char</code> is not a type (<Diag code="FLET1214"/>), and a single quote does not start a literal
+            (<Diag code="FLET1001"/>). <code>text.substring(i, 1)</code> gives the code unit at <code>i</code> as a String.
+        </p>
+        <Example id="reference/types/text/no-char"/>
+        <Example id="reference/types/text/characters"/>
+
+        <h2>What a String does not do</h2>
+        <ul>
+            <li><strong>Indexing.</strong> <code>text[i]</code> compiles and stops the program
+                with <Diag code="FLET2503"/>; an indexed assignment too.</li>
+            <li><strong>Iteration.</strong> <code>for (c in text)</code> is <Diag code="FLET1219"/>.</li>
+            <li><strong>Ordering.</strong> <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code> on
+                Strings are <Diag code="FLET1224"/>, and there is no <code>compareTo</code>. A <code>SortedSet</code> or
+                a <code>SortedMap</code> orders String keys by UTF-16 code unit
+                (<Xref page="reference/types/collections">Collections</Xref>).</li>
+            <li><strong>Splitting and parsing.</strong> There is no <code>split</code> and no function that reads a
+                number; loop with <code>indexOf</code> and <code>substring</code>.</li>
+        </ul>
+        <Example id="reference/types/text/no-index"/>
+        <Example id="reference/types/text/no-iteration"/>
+        <Example id="reference/types/text/no-ordering"/>
+        <Example id="reference/types/text/ordering"/>
+        <Planned>
+            Indexing a String is planned; how it counts (code units or characters) is not decided.
+        </Planned>
+
+        <h2>Display</h2>
+        <p>
+            <code>print</code>, <code>str</code>, <code>String(x)</code> and interpolation turn a value into text the same way:
+        </p>
+        <table>
+            <thead><tr><th>Value</th><th>Text</th></tr></thead>
+            <tbody>
+                <tr><td><code>null</code></td><td><code>null</code> (in interpolation; <code>print</code> and <code>str</code> refuse a nullable argument, <Diag code="FLET1216"/>)</td></tr>
+                <tr><td>a String</td><td>itself, without quotes</td></tr>
+                <tr><td>an Int</td><td>its digits</td></tr>
+                <tr><td>a Float</td><td>the shortest text that reads back as the same value, in the invariant culture: <code>2</code>, <code>0.30000000000000004</code>, <code>1E+17</code>, <code>1E-05</code>, <code>-0</code>, <code>NaN</code>, <code>Infinity</code></td></tr>
+                <tr><td>a Bool</td><td><code>true</code>, <code>false</code></td></tr>
+                <tr><td>a record</td><td><code>Point(1, 2)</code>: the name and the field values in order</td></tr>
+                <tr><td>an enum value</td><td><code>Off</code>, <code>Level(3)</code>: the variant without the enum's name</td></tr>
+                <tr><td>an object</td><td>its <code>toString()</code>, else <code>&lt;Name #id&gt;</code></td></tr>
+                <tr><td>a List, a Map</td><td><code>[1, 2]</code>, <code>{"{k: v}"}</code>; the other collections with their name, <code>{"Set{1}"}</code>, <code>{"Deque[1]"}</code></td></tr>
+                <tr><td>a Duration, an Angle</td><td>the seconds or radians, as a Float</td></tr>
+                <tr><td>a Length</td><td>its number and unit: <code>32px</code>, <code>50%</code></td></tr>
+                <tr><td><code>Ok</code>, <code>Err</code>, an Error</td><td><code>Ok(1)</code>, <code>Err(x)</code>, <code>Error(FLET4000): message</code></td></tr>
+                <tr><td>a function</td><td><code>&lt;function&gt;</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>print</code> writes its arguments separated by one space, then a line break.
+        </p>
+        <Example id="reference/types/text/display"/>
+        <Warning>
+            The display of a String is cut after 16 370 code units, and <code>&lt;output-limit&gt;</code> is
+            appended. This applies to <code>str</code> and to interpolation too, so <code>{"\"\${text}\""}</code> of a longer String
+            is not the same String. Join long Strings with <code>+</code>.
+        </Warning>
+        <Example id="reference/types/text/output-limit"/>
+
+        <h2>Tiers</h2>
+        <ul>
+            <li>VM and typed IL: a String is a .NET string; every example above gives the same output on both.</li>
+            <li>native C: a String is UTF-16 code units, stored one byte per unit while every unit fits in one; the
+                lengths and the display are the VM's.</li>
+            <li>web: a String is a JavaScript string, also UTF-16, so lengths agree.</li>
+        </ul>
+    </Page>;
+}

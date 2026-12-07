@@ -181,12 +181,15 @@ internal sealed partial class TypedBytecodeLowerer(
 
         IlValueType?[] localTypes = new IlValueType?[function.LocalCount];
         IlValueType?[] globalTypes = (IlValueType?[])initialGlobals.Clone();
+        HashSet<IlValueType?[]> seenGlobals = new(ReferenceEqualityComparer.Instance);
         foreach (FlowState? state in states)
         {
             if (state is null)
                 continue;
             for (int index = 0; index < state.Locals.Length; index++)
                 localTypes[index] ??= state.Locals[index];
+            if (!seenGlobals.Add(state.Globals))
+                continue;
             for (int index = 0; index < state.Globals.Length; index++)
                 globalTypes[index] ??= state.Globals[index];
         }
@@ -472,7 +475,7 @@ internal sealed partial class TypedBytecodeLowerer(
                     }
                     storedGlobalType = existingGlobalType;
                 }
-                state.Globals[instruction.Operand] = storedGlobalType;
+                state.SetGlobal(instruction.Operand, storedGlobalType);
                 break;
             case OpCode.CreateLocalReference:
                 if (!TryGetLocal(function, instruction, state, out IlValueType referencedLocal, out failureReason))
@@ -1069,6 +1072,15 @@ internal sealed partial class TypedBytecodeLowerer(
                     return false;
                 }
                 state.Stack.Add(GetIteratedType(iteratedType));
+                break;
+            case OpCode.GetIterationValue:
+                // As GetIterationItem, the value of the entry instead of its key.
+                if (!TryPopMany(function, instruction, state, 2, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out IlValueType mapType, out failureReason))
+                {
+                    return false;
+                }
+                state.Stack.Add(GetIterationValueType(mapType));
                 break;
             case OpCode.CheckRangeStep:
                 if (!TryPeek(function, instruction, state, out IlValueType rangeStep, out failureReason))
@@ -1927,11 +1939,13 @@ internal sealed partial class TypedBytecodeLowerer(
                 return false;
             }
         }
-        for (int index = 0; index < existing.Globals.Length; index++)
+        // States sharing their globals agree on every one of them.
+        for (int index = 0; !ReferenceEquals(existing.Globals, incoming.Globals) && index < existing.Globals.Length;
+             index++)
         {
             if (existing.Globals[index] is null && incoming.Globals[index] is IlValueType incomingGlobal)
             {
-                existing.Globals[index] = incomingGlobal;
+                existing.SetGlobal(index, incomingGlobal);
                 pending.Enqueue(instructionIndex);
             }
             else if (incoming.Globals[index] is not null && existing.Globals[index] != incoming.Globals[index])
@@ -2248,6 +2262,17 @@ internal sealed partial class TypedBytecodeLowerer(
         }
         return GetIndexedType(receiverType);
     }
+
+    /// <summary>
+    /// What the value of <c>for (key, value in map)</c> binds: what <c>map[key]</c> gives, for a receiver typed as
+    /// a map; dynamic for anything else, which the operation itself checks.
+    /// </summary>
+    private IlValueType GetIterationValueType(IlValueType receiverType) =>
+        receiverType.DynamicTypeName is { } receiver &&
+        (FletTypeFacts.TryGetMapTypes(receiver, out _, out _) ||
+         FletTypeFacts.TryGetKeyedCollectionType(receiver, out _, out _, out _))
+            ? GetIndexedType(receiverType)
+            : IlValueType.Dynamic;
 
     private static IlValueType InferCommonDynamicType(IEnumerable<IlValueType> types)
     {

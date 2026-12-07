@@ -1,0 +1,5 @@
+leak:   growing
+steady: flat
+noisy:  noisy
+freed:  shrinking
+once:   unknown

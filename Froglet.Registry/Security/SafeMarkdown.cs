@@ -36,7 +36,16 @@ public static partial class SafeMarkdown
         .UseEmphasisExtras()
         .UseTaskLists()
         .UseAutoIdentifiers(Markdig.Extensions.AutoIdentifiers.AutoIdentifierOptions.GitHub)
+        // Frogdoc Markdown (Docs/FROGDOC-MARKDOWN.md): GitHub's alerts as admonitions, ::: containers for tabs.
+        .UseAlertBlocks()
+        .UseCustomContainers()
         .Build();
+
+    /// <summary>The most images a document shows; past them, an image is a link to it.</summary>
+    public const int MaxImages = 32;
+
+    /// <summary>The address of a badge (Docs/FROGDOC-MARKDOWN.md, « Badges »): drawn by the page, nothing fetched.</summary>
+    internal const string BadgeScheme = "badge:";
 
     /// <summary><c>[`json.quote`]</c> → <c>[`json.quote`](sym:json.quote)</c>, outside fenced code blocks.</summary>
     internal static string SymbolShortcuts(string markdown)
@@ -57,15 +66,20 @@ public static partial class SafeMarkdown
 
     private static void Neutralize(MarkdownObject root, MarkdownLinks? links)
     {
+        int images = 0;
         foreach (MarkdownObject node in root.Descendants().ToArray())
         {
             switch (node)
             {
+                case LinkInline { IsImage: true } badge when badge.Url?.StartsWith(BadgeScheme, StringComparison.Ordinal) == true:
+                    // Drawn by the page from its text (ModelBuilder): no address is ever followed or fetched.
+                    break;
                 case LinkInline { IsImage: true } image:
-                    if (links?.Image?.Invoke(image.Url ?? "") is { } local)
+                    if (images < MaxImages && links?.Image?.Invoke(image.Url ?? "") is { } local)
                     {
                         // An image the package ships, served by the registry itself: shown.
                         image.Url = local;
+                        images++;
                         break;
                     }
                     // Anything else becomes a link to it, with its alt text as the label.
@@ -94,8 +108,11 @@ public static partial class SafeMarkdown
                 case FencedCodeBlock fenced when fenced.Info is "froglet" or "flet" &&
                                                  (fenced.Arguments ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("run"):
                     // Marked here, in the tree; turned into a runnable example after the output is checked. The
-                    // surface is a closed choice: only "console" exists, anything else is shown as not runnable here.
+                    // surface is a closed choice: only "console" exists, anything else is shown as not runnable here. A frog
+                    // command run on the block (frog=…) is code with its output, never run by the page.
                     fenced.Info = "froglet";
+                    if (FrogRunnableExamples.IsCommand(fenced.Arguments ?? ""))
+                        break;
                     fenced.GetAttributes().AddClass(FrogRunnableExamples.SurfaceOf(fenced.Arguments ?? "") == "console" ? "runnable" : "runnable-elsewhere");
                     if (!FrogRunnableExamples.ShowsValues(fenced.Arguments ?? ""))
                         fenced.GetAttributes().AddClass("values-off");
@@ -155,6 +172,12 @@ public sealed record MarkdownLinks(
 {
     /// <summary>The package version a page's <c>froglet run</c> examples run against, and whether they can.</summary>
     public RunnableExample? Runnable { get; init; }
+
+    /// <summary>
+    /// What the page knows of the version, for badges without text (<c>![](badge:version)</c>): <c>version</c>,
+    /// <c>license</c>, <c>downloads</c>. A badge naming anything else shows nothing.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Facts { get; init; }
 }
 
 /// <summary>A package version whose examples may run in the reader's browser, or the reason they cannot.</summary>

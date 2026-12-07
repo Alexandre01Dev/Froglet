@@ -1,0 +1,7 @@
+error FLET1424: Type 'Animal' is not an interface.
+  --> main.flet:6:14
+  |
+6 | class Frog : Animal {
+  |              ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

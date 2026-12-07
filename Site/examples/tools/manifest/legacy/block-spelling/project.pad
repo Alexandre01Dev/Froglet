@@ -1,0 +1,4 @@
+project weather {
+    include std
+    author "A. Writer"
+}

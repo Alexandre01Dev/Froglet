@@ -39,8 +39,11 @@ export fun App(): Node {
         <h2>Order and iteration</h2>
         <p>
             A map keeps its keys in the order they were first inserted. <code>for (key in map)</code> visits the keys
-            in that order; read the value with <code>map[key]</code>. Removing a key and adding it again puts it at the
-            end. Removal takes constant time and never reorders the others.
+            in that order, and <code>for (key, value in map)</code> visits each key with its value, read in place
+            without looking the key up again. Neither allocates, so both are allowed in real-time code; changing the
+            map inside the loop stops it with FLET2504. Two names over a list or a set are FLET1473: they yield one
+            item per step. Removing a key and adding it again puts it at the end. Removal takes constant time and
+            never reorders the others.
         </p>
         <Example id="book/ch08-02-maps-and-sets/map-iterate"/>
         <p>

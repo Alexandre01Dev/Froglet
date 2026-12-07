@@ -1,0 +1,1 @@
+{ "id": "reference/names/modules/same-type-name", "expectCodes": ["FLET1310"], "expectExit": 1 }

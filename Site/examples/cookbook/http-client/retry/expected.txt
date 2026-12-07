@@ -1,0 +1,5 @@
+attempt 1 failed: 'curl' exited with code 7.
+attempt 2 failed: 'curl' exited with code 7.
+attempt 3 failed: 'curl' exited with code 7.
+gave up
+[{"id":2,"text":"buy \u0022fresh\u0022 flies","done":false}]

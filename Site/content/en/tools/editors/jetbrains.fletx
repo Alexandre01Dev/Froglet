@@ -1,0 +1,48 @@
+// covers: editors.jetbrains editors.jetbrains.csharp-binding-navigation editors.jetbrains.debugging
+// covers: editors.jetbrains.editing-basics editors.jetbrains.file-types editors.jetbrains.formatting
+// covers: editors.jetbrains.generate editors.jetbrains.highlighting editors.jetbrains.intentions
+// covers: editors.jetbrains.live-templates editors.jetbrains.lsp-client editors.jetbrains.moss
+// covers: editors.jetbrains.plugin editors.jetbrains.project-pad editors.jetbrains.readme-stale-features
+// covers: editors.jetbrains.readonly-interfaces editors.jetbrains.run
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview"]}>
+        <p>The JetBrains plugin (id <code>dev.frogengine.froglet</code>, display name <em>Froglet Language</em>, version 0.9.0, Java 21) targets Rider 2025.3 (IntelliJ Platform build <code>253</code> to <code>253.*</code>). Because it uses JetBrains' native <code>com.intellij.platform.lsp</code> API (and depends on <code>com.intellij.modules.ultimate</code>), it works in commercial IDEs such as Rider and IntelliJ IDEA Ultimate, not in Community editions or Android Studio.</p>
+        <Note>The plugin's 86 Gradle tests pass, but it has not been verified interactively in a running Rider window yet. In addition, the plugin's own README still lists older client-side completion, parameter info, documentation, find usages, rename and annotator classes that were deleted when the plugin moved to <code>froglet-lsp</code>; those features now come from the language server.</Note>
+
+        <h2>Installing and building</h2>
+        <p>Build the plugin archive from the repository (pass <code>-PlocalIdePath=&lt;Rider.app&gt;</code> to reuse a local Rider install instead of downloading Rider 2025.3):</p>
+        <Code text={"./gradlew test buildPlugin"}/>
+        <p>In Rider or IntelliJ IDEA Ultimate, open <em>Settings</em> &gt; <em>Plugins</em> &gt; gear icon &gt; <em>Install Plugin from Disk...</em>, select <code>Editors/JetBrains/build/distributions/froglet-jetbrains-0.9.0.zip</code>, and restart the IDE.</p>
+
+        <h2>Connecting to froglet-lsp</h2>
+        <p><code>FrogletLspServerSupportProvider</code> starts one project-wide <code>froglet-lsp</code> instance from <code>user.home</code> (UTF-8) when you open a served file (<code>.flet</code>, <code>.fleti</code>, <code>.fletx</code>, <code>.pad</code>, <code>project.pad</code>, <code>froglet.fletproj</code>, target variants, <code>.moss</code>, <code>.dlg</code>). The plugin has no settings UI; it locates the server via JVM system properties (<em>Help</em> &gt; <em>Edit Custom VM Options</em>) and the environment:</p>
+        <ol>
+            <li>JVM system property <code>-Dfroglet.lsp.path=&lt;path&gt;</code> (<code>.dll</code> runs through <code>dotnet</code>).</li>
+            <li><code>FROGLET_LSP</code> environment variable.</li>
+            <li>An executable named <code>froglet-lsp</code> on absolute <code>PATH</code> entries.</li>
+            <li>A repository build inside the opened project only when <code>-Dfroglet.lsp.allowRepositoryBuild=true</code> is set.</li>
+        </ol>
+        <Code text={"# Help > Edit Custom VM Options\n-Dfroglet.lsp.path=/path/to/froglet-lsp/FrogletLanguageServer.dll"}/>
+        <Warning>The JetBrains locator searches <code>PATH</code> only for the bare name <code>froglet-lsp</code> (it does not append <code>.exe</code> or <code>.cmd</code> and does not look for <code>FrogletLanguageServer</code>). On Windows, set <code>-Dfroglet.lsp.path</code> or <code>FROGLET_LSP</code> explicitly. The plugin bundles no server, does not read a login-shell <code>PATH</code>, does not check the server's version, and logs a warning only to <code>idea.log</code> when no server is found.</Warning>
+
+        <h2>File types, highlighting and editing</h2>
+        <ul>
+            <li><strong>File types:</strong> <em>Froglet</em> (<code>.flet</code>, <code>.fletx</code>), <em>Froglet Interface</em> (<code>.fleti</code>), <em>Froglet Project</em> (<code>.pad</code>, <code>project.pad</code>, <code>froglet.fletproj</code>), and <em>MOSS</em> (<code>.moss</code>), each with a permissive PSI parser. There is no <code>.dlg</code> file type even though the LSP provider lists <code>.dlg</code>.</li>
+            <li><strong>Fallback highlighting and Color Settings:</strong> lexer-based highlighting covers Froglet and <code>FrogletProject</code> before semantic tokens arrive. <em>Settings</em> &gt; <em>Editor</em> &gt; <em>Color Scheme</em> &gt; <em>Froglet</em> exposes 13 configurable attribute keys (keywords, booleans, <code>null</code>, types, numbers, strings, comments, operators, braces, parentheses, punctuation and bad characters).</li>
+            <li><strong>Commenting, braces and formatting:</strong> line (<code>//</code>) and block (<code>/* */</code>) commenting and <code>{"{ } ( ) [ ]"}</code> brace matching work in Froglet files. <em>Code</em> &gt; <em>Reformat Code</em> formats Froglet with four-space block indentation, continuation indentation in parentheses, operator and punctuation spacing, and a zero-space range operator; the Code Style page exposes assignment and logical operator spacing options.</li>
+            <li><strong>Intentions (<code>Alt+Enter</code>):</strong> <em>Add unambiguous Froglet type annotation</em> (for literal or <code>createSprite(...)</code> initializers) and <em>Create Froglet class/interface '&lt;Name&gt;'</em> (appends an empty declaration when an undeclared name appears in an <code>extends</code> or <code>implements</code> list).</li>
+            <li><strong>Generate menu (<code>Alt+Insert</code>):</strong> <em>Froglet Class Member</em> inside a class generates a field-aware <code>init(...)</code> constructor, <code>toString(): String</code>, paired <code>equals</code>/<code>hashCode</code> (or the missing companion), or all missing value hooks; <em>Froglet Declaration</em> outside a class generates a class, abstract class, interface or function. Suppressing <code>equals</code>/<code>hashCode</code> when an ancestor declares them or inside interfaces (<Diag code="FLET1439"/>, <Diag code="FLET1440"/>) is not implemented yet.</li>
+            <li><strong>Live templates:</strong> although the plugin README mentions live templates, <code>plugin.xml</code> registers no live templates and no Froglet completion contributor.</li>
+            <li><strong>C# binding navigation:</strong> in Rider, a <code>gotoDeclarationHandler</code> navigates from exported Froglet entry classes and typed exported globals to their generated <code>PlayerFlet</code> and <code>GetPlayer</code> members in <code>FrogletBindings.g.cs</code> when Rider exposes the generated source.</li>
+            <li><strong><code>project.pad</code> and MOSS:</strong> for <code>FrogletProject</code>, the plugin keeps line-format highlighting, <code>include</code>/<code>feature</code>/<code>startup</code> completion, navigation to <code>.fleti</code> and startup files, and an annotator reporting <Diag code="FLET1505"/> startup errors alongside the server's LSP support. <code>.moss</code> has an experimental permissive lexer (intentionally leaving typed <code>//</code> comments uncoloured); use <em>Override File Type</em> &gt; <em>CSS</em> or reassign <code>*.moss</code> in <em>Settings</em> &gt; <em>Editor</em> &gt; <em>File Types</em> for standard CSS.</li>
+            <li><strong>Read-only <code>.fleti</code> interfaces:</strong> <code>FrogletInterfaceWritingAccessProvider</code> marks every <code>.fleti</code> file non-writable with the message <em>Froglet interface declarations are generated and read-only</em>. Because it does not call <code>froglet/contractAccess</code> yet, user-owned <code>.fleti</code> contracts are currently read-only in JetBrains IDEs too.</li>
+        </ul>
+
+        <h2>Running and debugging</h2>
+        <p><em>Run Froglet File...</em> (action <code>Froglet.RunFile</code>, in the <em>Run</em> menu and editor context menu, no default shortcut) opens a modal dialog with fields for execution mode (VM or IL), startup target (<em>Use manifest startup</em>, <em>Root</em>, <em>Function</em>, <em>Event</em>), function name, qualified event name, scalar arguments (one per line), IL instruction budget (<em>Off</em>, <em>Safe</em> or <em>Exact</em>), maximum instructions, and window width, height and title. It requires a <code>Core/Core.csproj</code> in a parent folder (there is no <code>frog run</code> fallback) and runs <code>dotnet run --project &lt;Core.csproj&gt; -- &lt;file&gt; --mode vm|il ...</code> in the Run tool window.</p>
+        <Planned>The JetBrains platform LSP API has no Debug Adapter Protocol client, so the plugin ships no debug run configuration. As an unverified workaround, install the third-party LSP4IJ plugin and point its generic <em>Debug Adapter Protocol</em> run configuration at <code>frog debug</code> with launch arguments <code>{"{\"type\":\"froglet\",\"request\":\"launch\",\"program\":\"<file.flet>\"}"}</code>. See <Xref page="tools/editors/debugger">The debugger</Xref>.</Planned>
+    </Page>;
+}

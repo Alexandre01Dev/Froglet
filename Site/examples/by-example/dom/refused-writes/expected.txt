@@ -1,0 +1,5 @@
+a title: done
+FLET3305: The attribute onclick is refused (event handler attributes and srcdoc).
+FLET3305: The URL of href is refused (script and non-raster data: URLs).
+FLET3305: A script element cannot be created.
+markup as text: done

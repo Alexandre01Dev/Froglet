@@ -1,0 +1,30 @@
+import std.sync.{ Semaphore, Permit }
+
+// Six uploads, at most two at a time: a permit is taken before each and given back after.
+var slots = Semaphore(2)
+var running = 0
+var most = 0
+
+fun upload(name: String, size: Int): String {
+    using var permit = await slots.acquire() {
+        running += 1
+        most = max(most, running)
+        await sleep(size * 100ms)
+        running -= 1
+    }
+    return name
+}
+
+fun main() {
+    List<Future<String>> uploads = []
+    var sizes = [3, 1, 1, 2, 1, 1]
+    for (i in 0..sizes.length) {
+        uploads.add(upload("file${i + 1}", sizes[i]))
+    }
+    for (u in uploads) {
+        print("uploaded", await u)
+    }
+    print("at most", most, "at once")
+}
+
+main().detach()

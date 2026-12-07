@@ -1,0 +1,5 @@
+t=10 a fly passes
+t=10 the wind rises
+t=20 the frog jumps
+t=25 the frog lands
+t=30 the heron lands

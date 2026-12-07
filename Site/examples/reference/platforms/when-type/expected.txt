@@ -1,0 +1,7 @@
+error FLET1299: The arms of a 'when platform' value have one type: 'Int' at line 2, 'String' here.
+  --> main.flet:3:16
+  |
+3 |     desktop => "four"
+  |                ^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

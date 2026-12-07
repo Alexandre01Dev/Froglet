@@ -1,0 +1,1 @@
+{ "id": "reference/names/modules/path-include-empty", "expectCodes": ["FLET1190"], "expectExit": 1 }

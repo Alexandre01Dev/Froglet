@@ -1,0 +1,2 @@
+// No 'include http;' here: the manifest includes it in every file.
+print(escapeHtml("<b>bold</b>"));

@@ -254,7 +254,8 @@ internal sealed class CLoopFacts
                     appendOnly = false;
                     break;
 
-                case OpCode.GetIterationVersion or OpCode.GetIterationCount or OpCode.GetIterationItem:
+                case OpCode.GetIterationVersion or OpCode.GetIterationCount or OpCode.GetIterationItem
+                    or OpCode.GetIterationValue:
                 {
                     calm = false;
                     appendOnly = false;

@@ -55,7 +55,8 @@ public sealed partial class Lexer
 
     private Lexer SubLexer(int start, int limit)
     {
-        Lexer lexer = new(_source, start, limit) { _isRoot = false };
+        // The interpolation depth carries on, so that markup between two interpolations does not start it again.
+        Lexer lexer = new(_source, start, limit, _interpolationDepth) { _isRoot = false };
         lexer.EnableMarkup(Markup);
         return lexer;
     }

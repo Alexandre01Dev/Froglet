@@ -1,0 +1,4 @@
+error FLET1920: Nothing follows the parallel loop of a @gpu function: every iteration is independent, and the end of the computation is not ordered.
+  --> main.flet:9:5
+error FLET1929: 'sum' is declared outside the parallel loop: all iterations would write it at the same time (a race). Declare it inside the loop, or write the result into a list at the iteration's index.
+  --> main.flet:7:9

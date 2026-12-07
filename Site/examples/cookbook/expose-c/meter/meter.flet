@@ -1,0 +1,21 @@
+export class RateMeter {
+    var limit: Int;
+    var used: Int = 0;
+
+    init(limit: Int) {
+        this.limit = limit;
+    }
+
+    fun tryTake(amount: Int): Bool {
+        if (amount < 0 || this.used + amount > this.limit) {
+            return false;
+        }
+        this.used = this.used + amount;
+        return true;
+    }
+
+    @symbol("meter_reset_window")
+    fun reset(): Void {
+        this.used = 0;
+    }
+}

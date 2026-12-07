@@ -1,0 +1,13 @@
+error FLET1987: 'values' cannot move: it is a parameter, so the caller may still hold the value. A value moves only from a local this function created (a literal, a constructor, a slice, a value received from a worker) and has not stored, passed or captured since: move such a value, or move a copy ('var copy = values[:];', then 'move copy').
+  --> main.flet:3:38
+  |
+3 |     var worker = Worker.spawn(total, move values)    // a parameter: the caller still holds it
+  |                                      ^^^^^^^^^^^
+
+error FLET1987: 'numbers' cannot move: 'numbers' was stored, passed or returned on line 8, so another reference to its value may exist. A value moves only from a local this function created (a literal, a constructor, a slice, a value received from a worker) and has not stored, passed or captured since: move such a value, or move a copy ('var copy = numbers[:];', then 'move copy').
+  --> main.flet:9:38
+  |
+9 |     var worker = Worker.spawn(total, move numbers)   // alias still refers to it
+  |                                      ^^^^^^^^^^^^
+error: Compilation failed: 2 errors
+  → frog explain FLET1987 shows why, with an example and its fix.

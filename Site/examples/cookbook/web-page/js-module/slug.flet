@@ -1,0 +1,20 @@
+export fun slugify(title: String): String {
+    const lowered = title.trim().toLower();
+    var out = "";
+    var lastDash = true;
+    const allowed = "abcdefghijklmnopqrstuvwxyz0123456789";
+    for (i in 0..lowered.length) {
+        const ch = lowered.substring(i, 1);
+        if (allowed.contains(ch)) {
+            out = out + ch;
+            lastDash = false;
+        } else if (!lastDash) {
+            out = out + "-";
+            lastDash = true;
+        }
+    }
+    if (out.endsWith("-")) {
+        out = out.substring(0, out.length - 1);
+    }
+    return out;
+}
