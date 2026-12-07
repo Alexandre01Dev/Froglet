@@ -37,16 +37,31 @@ internal static class FrogIdeLauncher
                  (ide.Executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
                   ide.Executable.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)))
         {
-            string comspec = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
-            start = new ProcessStartInfo(comspec)
+            if (DirectProgram(ide.Executable) is { } program)
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = fullDirectory
-            };
-            start.ArgumentList.Add("/c");
-            start.ArgumentList.Add(ide.Executable);
-            start.ArgumentList.Add(fullDirectory);
+                // The editor's own program, as its Start menu entry runs it: no command interpreter reads the folder.
+                start = new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = fullDirectory };
+                start.ArgumentList.Add(fullDirectory);
+            }
+            else
+            {
+                // cmd /c reads & | < > ^ % ! and parentheses even in a folder name without a space.
+                if (FrogIdeSafety.HasCmdMetacharacter(fullDirectory) || FrogIdeSafety.HasCmdMetacharacter(ide.Executable, allowParentheses: true))
+                {
+                    throw new FrogPackageException($"{ide.Name} is started through cmd.exe, which would read part of '{fullDirectory}' as commands.",
+                        "Open the folder from the editor, or move the project to a folder whose name has none of & | < > ^ % ! ( ) \".");
+                }
+                string comspec = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+                start = new ProcessStartInfo(comspec)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = fullDirectory
+                };
+                start.ArgumentList.Add("/c");
+                start.ArgumentList.Add(ide.Executable);
+                start.ArgumentList.Add(fullDirectory);
+            }
         }
         else
         {
@@ -62,5 +77,26 @@ internal static class FrogIdeLauncher
         {
             throw new FrogPackageException($"Could not open {ide.Name}: {exception.Message}");
         }
+    }
+
+    /// <summary>
+    /// The program a VS Code family launcher (<c>…\bin\code.cmd</c>) belongs to, which opens a folder given on its command
+    /// line: <c>…\Code.exe</c>, one folder up. Null for any other <c>.cmd</c>.
+    /// </summary>
+    private static string? DirectProgram(string launcher)
+    {
+        string? bin = Path.GetDirectoryName(launcher);
+        if (bin is null || !string.Equals(Path.GetFileName(bin), "bin", StringComparison.OrdinalIgnoreCase) || Path.GetDirectoryName(bin) is not { } install)
+            return null;
+        string? program = Path.GetFileNameWithoutExtension(launcher).ToLowerInvariant() switch
+        {
+            "code" => "Code.exe",
+            "cursor" => "Cursor.exe",
+            "windsurf" => "Windsurf.exe",
+            "codium" => "VSCodium.exe",
+            _ => null
+        };
+        string? full = program is null ? null : Path.Combine(install, program);
+        return full is not null && File.Exists(full) ? full : null;
     }
 }

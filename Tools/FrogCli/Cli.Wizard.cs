@@ -315,7 +315,7 @@ internal sealed partial class Cli
                 {
                     throw new FrogPackageException(
                         $"Extension '{extItem.Entry.Record.Id}' has a generator script '{generator}' that requires trust confirmation.",
-                        "Confirm in the project window or pass `--trust-generator` / `--yes`.");
+                        "Run frog new in a terminal and answer, or pass `--trust-generator` / `--yes` there: the project window cannot confirm a generator for you.");
                 }
                 Prompter ask = new(_out, Console.In);
                 if (!ask.YesNo($"Trust and run generator '{generator}' from '{extItem.Entry.Record.Name}'?",
@@ -366,7 +366,11 @@ internal sealed partial class Cli
             (exit, dependencyError) = await AddInside(directory, spec.Dependencies);
 
         if (exit == 0 && !_args.Flag("no-open") && _args.Value("open") is { } openIde)
-            FrogIdeLauncher.Launch(RequireIde(openIde), directory);
+        {
+            FrogDetectedIde ide = RequireIde(openIde);
+            ApproveExtensionIde(ide);
+            FrogIdeLauncher.Launch(ide, directory);
+        }
 
         if (_args.Flag("json"))
         {
@@ -376,6 +380,34 @@ internal sealed partial class Cli
         }
         ReportCreation(spec, directory, created, requested, dependencyError);
         return exit;
+    }
+
+    /// <summary>
+    /// An IDE an extension declares is started only once the user has said so, here, for this program: the extension chose
+    /// where to look, and what it found runs with the user's rights. The answer is kept in <c>~/.frog/config</c>
+    /// (<c>ide-trust.&lt;extension&gt;.&lt;ide&gt;</c> = the program) and holds for that program only. Neither <c>--yes</c> nor
+    /// a window can give it: without a terminal frog refuses and says how.
+    /// </summary>
+    private void ApproveExtensionIde(FrogDetectedIde ide)
+    {
+        if (!ide.Source.StartsWith("ext:", StringComparison.Ordinal) || ide.Executable is null)
+            return;
+        string extension = ide.Source["ext:".Length..];
+        string key = $"ide-trust.{extension}.{ide.Id}";
+        FrogUserConfig config = FrogUserConfig.Load();
+        if (string.Equals(config.Get(key), ide.Executable, StringComparison.Ordinal))
+            return;
+        if (!CanAsk)
+        {
+            throw new FrogPackageException(
+                $"The extension '{extension}' starts '{ide.Executable}' as {ide.Name}, and you have not allowed that yet.",
+                $"Allow it once, in a terminal: frog config open-ide {ide.Id}");
+        }
+        Prompter ask = new(_out, Console.In);
+        if (!ask.YesNo($"The extension '{extension}' wants to start {ide.Executable} ({ide.Name}). Allow it?",
+                "Only this program, from this extension. It runs with your rights.", @default: false))
+            throw new FrogPackageException($"{ide.Name} was not started.");
+        config.Set(key, ide.Executable);
     }
 
     private static FrogDetectedIde RequireIde(string id)

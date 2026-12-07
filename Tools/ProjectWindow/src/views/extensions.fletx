@@ -199,7 +199,7 @@ fun Actions(): Node {
         {if (st.inspection() != null) <span class={s.grow}></span>}
         {if (st.inspection() != null) <button type="button" class={s.button(primary: true)} disabled={st.busy()} onClick={fun(e: Event) { st.install(); }}>Trust and install</button>}
         {if (isInstalledPick()) <button type="button" class={s.button} onClick={fun(e: Event) { st.toggleExtension(st.extPicked()); }}>{if (isEnabled(st.extPicked())) "Disable" else "Enable"}</button>}
-        {if (isInstalledPick()) <button type="button" class={s.button} onClick={fun(e: Event) { st.changeExtension("update", st.extPicked()); }}>Update</button>}
+        {if (isInstalledPick()) <button type="button" class={s.button} onClick={fun(e: Event) { st.reviewUpdate(st.extPicked()); }}>Update</button>}
         {if (isInstalledPick()) <span class={s.grow}></span>}
         {if (isInstalledPick()) <button type="button" class={s.button} onClick={fun(e: Event) { st.changeExtension("remove", st.extPicked()); }}>Remove</button>}
         {if (isHitPick()) <button type="button" class={s.button(primary: true)} onClick={fun(e: Event) { st.inspect(st.extPicked()); }}>Review</button>}

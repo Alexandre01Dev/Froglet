@@ -74,7 +74,7 @@ public static class FrogIdeDetectorService
         {
             if (!seen.Add(detector.Id))
                 continue;
-            if (Detect(detector, "core") is { Available: true } found)
+            if (Detect(detector, "core", trusted: true) is { Available: true } found)
                 result.Add(found);
         }
 
@@ -84,7 +84,7 @@ public static class FrogIdeDetectorService
             {
                 if (!seen.Add(detector.Id))
                     continue;
-                if (Detect(detector, $"ext:{extension.Id}") is { Available: true } found)
+                if (Detect(detector, $"ext:{extension.Id}", trusted: false) is { Available: true } found)
                     result.Add(found);
             }
         }
@@ -109,7 +109,11 @@ public static class FrogIdeDetectorService
             Source: "core");
     }
 
-    private static FrogDetectedIde? Detect(FrogIdeDetector detector, string source)
+    /// <summary>
+    /// <paramref name="trusted"/> is false for an extension's detector: what it finds must be an installed program
+    /// (<see cref="FrogIdeSafety"/>), never a file the extension itself carries or can write.
+    /// </summary>
+    private static FrogDetectedIde? Detect(FrogIdeDetector detector, string source, bool trusted)
     {
         if (!MatchesPlatform(detector.Platforms))
             return null;
@@ -117,7 +121,7 @@ public static class FrogIdeDetectorService
         string? executable = null;
         foreach (string command in detector.Commands)
         {
-            if (ResolveCommand(command) is { } found)
+            if (ResolveCommand(command) is { } found && (trusted || FrogIdeSafety.IsSafeExtensionTarget(found, viaPath: true)))
             {
                 executable = found;
                 break;
@@ -128,7 +132,7 @@ public static class FrogIdeDetectorService
         {
             foreach (string pattern in detector.Paths)
             {
-                if (ResolveGlobPath(pattern) is { } found)
+                if (ResolveGlobPath(pattern) is { } found && (trusted || FrogIdeSafety.IsSafeExtensionTarget(found, viaPath: false)))
                 {
                     executable = found;
                     break;
@@ -140,7 +144,7 @@ public static class FrogIdeDetectorService
         {
             foreach (string key in detector.RegistryKeys)
             {
-                if (ResolveRegistryPath(key) is { } found)
+                if (ResolveRegistryPath(key) is { } found && (trusted || FrogIdeSafety.IsSafeExtensionTarget(found, viaPath: false)))
                 {
                     executable = found;
                     break;

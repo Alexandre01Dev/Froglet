@@ -31,8 +31,11 @@ internal static class FrogProjectWindow
     /// </summary>
     public static IEnumerable<string> Candidates(string? fromEnvironment, string? frog, string? froglight)
     {
-        if (!string.IsNullOrWhiteSpace(fromEnvironment))
-            yield return Path.GetFullPath(fromEnvironment);
+        // A developer's FROG_PROJECT_WINDOW (FROG_DEV=1) comes first; otherwise what is installed with frog does, and the
+        // variable only fills in where nothing is.
+        string? chosen = string.IsNullOrWhiteSpace(fromEnvironment) ? null : Path.GetFullPath(fromEnvironment);
+        if (chosen is not null && IsDevelopment)
+            yield return chosen;
         if (frog is not null && Path.GetDirectoryName(frog) is { } frogFolder)
             yield return Path.Combine(frogFolder, FolderName);
         if (froglight is not null && Path.GetDirectoryName(froglight) is { } froglightFolder)
@@ -40,7 +43,12 @@ internal static class FrogProjectWindow
         yield return Path.Combine(FrogPaths.Home, FolderName);
         yield return Path.Combine(FrogToolchain.Bin, FolderName);
         yield return Path.Combine(FrogToolchain.Share, FolderName);
+        if (chosen is not null && !IsDevelopment)
+            yield return chosen;
     }
+
+    /// <summary>Whether this is a developer's run (<c>FROG_DEV=1</c>): the environment may then steer the project window.</summary>
+    public static bool IsDevelopment => Environment.GetEnvironmentVariable("FROG_DEV") == "1";
 
     public static string? FindSite(string? frog, string? froglight) =>
         Candidates(Environment.GetEnvironmentVariable("FROG_PROJECT_WINDOW"), frog, froglight).FirstOrDefault(IsSite);
@@ -48,8 +56,13 @@ internal static class FrogProjectWindow
     /// <summary>FrogLight: <c>FROG_FROGLIGHT</c>, then <c>froglight</c> on the PATH, then the one frog setup installed.</summary>
     public static string? FindFrogLight()
     {
-        if (Environment.GetEnvironmentVariable("FROG_FROGLIGHT") is { Length: > 0 } chosen)
+        // The one installed beside frog, unless a developer (FROG_DEV=1) points elsewhere.
+        string? beside = FrogExecutable() is { } self && Path.GetDirectoryName(self) is { } folder &&
+                         Path.Combine(folder, FrogToolchain.ExecutableName("froglight")) is { } sibling && File.Exists(sibling) ? sibling : null;
+        if (Environment.GetEnvironmentVariable("FROG_FROGLIGHT") is { Length: > 0 } chosen && (IsDevelopment || beside is null))
             return File.Exists(chosen) ? Path.GetFullPath(chosen) : null;
+        if (beside is not null)
+            return beside;
         if (FrogNativeTools.ResolveExecutable("froglight") is { } onPath)
             return onPath;
         string installed = Path.Combine(FrogToolchain.Bin, FrogToolchain.ExecutableName("froglight"));
@@ -224,8 +237,15 @@ internal sealed partial class Cli
         {
             UseShellExecute = false, WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true
         };
-        foreach (string argument in FrogProjectWindow.Arguments(site, frog, directory, mode, folder, name, result, projectRoot,
-                     Environment.GetEnvironmentVariable("FROG_PROJECT_WINDOW_ARGS")))
+        // FROG_PROJECT_WINDOW_ARGS comes after the fixed arguments, so it could replace --project-frog or the grants: only a
+        // developer (FROG_DEV=1) gets it.
+        string? extraArguments = Environment.GetEnvironmentVariable("FROG_PROJECT_WINDOW_ARGS");
+        if (!string.IsNullOrWhiteSpace(extraArguments) && !FrogProjectWindow.IsDevelopment)
+        {
+            Warn("FROG_PROJECT_WINDOW_ARGS is ignored unless FROG_DEV=1.");
+            extraArguments = null;
+        }
+        foreach (string argument in FrogProjectWindow.Arguments(site, frog, directory, mode, folder, name, result, projectRoot, extraArguments))
             start.ArgumentList.Add(argument);
         start.Environment.Remove("FROG_PROJECT_WINDOW_ARGS");
 

@@ -37,7 +37,7 @@ without it).
 | `schema(): Outcome` | `frog config schema` | the kinds of project and every setting, JSON |
 | `settings(): Outcome` | `frog config list --json` | the project's settings and values (mode `"config"` only) |
 | `apply(changes): Outcome` | `frog config apply --json`, `changes` on its input | the project's new state (mode `"config"` only) |
-| `create(spec): Outcome` | `frog new --from-json --json [folder]`, `spec` on its input | what was created (mode `"new"` only; the folder is the launcher's, never the page's) |
+| `create(spec): Outcome` | `frog new --from-json --json [folder]`, `spec` on its input | what was created (mode `"new"` only; the folder is the launcher's, never the page's: frog ignores the form's `location`, `trustGenerator` and Git dependencies unless `--trusted-form`, and puts the project under the folder it was started in or `--base-dir`) |
 | `close()` | nothing | closes the window; frog then says what was done |
 
 An `Outcome` is `exit` (frog's exit code), `output` (its standard output, JSON when it succeeded) and `error` (its
@@ -50,7 +50,7 @@ standard error). A run frog refused is an `Outcome` with a non-zero `exit`, not 
   shell), its arguments fixed by the verb, never taken from the page.
 - Runs it in the folder given by `--project-dir`, with the page's text on its standard input (64 KiB at most), its
   output bounded (4 MiB), stopped after 120 seconds, without a console window.
-- Writes one JSON line per successful `create` or `apply` to the file given by `--project-result`, which the
+- Writes one JSON line per successful `create`, `apply`, `library-add` or `extensions-*` run to the file given by `--project-result`, which the
   launching frog reads when the window closes to print what the terminal wizard prints.
 - Calls are synchronous: the window waits while frog runs.
 
@@ -70,7 +70,7 @@ grants `project` only to an app (`--app`), only by name on its command line, nev
 | `librarySearch(kind, query): Outcome` | `frog search --json [--kind k] [query]` | bundled packages and the registry's: `kind` is `""`, `libraries`, `extensions`, `packs` or `bundled` |
 | `libraryInfo(name): Outcome` | `frog info --json <name>` | one package: versions, license, dependencies, capabilities, modules |
 | `libraryAdd(spec): Outcome` | `frog add <name>[@range]` in the window's project | needs a project (config window, one frog found around its folder, or the one made here) |
-| `extensionsList()`, `extensionsSearch(q)`, `extensionsInspect(source)`, `extensionsInstall(source)`, `extensionsUpdate(id)`, `extensionsEnable(id)`, `extensionsDisable(id)`, `extensionsRemove(id)` | `frog extension <verb> --json …` (install and update with `--yes`) | the extension store |
+| `extensionsList()`, `extensionsSearch(q)`, `extensionsInspect(source)`, `extensionsInstall(source)`, `extensionsUpdate(id)`, `extensionsEnable(id)`, `extensionsDisable(id)`, `extensionsRemove(id)` | `frog extension <verb> --json …`; install is `frog extension install --yes --expect-integrity <integrity of the inspection> <name@version>`, update is `frog extension update --check --json <id>` to see the new version, then `frog extension update --yes --expect-integrity <integrity> <id>` | the extension store |
 | `pickFolder(default)`, `pickExtension()` | the system's dialogs | a folder, a `.frogpkg` file |
 | `openUrl(url)` | the system's browser | only `https://` addresses |
 
@@ -78,7 +78,13 @@ Arguments are validated before anything runs: a package or extension is `name` o
 lower-case letters, digits, `_`, `-` and `.`, never starting with `-`; a search query is one line that does not start
 with `-`. An extension is installed from a registry package name, or from a `.frogpkg` path the user chose in this
 window's file dialog (`pickExtension` remembers it): any other path or URL is refused. The window shows what the
-extension holds and asks for trust before it calls `extensionsInstall` (the host cannot ask: it passes `--yes`).
+extension holds (`frog extension inspect --json`, or `update --check --json` for an installed one) and asks for trust
+before it calls `extensionsInstall` or `extensionsUpdate`; the host cannot ask, so it passes `--yes` with
+`--expect-integrity` set to the integrity of what the window showed, and frog refuses `--yes` on a registry package
+without one and anything that is not exactly that archive. An update is for one extension. A registry archive is also
+checked against its index (its integrity, its signature) before it is unpacked. An IDE an extension declares is listed
+only if it is an installed program (never a file of the extension), and is started only after the user allowed it, in a
+terminal (`frog config open-ide <id>` asks); the window cannot.
 
 ## Decision Q25 (answered by the user on 7 December 2026: yes)
 

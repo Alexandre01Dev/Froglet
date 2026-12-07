@@ -32,6 +32,7 @@ internal sealed partial class Cli
             string targetDir = _args.Value("root") is { } explicitRoot ? Path.GetFullPath(explicitRoot) : Environment.CurrentDirectory;
             FrogDetectedIde ide = FrogIdeDetectorService.Find(ideId)
                 ?? throw new FrogPackageException($"IDE '{ideId}' was not found.");
+            ApproveExtensionIde(ide);
             FrogIdeLauncher.Launch(ide, targetDir);
             return 0;
         }

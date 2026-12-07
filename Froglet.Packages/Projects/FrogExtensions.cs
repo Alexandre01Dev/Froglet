@@ -145,10 +145,16 @@ public static class FrogExtensions
         LoadAll(out _).FirstOrDefault(entry => entry.Record.Id == id);
 
     /// <summary>Inspects a <c>.frogpkg</c> archive bytes in a staging folder; caller must dispose/clean <see cref="FrogExtensionInspection.StagingDirectory"/> if not committed.</summary>
-    public static FrogExtensionInspection InspectArchive(byte[] archiveBytes, string source, string? registry = null)
+    public static FrogExtensionInspection InspectArchive(byte[] archiveBytes, string source, string? registry = null, string? expectedIntegrity = null)
     {
         if (archiveBytes.Length > FrogArchive.MaxArchiveBytes)
             throw new FrogPackageException($"The extension archive is larger than {FrogFormat.Bytes(FrogArchive.MaxArchiveBytes)}.");
+        if (expectedIntegrity is not null && !string.Equals(FrogArchive.Integrity(archiveBytes), expectedIntegrity, StringComparison.Ordinal))
+        {
+            throw new FrogPackageException(
+                $"The extension '{source}' is not the one that was inspected: its integrity is {FrogArchive.Integrity(archiveBytes)}, expected {expectedIntegrity}.",
+                "Nothing was installed. Inspect it again and confirm what it holds.");
+        }
 
         Directory.CreateDirectory(StoreDirectory);
         string staging = Path.Combine(StoreDirectory, ".staging-" + Guid.NewGuid().ToString("N")[..10]);
@@ -168,7 +174,8 @@ public static class FrogExtensions
     }
 
     /// <summary>Inspects a local <c>.frogpkg</c> file or a package downloaded from <paramref name="registry"/>.</summary>
-    public static async Task<FrogExtensionInspection> InspectSourceAsync(string source, IFrogRegistry? registry, CancellationToken cancellationToken = default)
+    public static async Task<FrogExtensionInspection> InspectSourceAsync(string source, IFrogRegistry? registry, CancellationToken cancellationToken = default,
+        string? expectedIntegrity = null)
     {
         if (IsLocalArchive(source))
         {
@@ -179,14 +186,27 @@ public static class FrogExtensions
             if (length > FrogArchive.MaxArchiveBytes)
                 throw new FrogPackageException($"The extension archive is larger than {FrogFormat.Bytes(FrogArchive.MaxArchiveBytes)}.");
             byte[] bytes = await File.ReadAllBytesAsync(full, cancellationToken);
-            return InspectArchive(bytes, full, registry: null);
+            return InspectArchive(bytes, full, registry: null, expectedIntegrity);
         }
         if (registry is null)
             throw new FrogPackageException($"'{source}' is not a local .frogpkg file and no registry is configured.");
 
-        (string packageName, string? version) = await ResolveVersionAsync(registry, source, cancellationToken);
+        (string packageName, string version, FrogPublishedVersion published) = await ResolveVersionAsync(registry, source, cancellationToken);
         byte[] downloaded = await registry.DownloadAsync(packageName, version, cancellationToken);
-        return InspectArchive(downloaded, $"{packageName}@{version}", registry.Location);
+        // As a package's archive is checked before it is unpacked (FrogInstaller): what the index says, and the publisher's signature.
+        string actual = FrogArchive.Integrity(downloaded);
+        if (!string.Equals(actual, published.Integrity, StringComparison.Ordinal))
+        {
+            throw new FrogPackageException(
+                $"The integrity of {packageName} {version} does not match: the registry served {actual}, its index says {published.Integrity}.",
+                "The extension may have been tampered with. Nothing was installed.");
+        }
+        if (published.Signature is { } signature && !FrogSignatures.Verify(signature, packageName, version, actual, out string? reason))
+        {
+            throw new FrogPackageException($"The registry signature of {packageName} {version} is invalid: {reason}.",
+                "Nothing was installed. The extension or the registry may have been tampered with.");
+        }
+        return InspectArchive(downloaded, $"{packageName}@{version}", registry.Location, expectedIntegrity);
     }
 
     /// <summary>Commits an inspected extension into <c>~/.frog/extensions/&lt;id&gt;</c> and enables it.</summary>
@@ -303,13 +323,16 @@ public static class FrogExtensions
         return existing ?? new FrogExtensionRecord(id, id, "", "0.0.0", "", folder, null, "", false, false, false, "");
     }
 
-    /// <summary>Whether <paramref name="source"/> refers to a local archive file rather than a registry package name.</summary>
+    /// <summary>
+    /// Whether <paramref name="source"/> refers to a local archive file rather than a registry package name: by how it is
+    /// written (a <c>.frogpkg</c> or <c>.zip</c>, or a path), never because a file of that name happens to exist here.
+    /// </summary>
     public static bool IsLocalArchive(string source) =>
         source.EndsWith(ArchiveExtension, StringComparison.OrdinalIgnoreCase) ||
         source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
         source.Contains(Path.DirectorySeparatorChar) ||
         source.Contains('/') ||
-        File.Exists(source);
+        source.Contains('\\');
 
     /// <summary>A raster <c>data:image/png;base64,…</c> URI for an extension image if it is a PNG, else null.</summary>
     public static string? PngDataUri(FrogExtensionManifest manifest, string? relative)
@@ -322,7 +345,7 @@ public static class FrogExtensions
         return "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(full));
     }
 
-    private static async Task<(string Package, string Version)> ResolveVersionAsync(IFrogRegistry registry, string spec, CancellationToken cancellationToken)
+    private static async Task<(string Package, string Version, FrogPublishedVersion Published)> ResolveVersionAsync(IFrogRegistry registry, string spec, CancellationToken cancellationToken)
     {
         int at = spec.IndexOf('@');
         string name = at < 0 ? spec.Trim() : spec[..at].Trim();
@@ -331,23 +354,23 @@ public static class FrogExtensions
             throw new FrogPackageException($"'{spec}' is not a package name (owner.name) or a local .frogpkg file.");
         FrogPackageIndex index = await registry.GetIndexAsync(name, cancellationToken)
             ?? throw new FrogPackageException($"Extension package '{name}' was not found in {registry.Location}.");
-        List<(string Version, FletSemanticVersion Semver)> available = [];
+        List<(FrogPublishedVersion Entry, FletSemanticVersion Semver)> available = [];
         foreach (FrogPublishedVersion entry in index.Versions.Where(version => !version.Yanked))
         {
             if (FletSemanticVersion.TryParse(entry.Version, out FletSemanticVersion? parsed) && parsed is not null)
-                available.Add((entry.Version, parsed));
+                available.Add((entry, parsed));
         }
         if (available.Count == 0)
             throw new FrogPackageException($"No un-yanked version of '{name}' is published in {registry.Location}.");
         available.Sort((a, b) => b.Semver.CompareTo(a.Semver));
         if (string.IsNullOrEmpty(wantedRange))
-            return (name, available[0].Version);
+            return (name, available[0].Entry.Version, available[0].Entry);
         if (!FletVersionRange.TryParse(wantedRange, out FletVersionRange? range) || range is null)
             throw new FrogPackageException($"'{wantedRange}' is not a valid version range.");
-        foreach ((string version, FletSemanticVersion semver) in available)
+        foreach ((FrogPublishedVersion entry, FletSemanticVersion semver) in available)
         {
             if (range.IsSatisfiedBy(semver))
-                return (name, version);
+                return (name, entry.Version, entry);
         }
         throw new FrogPackageException($"No version of '{name}' satisfies '{wantedRange}'.");
     }
@@ -382,7 +405,7 @@ public static class FrogExtensions
         if (zip.Entries.Count > FrogArchive.MaxEntries)
             throw new FrogPackageException($"The extension archive has more than {FrogArchive.MaxEntries} entries.");
 
-        long totalBytes = 0;
+        long totalBytes = 0, actualBytes = 0;
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         foreach (ZipArchiveEntry entry in zip.Entries)
         {
@@ -390,7 +413,7 @@ public static class FrogExtensions
             if (normalized.EndsWith('/'))
                 continue;
             string[] segments = normalized.Split('/');
-            if (Path.IsPathRooted(normalized) || segments.Any(segment => segment is "" or "." or ".."))
+            if (Path.IsPathRooted(normalized) || segments.Any(segment => segment is "" or "." or ".." || !IsPlainName(segment)))
                 throw new FrogPackageException($"The extension archive holds an unsafe path '{entry.FullName}'.");
             if (!seen.Add(normalized))
                 throw new FrogPackageException($"The extension archive holds a duplicate entry '{entry.FullName}'.");
@@ -407,16 +430,40 @@ public static class FrogExtensions
             using Stream input = entry.Open();
             using FileStream output = File.Create(target);
             byte[] buffer = new byte[81920];
+            // What is written is counted, over every entry: an entry's declared length is only what the archive says.
             long copied = 0;
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
             {
                 copied += read;
-                if (copied > FrogArchive.MaxExtractedBytes)
-                    throw new FrogPackageException($"The extension archive exceeds {FrogFormat.Bytes(FrogArchive.MaxExtractedBytes)} unpacked.");
+                actualBytes += read;
+                if (copied > entry.Length || actualBytes > FrogArchive.MaxExtractedBytes)
+                    throw new FrogPackageException($"The extension archive exceeds {FrogFormat.Bytes(FrogArchive.MaxExtractedBytes)} unpacked" +
+                        (copied > entry.Length ? $" ('{entry.FullName}' is larger than it says)." : "."));
                 output.Write(buffer, 0, read);
             }
         }
+    }
+
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³"
+    };
+
+    /// <summary>
+    /// Whether one part of an archive path is a name every platform keeps as it is: not a Windows device name (<c>CON</c>,
+    /// <c>NUL.txt</c>), no <c>:</c> (an alternate data stream, a drive), no character Windows refuses, no trailing dot or space.
+    /// </summary>
+    public static bool IsPlainName(string segment)
+    {
+        if (segment.Length == 0 || segment.Length > 255 || segment[^1] is '.' or ' ')
+            return false;
+        if (segment.Any(character => char.IsControl(character) || character is ':' or '<' or '>' or '"' or '|' or '?' or '*' or '\\'))
+            return false;
+        int dot = segment.IndexOf('.');
+        return !ReservedNames.Contains(dot < 0 ? segment : segment[..dot].TrimEnd(' '));
     }
 
     private static List<FrogExtensionRecord> EnsureRecordFor(string id)

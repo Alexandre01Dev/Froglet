@@ -445,16 +445,13 @@ export fun chooseExtensionFile() {
 
 /// Installs what was inspected: the user trusted it.
 export fun install() {
-    const source = extPicked();
-    if (source == "") { return; }
-    var installed = "";
     const checked = inspection();
-    if (checked != null) {
-        const seen: Inspection = checked;
-        installed = seen.id;
-    }
+    if (checked == null) { return; }
+    const seen: Inspection = checked;
+    const installed = seen.id;
     setBusy(true);
-    const done = project.extensionsInstall(source);
+    // Exactly what was shown: its source (name@version, or the file) and the integrity frog computed for it.
+    const done = project.extensionsInstall(seen.source, seen.integrity);
     setBusy(false);
     if (done.exit != 0) {
         setExtNote(failureOf(done.error, done.output));
@@ -467,13 +464,26 @@ export fun install() {
     if (mode() == "new") { loadCatalog(); }
 }
 
-/// Enables, disables or removes an installed extension, or updates one ("" updates them all).
+/// Shows what the newest version of an installed extension holds, as an install does: nothing is updated until it is trusted
+/// (install() then writes that version over the old one). An extension installed from a file has no registry to ask.
+export fun reviewUpdate(id: String) {
+    const e = extensionOf(id);
+    if (e == null) { return; }
+    const installed: Extension = e;
+    const at = installed.source.indexOf("@");
+    if (at <= 0) {
+        setExtNote("It was installed from a file: install a newer file to update it.");
+        return;
+    }
+    inspect(installed.source.substring(0, at));
+}
+
+/// Enables, disables or removes an installed extension.
 export fun changeExtension(verb: String, id: String) {
     setBusy(true);
     var done = project.extensionsEnable(id);
     if (verb == "disable") { done = project.extensionsDisable(id); }
     if (verb == "remove") { done = project.extensionsRemove(id); }
-    if (verb == "update") { done = project.extensionsUpdate(id); }
     setBusy(false);
     if (done.exit != 0) {
         setExtNote(failureOf(done.error, done.output));

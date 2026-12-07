@@ -55,6 +55,7 @@ for a script, a README or CI. The test suite checks that both give byte-for-byte
 | `--dep frogengine.gpu[@^1.2.0]` (repeatable) | packages added with `frog add` once it exists | none |
 | `--extension .toy` | a language package's file extension | `.<name>` |
 | `--json` | prints what was made as JSON | |
+| `--base-dir <folder>`, `--trusted-form` | with `--from-json`: the folder the project goes under (the one frog was started in by default); `--trusted-form` is for a script that owns its input and lets the JSON's `location`, `trustGenerator` and Git dependencies count (without it they are ignored or refused: the form is a window's page text) | |
 | `--from-json` | reads the answers as JSON on stdin (§4) | |
 | `--gui` | asks them in the project window instead (`frog config --gui` opens it on an existing project) | |
 
@@ -149,9 +150,12 @@ when they refuse. A tool should show `available: false` settings greyed out.
 ## 5. The project window
 
 `frog new --gui` and `frog config --gui` open the project window: a FLETX and MOSS app (`Tools/ProjectWindow`, no
-JavaScript) that FrogLight runs natively as a trusted app. frog looks for FrogLight in `FROG_FROGLIGHT`, on the PATH,
-then in `~/.frog/bin`, and for the window in `FROG_PROJECT_WINDOW`, then in a `project-window/` folder beside frog,
-beside FrogLight, in `~/.frog/bin` or `~/.frog/share`. FrogLight's release archive carries that folder
+JavaScript) that FrogLight runs natively as a trusted app. frog looks for FrogLight beside itself, then in
+`FROG_FROGLIGHT`, on the PATH, then in `~/.frog/bin`, and for the window in a `project-window/` folder beside frog,
+beside FrogLight, in `~/.frog` , `~/.frog/bin` or `~/.frog/share`, then in `FROG_PROJECT_WINDOW`. A developer's run
+(`FROG_DEV=1`) takes `FROG_FROGLIGHT` and `FROG_PROJECT_WINDOW` first and may add FrogLight arguments with
+`FROG_PROJECT_WINDOW_ARGS`; without `FROG_DEV=1` that variable is ignored (it comes after the fixed arguments, so it
+could replace the frog the bridge runs). FrogLight's release archive carries that folder
 (`build-release.sh --project-window <rid>=<site>`), so `frog setup --only froglight` installs it; `frog doctor` says
 whether it is there. Without FrogLight or the window, frog says so and the terminal wizard asks the same questions.
 

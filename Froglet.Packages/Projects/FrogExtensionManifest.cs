@@ -55,8 +55,18 @@ public sealed record FrogExtensionField(
             default:
                 if (text.Contains('\n') || text.Contains('\r'))
                     return $"{Label} is one line.";
-                if (Pattern is { } pattern && !pattern.IsMatch(text))
-                    return $"'{text}' is not a valid {Label.ToLowerInvariant()}.";
+                if (Pattern is { } pattern)
+                {
+                    try
+                    {
+                        if (!pattern.IsMatch(text))
+                            return $"'{text}' is not a valid {Label.ToLowerInvariant()}.";
+                    }
+                    catch (RegexMatchTimeoutException)
+                    {
+                        return $"'{text}' could not be checked as a {Label.ToLowerInvariant()}: the extension's pattern took too long.";
+                    }
+                }
                 return null;
         }
     }

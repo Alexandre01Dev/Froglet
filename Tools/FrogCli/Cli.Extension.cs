@@ -194,9 +194,10 @@ internal sealed partial class Cli
 
     private async Task<int> ExtensionInstall(string[] rest)
     {
-        string source = Single(rest, "frog extension install <file.frogpkg | owner.name[@range]> [--yes]");
+        string source = Single(rest, "frog extension install <file.frogpkg | owner.name[@range]> [--yes] [--expect-integrity <sha256:…>]");
         using RegistryScope? scope = FrogExtensions.IsLocalArchive(source) ? null : new RegistryScope(OpenRegistry(null));
-        FrogExtensionInspection inspection = await FrogExtensions.InspectSourceAsync(source, scope?.Registry);
+        string? expected = ExpectedIntegrity(registrySource: scope is not null);
+        FrogExtensionInspection inspection = await FrogExtensions.InspectSourceAsync(source, scope?.Registry, expectedIntegrity: expected);
         try
         {
             if (!_args.Flag("yes"))
@@ -244,8 +245,34 @@ internal sealed partial class Cli
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex IntegrityShape =
+        new("^sha256:[0-9a-f]{64}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.NonBacktracking);
+
+    /// <summary>
+    /// <c>--expect-integrity</c>: the integrity <c>frog extension inspect --json</c> showed, which what is installed must
+    /// have, so that what is installed is what was looked at. <c>--yes</c> on a registry package asks for it: a registry's
+    /// answer can change between the looking and the installing.
+    /// </summary>
+    private string? ExpectedIntegrity(bool registrySource)
+    {
+        string? expected = _args.Value("expect-integrity");
+        if (expected is not null && !IntegrityShape.IsMatch(expected))
+            throw new CliUsageException("--expect-integrity takes the integrity frog extension inspect --json shows: sha256: and 64 lower-case hex digits.");
+        if (expected is null && registrySource && _args.Flag("yes"))
+        {
+            throw new CliUsageException("--yes on a registry package needs --expect-integrity <integrity>, " +
+                                        "the one frog extension inspect <package>@<version> --json showed (or drop --yes and answer in a terminal).");
+        }
+        return expected;
+    }
+
     private async Task<int> ExtensionUpdate(string[] rest)
     {
+        string? expectedIntegrity = ExpectedIntegrity(registrySource: true);
+        if (_args.Flag("yes") && rest.Length != 1)
+            throw new CliUsageException("--yes updates one extension, whose new version was inspected: frog extension update <id> --yes --expect-integrity <integrity>.");
+        if (expectedIntegrity is not null && rest.Length != 1)
+            throw new CliUsageException("--expect-integrity is for one extension: frog extension update <id> --expect-integrity <integrity>.");
         IReadOnlyList<FrogExtensionEntry> all = FrogExtensions.LoadAll(out _);
         List<FrogExtensionEntry> targets;
         if (rest.Length == 0)
@@ -271,9 +298,24 @@ internal sealed partial class Cli
                 : entry.Record.Source;
             string location = _args.Value("registry") ?? entry.Record.Registry!;
             using RegistryScope scope = new(FrogRegistries.Open(location, null, Tokens, Warn));
-            FrogExtensionInspection inspection = await FrogExtensions.InspectSourceAsync(packageSpec, scope.Registry);
+            FrogExtensionInspection inspection = await FrogExtensions.InspectSourceAsync(packageSpec, scope.Registry, expectedIntegrity: expectedIntegrity);
             try
             {
+                if (_args.Flag("check"))
+                {
+                    // What the update would bring, to be confirmed (and pinned with --expect-integrity) before it is made.
+                    if (_args.Flag("json"))
+                    {
+                        bool current = inspection.Manifest.Version == entry.Record.Version && inspection.Integrity == entry.Record.Integrity;
+                        _out.Line(FormatJson(writer => WriteInspection(writer, inspection, entry.Record.Version, current)));
+                    }
+                    else
+                    {
+                        PrintTrustSummary(inspection);
+                    }
+                    FrogExtensions.CleanupInspection(inspection);
+                    return 0;
+                }
                 if (inspection.Manifest.Version == entry.Record.Version && inspection.Integrity == entry.Record.Integrity)
                 {
                     FrogExtensions.CleanupInspection(inspection);
@@ -388,11 +430,15 @@ internal sealed partial class Cli
             Warn(warning);
     }
 
-    private static void WriteInspection(Utf8JsonWriter writer, FrogExtensionInspection inspection)
+    private static void WriteInspection(Utf8JsonWriter writer, FrogExtensionInspection inspection, string? installedVersion = null, bool? upToDate = null)
     {
         FrogExtensionManifest manifest = inspection.Manifest;
         writer.WriteStartObject();
         writer.WriteNumber("version", FrogProjectJson.Version);
+        if (installedVersion is not null)
+            writer.WriteString("installedVersion", installedVersion);
+        if (upToDate is { } current)
+            writer.WriteBoolean("upToDate", current);
         writer.WriteString("id", manifest.Id);
         writer.WriteString("name", manifest.Name);
         writer.WriteString("publisher", manifest.Publisher);
@@ -436,6 +482,23 @@ internal sealed partial class Cli
             writer.WriteStartObject();
             writer.WriteString("id", field.Id);
             writer.WriteString("label", field.Label);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteStartArray("ideDetectors");
+        foreach (FrogIdeDetector detector in manifest.IdeDetectors)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", detector.Id);
+            writer.WriteString("name", detector.Name);
+            writer.WriteStartArray("commands");
+            foreach (string command in detector.Commands)
+                writer.WriteStringValue(command);
+            writer.WriteEndArray();
+            writer.WriteStartArray("paths");
+            foreach (string path in detector.Paths)
+                writer.WriteStringValue(path);
+            writer.WriteEndArray();
             writer.WriteEndObject();
         }
         writer.WriteEndArray();

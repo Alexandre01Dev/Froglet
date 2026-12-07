@@ -46,7 +46,9 @@ public static class ProjectApi
 /// <summary>
 /// <c>std.project</c>: frog's project window asks the frog that opened it to read, create and change a Froglet project
 /// (<c>frog config schema</c>, <c>frog config list --json</c>, <c>frog config apply --json</c>,
-/// <c>frog new --from-json --json</c>). <c>include std.project as project;</c> then <c>project.context()</c>.
+/// <c>frog new --from-json --json</c>), browse the catalogue and the registry (<c>frog new --catalog</c>,
+/// <c>frog search</c>, <c>frog info</c>, <c>frog add</c>), manage extensions (<c>frog extension …</c>) and open the project
+/// it made in an IDE (<c>frog config open-ide</c>). <c>include std.project as project;</c> then <c>project.context()</c>.
 /// </summary>
 /// <remarks>
 /// It stands for the <c>process</c> capability: it has a program started. It runs only where its host grants it:
@@ -137,11 +139,13 @@ public sealed class StandardProjectModule(FletBuildTarget target) : IFletGenerat
             /// `frog extension inspect --json <source>`: reads an extension's manifest before installing.
             export fun extensionsInspect(source: String): Outcome { return json.decode<Outcome>(ask("extensions-inspect", source)); }
 
-            /// `frog extension install --yes --json <source>`: installs an extension after confirmation.
-            export fun extensionsInstall(source: String): Outcome { return json.decode<Outcome>(ask("extensions-install", source)); }
+            /// `frog extension install --yes --json --expect-integrity <integrity> <source>`: installs the extension that was inspected,
+            /// and only that archive (`integrity` is the one `extensionsInspect` answered, `source` its `source`: the host reads both from the two lines).
+            export fun extensionsInstall(source: String, integrity: String): Outcome { return json.decode<Outcome>(ask("extensions-install", source + "\n" + integrity)); }
 
-            /// `frog extension update --yes --json [id]`: updates one or all registry-installed extensions.
-            export fun extensionsUpdate(id: String): Outcome { return json.decode<Outcome>(ask("extensions-update", id)); }
+            /// `frog extension update --yes --json --expect-integrity <integrity> <id>`: updates one registry-installed extension to the
+            /// version that was inspected (`extensionsInspect` of its package), and only that archive.
+            export fun extensionsUpdate(id: String, integrity: String): Outcome { return json.decode<Outcome>(ask("extensions-update", id + "\n" + integrity)); }
 
             /// `frog extension enable --json <id>`: enables an installed extension.
             export fun extensionsEnable(id: String): Outcome { return json.decode<Outcome>(ask("extensions-enable", id)); }

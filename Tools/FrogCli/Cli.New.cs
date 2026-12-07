@@ -43,7 +43,21 @@ internal sealed partial class Cli
         if (_args.Flag("from-json"))
         {
             FrogProjectSpec form = FrogProjectJson.ReadSpec(await ReadBoundedStdin(FrogProjectJson.MaxChangesBytes));
-            string baseDir = form.Location is { Length: > 0 } location ? Path.GetFullPath(location) : Environment.CurrentDirectory;
+            // The window's form is a page's text: where the project goes is the folder frog was started in (the launcher's),
+            // or --base-dir (which the host sets from a folder the user picked), never its "location"; it cannot confirm a
+            // generator for the user ("trustGenerator") or bring a Git source. A script that owns its input says --trusted-form.
+            string baseDir;
+            if (_args.Flag("trusted-form"))
+            {
+                baseDir = form.Location is { Length: > 0 } location ? Path.GetFullPath(location) : Environment.CurrentDirectory;
+            }
+            else
+            {
+                if (form.Dependencies.FirstOrDefault(FletGitSource.LooksLikeGit) is { } git)
+                    throw new CliUsageException($"'{git}': a project made from the window's form takes registry packages only (a script that owns its input passes --trusted-form).");
+                form = form with { Location = null, TrustGenerator = false };
+                baseDir = _args.Value("base-dir") is { Length: > 0 } picked ? Path.GetFullPath(picked) : Environment.CurrentDirectory;
+            }
             string folder = given ?? form.ShortName;
             string target = Path.GetFullPath(Path.Combine(baseDir, folder));
             CheckNewFolder(target, folder);
