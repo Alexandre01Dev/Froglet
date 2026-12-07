@@ -7,7 +7,9 @@
   cursor (its callers and callees, or its statements when the cursor is in its body; the panel's title names it),
   with the file's wires, the module and the project map in the panel's picker; a click opens a box's file at its
   line, and the panel takes the editor's theme. A pond with no editor page, or a page that stays silent, is said in
-  the panel (with the pond version and a Retry button), not left blank. One `pond view --serve` per project, started from the home folder and stopped with VS Code; never in an
+  the panel (with the pond version and a Retry button), not left blank.
+  pond's page must allow every ancestor of the panel's frame (rame-ancestors ... vscode-file://vscode-app): without it
+  VS Code's own window blocked the page, which showed as a blank panel. One `pond view --serve` per project, started from the home folder and stopped with VS Code; never in an
   untrusted folder, never with `--allow-native`. New setting `froglet.pond.path`. The protocol with the page and its
   shared cases are `Editors/PondEmbed/protocol-v1`.
 - The manifest is `project.pad` (Docs/MANIFEST.md): the language `froglet-project` covers `project.pad`, any `*.pad`
