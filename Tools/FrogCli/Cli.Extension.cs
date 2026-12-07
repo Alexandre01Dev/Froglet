@@ -98,14 +98,7 @@ internal sealed partial class Cli
             hits = [];
         }
 
-        // Prefer packages explicitly marked as extensions when querying broadly, or all matching hits.
-        List<FrogSearchHit> extensionHits = hits
-            .Where(hit => hit.Keywords?.Any(k => k.Contains("extension", StringComparison.OrdinalIgnoreCase) ||
-                                                 string.Equals(k, "frogpkg", StringComparison.OrdinalIgnoreCase)) == true ||
-                          hit.Name.Contains("extension", StringComparison.OrdinalIgnoreCase) ||
-                          (hit.Description?.Contains("frog-extension", StringComparison.OrdinalIgnoreCase) ?? false))
-            .ToList();
-        IReadOnlyList<FrogSearchHit> shown = extensionHits.Count > 0 ? extensionHits : hits;
+        IReadOnlyList<FrogSearchHit> shown = hits.Where(IsExtensionHit).ToList();
         HashSet<string> installed = FrogExtensions.LoadAll(out _).Select(entry => entry.Record.Id).ToHashSet(StringComparer.Ordinal);
 
         if (_args.Flag("json"))

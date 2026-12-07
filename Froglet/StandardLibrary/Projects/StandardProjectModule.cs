@@ -79,11 +79,11 @@ public sealed class StandardProjectModule(FletBuildTarget target) : IFletGenerat
         return include + $$"""
             include std.json as json;
 
-            /// What the window was opened for: `mode` is "new" (a project to create) or "config" (the project in
+            /// What the window was opened for: `mode` is "new" (a project to create), "browse" (extensions and libraries to find) or "config" (the project in
             /// `directory` to change); `directory` the folder frog was started in (the project's, for "config");
             /// `folder` the new project's folder when frog was given one (relative to `directory`), else "";
             /// `name` the name to suggest, else "".
-            export record Context { mode: String, directory: String, folder: String, name: String }
+            export record Context { mode: String, directory: String, folder: String, name: String, project: Bool? }
 
             /// What one run of frog said: its exit code (0 when it succeeded), its standard output (JSON when it
             /// succeeded) and its standard error (why it failed).
@@ -118,6 +118,15 @@ public sealed class StandardProjectModule(FletBuildTarget target) : IFletGenerat
 
             /// `frog new --from-json --json` with `spec` (the project's answers, JSON) on its input (mode "new").
             export fun create(spec: String): Outcome { return json.decode<Outcome>(ask("create", spec)); }
+
+            /// `frog search --json [--kind k] [query]`: bundled packages and the registry's (`kind` is "" for all, or libraries, extensions, packs, bundled).
+            export fun librarySearch(kind: String, query: String): Outcome { return json.decode<Outcome>(ask("library-search", kind + "\n" + query)); }
+
+            /// `frog info --json <package>`: one package's versions, license, dependencies, capabilities.
+            export fun libraryInfo(name: String): Outcome { return json.decode<Outcome>(ask("library-info", name)); }
+
+            /// `frog add <package>[@range]` in the window's project (a window opened in one, or after creating one).
+            export fun libraryAdd(spec: String): Outcome { return json.decode<Outcome>(ask("library-add", spec)); }
 
             /// `frog extension list --json`: installed extensions and any load warnings.
             export fun extensionsList(): Outcome { return json.decode<Outcome>(ask("extensions-list", "")); }

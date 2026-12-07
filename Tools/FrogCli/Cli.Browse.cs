@@ -151,6 +151,8 @@ internal sealed partial class Cli
                         writer.WriteStringValue(platform);
                     writer.WriteEndArray();
                     writer.WriteString("readme", BundledCatalog.ReadFile(bundled.Name, "README.md") ?? "");
+                    writer.WriteStartArray("dependencyList");
+                    writer.WriteEndArray();
                     writer.WriteStartArray("versions");
                     writer.WriteEndArray();
                     writer.WriteStartObject("dependencies");
@@ -211,6 +213,10 @@ internal sealed partial class Cli
                 foreach ((string dependency, string range) in latest.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                     writer.WriteString(dependency, range);
                 writer.WriteEndObject();
+                writer.WriteStartArray("dependencyList");
+                foreach ((string dependency, string range) in latest.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                    writer.WriteStringValue($"{dependency} {range}");
+                writer.WriteEndArray();
                 writer.WriteStartArray("versions");
                 foreach (FrogPublishedVersion version in index.Versions.OrderByDescending(item => item.SemanticVersion).Take(20))
                 {

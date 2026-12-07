@@ -1,0 +1,143 @@
+/// Libraries: the packages the toolchain ships and the registry offers, searched and filtered; a package's page
+/// (what it provides, its versions, its dependencies) and, in a project, adding it.
+include std.dom;
+include std.ui;
+include "../../styles/project.moss" as s;
+include app.store as st;
+include model as m;
+import model.{Package, Info, VersionRef};
+import views.kit.{Tile, Badge, SearchBar, Empty, Fact, orEmpty};
+
+fun kindText(kind: String): String {
+    if (kind == "bundled") { return "Ships with frog"; }
+    if (kind == "pack") { return "Pack"; }
+    return "Library";
+}
+
+fun isIn(p: Package): Bool {
+    const x = p.inProject;
+    if (x == null) { return false; }
+    const b: Bool = x;
+    return b;
+}
+
+fun LibCard(p: Package): Node {
+    return <button type="button" class={s.cardItem(lit: st.libPicked() == p.name, row: st.layout() == "list")} aria-pressed={st.libPicked() == p.name} onClick={fun(e: Event) { st.pickLibrary(p.name); }}>
+        <span class={s.cardTop}>
+            <Tile name={p.name} kind={if (p.kind == "pack") "pack" else if (p.kind == "bundled") "bundled" else "lib"} logo="" size="normal"/>
+            <span class={s.cardText}>
+                <span class={s.cardName}>{p.name}</span>
+                <span class={s.cardMeta}>
+                    <Badge text={kindText(p.kind)} tone={if (p.kind == "bundled") "good" else "plain"}/>
+                    <Badge text={"v" + p.version} tone="plain"/>
+                    {if (isIn(p)) <Badge text="In project" tone="good"/>}
+                </span>
+            </span>
+        </span>
+        <span class={s.cardDesc}>{p.description}</span>
+    </button>;
+}
+
+/// The middle.
+export fun LibrariesMain(): Node {
+    const initialQuery = st.libQuery();
+    return <div class={s.mainPane}>
+        <div class={s.toolbar}>
+            <h1 class={s.toolbarTitle}>Libraries</h1>
+            <SearchBar scope="libraries" placeholder="Search libraries" initial={initialQuery}/>
+            <div class={s.toggle} role="group" aria-label="Layout">
+                <button type="button" class={s.toggleButton(lit: st.layout() == "grid")} aria-pressed={st.layout() == "grid"} onClick={fun(e: Event) { st.setLayout("grid"); }}>Grid</button>
+                <button type="button" class={s.toggleButton(lit: st.layout() == "list")} aria-pressed={st.layout() == "list"} onClick={fun(e: Event) { st.setLayout("list"); }}>List</button>
+            </div>
+        </div>
+        <div class={s.listScroll}>
+            {if (st.layout() == "grid") <div class={s.grid}>{for (p in st.shownLibraries()) key(p.name) <LibCard p={p}/>}</div> else <div class={s.gridOne}>{for (p in st.shownLibraries()) key(p.name) <LibCard p={p}/>}</div>}
+            {if (st.shownLibraries().length == 0) <Empty title="No library here" text={if (st.registryProblem() != "") "The registry did not answer: " + st.registryProblem() else "Nothing matches. Try another word or filter."}/>}
+        </div>
+    </div>;
+}
+
+fun listText(items: List<String>?): String {
+    if (items == null) { return "none"; }
+    const list: List<String> = items;
+    if (list.length == 0) { return "none"; }
+    return m.joined(list);
+}
+
+fun sizeText(n: Int?): String {
+    if (n == null) { return ""; }
+    const bytes: Int = n;
+    if (bytes <= 0) { return ""; }
+    return str(bytes / 1024) + " KiB";
+}
+
+fun VersionLine(v: VersionRef): Node {
+    return <li>{v.version + (if (v.yanked) " (yanked)" else "")}</li>;
+}
+
+fun infos(): List<Info> {
+    var out: List<Info> = [];
+    const i = st.libInfo();
+    if (i != null) {
+        const found: Info = i;
+        out.add(found);
+    }
+    return out;
+}
+
+fun InfoBody(i: Info): Node {
+    return <div class={s.detailBody}>
+        <div class={s.detailHead}>
+            <Tile name={i.name} kind={if (i.kind == "pack") "pack" else if (i.kind == "bundled") "bundled" else "lib"} logo="" size="big"/>
+            <div>
+                <h2 class={s.detailTitle}>{i.name}</h2>
+                <div class={s.detailSub}>{kindText(i.kind) + " - v" + i.latest}</div>
+            </div>
+        </div>
+        <p class={s.prose}>{i.description}</p>
+        <div class={s.facts}>
+            <Fact key="License" value={orEmpty(i.license)}/>
+            {if (orEmpty(i.publisher) != "") <Fact key="Publisher" value={orEmpty(i.publisher)}/>}
+            {if (sizeText(i.size) != "") <Fact key="Size" value={sizeText(i.size)}/>}
+            {if (i.modules != null) <Fact key="Modules" value={listText(i.modules)}/>}
+            <Fact key="Uses" value={listText(i.capabilities)}/>
+            <Fact key="Depends on" value={listText(i.dependencyList)}/>
+            {if (i.kind != "bundled") <Fact key="Versions" value={listText(versionNames(i))}/>}
+        </div>
+        {if (i.kind == "bundled") <p class={s.hint}>It ships with frog: include its module, nothing to add.</p>}
+    </div>;
+}
+
+fun versionNames(i: Info): List<String>? {
+    var out: List<String> = [];
+    const vs = i.versions;
+    if (vs == null) { return out; }
+    const list: List<VersionRef> = vs;
+    var n = 0;
+    for (v in list) {
+        if (n < 6) { out.add(v.version); }
+        n = n + 1;
+    }
+    return out;
+}
+
+fun pickedKind(): String {
+    for (p in st.libs()) {
+        if (p.name == st.libPicked()) { return p.kind; }
+    }
+    return "";
+}
+
+export fun LibraryDetail(): Node {
+    return <aside class={s.detail} aria-label="Details">
+        <div class={s.detailScroll}>
+            {if (st.libPicked() == "") <Empty title="Pick a library" text="What it provides shows here."/>}
+            {for (i in infos()) key(i.name) <InfoBody i={i}/>}
+            {if (st.libNote() != "") <div class={s.detailBody}><p class={if (st.libNote() == st.libPicked() + " added to the project.") s.noteGood else s.noteBad}>{st.libNote()}</p></div>}
+        </div>
+        <div class={s.detailFoot}>
+            <span class={s.grow}>{if (st.libPicked() != "" && pickedKind() != "bundled" && !st.canAdd()) "Open this window in a project (frog install --gui) to add it." else ""}</span>
+            {if (st.libPicked() != "" && pickedKind() != "bundled") <button type="button" class={s.button(primary: true)} disabled={!st.canAdd() || st.busy()} onClick={fun(e: Event) { st.addLibrary(st.libPicked()); }}>Add to project</button>}
+        </div>
+    </aside>;
+}

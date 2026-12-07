@@ -1,0 +1,275 @@
+/// The project browser: the catalogue of what frog new can make (core kinds, examples, apps and what extensions bring)
+/// as a grid or a list, and at the right the picked item's details with the questions of the project.
+include std.dom;
+include std.ui;
+include "../../styles/project.moss" as s;
+include app.store as st;
+include model as m;
+import model.{Item, Category, Question, Ide, Choice};
+import views.kit.{Tile, Badge, SearchBar, Empty, Fact, orEmpty, valueOf};
+import views.create.{Where, Packages, Extension, LicenseChip};
+
+fun kindLabel(kind: String): String {
+    if (kind == "lib") { return "Library"; }
+    if (kind == "game") { return "Game"; }
+    if (kind == "site") { return "Web site"; }
+    if (kind == "pack") { return "Pack"; }
+    if (kind == "language") { return "Language"; }
+    return "Application";
+}
+
+fun sourceTone(i: Item): String {
+    if (i.source == "Core") { return "good"; }
+    if (i.source == "Example") { return "info"; }
+    return "plain";
+}
+
+fun ItemCard(i: Item): Node {
+    return <button type="button" class={s.cardItem(lit: st.picked() == i.id, row: st.layout() == "list")} aria-pressed={st.picked() == i.id} onClick={fun(e: Event) { st.pick(i.id); }}>
+        <span class={s.cardTop}>
+            <Tile name={i.name} kind={i.kind} logo={orEmpty(i.logo)} size="normal"/>
+            <span class={s.cardText}>
+                <span class={s.cardName}>{i.name}</span>
+                <span class={s.cardMeta}>
+                    <Badge text={i.source} tone={sourceTone(i)}/>
+                    <Badge text={kindLabel(i.kind)} tone="plain"/>
+                </span>
+            </span>
+        </span>
+        <span class={s.cardDesc}>{i.description}</span>
+    </button>;
+}
+
+fun Group(c: Category): Node {
+    return <section>
+        {if (st.shownIn(c.id).length > 0) <h2 class={s.groupTitle}>{c.label}</h2>}
+        {if (st.layout() == "grid") <div class={s.grid}>{for (i in st.shownIn(c.id)) key(i.id) <ItemCard i={i}/>}</div> else <div class={s.gridOne}>{for (i in st.shownIn(c.id)) key(i.id) <ItemCard i={i}/>}</div>}
+    </section>;
+}
+
+fun titleText(): String {
+    if (st.category() == "all") { return "Projects"; }
+    for (c in st.categories()) {
+        if (c.id == st.category()) { return c.label; }
+    }
+    return "Projects";
+}
+
+/// The middle: the title, the search and the layout, then the items by category.
+export fun ProjectsMain(): Node {
+    const initialQuery = st.query();
+    return <div class={s.mainPane}>
+        <div class={s.toolbar}>
+            <h1 class={s.toolbarTitle}>{titleText()}</h1>
+            <SearchBar scope="projects" placeholder="Search project types, examples and apps" initial={initialQuery}/>
+            <div class={s.toggle} role="group" aria-label="Layout">
+                <button type="button" class={s.toggleButton(lit: st.layout() == "grid")} aria-pressed={st.layout() == "grid"} onClick={fun(e: Event) { st.setLayout("grid"); }}>Grid</button>
+                <button type="button" class={s.toggleButton(lit: st.layout() == "list")} aria-pressed={st.layout() == "list"} onClick={fun(e: Event) { st.setLayout("list"); }}>List</button>
+            </div>
+        </div>
+        <div class={s.listScroll}>
+            {for (c in st.categories()) key(c.id) <Group c={c}/>}
+            {if (st.shownItems().length == 0) <Empty title="Nothing matches" text="Try another word, or another category."/>}
+        </div>
+    </div>;
+}
+
+// ---- The picked item. ----
+
+fun pickedName(): String {
+    const it = st.pickedItem();
+    if (it == null) { return ""; }
+    const item: Item = it;
+    return item.name;
+}
+
+fun pickedText(): String {
+    const it = st.pickedItem();
+    if (it == null) { return ""; }
+    const item: Item = it;
+    return item.description;
+}
+
+fun pickedKind(): String {
+    const it = st.pickedItem();
+    if (it == null) { return "app"; }
+    const item: Item = it;
+    return item.kind;
+}
+
+fun pickedSource(): String {
+    const it = st.pickedItem();
+    if (it == null) { return ""; }
+    const item: Item = it;
+    return item.source;
+}
+
+fun pickedLogo(): String {
+    const it = st.pickedItem();
+    if (it == null) { return ""; }
+    const item: Item = it;
+    return orEmpty(item.logo);
+}
+
+fun pickedBanner(): String {
+    const it = st.pickedItem();
+    if (it == null) { return ""; }
+    const item: Item = it;
+    return orEmpty(item.banner);
+}
+
+fun pickedMore(): String {
+    const it = st.pickedItem();
+    if (it == null) { return ""; }
+    const item: Item = it;
+    return orEmpty(item.readMore);
+}
+
+fun pickedQuestions(): List<Question> {
+    var none: List<Question> = [];
+    const it = st.pickedItem();
+    if (it == null) { return none; }
+    const item: Item = it;
+    return item.questions;
+}
+
+fun pickedId(): String { return st.picked(); }
+
+fun Choices(q: Question): Node {
+    return <div class={s.chips} role="group" aria-label={q.label}>
+        {for (c in choicesOf(q)) key(pickedId() + q.id + c.value) <button type="button" class={s.chip(lit: st.answerOf(q) == c.value)} aria-pressed={st.answerOf(q) == c.value} onClick={fun(e: Event) { st.answer(q.id, c.value); }}>{c.label}</button>}
+    </div>;
+}
+
+fun choicesOf(q: Question): List<Choice> {
+    var none: List<Choice> = [];
+    const c = q.choices;
+    if (c == null) { return none; }
+    return c;
+}
+
+fun QuestionField(q: Question): Node {
+    const initial = st.answerOf(q);
+    return <div class={s.fieldRow}>
+        <label class={s.fieldLabel} for={"answer-" + q.id}>{q.label}</label>
+        {if (q.type == "choice") <Choices q={q}/> else <input id={"answer-" + q.id} class={s.input} type="text" autocomplete="off" value={initial} onInput={fun(e: Event) { st.answer(q.id, valueOf(e)); }}/>}
+        {if (orEmpty(q.help) != "") <span class={s.hint}>{orEmpty(q.help)}</span>}
+    </div>;
+}
+
+fun nameHint(): String {
+    const problem = m.nameProblem(st.name());
+    if (problem != "") { return problem; }
+    var folder = st.folder();
+    if (folder == "") { folder = m.shortName(st.name().trim()); }
+    return "Made in " + folder + ".";
+}
+
+fun whereText(): String {
+    if (st.location() != "") { return st.location(); }
+    return st.directory();
+}
+
+fun MoreOptions(): Node {
+    const initialDescription = st.description();
+    return <div class={s.fieldGroup}>
+        <div class={s.fieldRow}>
+            <label class={s.fieldLabel} for="description">Description</label>
+            <input id="description" class={s.input} type="text" autocomplete="off" placeholder="Optional" value={initialDescription} onInput={fun(e: Event) { st.setDescription(valueOf(e)); }}/>
+        </div>
+        {if (st.kind() == "language") <Extension/>}
+        {if (st.kind() != "language") <Packages/>}
+        <div class={s.fieldRow}>
+            <span class={s.fieldLabel}>License</span>
+            <div class={s.chips} role="group" aria-label="License">
+                {for (c in st.licenseChoices()) key(c.value) <LicenseChip c={c}/>}
+            </div>
+        </div>
+        {if (m.hasCode(st.kind())) <Where/>}
+        <pre class={s.command}>{m.commandLineOf(st.form())}</pre>
+    </div>;
+}
+
+/// The right: the picked item, its project's name and place, its questions, the options kept out of the way.
+export fun ProjectDetail(): Node {
+    const initialName = st.name();
+    return <aside class={s.detail} aria-label="Details">
+        <div class={s.detailScroll}>
+            {if (pickedBanner() != "") <img class={s.bannerImage} src={pickedBanner()} alt=""/> else <div class={s.banner}><Tile name={pickedName()} kind={pickedKind()} logo={pickedLogo()} size="big"/></div>}
+            <div class={s.detailBody}>
+                <div>
+                    <h2 class={s.detailTitle}>{pickedName()}</h2>
+                    <div class={s.cardMeta}>
+                        <Badge text={pickedSource()} tone="good"/>
+                        <Badge text={kindLabel(pickedKind())} tone="plain"/>
+                    </div>
+                </div>
+                <p class={s.prose}>{pickedText()}</p>
+                {if (pickedMore() != "") <button type="button" class={s.link} onClick={fun(e: Event) { st.openLink(pickedMore()); }}>Read more</button>}
+                <div class={s.fieldGroup}>
+                    <div class={s.fieldRow}>
+                        <label class={s.fieldLabel} for="name">Project name</label>
+                        <input id="name" class={s.input(bad: m.nameProblem(st.name()) != "")} type="text" autocomplete="off" value={initialName} onInput={fun(e: Event) { st.setName(valueOf(e)); }}/>
+                        <span class={s.hint(bad: m.nameProblem(st.name()) != "")}>{nameHint()}</span>
+                    </div>
+                    <div class={s.fieldRow}>
+                        <span class={s.fieldLabel}>Location</span>
+                        <div class={s.pathRow}>
+                            <span class={s.pathBox}>{whereText()}</span>
+                            <button type="button" class={s.button} onClick={fun(e: Event) { st.chooseLocation(); }}>Browse</button>
+                        </div>
+                    </div>
+                    {for (q in pickedQuestions()) key(pickedId() + q.id) <QuestionField q={q}/>}
+                </div>
+                <button type="button" class={s.disclose} aria-expanded={st.more()} onClick={fun(e: Event) { st.setMore(!st.more()); }}>{if (st.more()) "Fewer options" else "More options"}</button>
+                {if (st.more()) <MoreOptions/>}
+            </div>
+        </div>
+    </aside>;
+}
+
+fun createLabel(): String {
+    if (st.busy()) { return "Creating..."; }
+    return "Create project";
+}
+
+/// The bar at the bottom of the browser.
+export fun ProjectsFooter(): Node {
+    return <footer class={s.footer}>
+        <span class={s.status} role="status">{if (st.busy()) "frog is creating the project..." else "Nothing is written until you create it."}</span>
+        <button type="button" class={s.button} onClick={fun(e: Event) { st.close(); }}>Cancel</button>
+        <button id="create" type="button" class={s.button(primary: true)} disabled={st.busy() || m.formProblem(st.form()) != ""} onClick={fun(e: Event) { st.create(); }}>{createLabel()}</button>
+    </footer>;
+}
+
+// ---- After the project is made: where to open it. ----
+
+fun IdeRow(i: Ide): Node {
+    return <button type="button" class={s.ideRow} disabled={!i.available} title={if (i.available) i.commandHint else i.name + " is not installed"} onClick={fun(e: Event) { st.openIn(i.id); }}>
+        <Tile name={i.name} kind="extension" logo="" size="small"/>
+        <span class={s.grow}>{i.name}</span>
+        {if (!i.available) <Badge text="not found" tone="warn"/>}
+    </button>;
+}
+
+/// What the window says once frog made the project: where, and which IDE to open it in.
+export fun DoneView(): Node {
+    return <div class={s.done}>
+        <div class={s.doneCard}>
+            <div>
+                <h2 class={s.detailTitle}>Project created</h2>
+                <div class={s.detailSub}>{st.created()}</div>
+            </div>
+            <div class={s.fieldLabel}>Open it in</div>
+            <div class={s.ideList}>
+                {for (i in st.ides()) key(i.id) <IdeRow i={i}/>}
+                {if (st.ides().length == 0) <p class={s.hint}>frog found no editor on this machine.</p>}
+            </div>
+            {if (st.openNote() != "") <p class={s.noteBad}>{st.openNote()}</p>}
+            <div class={s.detailFoot}>
+                <span class={s.grow}></span>
+                <button type="button" class={s.button(primary: true)} onClick={fun(e: Event) { st.close(); }}>Done</button>
+            </div>
+        </div>
+    </div>;
+}

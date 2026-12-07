@@ -3,7 +3,7 @@
 include std.dom;
 include std.project as project;
 include model as m;
-import model.{Choice, Form, Setting};
+import model.{Choice, Form, Setting, Item, Category, Ide, Extension, Package, Info, Inspection, Question};
 
 store {
     mode: String = ""
@@ -34,6 +34,38 @@ store {
     busy: Bool = false
     error: String = ""
     notice: String = ""
+    // The sections: projects (the catalogue), settings, extensions, libraries; what each one shows.
+    page: String = "projects"
+    categories: List<Category> = []
+    items: List<Item> = []
+    ides: List<Ide> = []
+    category: String = "all"
+    query: String = ""
+    layout: String = "grid"
+    picked: String = ""
+    answers: Map<String, String> = {}
+    location: String = ""
+    more: Bool = false
+    created: String = ""
+    openNote: String = ""
+    exts: List<Extension> = []
+    extHits: List<Package> = []
+    extFilter: String = "all"
+    extQuery: String = ""
+    extPicked: String = ""
+    inspection: Inspection? = null
+    extNote: String = ""
+    extsLoaded: Bool = false
+    libs: List<Package> = []
+    libFilter: String = "all"
+    libQuery: String = ""
+    libPicked: String = ""
+    libInfo: Info? = null
+    libNote: String = ""
+    libsLoaded: Bool = false
+    registry: String = ""
+    registryProblem: String = ""
+    inProject: Bool = false
 }
 
 // ---- The start. ----
@@ -77,7 +109,16 @@ export fun begin() {
     }
     if (here.name != "") { setName(here.name); }
     setMode(here.mode);
-    if (here.mode == "config") { reload(); }
+    const inside = here.project;
+    if (inside != null) { setInProject(inside); }
+    if (here.mode == "config") {
+        setPage("settings");
+        reload();
+    } else if (here.mode == "browse") {
+        goto("extensions");
+    } else {
+        loadCatalog();
+    }
 }
 
 fun failureOf(error: String, output: String): String {
@@ -120,10 +161,18 @@ export fun create() {
     }
     setError("");
     setBusy(true);
-    const done = project.create(m.specOf(form()));
+    var questions: List<Question> = [];
+    const item = pickedItem();
+    if (item != null) {
+        const chosen: Item = item;
+        questions = chosen.questions;
+    }
+    const done = project.create(m.specOfItem(form(), picked(), location(), questions, answers()));
     setBusy(false);
     if (done.exit == 0) {
-        project.close();
+        const made = m.readCreated(done.output);
+        setCreated(made.directory);
+        setInProject(true);
         return;
     }
     setError(failureOf(done.error, done.output));
@@ -226,3 +275,319 @@ export fun save() {
 
 /// Closes the window: frog then says what was done.
 export fun close() { project.close(); }
+
+// ---- The catalogue: what frog new can make. ----
+
+fun loadCatalog() {
+    const done = project.catalog();
+    if (done.exit != 0) {
+        setError(failureOf(done.error, done.output));
+        return;
+    }
+    const read = m.readCatalog(done.output);
+    setCategories(read.categories);
+    setItems(read.items);
+    setIdes(read.ides);
+    if (picked() == "" && read.items.length > 0) { pick(read.items[0].id); }
+}
+
+/// The item of the catalogue with this id.
+export fun itemOf(id: String): Item? {
+    for (i in items()) {
+        if (i.id == id) { return i; }
+    }
+    return null;
+}
+
+/// The item picked.
+export fun pickedItem(): Item? { return itemOf(picked()); }
+
+/// Picks an item: its kind and the answers its questions start from.
+export fun pick(id: String) {
+    const found = itemOf(id);
+    if (found == null) { return; }
+    const item: Item = found;
+    setPicked(id);
+    pickKind(item.kind);
+    var fresh: Map<String, String> = {};
+    for (q in item.questions) {
+        const d = q.default;
+        if (d != null) {
+            const v: String = d;
+            fresh.set(q.id, v);
+        }
+    }
+    setAnswers(fresh);
+    setError("");
+}
+
+/// The items the category and the search leave.
+export fun shownItems(): List<Item> {
+    var out: List<Item> = [];
+    for (i in items()) {
+        if (m.itemShown(i, category(), query())) { out.add(i); }
+    }
+    return out;
+}
+
+/// How many items a category holds (all: every one).
+export fun countIn(id: String): Int {
+    var n = 0;
+    for (i in items()) {
+        if (id == "all" || i.category == id) { n = n + 1; }
+    }
+    return n;
+}
+
+/// Answers a question of the picked item.
+export fun answer(id: String, value: String) {
+    var next: Map<String, String> = {};
+    const item = pickedItem();
+    if (item != null) {
+        const chosen: Item = item;
+        for (q in chosen.questions) {
+            if (answers().containsKey(q.id)) { next.set(q.id, answers()[q.id]); }
+        }
+    }
+    next.set(id, value);
+    setAnswers(next);
+}
+
+/// What the picked item's question holds now.
+export fun answerOf(q: Question): String {
+    if (answers().containsKey(q.id)) { return answers()[q.id]; }
+    const d = q.default;
+    if (d != null) { return d; }
+    return "";
+}
+
+/// Chooses the project's folder with the system's dialog.
+export fun chooseLocation() {
+    var from = location();
+    if (from == "") { from = directory(); }
+    const chosen = project.pickFolder(from);
+    if (chosen != "") { setLocation(chosen); }
+}
+
+/// Opens the project created in this window in an IDE (frog starts it), then the window is done.
+export fun openIn(ide: String) {
+    const done = project.openIde(ide);
+    if (done.exit != 0) {
+        setOpenNote(failureOf(done.error, done.output));
+        return;
+    }
+    project.close();
+}
+
+// ---- The sections. ----
+
+/// Shows a section (the lists of extensions and libraries are read when first shown).
+export fun goto(name: String) {
+    setPage(name);
+    setError("");
+    if (name == "extensions" && !extsLoaded()) { loadExtensions(); }
+    if (name == "libraries" && !libsLoaded()) { loadLibraries(); }
+}
+
+// ---- Extensions. ----
+
+/// Reads the installed extensions and the registry's.
+export fun loadExtensions() {
+    const list = project.extensionsList();
+    if (list.exit == 0) {
+        setExts(m.readExtensions(list.output).extensions);
+    } else {
+        setError(failureOf(list.error, list.output));
+    }
+    const found = project.librarySearch("extensions", "");
+    if (found.exit == 0) {
+        const read = m.readPackages(found.output);
+        setExtHits(read.results);
+        setRegistry(read.registry);
+        const problem = read.problem;
+        if (problem != null) { setRegistryProblem(problem); } else { setRegistryProblem(""); }
+    }
+    setExtsLoaded(true);
+}
+
+/// The installed extension with this id.
+export fun extensionOf(id: String): Extension? {
+    for (e in exts()) {
+        if (e.id == id) { return e; }
+    }
+    return null;
+}
+
+/// The registry's extensions that are not installed, and the installed ones, the filter and the search leave, as names.
+export fun pickExtension(id: String) {
+    setExtPicked(id);
+    setInspection(null);
+    setExtNote("");
+}
+
+/// What an extension holds, shown before it is trusted (source: owner.name or the file chosen).
+export fun inspect(source: String) {
+    setExtNote("");
+    const done = project.extensionsInspect(source);
+    if (done.exit != 0) {
+        setExtNote(failureOf(done.error, done.output));
+        return;
+    }
+    setInspection(m.readInspection(done.output));
+    setExtPicked(source);
+}
+
+/// Chooses a .frogpkg with the system's dialog, then shows what it holds.
+export fun chooseExtensionFile() {
+    const path = project.pickExtension();
+    if (path != "") { inspect(path); }
+}
+
+/// Installs what was inspected: the user trusted it.
+export fun install() {
+    const source = extPicked();
+    if (source == "") { return; }
+    setBusy(true);
+    const done = project.extensionsInstall(source);
+    setBusy(false);
+    if (done.exit != 0) {
+        setExtNote(failureOf(done.error, done.output));
+        return;
+    }
+    setInspection(null);
+    setExtNote("Installed.");
+    loadExtensions();
+    if (mode() == "new") { loadCatalog(); }
+}
+
+/// Enables, disables or removes an installed extension, or updates one ("" updates them all).
+export fun changeExtension(verb: String, id: String) {
+    setBusy(true);
+    var done = project.extensionsEnable(id);
+    if (verb == "disable") { done = project.extensionsDisable(id); }
+    if (verb == "remove") { done = project.extensionsRemove(id); }
+    if (verb == "update") { done = project.extensionsUpdate(id); }
+    setBusy(false);
+    if (done.exit != 0) {
+        setExtNote(failureOf(done.error, done.output));
+        return;
+    }
+    setExtNote("");
+    if (verb == "remove") { setExtPicked(""); }
+    loadExtensions();
+    if (mode() == "new") { loadCatalog(); }
+}
+
+// ---- Libraries. ----
+
+/// Reads what the registry and the toolchain offer.
+export fun loadLibraries() {
+    const found = project.librarySearch("", "");
+    if (found.exit != 0) {
+        setError(failureOf(found.error, found.output));
+        return;
+    }
+    const read = m.readPackages(found.output);
+    var libraries: List<Package> = [];
+    for (p in read.results) {
+        if (p.kind != "extension") { libraries.add(p); }
+    }
+    setLibs(libraries);
+    setRegistry(read.registry);
+    const problem = read.problem;
+    if (problem != null) { setRegistryProblem(problem); } else { setRegistryProblem(""); }
+    setLibsLoaded(true);
+    if (libPicked() == "" && libraries.length > 0) { pickLibrary(libraries[0].name); }
+}
+
+/// Picks a library and reads what the registry says of it.
+export fun pickLibrary(name: String) {
+    setLibPicked(name);
+    setLibNote("");
+    setLibInfo(null);
+    const done = project.libraryInfo(name);
+    if (done.exit != 0) {
+        setLibNote(failureOf(done.error, done.output));
+        return;
+    }
+    setLibInfo(m.readInfo(done.output));
+}
+
+/// Whether a library can be added to a project from here.
+export fun canAdd(): Bool { return inProject(); }
+
+/// Adds the library to the window's project (frog add).
+export fun addLibrary(name: String) {
+    setBusy(true);
+    const done = project.libraryAdd(name);
+    setBusy(false);
+    if (done.exit != 0) {
+        setLibNote(failureOf(done.error, done.output));
+        return;
+    }
+    setLibNote(name + " added to the project.");
+    loadLibraries();
+}
+
+/// The libraries the filter and the search leave.
+export fun shownLibraries(): List<Package> {
+    var out: List<Package> = [];
+    for (p in libs()) {
+        if (m.packageShown(p, libFilter(), libQuery())) { out.add(p); }
+    }
+    return out;
+}
+
+/// The registry's extensions the filter and the search leave (not the installed ones: those are listed first).
+export fun shownHits(): List<Package> {
+    var out: List<Package> = [];
+    for (p in extHits()) {
+        const e = extensionOf(m.shortName(p.name));
+        if (e == null && extFilter() != "installed" && m.mentions(p.name, extQuery().trim().toLower())) { out.add(p); }
+    }
+    return out;
+}
+
+/// The installed extensions the filter and the search leave.
+export fun shownExtensions(): List<Extension> {
+    var out: List<Extension> = [];
+    if (extFilter() == "available") { return out; }
+    const q = extQuery().trim().toLower();
+    for (e in exts()) {
+        if (m.mentions(e.name, q) || m.mentions(e.id, q) || m.mentions(e.description, q)) { out.add(e); }
+    }
+    return out;
+}
+
+/// The items of one category the search leaves.
+export fun shownIn(id: String): List<Item> {
+    var out: List<Item> = [];
+    if (category() != "all" && category() != id) { return out; }
+    for (i in items()) {
+        if (i.category == id && m.itemShown(i, "all", query())) { out.add(i); }
+    }
+    return out;
+}
+
+/// What is typed in a section's search box.
+export fun search(scope: String, text: String) {
+    if (scope == "projects") { setQuery(text); }
+    if (scope == "extensions") { setExtQuery(text); }
+    if (scope == "libraries") { setLibQuery(text); }
+}
+
+/// Opens a link through frog's window host (https only).
+export fun openLink(url: String) { project.openUrl(url); }
+
+/// Enables an installed extension, or disables it when it is on.
+export fun toggleExtension(id: String) {
+    const e = extensionOf(id);
+    if (e == null) { return; }
+    const found: Extension = e;
+    if (found.enabled) { changeExtension("disable", id); } else { changeExtension("enable", id); }
+}
+
+/// Sets a section's filter (extensions: all, installed, available; libraries: all, libraries, bundled, packs).
+export fun filter(scope: String, id: String) {
+    if (scope == "extensions") { setExtFilter(id); } else { setLibFilter(id); }
+}

@@ -373,3 +373,190 @@ export fun commandLineOf(f: Form): String {
     if (f.description.trim() != "") { line = line + " --description " + shellWord(f.description.trim()); }
     return line;
 }
+
+// ---- The browser: what frog offers to make (frog new --catalog --json), extensions and libraries. ----
+
+/// One question an extension adds to its project types (a setting it keeps in the project).
+export record Question { id: String, label: String, help: String?, type: String, default: String?, choices: List<Choice>? }
+
+/// A group of the catalogue: core's, or an extension's.
+export record Category { id: String, label: String, extensionId: String? }
+
+/// One thing frog new can make: a core kind, an example, or a project type or example an extension brings.
+export record Item {
+    id: String,
+    kind: String,
+    category: String,
+    name: String,
+    description: String,
+    source: String,
+    extensionId: String?,
+    readMore: String?,
+    logo: String?,
+    banner: String?,
+    questions: List<Question>
+}
+
+/// An editor or IDE frog found on this machine.
+export record Ide { id: String, name: String, available: Bool, executable: String?, commandHint: String }
+
+/// `frog new --catalog --json`.
+export record Catalog { categories: List<Category>, items: List<Item>, ides: List<Ide> }
+
+export fun readCatalog(text: String): Catalog { return json.decode<Catalog>(text); }
+
+/// One installed extension (`frog extension list --json`).
+export record Extension {
+    id: String,
+    name: String,
+    publisher: String,
+    version: String,
+    description: String,
+    source: String,
+    enabled: Bool,
+    usable: Bool,
+    homepage: String?,
+    logo: String?,
+    templates: Int,
+    examples: Int,
+    settings: Int,
+    hasGenerator: Bool
+}
+
+export record Extensions { extensions: List<Extension> }
+
+export fun readExtensions(text: String): Extensions { return json.decode<Extensions>(text); }
+
+/// One package of the registry or of the toolchain (`frog search --json`).
+export record Package {
+    name: String,
+    version: String,
+    description: String,
+    kind: String,
+    installed: Bool,
+    inProject: Bool?,
+    license: String?,
+    modules: List<String>?,
+    keywords: List<String>?,
+    capabilities: List<String>?
+}
+
+export record Packages { registry: String, problem: String?, results: List<Package> }
+
+export fun readPackages(text: String): Packages { return json.decode<Packages>(text); }
+
+/// What an extension holds, from its archive (`frog extension inspect --json`), shown before it is trusted.
+export record Part { id: String, name: String?, label: String?, kind: String? }
+
+export record Inspection {
+    id: String,
+    name: String,
+    publisher: String,
+    extensionVersion: String,
+    description: String,
+    source: String,
+    integrity: String,
+    homepage: String?,
+    hasGenerator: Bool,
+    logo: String?,
+    templates: List<Part>,
+    examples: List<Part>,
+    fields: List<Part>
+}
+
+export fun readInspection(text: String): Inspection { return json.decode<Inspection>(text); }
+
+export record VersionRef { version: String, yanked: Bool, publishedAt: String? }
+
+/// One package in full (`frog info --json`).
+export record Info {
+    name: String,
+    kind: String,
+    latest: String,
+    description: String,
+    license: String?,
+    publisher: String?,
+    publishedAt: String?,
+    size: Int?,
+    keywords: List<String>?,
+    capabilities: List<String>?,
+    commands: List<String>?,
+    modules: List<String>?,
+    platforms: List<String>?,
+    dependencyList: List<String>?,
+    versions: List<VersionRef>?,
+    readme: String?
+}
+
+export fun readInfo(text: String): Info { return json.decode<Info>(text); }
+
+/// Whether `text` holds `needle`, ignoring case (an empty needle is in everything).
+export fun mentions(text: String, needle: String): Bool {
+    if (needle == "") { return true; }
+    return text.toLower().contains(needle);
+}
+
+/// Whether an item answers the search (name, description, source) and the category ("all" is every one).
+export fun itemShown(i: Item, category: String, query: String): Bool {
+    if (category != "all" && i.category != category) { return false; }
+    const q = query.trim().toLower();
+    return mentions(i.name, q) || mentions(i.description, q) || mentions(i.source, q);
+}
+
+/// Whether a package answers the search and the filter ("all", "libraries", "bundled", "packs", "extensions").
+export fun packageShown(p: Package, filter: String, query: String): Bool {
+    if (filter == "libraries" && p.kind != "library") { return false; }
+    if (filter == "bundled" && p.kind != "bundled") { return false; }
+    if (filter == "packs" && p.kind != "pack") { return false; }
+    if (filter == "extensions" && p.kind != "extension") { return false; }
+    const q = query.trim().toLower();
+    return mentions(p.name, q) || mentions(p.description, q);
+}
+
+/// Up to two letters standing for a name where there is no logo (ada.weather: AW, Game Kit: GK, gpu: G).
+export fun monogram(name: String): String {
+    var out = "";
+    var start = true;
+    var i = 0;
+    while (i < name.length && out.length < 2) {
+        const c = name.substring(i, 1);
+        if (c == " " || c == "." || c == "_" || c == "-") {
+            start = true;
+        } else if (start) {
+            out = out + c.toUpper();
+            start = false;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// The answers to an item's questions as the JSON object frog new --from-json reads (`answers`).
+export fun answersOf(questions: List<Question>, given: Map<String, String>): String {
+    var out = "{";
+    var first = true;
+    for (q in questions) {
+        var value = "";
+        if (given.containsKey(q.id)) {
+            value = given[q.id];
+        } else {
+            const d = q.default;
+            if (d != null) { value = d; }
+        }
+        if (!first) { out = out + ","; }
+        out = out + json.quote(q.id) + ":" + json.quote(value);
+        first = false;
+    }
+    return out + "}";
+}
+
+/// The form as specOf writes it, for the catalogue's item `template` (core items are the kind alone), in `location`
+/// when one was picked, with the answers to the item's questions.
+export fun specOfItem(f: Form, template: String, location: String, questions: List<Question>, given: Map<String, String>): String {
+    const base = specOf(f);
+    var out = base.substring(0, base.length - 1);
+    if (template != "" && !template.startsWith("core:")) { out = out + ",\"template\":" + json.quote(template); }
+    if (location != "") { out = out + ",\"location\":" + json.quote(location); }
+    if (questions.length > 0) { out = out + ",\"answers\":" + answersOf(questions, given); }
+    return out + "}";
+}

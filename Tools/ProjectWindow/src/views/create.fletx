@@ -39,7 +39,7 @@ fun ForbidChip(c: Choice): Node {
     return <button type="button" title={title} class={s.chip(lit: m.has(st.forbid(), c.value))} aria-pressed={m.has(st.forbid(), c.value)} onClick={fun(e: Event) { st.toggleForbid(c.value); }}>{c.label}</button>;
 }
 
-fun LicenseChip(c: Choice): Node {
+export fun LicenseChip(c: Choice): Node {
     return <button type="button" class={s.chip(lit: st.license() == c.value)} aria-pressed={st.license() == c.value} onClick={fun(e: Event) { st.setLicense(c.value); }}>{c.label}</button>;
 }
 
@@ -56,14 +56,14 @@ fun platformText(): String {
     return "Where it is built and shipped.";
 }
 
-fun CardHead(title: String, lead: String): Node {
+export fun CardHead(title: String, lead: String): Node {
     return <div class={s.cardHead}>
         <h2 class={s.cardTitle}>{title}</h2>
         {if (lead != "") <p class={s.cardLead}>{lead}</p>}
     </div>;
 }
 
-fun Where(): Node {
+export fun Where(): Node {
     return <section class={s.card}>
         <CardHead title="Where it runs" lead="Targets, platforms and what it may never use."/>
         <div class={s.cardBody}>
@@ -106,7 +106,7 @@ fun Where(): Node {
     </section>;
 }
 
-fun Extension(): Node {
+export fun Extension(): Node {
     const initialExtension = st.extension();
     return <div class={s.row}>
         <label class={s.rowLabel} for="extension">File extension</label>
@@ -122,7 +122,7 @@ fun packagesHint(): String {
     return "owner.name, or owner.name@range, separated by commas: frog add brings them.";
 }
 
-fun Packages(): Node {
+export fun Packages(): Node {
     const initialPackages = st.packages();
     return <div class={s.row}>
         <label class={s.rowLabel} for="packages">{if (st.kind() == "pack") "Brings" else "Packages"}</label>

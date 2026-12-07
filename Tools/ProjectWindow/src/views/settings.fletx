@@ -101,15 +101,7 @@ fun isFirst(x: Setting): Bool {
 
 /// The sections and the settings of the one picked.
 export fun SettingsView(): Node {
-    return <div class={s.split}>
-        <nav class={s.sidebar} aria-label="Sections">
-            <span class={s.sidebarTitle}>Sections</span>
-            {for (section in st.sections()) key(section) <SectionButton section={section}/>}
-            <div class={s.sidebarFoot}>
-                <span>Advanced</span>
-                <button type="button" role="switch" aria-checked={st.advanced()} aria-label="Show the advanced settings" class={s.switch(lit: st.advanced())} onClick={fun(e: Event) { st.setAdvanced(!st.advanced()); }}><span class={s.knob}></span></button>
-            </div>
-        </nav>
+    return <div class={s.mainPane}>
         <div class={s.scroll}>
             <div class={s.column}>
                 <section class={s.card}>
@@ -128,6 +120,18 @@ export fun SettingsView(): Node {
         </div>
     </div>;
 }
+
+/// The sections of the settings, for the left rail, and the switch of the advanced ones.
+export fun SettingsSide(): Node {
+    return <div>
+        {for (section in st.sections()) key(section) <SectionButton section={section}/>}
+        <div class={s.sidebarFoot}>
+            <span>Advanced</span>
+            <button type="button" role="switch" aria-checked={st.advanced()} aria-label="Show the advanced settings" class={s.switch(lit: st.advanced())} onClick={fun(e: Event) { st.setAdvanced(!st.advanced()); }}><span class={s.knob}></span></button>
+        </div>
+    </div>;
+}
+
 fun statusText(): String {
     if (st.busy()) { return "frog is saving…"; }
     if (st.notice() != "") { return st.notice(); }
