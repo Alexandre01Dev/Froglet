@@ -154,6 +154,7 @@ public sealed class ProjectModuleTests : IDisposable
             "extensions-remove",
             "extensions-search",
             "extensions-update",
+            "extensions-update-check",
             "ides",
             "library-add",
             "library-info",

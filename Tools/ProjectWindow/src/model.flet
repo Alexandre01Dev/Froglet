@@ -449,6 +449,8 @@ export fun readPackages(text: String): Packages { return json.decode<Packages>(t
 export record Part { id: String, name: String?, label: String?, kind: String? }
 
 export record Inspection {
+    installedVersion: String?,
+    upToDate: Bool?,
     id: String,
     name: String,
     publisher: String,

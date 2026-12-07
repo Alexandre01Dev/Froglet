@@ -134,24 +134,50 @@ internal static class FrogProjectWindow
             yield return word.ToString();
     }
 
-    /// <summary>One line of the result file FrogLight writes for each run that succeeded: its verb, input and output.</summary>
-    public sealed record Run(string Verb, string Input, string Output);
+    /// <summary>
+    /// One line of the result file FrogLight writes for each run that succeeded: its verb, input and output. A record
+    /// too large for the file is kept as <c>{"verb":…,"input":"","output":"","dropped":true}</c>: the run was made, what it
+    /// said is not here (<paramref name="Dropped"/>).
+    /// </summary>
+    public sealed record Run(string Verb, string Input, string Output, bool Dropped = false);
+
+    /// <summary>The most of the result file that is read: the host's own limit (8 MiB) and a margin.</summary>
+    public const int MaxResultBytes = (8 << 20) + (64 << 10);
 
     public static List<Run> ReadResults(string path)
     {
         List<Run> runs = [];
         if (!File.Exists(path))
             return runs;
-        foreach (string line in File.ReadAllLines(path))
+        byte[] bytes;
+        bool cut;
+        using (FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
-            if (line.Trim().Length == 0)
+            bytes = new byte[(int)Math.Min(stream.Length, MaxResultBytes)];
+            int read = 0;
+            while (read < bytes.Length)
+            {
+                int count = stream.Read(bytes, read, bytes.Length - read);
+                if (count == 0)
+                    break;
+                read += count;
+            }
+            cut = stream.Length > bytes.Length;
+            Array.Resize(ref bytes, read);
+        }
+        string[] lines = System.Text.Encoding.UTF8.GetString(bytes).Split('\n');
+        for (int index = 0; index < lines.Length; index++)
+        {
+            string line = lines[index];
+            if (line.Trim().Length == 0 || (cut && index == lines.Length - 1))
                 continue;
             try
             {
                 using JsonDocument document = JsonDocument.Parse(line);
                 JsonElement root = document.RootElement;
+                bool dropped = root.TryGetProperty("dropped", out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
                 runs.Add(new Run(root.GetProperty("verb").GetString() ?? "", root.GetProperty("input").GetString() ?? "",
-                    root.GetProperty("output").GetString() ?? ""));
+                    root.GetProperty("output").GetString() ?? "", dropped));
             }
             catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
             {
@@ -161,7 +187,6 @@ internal static class FrogProjectWindow
         return runs;
     }
 }
-
 internal sealed partial class Cli
 {
     /// <summary>
@@ -339,12 +364,12 @@ internal sealed partial class Cli
         {
             string what = run.Verb switch
             {
-                "extensions-install" => $"Installed extension {ExtensionIdOf(run)}",
-                "extensions-update" => "Updated extensions",
+                "extensions-install" => run.Dropped ? "Installed an extension" : $"Installed extension {ExtensionIdOf(run)}",
+                "extensions-update" => run.Dropped ? "Updated an extension" : $"Updated extension {run.Input.Split('\n')[0]}",
                 "extensions-remove" => $"Removed extension {run.Input}",
                 "extensions-enable" => $"Enabled extension {run.Input}",
                 "extensions-disable" => $"Disabled extension {run.Input}",
-                "library-add" => $"Added {run.Input} to the project",
+                "library-add" => run.Dropped ? "Added a library to the project" : $"Added {run.Input} to the project",
                 _ => "",
             };
             if (what.Length > 0)
@@ -364,6 +389,12 @@ internal sealed partial class Cli
                 return FailureExitCode;
             }
             _out.Line("Nothing created.");
+            return 0;
+        }
+        if (created.Dropped)
+        {
+            // Made, but the window's record of it was too large for the result file: frog cannot say what was written.
+            _out.Line($"The project window created a project under {DisplayPath(Path.GetFullPath(directory))}, but its record was too large to read: look in that folder.");
             return 0;
         }
         FrogProjectSpec spec = FrogProjectJson.ReadSpec(created.Input);

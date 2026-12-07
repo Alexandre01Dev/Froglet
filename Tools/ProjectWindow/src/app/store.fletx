@@ -54,6 +54,7 @@ store {
     extQuery: String = ""
     extPicked: String = ""
     inspection: Inspection? = null
+    updating: String = ""
     extNote: String = ""
     extsLoaded: Bool = false
     libs: List<Package> = []
@@ -422,12 +423,14 @@ export fun extensionOf(id: String): Extension? {
 export fun pickExtension(id: String) {
     setExtPicked(id);
     setInspection(null);
+    setUpdating("");
     setExtNote("");
 }
 
 /// What an extension holds, shown before it is trusted (source: owner.name or the file chosen).
 export fun inspect(source: String) {
     setExtNote("");
+    setUpdating("");
     const done = project.extensionsInspect(source);
     if (done.exit != 0) {
         setExtNote(failureOf(done.error, done.output));
@@ -451,31 +454,46 @@ export fun install() {
     const installed = seen.id;
     setBusy(true);
     // Exactly what was shown: its source (name@version, or the file) and the integrity frog computed for it.
-    const done = project.extensionsInstall(seen.source, seen.integrity);
+    var done = project.extensionsInstall(seen.source, seen.integrity);
+    const updated = updating();
+    if (updated != "") { done = project.extensionsUpdate(updated, seen.integrity); }
     setBusy(false);
     if (done.exit != 0) {
         setExtNote(failureOf(done.error, done.output));
         return;
     }
     setInspection(null);
+    setUpdating("");
     setExtPicked(installed);
-    setExtNote("Installed.");
+    setExtNote(updated != "" ? "Updated." : "Installed.");
     loadExtensions();
     if (mode() == "new") { loadCatalog(); }
 }
 
-/// Shows what the newest version of an installed extension holds, as an install does: nothing is updated until it is trusted
-/// (install() then writes that version over the old one). An extension installed from a file has no registry to ask.
+/// Shows what the newest version of an installed extension would bring (frog extension update --check), as an install shows
+/// an extension: nothing is updated until the user trusts it, and install() then updates to exactly that archive (its
+/// integrity). An extension installed from a file has no registry to ask.
 export fun reviewUpdate(id: String) {
+    setExtNote("");
     const e = extensionOf(id);
     if (e == null) { return; }
     const installed: Extension = e;
-    const at = installed.source.indexOf("@");
-    if (at <= 0) {
+    if (installed.source.indexOf("@") <= 0) {
         setExtNote("It was installed from a file: install a newer file to update it.");
         return;
     }
-    inspect(installed.source.substring(0, at));
+    const done = project.extensionsUpdateCheck(id);
+    if (done.exit != 0) {
+        setExtNote(failureOf(done.error, done.output));
+        return;
+    }
+    const seen = m.readInspection(done.output);
+    if (seen.upToDate ?? false) {
+        setExtNote("It is up to date (" + installed.version + ").");
+        return;
+    }
+    setInspection(seen);
+    setUpdating(id);
 }
 
 /// Enables, disables or removes an installed extension.

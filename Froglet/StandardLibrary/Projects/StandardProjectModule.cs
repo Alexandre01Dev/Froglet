@@ -147,6 +147,10 @@ public sealed class StandardProjectModule(FletBuildTarget target) : IFletGenerat
             /// version that was inspected (`extensionsInspect` of its package), and only that archive.
             export fun extensionsUpdate(id: String, integrity: String): Outcome { return json.decode<Outcome>(ask("extensions-update", id + "\n" + integrity)); }
 
+            /// `frog extension update --check --json <id>`: what the newest version of an installed extension would bring (read-only);
+            /// its `integrity` is the one `extensionsUpdate` is given.
+            export fun extensionsUpdateCheck(id: String): Outcome { return json.decode<Outcome>(ask("extensions-update-check", id)); }
+
             /// `frog extension enable --json <id>`: enables an installed extension.
             export fun extensionsEnable(id: String): Outcome { return json.decode<Outcome>(ask("extensions-enable", id)); }
 
