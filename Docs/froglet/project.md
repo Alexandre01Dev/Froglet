@@ -33,7 +33,7 @@ without it).
 | Function | Runs | Answers |
 |---|---|---|
 | `available(): Bool` | nothing | whether this program may run frog |
-| `context(): Context` | nothing | `mode` (`"new"` or `"config"`), `directory` (the folder frog was started in, the project's for `"config"`), `folder` (the new project's folder frog was given, else `""`), `name` (a name to suggest, else `""`) |
+| `context(): Context` | nothing | `mode` (`"new"`, `"config"` or `"browse"`), `project` (whether a project is open: where `libraryAdd` adds), `directory` (the folder frog was started in, the project's for `"config"`), `folder` (the new project's folder frog was given, else `""`), `name` (a name to suggest, else `""`) |
 | `schema(): Outcome` | `frog config schema` | the kinds of project and every setting, JSON |
 | `settings(): Outcome` | `frog config list --json` | the project's settings and values (mode `"config"` only) |
 | `apply(changes): Outcome` | `frog config apply --json`, `changes` on its input | the project's new state (mode `"config"` only) |
@@ -59,3 +59,29 @@ standard error). A run frog refused is an `Outcome` with a non-zero `exit`, not 
 The `project` grant restricts what the bridge will run; it is not a sandbox. The window is a trusted native app
 (`--grant froglet-native`): its native code runs with the user's rights and could do anything the user can. FrogLight
 grants `project` only to an app (`--app`), only by name on its command line, never from a manifest or a site.
+
+### Browsing: catalogue, extensions, libraries (added 7 December 2026)
+
+| Function | Runs | Answers |
+|---|---|---|
+| `catalog(): Outcome` | `frog new --catalog --json` | categories, items (core kinds, examples, an extension's project types and examples, with logos and questions) and the detected IDEs (mode `"new"`) |
+| `ides(): Outcome` | `frog doctor --ides --json` | the IDEs found |
+| `openIde(id): Outcome` | `frog config open-ide <id> --root <created>` | opens the project created in this window; frog, not the window, starts the IDE |
+| `librarySearch(kind, query): Outcome` | `frog search --json [--kind k] [query]` | bundled packages and the registry's: `kind` is `""`, `libraries`, `extensions`, `packs` or `bundled` |
+| `libraryInfo(name): Outcome` | `frog info --json <name>` | one package: versions, license, dependencies, capabilities, modules |
+| `libraryAdd(spec): Outcome` | `frog add <name>[@range]` in the window's project | needs a project (config window, one frog found around its folder, or the one made here) |
+| `extensionsList()`, `extensionsSearch(q)`, `extensionsInspect(source)`, `extensionsInstall(source)`, `extensionsUpdate(id)`, `extensionsEnable(id)`, `extensionsDisable(id)`, `extensionsRemove(id)` | `frog extension <verb> --json …` (install and update with `--yes`) | the extension store |
+| `pickFolder(default)`, `pickExtension()` | the system's dialogs | a folder, a `.frogpkg` file |
+| `openUrl(url)` | the system's browser | only `https://` addresses |
+
+Arguments are validated before anything runs: a package or extension is `name` or `owner.name`, optionally `@range`,
+lower-case letters, digits, `_`, `-` and `.`, never starting with `-`; a search query is one line that does not start
+with `-`. An extension is installed from a registry package name, or from a `.frogpkg` path the user chose in this
+window's file dialog (`pickExtension` remembers it): any other path or URL is refused. The window shows what the
+extension holds and asks for trust before it calls `extensionsInstall` (the host cannot ask: it passes `--yes`).
+
+## Decision Q25 (answered by the user on 7 December 2026: yes)
+
+FrogLight gets the `project` grant: with `--app` only, by name only, running only the frog given at launch with the
+fixed invocations above, in the folder given. The grant limits the bridge, not the window's native code. Answered "yes"
+on 2026-12-07 (the question was open until 2026-12-10).

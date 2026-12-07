@@ -123,7 +123,7 @@ export fun SettingsView(): Node {
 
 /// The sections of the settings, for the left rail, and the switch of the advanced ones.
 export fun SettingsSide(): Node {
-    return <div>
+    return <div class={s.railStack}>
         {for (section in st.sections()) key(section) <SectionButton section={section}/>}
         <div class={s.sidebarFoot}>
             <span>Advanced</span>

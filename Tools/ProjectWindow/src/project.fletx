@@ -48,10 +48,10 @@ fun RailSection(id: String, label: String, glyph: String): Node {
 }
 
 fun CategoryItem(c: Category): Node {
-    return <button type="button" class={s.railItem(sub: true, lit: st.category() == c.id)} onClick={fun(e: Event) { st.setCategory(c.id); }}>
+    return <div>{if (st.countIn(c.id) > 0) <button type="button" class={s.railItem(sub: true, lit: st.category() == c.id)} onClick={fun(e: Event) { st.setCategory(c.id); }}>
         <span class={s.railName}>{c.label}</span>
         <span class={s.railCount}>{str(st.countIn(c.id))}</span>
-    </button>;
+    </button>}</div>;
 }
 
 fun FilterItem(scope: String, id: String, label: String): Node {
@@ -119,6 +119,9 @@ export fun start() {
     document.body.append(<div>{if (st.error() != "") <ErrorBar/>}</div>);
     document.body.append(<Section/>);
     document.body.append(<Footer/>);
+    document.addEventListener("keydown", fun(e: Event) {
+        if (e.key == "Escape") { st.close(); }
+    });
     if (st.mode() == "browse") {
         const box = document.getElementById("search-extensions");
         if (box != null) {

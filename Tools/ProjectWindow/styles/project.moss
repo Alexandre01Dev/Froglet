@@ -428,6 +428,7 @@ style sidebarTitle {
 }
 
 style sectionButton {
+    width: 100%
     text-align: left
     height: 32px
     padding: 0 12px
@@ -535,6 +536,8 @@ style error {
 }
 
 style button {
+    white-space: nowrap
+    shrink: 0
     height: 34px
     padding: 0 16px
     border: 1px solid lineStrong
@@ -657,7 +660,7 @@ style railFoot {
 
 style mainPane {
     flex: 1
-    min-width: 0
+    min-width: 280px
     display: flex
     direction: column
     background: page
@@ -681,7 +684,7 @@ style toolbarTitle {
 
 style searchBox {
     flex: 1
-    min-width: 0
+    min-width: 80px
     display: flex
     align: center
     gap: 8px
@@ -877,8 +880,8 @@ style tileImage {
 
 style detail {
     width: 392px
-    
-    shrink: 0
+    min-width: 300px
+    shrink: 1
     border-left: 1px solid line
     background: surface
     display: flex
@@ -1165,4 +1168,10 @@ style pathBox {
     overflow: hidden
     white-space: nowrap
     text-overflow: ellipsis
+}
+
+style railStack {
+    display: flex
+    direction: column
+    gap: 2px
 }
