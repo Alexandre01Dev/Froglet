@@ -366,7 +366,7 @@ internal sealed partial class Cli
             (exit, dependencyError) = await AddInside(directory, spec.Dependencies);
 
         if (exit == 0 && !_args.Flag("no-open") && _args.Value("open") is { } openIde)
-            FrogIdeDetectorService.Launch(RequireIde(openIde), directory);
+            FrogIdeLauncher.Launch(RequireIde(openIde), directory);
 
         if (_args.Flag("json"))
         {
