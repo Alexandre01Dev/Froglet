@@ -212,6 +212,13 @@ public sealed class StandardSystemModule(FletBuildTarget target) : IFletGenerate
                 });
             }
 
+            /// `memory(pids, gpu)` without waiting: `done` gets the figures, or null and why.
+            export fun memoryLater(pids: List<Int>, gpu: List<Int>, done: fun(List<Memory>?, String): Void) {
+                later("memory", pidList(pids) + ";" + pidList(gpu), fun(ok: Bool, text: String): Void {
+                    if (ok) { done(json.decode<List<Memory>>(text), ""); } else { done(null, text); }
+                });
+            }
+
             /// `machine()` without waiting: `done` gets the machine, or null and why.
             export fun machineLater(done: fun(Machine?, String): Void) {
                 later("machine", "", fun(ok: Bool, text: String): Void {
