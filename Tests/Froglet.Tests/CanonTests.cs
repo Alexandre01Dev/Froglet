@@ -549,6 +549,316 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
         }
     }
 
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void FloatsReadAndFormatAndStringsCompare()
+    {
+        Assert.Equal("""
+            Ok(3.25) Ok(-1000) Err(InvalidAt(0)) Err(Empty)
+            0.30000000000000004 1 -0.000000025 0.667 -0.2
+            1.5 -1
+            -1 -1 1 0 1
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.text.number.{parseFloat, parseFloatOrNull, formatFloat, formatFixed};
+            import canon.text.{compare};
+
+            fun kernel(n: Int): Int {
+                print(parseFloat("3.25"), parseFloat("-1e3"), parseFloat("x"), parseFloat(""));
+                print(formatFloat(0.1 + 0.2), formatFloat(1.0), formatFloat(-0.000000025), formatFixed(2.0 / 3.0, 3), formatFixed(-0.25, 1));
+                print(parseFloatOrNull("1.5") ?? -1.0, parseFloatOrNull("1.5x") ?? -1.0);
+                print(compare("abc", "abd"), compare("ab", "abc"), compare("é", "z"), compare("x", "x"), compare("b", "a"));
+                return 0;
+            }
+            """));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void CommandLinesParseFlagsOptionsPositionalsAndSubCommands()
+    {
+        Assert.Equal("""
+            true rs 3 src 2
+            true flet 5 -odd 0
+            false unknown option '--nope'
+            false option '--ext' needs a value
+            false invalid value '1' for '--verbose': a flag takes no value
+            true count — Counts lines
+
+            usage: count [options] [dir] [more...]
+
+            arguments:
+              dir                    folder to walk
+              more                   other folders
+
+            options:
+              -v, --verbose          talk more
+              -e, --ext <EXT>        only this extension
+              -d, --depth <N>        max depth (default: 3)
+              -h, --help             show this help
+            [a, b] commit true hi
+            a command is required
+            unknown command 'push'
+            Err(InvalidValue(depth, x, not an integer))
+            Ok(7)
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.cli.{Cli, Matches, describeError, isHelp};
+
+            fun show(cli: Cli, words: List<String>) {
+                match (cli.parse(words)) {
+                    Ok(found) => {
+                        print(found.flag("verbose"), found.value("ext") ?? "-", found.value("depth") ?? "-", found.positional("dir") ?? "-",
+                            found.rest("more").length);
+                    },
+                    Err(error) => { print(isHelp(error), describeError(error)); }
+                }
+            }
+
+            fun kernel(n: Int): Int {
+                var cli = Cli("count", "Counts lines");
+                cli.flag("verbose", "v", "talk more");
+                cli.option("ext", "e", "only this extension", "EXT", null);
+                cli.option("depth", "d", "max depth", "N", "3");
+                cli.positional("dir", "folder to walk", false);
+                cli.restOf("more", "other folders", false);
+                List<String> a = ["-v", "--ext=rs", "src", "x", "y"];
+                show(cli, a);
+                List<String> b = ["-ve", "flet", "-d5", "--", "-odd"];
+                show(cli, b);
+                List<String> c = ["--nope"];
+                show(cli, c);
+                List<String> d = ["--ext"];
+                show(cli, d);
+                List<String> e = ["--verbose=1"];
+                show(cli, e);
+                List<String> f = ["-h"];
+                show(cli, f);
+                var git = Cli("git", "");
+                var commit = Cli("commit", "record changes");
+                commit.flag("all", "a", "every change");
+                commit.option("message", "m", "the message", "TEXT", null);
+                git.command(commit).requireCommand();
+                git.repeated("include", "I", "a folder", "DIR");
+                List<String> g = ["-I", "a", "-Ib", "commit", "-am", "hi"];
+                match (git.parse(g)) {
+                    Ok(found) => {
+                        print(found.allValues("include"), found.command() ?? "-", found.commandArgs().flag("all"),
+                            found.commandArgs().value("message") ?? "-");
+                    },
+                    Err(error) => { print(describeError(error)); }
+                }
+                List<String> none = [];
+                List<String> wrong = ["push"];
+                match (git.parse(none)) {
+                    Ok(_) => { print("unexpected"); },
+                    Err(error) => { print(describeError(error)); }
+                }
+                match (git.parse(wrong)) {
+                    Ok(_) => { print("unexpected"); },
+                    Err(error) => { print(describeError(error)); }
+                }
+                var depth = Cli("d", "");
+                depth.option("depth", "d", "", "N", null);
+                List<String> x = ["-d", "x"];
+                List<String> seven = ["-d", "7"];
+                match (depth.parse(x)) {
+                    Ok(found) => { print(found.intValue("depth", 1)); },
+                    Err(error) => { print(describeError(error)); }
+                }
+                match (depth.parse(seven)) {
+                    Ok(found) => { print(found.intValue("depth", 1)); },
+                    Err(error) => { print(describeError(error)); }
+                }
+                return 0;
+            }
+            """));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void LoggerWritesLevelledTextAndJsonLines()
+    {
+        Assert.Equal("""
+            false true
+            1970-01-01T00:00:00.000Z INFO  start files=3 dir=src
+            1970-01-01T00:00:00.000Z DEBUG odd "quote"
+            1970-01-01T00:00:00.000Z ERROR boom job=count ratio=0.5 none=null ok=true path="a b" eq="k=v"
+            {"time":"2024-12-10T00:00:00.123Z","level":"info","message":"tab\there","n":-4,"s":"a\nb","q":"say \"hi\""}
+            2000-02-29T00:00:00.000Z 1969-12-31T23:59:59.999Z 9999-12-31T23:59:59.999Z
+            WARN true
+            "a\u0001\u001fé\\"
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.log.{Logger, Entry, Level, LogFormat, parseLevel, levelName, isoTime, jsonString};
+            import canon.text.{fromCodePoint};
+
+            fun kernel(n: Int): Int {
+                var log = Logger(Level.Debug).toMemory(LogFormat.Text).fixedClock(0);
+                log.at(Level.Info).field("files", 3).field("dir", "src").write("start");
+                log.trace("hidden");
+                log.debug("odd \"quote\"");
+                var child = log.withField("job", "count");
+                child.at(Level.Error).field("ratio", 0.5).field("none", null).field("ok", true).field("path", "a b").field("eq", "k=v").write("boom");
+                child.at(Level.Trace).field("x", 1).write("hidden");
+                print(log.enabled(Level.Trace), log.enabled(Level.Warn));
+                for (line in log.memoryLines()) {
+                    print(line);
+                }
+                var json = Logger(Level.Info).toMemory(LogFormat.Json).fixedClock(1733788800123);
+                json.at(Level.Info).field("n", -4).field("s", "a\nb").field("q", "say \"hi\"").write("tab\there");
+                json.debug("hidden");
+                for (line in json.memoryLines()) {
+                    print(line);
+                }
+                print(isoTime(951782400000), isoTime(-1), isoTime(253402300799999));
+                print(levelName(parseLevel("WARN") ?? Level.Trace), parseLevel("loud") == null);
+                print(jsonString("a" + fromCodePoint(1) + fromCodePoint(31) + "é\\"));
+                return 0;
+            }
+            """));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void SuiteRunsAssertionsAndSnapshotsOnEveryTier()
+    {
+        Assert.Equal("""
+            ok    demo › lists
+            FAIL  demo › lists differ: lists differ at index 1: expected 3, got 2
+            FAIL  demo › lists shorter: expected 2 elements, got 1
+            ok    demo › scalars
+            FAIL  demo › scalars differ: expected "abd", got "abc"
+            ok    demo › ok
+            FAIL  demo › err: expected Err, got Ok(4)
+            ok    demo › near
+            FAIL  demo › null: x: expected null, got "a"
+            ok    demo › not null
+            FAIL  demo › contains: expected "hello" to contain "xyz"
+            ok    demo › throws
+            FAIL  demo › nothing thrown: expected an error, nothing was thrown
+            ok    demo › snapshots
+            7 of 14 failed
+            7
+            true false false "s" null 2
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.test.{expect, expectEqual, expectNotEqual, expectStringsEqual, expectIntsEqual, expectNear, expectNull, expectNotNull, expectContains, expectOk, expectErr, expectThrows, Snapshots, Suite, sameValue, show};
+            import canon.fs.{createTempDir, removeAll};
+
+            fun kernel(n: Int): Int {
+                var suite = Suite("demo");
+                suite.test("lists", fun() { List<Int> a = [1, 2]; List<Int> b = [1, 2]; expectIntsEqual(a, b); });
+                suite.test("lists differ", fun() { List<Int> a = [1, 2]; List<Int> b = [1, 3]; expectIntsEqual(a, b); });
+                suite.test("lists shorter", fun() { List<String> a = ["x"]; List<String> b = ["x", "y"]; expectStringsEqual(a, b); });
+                suite.test("scalars", fun() { expectEqual(2 + 2, 4); expectEqual("a" + "b", "ab"); expectNotEqual(1, 2); expectEqual(true, true); });
+                suite.test("scalars differ", fun() { expectEqual("abc", "abd"); });
+                suite.test("ok", fun() { Result<Int, String> r = Ok(4); expectEqual(expectOk(r) + 1, 5); });
+                suite.test("err", fun() { Result<Int, String> r = Ok(4); expectErr(r); });
+                suite.test("near", fun() { expectNear(0.1 + 0.2, 0.3, 0.000001); });
+                suite.test("null", fun() { String? x = "a"; expectNull(x, "x"); });
+                suite.test("not null", fun() { String? x = "a"; expectEqual(expectNotNull(x).length, 1); });
+                suite.test("contains", fun() { expectContains("hello", "xyz"); });
+                suite.test("throws", fun() { Error e = expectThrows(fun() { panic("boom"); }, "FLET2010"); expectEqual(e.message, "boom"); });
+                suite.test("nothing thrown", fun() { expectThrows(fun() {}); });
+                suite.test("snapshots", fun() {
+                    String folder = expectOk(createTempDir("canon-snap-"));
+                    var snapshots = Snapshots(folder + "/snaps");
+                    snapshots.check("one", "a\nb");
+                    snapshots.check("one", "a\nb");
+                    Error e = expectThrows(fun() { snapshots.check("one", "a\nc"); });
+                    expectContains(e.message, "line 2: expected \"b\", got \"c\"");
+                    expectOk(removeAll(folder));
+                });
+                print(suite.run());
+                print(sameValue(null, null), sameValue(1, null), sameValue("1", 1), show("s"), show(null), show(2));
+                return 0;
+            }
+            """));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void DeepEqualityGenericListsAndCaughtRuntimeErrorsOnTheVmAndIl()
+    {
+        // Natively these do not compile or run yet: the C backend has no list as Any, no generic list, and a
+        // runtime error (an index out of bounds) ends the program instead of reaching a catch.
+        const string source = """
+            import canon.test.{expectEqual, expectDeepEqual, expectListEqual, deepEqual, sameValue, Suite};
+
+            fun kernel(n: Int): Int {
+                var suite = Suite("deep");
+                suite.test("nested", fun() {
+                    List<List<Int>> a = [[1], [2, 3]];
+                    List<List<Int>> b = [[1], [2, 3]];
+                    expectDeepEqual(a, b);
+                });
+                suite.test("maps in any order", fun() {
+                    Map<String, Int> a = {"x": 1, "y": 2};
+                    Map<String, Int> b = {"y": 2, "x": 1};
+                    expectDeepEqual(a, b);
+                });
+                suite.test("printed form counts order", fun() {
+                    Map<String, Int> a = {"x": 1, "y": 2};
+                    Map<String, Int> b = {"y": 2, "x": 1};
+                    expectEqual(a, b);
+                });
+                suite.test("generic lists", fun() {
+                    List<Float> a = [1.5, 2.0];
+                    List<Float> b = [1.5, 2.5];
+                    expectListEqual(a, b);
+                });
+                suite.test("crash", fun() { List<Int> a = []; print(a[3]); });
+                print(suite.run());
+                List<String> s = ["1"];
+                List<Int> i = [1];
+                print(deepEqual(s, i), sameValue(s, i));
+                return 0;
+            }
+            """;
+        const string expected = """
+            ok    deep › nested
+            ok    deep › maps in any order
+            FAIL  deep › printed form counts order: expected {y: 2, x: 1}, got {x: 1, y: 2}
+            FAIL  deep › generic lists: lists differ at index 1: expected 2.5, got 2
+            FAIL  deep › crash: FLET2501: List index must be an Int within bounds.
+            3 of 5 failed
+            3
+            false true
+            ok 0
+            """;
+        ForeignLibraryHarness harness = canon.Harness();
+        Froglet.Bytecode.BytecodeModule module = harness.Compile(source, canon.EntryPath);
+        Assert.Equal(expected.ReplaceLineEndings("\n"), harness.RunOnVirtualMachine(module, 1));
+        Assert.Equal(expected.ReplaceLineEndings("\n"), harness.RunOnIl(module, 1));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void LoggerTakesFieldsAsAMapOnTheVmAndIl()
+    {
+        // Natively a map of any value type cannot be read yet; the field-by-field form (Logger.at) is the one
+        // for every tier.
+        const string source = """
+            import canon.log.{Logger, Level, LogFormat};
+
+            fun kernel(n: Int): Int {
+                var log = Logger(Level.Info).toMemory(LogFormat.Text).fixedClock(0);
+                log.write(Level.Info, "start", {"files": 3, "dir": "src"});
+                var child = log.with({"job": "count"});
+                child.write(Level.Warn, "odd", {"path": "a b"});
+                log.write(Level.Debug, "hidden", {"x": 1});
+                for (line in log.memoryLines()) {
+                    print(line);
+                }
+                return 0;
+            }
+            """;
+        const string expected = """
+            1970-01-01T00:00:00.000Z INFO  start files=3 dir=src
+            1970-01-01T00:00:00.000Z WARN  odd job=count path="a b"
+            ok 0
+            """;
+        ForeignLibraryHarness harness = canon.Harness();
+        Froglet.Bytecode.BytecodeModule module = harness.Compile(source, canon.EntryPath);
+        Assert.Equal(expected.ReplaceLineEndings("\n"), harness.RunOnVirtualMachine(module, 1));
+        Assert.Equal(expected.ReplaceLineEndings("\n"), harness.RunOnIl(module, 1));
+    }
+
     /// <summary>frogsys built once, and the packages staged as the modules a program imports.</summary>
     public sealed class Canon : IDisposable
     {

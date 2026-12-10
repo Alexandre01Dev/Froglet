@@ -538,7 +538,7 @@ export enum FileKind { File, Directory, Symlink, Other }
 /// What [`stat`] knows of a path.
 export record FileInfo {
     kind: FileKind,
-    /// In bytes (for a folder, what the system says).
+    /// In bytes (for a folder, the size the system reports).
     size: Int,
     /// The last modification, in milliseconds since 1970-01-01 UTC.
     modifiedMs: Int,

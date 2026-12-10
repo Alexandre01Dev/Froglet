@@ -535,6 +535,31 @@ export fun join(parts: List<String>, separator: String = ""): String {
     return parts.join(separator);
 }
 
+/// Orders two strings by their UTF-8 bytes, which is the order of their code points: negative when `left` comes
+/// first, 0 when they are equal, positive when `right` comes first. A prefix comes before the longer string. Not a
+/// language-aware collation: `"Z"` comes before `"a"`. Froglet's `<` takes numbers only, so this is what
+/// `list.sort(fun(a: String, b: String): Int { return compare(a, b); })` uses.
+///
+/// ```froglet
+/// print(compare("abc", "abd"), compare("ab", "abc"), compare("é", "z"), compare("x", "x"));   // -1 -1 1 0
+/// ```
+export fun compare(left: String, right: String): Int {
+    if (left == right) {
+        return 0;
+    }
+    List<UInt8> a = toUtf8(left);
+    List<UInt8> b = toUtf8(right);
+    Int shorter = if (a.length < b.length) a.length else b.length;
+    Int index = 0;
+    while (index < shorter) {
+        if (a[index] != b[index]) {
+            return if (a[index] < b[index]) -1 else 1;
+        }
+        index = index + 1;
+    }
+    return if (a.length < b.length) -1 else 1;
+}
+
 /// `text` written `count` times.
 export fun repeat(text: String, count: Int): String {
     var builder = StringBuilder();

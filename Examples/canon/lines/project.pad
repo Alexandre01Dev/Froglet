@@ -1,0 +1,19 @@
+// project.pad — lines, the example tool of Froglet Canon: counts lines by extension under a folder.
+project lines {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Counts the lines of the files under a folder, by extension (Froglet Canon's example tool)"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.cli     = "^0.1.0"
+        canon.fs      = "^0.1.0"
+        canon.path    = "^0.1.0"
+        canon.process = "^0.1.0"
+        canon.log     = "^0.1.0"
+        canon.text    = "^0.1.0"
+    }
+}

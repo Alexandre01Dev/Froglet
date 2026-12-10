@@ -1,0 +1,409 @@
+/// canon.log — structured logs: levels, a message and named fields, written by one or more sinks as text for a
+/// person or as one JSON object per line for a machine.
+///
+/// ```froglet
+/// var log = Logger(Level.Info).toStderr(LogFormat.Text);
+/// log.at(Level.Info).field("files", 12).field("folder", "src").write("indexed");
+/// // 2026-12-10T02:52:47.123Z INFO  indexed files=12 folder=src
+/// ```
+///
+/// A `Logger` filters by level before anything is formatted, so a debug line costs a comparison when debug is off.
+/// Sinks: the standard error or output, a file (appended), or a list kept in memory (for tests). The time is the
+/// wall clock in UTC.
+
+import canon.text.{StringBuilder, padStart, padEnd};
+import canon.process.{writeErr, wallMillis};
+import canon.fs.{File};
+
+/// How much a line matters, from the most detailed to the most serious.
+export enum Level { Trace, Debug, Info, Warn, Error }
+
+/// The rank of a level, 0 for `Trace` to 4 for `Error`.
+export fun levelRank(level: Level): Int {
+    return match (level) {
+        Level.Trace => 0,
+        Level.Debug => 1,
+        Level.Info => 2,
+        Level.Warn => 3,
+        Level.Error => 4
+    };
+}
+
+/// The level's name as written in a line: `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`.
+export fun levelName(level: Level): String {
+    return match (level) {
+        Level.Trace => "TRACE",
+        Level.Debug => "DEBUG",
+        Level.Info => "INFO",
+        Level.Warn => "WARN",
+        Level.Error => "ERROR"
+    };
+}
+
+/// The level a name stands for, in any case (`info`, `WARN`), or `null`.
+export fun parseLevel(name: String): Level? {
+    String lower = name.toLower();
+    if (lower == "trace") {
+        return Level.Trace;
+    }
+    if (lower == "debug") {
+        return Level.Debug;
+    }
+    if (lower == "info") {
+        return Level.Info;
+    }
+    if (lower == "warn" || lower == "warning") {
+        return Level.Warn;
+    }
+    if (lower == "error") {
+        return Level.Error;
+    }
+    return null;
+}
+
+/// How a sink writes a line.
+export enum LogFormat {
+    /// `2026-12-10T02:52:47.123Z INFO  message key=value key2="with space"`.
+    Text,
+    /// One JSON object per line: `{"time":"…","level":"info","message":"…","key":value}`.
+    Json
+}
+
+/// Where a sink writes.
+export enum LogTarget { Stderr, Stdout, File(String), Memory }
+
+/// One destination of a logger, with its format.
+class Sink {
+    var target: LogTarget;
+    var format: LogFormat;
+    var lines: List<String> = [];
+
+    init(target: LogTarget, format: LogFormat) {
+        this.target = target;
+        this.format = format;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- time
+
+fun twoDigits(value: Int): String {
+    return padStart(str(value), 2, "0");
+}
+
+/// The UTC date and time of a count of milliseconds since 1970, as ISO 8601 (`2026-12-10T02:52:47.123Z`).
+///
+/// ```froglet
+/// print(isoTime(0), isoTime(1765335167123));   // 1970-01-01T00:00:00.000Z 2025-12-10T02:52:47.123Z
+/// ```
+export fun isoTime(millis: Int): String {
+    Int days = millis / 86400000;
+    Int rest = millis % 86400000;
+    if (rest < 0) {
+        rest = rest + 86400000;
+        days = days - 1;
+    }
+    // Days to a civil date (Howard Hinnant's algorithm).
+    Int z = days + 719468;
+    Int era = (if (z >= 0) z else z - 146096) / 146097;
+    Int doe = z - era * 146097;
+    Int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    Int year = yoe + era * 400;
+    Int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    Int mp = (5 * doy + 2) / 153;
+    Int day = doy - (153 * mp + 2) / 5 + 1;
+    Int month = if (mp < 10) mp + 3 else mp - 9;
+    if (month <= 2) {
+        year = year + 1;
+    }
+    Int hours = rest / 3600000;
+    Int minutes = (rest / 60000) % 60;
+    Int seconds = (rest / 1000) % 60;
+    Int ms = rest % 1000;
+    return padStart(str(year), 4, "0") + "-" + twoDigits(month) + "-" + twoDigits(day) + "T" + twoDigits(hours) + ":" +
+        twoDigits(minutes) + ":" + twoDigits(seconds) + "." + padStart(str(ms), 3, "0") + "Z";
+}
+
+// ------------------------------------------------------------------------------------------------ formats
+
+/// `text` as a JSON string, quotes included.
+export fun jsonString(text: String): String {
+    var builder = StringBuilder();
+    builder.append("\"");
+    List<UInt8> bytes = toUtf8(text);
+    Int start = 0;
+    Int index = 0;
+    while (index < bytes.length) {
+        Int byte = bytes[index];
+        if (byte == 34 || byte == 92 || byte < 32) {
+            builder.append(fromUtf8(bytes[start:index]));
+            if (byte == 34) {
+                builder.append("\\\"");
+            } else if (byte == 92) {
+                builder.append("\\\\");
+            } else if (byte == 10) {
+                builder.append("\\n");
+            } else if (byte == 13) {
+                builder.append("\\r");
+            } else if (byte == 9) {
+                builder.append("\\t");
+            } else {
+                builder.append("\\u00" + (if (byte < 16) "0" else "1") + "0123456789abcdef".substring(byte % 16, 1));
+            }
+            start = index + 1;
+        }
+        index = index + 1;
+    }
+    builder.append(fromUtf8(bytes[start:bytes.length]));
+    builder.append("\"");
+    return builder.toString();
+}
+
+/// A field's value as JSON: numbers and Booleans as they are, `null`, everything else as a string.
+fun jsonValue(value: Any?): String {
+    if (value == null) {
+        return "null";
+    }
+    // typeOf rather than `is`: the native tier tells types apart by name only (no TypeIs in the C backend yet).
+    String type = typeOf(value);
+    String shown = str(value);
+    if (type == "Bool" || type == "Int") {
+        return shown;
+    }
+    // JSON has no NaN or infinity: those are written as strings.
+    if (type == "Float" && shown != "NaN" && !shown.contains("Infinity")) {
+        return shown;
+    }
+    return jsonString(shown);
+}
+
+/// A field's value in a text line: bare when it has no space, quote or `=`, quoted (JSON-style) otherwise.
+fun textValue(value: Any?): String {
+    if (value == null) {
+        return "null";
+    }
+    String shown = str(value);
+    if (shown.length == 0 || shown.contains(" ") || shown.contains("\"") || shown.contains("=") || shown.contains("\n")) {
+        return jsonString(shown);
+    }
+    return shown;
+}
+
+/// One line, without its line end.
+export fun formatLine(format: LogFormat, millis: Int, level: Level, message: String, fields: Map<String, Any?>): String {
+    var builder = StringBuilder();
+    if (format == LogFormat.Json) {
+        builder.append("{\"time\":").append(jsonString(isoTime(millis)));
+        builder.append(",\"level\":").append(jsonString(levelName(level).toLower()));
+        builder.append(",\"message\":").append(jsonString(message));
+        for (key, value in fields) {
+            builder.append(",").append(jsonString(key)).append(":").append(jsonValue(value));
+        }
+        builder.append("}");
+        return builder.toString();
+    }
+    builder.append(isoTime(millis)).append(" ").append(padEnd(levelName(level), 5)).append(" ").append(message);
+    for (key, value in fields) {
+        builder.append(" ").append(key).append("=").append(textValue(value));
+    }
+    return builder.toString();
+}
+
+// ------------------------------------------------------------------------------------------------ Logger
+
+/// Writes lines at or above its level to its sinks. `with` gives a child that adds fields to every line.
+export class Logger {
+    var minimum: Int = 2;
+    var sinks: List<Sink> = [];
+    var context: Map<String, Any?> = {};
+    var clock: Int = 0;
+    var clockFixed: Bool = false;
+
+    /// A logger that writes lines at `level` and above, to no sink yet.
+    init(level: Level) {
+        this.minimum = levelRank(level);
+    }
+
+    /// Adds the standard error as a sink.
+    fun toStderr(format: LogFormat): Logger {
+        this.sinks.add(Sink(LogTarget.Stderr, format));
+        return this;
+    }
+
+    /// Adds the standard output as a sink.
+    fun toStdout(format: LogFormat): Logger {
+        this.sinks.add(Sink(LogTarget.Stdout, format));
+        return this;
+    }
+
+    /// Adds a file as a sink; lines are appended to it.
+    fun toFile(path: String, format: LogFormat): Logger {
+        this.sinks.add(Sink(LogTarget.File(path), format));
+        return this;
+    }
+
+    /// Adds a sink that keeps its lines in memory ([`memoryLines`]), for tests.
+    fun toMemory(format: LogFormat): Logger {
+        this.sinks.add(Sink(LogTarget.Memory, format));
+        return this;
+    }
+
+    /// Fixes the time every line shows (milliseconds since 1970), for reproducible output.
+    fun fixedClock(millis: Int): Logger {
+        this.clock = millis;
+        this.clockFixed = true;
+        return this;
+    }
+
+    /// The lines the memory sinks kept, in order.
+    fun memoryLines(): List<String> {
+        List<String> all = [];
+        for (sink in this.sinks) {
+            for (line in sink.lines) {
+                all.add(line);
+            }
+        }
+        return all;
+    }
+
+    /// A logger with the same level, sinks and fields, and none of its own yet.
+    fun copy(): Logger {
+        var child = Logger(Level.Trace);
+        child.minimum = this.minimum;
+        child.sinks = this.sinks;
+        child.clock = this.clock;
+        child.clockFixed = this.clockFixed;
+        for (key, value in this.context) {
+            child.context[key] = value;
+        }
+        return child;
+    }
+
+    /// A logger with the same level and sinks that adds `fields` to each of its lines.
+    ///
+    /// The map form reads a map of any value type; the native tier cannot yet (its maps keep their declared value
+    /// type), so code meant for every tier uses [`withField`].
+    fun with(fields: ReadMap<String, Any?>): Logger {
+        var child = this.copy();
+        for (key, value in fields) {
+            child.context[key] = value;
+        }
+        return child;
+    }
+
+    /// A logger with the same level and sinks that adds the field `name` to each of its lines.
+    fun withField(name: String, value: Any?): Logger {
+        var child = this.copy();
+        child.context[name] = value;
+        return child;
+    }
+
+    /// A line at `level` built field by field, written by [`Entry.write`]: the form that works on every tier.
+    ///
+    /// ```froglet
+    /// log.at(Level.Info).field("files", 120).field("folder", "src").write("scan done");
+    /// ```
+    fun at(level: Level): Entry {
+        return Entry(this, level);
+    }
+
+    /// Whether a line at `level` would be written.
+    fun enabled(level: Level): Bool {
+        return levelRank(level) >= this.minimum;
+    }
+
+    /// Writes the line, with `fields`, when its level is enabled. VM and IL only for now: the native tier does not
+    /// read a map of any value type yet; [`at`] is the form for every tier.
+    ///
+    /// ```froglet
+    /// log.write(Level.Info, "scan done", {"files": 120, "folder": "src"});
+    /// ```
+    fun write(level: Level, message: String, fields: ReadMap<String, Any?>) {
+        if (levelRank(level) < this.minimum) {
+            return;
+        }
+        Map<String, Any?> all = {};
+        for (key, value in fields) {
+            all[key] = value;
+        }
+        this.writeLine(level, message, all);
+    }
+
+    /// Writes the line, without fields of its own, when its level is enabled.
+    fun log(level: Level, message: String) {
+        if (levelRank(level) >= this.minimum) {
+            Map<String, Any?> none = {};
+            this.writeLine(level, message, none);
+        }
+    }
+
+    /// Writes a line with the logger's own fields, then `fields`, to every sink.
+    fun writeLine(level: Level, message: String, fields: Map<String, Any?>) {
+        Map<String, Any?> all = {};
+        for (key, value in this.context) {
+            all[key] = value;
+        }
+        for (key, value in fields) {
+            all[key] = value;
+        }
+        Int millis = if (this.clockFixed) this.clock else wallMillis();
+        for (sink in this.sinks) {
+            String line = formatLine(sink.format, millis, level, message, all);
+            match (sink.target) {
+                LogTarget.Stderr => { writeErr(line + "\n"); },
+                LogTarget.Stdout => { print(line); },
+                LogTarget.File(path) => { File.appendText(path, line + "\n"); },
+                LogTarget.Memory => { sink.lines.add(line); }
+            }
+        }
+    }
+
+    /// Writes a trace line (fields: [`at`] or [`write`]).
+    fun trace(message: String) {
+        this.log(Level.Trace, message);
+    }
+
+    /// Writes a debug line (fields: [`at`] or [`write`]).
+    fun debug(message: String) {
+        this.log(Level.Debug, message);
+    }
+
+    /// Writes an info line (fields: [`at`] or [`write`]).
+    fun info(message: String) {
+        this.log(Level.Info, message);
+    }
+
+    /// Writes a warning line (fields: [`at`] or [`write`]).
+    fun warn(message: String) {
+        this.log(Level.Warn, message);
+    }
+
+    /// Writes an error line (fields: [`at`] or [`write`]).
+    fun error(message: String) {
+        this.log(Level.Error, message);
+    }
+}
+
+/// One line being built by [`Logger.at`]: its fields, then [`write`].
+export class Entry {
+    var logger: Logger;
+    var level: Level;
+    var fields: Map<String, Any?> = {};
+
+    init(logger: Logger, level: Level) {
+        this.logger = logger;
+        this.level = level;
+    }
+
+    /// Adds a field (a later one with the same name replaces it).
+    fun field(name: String, value: Any?): Entry {
+        this.fields[name] = value;
+        return this;
+    }
+
+    /// Writes the line when its level is enabled.
+    fun write(message: String) {
+        if (this.logger.enabled(this.level)) {
+            this.logger.writeLine(this.level, message, this.fields);
+        }
+    }
+}

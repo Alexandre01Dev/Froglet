@@ -1,0 +1,18 @@
+// project.pad — canon.test, assertions, snapshots and a runner.
+project canon.test {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's testing: deep-equality assertions with clear messages, Result and error checks, snapshots kept in files, a suite runner that works on every tier"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "test", "assert", "snapshot"]
+
+    include std
+    capabilities ffi
+
+    dependencies {
+        canon.text    = "^0.1.0"
+        canon.path    = "^0.1.0"
+        canon.fs      = "^0.1.0"
+        canon.process = "^0.1.0"
+    }
+}

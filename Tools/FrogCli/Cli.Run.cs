@@ -434,8 +434,26 @@ internal sealed partial class Cli
             return refused;
         if (tracy is not null)
             AnnounceTracyRun();
-        return RunBinary(binary, tracy is not null && _args.Flag("tracy-wait") ? TracyWaitEnvironment : null);
+        Dictionary<string, string> environment = new(StringComparer.Ordinal);
+        if (tracy is not null && _args.Flag("tracy-wait"))
+        {
+            foreach ((string name, string value) in TracyWaitEnvironment)
+                environment[name] = value;
+        }
+        // Windows finds a DLL a program links in the program's folder or on the PATH, and the packages' libraries
+        // stay in .frog/native: their folders go first on the PATH the program starts with.
+        if (OperatingSystem.IsWindows() && NativeLibraryFolders(ProjectOf(run.Entry)) is { Count: > 0 } folders)
+            environment["PATH"] = string.Join(';', folders) + ";" + Environment.GetEnvironmentVariable("PATH");
+        return RunBinary(binary, environment);
     }
+
+    /// <summary>The folders of the native libraries the project's last install put in place for this platform.</summary>
+    private static List<string> NativeLibraryFolders(FrogProject? project) =>
+        InstalledNativeLibraries(project)
+            .Select(library => Path.GetDirectoryName(Path.GetFullPath(library.Path)))
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>
     /// Builds the program natively, or finds it in the cache: its path, or null and the exit code after the reason

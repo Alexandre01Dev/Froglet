@@ -1,0 +1,19 @@
+// project.pad — canon, the pack of Froglet Canon (lot 1). A pack carries no code: `frog add canon` adds each
+// member, and a program imports the members (`import canon.fs.{File};`), never the pack.
+pack canon {
+    version      = "0.1.0"
+    froglet      = "0.1"
+    description  = "Froglet Canon, the base library: text, paths, files, processes, command lines, logging and tests, over the frogsys system layer"
+    license      = "MIT OR Apache-2.0"
+    capabilities ffi
+    packages {
+        canon.sys     = "^0.1.0"
+        canon.text    = "^0.1.0"
+        canon.path    = "^0.1.0"
+        canon.fs      = "^0.1.0"
+        canon.process = "^0.1.0"
+        canon.cli     = "^0.1.0"
+        canon.log     = "^0.1.0"
+        canon.test    = "^0.1.0"
+    }
+}

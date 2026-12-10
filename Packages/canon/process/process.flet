@@ -73,6 +73,9 @@ export fun args(): List<String> {
 
 /// Ends the program at once with the exit code (0 for success, 1 to 125 for failures), after the standard output
 /// and error are flushed. `defer`, `finally` and `dispose` do not run: return from `main` when they must.
+///
+/// Natively, text written with `print` sits in the program's C library buffer, which frogsys (another C runtime on
+/// Windows) cannot flush: a program that ends with `exit` writes its output with [`writeOut`] / [`writeErr`].
 export fun exit(code: Int) {
     Int32 narrow = if (code < -2147483648 || code > 2147483647) 1 else code;
     fsys_exit(narrow);

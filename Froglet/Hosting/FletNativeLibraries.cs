@@ -245,12 +245,12 @@ public sealed class FletNativeLibraries
         {
             if (_mappings.TryGetValue(library, out string? mapped))
             {
-                arguments.Add(ResolvePath(mapped, sourceDirectory));
+                arguments.Add(LinkableFile(ResolvePath(mapped, sourceDirectory)));
                 continue;
             }
             if (IsPath(library))
             {
-                arguments.Add(ResolvePath(library, sourceDirectory));
+                arguments.Add(LinkableFile(ResolvePath(library, sourceDirectory)));
                 continue;
             }
             if (library == "c")
@@ -264,6 +264,21 @@ public sealed class FletNativeLibraries
             arguments.Add($"-l{library}");
         }
         return arguments;
+    }
+
+    /// <summary>
+    /// The file a linker takes for a library file: on Windows a DLL is linked through its import library when one
+    /// lies beside it (<c>frogsys.dll.lib</c>, as cargo names it, or <c>frogsys.lib</c>); MSVC's linker refuses the
+    /// DLL itself.
+    /// </summary>
+    private static string LinkableFile(string path)
+    {
+        if (!OperatingSystem.IsWindows() || !path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            return path;
+        if (File.Exists(path + ".lib"))
+            return path + ".lib";
+        string sibling = Path.ChangeExtension(path, ".lib");
+        return File.Exists(sibling) ? sibling : path;
     }
 
     private bool TryLoadLibrary(
