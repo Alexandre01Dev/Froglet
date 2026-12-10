@@ -797,8 +797,14 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private bool TryValidateRealTimeChain(CallExpressionSyntax call, HashSet<int> visitedFunctions)
     {
+        // The callbacks are checked before the functions' bodies are compiled, so a chain in one is planned here,
+        // silently: its errors are reported when it is compiled.
         if (!_compiledChains.TryGetValue(call, out ChainPlan? plan))
-            return false;
+        {
+            if (!TryGetIteratorChain(call, out IteratorChain? found) || PlanIteratorChain(found!, report: false) is not { } planned)
+                return false;
+            plan = planned;
+        }
         IteratorChain chain = plan.Chain;
         if (chain.Range is { } range)
         {

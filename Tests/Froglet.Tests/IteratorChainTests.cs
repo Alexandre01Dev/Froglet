@@ -52,7 +52,7 @@ public sealed class IteratorChainTests
     [InlineData("ReadList<Int> view = xs; view.retain(x -> x > 1);", "FLET1352")]
     [InlineData("xs.map(x -> x + 1).forEach(ref x -> x += 1);", "FLET1352")]
     [InlineData("xs.filter(x -> x > 1).replaceAll(x -> x * 2);", "FLET1352")]
-    [InlineData("range(0, 3).retain(x -> x > 1);", "FLET1352")]
+    [InlineData("Map<String, Int> m = {}; m.retain((k, v) -> v > 1);", "FLET1352")]
     [InlineData("Int n = xs.map(ref x -> x + 1).sum();", "FLET1353")]
     [InlineData("xs.replaceAll(x -> \"text\");", "FLET1215")]
     public void AnInPlaceTerminalRefusesWhatItCannotChange(string statement, string code)

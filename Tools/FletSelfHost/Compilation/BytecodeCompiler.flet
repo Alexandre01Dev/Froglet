@@ -18884,8 +18884,17 @@ export class BytecodeCompiler {
                 break;
             }
         }
+        // The callbacks are checked before the functions' bodies are compiled, so a chain in one is planned here,
+        // silently: its errors are reported when it is compiled.
         if (found == null) {
-            return false;
+            IteratorChain? written = this.tryGetIteratorChain(call);
+            if (written == null) {
+                return false;
+            }
+            found = this.planIteratorChain(written as IteratorChain, false);
+            if (found == null) {
+                return false;
+            }
         }
         ChainPlan plan = found as ChainPlan;
         IteratorChain chain = plan.chain;
