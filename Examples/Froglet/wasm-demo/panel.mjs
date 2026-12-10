@@ -37,10 +37,10 @@ const tabs = {
     () => hiWat(wat)],
   hex: [`Les ${wasm.length} octets du module, tels qu'ils sont embarqués (en base64) dans graph.js et instanciés au chargement.`,
     () => esc(hexDump(wasm))],
-  flet: ['graph.flet : la seule différence entre les deux versions est le mot <span class="compute">compute</span> devant <code>fun layout</code>.',
+  flet: ['graph.flet : une seule fonction, marquée <span class="compute">compute</span>. Le bouton JS passe par la version JavaScript que le module garde (<code>globalThis.frogletCompute.wasm = false</code>), sans seconde copie.',
     () => hiFlet(flet)],
   js: [`graph.js, le module JS que génère <code>frog build --target web</code> (${js.length} caractères). Le pont WebAssembly est à la fin : ` +
-    `il remplace la fonction JS par l'appel wasm et garde la version JS en repli.`, () => esc(js)],
+    `il remplace la fonction JS par l'appel wasm, garde la version JS en repli et lit l'interrupteur <code>frogletCompute.wasm</code> à chaque appel.`, () => esc(js)],
 };
 function show(k) {
   for (const t of Object.keys(tabs)) $('t-' + t).classList.toggle('on', t === k);

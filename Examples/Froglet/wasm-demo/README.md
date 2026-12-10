@@ -1,6 +1,6 @@
 # WebAssembly demo: `compute fun`
 
-A 2000-node force-directed layout, run in JS (`layoutJs`) or in WebAssembly (`compute fun layout`), same body.
+A 2000-node force-directed layout, one `compute fun layout`, run in WebAssembly or, with `globalThis.frogletCompute.wasm = false`, in its JavaScript version.
 
 ```bash
 frog build --target web graph.flet -o H:/lf-build/wasm-demo

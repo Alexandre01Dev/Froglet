@@ -32,9 +32,10 @@
 </style>
 <div class="page"><div class="left">
 <h1>Froglet&nbsp;: <code>compute fun</code> compilé en WebAssembly</h1>
-<p>Layout par forces d'un graphe de <b id="n">2000</b> nœuds (répulsion O(n²) + ressorts). Le même code Froglet
-tourne soit en JS (<code>layoutJs</code>), soit en WebAssembly (<code>compute fun layout</code>). Chaque bouton
-repart du même graphe, lance les rounds et mesure le temps.</p>
+<p>Layout par forces d'un graphe de <b id="n">2000</b> nœuds (répulsion O(n²) + ressorts). Une seule fonction,
+<code>compute fun layout</code>&nbsp;: le bouton WASM l'appelle en WebAssembly ; le bouton JS met
+<code>globalThis.frogletCompute.wasm = false</code> et le même appel passe par sa version JavaScript, que le module garde.
+Chaque bouton repart du même graphe, lance les rounds et mesure le temps.</p>
 <div class="bar">
   <button class="js" id="js">JS</button>
   <button class="wasm" id="wasm">WASM</button>
@@ -90,7 +91,8 @@ function run(kind) {
   setTimeout(() => {
     g.reset(n);
     const t = performance.now();
-    const energy = g.step(rounds, kind === 'wasm');
+    globalThis.frogletCompute.wasm = kind === 'wasm';
+    const energy = g.step(rounds);
     times[kind] = performance.now() - t; energies[kind] = energy;
     $('t' + kind).textContent = times[kind].toFixed(0) + ' ms';
     $('e' + kind).textContent = energy.toPrecision(10);

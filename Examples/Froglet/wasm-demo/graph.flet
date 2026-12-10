@@ -1,8 +1,8 @@
 include std.math as math;
 
-// The WebAssembly demo: a force-directed layout of a 2000-node graph, run in JS or in WebAssembly.
-// layout and layoutJs have the same body. `compute` makes the web build compile layout to WebAssembly;
-// layoutJs is the same code left in JS. index.html calls step(rounds, wasm) and draws the points.
+// The WebAssembly demo: a force-directed layout of a 2000-node graph. `compute` makes the web build compile layout
+// to WebAssembly; the module keeps its JavaScript version too. index.html's JS button sets
+// globalThis.frogletCompute.wasm = false, which sends the same call to that JavaScript version: one function, no copy.
 
 var xs: List<Float> = [];
 var ys: List<Float> = [];
@@ -10,45 +10,6 @@ var ea: List<Int> = [];
 var eb: List<Int> = [];
 
 compute fun layout(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, rounds: Int): Float {
-    var energy = 0.0;
-    const n = len(xs);
-    for (r in 0..rounds) {
-        energy = 0.0;
-        for (i in 0..n) {
-            var fx = 0.0;
-            var fy = 0.0;
-            const xi = xs[i];
-            const yi = ys[i];
-            for (j in 0..n) {
-                if (j != i) {
-                    const dx = xi - xs[j];
-                    const dy = yi - ys[j];
-                    const d2 = dx * dx + dy * dy + 0.01;
-                    fx = fx + dx / d2;
-                    fy = fy + dy / d2;
-                }
-            }
-            xs[i] = xi + 0.05 * fx;
-            ys[i] = yi + 0.05 * fy;
-            energy = energy + fx * fx + fy * fy;
-        }
-        for (e in 0..len(ea)) {
-            const a = ea[e];
-            const b = eb[e];
-            const dx = xs[b] - xs[a];
-            const dy = ys[b] - ys[a];
-            const d = math.sqrt(dx * dx + dy * dy) + 0.001;
-            const k = 0.01 * (d - 1.0) / d;
-            xs[a] = xs[a] + k * dx;
-            ys[a] = ys[a] + k * dy;
-            xs[b] = xs[b] - k * dx;
-            ys[b] = ys[b] - k * dy;
-        }
-    }
-    return energy;
-}
-
-fun layoutJs(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, rounds: Int): Float {
     var energy = 0.0;
     const n = len(xs);
     for (r in 0..rounds) {
@@ -97,10 +58,9 @@ export fun reset(n: Int) {
     }
 }
 
-// Runs `rounds` rounds of the layout, in WebAssembly when wasm is true; returns the energy.
-export fun step(rounds: Int, wasm: Bool): Float {
-    if (wasm) { return layout(xs, ys, ea, eb, rounds); }
-    return layoutJs(xs, ys, ea, eb, rounds);
+// Runs `rounds` rounds of the layout (in WebAssembly, or in JavaScript when the page switched it off); returns the energy.
+export fun step(rounds: Int): Float {
+    return layout(xs, ys, ea, eb, rounds);
 }
 
 export fun count(): Int { return len(xs); }
