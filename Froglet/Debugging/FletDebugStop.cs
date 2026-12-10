@@ -178,6 +178,9 @@ public sealed class FletDebugFrame
         return false;
     }
 
+    internal bool TryDereference(FletValue reference, out FletValue value) =>
+        _debugger.Machine.TryReadDebugReference(reference, out value);
+
     internal BytecodeModule Module => _debugger.Module;
 
     private List<NamedValue> CollectLocals()

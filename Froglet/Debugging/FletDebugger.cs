@@ -106,6 +106,13 @@ public sealed class FletDebugger
     /// <summary>Raised with the text of a log point (a breakpoint with a log message), or a breakpoint problem.</summary>
     public event Action<string>? Output;
 
+    /// <summary>
+    /// Raised on the machine's thread when a breakpoint's state changes after it was set: its condition could not be
+    /// evaluated at a hit (the breakpoint becomes unverified, with the reason as its message, and does not stop), or
+    /// it could again. Raised once per change, not once per hit.
+    /// </summary>
+    public event Action<FletBreakpointResult>? BreakpointChanged;
+
     /// <summary>Whether the program is stopped and waiting.</summary>
     public bool IsPaused
     {
@@ -155,6 +162,15 @@ public sealed class FletDebugger
                 {
                     results.Add(new FletBreakpointResult(id, false, null,
                         "No executable statement on this line or after it."));
+                    continue;
+                }
+
+                // A condition that is not even an expression would never stop the program: refuse it now, visibly.
+                if (!string.IsNullOrWhiteSpace(request.Condition) &&
+                    FletDebugExpressionEvaluator.Check(request.Condition) is { } conditionProblem)
+                {
+                    results.Add(new FletBreakpointResult(id, false, line,
+                        $"Breakpoint condition '{request.Condition.Trim()}' is invalid: {conditionProblem}"));
                     continue;
                 }
 
@@ -336,12 +352,25 @@ public sealed class FletDebugger
                 FletDebugEvaluation result = EvaluateAt(instruction, depth, condition);
                 if (!result.IsSuccess)
                 {
-                    Output?.Invoke($"Breakpoint condition on line {breakpoint.Line}: {result.Error}\n");
-                }
-                else if (!result.RawValue.IsTruthy())
-                {
+                    // Neither stop (the condition did not say yes) nor stay silent: report it once per new reason.
+                    string problem = $"Breakpoint condition '{condition}' on line {breakpoint.Line} could not be " +
+                        $"evaluated: {result.Error}";
+                    if (breakpoint.ConditionProblem != problem)
+                    {
+                        breakpoint.ConditionProblem = problem;
+                        BreakpointChanged?.Invoke(new FletBreakpointResult(breakpoint.Id, false, breakpoint.Line, problem));
+                    }
                     continue;
                 }
+
+                if (breakpoint.ConditionProblem is not null)
+                {
+                    breakpoint.ConditionProblem = null;
+                    BreakpointChanged?.Invoke(new FletBreakpointResult(breakpoint.Id, true, breakpoint.Line, null));
+                }
+
+                if (!result.RawValue.IsTruthy())
+                    continue;
             }
 
             breakpoint.HitCount++;
@@ -605,6 +634,7 @@ public sealed class FletDebugger
         public HitCondition? HitCondition { get; } = hitCondition;
         public string? LogMessage { get; } = logMessage;
         public int HitCount { get; set; }
+        public string? ConditionProblem { get; set; }
     }
 
     private sealed class HitCondition(string comparison, long count)

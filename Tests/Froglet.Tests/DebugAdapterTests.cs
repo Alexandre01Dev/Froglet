@@ -142,6 +142,62 @@ public sealed class DebugAdapterTests : IDisposable
     }
 
     [Fact]
+    public void Session_FieldConditionStopsOnlyWhenTrue_AndBadConditionsAreReported()
+    {
+        string file = Write("cart.flet", """
+            struct Cart {
+                Float total = 0.0;
+            }
+            fun report(ref c: Cart, i: Int): Void {
+                print(i);
+            }
+            fun run(): Void {
+                Cart c = Cart();
+                for (i in 0..4) {
+                    c.total = c.total + 40.0;
+                    report(ref c, i);
+                }
+            }
+            run();
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+
+        JsonArray bound = editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = file },
+            ["breakpoints"] = new JsonArray(
+                new JsonObject { ["line"] = 5, ["condition"] = "c.total > 150.0" },
+                new JsonObject { ["line"] = 10, ["condition"] = "c.total >" },
+                new JsonObject { ["line"] = 11, ["condition"] = "c.missing > 1.0" })
+        })["body"]!["breakpoints"]!.AsArray();
+        Assert.Equal([true, false, true], bound.Select(breakpoint => breakpoint!["verified"]!.GetValue<bool>()));
+        Assert.Contains("condition", bound[1]!["message"]!.GetValue<string>());
+        editor.Request("configurationDone");
+
+        JsonObject stopped = editor.WaitForEvent("stopped");
+        Assert.Equal("breakpoint", stopped["body"]!["reason"]!.GetValue<string>());
+        int frameId = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })
+            ["body"]!["stackFrames"]![0]!["id"]!.GetValue<int>();
+        JsonObject i = editor.Request("evaluate", new JsonObject { ["expression"] = "i", ["frameId"] = frameId });
+        Assert.Equal("3", i["body"]!["result"]!.GetValue<string>());
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        Assert.Equal(0, editor.WaitForEvent("exited")["body"]!["exitCode"]!.GetValue<int>());
+        editor.WaitForEvent("terminated");
+
+        JsonObject changed = editor.WaitForEvent("breakpoint");
+        Assert.Equal(bound[2]!["id"]!.GetValue<int>(), changed["body"]!["breakpoint"]!["id"]!.GetValue<int>());
+        Assert.False(changed["body"]!["breakpoint"]!["verified"]!.GetValue<bool>());
+        string important = editor.OutputText("important");
+        Assert.Contains("'c.total >' is invalid", important);
+        Assert.Contains("'c.missing > 1.0' on line 11 could not be evaluated", important);
+        editor.Request("disconnect");
+    }
+
+    [Fact]
     public void Session_LaunchesAProjectThroughItsManifest()
     {
         Write(FletProjectManifest.DefaultFileName, """

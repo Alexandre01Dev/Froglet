@@ -282,6 +282,151 @@ public sealed class DebuggerTests
         Assert.True(counted.Finish().IsSuccess);
     }
 
+    [Theory]
+    [InlineData("struct")]
+    [InlineData("class")]
+    public void ConditionalBreakpoint_ReadsAFieldOfALocal(string kind)
+    {
+        string source = $$"""
+            {{kind}} Cart {
+                Float total = 0.0;
+            }
+            fun run(): Void {
+                var c = Cart();
+                for (i in 0..4) {
+                    c.total = c.total + 40.0;
+                    print(c.total);
+                }
+            }
+            run();
+            """;
+        using DebugHarness harness = DebugHarness.Start(source, debugger =>
+            Assert.True(debugger.SetBreakpoints(SourcePath,
+                [new FletBreakpointRequest(8, Condition: "c.total > 150.0")])[0].Verified));
+
+        FletDebugStop stop = harness.NextStop();
+        Assert.Equal(8, stop.Frames[0].Line);
+        Assert.Equal("3", Value(stop.Frames[0].Evaluate("i")));
+        harness.Debugger.Continue();
+        Assert.True(harness.Finish().IsSuccess);
+        Assert.Empty(harness.DebuggerOutput);
+    }
+
+    [Fact]
+    public void ConditionalBreakpoint_ReadsAFieldThroughARefParameter()
+    {
+        const string source = """
+            struct Cart {
+                Float total = 0.0;
+            }
+            fun report(ref c: Cart, i: Int): Void {
+                print(i);
+            }
+            fun run(): Void {
+                Cart c = Cart();
+                for (i in 0..4) {
+                    c.total = c.total + 40.0;
+                    report(ref c, i);
+                }
+            }
+            run();
+            """;
+        List<FletBreakpointResult> changed = [];
+        using DebugHarness harness = DebugHarness.Start(source, debugger =>
+        {
+            debugger.BreakpointChanged += changed.Add;
+            Assert.True(debugger.SetBreakpoints(SourcePath,
+                [new FletBreakpointRequest(5, Condition: "c.total > 150.0")])[0].Verified);
+        });
+
+        FletDebugStop stop = harness.NextStop();
+        Assert.Equal("3", Value(stop.Frames[0].Evaluate("i")));
+        Assert.Equal("160.0", Value(stop.Frames[0].Evaluate("c.total")));
+        harness.Debugger.Continue();
+        Assert.True(harness.Finish().IsSuccess);
+        Assert.Empty(changed);
+    }
+
+    [Theory]
+    [InlineData("c.total >", true)]
+    [InlineData("nope > 1", false)]
+    [InlineData("c.missing > 1.0", false)]
+    [InlineData("c.total > \"text\"", false)]
+    public void ConditionalBreakpoint_ThatCannotBeEvaluated_IsReportedAndDoesNotStop(string condition, bool syntax)
+    {
+        const string source = """
+            class Cart {
+                Float total = 0.0;
+            }
+            fun run(): Void {
+                var c = Cart();
+                for (i in 0..3) {
+                    c.total = c.total + 40.0;
+                    print(c.total);
+                }
+            }
+            run();
+            """;
+        IReadOnlyList<FletBreakpointResult> results = [];
+        ConcurrentQueue<FletBreakpointResult> changed = new();
+        using DebugHarness harness = DebugHarness.Start(source, debugger =>
+        {
+            debugger.BreakpointChanged += changed.Enqueue;
+            results = debugger.SetBreakpoints(SourcePath, [new FletBreakpointRequest(8, Condition: condition)]);
+        });
+
+        // Never stops: Finish asserts that no stop is pending.
+        Assert.True(harness.Finish().IsSuccess);
+        Assert.Equal("40\n80\n120\n", harness.Output);
+        if (syntax)
+        {
+            Assert.False(results[0].Verified);
+            Assert.Equal(8, results[0].Line);
+            Assert.Contains("condition", results[0].Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(changed);
+        }
+        else
+        {
+            Assert.True(results[0].Verified);
+            // Reported once, not once per hit: the breakpoint becomes unverified with the reason.
+            FletBreakpointResult update = Assert.Single(changed);
+            Assert.Equal(results[0].Id, update.Id);
+            Assert.False(update.Verified);
+            Assert.Contains("condition", update.Message, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void ConditionalBreakpoint_ReadsANestedField()
+    {
+        const string source = """
+            class Leaf {
+                Int c = 0;
+            }
+            class Branch {
+                Leaf b;
+                init() { this.b = Leaf(); }
+            }
+            fun run(): Void {
+                var a = Branch();
+                for (i in 0..5) {
+                    a.b.c = a.b.c + 1;
+                    print(a.b.c);
+                }
+            }
+            run();
+            """;
+        using DebugHarness harness = DebugHarness.Start(source, debugger =>
+            Assert.True(debugger.SetBreakpoints(SourcePath,
+                [new FletBreakpointRequest(12, Condition: "a.b.c == 4")])[0].Verified));
+
+        FletDebugStop stop = harness.NextStop();
+        Assert.Equal("3", Value(stop.Frames[0].Evaluate("i")));
+        harness.Debugger.Continue();
+        Assert.True(harness.Finish().IsSuccess);
+        Assert.Empty(harness.DebuggerOutput);
+    }
+
     [Fact]
     public void Breakpoints_MoveToTheNextStatement_AndRefuseLinesPastTheEnd()
     {
