@@ -245,7 +245,8 @@ internal static class FletNativeTier
         if (exitCode != 0 || !File.Exists(partial))
         {
             failure = $"The C compiler rejected the tiered unit ({Path.GetFileName(compiler)}, exit code " +
-                $"{exitCode.ToString(CultureInfo.InvariantCulture)}): {(error + output).Trim()}";
+                $"{exitCode.ToString(CultureInfo.InvariantCulture)}): {(error + output).Trim()}" +
+                (FletMsvcEnvironment.HintFor(error + output) is { } hint ? Environment.NewLine + hint : "");
             TryDelete(partial);
             return null;
         }
@@ -304,6 +305,7 @@ internal static class FletNativeTier
 
     private static (int ExitCode, string Output, string Error) Run(string file, string[] arguments, string directory)
     {
+        FletMsvcEnvironment.Ensure();
         ProcessStartInfo info = new(file)
         {
             WorkingDirectory = directory,

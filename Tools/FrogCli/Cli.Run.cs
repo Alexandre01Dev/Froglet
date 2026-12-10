@@ -575,9 +575,13 @@ internal sealed partial class Cli
             }
             if (build.ExitCode != 0)
             {
-                Fail("The C compiler rejected the generated code",
+                // A missing standard header is the machine's set-up (no Visual C++), which the error already explains.
+                bool setUp = Froglet.Tiering.FletMsvcEnvironment.HintFor(build.Error) is not null;
+                Fail(setUp ? "The C compiler is not set up" : "The C compiler rejected the generated code",
                     Terminal.Truncate(build.Error.Trim(), 4000),
-                    "That is a C backend defect, not a problem with your program: it runs on the VM (--vm).");
+                    setUp
+                        ? "Until then, your program runs on the VM (--vm)."
+                        : "That is a C backend defect, not a problem with your program: it runs on the VM (--vm).");
                 return (null, FailureExitCode);
             }
             _out.Error(_out.Dim($"  compiled natively with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)} " +
