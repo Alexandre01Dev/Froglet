@@ -258,10 +258,12 @@ public static class FletIlSupportMatrix
             FletIlFallbackCode.AsyncUnsupported,
             FletIlFallbackCategory.Construct,
             FletIlSupportLevel.TemporarilyLimited,
-            "Futures and async functions",
-            "A Future posts its continuations to the virtual machine's scheduler and runs them through closures the " +
-            "VM owns, and an async function is lowered onto those continuations. Typed IL has no scheduler of its " +
-            "own yet, so a module that creates, completes or awaits a Future stays on the VM."),
+            "Workers' async operations",
+            "Typed IL runs Futures and async functions under the virtual machine's rules, on the host's scheduler " +
+            "or a queue of the module's own. A worker's family still lives in the virtual machine, and so do the " +
+            "Futures of joining a worker and of a channel's send, receive and next: a module that spawns a worker, " +
+            "or awaits one of those on a receiver typed Worker or WorkerChannel, stays on the VM. The blocking " +
+            "forms run on typed IL."),
         Entry(
             FletIlFallbackCode.FunctionTooLarge,
             FletIlFallbackCategory.Construct,

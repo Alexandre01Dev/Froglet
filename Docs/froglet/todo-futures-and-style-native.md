@@ -22,6 +22,17 @@ styles (lily.app's host, every `.fletx` with a `class={ui.x}`) therefore fails, 
 
 **Estimate.** 1.5 to 2.5 days. Risk: low (a type erasure); the time is in the tests across the three backends.
 
+**Done (2026-12-10, feat/native-style).** The erasure was already in the bytecode (a newtype's construction is a type
+check of its underlying value, `.value` emits nothing) and in every contract the compiler writes; the `…Y` functions and
+MOSS's styles are ordinary Froglet the backend already took. What it refused was a written name that reached the typed
+lowering un-erased: a function value's signature read from a record field's source type (`views.style(…)` in lily.app's
+host, `style: fun(String, Bool, String): Style`). The module now carries each newtype's names to its erased contract
+(`BytecodeModule.NewtypeErasures`), and `FletRuntimeTypeCheck.Resolve` answers a newtype as its underlying type. Tests:
+`CBackendTests.Newtypes.cs` (over String, Int and a record, VM against native; std.ui under its three include forms),
+the web DOM case `Web/dom/styles` and its native twin in LilyFrame's `froglet_dom.rs`. LilyAppDemo then builds with
+`frog build --lib` once its generator keeps a dialog's pending value in a plain variable and its `App` is not exported
+(a `Node` has no C mapping): both on LilyFrame's side.
+
 ## 2. Futures and async functions on typed IL
 
 **Today.** `FletIlFallbackCode.AsyncUnsupported` (`FletIlSupportMatrix.cs`): a module that creates, completes or awaits
@@ -38,6 +49,15 @@ a Future stays on the virtual machine, whose scheduler holds the continuations a
 4. The support matrix entry moves to Supported; the IL differential tests (VM against IL) get the async corpus.
 
 **Estimate.** 4 to 6 days. Risk: medium (ordering between tiers, and the error paths of `await` inside `try`).
+
+**Done (2026-12-10, feat/il-futures).** The VM's own `FletFuture` serves both tiers. The four future opcodes call
+`IlDynamicOperations.Futures.cs`, whose execution context posts continuations to the host's scheduler, or to a queue
+of its own that each entry point drains (`Settle`, with `sleep`'s timers; FLET2031, FLET2032 as on the VM). The
+AsyncLowerer's closures are already plain functions, so no IL state machine was needed. The native `then` (a receiver
+typed Any) goes through `IFletTimerRuntime.AttachContinuation`. A merge whose stacks differ only in the source type of
+dynamic values (`a ?? f()` inside a `try`) no longer refuses. The std.actors, std.streams, host-clock and canon tests
+now compare IL with the VM (`AsyncLibraryTestKit.AssertVmAndIlPrint`), plus `AsyncIlTests`. FLETIL1407 remains only
+for workers: spawning one, or awaiting `join`, `send`, `receive` or `next` on a typed receiver, stays on the VM.
 
 ## 3. Futures on the C backend (native)
 

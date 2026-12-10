@@ -8,7 +8,7 @@ using Froglet.Text;
 namespace Froglet.Compilation.Il;
 
 /// <summary>Runtime services used by generated IL for Froglet values that require dynamic identity.</summary>
-public static class IlDynamicOperations
+public static partial class IlDynamicOperations
 {
     private static readonly ContextTable Contexts = new();
     private static int _nextContextId;
@@ -1105,7 +1105,7 @@ public static class IlDynamicOperations
         };
     }
 
-    internal sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
+    internal sealed partial class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
     {
         /// <summary>The lease's method table, held weakly: see <see cref="IlDynamicOperations.AttachMethods"/>.</summary>
         private WeakReference<IReadOnlyDictionary<int, MethodInfo>>? _methods;

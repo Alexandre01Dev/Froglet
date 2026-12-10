@@ -98,9 +98,11 @@ export fun App(): Node {
 
         <h2>Tiers</h2>
         <p>
-            Async code runs on the virtual machine. Typed IL refuses a module that awaits, and frog offers the VM:
+            Async code runs on the virtual machine and on typed IL alike, with the same rules: a continuation is always
+            queued, timers fire in the same order, and a failure nobody awaited is reported the same way. Workers are
+            the exception: a module that spawns one, or awaits a worker's <code>join()</code> or a channel's
+            <code>send</code>, <code>receive</code> or <code>next</code>, stays on the VM (<code>FLETIL1407</code>).
         </p>
-        <Code text={"frog run main.flet --il\nerror: The IL tier cannot compile this program yet\n  …\n  Detail: [FLETIL1407] Called function 'main' is not IL-compatible: Opcode\n  'CreateFuture' belongs to Futures and async functions, which run on the\n  virtual machine only, in function 'main'.\n  → The VM runs every Froglet program: frog run main.flet --vm"}/>
         <p>
             The native C backend refuses async code too (<code>FLETC1502</code>, <code>FLETC1503</code>), and so does the
             web build (<code>FLETJS002</code>).

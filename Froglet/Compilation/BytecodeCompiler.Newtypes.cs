@@ -167,6 +167,44 @@ internal sealed partial class BytecodeCompiler
         return shape.IsNullable ? erased.WithNullable(true) : erased;
     }
 
+    /// <summary>
+    /// Every newtype under each name a module spells it with, to its erased runtime contract
+    /// (<see cref="BytecodeModule.NewtypeErasures"/>). A name that two modules give to different newtypes with
+    /// different contracts is left out, and so is one another module gives to a record, a class or an enum: the
+    /// backends then refuse a slot of that name, as they did before.
+    /// </summary>
+    private Dictionary<string, string> BuildNewtypeErasures()
+    {
+        Dictionary<string, string> erasures = new(StringComparer.Ordinal);
+        HashSet<string> ambiguous = new(StringComparer.Ordinal);
+        Func<ModuleState, string, string> erase = CreateErasingNormalizer([]);
+        foreach (ModuleState module in _modules.Values)
+        {
+            foreach (string name in module.Newtypes.Keys)
+            {
+                string erased = erase(module, name);
+                if (erased == name || ambiguous.Contains(name))
+                    continue;
+                if (erasures.TryGetValue(name, out string? earlier) && earlier != erased)
+                {
+                    erasures.Remove(name);
+                    ambiguous.Add(name);
+                    continue;
+                }
+                erasures[name] = erased;
+            }
+        }
+        foreach (ModuleState module in _modules.Values)
+        {
+            foreach (string name in erasures.Keys.ToArray())
+            {
+                if (module.Records.ContainsKey(name) || module.Classes.ContainsKey(name) || module.Enums.ContainsKey(name))
+                    erasures.Remove(name);
+            }
+        }
+        return erasures;
+    }
+
     private void CompileNewtypeConstruction(CallExpressionSyntax call, NewtypeBuilder builder)
     {
         string name = GetVisibleNewtypeName(builder);

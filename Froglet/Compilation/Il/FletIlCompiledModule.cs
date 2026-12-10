@@ -67,6 +67,8 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
         {
             object? result = Initializer.Invoke();
             _isInitialized = true;
+            // The continuations the top level queued, on a queue the module owns (IlDynamicOperations.Futures.cs).
+            IlDynamicOperations.Settle(_contextLease.ContextId);
             return result;
         }
         finally
@@ -201,6 +203,7 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
                 _contextLease.ContextId,
                 function,
                 invocationArguments);
+            IlDynamicOperations.Settle(_contextLease.ContextId);
             return FletExecutionResult.Success(result, compiled?.ExecutedInstructionCount ?? 0);
         }
         catch (Exception exception)
@@ -260,7 +263,7 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
         return LocateFailure(error with { FilePath = filePath }, thrown);
     }
 
-    private static FletRuntimeError ToRuntimeError(FletValue thrown)
+    internal static FletRuntimeError ToRuntimeError(FletValue thrown)
     {
         if (thrown.Kind == FletValueKind.Error)
             return thrown.AsError();
@@ -466,7 +469,9 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
         EnterExecution();
         try
         {
-            return invocation();
+            object? result = invocation();
+            IlDynamicOperations.Settle(_contextLease.ContextId);
+            return result;
         }
         finally
         {

@@ -173,7 +173,7 @@ export fun App(): Node {
         </section>
         <section id="FLETIL1407">
             <h3><code>FLETIL1407</code></h3>
-            <p>{"Reported when the program is compiled. A Future posts its continuations to the virtual machine's scheduler and runs them through closures the VM owns, and an async function is lowered onto those continuations. Typed IL has no scheduler of its own yet, so a module that creates, completes or awaits a Future stays on the VM."}</p>
+            <p>{"Reported when the program is compiled. Typed IL runs Futures and async functions under the virtual machine's rules, on the host's scheduler or a queue of the module's own. A worker's family still lives in the virtual machine, and so do the Futures of joining a worker and of a channel's send, receive and next: a module that spawns a worker, or awaits one of those on a receiver typed Worker or WorkerChannel, stays on the VM. The blocking forms run on typed IL."}</p>
             <p><strong>Fix.</strong> {"Run the program on the VM (frog run --vm): it supports this construct, the IL tier does not yet."}</p>
         </section>
         <section id="FLETIL1408">

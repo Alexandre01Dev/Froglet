@@ -5,7 +5,7 @@ namespace Froglet.Runtime;
 // Timers on the virtual machine: what sleep(duration) waits on. They are kept here, ordered by deadline and then by
 // creation, and fired from the Froglet thread, so a timer completes its Future on the scheduler like any other
 // continuation and two timers due at the same instant fire in the order they were made.
-public sealed partial class FletVirtualMachine
+public sealed partial class FletVirtualMachine : IFletTimerRuntime
 {
     private PriorityQueue<FletTimer, (TimeSpan Deadline, long Sequence)>? _timers;
     private long _nextTimerSequence;
@@ -20,6 +20,11 @@ public sealed partial class FletVirtualMachine
     /// real clock the runtime arms its own timers and posts this to the host scheduler when one is due.
     /// </summary>
     public int RunDueTimers() => FireTimersDueBy(_host.Clock.Now);
+
+    FletFuture IFletTimerRuntime.StartTimer(TimeSpan delay) => StartTimer(delay);
+
+    void IFletTimerRuntime.AttachContinuation(FletFuture future, FletValue callback) =>
+        AttachContinuation(future, callback);
 
     /// <summary>A Future that completes once <paramref name="delay"/> has passed on the host clock.</summary>
     internal FletFuture StartTimer(TimeSpan delay)

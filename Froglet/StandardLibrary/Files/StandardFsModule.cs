@@ -73,6 +73,12 @@ public sealed class StandardFsModule : IFletModule
                 "Writes bytes to a file, replacing it; fails with FLET3006 outside the folders granted to write.",
                 "Void", [path, new FletNativeParameterInfo("bytes", FletTypeFacts.MakeListType(FletTypeFacts.UInt8),
                     Description: "The file's new contents, each from 0 to 255.")]));
+        // Last, so the functions above keep their numbers (Tools/Ccmel/host-surface.txt).
+        module.NativeFunction("createFolder", 1, 1, CreateFolder, realTimeSafe: false, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Creates a folder and the folders above it that are missing; nothing when it is already there. Fails " +
+                "with FLET3006 outside the folders granted to write.",
+                "Void", [new FletNativeParameterInfo("folder", FletTypeFacts.String, Description: "The folder.")]));
     }
 
     private static FletCallResult ReadBytes(ref FletCallContext context, ReadOnlySpan<FletValue> values)
@@ -163,6 +169,21 @@ public sealed class StandardFsModule : IFletModule
         if (!TryPath(ref context, values[0], write: false, out string full, out FletCallResult failure))
             return failure;
         return FletCallResult.Success(FletValue.FromBoolean(File.Exists(full) || Directory.Exists(full)));
+    }
+
+    private static FletCallResult CreateFolder(ref FletCallContext context, ReadOnlySpan<FletValue> values)
+    {
+        if (!TryPath(ref context, values[0], write: true, out string full, out FletCallResult failure))
+            return failure;
+        try
+        {
+            Directory.CreateDirectory(full);
+            return FletCallResult.Success(FletValue.Null);
+        }
+        catch (Exception exception) when (IsFileError(exception))
+        {
+            return FletCallResult.Failure(FailureCode, $"'{values[0].AsString()}' cannot be created: {exception.Message}");
+        }
     }
 
     private static FletCallResult List(ref FletCallContext context, ReadOnlySpan<FletValue> values)

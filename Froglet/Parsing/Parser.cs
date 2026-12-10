@@ -489,7 +489,7 @@ internal sealed partial class Parser
         while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
         {
             int start = _position;
-            SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
+            SyntaxToken name = MatchNameToken();
             List<TypeReferenceSyntax> payload = [];
             if (Current.Kind == SyntaxKind.OpenParenthesisToken)
             {
@@ -1739,7 +1739,7 @@ internal sealed partial class Parser
             if (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken)
             {
                 SyntaxToken dotToken = NextToken();
-                SyntaxToken nameToken = MatchToken(SyntaxKind.IdentifierToken);
+                SyntaxToken nameToken = MatchNameToken();
                 expression = new MemberAccessExpressionSyntax(expression, dotToken, nameToken);
                 continue;
             }
@@ -1823,10 +1823,10 @@ internal sealed partial class Parser
             return ParseGenericConstructionExpression(type);
         }
 
-        if (Current.Kind == SyntaxKind.DotToken && Peek(1).Kind == SyntaxKind.IdentifierToken)
+        if (Current.Kind == SyntaxKind.DotToken && Peek(1).Kind is SyntaxKind.IdentifierToken or SyntaxKind.OnKeyword)
         {
             SyntaxToken dot = NextToken();
-            return new ContextualMemberAccessExpressionSyntax(dot, NextToken());
+            return new ContextualMemberAccessExpressionSyntax(dot, MatchNameToken());
         }
 
         if (Current.Kind == SyntaxKind.OpenBracketToken)
@@ -1994,6 +1994,21 @@ internal sealed partial class Parser
         }
 
         return ParseExpression();
+    }
+
+    /// <summary>
+    /// A name where only a name can stand — an enum variant, a member after a dot — which a contextual keyword may
+    /// spell: `on` begins an event handler only at the start of a statement, so `enum Switch { on, off }`,
+    /// `Switch.on` and `.on` keep it as a name.
+    /// </summary>
+    private SyntaxToken MatchNameToken()
+    {
+        if (Current.Kind == SyntaxKind.OnKeyword)
+        {
+            SyntaxToken keyword = NextToken();
+            return new SyntaxToken(SyntaxKind.IdentifierToken, keyword.Position, keyword.Text);
+        }
+        return MatchToken(SyntaxKind.IdentifierToken);
     }
 
     private SyntaxToken MatchToken(SyntaxKind kind)

@@ -172,21 +172,12 @@ public sealed class FutureSurfaceTests
     }
 
     [Fact]
-    public void TypedIlRefusesFuturesExplicitlyAndTheModuleStaysOnTheVirtualMachine()
-    {
-        FletCompilationResult compilation = TypeSystemTestKit.Compile("""
+    public void TypedIlRunsFuturesAsTheVirtualMachineDoes() =>
+        AsyncLibraryTestKit.AssertVmAndIlPrint("""
             fun answer(): Future<Int> { return Future.resolved(42); }
-            var future = answer();
-            """);
-
-        FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!,
-            TypeSystemTestKit.CreateHost(TextWriter.Null)).CompileModule();
-
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.AsyncUnsupported, il.Reason!.Code);
-        Assert.Equal("FLETIL1407", il.Reason.Id);
-        Assert.Equal(FletIlFallbackCategory.Construct, il.Reason.Category);
-    }
+            answer().then(fun(result) { print(result); });
+            print("first");
+            """, "first\nOk(42)\n");
 
     [Fact]
     public void TheCBackendRefusesFuturesWithACode()
