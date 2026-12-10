@@ -120,9 +120,8 @@ which MOSS cannot reach) and the undoing of LilyFrame's page reset that `ribbit.
 (hence the order of the style sheets in `page.html`: `ribbit.css`, `fonts.css`, `docs.css`). List bullets are removed with `display: block` on
 `li` under `when in`. Each one belongs in MOSS; when MOSS gains it, move the rule and delete it from `fonts.css`.
 
-The fonts are files of `shell/fonts/` with their OFL licences beside them: JetBrains Mono (code) and Fraunces
-(titles). The text face, Newsreader, is not embedded yet: the text falls back to Iowan Old Style or Georgia. A page
-makes no request outside the site.
+The fonts are files of `shell/fonts/` with their OFL licences beside them, the latin subset of @fontsource 5.3:
+Newsreader (text), Fraunces (titles) and JetBrains Mono (code). A page makes no request outside the site.
 
 ## An example
 
