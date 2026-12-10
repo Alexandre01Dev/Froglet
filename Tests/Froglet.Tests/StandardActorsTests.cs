@@ -54,7 +54,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void AnActorHandlesItsMessagesOneAtATimeInTheOrderTheyWereSent()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             enum Log { Write(String), Read(Reply<List<String>>) }
             async fun keep(lines: PersistentList, message: Log): PersistentList {
                 match (message) {
@@ -120,7 +120,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void SendWaitsWhileTheMailboxIsFullSoAFastSenderSlowsToTheActorsPace()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var counter = spawn(name: "slow", initial: 0, handle: count, capacity: 2);
                 var trace = [];
@@ -143,7 +143,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void CallReturnsTheAnswerAndTimesOutWhenNoneComes()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var counter = spawn(name: "c", initial: 0, handle: count);
                 await send(counter, Counter.Add(4));
@@ -164,7 +164,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void ACallWhoseMessageMakesTheHandlerFailGetsThatErrorAtOnce()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             enum Ask { Divide(Int, Reply<Int>) }
             async fun divide(state: Int, message: Ask): Int {
                 match (message) {
@@ -195,7 +195,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void OneForOneRestartsOnlyTheActorThatFailedFromItsInitialStateKeepingItsMailbox()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var supervisor = Supervisor("counters", Strategy.OneForOne, maxRestarts: 3, period: 5s);
                 supervisor.onEvent(fun(happened) { print("event", happened); });
@@ -218,7 +218,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void OneForAllRestartsEverySiblingAndDropsWhatAnInterruptedHandlerReturns()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var supervisor = Supervisor("counters", Strategy.OneForAll);
                 supervisor.onEvent(fun(happened) { print("event", happened); });
@@ -243,7 +243,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void ASupervisorGivesUpAfterMaxRestartsWithinThePeriodAndStopsItsActors()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var supervisor = Supervisor("counters", Strategy.OneForOne, maxRestarts: 2, period: 1s);
                 supervisor.onEvent(fun(happened) { print("event", happened); });
@@ -276,7 +276,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void RestartsOlderThanThePeriodNoLongerCountAgainstTheBudget()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var supervisor = Supervisor("counters", Strategy.OneForOne, maxRestarts: 1, period: 100ms);
                 var a = spawn(name: "a", initial: 0, handle: count, supervisor: supervisor);
@@ -309,7 +309,7 @@ public sealed class StandardActorsTests
         Assert.Contains("Boom: nobody watches", unobserved.Error.Message, StringComparison.Ordinal);
         Assert.Equal("sent\n", output);
 
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var watched = spawn(name: "watched", initial: 0, handle: count);
                 await send(watched, Counter.Fail("handled"));
@@ -340,7 +340,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void StopDrainsTheMailboxThenRefusesNewMessages()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var counter = spawn(name: "c", initial: 0, handle: count);
                 await send(counter, Counter.Add(1));
@@ -360,7 +360,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void TheRegistryFindsRunningActorsByNameAndFreesTheNameWhenOneEnds()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             fun main() {
                 var first = spawn(name: "counter", initial: 7, handle: count);
                 var anonymous = spawn(name: "", initial: 0, handle: count);
@@ -385,7 +385,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void AnswerCountsOnlyOnceAndALateAnswerIsDropped()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             enum Ask { Twice(Reply<String>), Later(Reply<String>) }
             var kept = [];
             async fun reply(state: Int, message: Ask): Int {
@@ -414,7 +414,7 @@ public sealed class StandardActorsTests
     [Fact]
     public void ConstructorsAndSpawnRefuseImpossibleSettings()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Counter + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Counter + """
             try { var s = Supervisor("x", Strategy.OneForOne, maxRestarts: -1); } catch (error) { print(error.code, error.message); }
             try { var s = Supervisor("x", Strategy.OneForOne, period: 0s); } catch (error) { print(error.code, error.message); }
             try { var c = spawn(name: "c", initial: 0, handle: count, capacity: 0); } catch (error) { print(error.code, error.message); }

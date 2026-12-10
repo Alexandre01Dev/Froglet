@@ -10,7 +10,8 @@ namespace Froglet.Compilation.Il;
 /// Passing the IL tier's generated types (<c>types</c>) switches on <em>refined</em> lowering: user-defined
 /// types become nominal IL types carried in generated .NET types, and values read out of them are typed by
 /// their contracts. The C backend passes nothing and gets exactly the lowering it always had; every
-/// refinement is guarded by that parameter.
+/// refinement is guarded by that parameter. <c>forIl</c> keeps on the virtual machine what typed IL cannot run but
+/// the C backend refuses with its own codes: a worker spawned or awaited.
 /// </remarks>
 internal sealed partial class TypedBytecodeLowerer(
     FletLoweredModule loweredModule,
@@ -19,7 +20,8 @@ internal sealed partial class TypedBytecodeLowerer(
     bool typedMaps = false,
     IlGeneratedTypes? types = null,
     IReadOnlySet<int>? addressLoads = null,
-    bool typedCells = false)
+    bool typedCells = false,
+    bool forIl = false)
 {
     private readonly BytecodeModule _module = loweredModule.Module;
 
@@ -960,16 +962,23 @@ internal sealed partial class TypedBytecodeLowerer(
                     return false;
                 }
                 break;
-            case OpCode.CreateFuture or OpCode.CompleteFuture or OpCode.CompletedFuture or OpCode.FutureThen:
-                // Futures post their continuations to the virtual machine's scheduler and run them through
-                // closures the VM owns; async code stays on the VM until typed IL has a scheduler of its own.
-                failureReason = Fallback(
-                    FletIlFallbackCode.AsyncUnsupported,
-                    $"Opcode '{instruction.OpCode}' belongs to Futures and async functions, which run on the " +
-                    $"virtual machine only, in function '{function.Name}'.",
-                    function,
-                    instruction);
-                return false;
+            // Futures (IlDynamicOperations.Futures.cs): a Future is a dynamic value; completing one and attaching a
+            // continuation consume their operands.
+            case OpCode.CreateFuture:
+                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Future));
+                break;
+            case OpCode.CompletedFuture:
+                if (!TryPop(function, instruction, state, out _, out failureReason))
+                    return false;
+                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Future));
+                break;
+            case OpCode.CompleteFuture or OpCode.FutureThen:
+                if (!TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPop(function, instruction, state, out _, out failureReason))
+                {
+                    return false;
+                }
+                break;
             case OpCode.CreateCollection:
                 string? collectionName = (FletValueKind)instruction.Operand switch
                 {
@@ -1114,6 +1123,11 @@ internal sealed partial class TypedBytecodeLowerer(
                 state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
                 if (!TryPopNativeReceiver(function, instruction, state, out IlValueType methodReceiver, out failureReason))
                     return false;
+                if (forIl && VirtualMachineWorkerMember(instruction, methodReceiver) is string workerMember)
+                {
+                    failureReason = WorkerStaysOnTheVirtualMachine(function, instruction, workerMember);
+                    return false;
+                }
                 state.Stack.Add(TryGetCollectionLookupWithFallback(instruction, methodReceiver, lastArgument) ??
                     GetNativeMemberType(instruction, methodReceiver, NativeMemberKind.Method));
                 break;
@@ -1368,6 +1382,11 @@ internal sealed partial class TypedBytecodeLowerer(
                 $"Function '{caller.Name}' calls an invalid native function id.",
                 caller,
                 instruction);
+            return false;
+        }
+        if (forIl && descriptor.ModuleName == "std" && descriptor.Name == FletTypeFacts.Worker)
+        {
+            failureReason = WorkerStaysOnTheVirtualMachine(caller, instruction, "Worker.spawn");
             return false;
         }
         if (instruction.Operand2 < descriptor.MinimumArguments ||
@@ -1858,6 +1877,67 @@ internal sealed partial class TypedBytecodeLowerer(
         return true;
     }
 
+    /// <summary>
+    /// Two paths whose stacks differ only in the source type of dynamic values (<c>upcoming ?? source.next()</c>
+    /// joins a <c>Future&lt;Received&gt;?</c> local with the Any a call returned) already hold one representation,
+    /// FletValue: the merged slot forgets the type name, and no path converts anything. Monotone like the widening,
+    /// from a named dynamic type to the plain one, so re-queueing the merge point still terminates.
+    /// </summary>
+    private static bool TryMergeDynamicStacks(FlowState existing, FlowState incoming, int instructionIndex,
+        Queue<int> pending)
+    {
+        if (existing.Stack.Count != incoming.Stack.Count)
+            return false;
+        for (int index = 0; index < existing.Stack.Count; index++)
+        {
+            IlValueType left = existing.Stack[index];
+            IlValueType right = incoming.Stack[index];
+            if (left != right && !(left.IsDynamic && right.IsDynamic && !left.IsNominal && !right.IsNominal))
+                return false;
+        }
+        bool changed = false;
+        for (int index = 0; index < existing.Stack.Count; index++)
+        {
+            if (existing.Stack[index] == incoming.Stack[index] || existing.Stack[index] == IlValueType.Dynamic)
+                continue;
+            existing.Stack[index] = IlValueType.Dynamic;
+            changed = true;
+        }
+        if (changed)
+            pending.Enqueue(instructionIndex);
+        return true;
+    }
+
+    /// <summary>
+    /// Typed IL runs Futures, but a worker's family, and the Futures of joining it and of a channel's send, receive
+    /// and next, still live in the virtual machine (StandardWorkers.cs): a module that spawns a worker, or awaits one
+    /// of those on a receiver typed Worker or WorkerChannel, stays on the VM. The blocking forms run on typed IL.
+    /// </summary>
+    private FletIlFallbackReason WorkerStaysOnTheVirtualMachine(FletFunction function, Instruction instruction,
+        string operation) =>
+        Fallback(
+            FletIlFallbackCode.AsyncUnsupported,
+            $"{operation} runs on the virtual machine's worker scheduler, in function '{function.Name}'.",
+            function,
+            instruction);
+
+    private string? VirtualMachineWorkerMember(Instruction instruction, IlValueType receiverType)
+    {
+        if (receiverType.DynamicTypeName is not string receiverName ||
+            (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return null;
+        }
+        string member = _module.Constants[instruction.Operand].AsString();
+        return FletTypeFacts.GetRuntimeTypeName(receiverName) switch
+        {
+            FletTypeFacts.Worker when member == "join" => "Worker.join",
+            FletTypeFacts.WorkerChannel when member is "send" or "receive" or "next" => "WorkerChannel." + member,
+            _ => null
+        };
+    }
+
     /// <summary>A value widens only if the emitter can convert it to the dynamic representation.</summary>
     private static bool CanWidenToDynamic(IlValueType type) =>
         !type.IsReference && !type.IsVoid &&
@@ -1915,6 +1995,7 @@ internal sealed partial class TypedBytecodeLowerer(
             return true;
         }
         if (!existing.Stack.SequenceEqual(incoming.Stack) &&
+            !TryMergeDynamicStacks(existing, incoming, instructionIndex, pending) &&
             !TryWidenMergedStack(function, instruction, instructionIndex, endPoint, existing, incoming, pending,
                 out failureReason))
         {

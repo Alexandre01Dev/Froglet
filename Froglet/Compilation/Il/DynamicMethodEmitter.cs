@@ -873,6 +873,26 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.AppendChildren)));
                 break;
+            case FletOpCode.CreateFuture:
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateFuture)));
+                break;
+            case FletOpCode.CompletedFuture:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(instruction.Operand == 1 ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CompletedFuture)));
+                break;
+            case FletOpCode.CompleteFuture:
+                EmitDynamicArray(il, state, 2);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CompleteFuture)));
+                break;
+            case FletOpCode.FutureThen:
+                EmitDynamicArray(il, state, 2);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.FutureThen)));
+                break;
             case FletOpCode.CreateMap:
                 EmitDynamicArray(il, state, instruction.Operand * 2);
                 il.Emit(OpCodes.Ldsfld, contextField);

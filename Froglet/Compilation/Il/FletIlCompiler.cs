@@ -58,7 +58,8 @@ public sealed class FletIlCompiler
             Dictionary<int, TypedFunction>? Lower(IReadOnlySet<int>? addressLoads, out FletIlFallbackReason? failure)
             {
                 failure = null;
-                TypedBytecodeLowerer lowerer = new(_loweredModule, _host, types: types, addressLoads: addressLoads);
+                TypedBytecodeLowerer lowerer = new(_loweredModule, _host, types: types, addressLoads: addressLoads,
+                    forIl: true);
                 Dictionary<int, TypedFunction> typedFunctions = [];
                 foreach (int functionId in reachableFunctions)
                 {
@@ -153,7 +154,7 @@ public sealed class FletIlCompiler
     /// <summary>
     /// Whether the unrefined lowering refuses <paramref name="code"/> exactly as the refined one does, so that
     /// compiling again without the generated types would only repeat the refusal: an opcode or constant the IL
-    /// tier never lowers, an async function, a function too large to infer, a jump out of its body, a root that is
+    /// tier never lowers, a worker spawned or awaited, a function too large to infer, a jump out of its body, a root that is
     /// missing or ambiguous. None depends on the nominal types; a refusal that may (a conversion, a type the
     /// inference could not settle, a closure found through the receiver's class) still goes through the unrefined
     /// lowering.
@@ -311,13 +312,14 @@ public sealed class FletIlCompiler
         out FletIlFallbackReason? failure)
     {
         failure = null;
-        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, types: types, addressLoads: addressLoads);
+        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, types: types, addressLoads: addressLoads,
+            forIl: true);
         if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer, out failure))
             return null;
 
         Dictionary<int, TypedFunction> typedFunctions = new() { [-1] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(
-            _loweredModule, _host, typedInitializer!.GlobalTypes, types: types, addressLoads: addressLoads);
+            _loweredModule, _host, typedInitializer!.GlobalTypes, types: types, addressLoads: addressLoads, forIl: true);
         foreach (int functionId in reachableFunctions)
         {
             FletFunction candidate = _module.Functions[functionId];
