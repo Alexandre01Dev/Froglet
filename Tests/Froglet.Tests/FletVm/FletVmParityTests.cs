@@ -29,6 +29,7 @@ public sealed class FletVmParityTests
     {
         // Workers are a host facility a sandboxed mod does not get.
         ["example-workers-move"] = "FLETVM02",
+        ["workers-channels"] = "FLETVM02",
     };
 
     public static TheoryData<string> ProgramIds()

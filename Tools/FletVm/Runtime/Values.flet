@@ -1073,6 +1073,9 @@ export class FletFuture {
     var observed: Bool = false;
     var result: Any? = null;
     var pending: List<Any?> = [];
+    /// The timer this Future waits on (made by sleep): its index in the machine's timer tables plus one, 0 for none (a
+    /// field default is a literal, and -1 is not one). Its cancel (C#'s Canceller) is the machine's cancelTimer.
+    var timer: Int = 0;
 
     init(identity: Int) {
         this.identity = identity;
