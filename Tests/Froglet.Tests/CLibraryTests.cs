@@ -2497,7 +2497,7 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
 
     /// <summary>
     /// Natively, an if among a component's children follows its state as on the virtual machine and the web: the
-    /// library calls std.ui's fx_qON (an effect that keeps the hole's place in the list the component receives), not
+    /// library calls std.ui's fx_q (an effect that keeps the hole's place in the list the component receives), not
     /// fx_kON (the value read once), and builds under the C compiler's checks. The page's DOM is its host's
     /// (LilyFrame's): no host in these tests clones templates, so the clicks themselves are not run here.
     /// </summary>
@@ -2524,9 +2524,8 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
         Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
         Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
         Assert.Contains("page_start", library.ExportedSymbols);
-        // Every std.ui function is in the library: what tells is the calls, one per if among Wrapped's children (std.ui's
-        // own calls to fx_kON, in fx_rON and fx_qON, take a value an effect has just read).
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(library.Source!, @"\bflet_fx_qON_\d+\((?!FrogletValue )"));
+        // Every std.ui function is in the library: what tells is the calls, one per if among Wrapped's children.
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(library.Source!, @"\bflet_fx_q_\d+\((?!FrogletValue )"));
         if (Need(CCompiler(), "C compiler") is not { } compiler)
             return;
         string main = CPrelude("page") + """
