@@ -335,11 +335,13 @@ internal sealed partial class CFunctionEmitter
             {
                 FletCaptureSource.Local when IsCapturedSlot(source.Slot) => CellExpression(source.Slot),
                 FletCaptureSource.Upvalue when source.Slot < _function.Captures.Count => CObjectModel.UpvalueName(source.Slot),
+                FletCaptureSource.Global when programGlobals && (uint)source.Slot < (uint)module.GlobalNames.Count =>
+                    $"froglet_global_cell(&{CTypeNames.GlobalCellName(source.Slot)}, status)",
                 _ => string.Empty
             };
             if (cell.Length == 0)
             {
-                reason = ObjectsUnsupported("a closure capturing a global");
+                reason = ObjectsUnsupported("a closure capturing a global outside a whole program");
                 return false;
             }
             _body.Append("    froglet_closure_capture(").Append(scratch).Append(", ").Append(capture).Append(", ")

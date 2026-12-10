@@ -2167,6 +2167,17 @@ FROGLET_RT_API bool froglet_fuel_out(FrogletStatus *status) {
 
 /* ==== end native-objects ================================================================================== */
 
+FROGLET_RT_API bool froglet_check_accepts_result(const FrogletResultCheck *check, FrogletValue value) {
+    if (value.kind != FROGLET_ENUM)
+        return false;
+    const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
+    if (variant == check->ok)
+        return froglet_check_accepts(check->ok_payload, froglet_record_field_borrowed(value, 0));
+    if (variant == check->err)
+        return froglet_check_accepts(check->err_payload, froglet_record_field_borrowed(value, 0));
+    return false;
+}
+
 /* ==== Futures and async functions (the header's section of the same name) ===============================
  *
  * The queue of posted continuations is a ring of (callback, result) pairs, each counted; the timers an array

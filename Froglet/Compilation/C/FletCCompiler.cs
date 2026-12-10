@@ -830,6 +830,10 @@ public sealed class FletCCompiler
                 .Append("; /* ").Append(_module.GlobalNames[index].Replace("*/", "* /", StringComparison.Ordinal))
                 .AppendLine(" */");
         }
+        // A global a closure captures lives in a cell, made the first time anything stores into it or captures
+        // it, and given a fresh one by FreshGlobalCell (a top-level loop variable).
+        foreach (int captured in TypedBytecodeLowerer.GetCapturedGlobalSlots(_module).Order())
+            builder.Append("static FrogletCell *").Append(CTypeNames.GlobalCellName(captured)).AppendLine(";");
         builder.AppendLine();
         return builder.ToString();
     }
@@ -842,8 +846,15 @@ public sealed class FletCCompiler
         builder.AppendLine("/* A global's value once the program has run, by index; borrowed, so not to be released. */");
         builder.Append(linkage).AppendLine("FrogletValue flet_program_global(int32_t index) {");
         builder.AppendLine("    switch (index) {");
+        IReadOnlySet<int> capturedGlobals = TypedBytecodeLowerer.GetCapturedGlobalSlots(_module);
         for (int index = 0; index < _module.GlobalNames.Count; index++)
-            builder.Append("        case ").Append(index).Append(": return ").Append(CTypeNames.GlobalName(index)).AppendLine(";");
+        {
+            builder.Append("        case ").Append(index).Append(": return ")
+                .Append(capturedGlobals.Contains(index)
+                    ? $"froglet_global_cell_value({CTypeNames.GlobalCellName(index)})"
+                    : CTypeNames.GlobalName(index))
+                .AppendLine(";");
+        }
         builder.AppendLine("        default: return froglet_null();");
         builder.AppendLine("    }");
         builder.AppendLine("}");
@@ -852,6 +863,8 @@ public sealed class FletCCompiler
         builder.Append(linkage).AppendLine("void flet_program_release(void) {");
         for (int index = 0; index < _module.GlobalNames.Count; index++)
             builder.Append("    froglet_release(&").Append(CTypeNames.GlobalName(index)).AppendLine(");");
+        foreach (int captured in capturedGlobals.Order())
+            builder.Append("    froglet_cell_release(&").Append(CTypeNames.GlobalCellName(captured)).AppendLine(");");
         // native-strings-maps: a cell that can be on a cycle and whose count fell without reaching zero waits in
         // the collector's buffer, and one released here may be among them: only a collection frees it.
         builder.AppendLine("    if (froglet_cycle_root_count != 0)");

@@ -446,12 +446,50 @@ internal static partial class CValueModel
         {
             if (_names.TryGetValue(typeName, out string? existing))
                 return existing;
+            if (TryRegisterResult(typeName) is { } result)
+                return result.Length == 0 ? null : result;
             if (!TryRenderCheck(module, typeName, useRecord, out string? rendered, Objects))
                 return null;
 
             string name = $"flet_check_{_names.Count}";
             _names[typeName] = name;
             _definitions.Add($"FROGLET_MAYBE_UNUSED static const FrogletFieldCheck {name} = {rendered};");
+            return name;
+        }
+
+        /// <summary>
+        /// A Result contract: its payloads' checks registered first, then its own table pointing at them and at
+        /// the unit's Ok and Err variants. Null when the name is not a Result, empty when it cannot be rendered.
+        /// </summary>
+        private string? TryRegisterResult(string typeName)
+        {
+            bool nullable = typeName.EndsWith('?');
+            string bare = nullable ? typeName[..^1] : typeName;
+            if (!FletTypeFacts.TryGetResultTypes(bare, out string success, out string error))
+                return null;
+            int resultId = IndexOfEnum(module, FletTypeFacts.Result);
+            if (resultId < 0)
+                return string.Empty;
+            List<FletEnumVariantDefinition> variants = [.. module.Enums[resultId].Variants];
+            int ok = variants.FindIndex(variant => variant.Name == "Ok");
+            int err = variants.FindIndex(variant => variant.Name == "Err");
+            if (ok < 0 || err < 0)
+                return string.Empty;
+            // Result<Void, E>: Ok carries nothing, which the virtual machine holds as null.
+            string? okCheck = success == FletTypeFacts.Void ? TryRegister(FletTypeFacts.Any + "?") : TryRegister(success);
+            string? errCheck = TryRegister(error);
+            if (okCheck is null || errCheck is null)
+                return string.Empty;
+            Objects?.UseCheckedEnum(resultId);
+            foreach (int record in RecordsOfEnum(module, resultId))
+                useRecord(record);
+            string name = $"flet_check_{_names.Count}";
+            _names[typeName] = name;
+            string table = VariantTableName(resultId);
+            _definitions.Add($"FROGLET_MAYBE_UNUSED static const FrogletResultCheck {name}_result = {{ &{table}[{ok}], " +
+                $"&{table}[{err}], &{okCheck}, &{errCheck} }};");
+            _definitions.Add($"FROGLET_MAYBE_UNUSED static const FrogletFieldCheck {name} = {{ FROGLET_CHECK_RESULT, 0, " +
+                $"{(nullable ? "true" : "false")}, (const FrogletRecordDef *)(const void *)&{name}_result }};");
             return name;
         }
 
@@ -690,6 +728,13 @@ internal static partial class CValueModel
             useRecord(namedRecord);
             rendered = $"{{ FROGLET_CHECK_RECORD, 0, {(contract.EndsWith('?') ? "true" : "false")}, " +
                 $"&{RecordDefinitionName(namedRecord)} }}";
+            return true;
+        }
+
+        // An Error: an Error value, or an object of a class that extends Error, as the virtual machine accepts.
+        if ((contract.EndsWith('?') ? contract[..^1] : contract) == FletTypeFacts.Error)
+        {
+            rendered = $"{{ FROGLET_CHECK_ERROR, 0, {(contract.EndsWith('?') ? "true" : "false")}, NULL }}";
             return true;
         }
 

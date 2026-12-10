@@ -470,7 +470,15 @@ typedef enum FrogletCheckShape {
      * instance could not be read as this one. Only a value that went through Any can be one, and it fails the
      * contract instead of being misread.
      */
-    FROGLET_CHECK_COLLECTION
+    FROGLET_CHECK_COLLECTION,
+    /*
+     * A Result<T, E>: `record` points at a FrogletResultCheck, through void * like a class set. The value is the
+     * unit's boxed Ok or Err, and its payload passes T's or E's check, as FletTypeFacts.IsValueAssignableTo
+     * tests a Result.
+     */
+    FROGLET_CHECK_RESULT,
+    /* An Error: an Error value, or an instance of a class that extends Error (froglet_is_error_value). */
+    FROGLET_CHECK_ERROR
 } FrogletCheckShape;
 
 typedef struct FrogletRecordDef FrogletRecordDef;
@@ -481,6 +489,17 @@ typedef struct FrogletFieldCheck {
     bool nullable;
     const FrogletRecordDef *record;
 } FrogletFieldCheck;
+
+/* FROGLET_CHECK_RESULT's data: the Ok and Err variant definitions and their payloads' checks. */
+typedef struct FrogletResultCheck {
+    const FrogletRecordDef *ok;
+    const FrogletRecordDef *err;
+    const FrogletFieldCheck *ok_payload;
+    const FrogletFieldCheck *err_payload;
+} FrogletResultCheck;
+
+/* A Result contract's answer (froglet-rt.c); out of line, since it checks the payload with froglet_check_accepts. */
+FROGLET_RT_API bool froglet_check_accepts_result(const FrogletResultCheck *check, FrogletValue value);
 
 /*
  * A record definition is static data, one per record in the program, and identity is the address of it.
@@ -1593,6 +1612,11 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
                     have->holds_references == want->holds_references;
             }
             return false;
+        case FROGLET_CHECK_RESULT:
+            return froglet_check_accepts_result((const FrogletResultCheck *)(const void *)check->record, value);
+        case FROGLET_CHECK_ERROR:
+            return value.kind == FROGLET_ERROR ||
+                (value.kind == FROGLET_OBJECT && ((const FrogletObject *)value.payload.reference)->klass->error_code != 0);
         case FROGLET_CHECK_ENUM: {
             if (value.kind != FROGLET_ENUM)
                 return false;
@@ -2222,6 +2246,35 @@ static inline bool froglet_cell_fresh(FrogletCell **slot, FrogletStatus *status)
 /* Writes a dynamic cell: the cell takes its own count of the value and lets go of the old one. */
 static inline void froglet_cell_assign(FrogletCell *cell, FrogletValue value) {
     froglet_assign(&cell->as.value, value);
+}
+
+/*
+ * A global a closure captures (FletVirtualMachine's global cells): its value lives in a dynamic cell, made the
+ * first time it is needed, which closures share with the program's own reads and writes of the global.
+ */
+static inline FrogletCell *froglet_global_cell(FrogletCell **slot, FrogletStatus *status) {
+    if (*slot == NULL)
+        *slot = froglet_cell_new(true, status);
+    return *slot;
+}
+
+static inline FrogletValue froglet_global_cell_value(const FrogletCell *cell) {
+    return cell == NULL ? froglet_null() : cell->as.value;
+}
+
+static inline bool froglet_global_cell_assign(FrogletCell **slot, FrogletValue value, FrogletStatus *status) {
+    FrogletCell *cell = froglet_global_cell(slot, status);
+    if (cell == NULL)
+        return false;
+    froglet_cell_assign(cell, value);
+    return true;
+}
+
+/* FreshGlobalCell: a new cell for the global, holding what the old one held; closures keep the old one. */
+static inline bool froglet_global_cell_fresh(FrogletCell **slot, FrogletStatus *status) {
+    if (*slot == NULL)
+        return froglet_global_cell(slot, status) != NULL;
+    return froglet_cell_fresh(slot, status);
 }
 
 /*
