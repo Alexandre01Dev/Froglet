@@ -20,7 +20,8 @@
 /// }
 /// ```
 ///
-/// `wss://` needs TLS, which frogsys does not offer yet. Extensions (permessage-deflate) are not negotiated.
+/// `wss://` runs over TLS: the server's certificate is checked against the Mozilla roots, or the PEM roots given to
+/// [`WebSocket.connect`]. Extensions (permessage-deflate) are not negotiated.
 
 import canon.net.{TcpStream, NetError};
 include canon.net as network;
@@ -74,6 +75,20 @@ fun fromHttp(error: HttpError): WsError {
         HttpError.Network(what) => WsError.Network(what),
         _ => WsError.Handshake(http.describeError(error))
     };
+}
+
+fun netSecured(result: Result<Bool, NetError>): Result<Bool, WsError> {
+    return match (result) {
+        Ok(finished) => Ok(finished),
+        Err(error) => Err(fromNet(error))
+    };
+}
+
+/// The WebSocket handshake is an HTTP/1.1 request: the ALPN a wss client offers.
+fun httpProtocol(): List<String> {
+    List<String> names = [];
+    names.add("http/1.1");
+    return names;
 }
 
 fun netDone(result: Result<Void, NetError>): Result<Bool, WsError> {
@@ -182,15 +197,19 @@ export class WebSocket : Disposable {
         };
     }
 
-    /// Opens a `ws://` URL: connects, then [`clientHandshake`] with a fresh key.
-    static fun connect(url: String, timeoutMs: Int = 30000, offered: List<String>? = null): Result<WebSocket, WsError> {
+    /// Opens a `ws://` or `wss://` URL: connects (TLS for wss, trusting `rootsPem` instead of the Mozilla roots
+    /// when given), then [`clientHandshake`] with a fresh key.
+    static fun connect(url: String, timeoutMs: Int = 30000, offered: List<String>? = null, rootsPem: String = ""): Result<WebSocket, WsError> {
         List<String> protocols = offered ?? noStrings();
         Url target = urlOf(Url.parse(url))?;
-        if (target.scheme != "ws") {
-            return Err(WsError.Handshake("the scheme '${target.scheme}' (only ws; wss needs TLS)"));
+        if (target.scheme != "ws" && target.scheme != "wss") {
+            return Err(WsError.Handshake("the scheme '${target.scheme}' (ws and wss only)"));
         }
         TcpStream stream = streamOf(TcpStream.connect(target.hostName(), target.effectivePort(), timeoutMs))?;
         Bool timed = netDone(stream.setTimeouts(timeoutMs, timeoutMs))?;
+        if (target.scheme == "wss") {
+            Bool secured = netSecured(stream.startTls(target.hostName(), rootsPem, httpProtocol(), true))?;
+        }
         List<UInt8> nonce = match (randomBytes(16)) {
             Ok(bytes) => bytes,
             Err(error) => Random.seeded(timeoutMs).nextBytes(16)

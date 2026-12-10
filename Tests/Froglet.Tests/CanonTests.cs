@@ -1623,6 +1623,7 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
                     NetError.Closed(what) => "Closed",
                     NetError.Invalid(what) => "Invalid",
                     NetError.Denied(what) => "Denied",
+                    NetError.Tls(what, why) => "Tls " + why,
                     NetError.Io(what, message) => "Io " + message
                 };
             }
@@ -1786,7 +1787,7 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             200 OK [abc] - 200 OK [] - 204 No Content [] -
             malformed HTTP: the status line 'SPDY 200' malformed HTTP: the status line 'HTTP/1.1 2000 x' malformed HTTP: the connection ended before a response
             201 {"ok":true} yes / POST /frogs?x=1 12 7 true name=Kassina
-            not supported: the scheme 'https' (only http; https needs TLS)
+            not supported: the scheme 'ftp' (http and https only)
             303 See Other true /next false
             ok 0
             """.ReplaceLineEndings("\n"), Run("""
@@ -1949,7 +1950,7 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
                     Ok(text) => print(text),
                     Err(error) => print(describeError(error))
                 }
-                match (Client().get("https://example.com/")) {
+                match (Client().get("ftp://example.com/")) {
                     Ok(r) => print("fetched?"),
                     Err(error) => print(describeError(error))
                 }
@@ -2125,7 +2126,7 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             text:fragmented -> 1000
             WebSocket protocol: a new message inside a fragmented one -> 1002
             WebSocket handshake: Sec-WebSocket-Version is not 13 / WebSocket handshake: Sec-WebSocket-Key is not 16 bytes in base64 / WebSocket handshake: no 'Upgrade: websocket'
-            WebSocket handshake: the scheme 'wss' (only ws; wss needs TLS)
+            WebSocket handshake: the server answered 200 OK <!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><meta name=viewport content="width=device-width,initial-scale=1"><title>Example Domain</title><style>html{color-scheme:light dark;background:light-dark(#eee,#222)}body{font:16px/1.6 system-ui,sans-serif;max-width:26em;margin:auto;padding:25vh 2em 2em;text-align:center}</style></head><body><p>This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.</p><script src=/s.js></script></body></html>
             ok 0
             """.ReplaceLineEndings("\n"), Run("""
             import canon.ws.{WebSocket, Message, MessageKind, WsError, describeError, acceptKey, isValidUtf8};
@@ -2466,6 +2467,768 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             """, canon.EntryPath);
     }
 
+    // ----------------------------------------------------------------------------------------------- canon.crypto
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void HashesMacsKeyDerivationAeadAndCurvesMatchPublishedVectors()
+    {
+        Assert.Equal("""
+            a9993e364706816aba3e25717850c26c9cd0d89d ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+            cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+            ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+            e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 48 20
+            ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad / invalid: the digest was already taken
+            f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8 de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9
+            true false false true false false
+            3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865
+            invalid: HKDF takes SHA-256, SHA-384 or SHA-512 | invalid: an HKDF output of 1 to 255 hash lengths
+            c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957
+            invalid: PBKDF2 takes 1 to 2^32 - 1 iterations
+            58e2fccefa7e3061367f1d57a4e7455a 0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf
+            30 ribbit, ribbit
+            does not authenticate: the message does not authenticate | does not authenticate: the message does not authenticate | does not authenticate: the message does not authenticate
+            invalid: a key of the wrong length for the algorithm | invalid: a nonce of 12 bytes | 16 32
+            d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+            e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b
+            92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00
+            true false false
+            invalid: an Ed25519 seed is 32 bytes
+            32 true 32 | invalid: this key was already used for an agreement
+            24 
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.crypto.{sha1, sha256, sha384, sha512, sha1Hex, hex, digest, digestLength, HashAlgorithm, Hash, hmac,
+                hmacVerify, equalConstantTime, hkdf, pbkdf2, seal, open, Cipher, keyLength, newKey, ed25519PublicKey, signEd25519,
+                verifyEd25519, KeyExchange, CryptoError, describeError};
+            import canon.text.{hexDecode};
+
+            fun unhex(text: String): List<UInt8> {
+                return match (hexDecode(text)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => toUtf8("?")
+                };
+            }
+
+            fun show(result: Result<List<UInt8>, CryptoError>): String {
+                return match (result) {
+                    Ok(bytes) => hex(bytes),
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun steps(): Result<String, CryptoError> {
+                using var hash = Hash.create(HashAlgorithm.Sha256)? {
+                    Bool a = hash.updateText("ab")?;
+                    Bool b = hash.update(toUtf8("c"))?;
+                    String first = hex(hash.finish()?);
+                    String again = match (hash.finish()) {
+                        Ok(bytes) => "twice?",
+                        Err(error) => describeError(error)
+                    };
+                    return Ok(first + " / " + again);
+                }
+            }
+
+            fun agreement(): Result<String, CryptoError> {
+                using var alice = KeyExchange.create()? {
+                    using var bob = KeyExchange.create()? {
+                        List<UInt8> a = alice.agree(bob.publicKey())?;
+                        List<UInt8> b = bob.agree(alice.publicKey())?;
+                        String reuse = match (alice.agree(bob.publicKey())) {
+                            Ok(bytes) => "reused?",
+                            Err(error) => describeError(error)
+                        };
+                        return Ok("${a.length} ${equalConstantTime(a, b)} ${alice.publicKey().length} | ${reuse}");
+                    }
+                }
+            }
+
+            fun sealed(key32: List<UInt8>, nonce: List<UInt8>, header: List<UInt8>): Result<String, CryptoError> {
+                List<UInt8> box = seal(Cipher.ChaCha20Poly1305, key32, nonce, toUtf8("ribbit, ribbit"), header)?;
+                List<UInt8> tampered = box[0:box.length];
+                UInt8 flipped = if (tampered[3] == 0) 1 else 0;
+                tampered[3] = flipped;
+                List<UInt8> opened = open(Cipher.ChaCha20Poly1305, key32, nonce, box, header)?;
+                String first = "${box.length} ${fromUtf8(opened)}";
+                String second = show(open(Cipher.ChaCha20Poly1305, key32, nonce, tampered, header)) + " | " + show(open(Cipher.ChaCha20Poly1305, key32, nonce, box, toUtf8("other"))) + " | " + show(open(Cipher.Aes256Gcm, key32, nonce, box, header));
+                return Ok(first + "\n" + second);
+            }
+
+            fun kernel(n: Int): Int {
+                List<UInt8> abc = toUtf8("abc");
+                print(sha1Hex(abc), hex(sha256(abc)));
+                print(hex(sha384(abc)));
+                print(hex(sha512(abc)));
+                print(hex(digest(HashAlgorithm.Sha256, toUtf8(""))), digestLength(HashAlgorithm.Sha384), sha1(toUtf8("x")).length);
+                match (steps()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                List<UInt8> key = toUtf8("key");
+                List<UInt8> fox = toUtf8("The quick brown fox jumps over the lazy dog");
+                List<UInt8> tag = hmac(HashAlgorithm.Sha256, key, fox);
+                print(hex(tag), hex(hmac(HashAlgorithm.Sha1, key, fox)));
+                List<UInt8> altered = tag[0:tag.length];
+                UInt8 cleared = 0;
+                altered[0] = cleared;
+                print(hmacVerify(HashAlgorithm.Sha256, key, fox, tag), hmacVerify(HashAlgorithm.Sha256, key, fox, altered), hmacVerify(HashAlgorithm.Sha256, toUtf8("kez"), fox, tag), equalConstantTime(abc, toUtf8("abc")), equalConstantTime(abc, toUtf8("abd")), equalConstantTime(abc, toUtf8("ab")));
+                // RFC 5869, test case 1.
+                print(show(hkdf(HashAlgorithm.Sha256, unhex("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"), unhex("000102030405060708090a0b0c"), unhex("f0f1f2f3f4f5f6f7f8f9"), 42)));
+                print(show(hkdf(HashAlgorithm.Sha1, abc, abc, abc, 10)), "|", show(hkdf(HashAlgorithm.Sha256, abc, abc, abc, 9000)));
+                print(show(pbkdf2(HashAlgorithm.Sha256, toUtf8("password"), toUtf8("salt"), 4096, 32)), show(pbkdf2(HashAlgorithm.Sha1, toUtf8("password"), toUtf8("salt"), 2, 20)));
+                print(show(pbkdf2(HashAlgorithm.Sha256, abc, abc, 0, 16)));
+                // NIST GCM test cases 1 and 2: a zero key and nonce.
+                List<UInt8> zero16 = unhex("00000000000000000000000000000000");
+                List<UInt8> zero12 = unhex("000000000000000000000000");
+                List<UInt8> none = toUtf8("");
+                print(show(seal(Cipher.Aes128Gcm, zero16, zero12, none, none)), show(seal(Cipher.Aes128Gcm, zero16, zero12, zero16, none)));
+                List<UInt8> key32 = unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+                List<UInt8> nonce = unhex("070000004041424344454647");
+                List<UInt8> header = toUtf8("header");
+                match (sealed(key32, nonce, header)) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                print(show(seal(Cipher.Aes256Gcm, zero16, zero12, none, none)), "|", show(seal(Cipher.Aes128Gcm, zero16, unhex("00"), none, none)), "|", keyLength(Cipher.Aes128Gcm), keyLength(Cipher.ChaCha20Poly1305));
+                // RFC 8032, test 1 (an empty message) and test 2.
+                List<UInt8> seed = unhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+                print(show(ed25519PublicKey(seed)));
+                print(show(signEd25519(seed, none)));
+                List<UInt8> seed2 = unhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
+                List<UInt8> public2 = unhex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c");
+                match (signEd25519(seed2, unhex("72"))) {
+                    Ok(signature) => {
+                        print(hex(signature));
+                        print(verifyEd25519(public2, unhex("72"), signature), verifyEd25519(public2, unhex("73"), signature), verifyEd25519(public2, unhex("72"), toUtf8("short")));
+                    }
+                    Err(error) => print(describeError(error))
+                }
+                print(show(ed25519PublicKey(abc)));
+                match (agreement()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                match (newKey(24)) {
+                    Ok(bytes) => print(bytes.length, show(newKey(0))),
+                    Err(error) => print(describeError(error))
+                }
+                return 0;
+            }
+            """));
+    }
+
+    // --------------------------------------------------------------------------------------------- canon.compress
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void DeflateZlibGzipAndZstdRoundTripAndReadOtherEncoders()
+    {
+        Assert.Equal("""
+            3421780262 152961502 0 300286872 3421780262
+            hello, hello, hello!
+            frog! | 
+            1560 1565:true 84:true 75:true 75:true 2:true 3:true
+            3005:true 70025:true
+            114:true
+            120 156 true
+            31 139 8 255 true
+            1561
+            hello
+            corrupt data: member 1: the CRC-32 does not match the data
+            corrupt data: the stream ends inside a stored block | corrupt data: a block of the reserved type 3 | too large: more than 3 bytes | corrupt data: shorter than a zlib header and checksum
+            too large: more than 99999 bytes
+            true true too large: the data is larger than 10 bytes | true
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.compress.{crc32, adler32, Crc32, inflate, deflate, zlibCompress, zlibDecompress, gzip, gunzip,
+                zstdCompress, zstdDecompress, CompressError, describeError};
+            import canon.text.{hexDecode, hexEncode};
+
+            fun unhex(text: String): List<UInt8> {
+                return match (hexDecode(text)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => toUtf8("?")
+                };
+            }
+
+            fun textOf(result: Result<List<UInt8>, CompressError>): Result<String, CompressError> {
+                List<UInt8> bytes = result?;
+                return Ok(fromUtf8(bytes));
+            }
+
+            fun show(result: Result<List<UInt8>, CompressError>): String {
+                return match (textOf(result)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun sample(): List<UInt8> {
+                String text = "";
+                for (i in 0..40) {
+                    text = text + "the frog jumps over the pond, ${i % 7} times; ";
+                }
+                return toUtf8(text);
+            }
+
+            fun noise(count: Int): List<UInt8> {
+                List<UInt8> out = [];
+                Int state = 12345;
+                for (i in 0..count) {
+                    state = (state * 1103515245 + 12345) % 2147483648;
+                    UInt8 b = (state / 65536) % 256;
+                    out.add(b);
+                }
+                return out;
+            }
+
+            fun same(a: List<UInt8>, b: List<UInt8>): Bool {
+                if (a.length != b.length) {
+                    return false;
+                }
+                for (i in 0..a.length) {
+                    if (a[i] != b[i]) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            fun checked(packed: List<UInt8>, data: List<UInt8>): Result<String, CompressError> {
+                List<UInt8> back = inflate(packed, data.length)?;
+                return Ok("${packed.length}:${same(back, data)}");
+            }
+
+            fun roundTrip(data: List<UInt8>, level: Int): String {
+                List<UInt8> packed = deflate(data, level);
+                return match (checked(packed, data)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun zstdCheck(text: List<UInt8>): Result<List<UInt8>, CompressError> {
+                List<UInt8> z = zstdCompress(text, 3)?;
+                String line = "${z.length < text.length} ${show(zstdDecompress(z, 100000)) == fromUtf8(text)} ${show(zstdDecompress(z, 10))} | ${show(zstdDecompress(toUtf8("not zstd"), 100)).length > 0}";
+                return Ok(toUtf8(line));
+            }
+
+            fun kernel(n: Int): Int {
+                List<UInt8> nine = toUtf8("123456789");
+                print(crc32(nine), adler32(nine), crc32(toUtf8("")), adler32(toUtf8("Wikipedia")), Crc32().update(toUtf8("1234")).update(toUtf8("56789")).value());
+                // zlib's own output for "hello, hello, hello!" at level 6, raw DEFLATE inside.
+                print(show(zlibDecompress(unhex("789ccb48cdc9c9d751c840a214014b1e06f6"), 100)));
+                // Stored, fixed and dynamic blocks written by Python's zlib.
+                print(show(inflate(unhex("010500faff66726f6721"), 100)), "|", show(inflate(unhex("0300"), 100)));
+                List<UInt8> text = sample();
+                print(text.length, roundTrip(text, 0), roundTrip(text, 1), roundTrip(text, 6), roundTrip(text, 9), roundTrip(toUtf8(""), 6), roundTrip(toUtf8("a"), 6));
+                List<UInt8> random = noise(3000);
+                print(roundTrip(random, 6), roundTrip(noise(70000), 1));
+                List<UInt8> zeros = [];
+                zeros.resize(100000, 0);
+                print(roundTrip(zeros, 6));
+                List<UInt8> packed = zlibCompress(text, 6);
+                print(packed[0], packed[1], show(zlibDecompress(packed, 100000)) == fromUtf8(text));
+                List<UInt8> gz = gzip(text, 6);
+                print(gz[0], gz[1], gz[2], gz[9], show(gunzip(gz, 100000)) == fromUtf8(text));
+                List<UInt8> twice = gz[0:gz.length];
+                for (b in gzip(toUtf8("!"), 1)) {
+                    twice.add(b);
+                }
+                print(show(gunzip(twice, 100000)).length);
+                // Python's gzip with a file name, and a member whose CRC-32 was changed.
+                print(show(gunzip(unhex("1f8b08080000000000ff612e74787400cb48cdc9c9070086a6103605000000"), 100)));
+                print(show(gunzip(unhex("1f8b08000000000000ffcb48cdc9c9070086a6103705000000"), 100)));
+                print(show(inflate(unhex("010500faff66726f"), 100)), "|", show(inflate(unhex("07"), 100)), "|", show(inflate(unhex("010500faff66726f6721"), 3)), "|", show(zlibDecompress(unhex("78bb0000"), 10)));
+                print(show(zlibDecompress(zlibCompress(zeros, 6), 99999)));
+                print(show(zstdCheck(text)));
+                return 0;
+            }
+            """));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void ZipArchivesReadPythonsAndWriteWhatItReads()
+    {
+        Assert.Equal("""
+            [a/frog.txt m8 12/140 2024-05-17T13:45:30 dir=false] [b.bin m0 10/10 2001-02-03T04:05:06 dir=false] [dir/ m0 0/0 1980-01-01T00:00:00 dir=true] comment=pond
+            140 ribbit ribbit  00010203040506070809 invalid: no entry 7 | invalid: no entry named 'nope'
+            [notes/frog.txt m8 21/400 2026-12-10T06:30:14 dir=false] [tiny m0 1/1 2026-12-10T06:30:14 dir=false] [empty/ m0 0/0 2026-12-10T06:30:14 dir=true] comment=
+            true true | invalid: 'tiny' is already in the archive | invalid: '../escape' is not a safe relative path
+            504b0304140000080800c7338a5dd795bdb815000000900100000e0000006e6f7465732f66726f672e7478744b2bca4f5730b05600d38650da084a8f8ad35d1c00504b0304140000080000c7338a5d8316dc8c01000000010000000400000074696e7978504b0304140000080000c7338a5d00000000000000000000000006000000656d7074792f504b01021400140000080800c7338a5dd795bdb815000000900100000e00000000000000000000000000000000006e6f7465732f66726f672e747874504b01021400140000080000c7338a5d8316dc8c010000000100000004000000000000000000000000004100000074696e79504b01021400140000080000c7338a5d000000000000000000000000060000000000000000001000000064000000656d7074792f504b05060000000003000300a2000000880000000000
+            corrupt data: the CRC-32 of 'b.bin' does not match its data
+            corrupt data: no end of central directory record: not a zip archive
+            true false false false false false true false
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.compress.{CompressError, describeError};
+            import canon.compress.zip.{ZipArchive, ZipEntry, ZipWriter, safePath};
+            import canon.text.{hexDecode, hexEncode};
+
+            fun unhex(text: String): List<UInt8> {
+                return match (hexDecode(text)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => toUtf8("?")
+                };
+            }
+
+            /// Python's zipfile: a DEFLATE entry, a stored one, a folder, and the comment "pond".
+            fun pythonZip(): List<UInt8> {
+                return unhex("504b0304140000000800af6db1587a2048b60c0000008c0000000a000000612f66726f672e7478742bca4c4aca2c51281a0c1400504b0304140000000000a320432a46d76c450a0000000a00000005000000622e62696e00010203040506070809504b030414000000000000002100000000000000000000000000040000006469722f504b01021400140000000800af6db1587a2048b60c0000008c0000000a0000000000000000000000800100000000612f66726f672e747874504b01021400140000000000a320432a46d76c450a0000000a000000050000000000000000000000800134000000622e62696e504b01021400140000000000000021000000000000000000000000000400000000000000000000008001610000006469722f504b050600000000030003009d000000830000000400706f6e64");
+            }
+
+            fun textOf(result: Result<List<UInt8>, CompressError>): Result<String, CompressError> {
+                List<UInt8> bytes = result?;
+                return Ok(fromUtf8(bytes));
+            }
+
+            fun show(result: Result<List<UInt8>, CompressError>): String {
+                return match (textOf(result)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun listing(archive: ZipArchive): String {
+                String line = "";
+                for (entry in archive.entries) {
+                    line = line + "[" + entry.name + " m${entry.method} ${entry.compressedSize}/${entry.size} ${entry.modified()} dir=${entry.isDirectory()}] ";
+                }
+                return line + "comment=" + archive.comment;
+            }
+
+            fun python(): Result<String, CompressError> {
+                ZipArchive archive = ZipArchive.read(pythonZip())?;
+                String text = listing(archive);
+                List<UInt8> frog = archive.extractNamed("a/frog.txt")?;
+                List<UInt8> bin = archive.extract(1)?;
+                String frogText = fromUtf8(frog);
+                return Ok(text + "\n" + "${frogText.length} ${frogText.substring(0, 14)} ${hexEncode(bin)} " + show(archive.extract(7)) + " | " + show(archive.extractNamed("nope")));
+            }
+
+            fun written(): Result<String, CompressError> {
+                var writer = ZipWriter();
+                writer.setTime(2026, 12, 10, 6, 30, 15);
+                String big = "";
+                for (i in 0..50) {
+                    big = big + "frog ${i % 3}; ";
+                }
+                Bool a = writer.add("notes/frog.txt", toUtf8(big))?;
+                Bool b = writer.add("tiny", toUtf8("x"))?;
+                Bool c = writer.addDirectory("empty")?;
+                String refused = match (writer.add("tiny", toUtf8("y"))) {
+                    Ok(done) => "added?",
+                    Err(error) => describeError(error)
+                };
+                String unsafe = match (writer.add("../escape", toUtf8("y"))) {
+                    Ok(done) => "added?",
+                    Err(error) => describeError(error)
+                };
+                List<UInt8> bytes = writer.finish();
+                ZipArchive archive = ZipArchive.read(bytes)?;
+                List<UInt8> back = archive.extract(0)?;
+                return Ok(listing(archive) + "\n" + "${back.length == big.length} ${fromUtf8(back) == big} | " + refused + " | " + unsafe + "\n" + hexEncode(bytes));
+            }
+
+            fun corrupt(): String {
+                List<UInt8> bytes = pythonZip();
+                // A byte of the stored entry's data changed: its CRC-32 no longer matches.
+                UInt8 changed = 99;
+                bytes[90] = changed;
+                return match (ZipArchive.read(bytes)) {
+                    Ok(archive) => show(archive.extract(1)),
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun kernel(n: Int): Int {
+                match (python()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                match (written()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                print(corrupt());
+                match (ZipArchive.read(toUtf8("not a zip at all, just text that goes on for a while"))) {
+                    Ok(archive) => print("read?"),
+                    Err(error) => print(describeError(error))
+                }
+                print(safePath("a/b.txt"), safePath("a/../b"), safePath("../b"), safePath("/etc/x"), safePath("c:/x"), safePath("a\\b"), safePath("..."), safePath(""));
+                return 0;
+            }
+            """));
+    }
+
+    // --------------------------------------------------------------------------------------------------- canon.db
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void SqliteBindsParametersRollsBackAndRefusesWritesWhenReadOnly()
+    {
+        Assert.Equal("""
+            inserted 1+1 id 1->2
+            {id=1, name='Pipa', jumps=12, weight=0.25, photo=X'0001FEFF'} {id=2, name='Kassina ''the bold''', jumps=NULL, weight=-1.5, photo=NULL} 
+            transaction true | constraint failed: UNIQUE constraint failed: frog.name | autocommit true
+            n=4 total=21 last=Rana ghost=0
+            missing=true after injection n=5
+            SELECT name, jumps * 2 AS twice FROM frog WHERE jumps >= 5 ORDER BY jumps DESC -> {name='Pipa', twice=24} {name='Hyla', twice=14} | {name='Pipa', twice=24} 
+            updated 3 deleted 2
+            constraint failed: NOT NULL constraint failed: frog.name | SQL error: near "SELEKT": syntax error | SQL error: no such table: pond | SQL error: 2 values for 1 parameters in: SELECT ? | SQL error: more than one statement (use executeScript): SELECT 1; SELECT 2
+            7 42 2.75 7 true [] abc 3 false 0
+            {body='kept between connections'} | read-only: attempt to write a readonly database
+            cannot open the database: unable to open database file
+            'it''s' X'6162' NULL 1.5 true
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.db.{Database, Statement, Row, DbValue, DbError, describeError, sqliteVersion};
+
+            fun lines(rows: List<Row>): String {
+                String out = "";
+                for (row in rows) {
+                    out = out + "{" + row.toString() + "} ";
+                }
+                return out;
+            }
+
+            fun failing(result: Result<Int, DbError>): String {
+                return match (result) {
+                    Ok(count) => "ok ${count}",
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun addFrogs(db: Database): Result<Bool, DbError> {
+                Int a = db.execute("INSERT INTO frog (name, jumps) VALUES (?, ?)", [DbValue.text("Hyla"), DbValue.integer(7)])?;
+                Int b = db.execute("INSERT INTO frog (name, jumps) VALUES (?, ?)", [DbValue.text("Rana"), DbValue.integer(2)])?;
+                return Ok(true);
+            }
+
+            fun addThenFail(db: Database): Result<Bool, DbError> {
+                Int a = db.execute("INSERT INTO frog (name, jumps) VALUES (?, ?)", [DbValue.text("Ghost"), DbValue.integer(1)])?;
+                // The name is UNIQUE: this fails, and the transaction takes Ghost back with it.
+                Int b = db.execute("INSERT INTO frog (name, jumps) VALUES (?, ?)", [DbValue.text("Pipa"), DbValue.integer(1)])?;
+                return Ok(true);
+            }
+
+            fun memory(): Result<String, DbError> {
+                using var db = Database.memory()? {
+                    Bool made = db.executeScript("CREATE TABLE frog (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, jumps INTEGER, weight REAL, photo BLOB); CREATE INDEX frog_jumps ON frog (jumps);")?;
+                    List<UInt8> photo = [0, 1, 254, 255];
+                    Int one = db.execute("INSERT INTO frog (name, jumps, weight, photo) VALUES (?, ?, ?, ?)", [DbValue.text("Pipa"), DbValue.integer(12), DbValue.real(0.25), DbValue.blob(photo)])?;
+                    Int firstId = db.lastInsertId();
+                    Int two = db.execute("INSERT INTO frog (name, jumps, weight) VALUES (?, ?, ?)", [DbValue.text("Kassina 'the bold'"), DbValue.none(), DbValue.real(-1.5)])?;
+                    String text = "inserted ${one}+${two} id ${firstId}->${db.lastInsertId()}\n";
+                    List<Row> all = db.query("SELECT id, name, jumps, weight, photo FROM frog ORDER BY id")?;
+                    text = text + lines(all) + "\n";
+                    Bool committed = db.transaction(addFrogs)?;
+                    String rolled = match (db.transaction(addThenFail)) {
+                        Ok(done) => "committed?",
+                        Err(error) => describeError(error)
+                    };
+                    text = text + "transaction ${committed} | ${rolled} | autocommit ${db.isAutocommit()}\n";
+                    List<Row> ghosts = db.query("SELECT 1 FROM frog WHERE name = 'Ghost'")?;
+                    Row? counted = db.queryOne("SELECT count(*) AS n, sum(jumps) AS total, max(name) AS last FROM frog")?;
+                    if (counted != null) {
+                        text = text + "n=${counted.integer("n")} total=${counted.integer("total")} last=${counted.text("last")} ghost=${ghosts.length}\n";
+                    }
+                    Row? none = db.queryOne("SELECT * FROM frog WHERE id = ?", [DbValue.integer(99)])?;
+                    text = text + "missing=${none == null} ";
+                    // A name that tries to end the statement stays a value.
+                    Int evil = db.execute("INSERT INTO frog (name) VALUES (?)", [DbValue.text("x'); DROP TABLE frog; --")])?;
+                    Row? still = db.queryOne("SELECT count(*) AS n FROM frog")?;
+                    if (still != null) {
+                        text = text + "after injection n=${still.integer("n")}\n";
+                    }
+                    using var statement = db.prepare("SELECT name, jumps * 2 AS twice FROM frog WHERE jumps >= :least ORDER BY jumps DESC")? {
+                        Bool bound = statement.bindNamed(":least", DbValue.integer(5))?;
+                        List<Row> first = statement.rows()?;
+                        text = text + statement.expandedSql() + " -> " + lines(first);
+                        statement.reset();
+                        Bool again = statement.bindNamed(":least", DbValue.integer(10))?;
+                        List<Row> second = statement.rows()?;
+                        text = text + "| " + lines(second) + "\n";
+                    }
+                    Int updated = db.execute("UPDATE frog SET jumps = jumps + 1 WHERE jumps IS NOT NULL")?;
+                    Int deleted = db.execute("DELETE FROM frog WHERE jumps IS NULL")?;
+                    text = text + "updated ${updated} deleted ${deleted}\n";
+                    text = text + failing(db.execute("INSERT INTO frog (jumps) VALUES (1)")) + " | " + failing(db.execute("SELEKT 1")) + " | " + failing(db.execute("SELECT * FROM pond")) + " | " + failing(db.execute("SELECT ?", [DbValue.integer(1), DbValue.integer(2)])) + " | " + failing(db.execute("SELECT 1; SELECT 2"));
+                    Row? typed = db.queryOne("SELECT 7 AS i, '42' AS s, 2.75 AS r, NULL AS z, x'616263' AS b")?;
+                    if (typed != null) {
+                        text = text + "\n" + "${typed.integer("i")} ${typed.integer("s")} ${typed.real("r")} ${typed.real("i")} ${typed.isNull("z")} [${typed.text("z")}] ${typed.text("b")} ${typed.blob("b").length} ${typed.has("q")} ${typed.integer("q")}";
+                    }
+                    return Ok(text);
+                }
+            }
+
+            /// Two connections to one named database in memory: what the first writes, the second reads, read-only.
+            fun shared(path: String): Result<String, DbError> {
+                using var db = Database.open(path)? {
+                    Bool made = db.executeScript("CREATE TABLE IF NOT EXISTS note (body TEXT)")?;
+                    Int added = db.execute("INSERT INTO note VALUES (?)", [DbValue.text("kept between connections")])?;
+                    using var reader = Database.openReadOnly(path)? {
+                        List<Row> rows = reader.query("SELECT body FROM note")?;
+                        String refused = failing(reader.execute("INSERT INTO note VALUES ('no')"));
+                        return Ok(lines(rows) + "| " + refused);
+                    }
+                }
+            }
+
+            fun kernel(n: Int): Int {
+                match (memory()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                match (shared("file:canon-db-kernel?mode=memory&cache=shared")) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                match (Database.openReadOnly("no/such/folder/x.db")) {
+                    Ok(db) => print("opened?"),
+                    Err(error) => print(describeError(error))
+                }
+                print(DbValue.text("it's").toSql(), DbValue.blob(toUtf8("ab")).toSql(), DbValue.none().toSql(), DbValue.real(1.5).toSql(), sqliteVersion().startsWith("3."));
+                return 0;
+            }
+            """));
+    }
+
+    // ---------------------------------------------------------------------- TLS (canon.net, canon.http, canon.ws)
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void TlsHandshakesOnLoopbackRefuseBadCertificatesAndCarryHttps()
+    {
+        Assert.Equal("""
+            handshake true client=TLSv1_3 http/1.1 server=TLSv1_3 http/1.1 | ping over TLS | pong | 30000 bytes same=true | rest 0 | TLS with localhost: TLS: TLS is already running on this connection
+            the TLS connection to example.com: TLS: invalid peer certificate: certificate not valid for name "example.com"; certificate is only valid for DnsName("localhost") or IpAddress(127.0.0.1)
+            the TLS connection to localhost: TLS: invalid peer certificate: UnknownIssuer
+            the TLS connection to localhost: TLS: invalid peer certificate: UnknownIssuer
+            TLS with localhost: TLS: no certificate in the roots given
+            TLS for a connection accepted listening on 127.0.0.1:0: TLS: the certificate and the key do not go together: keys may not be consistent: KeyMismatch
+            TLS with not a host!: TLS: 'not a host!' is not a server name
+            [] TLS: TLS is not started on this connection
+            served 1: 200 hello pipa over https (TLSv1_3 http/1.1)
+            the TLS connection to localhost: timed out
+            not supported: the scheme 'ftp' (http and https only)
+            WebSocket handshake: the scheme 'http' (ws and wss only)
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.net.{TcpServer, TcpStream, NetError, describeError};
+            import canon.http.{Request, Response, Client, HttpError, readResponse, writeRequest};
+            include canon.http as http;
+            import canon.http.server.{Server};
+            import canon.ws.{WebSocket, WsError};
+            include canon.ws as ws;
+
+            // A test CA (100 years), a leaf for localhost and 127.0.0.1 signed by it, and an unrelated CA, made with openssl.
+            fun caPem(): String {
+                return "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUS/ZyjyEIFBGE/ZuZiF2I1cYlOsUwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVRnJvZ2xldCBDYW5vbiB0ZXN0IENBMCAXDTI2MTIxMDA1NDQ0\nNFoYDzIxMjYxMTE2MDU0NDQ0WjAgMR4wHAYDVQQDDBVGcm9nbGV0IENhbm9uIHRl\nc3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAS3WYN2ECnXWrMJOTt19iak\nBN4LxS0UAUEIjPqorKnp2uFlmaBpHsjNHS5gaLIowyDMBET18Iv0uH3kYY7YQprm\no2MwYTAdBgNVHQ4EFgQUYmWXouVfx95GLTWwORiZpieD0L8wHwYDVR0jBBgwFoAU\nYmWXouVfx95GLTWwORiZpieD0L8wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIgBSEjkvY9REv0lj5bmOaUAHDtDY/UM7kl\nKBZWVelB3K0CIQDtlpmXHZyJ1CAlYNZGWA81uW0bl5c/Fa+8ECQy+UNV0Q==\n-----END CERTIFICATE-----\n";
+            }
+
+            fun leafPem(): String {
+                return "-----BEGIN CERTIFICATE-----\nMIIByTCCAW6gAwIBAgIUPsI1KNYFpfK3lhv9JbfmI6iBBE8wCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVRnJvZ2xldCBDYW5vbiB0ZXN0IENBMCAXDTI2MTIxMDA1NDQ0\nNFoYDzIxMjYxMTE2MDU0NDQ0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAASmLJmq6OX8eOEYVmbeEGf9XDf/mpXJp+co7Mik\n4jeTDA4gvxBfSa3Nf9kfimk3PHHh8VZkVTBmZ8EJgXnawjJZo4GPMIGMMAkGA1Ud\nEwQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBoGA1Ud\nEQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQU/zeuSHlrknVIo08aamnT\nc6j4IaAwHwYDVR0jBBgwFoAUYmWXouVfx95GLTWwORiZpieD0L8wCgYIKoZIzj0E\nAwIDSQAwRgIhAOJTPer15Ixuo4h8bBSOHceGiMH34HctqF7gcufrmMRpAiEAmgP8\nuo06ag80CY/s9OTd5P1lQU5fl6EbeAvTlh9ks0o=\n-----END CERTIFICATE-----\n";
+            }
+
+            fun leafKey(): String {
+                return "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgRDtD8KS/jNEg6vgi\nEBpsOWsM5q84ZzzBC+ppzn1DSv6hRANCAASmLJmq6OX8eOEYVmbeEGf9XDf/mpXJ\np+co7Mik4jeTDA4gvxBfSa3Nf9kfimk3PHHh8VZkVTBmZ8EJgXnawjJZ\n-----END PRIVATE KEY-----\n";
+            }
+
+            fun otherPem(): String {
+                return "-----BEGIN CERTIFICATE-----\nMIIBfDCCASOgAwIBAgIUYzZTmrC+xGcWFgP16GAQNfP+kUswCgYIKoZIzj0EAwIw\nEzERMA8GA1UEAwwIT3RoZXIgQ0EwIBcNMjYxMjEwMDU0NjMxWhgPMjEyNjExMTYw\nNTQ2MzFaMBMxETAPBgNVBAMMCE90aGVyIENBMFkwEwYHKoZIzj0CAQYIKoZIzj0D\nAQcDQgAED/Nj4Bv0AQ/gg7fpjpqL6OPzERv4BMq7NyYPyXtt6D+BSlYjLEDzjY8+\nhdyB2RB+HDHjwIgLZpiv2zmeq0HBc6NTMFEwHQYDVR0OBBYEFOv3iEVkOUjMw57G\nyWlBdCChV5PUMB8GA1UdIwQYMBaAFOv3iEVkOUjMw57GyWlBdCChV5PUMA8GA1Ud\nEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIgOmvCqtE23h6rKXWMTu2LKf2J\n1jvcYpkVR2ukGx4IlVgCIGNIqo/vsnDd/4ytJvjh+obi/JolX3T132qSxj54e6tc\n-----END CERTIFICATE-----\n";
+            }
+
+            fun otherKey(): String {
+                return "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg4pkgUtsBjzxUeNhL\nnth6bx8Rbfnr6mWm9yZofQWG1kehRANCAAQP82PgG/QBD+CDt+mOmovo4/MRG/gE\nyrs3Jg/Je23oP4FKViMsQPONjz6F3IHZEH4cMePAiAtmmK/bOZ6rQcFz\n-----END PRIVATE KEY-----\n";
+            }
+
+            /// A TCP pair: the server's end first.
+            class Pair {
+                var server: TcpStream;
+                var client: TcpStream;
+
+                init(server: TcpStream, client: TcpStream) {
+                    this.server = server;
+                    this.client = client;
+                }
+
+                fun close() {
+                    this.server.dispose();
+                    this.client.dispose();
+                }
+            }
+
+            fun pairOf(listener: TcpServer): Result<Pair, NetError> {
+                TcpStream client = TcpStream.connect("127.0.0.1", listener.port(), 2000)?;
+                TcpStream server = listener.accept(2000)?;
+                return Ok(Pair(server, client));
+            }
+
+            fun strings(a: String, b: String): List<String> {
+                List<String> out = [];
+                out.add(a);
+                if (b != "") {
+                    out.add(b);
+                }
+                return out;
+            }
+
+            /// Both handshakes, one step each in turn, as one thread holding both ends must.
+            fun handshakes(pair: Pair, name: String, roots: String, chain: String, key: String): Result<Bool, NetError> {
+                Bool client = pair.client.startTls(name, roots, strings("h2", "http/1.1"), false)?;
+                Bool server = pair.server.acceptTls(chain, key, strings("http/1.1", ""), false)?;
+                Int rounds = 0;
+                while ((!client || !server) && rounds < 10000) {
+                    if (!client) {
+                        client = pair.client.handshake(false)?;
+                    }
+                    if (!server) {
+                        server = pair.server.handshake(false)?;
+                    }
+                    rounds = rounds + 1;
+                }
+                return Ok(client && server);
+            }
+
+            fun talk(listener: TcpServer): Result<String, NetError> {
+                Pair pair = pairOf(listener)?;
+                Bool done = handshakes(pair, "localhost", caPem(), leafPem(), leafKey())?;
+                String text = "handshake ${done} client=${pair.client.tlsSession()} server=${pair.server.tlsSession()}";
+                pair.client.writeText("ping over TLS\n")?;
+                String? heard = pair.server.readLine()?;
+                pair.server.writeText("pong\n")?;
+                String? answer = pair.client.readLine()?;
+                List<UInt8> big = [];
+                for (i in 0..30000) {
+                    UInt8 b = i % 251;
+                    big.add(b);
+                }
+                pair.client.write(big)?;
+                List<UInt8> back = pair.server.readExact(30000)?;
+                Bool same = true;
+                for (i in 0..30000) {
+                    if (back[i] != big[i]) {
+                        same = false;
+                    }
+                }
+                pair.client.shutdownWrite()?;
+                List<UInt8> rest = pair.server.readAll()?;
+                String again = match (pair.client.startTls("localhost", caPem(), null, false)) {
+                    Ok(b) => "started twice?",
+                    Err(error) => describeError(error)
+                };
+                pair.close();
+                return Ok(text + " | " + (heard ?? "-") + " | " + (answer ?? "-") + " | 30000 bytes same=${same} | rest ${rest.length} | " + again);
+            }
+
+            /// The client's error when a handshake fails.
+            fun refused(listener: TcpServer, name: String, roots: String, chain: String, key: String): String {
+                return match (pairOf(listener)) {
+                    Ok(pair) => outcome(pair, name, roots, chain, key),
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun outcome(pair: Pair, name: String, roots: String, chain: String, key: String): String {
+                String text = match (handshakes(pair, name, roots, chain, key)) {
+                    Ok(done) => "handshake ${done}?",
+                    Err(error) => describeError(error)
+                };
+                pair.close();
+                return text;
+            }
+
+            fun answer(request: Request, response: Response): Void {
+                response.setText("hello ${request.params.get("name") ?? "?"} over https");
+            }
+
+            fun netToHttp(result: Result<Bool, NetError>): Result<Bool, HttpError> {
+                return match (result) {
+                    Ok(done) => Ok(done),
+                    Err(error) => Err(HttpError.Network(describeError(error)))
+                };
+            }
+
+            fun handshakesForHttp(pair: Pair): Result<Bool, HttpError> {
+                return netToHttp(handshakes(pair, "127.0.0.1", caPem(), leafPem(), leafKey()));
+            }
+
+            fun netVoid(result: Result<Void, NetError>): Result<Bool, HttpError> {
+                return match (result) {
+                    Ok(nothing) => Ok(true),
+                    Err(error) => Err(HttpError.Network(describeError(error)))
+                };
+            }
+
+            /// canon.http's server on a connection whose TLS handshake ran step by step, a request written by hand.
+            fun https(pair: Pair): Result<String, HttpError> {
+                Bool done = handshakesForHttp(pair)?;
+                var server = Server();
+                server.useTls(leafPem(), leafKey());
+                server.get("/frogs/{name}", answer);
+                Request request = Request.of("GET", "/frogs/pipa");
+                request.headers.set("Host", "127.0.0.1");
+                request.headers.set("Connection", "close");
+                Bool written = writeRequest(pair.client, request)?;
+                Bool ended = netVoid(pair.client.shutdownWrite())?;
+                Int served = server.serveConnection(pair.server)?;
+                Response response = readResponse(pair.client, "GET", null)?;
+                return Ok("served ${served}: ${response.status} ${response.text()} (${pair.client.tlsSession()})");
+            }
+
+            fun kernel(n: Int): Int {
+                match (TcpServer.listen("127.0.0.1", 0)) {
+                    Ok(listener) => {
+                        match (talk(listener)) {
+                            Ok(text) => print(text),
+                            Err(error) => print(describeError(error))
+                        }
+                        print(refused(listener, "example.com", caPem(), leafPem(), leafKey()));
+                        print(refused(listener, "localhost", otherPem(), leafPem(), leafKey()));
+                        print(refused(listener, "localhost", "", leafPem(), leafKey()));
+                        print(refused(listener, "localhost", "not a certificate", leafPem(), leafKey()));
+                        print(refused(listener, "localhost", caPem(), leafPem(), otherKey()));
+                        print(refused(listener, "not a host!", caPem(), leafPem(), leafKey()));
+                        match (pairOf(listener)) {
+                            Ok(pair) => {
+                                String plain = match (pair.client.handshake(false)) {
+                                    Ok(b) => "handshake without TLS?",
+                                    Err(error) => describeError(error)
+                                };
+                                print("[" + pair.client.tlsSession() + "] " + plain.substring(plain.indexOf("TLS:"), plain.length - plain.indexOf("TLS:")));
+                                pair.close();
+                            }
+                            Err(error) => print(describeError(error))
+                        }
+                        match (pairOf(listener)) {
+                            Ok(pair) => {
+                                match (https(pair)) {
+                                    Ok(text) => print(text),
+                                    Err(error) => print(http.describeError(error))
+                                }
+                                pair.close();
+                            }
+                            Err(error) => print(describeError(error))
+                        }
+                        // The client goes https (a TLS handshake nobody answers here, so it times out) and refuses other schemes.
+                        var client = Client();
+                        client.timeoutMs = 300;
+                        client.rootsPem = caPem();
+                        match (client.get("https://localhost:${listener.port()}/")) {
+                            Ok(response) => print("answered?"),
+                            Err(error) => print(http.describeError(error))
+                        }
+                        match (client.get("ftp://localhost/")) {
+                            Ok(response) => print("answered?"),
+                            Err(error) => print(http.describeError(error))
+                        }
+                        match (WebSocket.connect("http://localhost/", 300, null, "")) {
+                            Ok(socket) => print("opened?"),
+                            Err(error) => print(ws.describeError(error))
+                        }
+                        listener.dispose();
+                    }
+                    Err(error) => print(describeError(error))
+                }
+                return 0;
+            }
+            """));
+    }
+
     /// <summary>frogsys built once, and the packages staged as the modules a program imports.</summary>
     public sealed class Canon : IDisposable
     {
@@ -2516,11 +3279,11 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             IReadOnlyList<string> link = OperatingSystem.IsWindows() && File.Exists(importLibrary)
                 ? [importLibrary]
                 : [staticlib, .. native];
-            // SHA-1 written with arithmetic costs some hundred thousand VM instructions a block (canon.crypto,
-            // the WebSocket handshake): more than the default budget of one call.
+            // DEFLATE, PNG and JPEG are written in Froglet: compressing and decoding tens of kilobytes (canon.compress,
+            // canon.image) costs hundreds of millions of VM instructions, far past the default budget of one call.
             return new ForeignLibraryHarness(options => options.Map("frogsys", cdylib), link)
             {
-                VirtualMachineBudget = 20_000_000
+                VirtualMachineBudget = 1_000_000_000
             };
         }
 

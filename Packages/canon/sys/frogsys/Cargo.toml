@@ -2,8 +2,9 @@
 # Windows, Linux and macOS, so the Froglet side never branches on the operating system. Froglet binds it with
 # `extern "frogsys"` (../sys.flet); everything else of Canon is written in Froglet.
 #
-# A cdylib for the VM and the IL tier, which load it at run time, and a staticlib a native binary links. No
-# dependencies, so it builds offline:
+# A cdylib for the VM and the IL tier, which load it at run time, and a staticlib a native binary links. Since ABI 4
+# it also carries what should not be written again in Froglet: cryptography (ring), TLS (rustls with ring and the
+# Mozilla roots), SQLite (bundled) and zstd. Every dependency is in Cargo.lock, so it still builds offline:
 #
 #   cargo build --offline --release
 [package]
@@ -16,6 +17,13 @@ license = "MIT OR Apache-2.0"
 [lib]
 crate-type = ["cdylib", "staticlib"]
 path = "src/lib.rs"
+
+[dependencies]
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+libsqlite3-sys = { version = "0.30", features = ["bundled"] }
+zstd = { version = "0.13", default-features = false }
 
 [profile.release]
 # A panic unwinds to the catch_unwind at the boundary; "abort" would end the process instead.

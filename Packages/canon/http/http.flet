@@ -16,7 +16,8 @@
 /// }
 /// ```
 ///
-/// Only `http` URLs are fetched: `https` needs TLS, which frogsys does not offer yet ([`HttpError.Unsupported`]).
+/// `http` and `https` URLs are fetched; https checks the server's certificate against the Mozilla roots, or against
+/// [`Client.rootsPem`] (a private CA). [`Server.useTls`](canon.http.server) serves HTTPS.
 
 import canon.net.{TcpStream, NetError};
 include canon.net as network;
@@ -32,7 +33,7 @@ export enum HttpError {
     Malformed(String),
     /// A line, the headers or the body is larger than the limit.
     TooLarge(String),
-    /// Something this library does not do (an `https` URL, an upgrade).
+    /// Something this library does not do (a scheme other than http and https, an upgrade).
     Unsupported(String),
     /// More redirects than allowed, or a redirect loop.
     TooManyRedirects(String),
@@ -61,6 +62,19 @@ export fun fromNetError(error: NetError): HttpError {
 }
 
 // canon.net's results as HttpError ones (a match arm cannot `return`, and `?` does not convert).
+
+fun secure(result: Result<Bool, NetError>): Result<Bool, HttpError> {
+    return match (result) {
+        Ok(finished) => Ok(finished),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun httpOnly(): List<String> {
+    List<String> names = [];
+    names.add("http/1.1");
+    return names;
+}
 
 fun done(result: Result<Void, NetError>): Result<Bool, HttpError> {
     return match (result) {
@@ -1079,6 +1093,8 @@ export class Client {
     var maxRedirects: Int = 10;
     var userAgent: String = "froglet-canon-http/0.1";
     var limits: Limits;
+    /// For `https`: PEM certificates to trust instead of the Mozilla roots (a private CA); empty for those.
+    var rootsPem: String = "";
 
     init() {
         this.limits = Limits();
@@ -1103,8 +1119,8 @@ export class Client {
         List<UInt8> payload = body;
         List<String> seen = [];
         for (hop in 0..(this.maxRedirects + 1)) {
-            if (current.scheme != "http") {
-                return Err(HttpError.Unsupported("the scheme '${current.scheme}' (only http; https needs TLS)"));
+            if (current.scheme != "http" && current.scheme != "https") {
+                return Err(HttpError.Unsupported("the scheme '${current.scheme}' (http and https only)"));
             }
             seen.add(current.toString());
             Request request = this.prepare(verb, current, headers, payload);
@@ -1126,8 +1142,8 @@ export class Client {
                 payload = toUtf8("");
                 headers.remove("Content-Type");
             }
-            // Credentials do not follow a redirect to another host.
-            if (next.authority() != current.authority()) {
+            // Credentials do not follow a redirect to another host, nor from https down to http.
+            if (next.authority() != current.authority() || next.scheme != current.scheme) {
                 headers.remove("Authorization");
                 headers.remove("Cookie");
             }
@@ -1153,6 +1169,10 @@ export class Client {
     fun fetch(url: Url, request: Request): Result<Response, HttpError> {
         TcpStream stream = streamOf(TcpStream.connect(url.hostName(), url.effectivePort(), this.timeoutMs))?;
         using var connection = stream {
+            if (url.scheme == "https") {
+                Bool timed = done(connection.setTimeouts(this.timeoutMs, this.timeoutMs))?;
+                Bool secured = secure(connection.startTls(url.hostName(), this.rootsPem, httpOnly(), true))?;
+            }
             return this.exchange(connection, request);
         }
     }

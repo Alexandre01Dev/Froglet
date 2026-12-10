@@ -40,9 +40,20 @@ export class Server {
     var stopped: Bool = false;
     /// The value of the `Server` header; empty for none.
     var name: String = "froglet-canon";
+    /// The certificate chain and key in PEM when the server speaks HTTPS (see [`useTls`]); empty for plain HTTP.
+    var tlsChain: String = "";
+    var tlsKey: String = "";
 
     init() {
         this.limits = Limits();
+    }
+
+    /// Serves HTTPS: each connection starts with a TLS handshake presenting `chainPem` (the certificate first,
+    /// then the intermediates) and `keyPem`. The server, to chain.
+    fun useTls(chainPem: String, keyPem: String): Server {
+        this.tlsChain = chainPem;
+        this.tlsKey = keyPem;
+        return this;
     }
 
     /// Adds a route; the server, to chain.
@@ -143,6 +154,10 @@ export class Server {
     fun serveConnection(stream: TcpStream): Result<Int, HttpError> {
         using var connection = stream {
             Bool timed = settle(connection.setTimeouts(this.timeoutMs, this.timeoutMs))?;
+            // A connection whose handshake already ran (driven step by step by its owner) is taken as it is.
+            if (this.tlsChain != "" && connection.tlsSession() == "") {
+                Bool secured = handshaken(connection.acceptTls(this.tlsChain, this.tlsKey, httpProtocols(), true))?;
+            }
             Int answered = 0;
             while (answered < this.maxRequestsPerConnection) {
                 Result<Request?, HttpError> read = readRequest(connection, this.limits);
@@ -215,6 +230,19 @@ export class Server {
             return this.serve(listening, -1);
         }
     }
+}
+
+fun handshaken(result: Result<Bool, NetError>): Result<Bool, HttpError> {
+    return match (result) {
+        Ok(done) => Ok(done),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun httpProtocols(): List<String> {
+    List<String> names = [];
+    names.add("http/1.1");
+    return names;
 }
 
 fun accepted(result: Result<TcpStream, NetError>): Result<TcpStream, HttpError> {

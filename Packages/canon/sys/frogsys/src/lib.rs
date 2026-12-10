@@ -15,6 +15,11 @@
 //!   releases with `fsys_string_free`.
 //! - Nothing here branches on the operating system that Rust's standard library does not already cover.
 
+mod crypto;
+mod db;
+mod tls;
+mod zstd_codec;
+
 use std::cell::RefCell;
 use std::ffi::{c_char, CStr, CString};
 use std::fs;
@@ -46,7 +51,7 @@ pub const FSYS_E_PANIC: i32 = 15;
 pub const FSYS_E_CLOSED: i32 = 16;
 
 /// The version of this ABI. `canon.sys` checks it once, so a stale library is a clear error, not a crash.
-pub const FSYS_ABI_VERSION: i64 = 3;
+pub const FSYS_ABI_VERSION: i64 = 4;
 
 thread_local! {
     static LAST_ERROR: RefCell<(i32, String)> = const { RefCell::new((0, String::new())) };
@@ -1193,9 +1198,11 @@ pub extern "C" fn fsys_local_offset(epoch_seconds: i64) -> i64 {
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::time::Duration;
 
-/// A connected TCP stream.
+/// A connected TCP stream, and the TLS session over it once `fsys_tls_client` or `fsys_tls_server` started one:
+/// reads and writes then go through it.
 pub struct TcpHandle {
     stream: TcpStream,
+    tls: Option<rustls::Connection>,
 }
 
 /// A TCP socket listening for connections.
@@ -1269,7 +1276,7 @@ pub extern "C" fn fsys_tcp_connect(host: *const c_char, port: i32, timeout_ms: i
                 None => TcpStream::connect(address),
             };
             match attempt {
-                Ok(stream) => return Box::into_raw(Box::new(TcpHandle { stream })),
+                Ok(stream) => return Box::into_raw(Box::new(TcpHandle { stream, tls: None })),
                 Err(error) => last = error,
             }
         }
@@ -1294,7 +1301,17 @@ pub extern "C" fn fsys_tcp_read(handle: *mut TcpHandle, destination: *mut u8, ca
         // SAFETY: a List<UInt8> at least `capacity` long, valid for the call.
         let target = unsafe { std::slice::from_raw_parts_mut(destination, capacity as usize) };
         loop {
-            match tcp(handle).stream.read(target) {
+            let connection = tcp(handle);
+            let read = match connection.tls.as_mut() {
+                Some(session) => match tls::tls_read(session, &mut connection.stream, target) {
+                    // A peer that closes without close_notify: an end, as a plain socket gives (HTTP and the
+                    // WebSocket framing say themselves where a message ends).
+                    Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(0),
+                    other => other,
+                },
+                None => connection.stream.read(target),
+            };
+            match read {
                 Ok(count) => return count as i64,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1314,13 +1331,17 @@ pub extern "C" fn fsys_tcp_read(handle: *mut TcpHandle, destination: *mut u8, ca
 #[no_mangle]
 pub extern "C" fn fsys_tcp_write(handle: *mut TcpHandle, data: *const u8, length: usize) -> i32 {
     guard(FSYS_E_PANIC, || {
-        let stream = &mut tcp(handle).stream;
-        match stream.write_all(bytes_arg(data, length)) {
+        let connection = tcp(handle);
+        let written = match connection.tls.as_mut() {
+            Some(session) => tls::tls_write(session, &mut connection.stream, bytes_arg(data, length)),
+            None => connection.stream.write_all(bytes_arg(data, length)).and_then(|_| connection.stream.flush()),
+        };
+        match written {
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 set_error(FSYS_E_TIMED_OUT, "the write timed out");
                 FSYS_E_TIMED_OUT
             }
-            other => status(other.and_then(|_| stream.flush())),
+            other => status(other),
         }
     })
 }
@@ -1348,7 +1369,15 @@ pub extern "C" fn fsys_tcp_shutdown(handle: *mut TcpHandle, how: i32) -> i32 {
             1 => Shutdown::Write,
             _ => Shutdown::Both,
         };
-        match tcp(handle).stream.shutdown(side) {
+        let connection = tcp(handle);
+        if side != Shutdown::Read {
+            // TLS ends its half with a close_notify alert before the socket's.
+            if let Some(session) = connection.tls.as_mut() {
+                session.send_close_notify();
+                let _ = session.complete_io(&mut connection.stream);
+            }
+        }
+        match connection.stream.shutdown(side) {
             // Already closed by the peer: nothing left to shut.
             Err(error) if error.kind() == io::ErrorKind::NotConnected => FSYS_OK,
             other => status(other),
@@ -1431,7 +1460,7 @@ pub extern "C" fn fsys_listener_accept(handle: *mut ListenerHandle, timeout_ms: 
         match accepted {
             Ok((stream, _)) => {
                 let _ = stream.set_nonblocking(false);
-                Box::into_raw(Box::new(TcpHandle { stream }))
+                Box::into_raw(Box::new(TcpHandle { stream, tls: None }))
             }
             Err(error) => {
                 io_error(error);

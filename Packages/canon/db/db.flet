@@ -1,0 +1,558 @@
+/// canon.db — SQLite databases (SQLite is compiled into frogsys: nothing to install).
+///
+/// [`Database.open`] a file (created if missing) or [`Database.memory`]; [`Database.execute`] a statement that changes
+/// rows, [`Database.query`] one that reads them. Values cross as [`DbValue`] and are always bound as parameters
+/// (`?`, `?1`, `:name`), never pasted into the SQL: no injection. Rows come back with their column names; a
+/// [`Statement`] prepared once runs many times. [`Database.transaction`] commits when its function returns `Ok`
+/// and rolls back when it returns `Err`.
+///
+/// ```froglet
+/// import canon.db.{Database, DbValue, DbError};
+///
+/// fun frogs(): Result<List<String>, DbError> {
+///     using var db = Database.memory()? {
+///         db.executeScript("CREATE TABLE frog (name TEXT NOT NULL, jumps INTEGER)")?;
+///         db.execute("INSERT INTO frog VALUES (?, ?)", [DbValue.text("Pipa"), DbValue.integer(12)])?;
+///         List<String> names = [];
+///         for (row in db.query("SELECT name FROM frog WHERE jumps > ?", [DbValue.integer(3)])?) {
+///             names.add(row.text("name"));
+///         }
+///         return Ok(names);
+///     }
+/// }
+/// ```
+
+import canon.sys.{Buffer, DbConnection, DbStatement, lastFailure, takeBytes, fsys_db_last_code,
+    fsys_db_version, fsys_db_open, fsys_db_exec, fsys_db_busy_timeout, fsys_db_changes, fsys_db_last_insert_rowid,
+    fsys_db_autocommit, fsys_db_prepare, fsys_stmt_parameter_count, fsys_stmt_parameter_index, fsys_stmt_bind_null,
+    fsys_stmt_bind_int, fsys_stmt_bind_float, fsys_stmt_bind_text, fsys_stmt_bind_blob, fsys_stmt_step,
+    fsys_stmt_reset, fsys_stmt_column_count, fsys_stmt_column_name, fsys_stmt_column_type, fsys_stmt_column_int,
+    fsys_stmt_column_float, fsys_stmt_column_bytes, fsys_stmt_expanded_sql};
+import canon.text.{parseIntOrNull};
+
+/// Why a database operation failed. Each carries SQLite's message.
+export enum DbError {
+    /// The SQL is wrong (a syntax error, a missing table or column) or a parameter is out of range.
+    Sql(String),
+    /// A constraint refused the change (UNIQUE, NOT NULL, CHECK, FOREIGN KEY).
+    Constraint(String),
+    /// Another connection held a lock past the busy timeout.
+    Busy(String),
+    /// The database could not be opened.
+    CannotOpen(String),
+    /// A write to a database opened read-only, or not allowed.
+    ReadOnly(String),
+    /// The file is not a database, or is damaged.
+    Corrupt(String),
+    /// A value of the wrong type in a row, or a column that is not there.
+    Type(String),
+    /// Anything else: SQLite's result code and message.
+    Other(Int, String)
+}
+
+export fun describeError(error: DbError): String {
+    return match (error) {
+        DbError.Sql(message) => "SQL error: ${message}",
+        DbError.Constraint(message) => "constraint failed: ${message}",
+        DbError.Busy(message) => "database busy: ${message}",
+        DbError.CannotOpen(message) => "cannot open the database: ${message}",
+        DbError.ReadOnly(message) => "read-only: ${message}",
+        DbError.Corrupt(message) => "not a database or damaged: ${message}",
+        DbError.Type(message) => message,
+        DbError.Other(code, message) => "SQLite error ${code}: ${message}"
+    };
+}
+
+fun failure(): DbError {
+    Int code = fsys_db_last_code();
+    String message = lastFailure().message;
+    Int primary = code % 256;
+    if (primary == 1 || primary == 25 || primary == 21) {
+        return DbError.Sql(message);
+    }
+    if (primary == 19) {
+        return DbError.Constraint(message);
+    }
+    if (primary == 5 || primary == 6) {
+        return DbError.Busy(message);
+    }
+    if (primary == 14) {
+        return DbError.CannotOpen(message);
+    }
+    if (primary == 8 || primary == 3 || primary == 23) {
+        return DbError.ReadOnly(message);
+    }
+    if (primary == 11 || primary == 26) {
+        return DbError.Corrupt(message);
+    }
+    return DbError.Other(code, message);
+}
+
+/// SQLite's five storage classes.
+export enum DbType { Null, Integer, Real, Text, Blob }
+
+/// A value in a row or a parameter: its [`DbType`] and the field of that type. Made with [`DbValue.integer`],
+/// [`DbValue.real`], [`DbValue.text`], [`DbValue.blob`] or [`DbValue.none`]. (A class, not an enum with payloads:
+/// the C tier does not carry a list in an enum yet.)
+export class DbValue {
+    var type: DbType;
+    var integerValue: Int = 0;
+    var realValue: Float = 0.0;
+    var textValue: String = "";
+    var blobValue: List<UInt8> = [];
+
+    init(type: DbType) {
+        this.type = type;
+    }
+
+    /// SQL's NULL.
+    static fun none(): DbValue {
+        return DbValue(DbType.Null);
+    }
+
+    static fun integer(value: Int): DbValue {
+        var made = DbValue(DbType.Integer);
+        made.integerValue = value;
+        return made;
+    }
+
+    static fun real(value: Float): DbValue {
+        var made = DbValue(DbType.Real);
+        made.realValue = value;
+        return made;
+    }
+
+    static fun text(value: String): DbValue {
+        var made = DbValue(DbType.Text);
+        made.textValue = value;
+        return made;
+    }
+
+    static fun blob(value: List<UInt8>): DbValue {
+        var made = DbValue(DbType.Blob);
+        made.blobValue = value;
+        return made;
+    }
+
+    fun isNull(): Bool {
+        return this.type == DbType.Null;
+    }
+
+    /// As an Int: an integer as is, a real truncated, text parsed; 0 for null, a blob or text that is no number.
+    fun asInt(): Int {
+        if (this.type == DbType.Integer) {
+            return this.integerValue;
+        }
+        if (this.type == DbType.Real) {
+            return Int(this.realValue);
+        }
+        if (this.type == DbType.Text) {
+            return parseIntOrNull(this.textValue.trim()) ?? 0;
+        }
+        return 0;
+    }
+
+    /// As a Float; 0.0 for null, text or a blob.
+    fun asFloat(): Float {
+        if (this.type == DbType.Integer) {
+            return Float(this.integerValue);
+        }
+        if (this.type == DbType.Real) {
+            return this.realValue;
+        }
+        return 0.0;
+    }
+
+    /// As text: numbers written out, a blob read as UTF-8, "" for null.
+    fun asText(): String {
+        if (this.type == DbType.Integer) {
+            return "${this.integerValue}";
+        }
+        if (this.type == DbType.Real) {
+            return "${this.realValue}";
+        }
+        if (this.type == DbType.Text) {
+            return this.textValue;
+        }
+        if (this.type == DbType.Blob) {
+            return fromUtf8(this.blobValue);
+        }
+        return "";
+    }
+
+    /// As bytes: a blob as is, text in UTF-8, nothing for null or a number.
+    fun asBytes(): List<UInt8> {
+        if (this.type == DbType.Blob) {
+            return this.blobValue;
+        }
+        if (this.type == DbType.Text) {
+            return toUtf8(this.textValue);
+        }
+        return noBytes();
+    }
+
+    /// As SQL would write it: NULL, 42, 2.5, 'it''s', X'00FF'.
+    fun toSql(): String {
+        if (this.type == DbType.Integer || this.type == DbType.Real) {
+            return this.asText();
+        }
+        if (this.type == DbType.Text) {
+            return "'" + this.textValue.replace("'", "''") + "'";
+        }
+        if (this.type == DbType.Blob) {
+            return "X'" + hexUpper(this.blobValue) + "'";
+        }
+        return "NULL";
+    }
+}
+
+fun hexUpper(bytes: List<UInt8>): String {
+    String digits = "0123456789ABCDEF";
+    String out = "";
+    for (b in bytes) {
+        Int value = b;
+        out = out + digits.substring(value / 16, 1) + digits.substring(value % 16, 1);
+    }
+    return out;
+}
+
+fun noValues(): List<DbValue> {
+    List<DbValue> none = [];
+    return none;
+}
+
+/// A row: its column names and values, in the statement's order.
+export class Row {
+    var names: List<String> = [];
+    var values: List<DbValue> = [];
+
+    /// The position of column `name`, or -1.
+    fun indexOf(name: String): Int {
+        for (i in 0..this.names.length) {
+            if (this.names[i] == name) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// The value of column `name` (NULL when the row has no such column: see [`has`]).
+    fun get(name: String): DbValue {
+        Int index = this.indexOf(name);
+        if (index < 0) {
+            return DbValue.none();
+        }
+        return this.values[index];
+    }
+
+    fun has(name: String): Bool {
+        return this.indexOf(name) >= 0;
+    }
+
+    fun isNull(name: String): Bool {
+        return this.get(name).isNull();
+    }
+
+    fun integer(name: String): Int {
+        return this.get(name).asInt();
+    }
+
+    fun real(name: String): Float {
+        return this.get(name).asFloat();
+    }
+
+    fun text(name: String): String {
+        return this.get(name).asText();
+    }
+
+    fun blob(name: String): List<UInt8> {
+        return this.get(name).asBytes();
+    }
+
+    /// The row as `name=value` pairs, values written as SQL writes them.
+    fun toString(): String {
+        String out = "";
+        for (i in 0..this.names.length) {
+            out = out + (if (i > 0) ", " else "") + this.names[i] + "=" + this.values[i].toSql();
+        }
+        return out;
+    }
+}
+
+fun noBytes(): List<UInt8> {
+    List<UInt8> none = [];
+    return none;
+}
+
+/// A compiled statement: [`bind`] its parameters, [`step`] through its rows, [`reset`] it to run again.
+export class Statement : Disposable {
+    var prepared: DbStatement;
+    var sql: String;
+    var names: List<String> = [];
+
+    init(prepared: DbStatement, sql: String) {
+        this.prepared = prepared;
+        this.sql = sql;
+        Int32 count = fsys_stmt_column_count(prepared);
+        for (i in 0..count) {
+            Int32 index = i;
+            this.names.add(fsys_stmt_column_name(prepared, index) ?? "");
+        }
+    }
+
+    /// How many parameters it takes.
+    fun parameterCount(): Int {
+        return fsys_stmt_parameter_count(this.prepared);
+    }
+
+    /// Binds parameter `index` (from 1).
+    fun bind(index: Int, value: DbValue): Result<Bool, DbError> {
+        Int32 at = index;
+        Int32 status = 0;
+        if (value.type == DbType.Integer) {
+            status = fsys_stmt_bind_int(this.prepared, at, value.integerValue);
+        } else if (value.type == DbType.Real) {
+            status = fsys_stmt_bind_float(this.prepared, at, value.realValue);
+        } else if (value.type == DbType.Text) {
+            status = fsys_stmt_bind_text(this.prepared, at, toUtf8(value.textValue));
+        } else if (value.type == DbType.Blob) {
+            status = fsys_stmt_bind_blob(this.prepared, at, value.blobValue);
+        } else {
+            status = fsys_stmt_bind_null(this.prepared, at);
+        }
+        if (status != 0) {
+            return Err(failure());
+        }
+        return Ok(true);
+    }
+
+    /// Binds the parameter written `name` in the SQL (with its `:`, `@` or `$`).
+    fun bindNamed(name: String, value: DbValue): Result<Bool, DbError> {
+        Int index = fsys_stmt_parameter_index(this.prepared, name);
+        if (index == 0) {
+            return Err(DbError.Sql("no parameter '${name}' in: ${this.sql}"));
+        }
+        return this.bind(index, value);
+    }
+
+    /// Binds `values` to parameters 1, 2, … in order; their count must be the statement's.
+    fun bindAll(values: List<DbValue>): Result<Bool, DbError> {
+        if (values.length != this.parameterCount()) {
+            return Err(DbError.Sql("${values.length} values for ${this.parameterCount()} parameters in: ${this.sql}"));
+        }
+        for (i in 0..values.length) {
+            Bool done = this.bind(i + 1, values[i])?;
+        }
+        return Ok(true);
+    }
+
+    /// Runs to the next row: true when there is one (read it with [`row`]), false when the statement is done.
+    fun step(): Result<Bool, DbError> {
+        Int32 status = fsys_stmt_step(this.prepared);
+        if (status < 0) {
+            return Err(failure());
+        }
+        return Ok(status == 1);
+    }
+
+    /// The current row.
+    fun row(): Row {
+        var row = Row();
+        row.names = this.names;
+        for (i in 0..this.names.length) {
+            Int32 index = i;
+            Int32 kind = fsys_stmt_column_type(this.prepared, index);
+            if (kind == 1) {
+                row.values.add(DbValue.integer(fsys_stmt_column_int(this.prepared, index)));
+            } else if (kind == 2) {
+                row.values.add(DbValue.real(fsys_stmt_column_float(this.prepared, index)));
+            } else if (kind == 3) {
+                row.values.add(DbValue.text(fromUtf8(columnBytes(this.prepared, index))));
+            } else if (kind == 4) {
+                row.values.add(DbValue.blob(columnBytes(this.prepared, index)));
+            } else {
+                row.values.add(DbValue.none());
+            }
+        }
+        return row;
+    }
+
+    /// Every remaining row.
+    fun rows(): Result<List<Row>, DbError> {
+        List<Row> found = [];
+        while (this.step()?) {
+            found.add(this.row());
+        }
+        return Ok(found);
+    }
+
+    /// Back to before the first row, the bindings kept (`clear` drops them).
+    fun reset(clear: Bool = false) {
+        Int32 ignored = fsys_stmt_reset(this.prepared, clear);
+    }
+
+    /// The SQL with the values bound now, for a log.
+    fun expandedSql(): String {
+        return fsys_stmt_expanded_sql(this.prepared) ?? this.sql;
+    }
+
+    fun dispose() {
+        this.prepared.dispose();
+    }
+}
+
+fun columnBytes(prepared: DbStatement, index: Int32): List<UInt8> {
+    Buffer? found = fsys_stmt_column_bytes(prepared, index);
+    if (found == null) {
+        return noBytes();
+    }
+    return takeBytes(found);
+}
+
+/// A connection to a SQLite database.
+export class Database : Disposable {
+    var connection: DbConnection;
+    var path: String;
+
+    init(connection: DbConnection, path: String) {
+        this.connection = connection;
+        this.path = path;
+    }
+
+    /// Opens the database file at `path`, creating it when missing.
+    static fun open(path: String): Result<Database, DbError> {
+        return Database.openWith(path, 2);
+    }
+
+    /// Opens an existing database file for reading only.
+    static fun openReadOnly(path: String): Result<Database, DbError> {
+        return Database.openWith(path, 1);
+    }
+
+    /// A new database in memory, gone when it is disposed.
+    static fun memory(): Result<Database, DbError> {
+        return Database.openWith(":memory:", 2);
+    }
+
+    static fun openWith(path: String, flags: Int32): Result<Database, DbError> {
+        DbConnection? opened = fsys_db_open(path, flags);
+        if (opened == null) {
+            return Err(failure());
+        }
+        // SQLite ignores the read-only flag for a shared database in memory: query_only holds everywhere.
+        if (flags == 1 && fsys_db_exec(opened, "PRAGMA query_only = ON") != 0) {
+            DbError error = failure();
+            opened.dispose();
+            return Err(error);
+        }
+        return Ok(Database(opened, path));
+    }
+
+    /// Runs statements separated by `;` that take no parameters (a schema, a migration).
+    fun executeScript(sql: String): Result<Bool, DbError> {
+        if (fsys_db_exec(this.connection, sql) != 0) {
+            return Err(failure());
+        }
+        return Ok(true);
+    }
+
+    /// Compiles one statement.
+    fun prepare(sql: String): Result<Statement, DbError> {
+        Int rest = 0;
+        DbStatement? prepared = fsys_db_prepare(this.connection, sql, ref rest);
+        if (prepared == null) {
+            return Err(failure());
+        }
+        if (sql.substring(sql.length - rest, rest).trim() != "") {
+            prepared.dispose();
+            return Err(DbError.Sql("more than one statement (use executeScript): ${sql}"));
+        }
+        return Ok(Statement(prepared, sql));
+    }
+
+    /// Runs a statement with `values` bound to its parameters; the number of rows it changed.
+    fun execute(sql: String, values: List<DbValue>? = null): Result<Int, DbError> {
+        using var statement = this.prepare(sql)? {
+            Bool bound = statement.bindAll(values ?? noValues())?;
+            while (statement.step()?) {
+            }
+            return Ok(this.changes());
+        }
+    }
+
+    /// The rows of a query with `values` bound to its parameters.
+    fun query(sql: String, values: List<DbValue>? = null): Result<List<Row>, DbError> {
+        using var statement = this.prepare(sql)? {
+            Bool bound = statement.bindAll(values ?? noValues())?;
+            return statement.rows();
+        }
+    }
+
+    /// The first row of a query, or null when it has none.
+    fun queryOne(sql: String, values: List<DbValue>? = null): Result<Row?, DbError> {
+        using var statement = this.prepare(sql)? {
+            Bool bound = statement.bindAll(values ?? noValues())?;
+            if (statement.step()?) {
+                Row? found = statement.row();
+                return Ok(found);
+            }
+            Row? none = null;
+            return Ok(none);
+        }
+    }
+
+    /// Runs `work` inside a transaction: committed when it returns `Ok`, rolled back when it returns `Err` (or
+    /// when the commit fails).
+    fun transaction(work: fun(Database): Result<Bool, DbError>): Result<Bool, DbError> {
+        Bool begun = this.executeScript("BEGIN")?;
+        Result<Bool, DbError> outcome = work(this);
+        return match (outcome) {
+            Ok(value) => this.commit(),
+            Err(error) => this.rollback(error)
+        };
+    }
+
+    fun commit(): Result<Bool, DbError> {
+        if (fsys_db_exec(this.connection, "COMMIT") != 0) {
+            DbError error = failure();
+            Int32 ignored = fsys_db_exec(this.connection, "ROLLBACK");
+            return Err(error);
+        }
+        return Ok(true);
+    }
+
+    fun rollback(error: DbError): Result<Bool, DbError> {
+        Int32 ignored = fsys_db_exec(this.connection, "ROLLBACK");
+        return Err(error);
+    }
+
+    /// Rows changed by the last INSERT, UPDATE or DELETE.
+    fun changes(): Int {
+        return fsys_db_changes(this.connection);
+    }
+
+    /// The rowid of the last row inserted.
+    fun lastInsertId(): Int {
+        return fsys_db_last_insert_rowid(this.connection);
+    }
+
+    /// Whether no transaction is open.
+    fun isAutocommit(): Bool {
+        return fsys_db_autocommit(this.connection);
+    }
+
+    /// How long a statement waits for another connection's lock before failing with `Busy` (5 s by default).
+    fun setBusyTimeout(milliseconds: Int) {
+        Int32 limit = milliseconds;
+        Int32 ignored = fsys_db_busy_timeout(this.connection, limit);
+    }
+
+    fun dispose() {
+        this.connection.dispose();
+    }
+}
+
+/// The SQLite library's version, as "3.46.0".
+export fun sqliteVersion(): String {
+    return fsys_db_version();
+}

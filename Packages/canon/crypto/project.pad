@@ -1,15 +1,16 @@
-// project.pad — canon.crypto, hash functions.
+// project.pad — canon.crypto, cryptography over frogsys (ring).
 project canon.crypto {
     version     = "0.1.0"
     froglet     = "0.1"
-    description = "Froglet Canon's Hash functions in Froglet: SHA-1 (FIPS 180-4), for the protocols that ask for it"
+    description = "Froglet Canon's cryptography over frogsys (ring): SHA-1 and SHA-2, HMAC, HKDF, PBKDF2, AES-GCM and ChaCha20-Poly1305, Ed25519 signatures, X25519 key agreement, constant-time comparison"
     license     = "MIT OR Apache-2.0"
-    keywords    = ["canon", "crypto", "hash", "sha1"]
+    keywords    = ["canon", "crypto", "hash", "hmac", "aead", "ed25519", "x25519"]
 
     include std
+    capabilities ffi
 
     dependencies {
-        canon.math = "^0.1.0"
+        canon.sys  = "^0.1.0"
         canon.text = "^0.1.0"
     }
 }
