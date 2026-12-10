@@ -1,0 +1,18 @@
+// decimal: 100,000 steps of total = round(total * 1.0001 + 1.23456789, 10), then 1,000 of
+// total = round(total / 7, 10) + 1.23456789, rounding half to even. The check is the total with 10 decimals.
+import canon.math.decimal.{Decimal, Rounding};
+import bench.{benchText};
+
+benchText("decimal", fun(): String {
+    var total = Decimal.of(0);
+    var step = Decimal.ofUnscaled(123456789, 8);
+    var rate = Decimal.ofUnscaled(10001, 4);
+    for (i in 0..100000) {
+        total = total.times(rate).plus(step).setScale(10, Rounding.HalfEven);
+    }
+    var seven = Decimal.of(7);
+    for (i in 0..1000) {
+        total = match (total.divide(seven, 10, Rounding.HalfEven)) { Ok(d) => d.plus(step), Err(_) => total };
+    }
+    return total.setScale(10, Rounding.HalfEven).toString();
+});

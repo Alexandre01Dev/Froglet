@@ -43,7 +43,7 @@ function register(context, readLoginShellPath) {
     }),
     vscode.debug.registerDebugConfigurationProvider(DEBUG_TYPE, {
       provideDebugConfigurations() {
-        return [defaultConfiguration("${file}")];
+        return [defaultConfiguration("${file}"), resolve.backendConfigurations("${file}")[2]];
       },
       resolveDebugConfiguration(folder, configuration) {
         // F5 with no launch.json: debug the file in the active editor.
@@ -61,6 +61,20 @@ function register(context, readLoginShellPath) {
         return configuration;
       },
     }),
+    // The Run and Debug view's list without a launch.json: the active file on every backend.
+    vscode.debug.registerDebugConfigurationProvider(DEBUG_TYPE, {
+      provideDebugConfigurations() {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || !["froglet", "froglet-project"].includes(editor.document.languageId) ||
+            editor.document.uri.scheme !== "file") {
+          return [];
+        }
+        return resolve.backendConfigurations(editor.document.uri.fsPath).map((configuration) => ({
+          ...configuration,
+          name: `${configuration.name}: ${path.basename(editor.document.uri.fsPath)}`,
+        }));
+      },
+    }, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
     vscode.languages.registerEvaluatableExpressionProvider({ language: "froglet" }, {
       provideEvaluatableExpression(document, position) {
         const line = document.lineAt(position.line).text;

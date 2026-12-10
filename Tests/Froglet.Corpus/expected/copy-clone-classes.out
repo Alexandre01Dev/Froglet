@@ -1,0 +1,8 @@
+init heros
+10 1 2 2
+5 42 1 2
+init chef
+true 3 chef
+chef true
+3
+10 3

@@ -1,0 +1,9 @@
+// sha256_100mb: SHA-256 of 100 MiB. The check is the digest's first four bytes, big-endian.
+import canon.crypto.{sha256};
+import bench.{bench, hundredMegabytes};
+
+List<UInt8> data = hundredMegabytes();
+bench("sha256_100mb", fun(): Int {
+    List<UInt8> d = sha256(data);
+    return ((Int(d[0]) * 256 + Int(d[1])) * 256 + Int(d[2])) * 256 + Int(d[3]);
+});

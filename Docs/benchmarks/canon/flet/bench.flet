@@ -1,0 +1,60 @@
+// Timing for the Canon benchmarks: one warmup run of a kernel, then five timed runs, each printed in ms.
+// The harness (../run.py) reads the RESULT line and takes the median. The data generators here are written the
+// same way in every language (../dotnet, ../node, ../rust), so every implementation works on the same bytes.
+
+/// A Duration in milliseconds: a Duration is a Float of seconds at run time (FROGLET_SPEC.md §16.3).
+export fun millis(d: Duration): Float {
+    Any boxed = d;
+    Float value = boxed;
+    return value * 1000.0;
+}
+
+/// Runs `kernel` once to warm up, then five times; prints `RESULT name check t1 … t5` (ms). `check` is what the last
+/// run returned, compared across languages.
+export fun bench(name: String, kernel: fun(): Int) {
+    Int check = kernel();
+    String line = "";
+    for (r in 0..5) {
+        var start = now();
+        check = kernel();
+        line = line + " " + str(millis(now() - start));
+    }
+    print("RESULT " + name + " " + str(check) + line);
+}
+
+/// `bench` for a kernel whose check is a text (a decimal number, printed as is).
+export fun benchText(name: String, kernel: fun(): String) {
+    String check = kernel();
+    String line = "";
+    for (r in 0..5) {
+        var start = now();
+        check = kernel();
+        line = line + " " + str(millis(now() - start));
+    }
+    print("RESULT " + name + " " + check + line);
+}
+
+/// The same pseudo-random words in every language: an LCG, "w" + a number below 100000.
+export fun words(count: Int, separator: String): String {
+    List<String> out = [];
+    Int seed = 12345;
+    for (i in 0..count) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        out.add("w" + str(seed % 100000));
+    }
+    return out.join(separator);
+}
+
+/// 100 MiB (104,857,600 bytes) of "0123456789abcdef", the input of the hashes and of AES-GCM.
+export fun hundredMegabytes(): List<UInt8> {
+    List<String> parts = [];
+    for (i in 0..64) {
+        parts.add("0123456789abcdef");
+    }
+    String kilobyte = parts.join("");
+    List<String> blocks = [];
+    for (i in 0..102400) {
+        blocks.add(kilobyte);
+    }
+    return toUtf8(blocks.join(""));
+}

@@ -1426,6 +1426,19 @@ internal sealed partial class CFunctionEmitter(
                 value = dynamicRaw;
                 return true;
             }
+            // A dynamic value into a List<String> (a Map's keys read as Any): checked for the kind, as a contract
+            // checks a String.
+            if (element.SlotType.IsString && CValueModel.TryGetCType(module, source) == "FrogletValue")
+            {
+                if (!TryPeek(state, depth, out string? dynamicText, out reason))
+                    return false;
+                _body.Append("    if (").Append(dynamicText).AppendLine(".kind != FROGLET_STRING) {");
+                _body.AppendLine("        froglet_fail(status, \"FLET2005\", \"List element expects 'String'.\");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                value = dynamicText;
+                return true;
+            }
             reason = UnsupportedList("a list element whose kind is only known at runtime");
             return false;
         }
@@ -1607,6 +1620,25 @@ internal sealed partial class CFunctionEmitter(
             element = checkedElement;
             fusesCheck = true;
         }
+        // A literal passed straight on as an argument the callee takes as the gradual List (`streamOf([1, 2])`) is
+        // built in that layout too: nothing else holds it, so no list is read as two layouts.
+        // Constants pushed between the two (a default argument, `capacity: 16`) are the arguments after it.
+        bool builtBare = false;
+        int callAt = index + 1;
+        while (callAt < typed.EndPoint && !_labels.Contains(callAt) &&
+               module.Instructions[callAt].OpCode == OpCode.LoadConstant)
+            callAt++;
+        int after = callAt - index - 1;
+        if (!fusesCheck && element is not null && !CValueModel.IsBareList(element) &&
+            callAt < typed.EndPoint && !_labels.Contains(callAt) &&
+            module.Instructions[callAt] is { OpCode: OpCode.CallFlet } next &&
+            calleeParameters(next.Operand) is { } nextParameters && nextParameters.Length > after &&
+            CValueModel.IsBareList(CValueModel.TryGetListElement(module,
+                nextParameters[nextParameters.Length - 1 - after].DynamicTypeName)))
+        {
+            element = CValueModel.BareListElement;
+            builtBare = true;
+        }
         if (element is null)
         {
             reason = UnsupportedList($"a list of '{pushed.DisplayName}'");
@@ -1637,6 +1669,13 @@ internal sealed partial class CFunctionEmitter(
         }
         _body.Append("    ").Append(ListOf(scratch)).Append("->count = ").Append(count).AppendLine(";");
 
+        if (builtBare)
+        {
+            if (!TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason))
+                return false;
+            _scalarSlots[resultDepth] = IlValueType.FromDynamic("List");
+            return true;
+        }
         if (!fusesCheck)
             return TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason);
         _fused.Add(index + 1);

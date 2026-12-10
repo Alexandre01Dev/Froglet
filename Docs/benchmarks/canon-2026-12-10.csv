@@ -1,0 +1,37 @@
+case,implementation,backend,library,median_ms,min_ms,max_ms,rounds,ratio_froglet_over_this,ratio_min,ratio_max,peak_mb,check,status,conditions,note
+json100k,froglet,native,Canon,1228.31,1117.25,1575.21,5,,,,352,5533447,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+json100k,dotnet,net10.0,System.Text.Json (JsonNode),277.95,242.12,338.90,5,4.74,3.62,5.67,308,5533447,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+json100k,rust,release,serde_json 1.0,228.19,203.70,276.94,5,5.48,5.12,5.97,158,5533447,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+json100k,node,node v22.19.0,JSON,103.67,86.80,129.34,5,12.16,9.19,12.87,110,5533447,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+csv100k,froglet,native,Canon,84.54,77.18,100.03,5,,,,67,2246780,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+csv100k,dotnet,net10.0,string.Split,97.78,71.85,127.22,5,0.88,0.79,1.09,178,2246780,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+csv100k,rust,release,std (split),26.91,21.99,30.68,5,3.21,2.52,4.26,18,2246780,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+csv100k,node,node v22.19.0,String.split,99.08,94.29,150.83,5,0.87,0.51,1.03,233,2246780,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+gzip10mb,froglet,native,Canon,3396.00,2727.26,5910.03,5,,,,228,9989062,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+gzip10mb,dotnet,net10.0,"GZipStream (zlib-ng, level 6)",572.99,395.74,755.27,5,5.93,3.67,14.28,188,9989062,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+gzip10mb,rust,release,flate2 1.1 (miniz_oxide),1433.60,1248.04,1891.29,5,2.06,1.60,4.12,70,9989062,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+gzip10mb,node,node v22.19.0,node:zlib (level 6),1313.79,902.77,1617.73,5,2.58,2.01,5.77,176,9989062,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+sha256_100mb,froglet,native,Canon,60.50,55.21,78.96,5,,,,210,1540763593,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+sha256_100mb,dotnet,net10.0,SHA256.HashData,65.71,56.67,106.30,5,1.07,0.52,1.24,126,1540763593,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+sha256_100mb,rust,release,sha2 0.10,62.87,53.88,82.56,5,1.09,0.73,1.15,105,1540763593,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+sha256_100mb,node,node v22.19.0,node:crypto,73.70,61.87,88.97,5,0.89,0.66,1.09,144,1540763593,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+blake3_100mb,froglet,native,,,,,,,,,,,skipped,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)","Canon has no BLAKE3 (canon.crypto: SHA-1/2, HMAC, HKDF, PBKDF2, AEAD)"
+blake3_100mb,dotnet,net10.0,,,,,,,,,,,skipped,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",no BLAKE3 in the .NET base class library
+blake3_100mb,rust,release,blake3 1.8,52.57,39.90,64.02,5,,,,105,1341295945,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+blake3_100mb,node,node v22.19.0,,,,,,,,,,,skipped,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",no BLAKE3 in node:crypto
+aesgcm_100mb,froglet,native,Canon,666.34,619.65,784.66,5,,,,467,104857600,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+aesgcm_100mb,dotnet,net10.0,AesGcm,92.28,63.11,100.79,5,7.72,6.61,9.82,1127,104857600,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+aesgcm_100mb,rust,release,ring 0.17,89.00,88.25,118.83,5,7.01,5.87,7.70,305,104857600,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+aesgcm_100mb,node,node v22.19.0,node:crypto,270.20,223.46,330.74,5,2.59,2.07,2.90,643,104857600,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+files1000,froglet,native,Canon,1210.28,1026.90,1379.02,5,,,,7,1022000,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+files1000,dotnet,net10.0,File,1039.67,822.80,1078.54,5,1.30,0.95,1.50,78,1022000,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+files1000,rust,release,std,1037.70,867.97,1796.87,5,1.07,0.57,1.42,5,1022000,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+files1000,node,node v22.19.0,node:fs (sync),2431.14,1388.36,4426.47,5,0.51,0.31,0.80,47,1022000,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+regex10mb,froglet,native,Canon,3509.82,3379.95,3667.13,5,,,,292,144609,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+regex10mb,dotnet,net10.0,Regex (interpreted),111.86,109.87,141.40,5,30.76,24.21,32.59,233,144609,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+regex10mb,rust,release,regex 1.13,28.53,27.17,29.49,5,123.85,116.77,134.19,70,144609,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+regex10mb,node,node v22.19.0,RegExp,18.93,18.78,23.25,5,186.86,147.25,193.95,171,144609,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+decimal,froglet,native,Canon,268.86,254.62,277.50,5,,,,6,1.4403292050,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+decimal,dotnet,net10.0,System.Decimal,4.83,4.74,5.04,5,55.96,53.38,56.64,25,1.4403292050,ok,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",
+decimal,rust,release,,,,,,,,,,,skipped,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",no decimal type in Rust std
+decimal,node,node v22.19.0,,,,,,,,,,,skipped,"provisoire, sous charge (CPU ~99 %, 2026-12-10 soir)",no decimal type in Node

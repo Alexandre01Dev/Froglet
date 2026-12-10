@@ -301,6 +301,50 @@ function buildFrogArguments(options) {
   return { args: result, cwd: directory };
 }
 
+/**
+ * The `frog` command line for the backends that only `frog` has: `native` (`frog run --native`, the C backend built
+ * by clang, gcc or cc; `profile: "dev"` adds `--dev`, -O1, a faster build of slower code) and `web`
+ * (`frog build --target web`, which writes JavaScript and runs nothing). A project manifest runs from its folder
+ * without a file, so frog runs its startup entry; the web build needs the startup file itself.
+ *
+ * @param {{entryFile: string, backend: "native"|"web", profile?: "release"|"dev", startupFile?: string,
+ *   programArguments?: string[]}} options
+ * @returns {{args: string[], cwd: string}}
+ */
+function buildFrogBackendArguments(options) {
+  if (!options.entryFile) {
+    throw new Error("A Froglet entry file is required.");
+  }
+  if (!["native", "web"].includes(options.backend)) {
+    throw new Error(`Unsupported Froglet backend '${options.backend}': native or web.`);
+  }
+  const profile = options.profile ?? "release";
+  if (!["release", "dev"].includes(profile)) {
+    throw new Error(`Unknown native profile '${profile}': release (-O2) or dev (-O1).`);
+  }
+  const entryFile = path.resolve(options.entryFile);
+  const directory = path.dirname(entryFile);
+  const manifestNames = [language.modules.projectManifest.fileName, language.modules.projectManifest.legacyFileName];
+  const isManifest = manifestNames.includes(path.basename(entryFile).toLowerCase()) ||
+    path.extname(entryFile).toLowerCase() === ".fletproj";
+  if (options.backend === "web") {
+    if (profile === "dev") throw new Error("The dev profile is the native backend's.");
+    const startup = options.startupFile?.trim();
+    if (isManifest && !startup) {
+      throw new Error("The web build compiles one .flet file: this project has no startup file to build.");
+    }
+    const file = isManifest ? path.resolve(directory, startup) : entryFile;
+    return { args: ["build", "--target", "web", file], cwd: directory };
+  }
+  const result = ["run"];
+  if (!isManifest) result.push(entryFile);
+  result.push("--native");
+  if (profile === "dev") result.push("--dev");
+  const programArguments = options.programArguments ?? [];
+  if (programArguments.length > 0) result.push("--", ...programArguments.map(String));
+  return { args: result, cwd: directory };
+}
+
 function backendStatus(mode, functionName = "", budgetMode = "off", maxInstructions = 0, eventName = "") {
   if (mode === "vm") {
     if (eventName.trim()) {
@@ -370,6 +414,7 @@ function appendOption(argumentsList, option, value) {
 module.exports = {
   backendStatus,
   buildFrogArguments,
+  buildFrogBackendArguments,
   buildRunnerArguments,
   cliCommandFor,
   findFrogletRepository,

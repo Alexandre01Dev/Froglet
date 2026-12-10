@@ -1,0 +1,17 @@
+// The Froglet side of the Canon benchmarks (../README.md): one file per case, each timing its own kernel.
+// ../run.py installs these from a folder registry where it published Packages/canon.
+project canonbench {
+    include std
+    capability fs "work"
+    dependencies {
+        canon.sys      = "^0.1.0"
+        canon.text     = "^0.1.0"
+        canon.path     = "^0.1.0"
+        canon.math     = "^0.1.0"
+        canon.regex    = "^0.1.0"
+        canon.data     = "^0.1.0"
+        canon.compress = "^0.1.0"
+        canon.crypto   = "^0.1.0"
+        canon.fs       = "^0.1.0"
+    }
+}

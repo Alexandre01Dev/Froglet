@@ -1595,6 +1595,20 @@ internal sealed partial class CFunctionEmitter
         {
             return errorObject;
         }
+        // An `Error?` the code has just tested for null (`if (failure != null) { throw failure; }`): held as a
+        // dynamic value, the boxed Error or an error-class instance, read back and thrown as it is.
+        else if (Effective(state, depth - 1).DynamicTypeName == "Error?" &&
+                 CValueModel.TryGetCType(module, Effective(state, depth - 1)) == "FrogletValue")
+        {
+            reason = null;
+            if (!TryPeek(state, depth - 1, out string? boxed, out reason))
+                return false;
+            string thrown = $"x{_throwIndex}_thrown";
+            Declare(thrown, CValueModel.ErrorCType, owned: false);
+            _body.Append("    ").Append(thrown).Append(" = froglet_error_unbox(").Append(boxed).AppendLine(", status);");
+            EmitStatusCheck();
+            _body.Append("    FLET_THROW(status, ").Append(thrown).AppendLine(");");
+        }
         else
         {
             reason ??= FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "a thrown value");

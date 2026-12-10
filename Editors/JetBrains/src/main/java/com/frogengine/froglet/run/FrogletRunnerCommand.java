@@ -16,6 +16,10 @@ public final class FrogletRunnerCommand {
     }
 
     public static List<String> build(Path coreProject, Path entryFile, Options options) {
+        if (!options.mode().coreRuns()) {
+            throw new IllegalArgumentException("The engine's Core runs the VM and IL modes; " +
+                options.mode().argument() + " runs through frog.");
+        }
         List<String> command = new ArrayList<>(List.of(
             "dotnet",
             "run",
@@ -66,7 +70,124 @@ public final class FrogletRunnerCommand {
         return List.copyOf(command);
     }
 
+    /**
+     * The command for the Froglet CLI, the layer VS Code and Neovim share: {@code frog run [file] --vm|--il|--native
+     * [--dev]} or {@code frog build --target web file}. {@code frog} is the CLI's own command ({@link #findFrog}). A
+     * project manifest runs from its folder without a file, so frog runs its startup entry; the working directory is
+     * the entry's folder.
+     */
+    public static List<String> buildFrog(List<String> frog, Path entryFile, Options options) {
+        Path entry = entryFile.toAbsolutePath().normalize();
+        boolean manifest = isManifest(entry);
+        List<String> command = new ArrayList<>(frog);
+        if (options.mode() == Mode.WEB) {
+            if (manifest) {
+                throw new IllegalArgumentException("The web build compiles one .flet file: run it on the startup file.");
+            }
+            command.addAll(List.of("build", "--target", "web", entry.toString()));
+            return List.copyOf(command);
+        }
+        command.add("run");
+        if (!manifest) command.add(entry.toString());
+        command.add("--" + options.mode().argument());
+        if (options.mode() == Mode.NATIVE_DEV) command.add("--dev");
+        if (options.root()) {
+            throw new IllegalArgumentException("frog runs the manifest's startup file: choose it with its startup line.");
+        }
+        if (!options.functionName().isBlank()) {
+            if (!options.arguments().isEmpty()) {
+                throw new IllegalArgumentException("frog run calls a function without arguments; arguments go to an event.");
+            }
+            command.addAll(List.of("--entry", options.functionName().strip()));
+        } else if (!options.eventName().isBlank()) {
+            if (!options.mode().coreRuns()) {
+                throw new IllegalArgumentException("An event needs the VM or the IL tier: the C backend runs one function.");
+            }
+            command.addAll(List.of("--invoke", options.eventName().strip()));
+            for (String argument : options.arguments()) command.addAll(List.of("--arg", argument));
+        }
+        if (options.budgetMode() != BudgetMode.OFF) {
+            throw new IllegalArgumentException("frog run has no IL instruction budget: it is the engine's Core runner that has one.");
+        }
+        if (!options.maxInstructions().isBlank()) {
+            if (options.mode() != Mode.VM) {
+                throw new IllegalArgumentException("frog run caps the VM only: choose VM for an instruction limit.");
+            }
+            command.addAll(List.of("--max-instructions", options.maxInstructions().strip()));
+        }
+        return List.copyOf(command);
+    }
+
+    /**
+     * The Froglet CLI: the build of Tools/FrogCli in the froglet checkout holding the file (run through dotnet), else
+     * {@code frog} on the PATH, else the installer's {@code ~/.frog/bin/frog}. Null when there is none.
+     */
+    public static @Nullable List<String> findFrog(Path entryFile, @Nullable Path projectBase, @Nullable String pathVariable,
+                                                  Path home, boolean windows, Predicate<Path> exists) {
+        List<Path> roots = new ArrayList<>();
+        roots.add(entryFile.toAbsolutePath().normalize().getParent());
+        if (projectBase != null) roots.add(projectBase.toAbsolutePath().normalize());
+        for (Path root : roots) {
+            for (Path directory = root; directory != null; directory = directory.getParent()) {
+                if (!exists.test(directory.resolve("Froglet.sln"))) continue;
+                for (String configuration : List.of("Release", "Debug")) {
+                    Path dll = directory.resolve(Path.of("Tools", "FrogCli", "bin", configuration, "net10.0", "frog.dll"));
+                    if (exists.test(dll)) return List.of("dotnet", dll.toString());
+                }
+                break;
+            }
+        }
+        String executable = windows ? "frog.exe" : "frog";
+        if (pathVariable != null) {
+            for (String folder : pathVariable.split(java.io.File.pathSeparator)) {
+                if (folder.isBlank()) continue;
+                Path candidate = Path.of(folder.strip()).resolve(executable);
+                if (exists.test(candidate)) return List.of(candidate.toString());
+            }
+        }
+        Path installed = home.resolve(Path.of(".frog", "bin", executable));
+        return exists.test(installed) ? List.of(installed.toString()) : null;
+    }
+
+    public static @Nullable List<String> findFrog(Path entryFile, @Nullable Path projectBase) {
+        return findFrog(entryFile, projectBase, System.getenv("PATH"), Path.of(System.getProperty("user.home")),
+            System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows"),
+            Files::isRegularFile);
+    }
+
+    /** Whether frog's plain progress line starts a native build ({@code · Compiling natively…}). */
+    public static boolean startsNativeBuild(String line) {
+        return line.contains("Compiling natively");
+    }
+
+    /** Whether the line ends a native build ({@code compiled natively with clang in 41 s …}). */
+    public static boolean endsNativeBuild(String line) {
+        return line.contains("compiled natively with");
+    }
+
+    private static boolean isManifest(Path entry) {
+        String name = entry.getFileName().toString();
+        return name.equalsIgnoreCase(FrogletGeneratedSyntax.MODULES.projectManifest().fileName()) ||
+            name.equalsIgnoreCase(FrogletGeneratedSyntax.MODULES.projectManifest().legacyFileName()) ||
+            name.toLowerCase(java.util.Locale.ROOT).endsWith(".fletproj");
+    }
+
     public static BackendStatus backendStatus(Options options) {
+        if (options.mode() == Mode.NATIVE || options.mode() == Mode.NATIVE_DEV) {
+            return new BackendStatus(
+                options.mode() == Mode.NATIVE ? "Native (C, release)" : "Native (C, dev build)",
+                "frog run --native: the C backend built by clang, gcc or cc (" +
+                    (options.mode() == Mode.NATIVE ? "-O2" : "-O1, a faster build of slower code") +
+                    "). The first build of a program can take a minute and shows in the status bar; later ones " +
+                    "reuse the cache. No instruction budget, no events."
+            );
+        }
+        if (options.mode() == Mode.WEB) {
+            return new BackendStatus(
+                "Web build",
+                "frog build --target web: the file as a JavaScript module, written beside it in build/web."
+            );
+        }
         if (options.mode() == Mode.VM) {
             if (!options.functionName().isBlank() || !options.eventName().isBlank()) {
                 return new BackendStatus(
@@ -143,7 +264,10 @@ public final class FrogletRunnerCommand {
 
     public enum Mode {
         VM("vm"),
-        IL("il");
+        IL("il"),
+        NATIVE("native"),
+        NATIVE_DEV("native"),
+        WEB("web");
 
         private final String argument;
 
@@ -153,6 +277,11 @@ public final class FrogletRunnerCommand {
 
         public String argument() {
             return argument;
+        }
+
+        /** Whether the engine's Core runner has this mode; the others run through frog only. */
+        public boolean coreRuns() {
+            return this == VM || this == IL;
         }
     }
 

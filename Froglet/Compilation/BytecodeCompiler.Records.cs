@@ -71,7 +71,7 @@ internal sealed partial class BytecodeCompiler
 
     private bool TryResolveReceiverRecord(ExpressionSyntax receiver, out RecordBuilder? builder)
     {
-        string receiverType = FletTypeFacts.GetNonNullableTypeName(InferExpressionType(receiver));
+        string receiverType = FletTypeFacts.GetNonNullableTypeName(StripRead(InferExpressionType(receiver)));
         return TryResolveRecord(receiverType, out builder);
     }
 
