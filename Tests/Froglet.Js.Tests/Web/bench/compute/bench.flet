@@ -1,0 +1,156 @@
+include std.math as math;
+
+// Force-directed layout: N nodes, O(N^2) repulsion + springs along edges, `rounds` rounds.
+fun layoutJ(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, rounds: Int): Float {
+    var energy = 0.0;
+    const n = len(xs);
+    for (r in 0..rounds) {
+        energy = 0.0;
+        for (i in 0..n) {
+            var fx = 0.0;
+            var fy = 0.0;
+            const xi = xs[i];
+            const yi = ys[i];
+            for (j in 0..n) {
+                if (j != i) {
+                    const dx = xi - xs[j];
+                    const dy = yi - ys[j];
+                    const d2 = dx * dx + dy * dy + 0.01;
+                    fx = fx + dx / d2;
+                    fy = fy + dy / d2;
+                }
+            }
+            xs[i] = xi + 0.05 * fx;
+            ys[i] = yi + 0.05 * fy;
+            energy = energy + fx * fx + fy * fy;
+        }
+        for (e in 0..len(ea)) {
+            const a = ea[e];
+            const b = eb[e];
+            const dx = xs[b] - xs[a];
+            const dy = ys[b] - ys[a];
+            const d = math.sqrt(dx * dx + dy * dy) + 0.001;
+            const k = 0.01 * (d - 1.0) / d;
+            xs[a] = xs[a] + k * dx;
+            ys[a] = ys[a] + k * dy;
+            xs[b] = xs[b] - k * dx;
+            ys[b] = ys[b] - k * dy;
+        }
+    }
+    return energy;
+}
+
+@compute
+fun layoutW(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, rounds: Int): Float {
+    var energy = 0.0;
+    const n = len(xs);
+    for (r in 0..rounds) {
+        energy = 0.0;
+        for (i in 0..n) {
+            var fx = 0.0;
+            var fy = 0.0;
+            const xi = xs[i];
+            const yi = ys[i];
+            for (j in 0..n) {
+                if (j != i) {
+                    const dx = xi - xs[j];
+                    const dy = yi - ys[j];
+                    const d2 = dx * dx + dy * dy + 0.01;
+                    fx = fx + dx / d2;
+                    fy = fy + dy / d2;
+                }
+            }
+            xs[i] = xi + 0.05 * fx;
+            ys[i] = yi + 0.05 * fy;
+            energy = energy + fx * fx + fy * fy;
+        }
+        for (e in 0..len(ea)) {
+            const a = ea[e];
+            const b = eb[e];
+            const dx = xs[b] - xs[a];
+            const dy = ys[b] - ys[a];
+            const d = math.sqrt(dx * dx + dy * dy) + 0.001;
+            const k = 0.01 * (d - 1.0) / d;
+            xs[a] = xs[a] + k * dx;
+            ys[a] = ys[a] + k * dy;
+            xs[b] = xs[b] - k * dx;
+            ys[b] = ys[b] - k * dy;
+        }
+    }
+    return energy;
+}
+
+// A tiny scalar function: the call's own cost.
+fun distJ(ax: Float, ay: Float, bx: Float, by: Float): Float { return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
+@compute
+fun distW(ax: Float, ay: Float, bx: Float, by: Float): Float { return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
+
+// A scalar loop kernel (no list): integer hashing.
+fun mixJ(n: Int): Int { var h = 17; for (i in 0..n) { h = (h * 31 + i) % 1000003; }
+    return h;
+}
+@compute
+fun mixW(n: Int): Int { var h = 17; for (i in 0..n) { h = (h * 31 + i) % 1000003; }
+    return h;
+}
+
+// A sum over a list: the copy-in dominates.
+fun sumJ(xs: List<Float>): Float { var s = 0.0; for (i in 0..len(xs)) { s = s + xs[i]; }
+    return s;
+}
+@compute
+fun sumW(xs: List<Float>): Float { var s = 0.0; for (i in 0..len(xs)) { s = s + xs[i]; }
+    return s;
+}
+
+fun graph(n: Int, xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>) {
+    for (i in 0..n) {
+        xs.add(math.cos(Float(i)) * 10.0);
+        ys.add(math.sin(Float(i) * 1.3) * 10.0);
+        if (i > 0) { ea.add(i); eb.add((i * 7) % i); }
+    }
+}
+
+// Seconds, as a Duration prints.
+fun ms(t: Duration): String { return str(now() - t) + " s"; }
+
+export fun run(n: Int, rounds: Int) {
+    var x1: List<Float> = []; var y1: List<Float> = []; var a1: List<Int> = []; var b1: List<Int> = [];
+    graph(n, x1, y1, a1, b1);
+    var x2: List<Float> = []; var y2: List<Float> = []; var a2: List<Int> = []; var b2: List<Int> = [];
+    graph(n, x2, y2, a2, b2);
+    var t = now();
+    const ej = layoutJ(x1, y1, a1, b1, rounds);
+    print("layout JS   n=" + str(n) + " rounds=" + str(rounds) + ": " + ms(t));
+    t = now();
+    const ew = layoutW(x2, y2, a2, b2, rounds);
+    print("layout wasm n=" + str(n) + " rounds=" + str(rounds) + ": " + ms(t));
+    print("same result: " + str(ej == ew && x1[n - 1] == x2[n - 1] && y1[3] == y2[3]));
+
+    t = now();
+    var s = 0.0;
+    for (i in 0..1000000) { s = s + distJ(Float(i), 1.0, 2.0, 3.0); }
+    print("1e6 calls distJ: " + ms(t));
+    t = now();
+    var s2 = 0.0;
+    for (i in 0..1000000) { s2 = s2 + distW(Float(i), 1.0, 2.0, 3.0); }
+    print("1e6 calls distW: " + ms(t) + " same: " + str(s == s2));
+
+    t = now();
+    const h1 = mixJ(5000000);
+    print("mix 5e6 JS:   " + ms(t));
+    t = now();
+    const h2 = mixW(5000000);
+    print("mix 5e6 wasm: " + ms(t) + " same: " + str(h1 == h2));
+
+    var big: List<Float> = [];
+    for (i in 0..100000) { big.add(Float(i) * 0.5); }
+    t = now();
+    var u = 0.0;
+    for (k in 0..100) { u = u + sumJ(big); }
+    print("100 x sum 1e5 JS:   " + ms(t));
+    t = now();
+    var v = 0.0;
+    for (k in 0..100) { v = v + sumW(big); }
+    print("100 x sum 1e5 wasm: " + ms(t) + " same: " + str(u == v));
+}

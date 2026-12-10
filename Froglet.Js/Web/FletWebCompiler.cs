@@ -134,6 +134,28 @@ public static class FletWebCompiler
 
             JsModuleContext context = new(module, host, typed);
             StringBuilder functions = new();
+            // FROGLET_JS_FUNCTION_MAP=<file>: each JS function's Froglet name and source (`f117<TAB>renderTree<TAB>file:line`),
+            // for reading a browser's profile of the web build, whose functions are named by number. The page is unchanged.
+            if (Environment.GetEnvironmentVariable("FROGLET_JS_FUNCTION_MAP") is { Length: > 0 } mapPath)
+            {
+                StringBuilder map = new();
+                foreach (int id in typed.Keys.Order())
+                {
+                    FletFunction f = module.Functions[id];
+                    Instruction first = module.Instructions[f.EntryPoint];
+                    string where = "?";
+                    if (first.SourceIndex >= 0 && first.SourceIndex < module.Sources.Count)
+                    {
+                        SourceText text = module.Sources[first.SourceIndex];
+                        int line = 0;
+                        while (line + 1 < text.LineCount && text.GetLineStart(line + 1) <= first.Span.Start)
+                            line++;
+                        where = text.FilePath + ":" + (line + 1).ToString(CultureInfo.InvariantCulture);
+                    }
+                    map.Append(JsFunctionEmitter.FunctionName(id)).Append('\t').Append(f.Name).Append('\t').Append(where).Append('\n');
+                }
+                File.WriteAllText(mapPath, map.ToString());
+            }
             foreach ((int id, TypedFunction function) in typed.OrderBy(entry => entry.Key))
             {
                 string? body = EmitBody(context, function, function.Function.EntryPoint, function.EndPoint, topLevel: false);
@@ -150,6 +172,8 @@ public static class FletWebCompiler
                 functions.Append("){\n").Append(body).Append("}\n");
             }
             string? topLevel = EmitBody(context, typedInitializer, 0, initializerEnd, topLevel: true);
+            // @compute functions: compiled to WebAssembly, their names rebound to it (Wasm/WasmComputeBuild.cs).
+            string? computeBridge = Wasm.WasmComputeBuild.Build(module, host, typed, ReportCompute);
 
             StringBuilder wrappers = new();
             List<string> exportList = [];
@@ -190,6 +214,7 @@ public static class FletWebCompiler
             }
             output.Append(context.CellDeclarations());
             output.Append(functions);
+            output.Append(computeBridge);
             output.Append(wrappers);
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
@@ -329,6 +354,13 @@ public static class FletWebCompiler
             start = Math.Clamp(start, 0, text.Length);
             length = Math.Clamp(length, 0, text.Length - start);
             _diagnostics.Add(new Diagnostic(code, message, text.FilePath, new TextSpan(start, length), text.GetPosition(start)));
+        }
+
+        private void ReportCompute(string code, string message, int sourceIndex, TextSpan span, bool warning)
+        {
+            Report(code, message, sourceIndex, span.Start, span.Length);
+            if (warning)
+                _diagnostics[^1] = _diagnostics[^1] with { Severity = FletDiagnosticSeverity.Warning };
         }
 
         private void ReportLine(string code, string message, int line)

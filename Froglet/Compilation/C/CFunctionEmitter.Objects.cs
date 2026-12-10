@@ -1570,8 +1570,10 @@ internal sealed partial class CFunctionEmitter
     /// callee's C type and each followed by a comma. A struct `this` is passed by pointer; an argument whose
     /// contract it may not satisfy is checked first, with the virtual machine's FLET2005.
     /// </summary>
+    /// <param name="dispatch">For a call through a method table: every function the slot may hold, and the variable
+    /// holding the one the receiver runs; an argument is checked against that function's own contract.</param>
     private bool TryRenderArguments(int callee, FlowState state, int first, int skip, out string? arguments,
-        out FletCFallbackReason? reason)
+        out FletCFallbackReason? reason, (IReadOnlyCollection<int> Targets, string Method)? dispatch = null)
     {
         arguments = null;
         reason = null;
@@ -1598,25 +1600,28 @@ internal sealed partial class CFunctionEmitter
                 continue;
             }
 
-            FletParameterInfo info = module.Functions[callee].Parameters[argument];
             IlValueType argumentType = Effective(state, slot);
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
-            if (!info.IsReference && (info.RuntimeTypeName ?? info.TypeName) is { } contract &&
-                IsDynamicValue(argumentType) && !StaticallySatisfies(argumentType, contract) &&
-                contract != FletTypeFacts.Any + "?")
+            if (dispatch is { } table && table.Targets.Count > 1)
             {
-                if (checkTable(contract) is not { } table)
+                // The contract of the function the receiver runs: one guarded check per function of the slot.
+                foreach (int target in table.Targets.Order())
                 {
-                    reason = FletCFallbackReason.UnsupportedType(contract, $"parameter '{info.Name}'");
-                    return false;
+                    string? guard = calleeName(target) is { } targetName
+                        ? $"{table.Method} == (FrogletMethod){targetName}"
+                        : null;
+                    if (guard is null || !TryEmitParameterCheck(module.Functions[target].Parameters[argument],
+                            argumentType, value!, guard, out reason))
+                    {
+                        reason ??= ObjectsUnsupported("a method whose function the C backend could not name");
+                        return false;
+                    }
                 }
-                _body.Append("    if (!").Append(objects!.AcceptsExpression(contract, table, value!)).AppendLine(") {");
-                _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Parameter '").Append(info.Name)
-                    .Append("' expects '").Append(contract.Replace("\"", "\\\"", StringComparison.Ordinal)).AppendLine("'.\");");
-                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
-                _body.AppendLine("    }");
             }
+            else if (!TryEmitParameterCheck(module.Functions[callee].Parameters[argument], argumentType, value!, null,
+                         out reason))
+                return false;
             if (!TryConvert(value!, argumentType, parameters[argument], out string? converted, out reason))
                 return false;
             if (ConversionCanFail(argumentType, parameters[argument]))
@@ -1624,6 +1629,34 @@ internal sealed partial class CFunctionEmitter
             rendered.Append(converted).Append(", ");
         }
         arguments = rendered.ToString();
+        return true;
+    }
+
+    /// <summary>
+    /// The check of an argument against a parameter's contract, with the virtual machine's FLET2005, when the
+    /// argument's type does not already satisfy it; under <paramref name="guard"/> when it is given.
+    /// </summary>
+    private bool TryEmitParameterCheck(FletParameterInfo info, IlValueType argumentType, string value, string? guard,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (info.IsReference || (info.RuntimeTypeName ?? info.TypeName) is not { } contract ||
+            !IsDynamicValue(argumentType) || StaticallySatisfies(argumentType, contract) ||
+            contract == FletTypeFacts.Any + "?")
+            return true;
+        if (checkTable(contract) is not { } table)
+        {
+            reason = FletCFallbackReason.UnsupportedType(contract, $"parameter '{info.Name}'");
+            return false;
+        }
+        _body.Append("    if (");
+        if (guard is not null)
+            _body.Append(guard).Append(" && ");
+        _body.Append('!').Append(objects!.AcceptsExpression(contract, table, value)).AppendLine(") {");
+        _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Parameter '").Append(info.Name)
+            .Append("' expects '").Append(contract.Replace("\"", "\\\"", StringComparison.Ordinal)).AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
         return true;
     }
 
@@ -1846,12 +1879,12 @@ internal sealed partial class CFunctionEmitter
         // Before the arguments' checks: the virtual machine counts the arguments on entering the method, before
         // any parameter contract.
         EmitOtherArityChecks(receiver, methodName, argumentCount, otherArity);
-        if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? rest, out reason))
-            return false;
 
         if (targets.Count == 1 && !anyMissing && staticClass is not null &&
             allWithName.All(definition => candidates.Contains(definition)))
         {
+            if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? directArguments, out reason))
+                return false;
             // Every class the receiver can be runs the same function: a direct call, after the check the
             // virtual machine's dispatch amounts to — which `this` has already passed (IsThisOf).
             if (!IsThisOf(receiverDepth, staticClass.Id))
@@ -1866,17 +1899,23 @@ internal sealed partial class CFunctionEmitter
                 _body.AppendLine("    }");
             }
             return TryEmitCallResult(index, state, receiverDepth, representative,
-                $"{calleeName(representative)}({receiver}, {rest}status)", out reason);
+                $"{calleeName(representative)}({receiver}, {directArguments}status)", out reason);
         }
 
         int selector = objects!.Selector(methodName, argumentCount,
             $"{returnType}({string.Join(", ", parameterTypes!)})", targets);
         string method = $"m{index}";
         Declare(method, "FrogletMethod", owned: false);
-        // Every class has the method: only the receiver's kind can fail, so the table entry needs no test.
+        // Every class has the method: only the receiver's kind can fail, so the table entry needs no test. The
+        // method is found before its arguments are checked, as the virtual machine enters the receiver's own method
+        // and checks that method's parameters: BigInt.plus and Decimal.plus share the slot, and an argument is
+        // checked against the contract of the one the receiver runs, never of the first of them.
         _body.Append("    ").Append(method).Append(everyClassHasIt ? " = froglet_method_at(" : " = froglet_method_of(")
             .Append(receiver).Append(", ").Append(selector).AppendLine(", status);");
         EmitStatusCheck();
+        if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? rest, out reason,
+                targets.Count > 1 ? (targets, method) : null))
+            return false;
         string pointerType = $"{returnType} (*)({string.Join(", ", parameterTypes!)}, FrogletStatus *)";
         return TryEmitCallResult(index, state, receiverDepth, representative,
             $"(({pointerType}){method})({receiver}, {rest}status)", out reason);

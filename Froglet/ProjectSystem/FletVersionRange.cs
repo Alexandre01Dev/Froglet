@@ -96,6 +96,10 @@ public sealed class FletVersionRange
     public bool IsSatisfiedBy(FletSemanticVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
+        // A folder package without a version (FletPathDependencies.ImplicitVersion) is what any range that takes every
+        // version asks for: a folder dependency's own range is "*".
+        if (version.ToString() == FletPathDependencies.ImplicitVersion)
+            return Text is "*" or "x" or "X";
         foreach (Comparator[] alternative in _alternatives)
         {
             bool all = true;

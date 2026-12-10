@@ -118,6 +118,7 @@ The script's `data-channel` attribute names the channel (it is kept by the rewri
 | `console` (default) | `froglet: message <channel> <payload>` on the console | — |
 | `none` | dropped | — |
 | `post` | `postMessage({froglet: "send", channel, payload}, origin)` to the parent frame or the opener | a `message` event from `data-origin` (the page's origin by default) carrying `{froglet: "message", channel, payload}` |
+| `frame:<id>` | `postMessage({froglet: "message", channel, payload}, origin)` to the window of the page's `<iframe id="<id>">` (nothing when there is none) | a `message` event from that iframe's window and from `data-origin` (the page's origin by default) carrying `{froglet: "send", channel, payload}`: what the iframe's page sends by `post` |
 | `fetch:<url>` | `POST <url>` with `{"channel", "payload"}` as JSON | the response: one `{"channel", "payload"}` or an array of `[channel, payload]` |
 | `ws:<url>`, `wss:<url>` | a WebSocket frame `{"channel", "payload"}` (queued until the socket opens) | each frame, read as for `fetch` |
 
@@ -281,6 +282,8 @@ The run-time errors are the VM's, with their codes:
 | `FLETJS008` | an export a page cannot call: generic, async, overloaded, or taking a `ref` parameter |
 | `FLETJS009`, `FLETJS010` | control flow or types the emitter could not rebuild (a compiler bug: please report it) |
 | `FLETJS011` | a site error: a Froglet script that names no `.flet` beside the page, a missing file, two scripts in a page |
+| `FLETJS020`, `FLETJS021` | an `@compute` function outside the compute subset, or an `@compute` misplaced ([compute.md](compute.md)) |
+| `FLETJS022` (warning), `FLETJS023` | no clang for wasm32: the `@compute` functions stay JavaScript; clang failed on their C |
 
 `frog build --lib` and `--target web` cannot be combined.
 
@@ -348,7 +351,7 @@ The two runtimes are linked by use:
   that uses no List, Map or BigInt arithmetic carries none of their code.
 - **The page runtime** (`froglet-page.js`) has optional parts between `//#if <part>` and `//#end`:
   - `timer` and `send` are kept when the logic's string constants name the effect;
-  - `post`, `fetch` and `ws` are kept when the page's `data-channel`, or one of its `data-route-` attributes, names
+  - `post` (with `frame`), `fetch` and `ws` are kept when the page's `data-channel`, or one of its `data-route-` attributes, names
     that channel;
   - `route` (inside `send`) is kept when the page has a `data-route-` attribute.
 

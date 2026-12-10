@@ -456,9 +456,10 @@ public static class FrogToolEntry
     public static string ModuleFile(string packageFolder, string package, FletPackageCommand command)
     {
         string shortName = FletPackageNaming.ShortName(package);
+        string modules = FrogPackageSources.Folder(packageFolder);
         return command.ModulePath.Length == 0
-            ? Path.Combine(packageFolder, shortName + ".flet")
-            : Path.Combine([packageFolder, shortName, .. command.ModulePath.Split('.')]) + ".flet";
+            ? Path.Combine(modules, shortName + ".flet")
+            : Path.Combine([modules, shortName, .. command.ModulePath.Split('.')]) + ".flet";
     }
 
     /// <summary>

@@ -1540,6 +1540,28 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             """));
     }
 
+    /// <summary>
+    /// findAll is linear in the text, matches included: it used to find each match's code point by scanning the
+    /// offsets from the start, so 100,000 matches cost five billion steps, far past the VM's budget of a billion
+    /// instructions (natively, 10 MB of words took longer than fifteen minutes).
+    /// </summary>
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void FindAllIsLinearInTheNumberOfMatches()
+    {
+        Assert.Equal("100000 100009\nok 0", Run("""
+            import canon.regex.{Regex, Match, compileOrNull};
+            import canon.text.{repeat};
+
+            fun kernel(n: Int): Int {
+                String text = repeat("é", 10) + repeat("x", 100000);
+                Regex x = compileOrNull("x", "") ?? Regex();
+                List<Match> all = x.findAll(text);
+                print(all.length, all[all.length - 1].start);
+                return 0;
+            }
+            """));
+    }
+
     // --------------------------------------------------------------------------- canon.math.bits and canon.crypto
     [ForeignFact(ForeignRequirement.Cargo)]
     public void WordOperationsWithoutBitOperatorsAndSha1FollowFips180()

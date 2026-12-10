@@ -5,6 +5,8 @@ How an editor shows Tadpole, pond's graph, beside the code: VS Code (`Editors/VS
 --serve`) and Tadpole's embed page. The JSON files here are the cases every side tests against. pond keeps a copy with
 their SHA-256 pinned, so a change here must reach it too.
 
+Version 2 (`../protocol-v2`) adds the flows a host sends Tadpole to draw (Kassina); it keeps every rule here.
+
 ## 1. Starting the server
 
 ```text

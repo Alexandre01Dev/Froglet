@@ -636,6 +636,7 @@ public sealed class WebBuildTests
         Assert.Equal(["send"], FletWebSite.PartsUsedBy(["a\nsend\tb"]));
         Assert.Empty(FletWebSite.PartsUsedBy(["timers", "resend\t"]));
         Assert.Equal("ws", FletWebSite.ChannelPart("wss://example.org/socket"));
+        Assert.Equal("frame", FletWebSite.ChannelPart("frame:vue"));
     }
 
     [Fact]
@@ -645,7 +646,7 @@ public sealed class WebBuildTests
         using MemoryStream compressed = new();
         using (GZipStream gzip = new(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
             gzip.Write(full);
-        Assert.True(compressed.Length < 3456, $"froglet-page.js with every part is {compressed.Length} bytes gzipped.");
+        Assert.True(compressed.Length < 3520, $"froglet-page.js with every part is {compressed.Length} bytes gzipped.");
     }
 
     [Fact]

@@ -1815,7 +1815,7 @@ internal sealed class SourceModuleGraphBuilder
         TextSpan pathSpan = default)
     {
         owner = module.Package;
-        string root = owner?.RootDirectory ?? _sourceRoot!;
+        string root = owner?.SourceDirectory ?? _sourceRoot!;
         // A per-platform file (name.ios.flet, name.phone.flet, name.native.flet, name.web.flet) stands for the module
         // in the program of the platforms it covers (FROGLET_SPEC.md §15.4.4); a component file (name.fletx) when the
         // module has no .flet file.
@@ -1889,7 +1889,7 @@ internal sealed class SourceModuleGraphBuilder
         // The package's files sit under its short name: frogengine.paged_map.codecs and the old paged_map.codecs both
         // read <root>/paged_map/codecs.flet.
         return TryResolvePlatformFile(
-            ModuleBasePath(FletInstalledPackageSet.ModuleBasePath(target.RootDirectory, target.Name, segments.Skip(consumed))), module,
+            ModuleBasePath(FletInstalledPackageSet.ModuleBasePath(target.SourceDirectory, target.Name, segments.Skip(consumed))), module,
             segments, pathSpan.Length > 0 ? pathSpan : span, out path);
     }
 

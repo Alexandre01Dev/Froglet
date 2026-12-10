@@ -54,7 +54,14 @@ internal sealed partial class Parser
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
             int start = Current.Position;
+            _computeModifierAt = start;
             StatementSyntax statement = ParseStatement();
+            if (_pendingComputeAnnotation is { } compute)
+            {
+                // compute fun f(...): the annotation @compute, placed before the function it marks.
+                statements.Add(compute);
+                _pendingComputeAnnotation = null;
+            }
             RefuseAnnotatedExternBlock(statements, statement);
             AddModuleStatement(statements, statement);
 
@@ -131,6 +138,14 @@ internal sealed partial class Parser
 
         if (Current.Kind == SyntaxKind.AtToken)
             return ParseAnnotationStatement();
+
+        if (IsComputeFunctionStart())
+        {
+            SyntaxToken compute = NextToken();
+            _pendingComputeAnnotation = new AnnotationStatementSyntax(
+                new SyntaxToken(SyntaxKind.AtToken, compute.Position, string.Empty), [compute], null, [], null);
+            return ParseStatement();
+        }
 
         if (TryParseExtensionStatement(memberContext: false, out StatementSyntax? extensionStatement))
             return extensionStatement!;
@@ -313,9 +328,29 @@ internal sealed partial class Parser
             closeBraceToken);
     }
 
+    /// <summary>
+    /// <c>compute</c> is a contextual word, as <c>async</c> is: before <c>fun</c> at the top of a module
+    /// (<c>compute fun f</c>, <c>export compute fun f</c>) it marks the function as <c>@compute</c> does
+    /// (Docs/froglet/compute.md); anywhere else it is an ordinary name. The parser turns it into that annotation,
+    /// so nothing after it (the bytecode included) sees a difference between the two spellings.
+    /// </summary>
+    private bool IsComputeFunctionStart() =>
+        Current.Position == _computeModifierAt && Current.Kind == SyntaxKind.IdentifierToken &&
+        Current.Text == ComputeWord && Peek(1).Kind == SyntaxKind.FunKeyword;
+
+    private const string ComputeWord = "compute";
+
+    /// <summary>Where a module-level statement (or the declaration after its <c>export</c>) starts: the one place <c>compute</c> is a modifier.</summary>
+    private int _computeModifierAt = -1;
+
+    /// <summary>The <c>@compute</c> a <c>compute fun</c> stands for, which the module's statement loop adds before the function.</summary>
+    private AnnotationStatementSyntax? _pendingComputeAnnotation;
+
     private ExportDeclarationSyntax ParseExportDeclaration()
     {
         SyntaxToken exportKeyword = MatchToken(SyntaxKind.ExportKeyword);
+        if (exportKeyword.Position == _computeModifierAt)
+            _computeModifierAt = Current.Position;
         StatementSyntax declaration = ParseStatement();
         return new ExportDeclarationSyntax(exportKeyword, declaration);
     }

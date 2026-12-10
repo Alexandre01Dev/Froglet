@@ -218,6 +218,8 @@ const $nn=v=>v===null||v===undefined?$E("FLET3304","The receiver of a page call 
 // plug-in elements created or moved in, no children for script, style or frame elements, attribute names of 256
 // characters at most, the root never emptied (textContent, replaceChildren: its head and body stay); listeners and timers that
 // report a failure on the console instead of stopping the page; timers bounded. __froglet is the page runtime's way in.
+// A text, an attribute or a style written as it already is touches nothing: a list rendered again whose items are
+// the same leaves the browser no style to recalculate (a badly written page stays fast).
 //# fl E S
 const $fl=(()=>{
 const W=new WeakMap,T=new Set,MT=4096,F=[],K=new WeakMap;let KN=0;
@@ -246,9 +248,9 @@ send(c,p){const h=globalThis.froglet;if(h&&typeof h.send=="function")h.send(Stri
 onMessage(f){if(typeof f!="function")$E("FLET2028","A message listener must be a function.");F.push(f);return null},
 message(c,p){for(const f of F.slice())run(f,[c,p]);return null},
 create(d,t){if(typeof t!="string"||!/^[A-Za-z][A-Za-z0-9-]*$/.test(t))refuse(`'${t}' is not an element name.`);if(BT.test(t))refuse(`A ${t.toLowerCase()} element cannot be created.`);return d.createElement(t)},
-text(e,v){own(e);if(BP.test(e.nodeName))refuse(`The text of a ${e.nodeName.toLowerCase()} element cannot be set.`);e.textContent=v;return v},
+text(e,v){own(e);if(BP.test(e.nodeName))refuse(`The text of a ${e.nodeName.toLowerCase()} element cannot be set.`);const c=e.childNodes;if(!(c&&c.length===1&&c[0].nodeType===3&&c[0].data===v))e.textContent=v;return v},
 empty(e){own(e).replaceChildren();return null},
-setAttribute(e,n,v){attr(n,v);e.setAttribute(n,v);return null},
+setAttribute(e,n,v){attr(n,v);if(!e.getAttribute||e.getAttribute(n)!==v)e.setAttribute(n,v);return null},
 toggleAttribute(e,n,f){attr(n,"");return f===undefined?e.toggleAttribute(n):e.toggleAttribute(n,f)},
 append(p,n){parent(p).append(typeof n=="string"?n:node(n));return null},
 appendChild(p,n){parent(p).appendChild(node(n));return n},
@@ -273,7 +275,7 @@ element(t){return t instanceof Element?t:t instanceof Node&&t.parentElement?t.pa
 active(d){const a=d.activeElement;return a&&a!==d.body?a:null},
 closest(e,s){return e.closest?e.closest(s):null},
 matches(e,s){return e.matches?e.matches(s):false},
-setStyle(s,p,v){if(typeof p!="string"||!CP.test(p)||p.length>256)refuse(`'${p}' is not a CSS property.`);css(String(v));s.setProperty(p,v);return null},
+setStyle(s,p,v){if(typeof p!="string"||!CP.test(p)||p.length>256)refuse(`'${p}' is not a CSS property.`);css(String(v));if(!s.getPropertyValue||s.getPropertyValue(p)!==String(v)||s.getPropertyPriority(p)!=="")s.setProperty(p,v);return null},
 log(v){console.log(v instanceof Node||v instanceof Event?v:$S(v));return null},
 error(v){console.error(v instanceof Node||v instanceof Event?v:$S(v));return null}
 };

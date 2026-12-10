@@ -644,7 +644,7 @@ public sealed class FletExtensionLowerer
     }
 
     /// <summary>The annotations the compiler itself understands, which no extension package declares.</summary>
-    private static bool IsBuiltInAnnotation(string name) => name is "allow" or "symbol" or "platform";
+    private static bool IsBuiltInAnnotation(string name) => name is "allow" or "symbol" or "platform" or "compute";
 
     private void ApplyAnnotations(
         IReadOnlyList<AnnotationStatementSyntax> annotations,
@@ -659,6 +659,7 @@ public sealed class FletExtensionLowerer
             // @allow is a built-in diagnostic directive, not a feature annotation. It is parsed
             // and validated by FletAllowAnnotationProcessor and removed at this lowering boundary.
             // @symbol names the C symbol of an export; only frog build --lib reads it (FletCLibraryExports).
+            // @compute marks a function the web build also compiles to WebAssembly (Froglet.Js/Web/Wasm, compute.md).
             if (IsBuiltInAnnotation(annotation.QualifiedName))
                 continue;
 

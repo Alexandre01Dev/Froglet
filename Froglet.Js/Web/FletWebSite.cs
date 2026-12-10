@@ -36,12 +36,13 @@ public static partial class FletWebSite
         Shake(JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-page.js"), ["effects", "timer", "send", "files", "route", .. CHANNELS]);
 
     /// <summary>The channels other than the console a page may name (data-channel), each a part of the runtime.</summary>
-    private static readonly string[] CHANNELS = ["post", "fetch", "ws"];
+    private static readonly string[] CHANNELS = ["post", "frame", "fetch", "ws"];
 
     /// <summary>The part of the page runtime a page's data-channel needs, or null for the console's and none's.</summary>
     public static string? ChannelPart(string? channel) =>
         channel is null ? null
         : channel == "post" ? "post"
+        : channel.StartsWith("frame:", StringComparison.Ordinal) ? "frame"
         : channel.StartsWith("fetch:", StringComparison.Ordinal) ? "fetch"
         : channel.StartsWith("ws:", StringComparison.Ordinal) || channel.StartsWith("wss:", StringComparison.Ordinal) ? "ws"
         : null;
