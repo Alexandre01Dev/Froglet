@@ -74,3 +74,18 @@ code), with std.fs and std.env, for the Windows platform whatever machine writes
 
 FletVm runs natively (Froglet's C backend) in the bootstrap by default when a C compiler is there: on its own virtual
 machine tier it would interpret an interpreter, far too slowly for a 4 MB compiler.
+
+## D9. The port catches up with C# where the newly compared files show it behind
+
+Once FLETSH04 and FLETSH02 no longer hid them, 57 repository files and 16 test literals compiled differently in the
+port. Two C# features were missing from it, and are now ported in Froglet (no C# compiler change):
+
+- Imported modules' own variables (C# commit 25307c25, then ac6e93de): an imported module may declare non-ref
+  variables; they become hidden globals (`$local:` names), set before the entry runs, constant initializers first.
+  Compilation/SourceModuleGraph.flet (isModuleLevelStatement) and Compilation/BytecodeCompiler.flet.
+- FLET1725: an import of a module Froglet ships but the host does not provide (std.env on a host without it) is
+  reported as such, not as a missing file. The surface lists the bundled catalog (`bundledModule` lines: module,
+  package, platforms), which only C# can read; SourceModuleGraph.notProvidedHere writes C#'s message.
+
+This is the rule for the compiler from now on: C# stays the bootstrap compiler, and the port follows it where it is
+behind; new compiler work goes into the Froglet sources.

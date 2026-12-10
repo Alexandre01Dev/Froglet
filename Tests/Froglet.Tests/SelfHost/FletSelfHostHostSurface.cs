@@ -167,6 +167,20 @@ internal static class FletSelfHostHostSurface
         // Their names, so that the port reports FLETSH04 for those modules only and resolves any other as a file.
         foreach (string name in host.GeneratedModuleProviders.Keys.Order(StringComparer.Ordinal))
             Line(text, ["generatedModule", name]);
+        // The modules Froglet ships (FletBundledCatalog.Shipped), with their package and its platforms: an import of
+        // one the host does not provide is FLET1725 (SourceModuleGraph.NotProvidedHere), not a missing file.
+        IReadOnlyDictionary<string, Froglet.ProjectSystem.Bundled.FletBundledPackage> byModule =
+            (IReadOnlyDictionary<string, Froglet.ProjectSystem.Bundled.FletBundledPackage>)typeof(
+                    Froglet.ProjectSystem.Bundled.FletBundledCatalog)
+                .GetField("_byModule", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(Froglet.ProjectSystem.Bundled.FletBundledCatalog.Shipped)!;
+        foreach (string module in byModule.Keys.Order(StringComparer.Ordinal))
+        {
+            Froglet.ProjectSystem.Bundled.FletBundledPackage package = byModule[module];
+            List<string> fields = ["bundledModule", module, package.Name];
+            AddList(fields, package.Platforms);
+            Line(text, fields);
+        }
         return text.ToString();
     }
 

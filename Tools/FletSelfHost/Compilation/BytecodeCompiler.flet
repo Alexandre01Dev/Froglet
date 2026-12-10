@@ -53,6 +53,8 @@ export class BytecodeCompiler {
     var globalNames: List<String> = [];
     var scopes: List<Map<String, VariableSymbol>> = [];
     var deferredScopes: List<List<ExpressionSyntax>> = [];
+    /// _compilingImportedModuleVariables: an imported module's own variables are hidden globals ($local: names).
+    var compilingImportedModuleVariables: Bool = false;
     /// _modules, keyed by the SourceModule's sourceIndex (C# keys the dictionary by the module object).
     var modules: Map<Int, ModuleState> = {};
     var functionBuilders: List<FunctionBuilder> = [];
@@ -189,19 +191,36 @@ export class BytecodeCompiler {
             }
         }
 
-        for (sourceModule in this.sourceGraph.modules) {
-            if (sourceModule.isEntry) {
-                continue;
-            }
-            this.setCurrentModule(this.moduleStateOf(sourceModule));
-            this.scopes.add(this.currentModule.globalScope);
-            for (statement in sourceModule.syntaxTree.root.statements) {
-                StatementSyntax unwrapped = BytecodeCompiler.unwrapExport(statement);
-                if (unwrapped is ClassDeclarationSyntax classDeclaration) {
-                    this.compileClassDeclaration(classDeclaration);
+        // A module's own variables (never exported) are set before the entry runs, each module after those it
+        // imports: their slots are hidden globals, as a block's are. Those whose value is a constant (0, "", [], {})
+        // are set first, all modules' together, before any call (C#: GlobalTypesForFunctions of the web and C backends).
+        for (constants in [true, false]) {
+            for (sourceModule in this.sourceGraph.modules) {
+                if (sourceModule.isEntry) {
+                    continue;
                 }
+                this.setCurrentModule(this.moduleStateOf(sourceModule));
+                this.scopes.add(this.currentModule.globalScope);
+                List<ExpressionSyntax> moduleDeferred = [];
+                this.deferredScopes.add(moduleDeferred);
+                this.compilingImportedModuleVariables = true;
+                for (statement in sourceModule.syntaxTree.root.statements) {
+                    StatementSyntax unwrapped = BytecodeCompiler.unwrapExport(statement);
+                    if (unwrapped is ClassDeclarationSyntax classDeclaration) {
+                        if (!constants) {
+                            this.compileClassDeclaration(classDeclaration);
+                        }
+                    } else if (statement is VariableDeclarationSyntax moduleVariable) {
+                        if (BytecodeCompiler.isConstantInitializer(moduleVariable.initializer) == constants) {
+                            this.compileStatement(moduleVariable);
+                        }
+                    }
+                }
+                this.compilingImportedModuleVariables = false;
+                this.emitDeferredScope(this.deferredScopes[this.deferredScopes.length - 1]);
+                this.deferredScopes.removeAt(this.deferredScopes.length - 1);
+                this.popScope();
             }
-            this.popScope();
         }
 
         this.setCurrentModule(this.moduleStateOf(this.sourceGraph.entry));
@@ -615,11 +634,38 @@ export class BytecodeCompiler {
         Bool isTopLevel = this.scopes.length == 1;
         VariableSymbol symbol = VariableSymbol(slot, isReadOnly, VariableStorage.Global, typeName, inferredTypeName, false, knownLengthUnit);
         currentScope[name] = symbol;
-        this.globalNames.add(if (isTopLevel) name else "$local:${slot}:${name}");
+        this.globalNames.add(if (isTopLevel && !this.compilingImportedModuleVariables) name else "$local:${slot}:${name}");
         if (this.loopContexts.length > 0) {
             this.reserveFreshLoopCell(symbol, variable.span(), true);
         }
         this.emitOp(OpCode.StoreGlobal, slot, variable.span());
+    }
+
+    /// IsConstantInitializer: a literal, a negated literal, or a list or map of those.
+    static fun isConstantInitializer(value: ExpressionSyntax?): Bool {
+        if (value is LiteralExpressionSyntax) {
+            return true;
+        }
+        if (value is UnaryExpressionSyntax unary) {
+            return unary.operatorToken.kind == SyntaxKind.MinusToken && unary.operand is LiteralExpressionSyntax;
+        }
+        if (value is ListExpressionSyntax list) {
+            for (element in list.elements) {
+                if (!BytecodeCompiler.isConstantInitializer(element)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (value is MapExpressionSyntax map) {
+            for (entry in map.entries) {
+                if (!BytecodeCompiler.isConstantInitializer(entry.key) || !BytecodeCompiler.isConstantInitializer(entry.value)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     fun compileVariableInitializer(variable: VariableDeclarationSyntax): String {

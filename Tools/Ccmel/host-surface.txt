@@ -1007,3 +1007,33 @@ generatedModule	std.streams
 generatedModule	std.sync
 generatedModule	std.system
 generatedModule	std.workers
+bundledModule	codec	std.codec	0
+bundledModule	fory	std.fory	0
+bundledModule	http	std.http	0
+bundledModule	nativemath	std.math	0
+bundledModule	nativememory	std.memory	0
+bundledModule	nativeplatform	std.platform	0
+bundledModule	nativeproject	std.project	0
+bundledModule	nativesystem	std.system	0
+bundledModule	std	std.core	0
+bundledModule	std.actors	std.actors	0
+bundledModule	std.cli	std.cli	3	windows	macos	linux
+bundledModule	std.codec	std.codec	0
+bundledModule	std.dom	std.dom	0
+bundledModule	std.env	std.env	5	windows	macos	linux	android	ios
+bundledModule	std.fory	std.fory	0
+bundledModule	std.fs	std.fs	4	windows	macos	linux	android
+bundledModule	std.http	std.http	0
+bundledModule	std.json	std.json	0
+bundledModule	std.math	std.math	0
+bundledModule	std.memory	std.memory	0
+bundledModule	std.permissions	std.permissions	0
+bundledModule	std.platform	std.platform	0
+bundledModule	std.process	std.process	4	windows	macos	linux	android
+bundledModule	std.project	std.project	0
+bundledModule	std.streams	std.streams	0
+bundledModule	std.sync	std.sync	0
+bundledModule	std.system	std.system	0
+bundledModule	std.trace	std.trace	0
+bundledModule	std.workers	std.workers	0
+bundledModule	webplatform	std.platform	0
