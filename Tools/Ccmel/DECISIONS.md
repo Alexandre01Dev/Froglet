@@ -153,3 +153,20 @@ FletVm native), too long to run after every change. bootstrap.sh now has three m
 
 FletVm is 7 to 8 times slower than the C# VM on this load (43 min against about 6), although faster on
 FletVm/bench/mixed.flet (COMPARISON.md): finding and removing that cost is the next piece of work.
+
+## D14. FletVm keeps the clock but refuses the workers
+
+On 2026-12-10 seven concurrency programs arrived in the corpus (15348a19), and FletVm refused three of them for want
+of std.sleep (async-sleep-timers, sync-semaphore-channel) and std.Worker (workers-channels). The clock is ported:
+std.now, std.sleep, the timers (deadline order, then creation) and Future.cancel, as FletVirtualMachine.Timers.cs has
+them. They are cooperative and run on the machine's one thread, so they change nothing of what a sandboxed run may
+reach. The workers stay refused (FLETVM02), and FletVmParityTests lists example-workers-move and workers-channels as
+expected refusals. Workers are a host facility a sandboxed mod does not get. A port that ran each worker's function to
+its end inside Worker.spawn was written and passed the corpus, and it was dropped for that reason. Its diff is kept
+outside the repository, in H:\ccmel-prof\worker-port-2026-12-10.patch.
+
+What bounds a sleep: the instruction budget (FLET5001) counts instructions, and a sleep waits without running any, so
+a budget does not bound the wall time of `await sleep(1h)`. The sandbox that matters, a `lowering-code` handler,
+runs on the C# virtual machine with the pure part of std only (FletFrogletLowering: no clock, no workers), so a
+handler that calls sleep is refused before it runs. FletVm has no sandbox mode of its own; if it ever runs such
+handlers, it must be given the same pure host, which has no std.sleep.
