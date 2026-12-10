@@ -506,7 +506,7 @@ public sealed class LanguageFeatures
                     }
 
                     Declaration? typeDecl = fileDeclarations
-                        .FirstOrDefault(candidate => AutoImportHelper.IsTypeDeclaration(candidate.Kind) &&
+                        .FirstOrDefault(candidate => candidate.Kind is DeclarationKind.Class or DeclarationKind.Struct or DeclarationKind.Interface or DeclarationKind.Record or DeclarationKind.Enum &&
                                                      string.Equals(candidate.Name, baseType, StringComparison.Ordinal))
                         ?? FindImportedDeclaration(tree, baseType, workspace, filePath);
                     if (typeDecl is not null)
