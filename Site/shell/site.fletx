@@ -6,6 +6,8 @@ include std.dom;
 include "docs.moss" as s;
 import gen.current.{pageId, pageTitle, pageLevel, titleOf, diagPage};
 import gen.current.{exampleFiles, exampleText, exampleExpected, exampleRunsOff, exampleReason};
+import frogengine.ribbit.ui.codeblock.{CodeBlockOptions, CodeBlockView};
+import frogengine.ribbit.core.coderun.{CodeFile};
 import gen.current.{section, railKicker, railPages, railLabel, headings, headingId};
 import gen.current.{chapterKicker, prevPage, nextPage, prevHint, nextHint, readTime};
 import gen.current.{partNumerals, partTitle, partBlurb, partChapters, chapterNumber, chapterBranch, shortTitle};
@@ -203,46 +205,47 @@ export fun Planned(children: List<Node>): Node {
     </aside>;
 }
 
-// One file of code as the page shows it. This is where Ribbit's <CodeBlock> (read-only, edit on click, its own
-// highlighting) will take over once the site's frog builds Ribbit: the <pre> stays as what the page shows before
-// its script runs, and what the build checks.
-fun codeBlock(file: String, text: String): Node {
-    return <pre class={s.exampleCode} data-file={file} data-codeblock="froglet"><code>{text}</code></pre>;
+// Code on a page is Ribbit's <CodeBlock> (frogengine.ribbit, docs/INTEGRATION.md § 11 of the ribbit repository): a
+// <pre> coloured by Ribbit's tokenizer, that a click, Enter or "Edit" turns into Ribbit's editor; "Reset" puts the
+// page's code back. Its markup is the code runner's (figure[data-coderun="2"], pre[data-file], pre[data-expected]),
+// and "Run" sends the files on the page's channel coderun: where the page is served with a runner, the output comes
+// back under the code; elsewhere the block keeps the expected output, which the site's build checked by running it.
+// The block sets its colours inline ("doc": paper, ink, green); the dark theme overrides them in fonts/fonts.css.
+fun options(id: String, files: List<CodeFile>, expected: String): CodeBlockOptions {
+    const o = CodeBlockOptions();
+    o.id = id;
+    o.files = files;
+    o.expected = expected;
+    o.locale = "en";
+    o.theme = "doc";
+    o.timeoutMs = 4000;   // no runner answers yet on a static copy of the site: say so after 4 s, not 20
+    return o;
 }
 
-// The file the example's header names: its main file, and how many others it has.
-fun headName(id: String): String {
-    var files: List<String> = exampleFiles(id);
-    if (files.length == 0) {
-        return "main.flet";
-    }
-    if (files.length == 1) {
-        return files[0];
-    }
-    return files[0] + " + " + str(files.length - 1) + " more";
-}
-
-// A runnable example: the folder examples/<id>/ (main.flet, other files, example.json). The markup is the code
-// runner's (data-coderun="2"): its script makes the Run button work where the page is served with a run origin;
-// elsewhere the page shows the code and the output, which the site's build checked by running it.
+// A runnable example: the folder examples/<id>/ (main.flet, other files as tabs, example.json).
 export fun Example(id: String): Node {
-    return <figure class={s.example} data-coderun="2" data-example={id} data-run={exampleRunsOff(id)} data-reason={exampleReason(id)}>
-        <div class={s.exampleHead}>
-            <span>{headName(id)}</span>
-            {if (exampleRunsOff(id) == null) <button class={s.runButton} type="button" data-coderun-run="" disabled="" title="Runs where the page is served with the code runner">▶ Run</button>}
-            {if (exampleRunsOff(id) != null) <span class={s.notRun}>Not run here</span>}
-        </div>
-        {for (file in exampleFiles(id)) key(file) <div class={s.exampleFile}>{if (exampleFiles(id).length > 1) <p class={s.fileName}>{file}</p>}{codeBlock(file, exampleText(id, file))}</div>}
-        <div class={s.outputBlock}>
-            <p class={s.outputLabel}>{if (exampleRunsOff(id) != null) "Not run: " + (exampleReason(id) ?? "") else "Output"}</p>
-            <pre class={s.output} data-expected="">{exampleExpected(id)}</pre>
-        </div>
-    </figure>;
+    var files: List<CodeFile> = [];
+    for (file in exampleFiles(id)) {
+        files.add(CodeFile(name: file, text: exampleText(id, file)));
+    }
+    const o = options(id, files, exampleExpected(id));
+    if (exampleRunsOff(id) != null) {
+        o.run = false;
+        o.reason = exampleReason(id) ?? "";
+    }
+    return CodeBlockView(o).root;
 }
 
-// Code shown but not run: a command line, a manifest, a fragment. Its text is a string, written with \n.
+// Code shown but not run: a command line, a manifest, a fragment. Its text is a string, written with a backslash n. A command
+// (it starts with frog, $ or >) is plain text; anything else is coloured as Froglet.
 export fun Code(text: String): Node {
-    return <pre class={s.code} data-codeblock="text"><code>{text}</code></pre>;
+    const o = options("", [CodeFile(name: "main.flet", text: text)], "");
+    o.run = false;
+    const t = text.trim();
+    if (t.startsWith("frog ") || t.startsWith("$ ") || t.startsWith("> ") || t.startsWith("dotnet ") || t.startsWith("git ")) {
+        o.language = "plaintext";
+    }
+    return CodeBlockView(o).root;
 }
 
 // ---- the home page: the book's cover

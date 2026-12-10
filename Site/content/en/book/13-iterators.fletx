@@ -4,7 +4,7 @@ import site.{Page, Lead, Example, Code, Margin, Recap, Try};
 import site.{Diag, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/12-lambdas"]} upcoming="feat/iterator-chains">
+    return <Page needs={["book/12-lambdas"]}>
         <Lead>
             You have written this loop a hundred times: walk a list, keep some of the items, turn each one into
             something else, add them up. Froglet lets you say what you want and writes the loop for you, with the

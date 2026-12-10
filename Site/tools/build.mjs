@@ -268,6 +268,10 @@ const stage = path.join(site, ".stage", String(process.pid));
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(stage, "shell", "gen"), { recursive: true });
 fs.copyFileSync(path.join(site, "project.pad"), path.join(stage, "project.pad"));
+// The lock pins the packages the shell imports (frogengine.ribbit, for <CodeBlock>); the folder .frog/ holds them
+// when frog installs into the project.
+if (fs.existsSync(path.join(site, "frog.lock"))) fs.copyFileSync(path.join(site, "frog.lock"), path.join(stage, "frog.lock"));
+if (fs.existsSync(path.join(site, ".frog"))) fs.cpSync(path.join(site, ".frog"), path.join(stage, ".frog"), { recursive: true });
 for (const name of fs.readdirSync(path.join(site, "shell"))) {
     if (fs.statSync(path.join(site, "shell", name)).isFile() && name !== "page.html") fs.copyFileSync(path.join(site, "shell", name), path.join(stage, "shell", name));
 }

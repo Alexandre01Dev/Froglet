@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "requires": {
+    "frogengine.ribbit": "git+file:///C:/Users/Alexandre/develop/ribbit@f8405b402c00be5dbbb4493f722f13f7ee45f9b7"
+  },
+  "packages": {
+    "frogengine.ribbit": {
+      "version": "0.1.0",
+      "integrity": "sha256:6b116b6e312543573f62ab6919f880aa2fcb1ec56f7a632580061ac7beb619b2",
+      "froglet": "0.1",
+      "dependencies": {},
+      "source": "git+file:///C:/Users/Alexandre/develop/ribbit@f8405b402c00be5dbbb4493f722f13f7ee45f9b7",
+      "commit": "f8405b402c00be5dbbb4493f722f13f7ee45f9b7"
+    }
+  }
+}

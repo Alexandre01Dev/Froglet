@@ -4,7 +4,7 @@ import site.{Page, Example, Note, Warning, Term, Xref, Code};
 import site.{Lead, Margin};
 
 export fun App(): Node {
-    return <Page needs={["book/11-collections"]} upcoming="feat/iterator-chains">
+    return <Page needs={["book/11-collections"]}>
         <Lead>
             A lambda is a small function written where it is used, without a name: <code>s -&gt; s * 2</code> takes <code>s</code> and gives back <code>s * 2</code>. You hand it to another function, keep it in a variable
             or a list, and call it later. This chapter shows how to write one, then what it remembers of the place it

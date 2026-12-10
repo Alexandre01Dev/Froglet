@@ -1,1 +1,1 @@
-{ "id": "book/13-iterators/changed-source", "expectExit": 1, "expectCodes": ["FLET2504"], "run": false, "reason": "Lambdas and iterator chains are on the branch feat/iterator-chains: run with its frog when the site was built" }
+{ "id": "book/13-iterators/changed-source", "expectExit": 2, "expectCodes": ["FLET2504"] }
