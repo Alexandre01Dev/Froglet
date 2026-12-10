@@ -1,0 +1,24 @@
+// §10.3: sleep orders by deadline then creation; cancel stops a timer.
+async fun tick(name: String, delay: Duration): Void {
+    await sleep(delay);
+    print("tick", name);
+}
+
+async fun main(): Void {
+    var started = now();
+    var slow = tick("slow", 30ms);
+    var fast = tick("fast", 5ms);
+    var same1 = tick("same-1", 15ms);
+    var same2 = tick("same-2", 15ms);
+    var never = sleep(1s);
+    print("cancelled", never.cancel(), never.cancel());
+    await slow;
+    await fast;
+    await same1;
+    await same2;
+    print("waited", now() - started >= 30ms);
+    await sleep(0s);
+    print("zero sleep done");
+}
+
+main().detach();

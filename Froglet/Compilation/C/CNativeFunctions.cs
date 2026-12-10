@@ -53,6 +53,10 @@ internal static class CNativeFunctions
         // now(): the seconds of a monotonic clock since its first reading, as a Duration (a Float), in froglet-rt.c.
         Runtime.FletTypeFacts.TryGetNumericType(Runtime.FletTypeFacts.Float, out Runtime.FletNumericType? seconds);
         Register("std.now", 0, new Native([], IlValueType.FromNumeric(seconds!), "froglet_clock_now", TakesStatus: false));
+        // sleep(duration): a Future the runtime's timers complete (froglet-rt.c, Futures).
+        Register("std.sleep", 1, new Native([IlValueType.FromNumeric(seconds!)],
+            IlValueType.FromDynamic(Runtime.FletTypeFacts.MakeFutureType(Runtime.FletTypeFacts.Void)), "froglet_std_sleep",
+            TakesStatus: true));
     }
 
     /// <summary>

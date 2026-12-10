@@ -61,6 +61,9 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.ArrowToken)
         {
             SyntaxToken arrow = NextToken();
+            if (IsThinArrowBlock(arrow))
+                return new AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
+                    ParseLambdaBlockBody(), arrow, null, asyncKeyword);
             return new AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
                 null, arrow, ParseExpression(), asyncKeyword);
         }

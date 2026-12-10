@@ -116,6 +116,9 @@ internal sealed partial class CFunctionEmitter
             case OpCode.FreshLocalCell:
                 return TryEmitFreshCell(instruction.Operand, out reason);
 
+            case OpCode.FreshGlobalCell:
+                return TryEmitFreshGlobalCell(instruction.Operand, out reason);
+
             case OpCode.MakeClosure:
                 return TryEmitMakeClosure(index, instruction, depth, out reason);
 

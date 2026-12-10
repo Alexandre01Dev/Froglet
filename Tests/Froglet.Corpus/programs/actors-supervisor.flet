@@ -1,0 +1,34 @@
+// §10.4: std.actors: typed mailboxes, call, a supervisor restarting a failed actor.
+import std.actors.{ ActorRef, Reply, Supervisor, Strategy, spawn, send, call, answer, stop, restartCount, lookup, registered }
+
+enum Counter { Add(Int), Get(Reply<Int>), Fail }
+
+async fun count(total: Int, message: Counter): Int {
+    match (message) {
+        Counter.Add(n) => { return total + n; }
+        Counter.Get(reply) => { answer(reply, total); return total; }
+        Counter.Fail => { throw Error("Boom", "asked to fail"); }
+    }
+}
+
+async fun get(counter: ActorRef<Counter>): Int {
+    Int total = await call<Counter, Int>(counter, fun(reply) => Counter.Get(reply), timeout: 1s);
+    return total;
+}
+
+async fun main(): Void {
+    var counters = Supervisor("counters", Strategy.OneForOne, maxRestarts: 3, period: 5s);
+    var counter = spawn(name: "counter", initial: 0, handle: count, supervisor: counters);
+    await send(counter, Counter.Add(2));
+    await send(counter, Counter.Add(5));
+    print("total", await get(counter));
+    await send(counter, Counter.Fail);
+    print("after restart", await get(counter), "restarts", restartCount(counter));
+    print("registered", registered());
+    print("lookup", lookup<Counter>("counter") != null);
+    await stop(counter);
+    counters.stop();
+    print("stopped");
+}
+
+main().detach();

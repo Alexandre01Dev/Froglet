@@ -18,7 +18,9 @@ internal enum JsKind
     List,
     Map,
     Record,
-    Enum
+    Enum,
+    /// <summary>An instance of a class (Definition: the class's id): a $O, compared by identity.</summary>
+    Object
 }
 
 /// <summary>
@@ -81,7 +83,31 @@ internal sealed class JsTypes(BytecodeModule module)
             if (module.Enums[index].Name == name)
                 return (JsKind.Enum, index);
         }
+        if (ClassNamed(name) is { IsInterface: false } definition)
+            return (JsKind.Object, definition.Id);
         return (JsKind.Unknown, -1);
+    }
+
+    /// <summary>The class or interface declared with the name <paramref name="name"/>, or null.</summary>
+    public FletClass? ClassNamed(string name)
+    {
+        foreach (FletClass definition in module.Classes)
+        {
+            if (string.Equals(definition.Name, name, StringComparison.Ordinal))
+                return definition;
+        }
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="name"/> names a class or an interface some class of the module implements.</summary>
+    public bool IsObjectTypeName(string name)
+    {
+        foreach (FletClass definition in module.Classes)
+        {
+            if (definition.IsAssignableTo(name))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Whether a value of static type <paramref name="type"/> always passes the test of <paramref name="name"/>.</summary>
@@ -97,6 +123,9 @@ internal sealed class JsTypes(BytecodeModule module)
             return false;
         if (inner is FletTypeFacts.Any)
             return true;
+        // An instance passes the test of its class, of a base class and of an interface it implements.
+        if (kind == JsKind.Object)
+            return module.Classes[definition].IsAssignableTo(inner);
         if (inner is FletTypeFacts.Number)
             return kind is JsKind.Int or JsKind.Float;
         (JsKind expected, int expectedDefinition) = KindOfName(inner);
@@ -179,11 +208,22 @@ internal sealed class JsTypes(BytecodeModule module)
             case JsKind.Enum:
                 useDefinition(JsKind.Enum, definition);
                 return $"v=>v instanceof $N&&v.d===N{definition}";
+            case JsKind.Object:
+                return ObjectPredicate(name);
             default:
+                if (IsObjectTypeName(name))
+                    return ObjectPredicate(name);
                 throw new JsUnsupportedException("FLETJS006",
                     $"A run-time check of the type '{Display(name)}' is not in the web build yet.");
         }
     }
+
+    /// <summary>
+    /// The test of a class or interface type: an instance ($O, whose class definition c lists in c.a the names it is
+    /// assignable to, its own, its base classes' and its interfaces').
+    /// </summary>
+    private static string ObjectPredicate(string name) =>
+        $"v=>v!==null&&typeof v==\"object\"&&v.c!==undefined&&v.c.a.has({JsText.Quote(name)})";
 
     /// <summary>A type's name as messages show it (a record's runtime key is shown by its name).</summary>
     public string Display(string name) => module.GetDisplayTypeName(name);

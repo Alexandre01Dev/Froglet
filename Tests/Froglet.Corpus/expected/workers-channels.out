@@ -1,0 +1,5 @@
+squares [1, 4, 9, 16]
+moved sum 5050
+caught WorkerFailed on purpose
+channel 45 10
+lambda 42

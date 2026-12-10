@@ -1,0 +1,30 @@
+// §10.5: std.streams: sources, operators, collect and for await.
+import std.sync.{ Received }
+import std.streams.{ Stream, Sink, streamOf, generate, push, collect, forEach, map, filter, mapAsync, take, merge }
+
+async fun main(): Void {
+    var numbers = streamOf([1, 2, 3, 4, 5, 6, 7, 8]);
+    var even = filter(numbers, fun(n: Int) => n % 2 == 0);
+    var labels = map(even, fun(n: Int) => "#${n}");
+    print(str(await collect(take(labels, 3))));
+    var generated = generate(fun(sink: Sink<Int>) {
+        for (i in 0..5) { await push(sink, i * i); }
+    });
+    var squares = [];
+    await forEach(generated, fun(n) { squares.add(n); });
+    print("squares", squares);
+    var slow = mapAsync(streamOf([3, 1, 2]), fun(n: Int): Int {
+        await sleep(n * 1ms);
+        return n * 100;
+    }, 3);
+    print("mapAsync", str(await collect(slow)));
+    var merged = await collect(merge([streamOf([1, 2]), streamOf([3])]));
+    var sum = 0;
+    for (n in merged) { sum = sum + n; }
+    print("merged", merged.length, sum);
+    var total = 0;
+    for await (n in streamOf([10, 20, 30])) { total = total + n; }
+    print("for await", total);
+}
+
+main().detach();
