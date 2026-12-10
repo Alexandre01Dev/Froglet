@@ -1,30 +1,33 @@
-# `@compute`: numeric functions compiled to WebAssembly in the web build
+# `compute fun`: numeric functions compiled to WebAssembly in the web build
 
 `frog build --target web` compiles Froglet to JavaScript ([web.md](web.md)). For a function that only computes
-on numbers (a layout, a physics step, a hash), mark it `@compute`: the web build also compiles it to
+on numbers (a layout, a physics step, a hash), write `compute fun`: the web build also compiles it to
 WebAssembly, and the page calls that version. The rest of the module (UI, DOM, the page runtime) stays
 JavaScript.
 
 ```froglet
 include std.math as math;
 
-@compute
-fun dist(ax: Float, ay: Float, bx: Float, by: Float): Float {
+compute fun dist(ax: Float, ay: Float, bx: Float, by: Float): Float {
     return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
 }
 
-@compute
-fun relax(xs: List<Float>, ys: List<Float>, rounds: Int): Float { ... }
+compute fun relax(xs: List<Float>, ys: List<Float>, rounds: Int): Float { ... }
 ```
 
 ## Syntax
 
-`@compute` is an annotation, written on the line above a top-level `fun`, like `@symbol` or `@platform`. It is
-not a keyword: the grammar, the self-hosted parser and the bytecode are unchanged. The compiler drops the
-annotation before it writes bytecode, so a module compiles to the same instructions, constants and native ids with
-or without it. It takes no argument (`FLETJS021`), and it cannot go on an async, extern or generic function.
+Write `compute` before `fun`: `compute fun f(...)`, or `export compute fun f(...)`. `compute` is a
+contextual word, like `async`: it acts only before `fun` at the top of a module. Anywhere else it is an ordinary
+name, so a function or a variable called `compute` still compiles. The annotation `@compute`, on the line above
+the `fun`, means exactly the same thing. The parser turns `compute fun` into that annotation, so nothing after
+the parser can tell the two apart.
 
-On every other target (the VM, IL, native C, `frog build --lib`), `@compute` does nothing: the function is an
+The compiler drops the annotation before it writes bytecode, so a module compiles to the same instructions,
+constants and native ids with or without `compute`. The self-hosted compiler's sources, which do not use it, are
+unaffected. `@compute` takes no argument (`FLETJS021`), and it cannot go on an async, extern or generic function.
+
+On every other target (the VM, IL, native C, `frog build --lib`), `compute` does nothing: the function is an
 ordinary function.
 
 ## The compute subset

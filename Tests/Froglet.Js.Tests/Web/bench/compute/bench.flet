@@ -40,8 +40,7 @@ fun layoutJ(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, roun
     return energy;
 }
 
-@compute
-fun layoutW(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, rounds: Int): Float {
+compute fun layoutW(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, rounds: Int): Float {
     var energy = 0.0;
     const n = len(xs);
     for (r in 0..rounds) {
@@ -82,15 +81,13 @@ fun layoutW(xs: List<Float>, ys: List<Float>, ea: List<Int>, eb: List<Int>, roun
 
 // A tiny scalar function: the call's own cost.
 fun distJ(ax: Float, ay: Float, bx: Float, by: Float): Float { return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
-@compute
-fun distW(ax: Float, ay: Float, bx: Float, by: Float): Float { return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
+compute fun distW(ax: Float, ay: Float, bx: Float, by: Float): Float { return math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
 
 // A scalar loop kernel (no list): integer hashing.
 fun mixJ(n: Int): Int { var h = 17; for (i in 0..n) { h = (h * 31 + i) % 1000003; }
     return h;
 }
-@compute
-fun mixW(n: Int): Int { var h = 17; for (i in 0..n) { h = (h * 31 + i) % 1000003; }
+compute fun mixW(n: Int): Int { var h = 17; for (i in 0..n) { h = (h * 31 + i) % 1000003; }
     return h;
 }
 
@@ -98,8 +95,7 @@ fun mixW(n: Int): Int { var h = 17; for (i in 0..n) { h = (h * 31 + i) % 1000003
 fun sumJ(xs: List<Float>): Float { var s = 0.0; for (i in 0..len(xs)) { s = s + xs[i]; }
     return s;
 }
-@compute
-fun sumW(xs: List<Float>): Float { var s = 0.0; for (i in 0..len(xs)) { s = s + xs[i]; }
+compute fun sumW(xs: List<Float>): Float { var s = 0.0; for (i in 0..len(xs)) { s = s + xs[i]; }
     return s;
 }
 

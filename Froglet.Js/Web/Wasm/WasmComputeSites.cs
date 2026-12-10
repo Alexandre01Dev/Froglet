@@ -23,8 +23,8 @@ internal static class WasmComputeSites
         for (int source = 0; source < module.Sources.Count; source++)
         {
             SourceText text = module.Sources[source];
-            // Cheap filter: most sources have no @compute at all.
-            if (!text.ToString().Contains("@" + Annotation, StringComparison.Ordinal))
+            // Cheap filter: most sources have no @compute nor compute fun at all.
+            if (!text.ToString().Contains(Annotation, StringComparison.Ordinal))
                 continue;
             SyntaxTree tree = SyntaxTree.Parse(text);
             Collect(module, tree.Root.Statements, source, sites, report);

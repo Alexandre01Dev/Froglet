@@ -211,6 +211,39 @@ public sealed class WebComputeTests
     }
 
     [Fact]
+    public async Task ComputeBeforeFun_IsTheAnnotation()
+    {
+        string source = """
+            include std.math as math;
+            compute fun dist(a: Float, b: Float): Float {
+                if (a > b) { return a - b; }
+                return b - a;
+            }
+            export compute fun hyp(x: Float, y: Float): Float { return math.sqrt(x * x + y * y); }
+            fun compute(x: Int): Int { return x + 1; }
+            export fun main() {
+                const compute2 = compute(41);
+                print(dist(1.0, 3.5) + hyp(3.0, 4.0));
+                print(compute2);
+            }
+            """;
+        string vm = RunVmPrints(source);
+        Assert.Equal("7.5\n42\n", vm);
+        (string js, bool wasm) = Compile(source);
+        if (wasm)
+            Assert.Contains("// @compute: dist, hyp run as WebAssembly", js);
+        Run run = await RunMain(js);
+        Assert.True(run.ExitCode == 0, run.Error);
+        Assert.Equal(vm, run.Output);
+        // The same bytecode as @compute and as no mark at all.
+        const string body = "fun dist(a: Float, b: Float): Float { return a - b; }\nprint(dist(1.0, 4.0));\n";
+        BytecodeModule plain = CompileModule(body);
+        BytecodeModule keyword = CompileModule("compute " + body);
+        Assert.Equal(plain.Instructions.Select(i => (i.OpCode, i.Operand, i.Operand2)),
+            keyword.Instructions.Select(i => (i.OpCode, i.Operand, i.Operand2)));
+    }
+
+    [Fact]
     public async Task AModuleConstant_IsReadAsItsLiteral()
     {
         string source = """
