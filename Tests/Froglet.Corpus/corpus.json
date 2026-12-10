@@ -943,6 +943,14 @@
       "source": "Docs/froglet/iterators.md",
       "il": "match",
       "expectedErrorCode": "FLET2504"
+    },
+    {
+      "id": "structs-value-copy",
+      "path": "programs/structs-value-copy.flet",
+      "entry": "script",
+      "expected": "expected/structs-value-copy.out",
+      "source": "FROGLET_SPEC.md (backend parity: a struct is a value)",
+      "il": "match"
     }
   ]
 }

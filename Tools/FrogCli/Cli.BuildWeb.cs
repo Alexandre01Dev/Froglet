@@ -60,7 +60,9 @@ internal sealed partial class Cli
             throw new FrogPackageException($"Nothing to build at '{DisplayPath(input)}': give a site folder or a .flet file.");
         if (!input.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(input))
             throw new CliUsageException($"'{DisplayPath(input)}' is not a Froglet file (.flet, .fletx) nor a site folder.");
-        FletWebCompilationResult module = FletWebCompiler.CompileFile(input, FletWebCompiler.CreateHost(SourceModuleProviders()));
+        // --entry: the function called after the top-level code, as frog run --entry calls it on every other backend.
+        FletWebCompilationResult module = FletWebCompiler.CompileFile(input, FletWebCompiler.CreateHost(SourceModuleProviders()),
+            _args.Value("entry"));
         int moduleErrors = PrintDiagnostics(module.Diagnostics);
         if (!module.IsSuccess)
         {

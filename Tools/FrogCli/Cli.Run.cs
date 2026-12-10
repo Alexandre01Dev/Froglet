@@ -461,9 +461,9 @@ internal sealed partial class Cli
     /// </summary>
     private async Task<(string? Binary, int ExitCode)> BuildNativeProgram(RunContext run, TracyBuild? tracy)
     {
+        // The entry is what the virtual machine and IL start from: the module's top-level code, then the function
+        // --entry or the manifest's startup names, if any. A `main` is not called unless one of them names it.
         string? function = run.EntryFunction;
-        if (function is null && DeclaresMain(run.Module))
-            function = "main";
         if (function is not null)
         {
             Froglet.Bytecode.FletFunction? declared = run.Module.Functions.FirstOrDefault(candidate => candidate.Name == function);
@@ -590,12 +590,6 @@ internal sealed partial class Cli
 
         return (binary, 0);
     }
-
-    /// <summary>Whether the entry file itself declares a parameterless <c>main</c>.</summary>
-    private static bool DeclaresMain(Froglet.Bytecode.BytecodeModule module) =>
-        module.Functions.Any(candidate => candidate.Name == "main" &&
-            candidate.EntryPoint >= 0 && candidate.EntryPoint < module.Instructions.Count &&
-            module.Instructions[candidate.EntryPoint].SourceIndex == 0);
 
     /// <summary>
     /// Where the C backend stopped, as " in 'f' at line 12" — the line when the instruction is in the entry file — or
