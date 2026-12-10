@@ -26,215 +26,227 @@ function	21	std.http	escapeHtml	std.http.escapeHtml	1	1	0	1	\N	0	None	1	String	0
 function	22	std.dom	document	std.dom.document	0	0	0	1	\N	1	None	1	Document	0	0	0
 function	23	std.dom	window	std.dom.window	0	0	0	1	\N	1	None	1	Window	0	0	0
 function	24	std.dom	console	std.dom.console	0	0	0	1	\N	1	None	1	Console	0	0	0
-function	25	std.dom	setTimeout	std.dom.setTimeout	2	2	0	1	\N	0	None	1	Int	0	0	2	callback	Any	0	0	ms	Int	0	0
-function	26	std.dom	setInterval	std.dom.setInterval	2	2	0	1	\N	0	None	1	Int	0	0	2	callback	Any	0	0	ms	Int	0	0
-function	27	std.dom	clearTimeout	std.dom.clearTimeout	1	1	0	1	\N	0	None	1	Void	0	0	1	id	Int	0	0
-function	28	std.dom	clearInterval	std.dom.clearInterval	1	1	0	1	\N	0	None	1	Void	0	0	1	id	Int	0	0
-function	29	std.dom	send	std.dom.send	2	2	0	1	\N	0	None	1	Void	0	0	2	channel	String	0	0	payload	String	0	0
-function	30	std.dom	onMessage	std.dom.onMessage	1	1	0	1	\N	0	None	1	Void	0	0	1	listener	Any	0	0
-function	31	std.dom	bind	std.dom.bind	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	value	Any	0	0
-function	32	std.dom	list	std.dom.list	4	4	0	1	\N	0	None	1	Void	0	0	4	parent	Element	0	0	items	Any	0	0	key	Any	0	0	render	Any	0	0
-function	33	std.dom	__bindJson	std.dom.__bindJson	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	json	String	0	0
-function	34	std.dom	__nodeKey	std.dom.__nodeKey	1	1	0	1	\N	0	None	1	String	0	0	1	node	Element	0	0
-function	35	std.dom	$Document.getElementById	std.dom.$Document.getElementById	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Document	0	0	id	String	0	0
-function	36	std.dom	$Document.querySelector	std.dom.$Document.querySelector	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Document	0	0	selectors	String	0	0
-function	37	std.dom	$Document.querySelectorAll	std.dom.$Document.querySelectorAll	2	2	0	1	\N	0	None	1	List<Element>	0	0	2	receiver	Document	0	0	selectors	String	0	0
-function	38	std.dom	$Document.createElement	std.dom.$Document.createElement	2	2	0	1	\N	0	None	1	Element	0	0	2	receiver	Document	0	0	tagName	String	0	0
-function	39	std.dom	$Document.createTextNode	std.dom.$Document.createTextNode	2	2	0	1	\N	0	None	1	Text	0	0	2	receiver	Document	0	0	data	String	0	0
-function	40	std.dom	$Document.createDocumentFragment	std.dom.$Document.createDocumentFragment	1	1	0	1	\N	0	None	1	DocumentFragment	0	0	1	receiver	Document	0	0
-function	41	std.dom	$Document.body	std.dom.$Document.body	1	1	0	1	\N	0	None	1	Element	0	0	1	receiver	Document	0	0
-function	42	std.dom	$Document.documentElement	std.dom.$Document.documentElement	1	1	0	1	\N	0	None	1	Element	0	0	1	receiver	Document	0	0
-function	43	std.dom	$Document.title	std.dom.$Document.title	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Document	0	0
-function	44	std.dom	$Document.title=	std.dom.$Document.title=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Document	0	0	value	String	0	0
-function	45	std.dom	$Document.activeElement	std.dom.$Document.activeElement	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Document	0	0
-function	46	std.dom	$Document.addEventListener	std.dom.$Document.addEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Document	0	0	type	String	0	0	listener	Any	0	0
-function	47	std.dom	$Document.removeEventListener	std.dom.$Document.removeEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Document	0	0	type	String	0	0	listener	Any	0	0
-function	48	std.dom	$Element.textContent	std.dom.$Element.textContent	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
-function	49	std.dom	$Element.textContent=	std.dom.$Element.textContent=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
-function	50	std.dom	$Element.id	std.dom.$Element.id	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
-function	51	std.dom	$Element.id=	std.dom.$Element.id=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
-function	52	std.dom	$Element.className	std.dom.$Element.className	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
-function	53	std.dom	$Element.className=	std.dom.$Element.className=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
-function	54	std.dom	$Element.tagName	std.dom.$Element.tagName	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
-function	55	std.dom	$Element.getAttribute	std.dom.$Element.getAttribute	2	2	0	1	\N	0	None	1	String?	0	0	2	receiver	Element	0	0	name	String	0	0
-function	56	std.dom	$Element.setAttribute	std.dom.$Element.setAttribute	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Element	0	0	name	String	0	0	value	String	0	0
-function	57	std.dom	$Element.removeAttribute	std.dom.$Element.removeAttribute	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	name	String	0	0
-function	58	std.dom	$Element.hasAttribute	std.dom.$Element.hasAttribute	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	name	String	0	0
-function	59	std.dom	$Element.toggleAttribute	std.dom.$Element.toggleAttribute	2	3	0	1	\N	0	None	1	Bool	0	0	3	receiver	Element	0	0	name	String	0	0	force	Bool	1	0
-function	60	std.dom	$Element.classList	std.dom.$Element.classList	1	1	0	1	\N	0	None	1	DOMTokenList	0	0	1	receiver	Element	0	0
-function	61	std.dom	$Element.style	std.dom.$Element.style	1	1	0	1	\N	0	None	1	CSSStyleDeclaration	0	0	1	receiver	Element	0	0
-function	62	std.dom	$Element.append	std.dom.$Element.append	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Any	0	0
-function	63	std.dom	$Element.appendChild	std.dom.$Element.appendChild	2	2	0	1	\N	0	None	1	Node	0	0	2	receiver	Element	0	0	node	Node	0	0
-function	64	std.dom	$Element.prepend	std.dom.$Element.prepend	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Any	0	0
-function	65	std.dom	$Element.remove	std.dom.$Element.remove	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
-function	66	std.dom	$Element.replaceChildren	std.dom.$Element.replaceChildren	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
-function	67	std.dom	$Element.insertBefore	std.dom.$Element.insertBefore	3	3	0	1	\N	0	None	1	Node	0	0	3	receiver	Element	0	0	node	Node	0	0	child	Node?	0	0
-function	68	std.dom	$Element.replaceWith	std.dom.$Element.replaceWith	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Node	0	0
-function	69	std.dom	$Element.before	std.dom.$Element.before	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Node	0	0
-function	70	std.dom	$Element.after	std.dom.$Element.after	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Node	0	0
-function	71	std.dom	$Element.querySelector	std.dom.$Element.querySelector	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Element	0	0	selectors	String	0	0
-function	72	std.dom	$Element.querySelectorAll	std.dom.$Element.querySelectorAll	2	2	0	1	\N	0	None	1	List<Element>	0	0	2	receiver	Element	0	0	selectors	String	0	0
-function	73	std.dom	$Element.closest	std.dom.$Element.closest	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Element	0	0	selectors	String	0	0
-function	74	std.dom	$Element.matches	std.dom.$Element.matches	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	selectors	String	0	0
-function	75	std.dom	$Element.parentElement	std.dom.$Element.parentElement	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
-function	76	std.dom	$Element.children	std.dom.$Element.children	1	1	0	1	\N	0	None	1	List<Element>	0	0	1	receiver	Element	0	0
-function	77	std.dom	$Element.firstElementChild	std.dom.$Element.firstElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
-function	78	std.dom	$Element.lastElementChild	std.dom.$Element.lastElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
-function	79	std.dom	$Element.nextElementSibling	std.dom.$Element.nextElementSibling	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
-function	80	std.dom	$Element.previousElementSibling	std.dom.$Element.previousElementSibling	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
-function	81	std.dom	$Element.childElementCount	std.dom.$Element.childElementCount	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	82	std.dom	$Element.cloneNode	std.dom.$Element.cloneNode	2	2	0	1	\N	0	None	1	Element	0	0	2	receiver	Element	0	0	deep	Bool	0	0
-function	83	std.dom	$Element.content	std.dom.$Element.content	1	1	0	1	\N	0	None	1	DocumentFragment	0	0	1	receiver	Element	0	0
-function	84	std.dom	$Element.dataset	std.dom.$Element.dataset	1	1	0	1	\N	0	None	1	DOMStringMap	0	0	1	receiver	Element	0	0
-function	85	std.dom	$Element.value	std.dom.$Element.value	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
-function	86	std.dom	$Element.value=	std.dom.$Element.value=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
-function	87	std.dom	$Element.checked	std.dom.$Element.checked	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Element	0	0
-function	88	std.dom	$Element.checked=	std.dom.$Element.checked=	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	value	Bool	0	0
-function	89	std.dom	$Element.disabled	std.dom.$Element.disabled	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Element	0	0
-function	90	std.dom	$Element.disabled=	std.dom.$Element.disabled=	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	value	Bool	0	0
-function	91	std.dom	$Element.hidden	std.dom.$Element.hidden	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Element	0	0
-function	92	std.dom	$Element.hidden=	std.dom.$Element.hidden=	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	value	Bool	0	0
-function	93	std.dom	$Element.focus	std.dom.$Element.focus	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
-function	94	std.dom	$Element.blur	std.dom.$Element.blur	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
-function	95	std.dom	$Element.scrollIntoView	std.dom.$Element.scrollIntoView	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
-function	96	std.dom	$Element.scrollTop	std.dom.$Element.scrollTop	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	97	std.dom	$Element.scrollTop=	std.dom.$Element.scrollTop=	2	2	0	1	\N	0	None	1	Int	0	0	2	receiver	Element	0	0	value	Int	0	0
-function	98	std.dom	$Element.scrollLeft	std.dom.$Element.scrollLeft	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	99	std.dom	$Element.scrollLeft=	std.dom.$Element.scrollLeft=	2	2	0	1	\N	0	None	1	Int	0	0	2	receiver	Element	0	0	value	Int	0	0
-function	100	std.dom	$Element.clientWidth	std.dom.$Element.clientWidth	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	101	std.dom	$Element.clientHeight	std.dom.$Element.clientHeight	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	102	std.dom	$Element.offsetLeft	std.dom.$Element.offsetLeft	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	103	std.dom	$Element.offsetTop	std.dom.$Element.offsetTop	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	104	std.dom	$Element.offsetWidth	std.dom.$Element.offsetWidth	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	105	std.dom	$Element.offsetHeight	std.dom.$Element.offsetHeight	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
-function	106	std.dom	$Element.getBoundingClientRect	std.dom.$Element.getBoundingClientRect	1	1	0	1	\N	0	None	1	DOMRect	0	0	1	receiver	Element	0	0
-function	107	std.dom	$DOMRect.left	std.dom.$DOMRect.left	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	108	std.dom	$DOMRect.x	std.dom.$DOMRect.x	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	109	std.dom	$DOMRect.top	std.dom.$DOMRect.top	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	110	std.dom	$DOMRect.y	std.dom.$DOMRect.y	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	111	std.dom	$DOMRect.width	std.dom.$DOMRect.width	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	112	std.dom	$DOMRect.height	std.dom.$DOMRect.height	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	113	std.dom	$DOMRect.right	std.dom.$DOMRect.right	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	114	std.dom	$DOMRect.bottom	std.dom.$DOMRect.bottom	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
-function	115	std.dom	$Element.addEventListener	std.dom.$Element.addEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Element	0	0	type	String	0	0	listener	Any	0	0
-function	116	std.dom	$Element.removeEventListener	std.dom.$Element.removeEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Element	0	0	type	String	0	0	listener	Any	0	0
-function	117	std.dom	$DOMTokenList.add	std.dom.$DOMTokenList.add	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DOMTokenList	0	0	token	String	0	0
-function	118	std.dom	$DOMTokenList.remove	std.dom.$DOMTokenList.remove	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DOMTokenList	0	0	token	String	0	0
-function	119	std.dom	$DOMTokenList.toggle	std.dom.$DOMTokenList.toggle	2	3	0	1	\N	0	None	1	Bool	0	0	3	receiver	DOMTokenList	0	0	token	String	0	0	force	Bool	1	0
-function	120	std.dom	$DOMTokenList.contains	std.dom.$DOMTokenList.contains	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	DOMTokenList	0	0	token	String	0	0
-function	121	std.dom	$DOMTokenList.replace	std.dom.$DOMTokenList.replace	3	3	0	1	\N	0	None	1	Bool	0	0	3	receiver	DOMTokenList	0	0	token	String	0	0	newToken	String	0	0
-function	122	std.dom	$DOMStringMap.get	std.dom.$DOMStringMap.get	2	2	0	1	\N	0	None	1	String?	0	0	2	receiver	DOMStringMap	0	0	name	String	0	0
-function	123	std.dom	$DOMStringMap.set	std.dom.$DOMStringMap.set	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	DOMStringMap	0	0	name	String	0	0	value	String	0	0
-function	124	std.dom	$DOMStringMap.delete	std.dom.$DOMStringMap.delete	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DOMStringMap	0	0	name	String	0	0
-function	125	std.dom	$DOMStringMap.has	std.dom.$DOMStringMap.has	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	DOMStringMap	0	0	name	String	0	0
-function	126	std.dom	$Text.data	std.dom.$Text.data	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Text	0	0
-function	127	std.dom	$Text.data=	std.dom.$Text.data=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Text	0	0	value	String	0	0
-function	128	std.dom	$Text.textContent	std.dom.$Text.textContent	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Text	0	0
-function	129	std.dom	$Text.textContent=	std.dom.$Text.textContent=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Text	0	0	value	String	0	0
-function	130	std.dom	$Text.remove	std.dom.$Text.remove	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Text	0	0
-function	131	std.dom	$Text.parentElement	std.dom.$Text.parentElement	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Text	0	0
-function	132	std.dom	$Node.remove	std.dom.$Node.remove	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Node	0	0
-function	133	std.dom	$DocumentFragment.textContent	std.dom.$DocumentFragment.textContent	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	DocumentFragment	0	0
-function	134	std.dom	$DocumentFragment.append	std.dom.$DocumentFragment.append	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DocumentFragment	0	0	node	Any	0	0
-function	135	std.dom	$DocumentFragment.prepend	std.dom.$DocumentFragment.prepend	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DocumentFragment	0	0	node	Any	0	0
-function	136	std.dom	$DocumentFragment.replaceChildren	std.dom.$DocumentFragment.replaceChildren	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	DocumentFragment	0	0
-function	137	std.dom	$DocumentFragment.querySelector	std.dom.$DocumentFragment.querySelector	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	DocumentFragment	0	0	selectors	String	0	0
-function	138	std.dom	$DocumentFragment.querySelectorAll	std.dom.$DocumentFragment.querySelectorAll	2	2	0	1	\N	0	None	1	List<Element>	0	0	2	receiver	DocumentFragment	0	0	selectors	String	0	0
-function	139	std.dom	$DocumentFragment.children	std.dom.$DocumentFragment.children	1	1	0	1	\N	0	None	1	List<Element>	0	0	1	receiver	DocumentFragment	0	0
-function	140	std.dom	$DocumentFragment.firstElementChild	std.dom.$DocumentFragment.firstElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	DocumentFragment	0	0
-function	141	std.dom	$DocumentFragment.lastElementChild	std.dom.$DocumentFragment.lastElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	DocumentFragment	0	0
-function	142	std.dom	$DocumentFragment.childElementCount	std.dom.$DocumentFragment.childElementCount	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DocumentFragment	0	0
-function	143	std.dom	$DocumentFragment.cloneNode	std.dom.$DocumentFragment.cloneNode	2	2	0	1	\N	0	None	1	DocumentFragment	0	0	2	receiver	DocumentFragment	0	0	deep	Bool	0	0
-function	144	std.dom	$CSSStyleDeclaration.setProperty	std.dom.$CSSStyleDeclaration.setProperty	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	CSSStyleDeclaration	0	0	property	String	0	0	value	String	0	0
-function	145	std.dom	$CSSStyleDeclaration.removeProperty	std.dom.$CSSStyleDeclaration.removeProperty	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	CSSStyleDeclaration	0	0	property	String	0	0
-function	146	std.dom	$CSSStyleDeclaration.getPropertyValue	std.dom.$CSSStyleDeclaration.getPropertyValue	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	CSSStyleDeclaration	0	0	property	String	0	0
-function	147	std.dom	$Event.type	std.dom.$Event.type	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Event	0	0
-function	148	std.dom	$Event.target	std.dom.$Event.target	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Event	0	0
-function	149	std.dom	$Event.currentTarget	std.dom.$Event.currentTarget	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Event	0	0
-function	150	std.dom	$Event.key	std.dom.$Event.key	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Event	0	0
-function	151	std.dom	$Event.code	std.dom.$Event.code	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Event	0	0
-function	152	std.dom	$Event.shiftKey	std.dom.$Event.shiftKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
-function	153	std.dom	$Event.ctrlKey	std.dom.$Event.ctrlKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
-function	154	std.dom	$Event.altKey	std.dom.$Event.altKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
-function	155	std.dom	$Event.metaKey	std.dom.$Event.metaKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
-function	156	std.dom	$Event.clientX	std.dom.$Event.clientX	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
-function	157	std.dom	$Event.clientY	std.dom.$Event.clientY	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
-function	158	std.dom	$Event.button	std.dom.$Event.button	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
-function	159	std.dom	$Event.deltaY	std.dom.$Event.deltaY	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
-function	160	std.dom	$Event.preventDefault	std.dom.$Event.preventDefault	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Event	0	0
-function	161	std.dom	$Event.stopPropagation	std.dom.$Event.stopPropagation	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Event	0	0
-function	162	std.dom	$Event.data	std.dom.$Event.data	1	1	0	1	\N	0	None	1	String?	0	0	1	receiver	Event	0	0
-function	163	std.dom	$Event.detail	std.dom.$Event.detail	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
-function	164	std.dom	$Event.repeat	std.dom.$Event.repeat	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
-function	165	std.dom	$Event.deltaX	std.dom.$Event.deltaX	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
-function	166	std.dom	$Window.innerWidth	std.dom.$Window.innerWidth	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Window	0	0
-function	167	std.dom	$Window.innerHeight	std.dom.$Window.innerHeight	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Window	0	0
-function	168	std.dom	$Window.addEventListener	std.dom.$Window.addEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Window	0	0	type	String	0	0	listener	Any	0	0
-function	169	std.dom	$Window.removeEventListener	std.dom.$Window.removeEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Window	0	0	type	String	0	0	listener	Any	0	0
-function	170	std.dom	$Console.log	std.dom.$Console.log	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Console	0	0	value	Any	0	0
-function	171	std.dom	$Console.error	std.dom.$Console.error	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Console	0	0	value	Any	0	0
-function	172	std.json	decode	std.json.decode	2	2	0	1	\N	0	None	1	T	0	1	T	1	text	Any	0	0
-function	173	std.json	encode	std.json.encode	2	2	0	1	\N	0	None	1	String	0	1	T	1	value	T	0	0
-function	174	std.json	parse	std.json.parse	1	1	0	1	\N	0	None	1	Json	0	0	1	text	String	0	0
-function	175	std.json	tryParse	std.json.tryParse	1	1	0	1	\N	0	None	1	Json?	0	0	1	text	String	0	0
-function	176	std.json	quote	std.json.quote	1	1	0	1	\N	0	None	1	String	0	0	1	text	String	0	0
-function	177	std.json	$Json.get	std.json.$Json.get	2	2	0	1	\N	0	None	1	Json?	0	0	2	receiver	Json	0	0	key	String	0	0
-function	178	std.json	$Json.at	std.json.$Json.at	2	2	0	1	\N	0	None	1	Json?	0	0	2	receiver	Json	0	0	index	Int	0	0
-function	179	std.json	$Json.has	std.json.$Json.has	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Json	0	0	key	String	0	0
-function	180	std.json	$Json.keys	std.json.$Json.keys	1	1	0	1	\N	0	None	1	List<String>	0	0	1	receiver	Json	0	0
-function	181	std.json	$Json.items	std.json.$Json.items	1	1	0	1	\N	0	None	1	List<Json>	0	0	1	receiver	Json	0	0
-function	182	std.json	$Json.length	std.json.$Json.length	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Json	0	0
-function	183	std.json	$Json.text	std.json.$Json.text	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Json	0	0
-function	184	std.json	$Json.int	std.json.$Json.int	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Json	0	0
-function	185	std.json	$Json.float	std.json.$Json.float	1	1	0	1	\N	0	None	1	Float	0	0	1	receiver	Json	0	0
-function	186	std.json	$Json.bool	std.json.$Json.bool	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
-function	187	std.json	$Json.isNull	std.json.$Json.isNull	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
-function	188	std.json	$Json.isString	std.json.$Json.isString	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
-function	189	std.json	$Json.isNumber	std.json.$Json.isNumber	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
-function	190	std.json	$Json.isArray	std.json.$Json.isArray	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
-function	191	std.json	$Json.isObject	std.json.$Json.isObject	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
-function	192	std.trace	mark	std.trace.mark	1	2	0	0	\N	0	None	1	Void	0	0	2	name	String	0	0	detail	String	1	0
-function	193	std.trace	measure	std.trace.measure	2	2	0	1	\N	0	None	1	Void	0	0	2	name	String	0	0	body	Any	0	0
-function	194	std.trace	report	std.trace.report	1	1	0	0	\N	0	None	1	Bool	0	0	1	reason	String	0	0
-function	195	std.trace	plot	std.trace.plot	2	2	0	0	\N	0	None	1	Void	0	0	2	name	String	0	0	value	Float	0	0
-function	196	std.trace	frame	std.trace.frame	0	1	0	0	\N	0	None	1	Void	0	0	1	name	String	1	0
-function	197	std.trace	__measureBegin	std.trace.__measureBegin	1	1	0	0	\N	0	None	1	Void	0	0	1	name	String	0	0
-function	198	std.trace	__measureEnd	std.trace.__measureEnd	0	0	0	0	\N	0	None	1	Void	0	0	0
-function	199	std.process	run	std.process.run	1	2	0	1	\N	0	None	1	Int	0	0	2	program	String	0	0	arguments	List<String>	1	0
-function	200	std.process	output	std.process.output	1	2	0	1	\N	0	None	1	String	0	0	2	program	String	0	0	arguments	List<String>	1	0
-function	201	std.fs	readText	std.fs.readText	1	1	0	1	\N	0	None	1	String	0	0	1	path	String	0	0
-function	202	std.fs	writeText	std.fs.writeText	2	2	0	1	\N	0	None	1	Void	0	0	2	path	String	0	0	text	String	0	0
-function	203	std.fs	exists	std.fs.exists	1	1	0	0	\N	0	None	1	Bool	0	0	1	path	String	0	0
-function	204	std.fs	list	std.fs.list	1	1	0	1	\N	0	None	1	List<String>	0	0	1	folder	String	0	0
-function	205	std.fs	readBytes	std.fs.readBytes	1	1	0	1	\N	0	None	1	List<UInt8>	0	0	1	path	String	0	0
-function	206	std.fs	writeBytes	std.fs.writeBytes	2	2	0	0	\N	0	None	1	Void	0	0	2	path	String	0	0	bytes	List<UInt8>	0	0
-function	207	std.env	get	std.env.get	1	1	0	1	\N	0	None	1	String?	0	0	1	name	String	0	0
-function	208	nativeplatform	name	nativeplatform.name	0	0	1	1	\N	0	None	1	String	0	0	0
-function	209	nativeplatform	form	nativeplatform.form	0	0	1	1	\N	0	None	1	String	0	0	0
-function	210	nativememory	collect	nativememory.collect	0	0	0	0	\N	0	None	1	Int	0	0	0
-function	211	nativememory	collectFor	nativememory.collectFor	1	1	0	0	\N	0	None	1	Int	0	0	1	microseconds	Int	0	0
-function	212	nativememory	bytes	nativememory.bytes	0	0	1	0	\N	0	None	1	Int	0	0	0
-function	213	nativememory	underPressure	nativememory.underPressure	0	0	1	0	\N	0	None	1	Bool	0	0	0
-function	214	nativesystem	ask	nativesystem.ask	2	2	0	1	\N	0	None	1	String	0	0	2	verb	String	0	0	argument	String	0	0
-function	215	nativesystem	available	nativesystem.available	0	0	0	0	\N	0	None	1	Bool	0	0	0
-function	216	nativeproject	ask	nativeproject.ask	2	2	0	1	\N	0	None	1	String	0	0	2	verb	String	0	0	argument	String	0	0
-function	217	nativeproject	available	nativeproject.available	0	0	0	0	\N	0	None	1	Bool	0	0	0
-function	218	nativemath	sqrt	nativemath.sqrt	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	219	nativemath	sin	nativemath.sin	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	220	nativemath	cos	nativemath.cos	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	221	nativemath	tan	nativemath.tan	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	222	nativemath	atan2	nativemath.atan2	2	2	1	0	\N	0	None	1	Float	0	0	2	y	Float	0	0	x	Float	0	0
-function	223	nativemath	exp	nativemath.exp	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	224	nativemath	log	nativemath.log	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	225	nativemath	log10	nativemath.log10	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	226	nativemath	pow	nativemath.pow	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
-function	227	nativemath	hypot	nativemath.hypot	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
-function	228	nativemath	abs	nativemath.abs	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	229	nativemath	floor	nativemath.floor	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	230	nativemath	ceil	nativemath.ceil	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	231	nativemath	round	nativemath.round	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
-function	232	nativemath	isNaN	nativemath.isNaN	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
-function	233	nativemath	isFinite	nativemath.isFinite	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
+function	25	std.dom	history	std.dom.history	0	0	0	1	\N	1	None	1	History	0	0	0
+function	26	std.dom	location	std.dom.location	0	0	0	1	\N	1	None	1	Location	0	0	0
+function	27	std.dom	setTimeout	std.dom.setTimeout	2	2	0	1	\N	0	None	1	Int	0	0	2	callback	Any	0	0	ms	Int	0	0
+function	28	std.dom	setInterval	std.dom.setInterval	2	2	0	1	\N	0	None	1	Int	0	0	2	callback	Any	0	0	ms	Int	0	0
+function	29	std.dom	clearTimeout	std.dom.clearTimeout	1	1	0	1	\N	0	None	1	Void	0	0	1	id	Int	0	0
+function	30	std.dom	clearInterval	std.dom.clearInterval	1	1	0	1	\N	0	None	1	Void	0	0	1	id	Int	0	0
+function	31	std.dom	send	std.dom.send	2	2	0	1	\N	0	None	1	Void	0	0	2	channel	String	0	0	payload	String	0	0
+function	32	std.dom	onMessage	std.dom.onMessage	1	1	0	1	\N	0	None	1	Void	0	0	1	listener	Any	0	0
+function	33	std.dom	bind	std.dom.bind	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	value	Any	0	0
+function	34	std.dom	list	std.dom.list	4	4	0	1	\N	0	None	1	Void	0	0	4	parent	Element	0	0	items	Any	0	0	key	Any	0	0	render	Any	0	0
+function	35	std.dom	__bindJson	std.dom.__bindJson	2	2	0	1	\N	0	None	1	Void	0	0	2	element	Element	0	0	json	String	0	0
+function	36	std.dom	__nodeKey	std.dom.__nodeKey	1	1	0	1	\N	0	None	1	String	0	0	1	node	Element	0	0
+function	37	std.dom	$Document.getElementById	std.dom.$Document.getElementById	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Document	0	0	id	String	0	0
+function	38	std.dom	$Document.querySelector	std.dom.$Document.querySelector	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Document	0	0	selectors	String	0	0
+function	39	std.dom	$Document.querySelectorAll	std.dom.$Document.querySelectorAll	2	2	0	1	\N	0	None	1	List<Element>	0	0	2	receiver	Document	0	0	selectors	String	0	0
+function	40	std.dom	$Document.createElement	std.dom.$Document.createElement	2	2	0	1	\N	0	None	1	Element	0	0	2	receiver	Document	0	0	tagName	String	0	0
+function	41	std.dom	$Document.createTextNode	std.dom.$Document.createTextNode	2	2	0	1	\N	0	None	1	Text	0	0	2	receiver	Document	0	0	data	String	0	0
+function	42	std.dom	$Document.createDocumentFragment	std.dom.$Document.createDocumentFragment	1	1	0	1	\N	0	None	1	DocumentFragment	0	0	1	receiver	Document	0	0
+function	43	std.dom	$Document.body	std.dom.$Document.body	1	1	0	1	\N	0	None	1	Element	0	0	1	receiver	Document	0	0
+function	44	std.dom	$Document.documentElement	std.dom.$Document.documentElement	1	1	0	1	\N	0	None	1	Element	0	0	1	receiver	Document	0	0
+function	45	std.dom	$Document.title	std.dom.$Document.title	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Document	0	0
+function	46	std.dom	$Document.title=	std.dom.$Document.title=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Document	0	0	value	String	0	0
+function	47	std.dom	$Document.activeElement	std.dom.$Document.activeElement	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Document	0	0
+function	48	std.dom	$Document.addEventListener	std.dom.$Document.addEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Document	0	0	type	String	0	0	listener	Any	0	0
+function	49	std.dom	$Document.removeEventListener	std.dom.$Document.removeEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Document	0	0	type	String	0	0	listener	Any	0	0
+function	50	std.dom	$Element.textContent	std.dom.$Element.textContent	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
+function	51	std.dom	$Element.textContent=	std.dom.$Element.textContent=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
+function	52	std.dom	$Element.id	std.dom.$Element.id	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
+function	53	std.dom	$Element.id=	std.dom.$Element.id=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
+function	54	std.dom	$Element.className	std.dom.$Element.className	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
+function	55	std.dom	$Element.className=	std.dom.$Element.className=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
+function	56	std.dom	$Element.tagName	std.dom.$Element.tagName	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
+function	57	std.dom	$Element.getAttribute	std.dom.$Element.getAttribute	2	2	0	1	\N	0	None	1	String?	0	0	2	receiver	Element	0	0	name	String	0	0
+function	58	std.dom	$Element.setAttribute	std.dom.$Element.setAttribute	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Element	0	0	name	String	0	0	value	String	0	0
+function	59	std.dom	$Element.removeAttribute	std.dom.$Element.removeAttribute	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	name	String	0	0
+function	60	std.dom	$Element.hasAttribute	std.dom.$Element.hasAttribute	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	name	String	0	0
+function	61	std.dom	$Element.toggleAttribute	std.dom.$Element.toggleAttribute	2	3	0	1	\N	0	None	1	Bool	0	0	3	receiver	Element	0	0	name	String	0	0	force	Bool	1	0
+function	62	std.dom	$Element.classList	std.dom.$Element.classList	1	1	0	1	\N	0	None	1	DOMTokenList	0	0	1	receiver	Element	0	0
+function	63	std.dom	$Element.style	std.dom.$Element.style	1	1	0	1	\N	0	None	1	CSSStyleDeclaration	0	0	1	receiver	Element	0	0
+function	64	std.dom	$Element.append	std.dom.$Element.append	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Any	0	0
+function	65	std.dom	$Element.appendChild	std.dom.$Element.appendChild	2	2	0	1	\N	0	None	1	Node	0	0	2	receiver	Element	0	0	node	Node	0	0
+function	66	std.dom	$Element.prepend	std.dom.$Element.prepend	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Any	0	0
+function	67	std.dom	$Element.remove	std.dom.$Element.remove	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
+function	68	std.dom	$Element.replaceChildren	std.dom.$Element.replaceChildren	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
+function	69	std.dom	$Element.insertBefore	std.dom.$Element.insertBefore	3	3	0	1	\N	0	None	1	Node	0	0	3	receiver	Element	0	0	node	Node	0	0	child	Node?	0	0
+function	70	std.dom	$Element.replaceWith	std.dom.$Element.replaceWith	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Node	0	0
+function	71	std.dom	$Element.before	std.dom.$Element.before	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Node	0	0
+function	72	std.dom	$Element.after	std.dom.$Element.after	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Element	0	0	node	Node	0	0
+function	73	std.dom	$Element.querySelector	std.dom.$Element.querySelector	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Element	0	0	selectors	String	0	0
+function	74	std.dom	$Element.querySelectorAll	std.dom.$Element.querySelectorAll	2	2	0	1	\N	0	None	1	List<Element>	0	0	2	receiver	Element	0	0	selectors	String	0	0
+function	75	std.dom	$Element.closest	std.dom.$Element.closest	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	Element	0	0	selectors	String	0	0
+function	76	std.dom	$Element.matches	std.dom.$Element.matches	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	selectors	String	0	0
+function	77	std.dom	$Element.parentElement	std.dom.$Element.parentElement	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
+function	78	std.dom	$Element.children	std.dom.$Element.children	1	1	0	1	\N	0	None	1	List<Element>	0	0	1	receiver	Element	0	0
+function	79	std.dom	$Element.firstElementChild	std.dom.$Element.firstElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
+function	80	std.dom	$Element.lastElementChild	std.dom.$Element.lastElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
+function	81	std.dom	$Element.nextElementSibling	std.dom.$Element.nextElementSibling	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
+function	82	std.dom	$Element.previousElementSibling	std.dom.$Element.previousElementSibling	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Element	0	0
+function	83	std.dom	$Element.childElementCount	std.dom.$Element.childElementCount	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	84	std.dom	$Element.cloneNode	std.dom.$Element.cloneNode	2	2	0	1	\N	0	None	1	Element	0	0	2	receiver	Element	0	0	deep	Bool	0	0
+function	85	std.dom	$Element.content	std.dom.$Element.content	1	1	0	1	\N	0	None	1	DocumentFragment	0	0	1	receiver	Element	0	0
+function	86	std.dom	$Element.dataset	std.dom.$Element.dataset	1	1	0	1	\N	0	None	1	DOMStringMap	0	0	1	receiver	Element	0	0
+function	87	std.dom	$Element.value	std.dom.$Element.value	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Element	0	0
+function	88	std.dom	$Element.value=	std.dom.$Element.value=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Element	0	0	value	String	0	0
+function	89	std.dom	$Element.checked	std.dom.$Element.checked	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Element	0	0
+function	90	std.dom	$Element.checked=	std.dom.$Element.checked=	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	value	Bool	0	0
+function	91	std.dom	$Element.disabled	std.dom.$Element.disabled	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Element	0	0
+function	92	std.dom	$Element.disabled=	std.dom.$Element.disabled=	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	value	Bool	0	0
+function	93	std.dom	$Element.hidden	std.dom.$Element.hidden	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Element	0	0
+function	94	std.dom	$Element.hidden=	std.dom.$Element.hidden=	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Element	0	0	value	Bool	0	0
+function	95	std.dom	$Element.focus	std.dom.$Element.focus	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
+function	96	std.dom	$Element.blur	std.dom.$Element.blur	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
+function	97	std.dom	$Element.scrollIntoView	std.dom.$Element.scrollIntoView	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Element	0	0
+function	98	std.dom	$Element.scrollTop	std.dom.$Element.scrollTop	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	99	std.dom	$Element.scrollTop=	std.dom.$Element.scrollTop=	2	2	0	1	\N	0	None	1	Int	0	0	2	receiver	Element	0	0	value	Int	0	0
+function	100	std.dom	$Element.scrollLeft	std.dom.$Element.scrollLeft	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	101	std.dom	$Element.scrollLeft=	std.dom.$Element.scrollLeft=	2	2	0	1	\N	0	None	1	Int	0	0	2	receiver	Element	0	0	value	Int	0	0
+function	102	std.dom	$Element.clientWidth	std.dom.$Element.clientWidth	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	103	std.dom	$Element.clientHeight	std.dom.$Element.clientHeight	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	104	std.dom	$Element.offsetLeft	std.dom.$Element.offsetLeft	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	105	std.dom	$Element.offsetTop	std.dom.$Element.offsetTop	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	106	std.dom	$Element.offsetWidth	std.dom.$Element.offsetWidth	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	107	std.dom	$Element.offsetHeight	std.dom.$Element.offsetHeight	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Element	0	0
+function	108	std.dom	$Element.getBoundingClientRect	std.dom.$Element.getBoundingClientRect	1	1	0	1	\N	0	None	1	DOMRect	0	0	1	receiver	Element	0	0
+function	109	std.dom	$DOMRect.left	std.dom.$DOMRect.left	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	110	std.dom	$DOMRect.x	std.dom.$DOMRect.x	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	111	std.dom	$DOMRect.top	std.dom.$DOMRect.top	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	112	std.dom	$DOMRect.y	std.dom.$DOMRect.y	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	113	std.dom	$DOMRect.width	std.dom.$DOMRect.width	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	114	std.dom	$DOMRect.height	std.dom.$DOMRect.height	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	115	std.dom	$DOMRect.right	std.dom.$DOMRect.right	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	116	std.dom	$DOMRect.bottom	std.dom.$DOMRect.bottom	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DOMRect	0	0
+function	117	std.dom	$Element.addEventListener	std.dom.$Element.addEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Element	0	0	type	String	0	0	listener	Any	0	0
+function	118	std.dom	$Element.removeEventListener	std.dom.$Element.removeEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Element	0	0	type	String	0	0	listener	Any	0	0
+function	119	std.dom	$DOMTokenList.add	std.dom.$DOMTokenList.add	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DOMTokenList	0	0	token	String	0	0
+function	120	std.dom	$DOMTokenList.remove	std.dom.$DOMTokenList.remove	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DOMTokenList	0	0	token	String	0	0
+function	121	std.dom	$DOMTokenList.toggle	std.dom.$DOMTokenList.toggle	2	3	0	1	\N	0	None	1	Bool	0	0	3	receiver	DOMTokenList	0	0	token	String	0	0	force	Bool	1	0
+function	122	std.dom	$DOMTokenList.contains	std.dom.$DOMTokenList.contains	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	DOMTokenList	0	0	token	String	0	0
+function	123	std.dom	$DOMTokenList.replace	std.dom.$DOMTokenList.replace	3	3	0	1	\N	0	None	1	Bool	0	0	3	receiver	DOMTokenList	0	0	token	String	0	0	newToken	String	0	0
+function	124	std.dom	$DOMStringMap.get	std.dom.$DOMStringMap.get	2	2	0	1	\N	0	None	1	String?	0	0	2	receiver	DOMStringMap	0	0	name	String	0	0
+function	125	std.dom	$DOMStringMap.set	std.dom.$DOMStringMap.set	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	DOMStringMap	0	0	name	String	0	0	value	String	0	0
+function	126	std.dom	$DOMStringMap.delete	std.dom.$DOMStringMap.delete	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DOMStringMap	0	0	name	String	0	0
+function	127	std.dom	$DOMStringMap.has	std.dom.$DOMStringMap.has	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	DOMStringMap	0	0	name	String	0	0
+function	128	std.dom	$Text.data	std.dom.$Text.data	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Text	0	0
+function	129	std.dom	$Text.data=	std.dom.$Text.data=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Text	0	0	value	String	0	0
+function	130	std.dom	$Text.textContent	std.dom.$Text.textContent	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Text	0	0
+function	131	std.dom	$Text.textContent=	std.dom.$Text.textContent=	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	Text	0	0	value	String	0	0
+function	132	std.dom	$Text.remove	std.dom.$Text.remove	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Text	0	0
+function	133	std.dom	$Text.parentElement	std.dom.$Text.parentElement	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Text	0	0
+function	134	std.dom	$Node.remove	std.dom.$Node.remove	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Node	0	0
+function	135	std.dom	$DocumentFragment.textContent	std.dom.$DocumentFragment.textContent	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	DocumentFragment	0	0
+function	136	std.dom	$DocumentFragment.append	std.dom.$DocumentFragment.append	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DocumentFragment	0	0	node	Any	0	0
+function	137	std.dom	$DocumentFragment.prepend	std.dom.$DocumentFragment.prepend	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	DocumentFragment	0	0	node	Any	0	0
+function	138	std.dom	$DocumentFragment.replaceChildren	std.dom.$DocumentFragment.replaceChildren	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	DocumentFragment	0	0
+function	139	std.dom	$DocumentFragment.querySelector	std.dom.$DocumentFragment.querySelector	2	2	0	1	\N	0	None	1	Element?	0	0	2	receiver	DocumentFragment	0	0	selectors	String	0	0
+function	140	std.dom	$DocumentFragment.querySelectorAll	std.dom.$DocumentFragment.querySelectorAll	2	2	0	1	\N	0	None	1	List<Element>	0	0	2	receiver	DocumentFragment	0	0	selectors	String	0	0
+function	141	std.dom	$DocumentFragment.children	std.dom.$DocumentFragment.children	1	1	0	1	\N	0	None	1	List<Element>	0	0	1	receiver	DocumentFragment	0	0
+function	142	std.dom	$DocumentFragment.firstElementChild	std.dom.$DocumentFragment.firstElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	DocumentFragment	0	0
+function	143	std.dom	$DocumentFragment.lastElementChild	std.dom.$DocumentFragment.lastElementChild	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	DocumentFragment	0	0
+function	144	std.dom	$DocumentFragment.childElementCount	std.dom.$DocumentFragment.childElementCount	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	DocumentFragment	0	0
+function	145	std.dom	$DocumentFragment.cloneNode	std.dom.$DocumentFragment.cloneNode	2	2	0	1	\N	0	None	1	DocumentFragment	0	0	2	receiver	DocumentFragment	0	0	deep	Bool	0	0
+function	146	std.dom	$CSSStyleDeclaration.setProperty	std.dom.$CSSStyleDeclaration.setProperty	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	CSSStyleDeclaration	0	0	property	String	0	0	value	String	0	0
+function	147	std.dom	$CSSStyleDeclaration.removeProperty	std.dom.$CSSStyleDeclaration.removeProperty	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	CSSStyleDeclaration	0	0	property	String	0	0
+function	148	std.dom	$CSSStyleDeclaration.getPropertyValue	std.dom.$CSSStyleDeclaration.getPropertyValue	2	2	0	1	\N	0	None	1	String	0	0	2	receiver	CSSStyleDeclaration	0	0	property	String	0	0
+function	149	std.dom	$Event.type	std.dom.$Event.type	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Event	0	0
+function	150	std.dom	$Event.target	std.dom.$Event.target	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Event	0	0
+function	151	std.dom	$Event.currentTarget	std.dom.$Event.currentTarget	1	1	0	1	\N	0	None	1	Element?	0	0	1	receiver	Event	0	0
+function	152	std.dom	$Event.key	std.dom.$Event.key	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Event	0	0
+function	153	std.dom	$Event.code	std.dom.$Event.code	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Event	0	0
+function	154	std.dom	$Event.shiftKey	std.dom.$Event.shiftKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
+function	155	std.dom	$Event.ctrlKey	std.dom.$Event.ctrlKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
+function	156	std.dom	$Event.altKey	std.dom.$Event.altKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
+function	157	std.dom	$Event.metaKey	std.dom.$Event.metaKey	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
+function	158	std.dom	$Event.clientX	std.dom.$Event.clientX	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
+function	159	std.dom	$Event.clientY	std.dom.$Event.clientY	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
+function	160	std.dom	$Event.button	std.dom.$Event.button	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
+function	161	std.dom	$Event.deltaY	std.dom.$Event.deltaY	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
+function	162	std.dom	$Event.preventDefault	std.dom.$Event.preventDefault	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Event	0	0
+function	163	std.dom	$Event.stopPropagation	std.dom.$Event.stopPropagation	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	Event	0	0
+function	164	std.dom	$Event.data	std.dom.$Event.data	1	1	0	1	\N	0	None	1	String?	0	0	1	receiver	Event	0	0
+function	165	std.dom	$Event.detail	std.dom.$Event.detail	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
+function	166	std.dom	$Event.repeat	std.dom.$Event.repeat	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Event	0	0
+function	167	std.dom	$Event.deltaX	std.dom.$Event.deltaX	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Event	0	0
+function	168	std.dom	$Window.innerWidth	std.dom.$Window.innerWidth	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Window	0	0
+function	169	std.dom	$Window.innerHeight	std.dom.$Window.innerHeight	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Window	0	0
+function	170	std.dom	$Window.addEventListener	std.dom.$Window.addEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Window	0	0	type	String	0	0	listener	Any	0	0
+function	171	std.dom	$Window.removeEventListener	std.dom.$Window.removeEventListener	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	Window	0	0	type	String	0	0	listener	Any	0	0
+function	172	std.dom	$History.pushState	std.dom.$History.pushState	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	History	0	0	state	String	0	0	url	String	0	0
+function	173	std.dom	$History.replaceState	std.dom.$History.replaceState	3	3	0	1	\N	0	None	1	Void	0	0	3	receiver	History	0	0	state	String	0	0	url	String	0	0
+function	174	std.dom	$History.back	std.dom.$History.back	1	1	0	1	\N	0	None	1	Void	0	0	1	receiver	History	0	0
+function	175	std.dom	$History.length	std.dom.$History.length	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	History	0	0
+function	176	std.dom	$History.state	std.dom.$History.state	1	1	0	1	\N	0	None	1	String?	0	0	1	receiver	History	0	0
+function	177	std.dom	$Location.pathname	std.dom.$Location.pathname	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Location	0	0
+function	178	std.dom	$Location.search	std.dom.$Location.search	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Location	0	0
+function	179	std.dom	$Location.hash	std.dom.$Location.hash	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Location	0	0
+function	180	std.dom	$Location.href	std.dom.$Location.href	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Location	0	0
+function	181	std.dom	$Event.state	std.dom.$Event.state	1	1	0	1	\N	0	None	1	String?	0	0	1	receiver	Event	0	0
+function	182	std.dom	$Console.log	std.dom.$Console.log	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Console	0	0	value	Any	0	0
+function	183	std.dom	$Console.error	std.dom.$Console.error	2	2	0	1	\N	0	None	1	Void	0	0	2	receiver	Console	0	0	value	Any	0	0
+function	184	std.json	decode	std.json.decode	2	2	0	1	\N	0	None	1	T	0	1	T	1	text	Any	0	0
+function	185	std.json	encode	std.json.encode	2	2	0	1	\N	0	None	1	String	0	1	T	1	value	T	0	0
+function	186	std.json	parse	std.json.parse	1	1	0	1	\N	0	None	1	Json	0	0	1	text	String	0	0
+function	187	std.json	tryParse	std.json.tryParse	1	1	0	1	\N	0	None	1	Json?	0	0	1	text	String	0	0
+function	188	std.json	quote	std.json.quote	1	1	0	1	\N	0	None	1	String	0	0	1	text	String	0	0
+function	189	std.json	$Json.get	std.json.$Json.get	2	2	0	1	\N	0	None	1	Json?	0	0	2	receiver	Json	0	0	key	String	0	0
+function	190	std.json	$Json.at	std.json.$Json.at	2	2	0	1	\N	0	None	1	Json?	0	0	2	receiver	Json	0	0	index	Int	0	0
+function	191	std.json	$Json.has	std.json.$Json.has	2	2	0	1	\N	0	None	1	Bool	0	0	2	receiver	Json	0	0	key	String	0	0
+function	192	std.json	$Json.keys	std.json.$Json.keys	1	1	0	1	\N	0	None	1	List<String>	0	0	1	receiver	Json	0	0
+function	193	std.json	$Json.items	std.json.$Json.items	1	1	0	1	\N	0	None	1	List<Json>	0	0	1	receiver	Json	0	0
+function	194	std.json	$Json.length	std.json.$Json.length	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Json	0	0
+function	195	std.json	$Json.text	std.json.$Json.text	1	1	0	1	\N	0	None	1	String	0	0	1	receiver	Json	0	0
+function	196	std.json	$Json.int	std.json.$Json.int	1	1	0	1	\N	0	None	1	Int	0	0	1	receiver	Json	0	0
+function	197	std.json	$Json.float	std.json.$Json.float	1	1	0	1	\N	0	None	1	Float	0	0	1	receiver	Json	0	0
+function	198	std.json	$Json.bool	std.json.$Json.bool	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
+function	199	std.json	$Json.isNull	std.json.$Json.isNull	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
+function	200	std.json	$Json.isString	std.json.$Json.isString	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
+function	201	std.json	$Json.isNumber	std.json.$Json.isNumber	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
+function	202	std.json	$Json.isArray	std.json.$Json.isArray	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
+function	203	std.json	$Json.isObject	std.json.$Json.isObject	1	1	0	1	\N	0	None	1	Bool	0	0	1	receiver	Json	0	0
+function	204	std.trace	mark	std.trace.mark	1	2	0	0	\N	0	None	1	Void	0	0	2	name	String	0	0	detail	String	1	0
+function	205	std.trace	measure	std.trace.measure	2	2	0	1	\N	0	None	1	Void	0	0	2	name	String	0	0	body	Any	0	0
+function	206	std.trace	report	std.trace.report	1	1	0	0	\N	0	None	1	Bool	0	0	1	reason	String	0	0
+function	207	std.trace	plot	std.trace.plot	2	2	0	0	\N	0	None	1	Void	0	0	2	name	String	0	0	value	Float	0	0
+function	208	std.trace	frame	std.trace.frame	0	1	0	0	\N	0	None	1	Void	0	0	1	name	String	1	0
+function	209	std.trace	__measureBegin	std.trace.__measureBegin	1	1	0	0	\N	0	None	1	Void	0	0	1	name	String	0	0
+function	210	std.trace	__measureEnd	std.trace.__measureEnd	0	0	0	0	\N	0	None	1	Void	0	0	0
+function	211	std.process	run	std.process.run	1	2	0	1	\N	0	None	1	Int	0	0	2	program	String	0	0	arguments	List<String>	1	0
+function	212	std.process	output	std.process.output	1	2	0	1	\N	0	None	1	String	0	0	2	program	String	0	0	arguments	List<String>	1	0
+function	213	std.fs	readText	std.fs.readText	1	1	0	1	\N	0	None	1	String	0	0	1	path	String	0	0
+function	214	std.fs	writeText	std.fs.writeText	2	2	0	1	\N	0	None	1	Void	0	0	2	path	String	0	0	text	String	0	0
+function	215	std.fs	exists	std.fs.exists	1	1	0	0	\N	0	None	1	Bool	0	0	1	path	String	0	0
+function	216	std.fs	list	std.fs.list	1	1	0	1	\N	0	None	1	List<String>	0	0	1	folder	String	0	0
+function	217	std.fs	readBytes	std.fs.readBytes	1	1	0	1	\N	0	None	1	List<UInt8>	0	0	1	path	String	0	0
+function	218	std.fs	writeBytes	std.fs.writeBytes	2	2	0	0	\N	0	None	1	Void	0	0	2	path	String	0	0	bytes	List<UInt8>	0	0
+function	219	std.env	get	std.env.get	1	1	0	1	\N	0	None	1	String?	0	0	1	name	String	0	0
+function	220	nativeplatform	name	nativeplatform.name	0	0	1	1	\N	0	None	1	String	0	0	0
+function	221	nativeplatform	form	nativeplatform.form	0	0	1	1	\N	0	None	1	String	0	0	0
+function	222	nativememory	collect	nativememory.collect	0	0	0	0	\N	0	None	1	Int	0	0	0
+function	223	nativememory	collectFor	nativememory.collectFor	1	1	0	0	\N	0	None	1	Int	0	0	1	microseconds	Int	0	0
+function	224	nativememory	bytes	nativememory.bytes	0	0	1	0	\N	0	None	1	Int	0	0	0
+function	225	nativememory	underPressure	nativememory.underPressure	0	0	1	0	\N	0	None	1	Bool	0	0	0
+function	226	nativesystem	ask	nativesystem.ask	2	2	0	1	\N	0	None	1	String	0	0	2	verb	String	0	0	argument	String	0	0
+function	227	nativesystem	available	nativesystem.available	0	0	0	0	\N	0	None	1	Bool	0	0	0
+function	228	nativeproject	ask	nativeproject.ask	2	2	0	1	\N	0	None	1	String	0	0	2	verb	String	0	0	argument	String	0	0
+function	229	nativeproject	available	nativeproject.available	0	0	0	0	\N	0	None	1	Bool	0	0	0
+function	230	nativemath	sqrt	nativemath.sqrt	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	231	nativemath	sin	nativemath.sin	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	232	nativemath	cos	nativemath.cos	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	233	nativemath	tan	nativemath.tan	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	234	nativemath	atan2	nativemath.atan2	2	2	1	0	\N	0	None	1	Float	0	0	2	y	Float	0	0	x	Float	0	0
+function	235	nativemath	exp	nativemath.exp	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	236	nativemath	log	nativemath.log	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	237	nativemath	log10	nativemath.log10	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	238	nativemath	pow	nativemath.pow	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
+function	239	nativemath	hypot	nativemath.hypot	2	2	1	0	\N	0	None	1	Float	0	0	2	x	Float	0	0	y	Float	0	0
+function	240	nativemath	abs	nativemath.abs	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	241	nativemath	floor	nativemath.floor	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	242	nativemath	ceil	nativemath.ceil	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	243	nativemath	round	nativemath.round	1	1	1	0	\N	0	None	1	Float	0	0	1	x	Float	0	0
+function	244	nativemath	isNaN	nativemath.isNaN	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
+function	245	nativemath	isFinite	nativemath.isFinite	1	1	1	0	\N	0	None	1	Bool	0	0	1	x	Float	0	0
 functionName	std.print	0
 functionName	print	0
 functionName	std.str	1
@@ -280,215 +292,227 @@ functionName	std.http.escapeHtml	21
 functionName	std.dom.document	22
 functionName	std.dom.window	23
 functionName	std.dom.console	24
-functionName	std.dom.setTimeout	25
-functionName	std.dom.setInterval	26
-functionName	std.dom.clearTimeout	27
-functionName	std.dom.clearInterval	28
-functionName	std.dom.send	29
-functionName	std.dom.onMessage	30
-functionName	std.dom.bind	31
-functionName	std.dom.list	32
-functionName	std.dom.__bindJson	33
-functionName	std.dom.__nodeKey	34
-functionName	std.dom.$Document.getElementById	35
-functionName	std.dom.$Document.querySelector	36
-functionName	std.dom.$Document.querySelectorAll	37
-functionName	std.dom.$Document.createElement	38
-functionName	std.dom.$Document.createTextNode	39
-functionName	std.dom.$Document.createDocumentFragment	40
-functionName	std.dom.$Document.body	41
-functionName	std.dom.$Document.documentElement	42
-functionName	std.dom.$Document.title	43
-functionName	std.dom.$Document.title=	44
-functionName	std.dom.$Document.activeElement	45
-functionName	std.dom.$Document.addEventListener	46
-functionName	std.dom.$Document.removeEventListener	47
-functionName	std.dom.$Element.textContent	48
-functionName	std.dom.$Element.textContent=	49
-functionName	std.dom.$Element.id	50
-functionName	std.dom.$Element.id=	51
-functionName	std.dom.$Element.className	52
-functionName	std.dom.$Element.className=	53
-functionName	std.dom.$Element.tagName	54
-functionName	std.dom.$Element.getAttribute	55
-functionName	std.dom.$Element.setAttribute	56
-functionName	std.dom.$Element.removeAttribute	57
-functionName	std.dom.$Element.hasAttribute	58
-functionName	std.dom.$Element.toggleAttribute	59
-functionName	std.dom.$Element.classList	60
-functionName	std.dom.$Element.style	61
-functionName	std.dom.$Element.append	62
-functionName	std.dom.$Element.appendChild	63
-functionName	std.dom.$Element.prepend	64
-functionName	std.dom.$Element.remove	65
-functionName	std.dom.$Element.replaceChildren	66
-functionName	std.dom.$Element.insertBefore	67
-functionName	std.dom.$Element.replaceWith	68
-functionName	std.dom.$Element.before	69
-functionName	std.dom.$Element.after	70
-functionName	std.dom.$Element.querySelector	71
-functionName	std.dom.$Element.querySelectorAll	72
-functionName	std.dom.$Element.closest	73
-functionName	std.dom.$Element.matches	74
-functionName	std.dom.$Element.parentElement	75
-functionName	std.dom.$Element.children	76
-functionName	std.dom.$Element.firstElementChild	77
-functionName	std.dom.$Element.lastElementChild	78
-functionName	std.dom.$Element.nextElementSibling	79
-functionName	std.dom.$Element.previousElementSibling	80
-functionName	std.dom.$Element.childElementCount	81
-functionName	std.dom.$Element.cloneNode	82
-functionName	std.dom.$Element.content	83
-functionName	std.dom.$Element.dataset	84
-functionName	std.dom.$Element.value	85
-functionName	std.dom.$Element.value=	86
-functionName	std.dom.$Element.checked	87
-functionName	std.dom.$Element.checked=	88
-functionName	std.dom.$Element.disabled	89
-functionName	std.dom.$Element.disabled=	90
-functionName	std.dom.$Element.hidden	91
-functionName	std.dom.$Element.hidden=	92
-functionName	std.dom.$Element.focus	93
-functionName	std.dom.$Element.blur	94
-functionName	std.dom.$Element.scrollIntoView	95
-functionName	std.dom.$Element.scrollTop	96
-functionName	std.dom.$Element.scrollTop=	97
-functionName	std.dom.$Element.scrollLeft	98
-functionName	std.dom.$Element.scrollLeft=	99
-functionName	std.dom.$Element.clientWidth	100
-functionName	std.dom.$Element.clientHeight	101
-functionName	std.dom.$Element.offsetLeft	102
-functionName	std.dom.$Element.offsetTop	103
-functionName	std.dom.$Element.offsetWidth	104
-functionName	std.dom.$Element.offsetHeight	105
-functionName	std.dom.$Element.getBoundingClientRect	106
-functionName	std.dom.$DOMRect.left	107
-functionName	std.dom.$DOMRect.x	108
-functionName	std.dom.$DOMRect.top	109
-functionName	std.dom.$DOMRect.y	110
-functionName	std.dom.$DOMRect.width	111
-functionName	std.dom.$DOMRect.height	112
-functionName	std.dom.$DOMRect.right	113
-functionName	std.dom.$DOMRect.bottom	114
-functionName	std.dom.$Element.addEventListener	115
-functionName	std.dom.$Element.removeEventListener	116
-functionName	std.dom.$DOMTokenList.add	117
-functionName	std.dom.$DOMTokenList.remove	118
-functionName	std.dom.$DOMTokenList.toggle	119
-functionName	std.dom.$DOMTokenList.contains	120
-functionName	std.dom.$DOMTokenList.replace	121
-functionName	std.dom.$DOMStringMap.get	122
-functionName	std.dom.$DOMStringMap.set	123
-functionName	std.dom.$DOMStringMap.delete	124
-functionName	std.dom.$DOMStringMap.has	125
-functionName	std.dom.$Text.data	126
-functionName	std.dom.$Text.data=	127
-functionName	std.dom.$Text.textContent	128
-functionName	std.dom.$Text.textContent=	129
-functionName	std.dom.$Text.remove	130
-functionName	std.dom.$Text.parentElement	131
-functionName	std.dom.$Node.remove	132
-functionName	std.dom.$DocumentFragment.textContent	133
-functionName	std.dom.$DocumentFragment.append	134
-functionName	std.dom.$DocumentFragment.prepend	135
-functionName	std.dom.$DocumentFragment.replaceChildren	136
-functionName	std.dom.$DocumentFragment.querySelector	137
-functionName	std.dom.$DocumentFragment.querySelectorAll	138
-functionName	std.dom.$DocumentFragment.children	139
-functionName	std.dom.$DocumentFragment.firstElementChild	140
-functionName	std.dom.$DocumentFragment.lastElementChild	141
-functionName	std.dom.$DocumentFragment.childElementCount	142
-functionName	std.dom.$DocumentFragment.cloneNode	143
-functionName	std.dom.$CSSStyleDeclaration.setProperty	144
-functionName	std.dom.$CSSStyleDeclaration.removeProperty	145
-functionName	std.dom.$CSSStyleDeclaration.getPropertyValue	146
-functionName	std.dom.$Event.type	147
-functionName	std.dom.$Event.target	148
-functionName	std.dom.$Event.currentTarget	149
-functionName	std.dom.$Event.key	150
-functionName	std.dom.$Event.code	151
-functionName	std.dom.$Event.shiftKey	152
-functionName	std.dom.$Event.ctrlKey	153
-functionName	std.dom.$Event.altKey	154
-functionName	std.dom.$Event.metaKey	155
-functionName	std.dom.$Event.clientX	156
-functionName	std.dom.$Event.clientY	157
-functionName	std.dom.$Event.button	158
-functionName	std.dom.$Event.deltaY	159
-functionName	std.dom.$Event.preventDefault	160
-functionName	std.dom.$Event.stopPropagation	161
-functionName	std.dom.$Event.data	162
-functionName	std.dom.$Event.detail	163
-functionName	std.dom.$Event.repeat	164
-functionName	std.dom.$Event.deltaX	165
-functionName	std.dom.$Window.innerWidth	166
-functionName	std.dom.$Window.innerHeight	167
-functionName	std.dom.$Window.addEventListener	168
-functionName	std.dom.$Window.removeEventListener	169
-functionName	std.dom.$Console.log	170
-functionName	std.dom.$Console.error	171
-functionName	std.json.decode	172
-functionName	std.json.encode	173
-functionName	std.json.parse	174
-functionName	std.json.tryParse	175
-functionName	std.json.quote	176
-functionName	std.json.$Json.get	177
-functionName	std.json.$Json.at	178
-functionName	std.json.$Json.has	179
-functionName	std.json.$Json.keys	180
-functionName	std.json.$Json.items	181
-functionName	std.json.$Json.length	182
-functionName	std.json.$Json.text	183
-functionName	std.json.$Json.int	184
-functionName	std.json.$Json.float	185
-functionName	std.json.$Json.bool	186
-functionName	std.json.$Json.isNull	187
-functionName	std.json.$Json.isString	188
-functionName	std.json.$Json.isNumber	189
-functionName	std.json.$Json.isArray	190
-functionName	std.json.$Json.isObject	191
-functionName	std.trace.mark	192
-functionName	std.trace.measure	193
-functionName	std.trace.report	194
-functionName	std.trace.plot	195
-functionName	std.trace.frame	196
-functionName	std.trace.__measureBegin	197
-functionName	std.trace.__measureEnd	198
-functionName	std.process.run	199
-functionName	std.process.output	200
-functionName	std.fs.readText	201
-functionName	std.fs.writeText	202
-functionName	std.fs.exists	203
-functionName	std.fs.list	204
-functionName	std.fs.readBytes	205
-functionName	std.fs.writeBytes	206
-functionName	std.env.get	207
-functionName	nativeplatform.name	208
-functionName	nativeplatform.form	209
-functionName	nativememory.collect	210
-functionName	nativememory.collectFor	211
-functionName	nativememory.bytes	212
-functionName	nativememory.underPressure	213
-functionName	nativesystem.ask	214
-functionName	nativesystem.available	215
-functionName	nativeproject.ask	216
-functionName	nativeproject.available	217
-functionName	nativemath.sqrt	218
-functionName	nativemath.sin	219
-functionName	nativemath.cos	220
-functionName	nativemath.tan	221
-functionName	nativemath.atan2	222
-functionName	nativemath.exp	223
-functionName	nativemath.log	224
-functionName	nativemath.log10	225
-functionName	nativemath.pow	226
-functionName	nativemath.hypot	227
-functionName	nativemath.abs	228
-functionName	nativemath.floor	229
-functionName	nativemath.ceil	230
-functionName	nativemath.round	231
-functionName	nativemath.isNaN	232
-functionName	nativemath.isFinite	233
+functionName	std.dom.history	25
+functionName	std.dom.location	26
+functionName	std.dom.setTimeout	27
+functionName	std.dom.setInterval	28
+functionName	std.dom.clearTimeout	29
+functionName	std.dom.clearInterval	30
+functionName	std.dom.send	31
+functionName	std.dom.onMessage	32
+functionName	std.dom.bind	33
+functionName	std.dom.list	34
+functionName	std.dom.__bindJson	35
+functionName	std.dom.__nodeKey	36
+functionName	std.dom.$Document.getElementById	37
+functionName	std.dom.$Document.querySelector	38
+functionName	std.dom.$Document.querySelectorAll	39
+functionName	std.dom.$Document.createElement	40
+functionName	std.dom.$Document.createTextNode	41
+functionName	std.dom.$Document.createDocumentFragment	42
+functionName	std.dom.$Document.body	43
+functionName	std.dom.$Document.documentElement	44
+functionName	std.dom.$Document.title	45
+functionName	std.dom.$Document.title=	46
+functionName	std.dom.$Document.activeElement	47
+functionName	std.dom.$Document.addEventListener	48
+functionName	std.dom.$Document.removeEventListener	49
+functionName	std.dom.$Element.textContent	50
+functionName	std.dom.$Element.textContent=	51
+functionName	std.dom.$Element.id	52
+functionName	std.dom.$Element.id=	53
+functionName	std.dom.$Element.className	54
+functionName	std.dom.$Element.className=	55
+functionName	std.dom.$Element.tagName	56
+functionName	std.dom.$Element.getAttribute	57
+functionName	std.dom.$Element.setAttribute	58
+functionName	std.dom.$Element.removeAttribute	59
+functionName	std.dom.$Element.hasAttribute	60
+functionName	std.dom.$Element.toggleAttribute	61
+functionName	std.dom.$Element.classList	62
+functionName	std.dom.$Element.style	63
+functionName	std.dom.$Element.append	64
+functionName	std.dom.$Element.appendChild	65
+functionName	std.dom.$Element.prepend	66
+functionName	std.dom.$Element.remove	67
+functionName	std.dom.$Element.replaceChildren	68
+functionName	std.dom.$Element.insertBefore	69
+functionName	std.dom.$Element.replaceWith	70
+functionName	std.dom.$Element.before	71
+functionName	std.dom.$Element.after	72
+functionName	std.dom.$Element.querySelector	73
+functionName	std.dom.$Element.querySelectorAll	74
+functionName	std.dom.$Element.closest	75
+functionName	std.dom.$Element.matches	76
+functionName	std.dom.$Element.parentElement	77
+functionName	std.dom.$Element.children	78
+functionName	std.dom.$Element.firstElementChild	79
+functionName	std.dom.$Element.lastElementChild	80
+functionName	std.dom.$Element.nextElementSibling	81
+functionName	std.dom.$Element.previousElementSibling	82
+functionName	std.dom.$Element.childElementCount	83
+functionName	std.dom.$Element.cloneNode	84
+functionName	std.dom.$Element.content	85
+functionName	std.dom.$Element.dataset	86
+functionName	std.dom.$Element.value	87
+functionName	std.dom.$Element.value=	88
+functionName	std.dom.$Element.checked	89
+functionName	std.dom.$Element.checked=	90
+functionName	std.dom.$Element.disabled	91
+functionName	std.dom.$Element.disabled=	92
+functionName	std.dom.$Element.hidden	93
+functionName	std.dom.$Element.hidden=	94
+functionName	std.dom.$Element.focus	95
+functionName	std.dom.$Element.blur	96
+functionName	std.dom.$Element.scrollIntoView	97
+functionName	std.dom.$Element.scrollTop	98
+functionName	std.dom.$Element.scrollTop=	99
+functionName	std.dom.$Element.scrollLeft	100
+functionName	std.dom.$Element.scrollLeft=	101
+functionName	std.dom.$Element.clientWidth	102
+functionName	std.dom.$Element.clientHeight	103
+functionName	std.dom.$Element.offsetLeft	104
+functionName	std.dom.$Element.offsetTop	105
+functionName	std.dom.$Element.offsetWidth	106
+functionName	std.dom.$Element.offsetHeight	107
+functionName	std.dom.$Element.getBoundingClientRect	108
+functionName	std.dom.$DOMRect.left	109
+functionName	std.dom.$DOMRect.x	110
+functionName	std.dom.$DOMRect.top	111
+functionName	std.dom.$DOMRect.y	112
+functionName	std.dom.$DOMRect.width	113
+functionName	std.dom.$DOMRect.height	114
+functionName	std.dom.$DOMRect.right	115
+functionName	std.dom.$DOMRect.bottom	116
+functionName	std.dom.$Element.addEventListener	117
+functionName	std.dom.$Element.removeEventListener	118
+functionName	std.dom.$DOMTokenList.add	119
+functionName	std.dom.$DOMTokenList.remove	120
+functionName	std.dom.$DOMTokenList.toggle	121
+functionName	std.dom.$DOMTokenList.contains	122
+functionName	std.dom.$DOMTokenList.replace	123
+functionName	std.dom.$DOMStringMap.get	124
+functionName	std.dom.$DOMStringMap.set	125
+functionName	std.dom.$DOMStringMap.delete	126
+functionName	std.dom.$DOMStringMap.has	127
+functionName	std.dom.$Text.data	128
+functionName	std.dom.$Text.data=	129
+functionName	std.dom.$Text.textContent	130
+functionName	std.dom.$Text.textContent=	131
+functionName	std.dom.$Text.remove	132
+functionName	std.dom.$Text.parentElement	133
+functionName	std.dom.$Node.remove	134
+functionName	std.dom.$DocumentFragment.textContent	135
+functionName	std.dom.$DocumentFragment.append	136
+functionName	std.dom.$DocumentFragment.prepend	137
+functionName	std.dom.$DocumentFragment.replaceChildren	138
+functionName	std.dom.$DocumentFragment.querySelector	139
+functionName	std.dom.$DocumentFragment.querySelectorAll	140
+functionName	std.dom.$DocumentFragment.children	141
+functionName	std.dom.$DocumentFragment.firstElementChild	142
+functionName	std.dom.$DocumentFragment.lastElementChild	143
+functionName	std.dom.$DocumentFragment.childElementCount	144
+functionName	std.dom.$DocumentFragment.cloneNode	145
+functionName	std.dom.$CSSStyleDeclaration.setProperty	146
+functionName	std.dom.$CSSStyleDeclaration.removeProperty	147
+functionName	std.dom.$CSSStyleDeclaration.getPropertyValue	148
+functionName	std.dom.$Event.type	149
+functionName	std.dom.$Event.target	150
+functionName	std.dom.$Event.currentTarget	151
+functionName	std.dom.$Event.key	152
+functionName	std.dom.$Event.code	153
+functionName	std.dom.$Event.shiftKey	154
+functionName	std.dom.$Event.ctrlKey	155
+functionName	std.dom.$Event.altKey	156
+functionName	std.dom.$Event.metaKey	157
+functionName	std.dom.$Event.clientX	158
+functionName	std.dom.$Event.clientY	159
+functionName	std.dom.$Event.button	160
+functionName	std.dom.$Event.deltaY	161
+functionName	std.dom.$Event.preventDefault	162
+functionName	std.dom.$Event.stopPropagation	163
+functionName	std.dom.$Event.data	164
+functionName	std.dom.$Event.detail	165
+functionName	std.dom.$Event.repeat	166
+functionName	std.dom.$Event.deltaX	167
+functionName	std.dom.$Window.innerWidth	168
+functionName	std.dom.$Window.innerHeight	169
+functionName	std.dom.$Window.addEventListener	170
+functionName	std.dom.$Window.removeEventListener	171
+functionName	std.dom.$History.pushState	172
+functionName	std.dom.$History.replaceState	173
+functionName	std.dom.$History.back	174
+functionName	std.dom.$History.length	175
+functionName	std.dom.$History.state	176
+functionName	std.dom.$Location.pathname	177
+functionName	std.dom.$Location.search	178
+functionName	std.dom.$Location.hash	179
+functionName	std.dom.$Location.href	180
+functionName	std.dom.$Event.state	181
+functionName	std.dom.$Console.log	182
+functionName	std.dom.$Console.error	183
+functionName	std.json.decode	184
+functionName	std.json.encode	185
+functionName	std.json.parse	186
+functionName	std.json.tryParse	187
+functionName	std.json.quote	188
+functionName	std.json.$Json.get	189
+functionName	std.json.$Json.at	190
+functionName	std.json.$Json.has	191
+functionName	std.json.$Json.keys	192
+functionName	std.json.$Json.items	193
+functionName	std.json.$Json.length	194
+functionName	std.json.$Json.text	195
+functionName	std.json.$Json.int	196
+functionName	std.json.$Json.float	197
+functionName	std.json.$Json.bool	198
+functionName	std.json.$Json.isNull	199
+functionName	std.json.$Json.isString	200
+functionName	std.json.$Json.isNumber	201
+functionName	std.json.$Json.isArray	202
+functionName	std.json.$Json.isObject	203
+functionName	std.trace.mark	204
+functionName	std.trace.measure	205
+functionName	std.trace.report	206
+functionName	std.trace.plot	207
+functionName	std.trace.frame	208
+functionName	std.trace.__measureBegin	209
+functionName	std.trace.__measureEnd	210
+functionName	std.process.run	211
+functionName	std.process.output	212
+functionName	std.fs.readText	213
+functionName	std.fs.writeText	214
+functionName	std.fs.exists	215
+functionName	std.fs.list	216
+functionName	std.fs.readBytes	217
+functionName	std.fs.writeBytes	218
+functionName	std.env.get	219
+functionName	nativeplatform.name	220
+functionName	nativeplatform.form	221
+functionName	nativememory.collect	222
+functionName	nativememory.collectFor	223
+functionName	nativememory.bytes	224
+functionName	nativememory.underPressure	225
+functionName	nativesystem.ask	226
+functionName	nativesystem.available	227
+functionName	nativeproject.ask	228
+functionName	nativeproject.available	229
+functionName	nativemath.sqrt	230
+functionName	nativemath.sin	231
+functionName	nativemath.cos	232
+functionName	nativemath.tan	233
+functionName	nativemath.atan2	234
+functionName	nativemath.exp	235
+functionName	nativemath.log	236
+functionName	nativemath.log10	237
+functionName	nativemath.pow	238
+functionName	nativemath.hypot	239
+functionName	nativemath.abs	240
+functionName	nativemath.floor	241
+functionName	nativemath.ceil	242
+functionName	nativemath.round	243
+functionName	nativemath.isNaN	244
+functionName	nativemath.isFinite	245
 functionName	http.HttpServer	20
 functionName	http.escapeHtml	21
 member	0	String	length	std	String	length	Property	0	0	1	0	0	1	Int	0	0
@@ -746,24 +770,34 @@ member	251	Window	innerWidth	std.dom	Window	innerWidth	Property	0	0	0	1	0	1	Int	
 member	252	Window	innerHeight	std.dom	Window	innerHeight	Property	0	0	0	1	0	1	Int	0	0
 member	253	Window	addEventListener	std.dom	Window	addEventListener	Method	2	2	0	1	0	1	Void	0	2	type	String	0	0	listener	Any	0	0
 member	254	Window	removeEventListener	std.dom	Window	removeEventListener	Method	2	2	0	1	0	1	Void	0	2	type	String	0	0	listener	Any	0	0
-member	255	Console	log	std.dom	Console	log	Method	1	1	0	1	0	1	Void	0	1	value	Any	0	0
-member	256	Console	error	std.dom	Console	error	Method	1	1	0	1	0	1	Void	0	1	value	Any	0	0
-member	257	Json	get	std.json	Json	get	Method	1	1	0	1	0	1	Json?	0	1	key	String	0	0
-member	258	Json	at	std.json	Json	at	Method	1	1	0	1	0	1	Json?	0	1	index	Int	0	0
-member	259	Json	has	std.json	Json	has	Method	1	1	0	1	0	1	Bool	0	1	key	String	0	0
-member	260	Json	keys	std.json	Json	keys	Method	0	0	0	1	0	1	List<String>	0	0
-member	261	Json	items	std.json	Json	items	Method	0	0	0	1	0	1	List<Json>	0	0
-member	262	Json	length	std.json	Json	length	Property	0	0	0	1	0	1	Int	0	0
-member	263	Json	text	std.json	Json	text	Property	0	0	0	1	0	1	String	0	0
-member	264	Json	int	std.json	Json	int	Property	0	0	0	1	0	1	Int	0	0
-member	265	Json	float	std.json	Json	float	Property	0	0	0	1	0	1	Float	0	0
-member	266	Json	bool	std.json	Json	bool	Property	0	0	0	1	0	1	Bool	0	0
-member	267	Json	isNull	std.json	Json	isNull	Property	0	0	0	1	0	1	Bool	0	0
-member	268	Json	isString	std.json	Json	isString	Property	0	0	0	1	0	1	Bool	0	0
-member	269	Json	isNumber	std.json	Json	isNumber	Property	0	0	0	1	0	1	Bool	0	0
-member	270	Json	isArray	std.json	Json	isArray	Property	0	0	0	1	0	1	Bool	0	0
-member	271	Json	isObject	std.json	Json	isObject	Property	0	0	0	1	0	1	Bool	0	0
-memberName	length	12	0	14	26	32	37	45	50	56	61	71	82	262
+member	255	History	pushState	std.dom	History	pushState	Method	2	2	0	1	0	1	Void	0	2	state	String	0	0	url	String	0	0
+member	256	History	replaceState	std.dom	History	replaceState	Method	2	2	0	1	0	1	Void	0	2	state	String	0	0	url	String	0	0
+member	257	History	back	std.dom	History	back	Method	0	0	0	1	0	1	Void	0	0
+member	258	History	length	std.dom	History	length	Property	0	0	0	1	0	1	Int	0	0
+member	259	History	state	std.dom	History	state	Property	0	0	0	1	0	1	String?	0	0
+member	260	Location	pathname	std.dom	Location	pathname	Property	0	0	0	1	0	1	String	0	0
+member	261	Location	search	std.dom	Location	search	Property	0	0	0	1	0	1	String	0	0
+member	262	Location	hash	std.dom	Location	hash	Property	0	0	0	1	0	1	String	0	0
+member	263	Location	href	std.dom	Location	href	Property	0	0	0	1	0	1	String	0	0
+member	264	Event	state	std.dom	Event	state	Property	0	0	0	1	0	1	String?	0	0
+member	265	Console	log	std.dom	Console	log	Method	1	1	0	1	0	1	Void	0	1	value	Any	0	0
+member	266	Console	error	std.dom	Console	error	Method	1	1	0	1	0	1	Void	0	1	value	Any	0	0
+member	267	Json	get	std.json	Json	get	Method	1	1	0	1	0	1	Json?	0	1	key	String	0	0
+member	268	Json	at	std.json	Json	at	Method	1	1	0	1	0	1	Json?	0	1	index	Int	0	0
+member	269	Json	has	std.json	Json	has	Method	1	1	0	1	0	1	Bool	0	1	key	String	0	0
+member	270	Json	keys	std.json	Json	keys	Method	0	0	0	1	0	1	List<String>	0	0
+member	271	Json	items	std.json	Json	items	Method	0	0	0	1	0	1	List<Json>	0	0
+member	272	Json	length	std.json	Json	length	Property	0	0	0	1	0	1	Int	0	0
+member	273	Json	text	std.json	Json	text	Property	0	0	0	1	0	1	String	0	0
+member	274	Json	int	std.json	Json	int	Property	0	0	0	1	0	1	Int	0	0
+member	275	Json	float	std.json	Json	float	Property	0	0	0	1	0	1	Float	0	0
+member	276	Json	bool	std.json	Json	bool	Property	0	0	0	1	0	1	Bool	0	0
+member	277	Json	isNull	std.json	Json	isNull	Property	0	0	0	1	0	1	Bool	0	0
+member	278	Json	isString	std.json	Json	isString	Property	0	0	0	1	0	1	Bool	0	0
+member	279	Json	isNumber	std.json	Json	isNumber	Property	0	0	0	1	0	1	Bool	0	0
+member	280	Json	isArray	std.json	Json	isArray	Property	0	0	0	1	0	1	Bool	0	0
+member	281	Json	isObject	std.json	Json	isObject	Property	0	0	0	1	0	1	Bool	0	0
+memberName	length	13	0	14	26	32	37	45	50	56	61	71	82	258	272
 memberName	isEmpty	1	1
 memberName	contains	7	2	17	35	55	66	85	207
 memberName	startsWith	1	3
@@ -786,11 +820,11 @@ memberName	resize	1	23
 memberName	truncate	1	24
 memberName	join	2	25	96
 memberName	containsKey	3	27	57	74
-memberName	get	7	28	58	75	84	110	209	257
+memberName	get	7	28	58	75	84	110	209	267
 memberName	set	6	29	53	59	76	86	210
 memberName	remove	10	30	34	60	65	77	87	158	205	215	217
 memberName	front	1	38
-memberName	back	1	39
+memberName	back	2	39	257
 memberName	pushFront	1	40
 memberName	pushBack	1	41
 memberName	popFront	1	42
@@ -840,7 +874,7 @@ memberName	body	2	124	138
 memberName	form	1	125
 memberName	header	2	126	128
 memberName	status	1	127
-memberName	text	2	129	263
+memberName	text	2	129	273
 memberName	html	1	130
 memberName	json	1	131
 memberName	getElementById	1	132
@@ -911,7 +945,7 @@ memberName	right	1	200
 memberName	bottom	1	201
 memberName	toggle	1	206
 memberName	delete	1	211
-memberName	has	2	212	259
+memberName	has	2	212	269
 memberName	data	2	213	247
 memberName	setProperty	1	229
 memberName	removeProperty	1	230
@@ -935,19 +969,26 @@ memberName	repeat	1	249
 memberName	deltaX	1	250
 memberName	innerWidth	1	251
 memberName	innerHeight	1	252
-memberName	log	1	255
-memberName	error	1	256
-memberName	at	1	258
-memberName	keys	1	260
-memberName	items	1	261
-memberName	int	1	264
-memberName	float	1	265
-memberName	bool	1	266
-memberName	isNull	1	267
-memberName	isString	1	268
-memberName	isNumber	1	269
-memberName	isArray	1	270
-memberName	isObject	1	271
+memberName	pushState	1	255
+memberName	replaceState	1	256
+memberName	state	2	259	264
+memberName	pathname	1	260
+memberName	search	1	261
+memberName	hash	1	262
+memberName	href	1	263
+memberName	log	1	265
+memberName	error	1	266
+memberName	at	1	268
+memberName	keys	1	270
+memberName	items	1	271
+memberName	int	1	274
+memberName	float	1	275
+memberName	bool	1	276
+memberName	isNull	1	277
+memberName	isString	1	278
+memberName	isNumber	1	279
+memberName	isArray	1	280
+memberName	isObject	1	281
 type	String	std	String	0
 type	Float	std	Float	0
 type	Int	std	Int	0
@@ -980,6 +1021,8 @@ type	DocumentFragment	std.dom	DocumentFragment	1	Node
 type	Node	std.dom	Node	0
 type	DOMStringMap	std.dom	DOMStringMap	0
 type	DOMRect	std.dom	DOMRect	0
+type	History	std.dom	History	0
+type	Location	std.dom	Location	0
 type	Json	std.json	Json	0
 module	std	std	\N	\N	63
 module	std.http	std.http	net	\N	63

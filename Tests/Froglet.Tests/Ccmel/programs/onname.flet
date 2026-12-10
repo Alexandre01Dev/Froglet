@@ -1,0 +1,17 @@
+// `on` as a name where only a name stands (studio-gaps): an enum variant, a member after a dot, `.on`, a match arm.
+enum Power { on, off, dimmed(Int) }
+
+fun flip(power: Power): Power {
+    return match (power) {
+        .on => Power.off,
+        Power.off => .on,
+        dimmed(level) => if (level > 5) Power.on else Power.off
+    };
+}
+
+Power lamp = .on;
+print(str(lamp));
+print(str(flip(lamp)));
+print(str(flip(Power.off) == Power.on));
+print(str(flip(Power.dimmed(9))));
+print(str(match (lamp) { on => 1, _ => 0 }));

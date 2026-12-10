@@ -592,7 +592,7 @@ export class Parser {
         this.skipSeparators();
         while (!(this.current().kind == SyntaxKind.CloseBraceToken || this.current().kind == SyntaxKind.EndOfFileToken)) {
             Int start = this.position;
-            SyntaxToken name = this.matchToken(SyntaxKind.IdentifierToken);
+            SyntaxToken name = this.matchNameToken();
             List<TypeReferenceSyntax> payload = [];
             if (this.current().kind == SyntaxKind.OpenParenthesisToken) {
                 this.nextToken();
@@ -1794,7 +1794,7 @@ export class Parser {
 
             if (this.current().kind == SyntaxKind.DotToken || this.current().kind == SyntaxKind.QuestionDotToken) {
                 SyntaxToken dotToken = this.nextToken();
-                SyntaxToken nameToken = this.matchToken(SyntaxKind.IdentifierToken);
+                SyntaxToken nameToken = this.matchNameToken();
                 expression = MemberAccessExpressionSyntax(expression, dotToken, nameToken);
                 continue;
             }
@@ -1876,9 +1876,10 @@ export class Parser {
             return this.parseGenericConstructionExpression(type);
         }
 
-        if (this.current().kind == SyntaxKind.DotToken && this.peek(1).kind == SyntaxKind.IdentifierToken) {
+        if (this.current().kind == SyntaxKind.DotToken &&
+            (this.peek(1).kind == SyntaxKind.IdentifierToken || this.peek(1).kind == SyntaxKind.OnKeyword)) {
             SyntaxToken dot = this.nextToken();
-            return ContextualMemberAccessExpressionSyntax(dot, this.nextToken());
+            return ContextualMemberAccessExpressionSyntax(dot, this.matchNameToken());
         }
 
         if (this.current().kind == SyntaxKind.OpenBracketToken) {
@@ -2026,6 +2027,17 @@ export class Parser {
         }
 
         return this.parseExpression();
+    }
+
+    /// A name where only a name can stand (an enum variant, a member after a dot), which a contextual keyword may
+    /// spell: `on` begins an event handler only at the start of a statement, so `enum Switch { on, off }`,
+    /// `Switch.on` and `.on` keep it as a name.
+    fun matchNameToken(): SyntaxToken {
+        if (this.current().kind == SyntaxKind.OnKeyword) {
+            SyntaxToken keyword = this.nextToken();
+            return SyntaxToken(SyntaxKind.IdentifierToken, keyword.position, keyword.text);
+        }
+        return this.matchToken(SyntaxKind.IdentifierToken);
     }
 
     fun matchToken(kind: SyntaxKind): SyntaxToken {
@@ -2536,7 +2548,7 @@ export class Parser {
         SyntaxKind first = this.peek(offset).kind;
         if (first == SyntaxKind.DotToken) {
             offset += 2;
-        } else if (first == SyntaxKind.IdentifierToken) {
+        } else if (first == SyntaxKind.IdentifierToken || first == SyntaxKind.OnKeyword) {
             offset += 1;
             if (this.peek(offset).kind == SyntaxKind.DotToken) {
                 offset += 2;
@@ -2609,7 +2621,7 @@ export class Parser {
             } else if (this.isRecordPatternStart()) {
                 variantPattern = this.parseRecordPattern();
             } else if (kind == SyntaxKind.DotToken ||
-                     (kind == SyntaxKind.IdentifierToken &&
+                     ((kind == SyntaxKind.IdentifierToken || kind == SyntaxKind.OnKeyword) &&
                      (this.peek(1).kind == SyntaxKind.DotToken || this.peek(1).kind == SyntaxKind.OpenParenthesisToken ||
                       this.peek(1).kind == SyntaxKind.ArrowToken))) {
                 variantPattern = this.parseEnumVariantPattern(true);
@@ -2654,7 +2666,7 @@ export class Parser {
         if (this.current().kind == SyntaxKind.DotToken) {
             this.nextToken();
         } else {
-            SyntaxToken firstName = this.matchToken(SyntaxKind.IdentifierToken);
+            SyntaxToken firstName = this.matchNameToken();
             if (this.current().kind == SyntaxKind.DotToken) {
                 enumName = firstName;
                 this.nextToken();
@@ -2667,7 +2679,7 @@ export class Parser {
             }
         }
 
-        SyntaxToken variantName = unqualifiedVariantName ?? this.matchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken variantName = unqualifiedVariantName ?? this.matchNameToken();
         List<MatchPatternSyntax> payload = [];
         Int end = variantName.span().end();
         if (this.current().kind == SyntaxKind.OpenParenthesisToken) {

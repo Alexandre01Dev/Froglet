@@ -1414,7 +1414,7 @@ export class StandardFletModule : IFletHostModule {
                 vm.attachContinuation(future, cb);
                 return null;
             }
-            return vm.fail("FLET2028", "then needs a function built by the Froglet virtual machine; async code does not run on typed IL.");
+            return vm.fail("FLET2028", "then needs a function of the runtime that runs it.");
         }
         if (id == 1401) {
             return null;
