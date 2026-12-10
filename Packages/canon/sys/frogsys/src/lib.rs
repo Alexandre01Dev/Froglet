@@ -46,7 +46,7 @@ pub const FSYS_E_PANIC: i32 = 15;
 pub const FSYS_E_CLOSED: i32 = 16;
 
 /// The version of this ABI. `canon.sys` checks it once, so a stale library is a clear error, not a crash.
-pub const FSYS_ABI_VERSION: i64 = 1;
+pub const FSYS_ABI_VERSION: i64 = 2;
 
 thread_local! {
     static LAST_ERROR: RefCell<(i32, String)> = const { RefCell::new((0, String::new())) };
@@ -1092,4 +1092,98 @@ pub extern "C" fn fsys_format_float(value: f64) -> *mut c_char {
 #[no_mangle]
 pub extern "C" fn fsys_format_float_fixed(value: f64, digits: i32) -> *mut c_char {
     guard(std::ptr::null_mut(), || owned_string(&format!("{value:.*}", digits.clamp(0, 100) as usize)))
+}
+
+// ---------------------------------------------------------------------------------------------- randomness
+
+#[cfg(windows)]
+#[link(name = "bcrypt")]
+extern "system" {
+    fn BCryptGenRandom(algorithm: *mut std::ffi::c_void, buffer: *mut u8, length: u32, flags: u32) -> i32;
+}
+
+/// Fills `destination` with `capacity` bytes from the operating system's random source (BCryptGenRandom,
+/// /dev/urandom). 0, or -1 with the failure recorded.
+#[no_mangle]
+pub extern "C" fn fsys_random_bytes(destination: *mut u8, capacity: i64) -> i32 {
+    guard(-1, || {
+        if capacity <= 0 {
+            return 0;
+        }
+        // SAFETY: the destination is a List<UInt8> at least `capacity` long, valid for the call.
+        let target = unsafe { std::slice::from_raw_parts_mut(destination, capacity as usize) };
+        #[cfg(windows)]
+        {
+            const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+            for chunk in target.chunks_mut(u32::MAX as usize) {
+                // SAFETY: a valid buffer of `chunk.len()` bytes; no algorithm handle with the preferred-RNG flag.
+                let status = unsafe {
+                    BCryptGenRandom(std::ptr::null_mut(), chunk.as_mut_ptr(), chunk.len() as u32,
+                        BCRYPT_USE_SYSTEM_PREFERRED_RNG)
+                };
+                if status != 0 {
+                    set_error(FSYS_E_OTHER, format!("BCryptGenRandom failed with status {status:#x}"));
+                    return -1;
+                }
+            }
+            0
+        }
+        #[cfg(not(windows))]
+        {
+            match fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(target)) {
+                Ok(()) => 0,
+                Err(error) => {
+                    io_error(error);
+                    -1
+                }
+            }
+        }
+    })
+}
+
+// ------------------------------------------------------------------------------------------------ local time
+
+/// `struct tm`'s nine `int` fields, and room for what a C library adds after them (`tm_gmtoff`, `tm_zone`).
+#[repr(C)]
+struct Tm {
+    fields: [i32; 9],
+    rest: [u64; 4],
+}
+
+#[cfg(windows)]
+extern "C" {
+    fn _localtime64_s(tm: *mut Tm, time: *const i64) -> i32;
+    fn _mkgmtime64(tm: *mut Tm) -> i64;
+}
+
+#[cfg(not(windows))]
+extern "C" {
+    fn localtime_r(time: *const i64, tm: *mut Tm) -> *mut Tm;
+    fn timegm(tm: *mut Tm) -> i64;
+}
+
+/// The local time zone's offset from UTC, in seconds east, at `epoch_seconds` (daylight saving included), as the
+/// C library knows it (TZ, /etc/localtime, the Windows time zone). 0 when it cannot tell.
+#[no_mangle]
+pub extern "C" fn fsys_local_offset(epoch_seconds: i64) -> i64 {
+    guard(0, || {
+        let mut tm = Tm { fields: [0; 9], rest: [0; 4] };
+        #[cfg(windows)]
+        // SAFETY: valid pointers to a `struct tm` sized buffer and a time value, for the call.
+        let local = unsafe {
+            if _localtime64_s(&mut tm, &epoch_seconds) != 0 {
+                return 0;
+            }
+            _mkgmtime64(&mut tm)
+        };
+        #[cfg(not(windows))]
+        // SAFETY: as above; `struct tm` fits in `Tm`.
+        let local = unsafe {
+            if localtime_r(&epoch_seconds, &mut tm).is_null() {
+                return 0;
+            }
+            timegm(&mut tm)
+        };
+        if local == -1 { 0 } else { local - epoch_seconds }
+    })
 }

@@ -1,0 +1,357 @@
+/// canon.data.json — JSON (RFC 8259) to and from a [`Value`].
+///
+/// Reading is strict: one value, no comments, no trailing commas, no single quotes, strings in valid UTF-8 with
+/// every control character escaped. A number without a fraction or an exponent that fits an `Int` is an `Int`,
+/// any other a `Float` (correctly rounded). An object keeps its keys in order; a key given twice keeps its last
+/// value. Nesting is limited to 500 levels, so that hostile input cannot exhaust the stack.
+///
+/// ```froglet
+/// include canon.data.json as json;
+///
+/// match (json.parse("{\"name\": \"frog\", \"legs\": 4, \"tags\": [\"green\"]}")) {
+///     Ok(value) => print(value.get("legs")?.asInt() ?? 0, json.pretty(value)),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+
+import canon.data.{Value, Kind, DataError};
+import canon.text.{encodeCodePoint, parseIntBytes};
+import canon.text.number.{parseFloat};
+
+
+/// Reads one JSON value; surrounding whitespace is allowed, anything else after it is an error.
+export fun parse(text: String): Result<Value, DataError> {
+    Reader reader = Reader(toUtf8(text));
+    // A byte-order mark is tolerated at the start.
+    if (reader.bytes.length >= 3 && reader.bytes[0] == 239 && reader.bytes[1] == 187 && reader.bytes[2] == 191) {
+        reader.index = 3;
+    }
+    reader.skipSpace();
+    Value value = reader.value(0)?;
+    reader.skipSpace();
+    if (reader.index < reader.bytes.length) {
+        return Err(reader.error("unexpected text after the value"));
+    }
+    return Ok(value);
+}
+
+/// [`parse`], or null when the text is not JSON.
+export fun parseOrNull(text: String): Value? {
+    return match (parse(text)) {
+        Ok(value) => value,
+        Err(error) => null
+    };
+}
+
+/// Compact JSON: no space at all.
+export fun stringify(value: Value): String {
+    return value.toJson("");
+}
+
+/// JSON with one item per line, indented by two spaces.
+export fun pretty(value: Value): String {
+    return value.toJson("  ");
+}
+
+class Reader {
+    var bytes: List<UInt8>
+    var index: Int
+
+    init(bytes: List<UInt8>) {
+        this.bytes = bytes;
+        this.index = 0;
+    }
+
+    fun error(message: String): DataError {
+        Int line = 1;
+        Int column = 1;
+        Int end = if (this.index < this.bytes.length) this.index else this.bytes.length;
+        for (i in 0..end) {
+            if (this.bytes[i] == 10) {
+                line = line + 1;
+                column = 1;
+            } else if (this.bytes[i] < 128 || this.bytes[i] >= 192) {
+                column = column + 1;
+            }
+        }
+        return DataError.Syntax(message, line, column);
+    }
+
+    fun peek(): Int {
+        return if (this.index < this.bytes.length) this.bytes[this.index] else -1;
+    }
+
+    fun skipSpace() {
+        while (this.index < this.bytes.length) {
+            Int byte = this.bytes[this.index];
+            if (byte != 32 && byte != 9 && byte != 10 && byte != 13) {
+                return;
+            }
+            this.index = this.index + 1;
+        }
+    }
+
+    fun literal(word: String): Bool {
+        List<UInt8> expected = toUtf8(word);
+        if (this.index + expected.length > this.bytes.length) {
+            return false;
+        }
+        for (i in 0..expected.length) {
+            if (this.bytes[this.index + i] != expected[i]) {
+                return false;
+            }
+        }
+        this.index = this.index + expected.length;
+        return true;
+    }
+
+    fun value(depth: Int): Result<Value, DataError> {
+        if (depth > 500) {
+            return Err(this.error("nested more than ${500} levels"));
+        }
+        Int byte = this.peek();
+        if (byte == 123) {
+            return this.object(depth);
+        }
+        if (byte == 91) {
+            return this.array(depth);
+        }
+        if (byte == 34) {
+            String text = this.string()?;
+            return Ok(Value.ofString(text));
+        }
+        if (byte == 45 || (byte >= 48 && byte <= 57)) {
+            return this.number();
+        }
+        if (this.literal("true")) {
+            return Ok(Value.ofBool(true));
+        }
+        if (this.literal("false")) {
+            return Ok(Value.ofBool(false));
+        }
+        if (this.literal("null")) {
+            return Ok(Value.ofNull());
+        }
+        if (byte < 0) {
+            return Err(this.error("expected a value, found the end of the text"));
+        }
+        return Err(this.error("expected a value"));
+    }
+
+    fun object(depth: Int): Result<Value, DataError> {
+        this.index = this.index + 1;
+        Value result = Value.object();
+        this.skipSpace();
+        if (this.peek() == 125) {
+            this.index = this.index + 1;
+            return Ok(result);
+        }
+        while (true) {
+            this.skipSpace();
+            if (this.peek() != 34) {
+                return Err(this.error("expected a key in double quotes"));
+            }
+            String key = this.string()?;
+            this.skipSpace();
+            if (this.peek() != 58) {
+                return Err(this.error("expected ':'"));
+            }
+            this.index = this.index + 1;
+            this.skipSpace();
+            Value item = this.value(depth + 1)?;
+            result.set(key, item);
+            this.skipSpace();
+            Int next = this.peek();
+            this.index = this.index + 1;
+            if (next == 125) {
+                return Ok(result);
+            }
+            if (next != 44) {
+                this.index = this.index - 1;
+                return Err(this.error("expected ',' or '}'"));
+            }
+        }
+        return Ok(result);
+    }
+
+    fun array(depth: Int): Result<Value, DataError> {
+        this.index = this.index + 1;
+        Value result = Value.array();
+        this.skipSpace();
+        if (this.peek() == 93) {
+            this.index = this.index + 1;
+            return Ok(result);
+        }
+        while (true) {
+            this.skipSpace();
+            Value item = this.value(depth + 1)?;
+            result.add(item);
+            this.skipSpace();
+            Int next = this.peek();
+            this.index = this.index + 1;
+            if (next == 93) {
+                return Ok(result);
+            }
+            if (next != 44) {
+                this.index = this.index - 1;
+                return Err(this.error("expected ',' or ']'"));
+            }
+        }
+        return Ok(result);
+    }
+
+    fun string(): Result<String, DataError> {
+        this.index = this.index + 1;
+        List<UInt8> out = [];
+        while (true) {
+            if (this.index >= this.bytes.length) {
+                return Err(this.error("unterminated string"));
+            }
+            Int byte = this.bytes[this.index];
+            if (byte == 34) {
+                this.index = this.index + 1;
+                return Ok(fromUtf8(out));
+            }
+            if (byte < 32) {
+                return Err(this.error("a control character must be escaped in a string"));
+            }
+            if (byte != 92) {
+                out.add(this.bytes[this.index]);
+                this.index = this.index + 1;
+                continue;
+            }
+            this.index = this.index + 1;
+            Int escape = this.peek();
+            this.index = this.index + 1;
+            Int simple = -1;
+            if (escape == 34 || escape == 92 || escape == 47) {
+                simple = escape;
+            } else if (escape == 110) {
+                simple = 10;
+            } else if (escape == 116) {
+                simple = 9;
+            } else if (escape == 114) {
+                simple = 13;
+            } else if (escape == 98) {
+                simple = 8;
+            } else if (escape == 102) {
+                simple = 12;
+            }
+            if (simple >= 0) {
+                UInt8 plain = simple;
+                out.add(plain);
+                continue;
+            }
+            if (escape != 117) {
+                this.index = this.index - 1;
+                return Err(this.error("unknown escape"));
+            }
+            Int unit = this.hex4()?;
+            Int codePoint = unit;
+            if (unit >= 55296 && unit <= 56319) {
+                // A high surrogate: a low one must follow, as \uDC00 to \uDFFF.
+                if (this.literal("\\u")) {
+                    Int low = this.hex4()?;
+                    if (low >= 56320 && low <= 57343) {
+                        codePoint = 65536 + (unit - 55296) * 1024 + (low - 56320);
+                    } else {
+                        return Err(this.error("a high surrogate must be followed by a low one"));
+                    }
+                } else {
+                    return Err(this.error("a high surrogate must be followed by a low one"));
+                }
+            } else if (unit >= 56320 && unit <= 57343) {
+                return Err(this.error("a low surrogate without a high one"));
+            }
+            for (b in encodeCodePoint(codePoint)) {
+                out.add(b);
+            }
+        }
+        return Ok("");
+    }
+
+    fun hex4(): Result<Int, DataError> {
+        if (this.index + 4 > this.bytes.length) {
+            return Err(this.error("expected four hexadecimal digits"));
+        }
+        Int value = 0;
+        for (i in 0..4) {
+            Int byte = this.bytes[this.index + i];
+            Int digit = -1;
+            if (byte >= 48 && byte <= 57) {
+                digit = byte - 48;
+            } else if (byte >= 97 && byte <= 102) {
+                digit = byte - 87;
+            } else if (byte >= 65 && byte <= 70) {
+                digit = byte - 55;
+            }
+            if (digit < 0) {
+                this.index = this.index + i;
+                return Err(this.error("expected a hexadecimal digit"));
+            }
+            value = value * 16 + digit;
+        }
+        this.index = this.index + 4;
+        return Ok(value);
+    }
+
+    fun number(): Result<Value, DataError> {
+        Int start = this.index;
+        if (this.peek() == 45) {
+            this.index = this.index + 1;
+        }
+        if (this.peek() == 48) {
+            this.index = this.index + 1;
+        } else if (this.peek() >= 49 && this.peek() <= 57) {
+            while (this.peek() >= 48 && this.peek() <= 57) {
+                this.index = this.index + 1;
+            }
+        } else {
+            return Err(this.error("expected a digit"));
+        }
+        Bool whole = true;
+        if (this.peek() == 46) {
+            whole = false;
+            this.index = this.index + 1;
+            if (!(this.peek() >= 48 && this.peek() <= 57)) {
+                return Err(this.error("expected a digit after '.'"));
+            }
+            while (this.peek() >= 48 && this.peek() <= 57) {
+                this.index = this.index + 1;
+            }
+        }
+        if (this.peek() == 101 || this.peek() == 69) {
+            whole = false;
+            this.index = this.index + 1;
+            if (this.peek() == 43 || this.peek() == 45) {
+                this.index = this.index + 1;
+            }
+            if (!(this.peek() >= 48 && this.peek() <= 57)) {
+                return Err(this.error("expected a digit in the exponent"));
+            }
+            while (this.peek() >= 48 && this.peek() <= 57) {
+                this.index = this.index + 1;
+            }
+        }
+        if (whole && this.index - start <= 18) {
+            Int value = 0;
+            Int at = if (this.bytes[start] == 45) start + 1 else start;
+            for (i in at..this.index) {
+                value = value * 10 + (this.bytes[i] - 48);
+            }
+            return Ok(Value.ofInt(if (this.bytes[start] == 45) -value else value));
+        }
+        if (whole) {
+            match (parseIntBytes(this.bytes, start, this.index, 10)) {
+                Ok(value) => {
+                    return Ok(Value.ofInt(value));
+                }
+                Err(error) => {}
+            }
+        }
+        return match (parseFloat(fromUtf8(this.bytes[start:this.index]))) {
+            Ok(number) => Ok(Value.ofFloat(number)),
+            Err(error) => Err(this.error("not a number"))
+        };
+    }
+}

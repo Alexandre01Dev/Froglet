@@ -32,6 +32,13 @@ Worked around in Canon, and marked "VM and IL only" where there is no way around
 - a runtime error (an index out of bounds) is not caught by `catch`: it ends the program;
 - `print` writes through the program's C runtime, which frogsys (another C runtime on Windows) cannot flush: a
   program that ends with `canon.process.exit` writes with `writeOut` / `writeErr`.
+- a recursive enum (`enum Json { Array(List<Json>) … }`) makes the C compiler overflow its stack
+  (CValueModel.TryGetSumLayout and IsBoxedValue call each other): canon.data's `Value` is a class for that reason;
+- a user class named `Node` fails the return type check at run time (FLET2006 on `return Ok(node)`): canon.regex
+  names it `PatternNode`;
+- `List<Map<K, V>>` indexed in a caller is `Any` (FLETC1510): canon.data.csv gives a `Table` class instead;
+- `m[k] = if (c) a else b` is refused ("index reference held across a jump"): written with a local;
+- printing an instance fails (FLET9032, no identity number).
 
 ## The language (all tiers)
 
@@ -42,5 +49,11 @@ Worked around in Canon, and marked "VM and IL only" where there is no way around
   parameters must be on one line;
 - `Map.set` refuses an `Any?` value where `m[k] = v` takes it; the methods of a class that is not imported are not
   found; generic parameters are not inferred through `ReadMap<K, V>`; `emit` and `equals` are reserved;
+- no bit operators (`& | ^ << >>`): canon.math, canon.math.random and canon.math.uuid use arithmetic; no `UInt8(x)`
+  (a typed local instead); the smallest Int cannot be written as a literal; an enum default parameter is refused
+  (`Decimal.divide` takes its `Rounding`); no `match` on a nullable; `x ?? d` refused once `x` is narrowed;
+  no `split` on String; `Float(duration)` is refused (through an `Any` local);
+- IL: a module `const`, even a literal, is not readable from a function compiled alone (the test harness's path,
+  FLETIL1301): the lot-2 modules write their constants as numbers;
 - IL: `?` inside a call's arguments or on the right of a field assignment (FLETIL1604); a `const` whose value is an
   expression (FLETIL1301).

@@ -1,0 +1,767 @@
+/// canon.data.toml — TOML 1.0, read into a [`Value`] object and written back.
+///
+/// Everything of TOML 1.0 is read: bare, quoted and dotted keys; basic, literal and multi-line strings with
+/// their escapes; integers in decimal, hexadecimal, octal and binary with `_` between digits; floats with `inf`
+/// and `nan`; booleans; arrays over several lines; inline tables; `[table]` and `[[array of tables]]`. A key
+/// or a table defined twice is an error. Dates and times (`1979-05-27T07:32:00Z`, `07:32:00`) are kept as
+/// Strings, as written: `canon.time` reads them.
+///
+/// ```froglet
+/// include canon.data.toml as toml;
+///
+/// match (toml.parse("title = \"frog\"\n[server]\nports = [80, 443]\n")) {
+///     Ok(value) => print(value.find("server.ports[1]")?.asInt() ?? 0),   // 443
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+
+import canon.data.{Value, Kind, DataError, quoteJson, jsonFloat};
+import canon.text.{encodeCodePoint, parseIntBytes};
+import canon.text.number.{parseFloat};
+
+/// Reads a TOML document.
+export fun parse(text: String): Result<Value, DataError> {
+    Parser parser = Parser(toUtf8(text));
+    return parser.document();
+}
+
+/// [`parse`], or null when the text is not TOML.
+export fun parseOrNull(text: String): Value? {
+    return match (parse(text)) {
+        Ok(value) => value,
+        Err(error) => null
+    };
+}
+
+/// The TOML text of an object: its plain keys first, then a `[table]` for each object, and `[[name]]` for each
+/// array of objects, depth first. Nulls are left out (TOML has none).
+export fun format(value: Value): String {
+    List<String> out = [];
+    writeTable(value, "", out);
+    String text = "";
+    for (piece in out) {
+        text = text + piece;
+    }
+    return text;
+}
+
+class Parser {
+    var bytes: List<UInt8>
+    var index: Int
+    var root: Value
+    var current: Value
+    /// The paths of tables a header defined (`a.b`), and of those made by a dotted key, which a header may not
+    /// define again. Each path is its keys joined by a byte 31.
+    var defined: List<String> = [];
+    var dotted: List<String> = [];
+
+    init(bytes: List<UInt8>) {
+        this.bytes = bytes;
+        this.index = 0;
+        this.root = Value.object();
+        this.current = this.root;
+    }
+
+    fun error(message: String): DataError {
+        Int line = 1;
+        Int column = 1;
+        Int end = if (this.index < this.bytes.length) this.index else this.bytes.length;
+        for (i in 0..end) {
+            if (this.bytes[i] == 10) {
+                line = line + 1;
+                column = 1;
+            } else if (this.bytes[i] < 128 || this.bytes[i] >= 192) {
+                column = column + 1;
+            }
+        }
+        return DataError.Syntax(message, line, column);
+    }
+
+    fun peek(): Int {
+        return if (this.index < this.bytes.length) this.bytes[this.index] else -1;
+    }
+
+    fun peekAt(offset: Int): Int {
+        Int at = this.index + offset;
+        return if (at < this.bytes.length) this.bytes[at] else -1;
+    }
+
+    fun skipBlank() {
+        while (this.peek() == 32 || this.peek() == 9) {
+            this.index = this.index + 1;
+        }
+    }
+
+    /// Spaces, tabs, line breaks and comments (inside arrays).
+    fun skipAll() {
+        while (true) {
+            Int byte = this.peek();
+            if (byte == 32 || byte == 9 || byte == 10 || byte == 13) {
+                this.index = this.index + 1;
+            } else if (byte == 35) {
+                this.skipComment();
+            } else {
+                return;
+            }
+        }
+    }
+
+    fun skipComment() {
+        while (this.index < this.bytes.length && this.bytes[this.index] != 10) {
+            this.index = this.index + 1;
+        }
+    }
+
+    /// The end of a line: blanks, a comment, then a line break or the end of the text.
+    fun endOfLine(): Result<Bool, DataError> {
+        this.skipBlank();
+        if (this.peek() == 35) {
+            this.skipComment();
+        }
+        if (this.peek() == 13 && this.peekAt(1) == 10) {
+            this.index = this.index + 2;
+            return Ok(true);
+        }
+        if (this.peek() == 10) {
+            this.index = this.index + 1;
+            return Ok(true);
+        }
+        if (this.peek() < 0) {
+            return Ok(true);
+        }
+        return Err(this.error("expected the end of the line"));
+    }
+
+    fun document(): Result<Value, DataError> {
+        while (true) {
+            this.skipBlank();
+            Int byte = this.peek();
+            if (byte < 0) {
+                return Ok(this.root);
+            }
+            if (byte == 10 || byte == 13 || byte == 35) {
+                this.endOfLine()?;
+                continue;
+            }
+            if (byte == 91) {
+                this.header()?;
+            } else {
+                this.keyValue(this.current)?;
+            }
+            this.endOfLine()?;
+        }
+        return Ok(this.root);
+    }
+
+    fun header(): Result<Bool, DataError> {
+        Bool arrayOfTables = this.peekAt(1) == 91;
+        this.index = this.index + (if (arrayOfTables) 2 else 1);
+        this.skipBlank();
+        List<String> keys = this.key()?;
+        this.skipBlank();
+        if (this.peek() != 93 || (arrayOfTables && this.peekAt(1) != 93)) {
+            return Err(this.error(if (arrayOfTables) "expected ']]'" else "expected ']'"));
+        }
+        this.index = this.index + (if (arrayOfTables) 2 else 1);
+        String path = joinKeys(keys);
+        // Walk to the parent, making tables, and stepping into the last table of an array of tables.
+        Value table = this.root;
+        for (i in 0..(keys.length - 1)) {
+            table = this.descend(table, keys[i])?;
+        }
+        String last = keys[keys.length - 1];
+        Value? existing = table.get(last);
+        if (arrayOfTables) {
+            Value array = Value.array();
+            if (existing != null) {
+                Value found = existing;
+                if (found.kind != Kind.Array || this.defined.contains("@" + path) == false) {
+                    return Err(this.error("'${dotPath(keys)}' is already defined, not as an array of tables"));
+                }
+                array = found;
+            } else {
+                table.set(last, array);
+                this.defined.add("@" + path);
+            }
+            Value element = Value.object();
+            array.add(element);
+            this.current = element;
+            return Ok(true);
+        }
+        if (existing != null) {
+            Value found = existing;
+            if (found.kind != Kind.Object || this.defined.contains(path) || this.dotted.contains(path)) {
+                return Err(this.error("the table '${dotPath(keys)}' is defined twice"));
+            }
+            this.defined.add(path);
+            this.current = found;
+            return Ok(true);
+        }
+        Value created = Value.object();
+        table.set(last, created);
+        this.defined.add(path);
+        this.current = created;
+        return Ok(true);
+    }
+
+    /// The table under `key` in `table`, made when absent; the last element of an array of tables.
+    fun descend(table: Value, key: String): Result<Value, DataError> {
+        Value? existing = table.get(key);
+        if (existing == null) {
+            Value created = Value.object();
+            table.set(key, created);
+            return Ok(created);
+        }
+        Value found = existing ?? table;
+        if (found.kind == Kind.Object) {
+            return Ok(found);
+        }
+        if (found.kind == Kind.Array && found.items.length > 0 && found.items[found.items.length - 1].kind == Kind.Object) {
+            return Ok(found.items[found.items.length - 1]);
+        }
+        return Err(this.error("'${key}' is already a value, not a table"));
+    }
+
+    fun keyValue(table: Value): Result<Bool, DataError> {
+        List<String> keys = this.key()?;
+        this.skipBlank();
+        if (this.peek() != 61) {
+            return Err(this.error("expected '='"));
+        }
+        this.index = this.index + 1;
+        this.skipBlank();
+        Value value = this.value(0)?;
+        Value target = table;
+        for (i in 0..(keys.length - 1)) {
+            Value? existing = target.get(keys[i]);
+            if (existing == null) {
+                Value created = Value.object();
+                target.set(keys[i], created);
+                target = created;
+                this.dotted.add(joinKeys(keys[0:(i + 1)]));
+            } else if ((existing ?? target).kind == Kind.Object) {
+                target = existing ?? target;
+            } else {
+                return Err(this.error("'${keys[i]}' is already a value, not a table"));
+            }
+        }
+        String last = keys[keys.length - 1];
+        if (target.has(last)) {
+            return Err(this.error("the key '${dotPath(keys)}' is defined twice"));
+        }
+        target.set(last, value);
+        return Ok(true);
+    }
+
+    /// A key: bare or quoted parts joined by dots.
+    fun key(): Result<List<String>, DataError> {
+        List<String> keys = [];
+        while (true) {
+            this.skipBlank();
+            Int byte = this.peek();
+            if (byte == 34) {
+                String part = this.basicString()?;
+                keys.add(part);
+            } else if (byte == 39) {
+                String part = this.literalString()?;
+                keys.add(part);
+            } else {
+                Int start = this.index;
+                while (isBareKeyByte(this.peek())) {
+                    this.index = this.index + 1;
+                }
+                if (this.index == start) {
+                    return Err(this.error("expected a key"));
+                }
+                keys.add(fromUtf8(this.bytes[start:this.index]));
+            }
+            this.skipBlank();
+            if (this.peek() != 46) {
+                return Ok(keys);
+            }
+            this.index = this.index + 1;
+        }
+        return Ok(keys);
+    }
+
+    fun value(depth: Int): Result<Value, DataError> {
+        if (depth > 500) {
+            return Err(this.error("nested more than 500 levels"));
+        }
+        Int byte = this.peek();
+        if (byte == 34) {
+            if (this.peekAt(1) == 34 && this.peekAt(2) == 34) {
+                String text = this.multilineBasic()?;
+                return Ok(Value.ofString(text));
+            }
+            String text = this.basicString()?;
+            return Ok(Value.ofString(text));
+        }
+        if (byte == 39) {
+            if (this.peekAt(1) == 39 && this.peekAt(2) == 39) {
+                String text = this.multilineLiteral()?;
+                return Ok(Value.ofString(text));
+            }
+            String text = this.literalString()?;
+            return Ok(Value.ofString(text));
+        }
+        if (byte == 91) {
+            return this.array(depth);
+        }
+        if (byte == 123) {
+            return this.inlineTable(depth);
+        }
+        if (this.word("true")) {
+            return Ok(Value.ofBool(true));
+        }
+        if (this.word("false")) {
+            return Ok(Value.ofBool(false));
+        }
+        return this.numberOrDate();
+    }
+
+    fun word(text: String): Bool {
+        List<UInt8> expected = toUtf8(text);
+        for (i in 0..expected.length) {
+            if (this.peekAt(i) != expected[i]) {
+                return false;
+            }
+        }
+        if (isBareKeyByte(this.peekAt(expected.length))) {
+            return false;
+        }
+        this.index = this.index + expected.length;
+        return true;
+    }
+
+    fun array(depth: Int): Result<Value, DataError> {
+        this.index = this.index + 1;
+        Value result = Value.array();
+        while (true) {
+            this.skipAll();
+            if (this.peek() == 93) {
+                this.index = this.index + 1;
+                return Ok(result);
+            }
+            Value item = this.value(depth + 1)?;
+            result.add(item);
+            this.skipAll();
+            if (this.peek() == 44) {
+                this.index = this.index + 1;
+            } else if (this.peek() != 93) {
+                return Err(this.error("expected ',' or ']'"));
+            }
+        }
+        return Ok(result);
+    }
+
+    fun inlineTable(depth: Int): Result<Value, DataError> {
+        this.index = this.index + 1;
+        Value result = Value.object();
+        this.skipBlank();
+        if (this.peek() == 125) {
+            this.index = this.index + 1;
+            return Ok(result);
+        }
+        while (true) {
+            this.skipBlank();
+            this.keyValue(result)?;
+            this.skipBlank();
+            if (this.peek() == 125) {
+                this.index = this.index + 1;
+                return Ok(result);
+            }
+            if (this.peek() != 44) {
+                return Err(this.error("expected ',' or '}' (an inline table is on one line, with no trailing comma)"));
+            }
+            this.index = this.index + 1;
+        }
+        return Ok(result);
+    }
+
+    fun basicString(): Result<String, DataError> {
+        this.index = this.index + 1;
+        List<UInt8> out = [];
+        while (true) {
+            Int byte = this.peek();
+            if (byte < 0 || byte == 10 || byte == 13) {
+                return Err(this.error("unterminated string"));
+            }
+            if (byte == 34) {
+                this.index = this.index + 1;
+                return Ok(fromUtf8(out));
+            }
+            if (byte == 92) {
+                this.escape(out)?;
+            } else {
+                if (byte < 32 && byte != 9) {
+                    return Err(this.error("a control character must be escaped in a string"));
+                }
+                out.add(this.bytes[this.index]);
+                this.index = this.index + 1;
+            }
+        }
+        return Ok("");
+    }
+
+    fun multilineBasic(): Result<String, DataError> {
+        this.index = this.index + 3;
+        this.skipNewline();
+        List<UInt8> out = [];
+        while (true) {
+            Int byte = this.peek();
+            if (byte < 0) {
+                return Err(this.error("unterminated multi-line string"));
+            }
+            if (byte == 34 && this.peekAt(1) == 34 && this.peekAt(2) == 34) {
+                // Up to two more quotes belong to the string.
+                Int extra = 0;
+                while (extra < 2 && this.peekAt(3 + extra) == 34) {
+                    extra = extra + 1;
+                }
+                for (i in 0..extra) {
+                    out.add(this.bytes[this.index]);
+                }
+                this.index = this.index + 3 + extra;
+                return Ok(fromUtf8(out));
+            }
+            if (byte == 92) {
+                // A backslash at the end of a line removes the line break and the blanks after it.
+                Int after = this.index + 1;
+                while (after < this.bytes.length && (this.bytes[after] == 32 || this.bytes[after] == 9)) {
+                    after = after + 1;
+                }
+                if (after < this.bytes.length && (this.bytes[after] == 10 || this.bytes[after] == 13)) {
+                    this.index = after;
+                    while (this.peek() == 32 || this.peek() == 9 || this.peek() == 10 || this.peek() == 13) {
+                        this.index = this.index + 1;
+                    }
+                    continue;
+                }
+                this.escape(out)?;
+                continue;
+            }
+            out.add(this.bytes[this.index]);
+            this.index = this.index + 1;
+        }
+        return Ok("");
+    }
+
+    fun literalString(): Result<String, DataError> {
+        this.index = this.index + 1;
+        Int start = this.index;
+        while (true) {
+            Int byte = this.peek();
+            if (byte < 0 || byte == 10 || byte == 13) {
+                return Err(this.error("unterminated literal string"));
+            }
+            if (byte == 39) {
+                String text = fromUtf8(this.bytes[start:this.index]);
+                this.index = this.index + 1;
+                return Ok(text);
+            }
+            this.index = this.index + 1;
+        }
+        return Ok("");
+    }
+
+    fun multilineLiteral(): Result<String, DataError> {
+        this.index = this.index + 3;
+        this.skipNewline();
+        Int start = this.index;
+        while (true) {
+            if (this.peek() < 0) {
+                return Err(this.error("unterminated multi-line literal string"));
+            }
+            if (this.peek() == 39 && this.peekAt(1) == 39 && this.peekAt(2) == 39) {
+                Int extra = 0;
+                while (extra < 2 && this.peekAt(3 + extra) == 39) {
+                    extra = extra + 1;
+                }
+                String text = fromUtf8(this.bytes[start:(this.index + extra)]);
+                this.index = this.index + 3 + extra;
+                return Ok(text);
+            }
+            this.index = this.index + 1;
+        }
+        return Ok("");
+    }
+
+    fun skipNewline() {
+        if (this.peek() == 13 && this.peekAt(1) == 10) {
+            this.index = this.index + 2;
+        } else if (this.peek() == 10) {
+            this.index = this.index + 1;
+        }
+    }
+
+    fun escape(out: List<UInt8>): Result<Bool, DataError> {
+        Int kind = this.peekAt(1);
+        this.index = this.index + 2;
+        Int simple = -1;
+        if (kind == 34 || kind == 92) {
+            simple = kind;
+        } else if (kind == 98) {
+            simple = 8;
+        } else if (kind == 116) {
+            simple = 9;
+        } else if (kind == 110) {
+            simple = 10;
+        } else if (kind == 102) {
+            simple = 12;
+        } else if (kind == 114) {
+            simple = 13;
+        }
+        if (simple >= 0) {
+            UInt8 plain = simple;
+            out.add(plain);
+            return Ok(true);
+        }
+        Int digits = if (kind == 117) 4 else if (kind == 85) 8 else 0;
+        if (digits == 0) {
+            this.index = this.index - 1;
+            return Err(this.error("unknown escape"));
+        }
+        Int codePoint = 0;
+        for (i in 0..digits) {
+            Int byte = this.peek();
+            Int digit = -1;
+            if (byte >= 48 && byte <= 57) {
+                digit = byte - 48;
+            } else if (byte >= 97 && byte <= 102) {
+                digit = byte - 87;
+            } else if (byte >= 65 && byte <= 70) {
+                digit = byte - 55;
+            }
+            if (digit < 0) {
+                return Err(this.error("expected a hexadecimal digit"));
+            }
+            codePoint = codePoint * 16 + digit;
+            this.index = this.index + 1;
+        }
+        if (codePoint > 1114111 || (codePoint >= 55296 && codePoint <= 57343)) {
+            return Err(this.error("not a Unicode scalar value"));
+        }
+        for (b in encodeCodePoint(codePoint)) {
+            out.add(b);
+        }
+        return Ok(true);
+    }
+
+    fun numberOrDate(): Result<Value, DataError> {
+        Int start = this.index;
+        // A date or a time: four digits and '-', or two digits and ':'.
+        if (isDigit(this.peekAt(0)) && isDigit(this.peekAt(1)) &&
+                ((isDigit(this.peekAt(2)) && isDigit(this.peekAt(3)) && this.peekAt(4) == 45) || this.peekAt(2) == 58)) {
+            while (true) {
+                Int byte = this.peek();
+                if (isDigit(byte) || byte == 45 || byte == 58 || byte == 46 || byte == 43 || byte == 84 ||
+                        byte == 116 || byte == 90 || byte == 122) {
+                    this.index = this.index + 1;
+                } else if (byte == 32 && isDigit(this.peekAt(1)) && this.index - start == 10) {
+                    this.index = this.index + 1;
+                } else {
+                    break;
+                }
+            }
+            return Ok(Value.ofString(fromUtf8(this.bytes[start:this.index])));
+        }
+        while (true) {
+            Int byte = this.peek();
+            if (isBareKeyByte(byte) || byte == 46 || byte == 43) {
+                this.index = this.index + 1;
+            } else {
+                break;
+            }
+        }
+        if (this.index == start) {
+            return Err(this.error("expected a value"));
+        }
+        List<UInt8> raw = this.bytes[start:this.index];
+        // Underscores are allowed only between two digits.
+        List<UInt8> digits = [];
+        for (i in 0..raw.length) {
+            if (raw[i] == 95) {
+                if (i == 0 || i == raw.length - 1 || !isHexDigit(raw[i - 1]) || !isHexDigit(raw[i + 1])) {
+                    return Err(this.error("'_' must be between two digits"));
+                }
+            } else {
+                digits.add(raw[i]);
+            }
+        }
+        String text = fromUtf8(digits);
+        if (digits.length > 2 && digits[0] == 48 && (digits[1] == 120 || digits[1] == 111 || digits[1] == 98)) {
+            Int radix = if (digits[1] == 120) 16 else if (digits[1] == 111) 8 else 2;
+            return match (parseIntBytes(digits, 2, digits.length, radix)) {
+                Ok(number) => Ok(Value.ofInt(number)),
+                Err(error) => Err(this.error("not an integer: ${text}"))
+            };
+        }
+        if (text == "inf" || text == "+inf" || text == "-inf" || text == "nan" || text == "+nan" || text == "-nan") {
+            Float special = match (parseFloat(text)) {
+                Ok(number) => number,
+                Err(error) => 0.0
+            };
+            return Ok(Value.ofFloat(special));
+        }
+        Bool isFloat = false;
+        for (byte in digits) {
+            if (byte == 46 || byte == 101 || byte == 69) {
+                isFloat = true;
+            } else if (!isDigit(byte) && byte != 43 && byte != 45) {
+                return Err(this.error("not a number: ${text}"));
+            }
+        }
+        // No leading zero (except a lone 0), no '.' without digits on both sides.
+        Int first = if (digits[0] == 43 || digits[0] == 45) 1 else 0;
+        if (first < digits.length && digits[first] == 48 && first + 1 < digits.length && isDigit(digits[first + 1])) {
+            return Err(this.error("a number may not start with 0"));
+        }
+        if (isFloat) {
+            for (i in 0..digits.length) {
+                if (digits[i] == 46 && (i == 0 || i == digits.length - 1 || !isDigit(digits[i - 1]) || !isDigit(digits[i + 1]))) {
+                    return Err(this.error("a '.' needs digits on both sides"));
+                }
+            }
+            return match (parseFloat(text)) {
+                Ok(number) => Ok(Value.ofFloat(number)),
+                Err(error) => Err(this.error("not a number: ${text}"))
+            };
+        }
+        return match (parseIntBytes(digits, 0, digits.length, 10)) {
+            Ok(number) => Ok(Value.ofInt(number)),
+            Err(error) => Err(this.error("not an integer: ${text}"))
+        };
+    }
+}
+
+fun isDigit(byte: Int): Bool {
+    return byte >= 48 && byte <= 57;
+}
+
+fun isHexDigit(byte: Int): Bool {
+    return isDigit(byte) || (byte >= 97 && byte <= 102) || (byte >= 65 && byte <= 70);
+}
+
+fun isBareKeyByte(byte: Int): Bool {
+    return isDigit(byte) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95 || byte == 45;
+}
+
+fun joinKeys(keys: List<String>): String {
+    String path = "";
+    for (i in 0..keys.length) {
+        if (i > 0) {
+            List<UInt8> unit = [];
+            UInt8 separator = 31;
+            unit.add(separator);
+            path = path + fromUtf8(unit);
+        }
+        path = path + keys[i];
+    }
+    return path;
+}
+
+fun dotPath(keys: List<String>): String {
+    String path = "";
+    for (i in 0..keys.length) {
+        if (i > 0) {
+            path = path + ".";
+        }
+        path = path + keyText(keys[i]);
+    }
+    return path;
+}
+
+/// A key as TOML writes it: bare when it can be, else quoted.
+fun keyText(key: String): String {
+    List<UInt8> bytes = toUtf8(key);
+    if (bytes.length == 0) {
+        return "\"\"";
+    }
+    for (byte in bytes) {
+        if (!isBareKeyByte(byte)) {
+            return quoteJson(key);
+        }
+    }
+    return key;
+}
+
+fun scalarText(value: Value): String {
+    if (value.kind == Kind.String) {
+        return quoteJson(value.text);
+    }
+    if (value.kind == Kind.Float) {
+        String text = jsonFloat(value.number);
+        if (text == "null") {
+            String raw = str(value.number);
+            return if (raw == "NaN") "nan" else if (raw.startsWith("-")) "-inf" else "inf";
+        }
+        return text;
+    }
+    if (value.kind == Kind.Array) {
+        String text = "[";
+        for (i in 0..value.items.length) {
+            if (i > 0) {
+                text = text + ", ";
+            }
+            text = text + scalarText(value.items[i]);
+        }
+        return text + "]";
+    }
+    if (value.kind == Kind.Object) {
+        String text = "{";
+        Int written = 0;
+        for (i in 0..value.items.length) {
+            if (value.items[i].kind != Kind.Null) {
+                if (written > 0) {
+                    text = text + ", ";
+                }
+                text = text + keyText(value.names[i]) + " = " + scalarText(value.items[i]);
+                written = written + 1;
+            }
+        }
+        return text + "}";
+    }
+    return value.toString();
+}
+
+/// An array whose items are all objects (and not empty) is an array of tables.
+fun isArrayOfTables(value: Value): Bool {
+    if (value.kind != Kind.Array || value.items.length == 0) {
+        return false;
+    }
+    for (item in value.items) {
+        if (item.kind != Kind.Object) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fun writeTable(table: Value, path: String, out: List<String>) {
+    for (i in 0..table.items.length) {
+        Value item = table.items[i];
+        if (item.kind != Kind.Null && item.kind != Kind.Object && !isArrayOfTables(item)) {
+            out.add(keyText(table.names[i]) + " = " + scalarText(item) + "\n");
+        }
+    }
+    for (i in 0..table.items.length) {
+        Value item = table.items[i];
+        String inner = if (path == "") keyText(table.names[i]) else path + "." + keyText(table.names[i]);
+        if (item.kind == Kind.Object) {
+            if (out.length > 0) {
+                out.add("\n");
+            }
+            out.add("[" + inner + "]\n");
+            writeTable(item, inner, out);
+        } else if (isArrayOfTables(item)) {
+            for (element in item.items) {
+                if (out.length > 0) {
+                    out.add("\n");
+                }
+                out.add("[[" + inner + "]]\n");
+                writeTable(element, inner, out);
+            }
+        }
+    }
+}

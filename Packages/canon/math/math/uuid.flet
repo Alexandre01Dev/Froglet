@@ -1,0 +1,157 @@
+/// canon.math.uuid — UUIDs (RFC 9562): version 4 (random) and version 7 (time-ordered), parsed and written in
+/// the usual `8-4-4-4-12` hexadecimal form.
+///
+/// ```froglet
+/// import canon.math.uuid.{Uuid};
+///
+/// match (Uuid.v7()) {
+///     Ok(id) => print(id, id.version()),   // 0193b5c2-7d4e-7a1c-9f3e-2b8c41d0e6f7 7
+///     Err(error) => print("no random source")
+/// }
+/// ```
+
+import canon.math.{MathError};
+import canon.math.random.{Random, randomBytes};
+import canon.text.{hexEncode, hexDecode};
+import canon.sys.{fsys_wall_ms};
+
+export class Uuid {
+    /// The sixteen bytes, most significant first.
+    var bytes: List<UInt8> = [];
+
+    /// The nil UUID, all zero.
+    static fun nil(): Uuid {
+        List<UInt8> bytes = [];
+        bytes.resize(16, 0);
+        return make(bytes);
+    }
+
+    /// A random UUID (version 4) from the operating system's random source.
+    static fun v4(): Result<Uuid, MathError> {
+        List<UInt8> bytes = randomBytes(16)?;
+        return Ok(stamp(bytes, 4));
+    }
+
+    /// A version-4 UUID from this generator: reproducible, for tests; not unguessable.
+    static fun v4With(random: Random): Uuid {
+        return stamp(random.nextBytes(16), 4);
+    }
+
+    /// A time-ordered UUID (version 7): the milliseconds of the wall clock, then random bits from the system.
+    /// UUIDs made later sort after (within a millisecond, in random order).
+    static fun v7(): Result<Uuid, MathError> {
+        List<UInt8> bytes = randomBytes(16)?;
+        return Ok(withTime(bytes, fsys_wall_ms()));
+    }
+
+    /// A version-7 UUID for this Unix time in milliseconds, its random bits from this generator.
+    static fun v7At(millis: Int, random: Random): Uuid {
+        return withTime(random.nextBytes(16), millis);
+    }
+
+    /// Reads `8-4-4-4-12` hexadecimal (either case), with or without the dashes, or wrapped in braces or
+    /// prefixed with `urn:uuid:`.
+    ///
+    /// ```froglet
+    /// print(Uuid.parse("{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}"));   // Ok(f81d4fae-7dec-11d0-a765-00a0c91e6bf6)
+    /// ```
+    static fun parse(text: String): Result<Uuid, MathError> {
+        String body = text;
+        if (body.length > 9 && body.substring(0, 9).toLower() == "urn:uuid:") {
+            body = body.substring(9, body.length - 9);
+        } else if (body.length == 38 && body.substring(0, 1) == "{" && body.substring(37, 1) == "}") {
+            body = body.substring(1, 36);
+        }
+        String hex = "";
+        if (body.length == 36) {
+            for (at in [8, 13, 18, 23]) {
+                if (body.substring(at, 1) != "-") {
+                    return Err(MathError.Syntax("'-'", at));
+                }
+            }
+            hex = body.substring(0, 8) + body.substring(9, 4) + body.substring(14, 4) + body.substring(19, 4) +
+                body.substring(24, 12);
+        } else if (body.length == 32) {
+            hex = body;
+        } else {
+            return Err(MathError.Syntax("a UUID of 32 hexadecimal digits", 0));
+        }
+        return match (hexDecode(hex)) {
+            Ok(bytes) => Ok(make(bytes)),
+            Err(error) => Err(MathError.Syntax("a hexadecimal digit", 0))
+        };
+    }
+
+    /// The version: 4 or 7 for those made here, 0 for the nil UUID.
+    fun version(): Int {
+        return this.bytes[6] / 16;
+    }
+
+    /// For a version-7 UUID, the Unix time in milliseconds it holds.
+    fun timestamp(): Int {
+        Int millis = 0;
+        for (i in 0..6) {
+            millis = millis * 256 + this.bytes[i];
+        }
+        return millis;
+    }
+
+    fun isNil(): Bool {
+        for (byte in this.bytes) {
+            if (byte != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Whether both hold the same sixteen bytes.
+    fun isEqual(other: Uuid): Bool {
+        return this.compareTo(other) == 0;
+    }
+
+    /// -1, 0 or 1, comparing the bytes in order (so version-7 UUIDs compare by time).
+    fun compareTo(other: Uuid): Int {
+        for (i in 0..16) {
+            if (this.bytes[i] != other.bytes[i]) {
+                return if (this.bytes[i] < other.bytes[i]) -1 else 1;
+            }
+        }
+        return 0;
+    }
+
+    /// The lower-case `8-4-4-4-12` form.
+    fun toString(): String {
+        String hex = hexEncode(this.bytes);
+        return hex.substring(0, 8) + "-" + hex.substring(8, 4) + "-" + hex.substring(12, 4) + "-" +
+            hex.substring(16, 4) + "-" + hex.substring(20, 12);
+    }
+}
+
+fun make(bytes: List<UInt8>): Uuid {
+    var uuid = Uuid();
+    uuid.bytes = bytes;
+    return uuid;
+}
+
+/// The version in the high half of byte 6, the RFC 9562 variant (`10`) in the top bits of byte 8.
+fun stamp(bytes: List<UInt8>, version: Int): Uuid {
+    UInt8 versioned = version * 16 + bytes[6] % 16;
+    UInt8 variant = 128 + bytes[8] % 64;
+    bytes[6] = versioned;
+    bytes[8] = variant;
+    return make(bytes);
+}
+
+/// The 48-bit big-endian millisecond count in bytes 0 to 5, then version 7.
+fun withTime(bytes: List<UInt8>, millis: Int): Uuid {
+    Int rest = millis;
+    Int index = 5;
+    while (index >= 0) {
+        UInt8 byte = rest % 256;
+        bytes[index] = byte;
+        rest = rest / 256;
+        index = index - 1;
+    }
+    return stamp(bytes, 7);
+}

@@ -1,0 +1,1148 @@
+/// canon.time — instants, exact durations, calendar dates and times, time zones as UTC offsets, ISO 8601.
+///
+/// - [`Instant`]: a point on the UTC time line (seconds and nanoseconds since 1970-01-01T00:00:00Z).
+/// - [`TimeSpan`]: an exact length of time in nanoseconds. Froglet's own `Duration` (`250ms`, `2s`) is a Float of
+///   seconds, made for game loops; `TimeSpan` adds and compares exactly, and converts to and from `Duration`.
+/// - [`Date`], [`TimeOfDay`]: the proleptic Gregorian calendar and the 24-hour clock, with no zone.
+/// - [`DateTime`]: a date and a time of day at a fixed offset from UTC (`2024-12-10T04:44:05+01:00`), which is
+///   one instant. `DateTime.local` asks the system for the local offset at that instant (daylight saving
+///   included); named zones (`Europe/Paris`) and their rules are not here: they need the tz database.
+/// - [`Stopwatch`]: elapsed time on the monotonic clock.
+///
+/// There are no leap seconds (as in Unix time, every day has 86400 seconds).
+///
+/// ```froglet
+/// include canon.time as time;
+/// import canon.time.{DateTime, TimeSpan};
+///
+/// DateTime meeting = time.parseDateTimeOrNull("2024-12-10T09:30:00+01:00") ?? DateTime.epoch();
+/// print(meeting.plus(TimeSpan.ofMinutes(90)), meeting.toUtc().format("EEE d MMM yyyy HH:mm"));
+/// // 2024-12-10T11:00:00+01:00 Tue 10 Dec 2024 08:30
+/// ```
+
+import canon.sys.{fsys_wall_ms, fsys_monotonic_ns, fsys_local_offset};
+
+
+/// Why a `canon.time` operation failed.
+export enum TimeError {
+    /// The text is not of the expected form: what was expected, and where (a byte index).
+    Syntax(String, Int),
+    /// A field is outside its range (month 13, February 30th, an offset of 25 hours…).
+    OutOfRange(String)
+}
+
+/// One line saying what went wrong.
+export fun describeError(error: TimeError): String {
+    return match (error) {
+        TimeError.Syntax(what, at) => "expected ${what} at byte ${at}",
+        TimeError.OutOfRange(what) => what
+    };
+}
+
+/// The days of the week, Monday first as ISO 8601 counts them.
+export enum Weekday { Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday }
+
+/// 1 for Monday to 7 for Sunday.
+export fun weekdayNumber(day: Weekday): Int {
+    return match (day) {
+        Weekday.Monday => 1,
+        Weekday.Tuesday => 2,
+        Weekday.Wednesday => 3,
+        Weekday.Thursday => 4,
+        Weekday.Friday => 5,
+        Weekday.Saturday => 6,
+        Weekday.Sunday => 7
+    };
+}
+
+fun weekdayNames(): List<String> {
+    return ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+}
+fun monthNames(): List<String> {
+    return ["January", "February", "March", "April", "May", "June", "July", "August",
+        "September", "October", "November", "December"];
+}
+
+// ---------------------------------------------------------------------------------------------------- TimeSpan
+
+/// An exact length of time, in nanoseconds (up to about 292 years either way); negative for a length backward.
+export class TimeSpan {
+    var nanos: Int
+
+    init(nanos: Int) {
+        this.nanos = nanos;
+    }
+
+    static fun zero(): TimeSpan {
+        return TimeSpan(0);
+    }
+
+    static fun ofNanos(nanos: Int): TimeSpan {
+        return TimeSpan(nanos);
+    }
+
+    static fun ofMicros(micros: Int): TimeSpan {
+        return TimeSpan(micros * 1000);
+    }
+
+    static fun ofMillis(millis: Int): TimeSpan {
+        return TimeSpan(millis * 1000000);
+    }
+
+    static fun ofSeconds(seconds: Int): TimeSpan {
+        return TimeSpan(seconds * 1000000000);
+    }
+
+    static fun ofMinutes(minutes: Int): TimeSpan {
+        return TimeSpan(minutes * 60 * 1000000000);
+    }
+
+    static fun ofHours(hours: Int): TimeSpan {
+        return TimeSpan(hours * 3600 * 1000000000);
+    }
+
+    /// Days of 24 hours.
+    static fun ofDays(days: Int): TimeSpan {
+        return TimeSpan(days * 86400 * 1000000000);
+    }
+
+    /// A Froglet `Duration` (`1.5s`, `250ms`), rounded to the nanosecond.
+    ///
+    /// ```froglet
+    /// print(TimeSpan.ofDuration(250ms));   // PT0.25S
+    /// ```
+    static fun ofDuration(duration: Duration): TimeSpan {
+        // Float(duration) is refused (FLET1216) though FLET1472 points to it; through Any it converts.
+        Any boxed = duration;
+        Float seconds = Float(boxed);
+        Float nanos = seconds * 1000000000.0;
+        Int whole = Int(nanos);
+        Float rest = nanos - Float(whole);
+        if (rest >= 0.5) {
+            whole = whole + 1;
+        } else if (rest <= -0.5) {
+            whole = whole - 1;
+        }
+        return TimeSpan(whole);
+    }
+
+    /// Reads an ISO 8601 duration of days, hours, minutes and seconds: `PT1H30M`, `P2DT3.5S`, `-PT0.001S`.
+    /// Years, months and weeks have no fixed length and are refused; a day is 24 hours.
+    static fun parse(text: String): Result<TimeSpan, TimeError> {
+        List<UInt8> bytes = toUtf8(text);
+        Int index = 0;
+        Int sign = 1;
+        if (index < bytes.length && (bytes[index] == 45 || bytes[index] == 43)) {
+            sign = if (bytes[index] == 45) -1 else 1;
+            index = index + 1;
+        }
+        if (index >= bytes.length || (bytes[index] != 80 && bytes[index] != 112)) {
+            return Err(TimeError.Syntax("'P'", index));
+        }
+        index = index + 1;
+        Bool inTime = false;
+        Bool any = false;
+        Int total = 0;
+        while (index < bytes.length) {
+            if (bytes[index] == 84 || bytes[index] == 116) {
+                if (inTime) {
+                    return Err(TimeError.Syntax("a number", index));
+                }
+                inTime = true;
+                index = index + 1;
+                continue;
+            }
+            Int start = index;
+            Int whole = 0;
+            while (index < bytes.length && bytes[index] >= 48 && bytes[index] <= 57) {
+                if (index - start >= 15) {
+                    return Err(TimeError.OutOfRange("the duration ${text} is too long"));
+                }
+                whole = whole * 10 + (bytes[index] - 48);
+                index = index + 1;
+            }
+            if (index == start) {
+                return Err(TimeError.Syntax("a number", index));
+            }
+            Int fraction = 0;
+            Int fractionDigits = 0;
+            if (index < bytes.length && (bytes[index] == 46 || bytes[index] == 44)) {
+                index = index + 1;
+                while (index < bytes.length && bytes[index] >= 48 && bytes[index] <= 57) {
+                    if (fractionDigits < 9) {
+                        fraction = fraction * 10 + (bytes[index] - 48);
+                        fractionDigits = fractionDigits + 1;
+                    }
+                    index = index + 1;
+                }
+            }
+            while (fractionDigits < 9) {
+                fraction = fraction * 10;
+                fractionDigits = fractionDigits + 1;
+            }
+            if (index >= bytes.length) {
+                return Err(TimeError.Syntax("a unit (D, H, M or S)", index));
+            }
+            Int unit = bytes[index];
+            Int seconds = 0;
+            if (!inTime && (unit == 68 || unit == 100)) {
+                seconds = 86400;
+            } else if (inTime && (unit == 72 || unit == 104)) {
+                seconds = 3600;
+            } else if (inTime && (unit == 77 || unit == 109)) {
+                seconds = 60;
+            } else if (inTime && (unit == 83 || unit == 115)) {
+                seconds = 1;
+            } else if (!inTime && (unit == 89 || unit == 121 || unit == 77 || unit == 109 || unit == 87 || unit == 119)) {
+                return Err(TimeError.OutOfRange("years, months and weeks have no fixed length"));
+            } else {
+                return Err(TimeError.Syntax("a unit (D, H, M or S)", index));
+            }
+            total = total + whole * seconds * 1000000000 + (fraction * seconds);
+            any = true;
+            index = index + 1;
+        }
+        if (!any) {
+            return Err(TimeError.Syntax("a number", index));
+        }
+        return Ok(TimeSpan(total * sign));
+    }
+
+    fun plus(other: TimeSpan): TimeSpan {
+        return TimeSpan(this.nanos + other.nanos);
+    }
+
+    fun minus(other: TimeSpan): TimeSpan {
+        return TimeSpan(this.nanos - other.nanos);
+    }
+
+    fun times(factor: Int): TimeSpan {
+        return TimeSpan(this.nanos * factor);
+    }
+
+    /// Divided by `divisor` (not zero), truncated to the nanosecond.
+    fun dividedBy(divisor: Int): TimeSpan {
+        return TimeSpan(this.nanos / divisor);
+    }
+
+    fun negate(): TimeSpan {
+        return TimeSpan(-this.nanos);
+    }
+
+    fun abs(): TimeSpan {
+        return TimeSpan(if (this.nanos < 0) -this.nanos else this.nanos);
+    }
+
+    fun isZero(): Bool {
+        return this.nanos == 0;
+    }
+
+    fun isNegative(): Bool {
+        return this.nanos < 0;
+    }
+
+    fun compareTo(other: TimeSpan): Int {
+        if (this.nanos == other.nanos) {
+            return 0;
+        }
+        return if (this.nanos < other.nanos) -1 else 1;
+    }
+
+    fun isEqual(other: TimeSpan): Bool {
+        return this.nanos == other.nanos;
+    }
+
+    /// Whole milliseconds, truncated toward zero.
+    fun toMillis(): Int {
+        return this.nanos / 1000000;
+    }
+
+    /// Whole seconds, truncated toward zero.
+    fun toSeconds(): Int {
+        return this.nanos / 1000000000;
+    }
+
+    /// Seconds as a Float.
+    fun toSecondsFloat(): Float {
+        return Float(this.nanos) / 1000000000.0;
+    }
+
+    /// As a Froglet `Duration`.
+    fun toDuration(): Duration {
+        return this.toSecondsFloat() * 1s;
+    }
+
+    /// The ISO 8601 form: `PT1H30M`, `PT0.25S`, `P2DT3H`, `-PT5S`, `PT0S`.
+    fun toString(): String {
+        if (this.nanos == 0) {
+            return "PT0S";
+        }
+        Int rest = if (this.nanos < 0) -this.nanos else this.nanos;
+        String text = if (this.nanos < 0) "-P" else "P";
+        Int days = rest / (86400 * 1000000000);
+        rest = rest % (86400 * 1000000000);
+        if (days > 0) {
+            text = text + str(days) + "D";
+        }
+        if (rest == 0) {
+            return text;
+        }
+        text = text + "T";
+        Int hours = rest / (3600 * 1000000000);
+        rest = rest % (3600 * 1000000000);
+        Int minutes = rest / (60 * 1000000000);
+        rest = rest % (60 * 1000000000);
+        if (hours > 0) {
+            text = text + str(hours) + "H";
+        }
+        if (minutes > 0) {
+            text = text + str(minutes) + "M";
+        }
+        if (rest > 0) {
+            text = text + str(rest / 1000000000) + fractionText(rest % 1000000000) + "S";
+        }
+        return text;
+    }
+}
+
+// ----------------------------------------------------------------------------------------------------- Instant
+
+/// A point on the UTC time line: seconds since 1970-01-01T00:00:00Z (negative before) and nanoseconds within
+/// the second.
+export class Instant {
+    var seconds: Int
+    var nano: Int
+
+    init(seconds: Int, nano: Int) {
+        this.seconds = seconds;
+        this.nano = nano;
+    }
+
+    /// Now, on the system's wall clock (to the millisecond; the wall clock may jump: to measure, use
+    /// [`Stopwatch`]).
+    static fun now(): Instant {
+        return Instant.ofEpochMillis(fsys_wall_ms());
+    }
+
+    /// 1970-01-01T00:00:00Z.
+    static fun epoch(): Instant {
+        return Instant(0, 0);
+    }
+
+    static fun ofEpochSeconds(seconds: Int): Instant {
+        return Instant(seconds, 0);
+    }
+
+    static fun ofEpochMillis(millis: Int): Instant {
+        return Instant(floorDivide(millis, 1000), floorModulo(millis, 1000) * 1000000);
+    }
+
+    /// Seconds and any number of nanoseconds, carried into the seconds.
+    static fun ofEpochNanos(seconds: Int, nanos: Int): Instant {
+        return Instant(seconds + floorDivide(nanos, 1000000000), floorModulo(nanos, 1000000000));
+    }
+
+    /// Reads an ISO 8601 date-time with an offset (`2024-12-10T03:44:05.123Z`, `…+01:00`); see [`parseDateTime`].
+    static fun parse(text: String): Result<Instant, TimeError> {
+        DateTime dateTime = parseDateTime(text)?;
+        return Ok(dateTime.toInstant());
+    }
+
+    fun plus(span: TimeSpan): Instant {
+        return Instant.ofEpochNanos(this.seconds + span.nanos / 1000000000, this.nano + span.nanos % 1000000000);
+    }
+
+    fun minus(span: TimeSpan): Instant {
+        return this.plus(span.negate());
+    }
+
+    /// The time from `earlier` to this instant (negative when `earlier` is later).
+    fun since(earlier: Instant): TimeSpan {
+        return TimeSpan((this.seconds - earlier.seconds) * 1000000000 + (this.nano - earlier.nano));
+    }
+
+    fun compareTo(other: Instant): Int {
+        if (this.seconds != other.seconds) {
+            return if (this.seconds < other.seconds) -1 else 1;
+        }
+        if (this.nano != other.nano) {
+            return if (this.nano < other.nano) -1 else 1;
+        }
+        return 0;
+    }
+
+    fun isEqual(other: Instant): Bool {
+        return this.compareTo(other) == 0;
+    }
+
+    fun isBefore(other: Instant): Bool {
+        return this.compareTo(other) < 0;
+    }
+
+    fun isAfter(other: Instant): Bool {
+        return this.compareTo(other) > 0;
+    }
+
+    /// Milliseconds since the epoch, rounded toward negative infinity.
+    fun toEpochMillis(): Int {
+        return this.seconds * 1000 + this.nano / 1000000;
+    }
+
+    /// The date and time in UTC.
+    fun toUtc(): DateTime {
+        return DateTime.ofInstant(this, 0);
+    }
+
+    /// The date and time at this offset from UTC, in seconds east (`3600` for +01:00).
+    fun atOffset(offsetSeconds: Int): DateTime {
+        return DateTime.ofInstant(this, offsetSeconds);
+    }
+
+    /// The date and time in the system's local zone, at the offset it has at this instant.
+    fun toLocal(): DateTime {
+        return DateTime.ofInstant(this, fsys_local_offset(this.seconds));
+    }
+
+    /// The ISO 8601 form in UTC: `2024-12-10T03:44:05.123Z` (the fraction only when there is one).
+    fun toString(): String {
+        return this.toUtc().toString();
+    }
+}
+
+// -------------------------------------------------------------------------------------------------------- Date
+
+/// A day of the proleptic Gregorian calendar, with no zone.
+export class Date {
+    var year: Int
+    var month: Int
+    var day: Int
+
+    init(year: Int, month: Int, day: Int) {
+        this.year = year;
+        this.month = month;
+        this.day = day;
+    }
+
+    /// The date, when it exists (month 1 to 12, a day the month has).
+    ///
+    /// ```froglet
+    /// print(Date.of(2024, 2, 29), Date.of(2023, 2, 29));   // Ok(2024-02-29) Err(OutOfRange(...))
+    /// ```
+    static fun of(year: Int, month: Int, day: Int): Result<Date, TimeError> {
+        if (month < 1 || month > 12) {
+            return Err(TimeError.OutOfRange("month ${month} is not 1 to 12"));
+        }
+        if (day < 1 || day > daysInMonth(year, month)) {
+            return Err(TimeError.OutOfRange("${year}-${pad(month, 2)} has no day ${day}"));
+        }
+        return Ok(Date(year, month, day));
+    }
+
+    /// The date `days` days after 1970-01-01 (before it, for a negative count).
+    static fun ofEpochDay(days: Int): Date {
+        // Howard Hinnant's civil_from_days.
+        Int z = days + 719468;
+        Int era = floorDivide(z, 146097);
+        Int dayOfEra = z - era * 146097;
+        Int yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
+        Int dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100);
+        Int shifted = (5 * dayOfYear + 2) / 153;
+        Int day = dayOfYear - (153 * shifted + 2) / 5 + 1;
+        Int month = if (shifted < 10) shifted + 3 else shifted - 9;
+        Int year = yearOfEra + era * 400 + (if (month <= 2) 1 else 0);
+        return Date(year, month, day);
+    }
+
+    /// Today in UTC.
+    static fun todayUtc(): Date {
+        return Instant.now().toUtc().date;
+    }
+
+    /// Today in the system's local zone.
+    static fun todayLocal(): Date {
+        return Instant.now().toLocal().date;
+    }
+
+    /// Reads `YYYY-MM-DD` (ISO 8601's extended form; also `YYYYMMDD`).
+    static fun parse(text: String): Result<Date, TimeError> {
+        Cursor cursor = Cursor(toUtf8(text));
+        Date date = readDate(cursor)?;
+        if (!cursor.atEnd()) {
+            return Err(TimeError.Syntax("the end of the date", cursor.index));
+        }
+        return Ok(date);
+    }
+
+    /// Days since 1970-01-01.
+    fun toEpochDay(): Int {
+        // Howard Hinnant's days_from_civil.
+        Int y = if (this.month <= 2) this.year - 1 else this.year;
+        Int era = floorDivide(y, 400);
+        Int yearOfEra = y - era * 400;
+        Int dayOfYear = (153 * (if (this.month > 2) this.month - 3 else this.month + 9) + 2) / 5 + this.day - 1;
+        Int dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
+        return era * 146097 + dayOfEra - 719468;
+    }
+
+    fun weekday(): Weekday {
+        return weekdayOf(this.toEpochDay());
+    }
+
+    /// 1 for January 1st, to 365 or 366.
+    fun dayOfYear(): Int {
+        return this.toEpochDay() - Date(this.year, 1, 1).toEpochDay() + 1;
+    }
+
+    fun isLeapYear(): Bool {
+        return isLeapYear(this.year);
+    }
+
+    fun plusDays(days: Int): Date {
+        return Date.ofEpochDay(this.toEpochDay() + days);
+    }
+
+    /// The same day `months` months later (earlier, when negative), held to the month's last day: January 31st
+    /// plus one month is February 28th or 29th.
+    fun plusMonths(months: Int): Date {
+        Int index = this.year * 12 + (this.month - 1) + months;
+        Int year = floorDivide(index, 12);
+        Int month = floorModulo(index, 12) + 1;
+        Int last = daysInMonth(year, month);
+        return Date(year, month, if (this.day > last) last else this.day);
+    }
+
+    fun plusYears(years: Int): Date {
+        return this.plusMonths(years * 12);
+    }
+
+    /// The days from `earlier` to this date.
+    fun daysSince(earlier: Date): Int {
+        return this.toEpochDay() - earlier.toEpochDay();
+    }
+
+    fun compareTo(other: Date): Int {
+        Int left = this.toEpochDay();
+        Int right = other.toEpochDay();
+        if (left == right) {
+            return 0;
+        }
+        return if (left < right) -1 else 1;
+    }
+
+    fun isEqual(other: Date): Bool {
+        return this.compareTo(other) == 0;
+    }
+
+    /// The date at this time of day, at this offset from UTC (seconds east).
+    fun at(time: TimeOfDay, offsetSeconds: Int = 0): DateTime {
+        return DateTime(this, time, offsetSeconds);
+    }
+
+    /// `YYYY-MM-DD`.
+    fun toString(): String {
+        return yearText(this.year) + "-" + pad(this.month, 2) + "-" + pad(this.day, 2);
+    }
+}
+
+/// Whether the year has a February 29th.
+export fun isLeapYear(year: Int): Bool {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+/// The number of days of the month (1 to 12) in that year.
+export fun daysInMonth(year: Int, month: Int): Int {
+    if (month == 2) {
+        return if (isLeapYear(year)) 29 else 28;
+    }
+    if (month == 4 || month == 6 || month == 9 || month == 11) {
+        return 30;
+    }
+    return 31;
+}
+
+// --------------------------------------------------------------------------------------------------- TimeOfDay
+
+/// A time on the 24-hour clock: hours 0 to 23, minutes, seconds, nanoseconds.
+export class TimeOfDay {
+    var hour: Int
+    var minute: Int
+    var second: Int
+    var nano: Int
+
+    init(hour: Int, minute: Int, second: Int, nano: Int) {
+        this.hour = hour;
+        this.minute = minute;
+        this.second = second;
+        this.nano = nano;
+    }
+
+    static fun midnight(): TimeOfDay {
+        return TimeOfDay(0, 0, 0, 0);
+    }
+
+    /// The time, when its fields are in range.
+    static fun of(hour: Int, minute: Int, second: Int = 0, nano: Int = 0): Result<TimeOfDay, TimeError> {
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || nano < 0 ||
+                nano >= 1000000000) {
+            return Err(TimeError.OutOfRange("${hour}:${minute}:${second}.${nano} is not a time of day"));
+        }
+        return Ok(TimeOfDay(hour, minute, second, nano));
+    }
+
+    /// The time this many nanoseconds after midnight (taken modulo a day).
+    static fun ofNanoOfDay(nanos: Int): TimeOfDay {
+        Int rest = floorModulo(nanos, 86400 * 1000000000);
+        Int seconds = rest / 1000000000;
+        return TimeOfDay(seconds / 3600, (seconds / 60) % 60, seconds % 60, rest % 1000000000);
+    }
+
+    /// Reads `HH:MM`, `HH:MM:SS` or `HH:MM:SS.fraction` (and the same without colons).
+    static fun parse(text: String): Result<TimeOfDay, TimeError> {
+        Cursor cursor = Cursor(toUtf8(text));
+        TimeOfDay time = readTime(cursor)?;
+        if (!cursor.atEnd()) {
+            return Err(TimeError.Syntax("the end of the time", cursor.index));
+        }
+        return Ok(time);
+    }
+
+    fun toSecondOfDay(): Int {
+        return this.hour * 3600 + this.minute * 60 + this.second;
+    }
+
+    fun toNanoOfDay(): Int {
+        return this.toSecondOfDay() * 1000000000 + this.nano;
+    }
+
+    fun compareTo(other: TimeOfDay): Int {
+        Int left = this.toNanoOfDay();
+        Int right = other.toNanoOfDay();
+        if (left == right) {
+            return 0;
+        }
+        return if (left < right) -1 else 1;
+    }
+
+    /// `HH:MM:SS`, with the fraction when there is one.
+    fun toString(): String {
+        return pad(this.hour, 2) + ":" + pad(this.minute, 2) + ":" + pad(this.second, 2) + fractionText(this.nano);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- DateTime
+
+/// A date and a time of day at a fixed offset from UTC: one instant, as clocks at that offset show it.
+export class DateTime {
+    var date: Date
+    var time: TimeOfDay
+    /// Seconds east of UTC (`3600` for +01:00, `-18000` for -05:00).
+    var offsetSeconds: Int
+
+    init(date: Date, time: TimeOfDay, offsetSeconds: Int) {
+        this.date = date;
+        this.time = time;
+        this.offsetSeconds = offsetSeconds;
+    }
+
+    /// The instant as seen at this offset.
+    static fun ofInstant(instant: Instant, offsetSeconds: Int): DateTime {
+        Int local = instant.seconds + offsetSeconds;
+        Int days = floorDivide(local, 86400);
+        Int second = floorModulo(local, 86400);
+        return DateTime(Date.ofEpochDay(days), TimeOfDay.ofNanoOfDay(second * 1000000000 + instant.nano),
+            offsetSeconds);
+    }
+
+    /// 1970-01-01T00:00:00Z.
+    static fun epoch(): DateTime {
+        return DateTime.ofInstant(Instant.epoch(), 0);
+    }
+
+    static fun nowUtc(): DateTime {
+        return Instant.now().toUtc();
+    }
+
+    /// Now in the system's local zone.
+    static fun nowLocal(): DateTime {
+        return Instant.now().toLocal();
+    }
+
+    /// The same instant.
+    fun toInstant(): Instant {
+        Int seconds = this.date.toEpochDay() * 86400 + this.time.toSecondOfDay() - this.offsetSeconds;
+        return Instant(seconds, this.time.nano);
+    }
+
+    /// The same instant at another offset.
+    fun atOffset(offsetSeconds: Int): DateTime {
+        return DateTime.ofInstant(this.toInstant(), offsetSeconds);
+    }
+
+    /// The same instant in UTC.
+    fun toUtc(): DateTime {
+        return this.atOffset(0);
+    }
+
+    /// The same instant in the system's local zone.
+    fun toLocal(): DateTime {
+        return this.toInstant().toLocal();
+    }
+
+    /// An exact length of time later, at the same offset.
+    fun plus(span: TimeSpan): DateTime {
+        return DateTime.ofInstant(this.toInstant().plus(span), this.offsetSeconds);
+    }
+
+    /// The same time of day, `days` calendar days later.
+    fun plusDays(days: Int): DateTime {
+        return DateTime(this.date.plusDays(days), this.time, this.offsetSeconds);
+    }
+
+    /// The same time of day, `months` months later (the day held to the month's last).
+    fun plusMonths(months: Int): DateTime {
+        return DateTime(this.date.plusMonths(months), this.time, this.offsetSeconds);
+    }
+
+    /// The time from `earlier` to this one.
+    fun since(earlier: DateTime): TimeSpan {
+        return this.toInstant().since(earlier.toInstant());
+    }
+
+    /// Compares the instants (two DateTimes at different offsets can be the same instant).
+    fun compareTo(other: DateTime): Int {
+        return this.toInstant().compareTo(other.toInstant());
+    }
+
+    fun isEqual(other: DateTime): Bool {
+        return this.compareTo(other) == 0;
+    }
+
+    fun weekday(): Weekday {
+        return this.date.weekday();
+    }
+
+    /// Writes the date-time by a pattern of letters, each run one field; text in single quotes is copied, and
+    /// any other character too:
+    ///
+    /// | `yyyy` `yy` | year, two-digit year | `MMMM` `MMM` `MM` `M` | month name, short name, number |
+    /// | `dd` `d` | day | `EEEE` `EEE` | weekday name, short name |
+    /// | `HH` `H` | hour 0-23 | `hh` `h` `a` | hour 1-12, AM or PM |
+    /// | `mm` `ss` | minute, second | `S`… | fraction, as many digits as `S`s (up to 9) |
+    /// | `XXX` | `Z` or `+01:00` | `xx` | `+0100` |
+    ///
+    /// Names are English.
+    ///
+    /// ```froglet
+    /// print(dt.format("EEEE d MMMM yyyy 'at' h:mm a"));   // Tuesday 10 December 2024 at 9:30 AM
+    /// ```
+    fun format(pattern: String): String {
+        List<UInt8> bytes = toUtf8(pattern);
+        List<String> out = [];
+        Int index = 0;
+        while (index < bytes.length) {
+            Int letter = bytes[index];
+            if (letter == 39) {
+                Int end = index + 1;
+                while (end < bytes.length && bytes[end] != 39) {
+                    end = end + 1;
+                }
+                out.add(if (end == index + 1) "'" else fromUtf8(bytes[(index + 1):end]));
+                index = end + 1;
+                continue;
+            }
+            if (!((letter >= 65 && letter <= 90) || (letter >= 97 && letter <= 122))) {
+                Int end = index + 1;
+                while (end < bytes.length && bytes[end] >= 128 && bytes[end] < 192) {
+                    end = end + 1;
+                }
+                out.add(fromUtf8(bytes[index:end]));
+                index = end;
+                continue;
+            }
+            Int count = 1;
+            while (index + count < bytes.length && bytes[index + count] == letter) {
+                count = count + 1;
+            }
+            out.add(this.field(letter, count));
+            index = index + count;
+        }
+        String text = "";
+        for (piece in out) {
+            text = text + piece;
+        }
+        return text;
+    }
+
+    /// RFC 9110's HTTP date, always in GMT: `Tue, 10 Dec 2024 08:30:00 GMT`.
+    fun toHttpDate(): String {
+        return this.toUtc().format("EEE, dd MMM yyyy HH:mm:ss 'GMT'");
+    }
+
+    /// The ISO 8601 / RFC 3339 form: `2024-12-10T09:30:00+01:00`, `…Z` in UTC, the fraction when there is one.
+    fun toString(): String {
+        return this.date.toString() + "T" + this.time.toString() + offsetText(this.offsetSeconds, true);
+    }
+
+    fun field(letter: Int, count: Int): String {
+        if (letter == 121) {
+            return if (count == 2) pad(floorModulo(this.date.year, 100), 2) else yearText(this.date.year);
+        }
+        if (letter == 77) {
+            if (count >= 4) {
+                return monthNames()[this.date.month - 1];
+            }
+            if (count == 3) {
+                return monthNames()[this.date.month - 1].substring(0, 3);
+            }
+            return pad(this.date.month, count);
+        }
+        if (letter == 100) {
+            return pad(this.date.day, count);
+        }
+        if (letter == 69) {
+            String name = weekdayNames()[weekdayNumber(this.date.weekday()) - 1];
+            return if (count >= 4) name else name.substring(0, 3);
+        }
+        if (letter == 72) {
+            return pad(this.time.hour, count);
+        }
+        if (letter == 104) {
+            Int hour = this.time.hour % 12;
+            return pad(if (hour == 0) 12 else hour, count);
+        }
+        if (letter == 97) {
+            return if (this.time.hour < 12) "AM" else "PM";
+        }
+        if (letter == 109) {
+            return pad(this.time.minute, count);
+        }
+        if (letter == 115) {
+            return pad(this.time.second, count);
+        }
+        if (letter == 83) {
+            String digits = pad(this.time.nano, 9);
+            return digits.substring(0, if (count > 9) 9 else count);
+        }
+        if (letter == 88) {
+            return offsetText(this.offsetSeconds, true);
+        }
+        if (letter == 120) {
+            return offsetText(this.offsetSeconds, false);
+        }
+        List<UInt8> same = [];
+        UInt8 byte = letter;
+        for (i in 0..count) {
+            same.add(byte);
+        }
+        return fromUtf8(same);
+    }
+}
+
+/// Reads ISO 8601 / RFC 3339: a date, `T` (or a space), a time, and an offset (`Z`, `+01:00`, `+0100`, `+01`).
+/// Without an offset it is UTC; a date alone is its midnight in UTC.
+///
+/// ```froglet
+/// print(parseDateTime("2024-12-10 09:30+01:00"));   // Ok(2024-12-10T09:30:00+01:00)
+/// ```
+export fun parseDateTime(text: String): Result<DateTime, TimeError> {
+    Cursor cursor = Cursor(toUtf8(text));
+    Date date = readDate(cursor)?;
+    TimeOfDay time = TimeOfDay.midnight();
+    Int offset = 0;
+    if (!cursor.atEnd()) {
+        Int separator = cursor.peek();
+        if (separator != 84 && separator != 116 && separator != 32) {
+            return Err(TimeError.Syntax("'T' or a space", cursor.index));
+        }
+        cursor.index = cursor.index + 1;
+        time = readTime(cursor)?;
+        if (!cursor.atEnd()) {
+            offset = readOffset(cursor)?;
+        }
+    }
+    if (!cursor.atEnd()) {
+        return Err(TimeError.Syntax("the end of the date-time", cursor.index));
+    }
+    return Ok(DateTime(date, time, offset));
+}
+
+/// [`parseDateTime`], or `null` when the text is not one.
+export fun parseDateTimeOrNull(text: String): DateTime? {
+    return match (parseDateTime(text)) {
+        Ok(value) => value,
+        Err(error) => null
+    };
+}
+
+/// Reads an HTTP date (`Tue, 10 Dec 2024 08:30:00 GMT`, RFC 9110's preferred form) as an instant.
+export fun parseHttpDate(text: String): Result<Instant, TimeError> {
+    List<UInt8> bytes = toUtf8(text);
+    if (bytes.length != 29 || bytes[3] != 44 || fromUtf8(bytes[25:29]) != " GMT") {
+        return Err(TimeError.Syntax("an HTTP date such as 'Tue, 10 Dec 2024 08:30:00 GMT'", 0));
+    }
+    Int month = 0;
+    String name = fromUtf8(bytes[8:11]);
+    for (i in 0..12) {
+        if (monthNames()[i].substring(0, 3) == name) {
+            month = i + 1;
+        }
+    }
+    if (month == 0) {
+        return Err(TimeError.Syntax("a month name", 8));
+    }
+    String iso = fromUtf8(bytes[12:16]) + "-" + pad(month, 2) + "-" + fromUtf8(bytes[5:7]) + "T" +
+        fromUtf8(bytes[17:25]) + "Z";
+    DateTime dateTime = parseDateTime(iso)?;
+    return Ok(dateTime.toInstant());
+}
+
+/// The system's local offset from UTC at this instant, in seconds east (daylight saving included).
+export fun localOffset(instant: Instant): Int {
+    return fsys_local_offset(instant.seconds);
+}
+
+// --------------------------------------------------------------------------------------------------- Stopwatch
+
+/// Elapsed time on the monotonic clock, which never jumps: for measuring, not for telling the time.
+///
+/// ```froglet
+/// var watch = Stopwatch.start();
+/// work();
+/// print(watch.elapsed().toMillis(), "ms");
+/// ```
+export class Stopwatch {
+    var startNanos: Int = 0;
+
+    static fun start(): Stopwatch {
+        var watch = Stopwatch();
+        watch.startNanos = fsys_monotonic_ns();
+        return watch;
+    }
+
+    fun elapsed(): TimeSpan {
+        return TimeSpan(fsys_monotonic_ns() - this.startNanos);
+    }
+
+    /// The time elapsed, and the stopwatch started again.
+    fun lap(): TimeSpan {
+        Int now = fsys_monotonic_ns();
+        TimeSpan span = TimeSpan(now - this.startNanos);
+        this.startNanos = now;
+        return span;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- parsing aid
+
+class Cursor {
+    var bytes: List<UInt8>
+    var index: Int
+
+    init(bytes: List<UInt8>) {
+        this.bytes = bytes;
+        this.index = 0;
+    }
+
+    fun atEnd(): Bool {
+        return this.index >= this.bytes.length;
+    }
+
+    fun peek(): Int {
+        return if (this.index < this.bytes.length) this.bytes[this.index] else -1;
+    }
+
+    /// Exactly `count` digits as a number, or -1 (the cursor unmoved) when they are not there.
+    fun digits(count: Int): Int {
+        if (this.index + count > this.bytes.length) {
+            return -1;
+        }
+        Int value = 0;
+        for (i in 0..count) {
+            Int byte = this.bytes[this.index + i];
+            if (byte < 48 || byte > 57) {
+                return -1;
+            }
+            value = value * 10 + (byte - 48);
+        }
+        this.index = this.index + count;
+        return value;
+    }
+
+    fun skip(byte: Int): Bool {
+        if (this.peek() == byte) {
+            this.index = this.index + 1;
+            return true;
+        }
+        return false;
+    }
+}
+
+fun readDate(cursor: Cursor): Result<Date, TimeError> {
+    Int sign = 1;
+    if (cursor.peek() == 45 || cursor.peek() == 43) {
+        sign = if (cursor.peek() == 45) -1 else 1;
+        cursor.index = cursor.index + 1;
+    }
+    Int year = cursor.digits(4);
+    if (year < 0) {
+        return Err(TimeError.Syntax("a four-digit year", cursor.index));
+    }
+    Bool extended = cursor.skip(45);
+    Int month = cursor.digits(2);
+    if (month < 0) {
+        return Err(TimeError.Syntax("a two-digit month", cursor.index));
+    }
+    if (extended && !cursor.skip(45)) {
+        return Err(TimeError.Syntax("'-'", cursor.index));
+    }
+    Int day = cursor.digits(2);
+    if (day < 0) {
+        return Err(TimeError.Syntax("a two-digit day", cursor.index));
+    }
+    return Date.of(year * sign, month, day);
+}
+
+fun readTime(cursor: Cursor): Result<TimeOfDay, TimeError> {
+    Int hour = cursor.digits(2);
+    if (hour < 0) {
+        return Err(TimeError.Syntax("a two-digit hour", cursor.index));
+    }
+    Bool extended = cursor.skip(58);
+    Int minute = cursor.digits(2);
+    if (minute < 0) {
+        return Err(TimeError.Syntax("two-digit minutes", cursor.index));
+    }
+    Int second = 0;
+    Int nano = 0;
+    Bool hasSeconds = if (extended) cursor.skip(58) else (cursor.peek() >= 48 && cursor.peek() <= 57);
+    if (hasSeconds) {
+        second = cursor.digits(2);
+        if (second < 0) {
+            return Err(TimeError.Syntax("two-digit seconds", cursor.index));
+        }
+        if (cursor.peek() == 46 || cursor.peek() == 44) {
+            cursor.index = cursor.index + 1;
+            Int count = 0;
+            while (cursor.peek() >= 48 && cursor.peek() <= 57) {
+                if (count < 9) {
+                    nano = nano * 10 + (cursor.peek() - 48);
+                    count = count + 1;
+                }
+                cursor.index = cursor.index + 1;
+            }
+            if (count == 0) {
+                return Err(TimeError.Syntax("a digit of the fraction", cursor.index));
+            }
+            while (count < 9) {
+                nano = nano * 10;
+                count = count + 1;
+            }
+        }
+    }
+    // 24:00:00 is ISO's end of the day; it is read as 23:59:59.999999999 would be ambiguous, so it is refused.
+    return TimeOfDay.of(hour, minute, second, nano);
+}
+
+fun readOffset(cursor: Cursor): Result<Int, TimeError> {
+    Int first = cursor.peek();
+    if (first == 90 || first == 122) {
+        cursor.index = cursor.index + 1;
+        return Ok(0);
+    }
+    if (first != 43 && first != 45) {
+        return Err(TimeError.Syntax("'Z', '+' or '-'", cursor.index));
+    }
+    cursor.index = cursor.index + 1;
+    Int hours = cursor.digits(2);
+    if (hours < 0) {
+        return Err(TimeError.Syntax("two-digit offset hours", cursor.index));
+    }
+    Int minutes = 0;
+    if (!cursor.atEnd()) {
+        cursor.skip(58);
+        minutes = cursor.digits(2);
+        if (minutes < 0) {
+            return Err(TimeError.Syntax("two-digit offset minutes", cursor.index));
+        }
+    }
+    if (hours > 18 || minutes > 59) {
+        return Err(TimeError.OutOfRange("an offset is at most 18 hours"));
+    }
+    Int seconds = hours * 3600 + minutes * 60;
+    return Ok(if (first == 45) -seconds else seconds);
+}
+
+// ---------------------------------------------------------------------------------------------------- writing
+
+fun pad(value: Int, width: Int): String {
+    String text = str(if (value < 0) -value else value);
+    while (text.length < width) {
+        text = "0" + text;
+    }
+    return if (value < 0) "-" + text else text;
+}
+
+/// Four digits, a sign before a negative year, `+` before one past 9999 (as ISO 8601's expanded form).
+fun yearText(year: Int): String {
+    if (year > 9999) {
+        return "+" + str(year);
+    }
+    return pad(year, 4);
+}
+
+/// `.5`, `.25`, `.000001`: the nanoseconds without their trailing zeros; empty for none.
+fun fractionText(nanos: Int): String {
+    if (nanos == 0) {
+        return "";
+    }
+    String digits = pad(nanos, 9);
+    Int end = 9;
+    while (end > 1 && digits.substring(end - 1, 1) == "0") {
+        end = end - 1;
+    }
+    return "." + digits.substring(0, end);
+}
+
+/// `Z` (when `colon` and zero), `+01:00` or `+0100`.
+fun offsetText(seconds: Int, colon: Bool): String {
+    if (seconds == 0 && colon) {
+        return "Z";
+    }
+    Int rest = if (seconds < 0) -seconds else seconds;
+    String sign = if (seconds < 0) "-" else "+";
+    String text = sign + pad(rest / 3600, 2) + (if (colon) ":" else "") + pad((rest / 60) % 60, 2);
+    if (rest % 60 != 0) {
+        text = text + (if (colon) ":" else "") + pad(rest % 60, 2);
+    }
+    return text;
+}
+
+fun weekdayOf(epochDay: Int): Weekday {
+    // 1970-01-01 was a Thursday.
+    Int index = floorModulo(epochDay + 3, 7);
+    return match (index) {
+        0 => Weekday.Monday,
+        1 => Weekday.Tuesday,
+        2 => Weekday.Wednesday,
+        3 => Weekday.Thursday,
+        4 => Weekday.Friday,
+        5 => Weekday.Saturday,
+        _ => Weekday.Sunday
+    };
+}
+
+fun floorDivide(value: Int, divisor: Int): Int {
+    Int quotient = value / divisor;
+    if (value % divisor != 0 && (value < 0) != (divisor < 0)) {
+        return quotient - 1;
+    }
+    return quotient;
+}
+
+fun floorModulo(value: Int, divisor: Int): Int {
+    Int remainder = value % divisor;
+    if (remainder != 0 && (remainder < 0) != (divisor < 0)) {
+        return remainder + divisor;
+    }
+    return remainder;
+}

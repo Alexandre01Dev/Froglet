@@ -1,0 +1,15 @@
+// project.pad — canon.data, data formats.
+project canon.data {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's data formats: a Value tree, strict JSON, CSV (RFC 4180), INI, TOML 1.0 and XML 1.0 (no entity expansion), each read with line and column on errors and written back"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "json", "csv", "toml", "ini", "xml", "parser"]
+
+    include std
+    capabilities ffi
+
+    dependencies {
+        canon.text = "^0.1.0"
+    }
+}

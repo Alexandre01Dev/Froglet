@@ -1,0 +1,608 @@
+/// canon.math.bigint — integers of any size.
+///
+/// A [`BigInt`] is a value: no method changes it, each answers a new one. It holds its magnitude in base 10^9
+/// limbs (so a limb product and its carries fit in an `Int`, and decimal text is cheap to read and write) and a
+/// sign. Division truncates toward zero, as `/` does on `Int`; `floorDiv` and `floorMod` round down.
+///
+/// ```froglet
+/// include canon.math.bigint as big;
+///
+/// var f = big.factorial(30);
+/// print(f, f.digitCount());   // 265252859812191058636308480000000 33
+/// ```
+
+import canon.math.{MathError};
+
+
+export class BigInt {
+    /// The magnitude, least significant limb first, each in `0..10^9`; no zero limb on top, empty for zero.
+    var limbs: List<Int> = [];
+    /// -1, 0 or 1.
+    var sign: Int = 0;
+
+    /// Zero.
+    static fun zero(): BigInt {
+        return BigInt();
+    }
+
+    /// One.
+    static fun one(): BigInt {
+        return BigInt.of(1);
+    }
+
+    /// The `Int`, `Int`'s lowest value included.
+    ///
+    /// ```froglet
+    /// print(BigInt.of(-9223372036854775807 - 1));   // -9223372036854775808
+    /// ```
+    static fun of(value: Int): BigInt {
+        // Counted on the negative side, which holds every Int.
+        Int rest = if (value > 0) -value else value;
+        List<Int> limbs = [];
+        while (rest != 0) {
+            limbs.add(-(rest % 1000000000));
+            rest = rest / 1000000000;
+        }
+        return make(limbs, if (value < 0) -1 else 1);
+    }
+
+    /// Reads a decimal integer: an optional `+` or `-`, then digits, with `_` allowed between digits.
+    ///
+    /// ```froglet
+    /// print(BigInt.parse("-1_000_000_000_000_000_000_000"));   // Ok(-1000000000000000000000)
+    /// ```
+    static fun parse(text: String): Result<BigInt, MathError> {
+        List<UInt8> bytes = toUtf8(text);
+        Int index = 0;
+        Int sign = 1;
+        if (bytes.length > 0 && (bytes[0] == 45 || bytes[0] == 43)) {
+            sign = if (bytes[0] == 45) -1 else 1;
+            index = 1;
+        }
+        List<Int> digits = [];
+        Bool lastWasDigit = false;
+        while (index < bytes.length) {
+            Int byte = bytes[index];
+            if (byte >= 48 && byte <= 57) {
+                digits.add(byte - 48);
+                lastWasDigit = true;
+            } else if (byte == 95 && lastWasDigit && index + 1 < bytes.length) {
+                lastWasDigit = false;
+            } else {
+                return Err(MathError.Syntax("a digit", index));
+            }
+            index = index + 1;
+        }
+        if (digits.length == 0 || !lastWasDigit) {
+            return Err(MathError.Syntax("a digit", index));
+        }
+        return Ok(fromDigits(digits, sign));
+    }
+
+    /// -1, 0 or 1.
+    fun signum(): Int {
+        return this.sign;
+    }
+
+    fun isZero(): Bool {
+        return this.sign == 0;
+    }
+
+    fun isNegative(): Bool {
+        return this.sign < 0;
+    }
+
+    fun isEven(): Bool {
+        return this.limbs.length == 0 || this.limbs[0] % 2 == 0;
+    }
+
+    /// The number of decimal digits of the magnitude (`1` for zero).
+    fun digitCount(): Int {
+        if (this.limbs.length == 0) {
+            return 1;
+        }
+        Int top = this.limbs[this.limbs.length - 1];
+        Int count = (this.limbs.length - 1) * 9;
+        while (top > 0) {
+            count = count + 1;
+            top = top / 10;
+        }
+        return count;
+    }
+
+    fun negate(): BigInt {
+        return make(this.limbs, -this.sign);
+    }
+
+    fun abs(): BigInt {
+        return make(this.limbs, if (this.sign == 0) 0 else 1);
+    }
+
+    /// -1, 0 or 1, as this is below, equal to or above `other`.
+    fun compareTo(other: BigInt): Int {
+        if (this.sign != other.sign) {
+            return if (this.sign < other.sign) -1 else 1;
+        }
+        Int magnitude = compareMagnitudes(this.limbs, other.limbs);
+        return if (this.sign < 0) -magnitude else magnitude;
+    }
+
+    /// Whether both are the same integer.
+    fun isEqual(other: BigInt): Bool {
+        return this.compareTo(other) == 0;
+    }
+
+    fun plus(other: BigInt): BigInt {
+        if (other.sign == 0) {
+            return this;
+        }
+        if (this.sign == 0) {
+            return other;
+        }
+        if (this.sign == other.sign) {
+            return make(addMagnitudes(this.limbs, other.limbs), this.sign);
+        }
+        Int order = compareMagnitudes(this.limbs, other.limbs);
+        if (order == 0) {
+            return BigInt.zero();
+        }
+        if (order > 0) {
+            return make(subtractMagnitudes(this.limbs, other.limbs), this.sign);
+        }
+        return make(subtractMagnitudes(other.limbs, this.limbs), other.sign);
+    }
+
+    fun minus(other: BigInt): BigInt {
+        return this.plus(other.negate());
+    }
+
+    fun times(other: BigInt): BigInt {
+        if (this.sign == 0 || other.sign == 0) {
+            return BigInt.zero();
+        }
+        return make(multiplyMagnitudes(this.limbs, other.limbs), this.sign * other.sign);
+    }
+
+    /// Times an `Int`.
+    fun timesInt(factor: Int): BigInt {
+        return this.times(BigInt.of(factor));
+    }
+
+    /// The quotient, rounded toward zero; [`MathError.DivisionByZero`] for a zero divisor.
+    ///
+    /// ```froglet
+    /// print(BigInt.of(-7).divide(BigInt.of(2)));   // Ok(-3)
+    /// ```
+    fun divide(divisor: BigInt): Result<BigInt, MathError> {
+        QuotientRemainder both = this.divideAndRemainder(divisor)?;
+        return Ok(both.quotient);
+    }
+
+    /// The remainder of [`divide`]: it has this number's sign.
+    fun remainder(divisor: BigInt): Result<BigInt, MathError> {
+        QuotientRemainder both = this.divideAndRemainder(divisor)?;
+        return Ok(both.remainder);
+    }
+
+    /// The quotient rounded toward zero and its remainder, in one division.
+    fun divideAndRemainder(divisor: BigInt): Result<QuotientRemainder, MathError> {
+        if (divisor.sign == 0) {
+            return Err(MathError.DivisionByZero);
+        }
+        if (compareMagnitudes(this.limbs, divisor.limbs) < 0) {
+            return Ok(QuotientRemainder(quotient: BigInt.zero(), remainder: this));
+        }
+        MagnitudeDivision division = divideMagnitudes(this.limbs, divisor.limbs);
+        return Ok(QuotientRemainder(quotient: make(division.quotient, this.sign * divisor.sign),
+            remainder: make(division.remainder, this.sign)));
+    }
+
+    /// The quotient rounded toward negative infinity.
+    ///
+    /// ```froglet
+    /// print(BigInt.of(-7).floorDiv(BigInt.of(2)));   // Ok(-4)
+    /// ```
+    fun floorDiv(divisor: BigInt): Result<BigInt, MathError> {
+        QuotientRemainder both = this.divideAndRemainder(divisor)?;
+        if (both.remainder.sign != 0 && both.remainder.sign != divisor.sign) {
+            return Ok(both.quotient.minus(BigInt.one()));
+        }
+        return Ok(both.quotient);
+    }
+
+    /// The remainder with the divisor's sign.
+    fun floorMod(divisor: BigInt): Result<BigInt, MathError> {
+        QuotientRemainder both = this.divideAndRemainder(divisor)?;
+        if (both.remainder.sign != 0 && both.remainder.sign != divisor.sign) {
+            return Ok(both.remainder.plus(divisor));
+        }
+        return Ok(both.remainder);
+    }
+
+    /// This to the power `exponent` (not negative).
+    ///
+    /// ```froglet
+    /// print(BigInt.of(2).pow(100));   // 1267650600228229401496703205376
+    /// ```
+    fun pow(exponent: Int): BigInt {
+        BigInt result = BigInt.one();
+        BigInt factor = this;
+        Int remaining = exponent;
+        while (remaining > 0) {
+            if (remaining % 2 == 1) {
+                result = result.times(factor);
+            }
+            remaining = remaining / 2;
+            if (remaining > 0) {
+                factor = factor.times(factor);
+            }
+        }
+        return result;
+    }
+
+    /// `(this ^ exponent) % modulus`, in `0..modulus` (`modulus` positive, `exponent` not negative).
+    fun powMod(exponent: BigInt, modulus: BigInt): Result<BigInt, MathError> {
+        if (modulus.sign <= 0) {
+            return Err(MathError.OutOfRange("the modulus must be positive"));
+        }
+        BigInt result = BigInt.one().floorMod(modulus)?;
+        BigInt factor = this.floorMod(modulus)?;
+        BigInt remaining = exponent;
+        BigInt two = BigInt.of(2);
+        while (remaining.sign > 0) {
+            if (!remaining.isEven()) {
+                result = result.times(factor).floorMod(modulus)?;
+            }
+            remaining = remaining.divide(two)?;
+            factor = factor.times(factor).floorMod(modulus)?;
+        }
+        return Ok(result);
+    }
+
+    /// The greatest common divisor, never negative.
+    fun gcd(other: BigInt): BigInt {
+        BigInt a = this.abs();
+        BigInt b = other.abs();
+        while (b.sign != 0) {
+            MagnitudeDivision division = divideMagnitudes(a.limbs, b.limbs);
+            a = b;
+            b = make(division.remainder, 1);
+        }
+        return a;
+    }
+
+    /// The largest integer whose square is at most this one (this not negative).
+    fun sqrt(): BigInt {
+        if (this.sign <= 0) {
+            return BigInt.zero();
+        }
+        // Newton's iteration from a power of ten above the root.
+        BigInt estimate = BigInt.of(10).pow(this.digitCount() / 2 + 1);
+        while (true) {
+            BigInt next = make(divideMagnitudes(this.limbs, estimate.limbs).quotient, 1).plus(estimate);
+            next = make(divideSmall(next.limbs, 2).quotient, 1);
+            if (next.compareTo(estimate) >= 0) {
+                return estimate;
+            }
+            estimate = next;
+        }
+        return estimate;
+    }
+
+    /// This times 10 to the power `exponent` (not negative), by shifting limbs.
+    fun timesPowerOfTen(exponent: Int): BigInt {
+        if (this.sign == 0 || exponent <= 0) {
+            return this;
+        }
+        List<Int> shifted = [];
+        for (i in 0..(exponent / 9)) {
+            shifted.add(0);
+        }
+        for (limb in this.limbs) {
+            shifted.add(limb);
+        }
+        Int small = 1;
+        for (i in 0..(exponent % 9)) {
+            small = small * 10;
+        }
+        return make(multiplySmall(shifted, small), this.sign);
+    }
+
+    /// The `Int` it is, or `null` beyond `Int`'s range.
+    fun toIntOrNull(): Int? {
+        // 9223372036854775807 in limbs; the lowest Int is one more on the negative side.
+        List<Int> highest = [854775807, 223372036, 9];
+        Int order = compareMagnitudes(this.limbs, highest);
+        Bool lowest = this.sign < 0 && compareMagnitudes(this.limbs, [854775808, 223372036, 9]) == 0;
+        if (order > 0 && !lowest) {
+            return null;
+        }
+        // Counted on the negative side, which holds every Int.
+        Int value = 0;
+        Int index = this.limbs.length - 1;
+        while (index >= 0) {
+            value = value * 1000000000 - this.limbs[index];
+            index = index - 1;
+        }
+        return if (this.sign < 0) value else -value;
+    }
+
+    /// The `Int` it is; [`MathError.OutOfRange`] beyond `Int`'s range.
+    fun toInt(): Result<Int, MathError> {
+        Int? value = this.toIntOrNull();
+        if (value == null) {
+            return Err(MathError.OutOfRange("${this} is not an Int"));
+        }
+        return Ok(value ?? 0);
+    }
+
+    /// The nearest `Float` (within an ulp or so for numbers of more than 15 digits).
+    fun toFloat(): Float {
+        Float value = 0.0;
+        Int index = this.limbs.length - 1;
+        while (index >= 0) {
+            value = value * 1000000000.0 + Float(this.limbs[index]);
+            index = index - 1;
+        }
+        return if (this.sign < 0) -value else value;
+    }
+
+    /// The decimal text, with a `-` when negative.
+    fun toString(): String {
+        if (this.limbs.length == 0) {
+            return "0";
+        }
+        List<String> parts = [];
+        if (this.sign < 0) {
+            parts.add("-");
+        }
+        Int index = this.limbs.length - 1;
+        parts.add(str(this.limbs[index]));
+        index = index - 1;
+        while (index >= 0) {
+            String limb = str(this.limbs[index]);
+            for (i in 0..(9 - limb.length)) {
+                parts.add("0");
+            }
+            parts.add(limb);
+            index = index - 1;
+        }
+        String text = "";
+        for (part in parts) {
+            text = text + part;
+        }
+        return text;
+    }
+}
+
+/// A truncating division's quotient and remainder.
+export record QuotientRemainder { quotient: BigInt, remainder: BigInt }
+
+/// `n!` (`n` not negative).
+///
+/// ```froglet
+/// print(factorial(25));   // 15511210043330985984000000
+/// ```
+export fun factorial(n: Int): BigInt {
+    List<Int> limbs = [1];
+    for (k in 2..(n + 1)) {
+        limbs = multiplySmall(limbs, k);
+    }
+    return make(limbs, 1);
+}
+
+/// Reads a decimal integer, or `null` when the text is not one.
+export fun parseOrNull(text: String): BigInt? {
+    return match (BigInt.parse(text)) {
+        Ok(value) => value,
+        Err(error) => null
+    };
+}
+
+// ------------------------------------------------------------------------------------------------ magnitudes
+
+record MagnitudeDivision { quotient: List<Int>, remainder: List<Int> }
+
+/// A BigInt of these limbs (trimmed here) and sign (made 0 for a zero magnitude).
+fun make(limbs: List<Int>, sign: Int): BigInt {
+    List<Int> trimmed = limbs[0:limbs.length];
+    while (trimmed.length > 0 && trimmed[trimmed.length - 1] == 0) {
+        trimmed.pop();
+    }
+    var value = BigInt();
+    value.limbs = trimmed;
+    value.sign = if (trimmed.length == 0) 0 else sign;
+    return value;
+}
+
+/// Decimal digits, most significant first, as a BigInt of this sign.
+fun fromDigits(digits: List<Int>, sign: Int): BigInt {
+    List<Int> limbs = [];
+    Int end = digits.length;
+    while (end > 0) {
+        Int start = if (end > 9) end - 9 else 0;
+        Int limb = 0;
+        for (i in start..end) {
+            limb = limb * 10 + digits[i];
+        }
+        limbs.add(limb);
+        end = start;
+    }
+    return make(limbs, sign);
+}
+
+fun compareMagnitudes(left: List<Int>, right: List<Int>): Int {
+    if (left.length != right.length) {
+        return if (left.length < right.length) -1 else 1;
+    }
+    Int index = left.length - 1;
+    while (index >= 0) {
+        if (left[index] != right[index]) {
+            return if (left[index] < right[index]) -1 else 1;
+        }
+        index = index - 1;
+    }
+    return 0;
+}
+
+fun addMagnitudes(left: List<Int>, right: List<Int>): List<Int> {
+    List<Int> sum = [];
+    Int carry = 0;
+    Int count = if (left.length > right.length) left.length else right.length;
+    for (i in 0..count) {
+        Int digit = carry;
+        if (i < left.length) {
+            digit = digit + left[i];
+        }
+        if (i < right.length) {
+            digit = digit + right[i];
+        }
+        carry = if (digit >= 1000000000) 1 else 0;
+        sum.add(digit - carry * 1000000000);
+    }
+    if (carry > 0) {
+        sum.add(carry);
+    }
+    return sum;
+}
+
+/// `left - right`, for `left >= right`.
+fun subtractMagnitudes(left: List<Int>, right: List<Int>): List<Int> {
+    List<Int> difference = [];
+    Int borrow = 0;
+    for (i in 0..left.length) {
+        Int digit = left[i] - borrow;
+        if (i < right.length) {
+            digit = digit - right[i];
+        }
+        borrow = if (digit < 0) 1 else 0;
+        difference.add(digit + borrow * 1000000000);
+    }
+    while (difference.length > 0 && difference[difference.length - 1] == 0) {
+        difference.pop();
+    }
+    return difference;
+}
+
+/// Times a factor in `0..10^9`.
+fun multiplySmall(limbs: List<Int>, factor: Int): List<Int> {
+    List<Int> product = [];
+    Int carry = 0;
+    for (limb in limbs) {
+        Int value = limb * factor + carry;
+        product.add(value % 1000000000);
+        carry = value / 1000000000;
+    }
+    while (carry > 0) {
+        product.add(carry % 1000000000);
+        carry = carry / 1000000000;
+    }
+    return product;
+}
+
+fun multiplyMagnitudes(left: List<Int>, right: List<Int>): List<Int> {
+    List<Int> product = [];
+    for (i in 0..(left.length + right.length)) {
+        product.add(0);
+    }
+    for (i in 0..left.length) {
+        Int carry = 0;
+        Int a = left[i];
+        if (a != 0) {
+            for (j in 0..right.length) {
+                // At most (10^9 - 1) + (10^9 - 1)^2 + 10^9, below 2^63.
+                Int value = product[i + j] + a * right[j] + carry;
+                product[i + j] = value % 1000000000;
+                carry = value / 1000000000;
+            }
+            Int at = i + right.length;
+            while (carry > 0) {
+                Int value = product[at] + carry;
+                product[at] = value % 1000000000;
+                carry = value / 1000000000;
+                at = at + 1;
+            }
+        }
+    }
+    return product;
+}
+
+/// Divided by a divisor in `1..10^9`: the quotient's limbs, and the remainder as one limb (or none).
+fun divideSmall(limbs: List<Int>, divisor: Int): MagnitudeDivision {
+    List<Int> quotient = [];
+    for (i in 0..limbs.length) {
+        quotient.add(0);
+    }
+    Int remainder = 0;
+    Int index = limbs.length - 1;
+    while (index >= 0) {
+        Int current = remainder * 1000000000 + limbs[index];
+        quotient[index] = current / divisor;
+        remainder = current % divisor;
+        index = index - 1;
+    }
+    List<Int> rest = [];
+    if (remainder != 0) {
+        rest.add(remainder);
+    }
+    return MagnitudeDivision(quotient: quotient, remainder: rest);
+}
+
+/// Long division, one quotient limb at a time; each limb is estimated from the leading limbs as Floats and then
+/// corrected, so it costs a few multiplications by a small factor.
+fun divideMagnitudes(dividend: List<Int>, divisor: List<Int>): MagnitudeDivision {
+    if (divisor.length == 1) {
+        return divideSmall(dividend, divisor[0]);
+    }
+    List<Int> quotient = [];
+    for (i in 0..dividend.length) {
+        quotient.add(0);
+    }
+    List<Int> remainder = [];
+    Float top = Float(divisor[divisor.length - 1]) * 1000000000.0 + Float(divisor[divisor.length - 2]);
+    Int index = dividend.length - 1;
+    while (index >= 0) {
+        // remainder = remainder * 1000000000 + dividend[index]
+        List<Int> shifted = [dividend[index]];
+        for (limb in remainder) {
+            shifted.add(limb);
+        }
+        while (shifted.length > 0 && shifted[shifted.length - 1] == 0) {
+            shifted.pop();
+        }
+        remainder = shifted;
+        Int digit = 0;
+        if (compareMagnitudes(remainder, divisor) >= 0) {
+            // The leading limbs of the remainder, aligned with the divisor's two leading limbs.
+            Int n = remainder.length;
+            Float leading = Float(remainder[n - 1]);
+            if (n >= 2) {
+                leading = leading * 1000000000.0 + Float(remainder[n - 2]);
+            }
+            if (n > divisor.length) {
+                leading = leading * 1000000000.0;
+                if (n >= 3) {
+                    leading = leading + Float(remainder[n - 3]);
+                }
+            }
+            Float estimate = leading / top;
+            digit = if (estimate >= 999999999.0) 999999999 else Int(estimate);
+            if (digit < 0) {
+                digit = 0;
+            }
+            List<Int> product = multiplySmall(divisor, digit);
+            while (compareMagnitudes(product, remainder) > 0) {
+                digit = digit - 1;
+                product = subtractMagnitudes(product, divisor);
+            }
+            remainder = subtractMagnitudes(remainder, product);
+            while (compareMagnitudes(remainder, divisor) >= 0) {
+                digit = digit + 1;
+                remainder = subtractMagnitudes(remainder, divisor);
+            }
+        }
+        quotient[index] = digit;
+        index = index - 1;
+    }
+    return MagnitudeDivision(quotient: quotient, remainder: remainder);
+}

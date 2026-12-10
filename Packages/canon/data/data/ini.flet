@@ -1,0 +1,111 @@
+/// canon.data.ini — INI files, read into a [`Value`] object and written back.
+///
+/// The common dialect: `[section]` headers, `key = value` or `key: value` lines, comments on lines of their own
+/// starting with `;` or `#`, spaces around keys and values ignored. Every value is a String (a value in double
+/// quotes keeps its spaces, without the quotes). Keys before the first section are at the top of the object; a
+/// section is an object of its keys (a section given twice is one, a key given twice keeps its last value).
+///
+/// ```froglet
+/// include canon.data.ini as ini;
+///
+/// match (ini.parse("name = frog\n[server]\nport = 8080\n")) {
+///     Ok(value) => print(value.find("server.port")?.asString() ?? ""),   // 8080
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+
+import canon.data.{Value, Kind, DataError};
+import canon.text.{lines};
+
+export fun parse(text: String): Result<Value, DataError> {
+    Value root = Value.object();
+    Value current = root;
+    Int number = 0;
+    for (raw in lines(text)) {
+        number = number + 1;
+        String line = raw.trim();
+        if (line == "" || line.startsWith(";") || line.startsWith("#")) {
+            continue;
+        }
+        if (line.startsWith("[")) {
+            if (!line.endsWith("]") || line.length < 3) {
+                return Err(DataError.Syntax("expected a section name in '[' and ']'", number, 1));
+            }
+            String name = line.substring(1, line.length - 2).trim();
+            Value? existing = root.get(name);
+            if (existing != null && (existing ?? root).isObject()) {
+                current = existing ?? root;
+            } else {
+                current = Value.object();
+                root.set(name, current);
+            }
+            continue;
+        }
+        Int equals = line.indexOf("=");
+        Int colon = line.indexOf(":");
+        Int at = if (equals < 0 || (colon >= 0 && colon < equals)) colon else equals;
+        if (at <= 0) {
+            return Err(DataError.Syntax("expected 'key = value'", number, 1));
+        }
+        String key = line.substring(0, at).trim();
+        String value = line.substring(at + 1, line.length - at - 1).trim();
+        if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            value = value.substring(1, value.length - 2);
+        }
+        current.set(key, Value.ofString(value));
+    }
+    return Ok(root);
+}
+
+/// The INI text of an object: its scalar keys first, then a section for each object it holds (whose own
+/// scalars are written; deeper objects and arrays are left out, which INI cannot say). A value with leading or
+/// trailing spaces is quoted.
+export fun format(value: Value): String {
+    List<String> out = [];
+    for (i in 0..value.names.length) {
+        Value item = value.items[i];
+        if (item.kind != Kind.Object && item.kind != Kind.Array) {
+            out.add(value.names[i] + " = " + scalarText(item) + "\n");
+        }
+    }
+    for (i in 0..value.names.length) {
+        Value section = value.items[i];
+        if (section.kind == Kind.Object) {
+            if (out.length > 0) {
+                out.add("\n");
+            }
+            out.add("[" + value.names[i] + "]\n");
+            for (j in 0..section.names.length) {
+                Value item = section.items[j];
+                if (item.kind != Kind.Object && item.kind != Kind.Array) {
+                    out.add(section.names[j] + " = " + scalarText(item) + "\n");
+                }
+            }
+        }
+    }
+    String text = "";
+    for (piece in out) {
+        text = text + piece;
+    }
+    return text;
+}
+
+fun scalarText(value: Value): String {
+    String text = match (value.kind) {
+        Kind.String => value.text,
+        Kind.Null => "",
+        _ => value.toString()
+    };
+    if (text != text.trim()) {
+        return "\"" + text + "\"";
+    }
+    return text;
+}
+
+/// [`parse`], or null when the text is not INI.
+export fun parseOrNull(text: String): Value? {
+    return match (parse(text)) {
+        Ok(value) => value,
+        Err(error) => null
+    };
+}
