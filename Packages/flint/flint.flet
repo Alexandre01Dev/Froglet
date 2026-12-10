@@ -1,0 +1,4 @@
+/// Flint validation lives in froglet-package.json; installing this module alone does not enable it.
+export fun version(): String {
+    return "0.1.0";
+}

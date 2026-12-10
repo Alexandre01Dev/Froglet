@@ -46,8 +46,14 @@ Features for Froglet include:
 - generated native descriptors drive completion details, return-type inference, hover summaries, parameter
   documentation, and signature help with active-parameter tracking;
 - source/native import-path completion, exposing only explicitly exported source functions;
-- automatic import edits for unimported Core functions and exported source functions, with the defining module shown
-  in completion; automatic functions and native types do not receive imports;
+- automatic import edits for exported source functions and types, with the defining module shown in completion,
+  and import quick fixes for undefined source symbols; native function quick fixes are supplied by the extension;
+- unused named imports are warned and dimmed by the language server, including individual names in grouped imports;
+  detection is conservative by identifier name, ignores comments and string text, and does not flag wildcard imports;
+- nullable named collections offer quick fixes to skip a loop with `collection?`, require it with `?? throw Error(...)`,
+  or guard a statement with `if (collection != null)`; unused imports offer removal of the unused name only;
+- opt-in [Flint project profiles](../../Packages/flint/README.md) share strict validation with the compiler;
+  disallowed null-handling fixes are omitted and type-first declarations can be rewritten with explicit mutability;
 - exact `project.pad` registration and highlighting, nearest-parent discovery, validation, registered-module
   completion, and Go to Definition from `include <module>` to its physical or packaged `.fleti`;
 - module-scoped `exclude <module>` highlighting, completion, formatting preservation, and filtering of automatic

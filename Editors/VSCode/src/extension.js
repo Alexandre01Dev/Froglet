@@ -61,6 +61,7 @@ function serverOwns(feature) {
     "signatureHelp",
     "documentSymbol",
     "semanticTokens",
+    "codeAction",
   ].includes(feature);
 }
 
@@ -101,11 +102,12 @@ function activate(context) {
       async provideCodeActions(document, range, codeActionContext) {
         const source = document.getText();
         const actions = [];
-        if (codeActionContext.diagnostics.some((diagnostic) => diagnostic.code === "FLET1204")) {
+        if (codeActionContext.diagnostics.some((diagnostic) =>
+          ["FLET1202", "FLET1204", "FLET1214"].includes(diagnostic.code))) {
           const moduleIndex = await loadModuleIndex(document, context);
           const name = document.getText(document.getWordRangeAtPosition(range.start) ?? range);
           for (const candidate of getAutoImportCandidates(moduleIndex, document.uri.fsPath)
-            .filter((entry) => entry.name === name)) {
+            .filter((entry) => entry.name === name && (!serverOwns("codeAction") || entry.kind === "native"))) {
             const importEdit = createAutoImportEdit(
               moduleIndex,
               document.uri.fsPath,
@@ -120,7 +122,7 @@ function activate(context) {
             edit.insert(document.uri, document.positionAt(importEdit.offset), importEdit.text);
             action.edit = edit;
             action.diagnostics = codeActionContext.diagnostics.filter(
-              (diagnostic) => diagnostic.code === "FLET1204"
+              (diagnostic) => ["FLET1202", "FLET1204", "FLET1214"].includes(diagnostic.code)
             );
             actions.push(action);
           }

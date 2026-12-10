@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "flint",
+  "version": "0.1.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "documentation": "Opt-in project validation. Shared by the compiler and language server; no package code is executed.",
+  "features": [
+    {
+      "name": "flint.strict",
+      "validationRules": [
+        "explicit-types", "no-any", "explicit-mutability", "no-ref",
+        "unused-imports", "must-use-result", "no-implicit-numeric-conversions"
+      ],
+      "forbiddenSyntax": ["type-first-declaration", "nullable-loop"]
+    },
+    {
+      "name": "flint.safe",
+      "validationRules": ["no-any", "unused-imports", "must-use-result"]
+    }
+  ]
+}

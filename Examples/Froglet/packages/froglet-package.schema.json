@@ -108,6 +108,14 @@
         "requiredModules": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/moduleName" } },
         "incompatibleFeatures": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/featureName" } },
         "documentation": { "$ref": "#/$defs/text" },
+        "validationRules": {
+          "type": "array", "maxItems": 64, "uniqueItems": true,
+          "items": { "enum": ["explicit-types", "no-any", "explicit-mutability", "no-ref", "unused-imports", "must-use-result", "no-implicit-numeric-conversions"] }
+        },
+        "forbiddenSyntax": {
+          "type": "array", "maxItems": 64, "uniqueItems": true,
+          "items": { "enum": ["class", "inheritance", "async", "throw", "try", "lambda", "wildcard-import", "type-first-declaration", "name-first-declaration", "nullable-loop", "safe-access", "cast"] }
+        },
         "syntaxes": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/syntax" } },
         "annotations": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/annotation" } }
       }

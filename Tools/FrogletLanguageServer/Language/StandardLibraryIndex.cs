@@ -37,11 +37,15 @@ public sealed class StandardLibraryIndex
     private StandardLibraryIndex(
         IReadOnlyList<LibraryEntry> globals,
         IReadOnlyDictionary<string, IReadOnlyList<LibraryEntry>> membersByType,
-        IReadOnlyList<LibraryEntry> modules)
+        IReadOnlyList<LibraryEntry> modules,
+        IReadOnlySet<string> globalModules,
+        IReadOnlyDictionary<string, string> moduleAliases)
     {
         Globals = globals;
         MembersByType = membersByType;
         Modules = modules;
+        GlobalModules = globalModules;
+        ModuleAliases = moduleAliases;
     }
 
     /// <summary>Functions, types and events callable without qualification.</summary>
@@ -52,6 +56,12 @@ public sealed class StandardLibraryIndex
 
     /// <summary>The modules the host exposes.</summary>
     public IReadOnlyList<LibraryEntry> Modules { get; }
+
+    /// <summary>Modules exposed globally by the host without an explicit import or include.</summary>
+    public IReadOnlySet<string> GlobalModules { get; }
+
+    /// <summary>Aliases mapped to canonical module names (e.g. <c>json</c> -&gt; <c>std.json</c>).</summary>
+    public IReadOnlyDictionary<string, string> ModuleAliases { get; }
 
     public static StandardLibraryIndex Build(FletHost host)
     {
@@ -112,7 +122,9 @@ public sealed class StandardLibraryIndex
                 pair => pair.Key,
                 pair => (IReadOnlyList<LibraryEntry>)pair.Value,
                 StringComparer.Ordinal),
-            modules);
+            modules,
+            host.GlobalModules,
+            host.ModuleAliases);
     }
 
     /// <summary>Finds a global by name, or <see langword="null"/>.</summary>

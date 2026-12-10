@@ -1740,7 +1740,8 @@ internal sealed partial class Parser
     private ExpressionSyntax ParsePostfixOperators(ExpressionSyntax expression, bool stopBeforePropagation)
     {
         while (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken or SyntaxKind.OpenParenthesisToken or
-               SyntaxKind.OpenBracketToken || Current.Kind == SyntaxKind.QuestionToken && !stopBeforePropagation ||
+               SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken ||
+               Current.Kind == SyntaxKind.QuestionToken && !stopBeforePropagation ||
                IsRecordWithStart())
         {
             if (IsRecordWithStart())
@@ -1783,12 +1784,20 @@ internal sealed partial class Parser
                 continue;
             }
 
-            if (Current.Kind == SyntaxKind.OpenBracketToken)
+            if (Current.Kind is SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken)
             {
                 SyntaxToken openBracket = NextToken();
                 ExpressionSyntax? first = Current.Kind == SyntaxKind.ColonToken ? null : ParseExpression();
                 if (Current.Kind == SyntaxKind.ColonToken)
                 {
+                    if (openBracket.Kind == SyntaxKind.QuestionOpenBracketToken)
+                    {
+                        Diagnostics.Report(
+                            "FLET1101",
+                            "Optional indexing '?[' cannot be used with a slice.",
+                            _source,
+                            openBracket.Span);
+                    }
                     SyntaxToken firstColon = NextToken();
                     ExpressionSyntax? end = Current.Kind is SyntaxKind.ColonToken or SyntaxKind.CloseBracketToken
                         ? null
