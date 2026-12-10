@@ -1,3 +1,5 @@
+> **2026-12-10 — state corrected:** step 1 (Style on the C backend) is done, merged `4c3a3a1a`; step 2 (Futures on typed IL) is done, merged `cd87fffc`; step 3 (Futures on the C backend) is paused on `feat/c-futures` (one WIP commit `f3efad10`; closure captures missing, `FLETC1511`; no native run yet). The "none of it is started" below is outdated. Current status: `FROGLET_IMPLEMENTATION_ROADMAP.md`.
+
 # TODO — Futures on typed IL and native, std.ui's Style on native
 
 Written 2026-12-10, as an estimate and a plan only: none of it is started. Both block the same thing — a LilyFrame app
