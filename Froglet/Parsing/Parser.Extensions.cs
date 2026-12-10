@@ -268,6 +268,30 @@ internal sealed partial class Parser
                 end = member.Span.End;
                 return true;
             }
+            case FletPatternElementKind.Tokens:
+            {
+                // Braces balanced, nothing parsed: the text goes to a froglet lowering, which has its own grammar.
+                SyntaxToken open = MatchToken(SyntaxKind.OpenBraceToken);
+                int depth = 1;
+                int closeEnd = open.Span.End;
+                while (depth > 0 && Current.Kind != SyntaxKind.EndOfFileToken)
+                {
+                    if (Current.Kind == SyntaxKind.OpenBraceToken)
+                        depth++;
+                    else if (Current.Kind == SyntaxKind.CloseBraceToken)
+                        depth--;
+                    closeEnd = NextToken().Span.End;
+                }
+                if (depth > 0)
+                {
+                    ReportPatternMismatch(candidate, "a closing '}'");
+                    return false;
+                }
+                TextSpan span = TextSpan.FromBounds(open.Span.Start, closeEnd);
+                captures.Add(new FletSyntaxCapture(element.Capture!, element.Kind, _source.GetText(span), span));
+                end = closeEnd;
+                return true;
+            }
             case FletPatternElementKind.Optional:
             {
                 if (!IsElementStartMatch(element.Elements![0]))
@@ -422,7 +446,7 @@ internal sealed partial class Parser
             FletPatternElementKind.TypeReference =>
             Peek(offset).Kind == SyntaxKind.IdentifierToken,
         FletPatternElementKind.ParameterList => Peek(offset).Kind == SyntaxKind.OpenParenthesisToken,
-        FletPatternElementKind.Block or FletPatternElementKind.ClassBody =>
+        FletPatternElementKind.Block or FletPatternElementKind.ClassBody or FletPatternElementKind.Tokens =>
             Peek(offset).Kind == SyntaxKind.OpenBraceToken,
         FletPatternElementKind.Optional or FletPatternElementKind.Repeat or FletPatternElementKind.Choice =>
             element.Elements is { Count: > 0 } && IsElementStartMatchAt(element.Elements[0], offset),

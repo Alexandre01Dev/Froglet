@@ -76,7 +76,8 @@ public sealed partial class FletVirtualMachine
         out int entryPoint)
     {
         entryPoint = 0;
-        if (returnInstructionPointer < 0 || closure is not null || _debugger is not null || _valueTrace is not null)
+        if (returnInstructionPointer < 0 || closure is not null || _debugger is not null || _valueTrace is not null ||
+            _activeAllocationBudget > 0)
             return false;
 
         long instructionsLeft = Math.Max(0, _activeInstructionBudget - _executedInstructionCount);

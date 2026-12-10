@@ -118,6 +118,15 @@ public static class FletPackageCodes
 
     /// <summary>Lowering a module spent its expansion budget, or generated a name or string that is too long.</summary>
     public const string ExpansionBudget = "FLET1746";
+
+    /// <summary>A <c>froglet</c> lowering the project did not allow (<c>lowering-code</c>).</summary>
+    public const string LoweringCodeRefused = "FLET1750";
+
+    /// <summary>A <c>froglet</c> lowering failed: it did not compile without capabilities, ran past a budget, or failed.</summary>
+    public const string LoweringCodeFailed = "FLET1751";
+
+    /// <summary>A <c>froglet</c> lowering reported an error in the construct it read (<c>!line:column: message</c>).</summary>
+    public const string LoweringCodeReported = "FLET1752";
 }
 
 /// <summary>

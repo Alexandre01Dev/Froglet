@@ -823,7 +823,7 @@ internal static class FletProjectManifestLoader
     private static void ReportInvalidFeature(SourceText source, TextSpan span, DiagnosticBag diagnostics) =>
         diagnostics.Report(
             "FLET1507",
-            "Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.",
+            "Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native] [lowering-code]'.",
             source,
             span);
 

@@ -1234,6 +1234,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             throw new InvalidOperationException("The Froglet VM is already executing.");
         Volatile.Write(ref _executionThreadId, Environment.CurrentManagedThreadId);
         _activeInstructionBudget = options.InstructionBudget;
+        _activeAllocationBudget = Math.Max(0, options.AllocationBudget);
+        _allocatedAtStart = _activeAllocationBudget > 0 ? GC.GetAllocatedBytesForCurrentThread() : 0;
         _executedInstructionCount = 0;
         ArmInstructionTrap();
     }

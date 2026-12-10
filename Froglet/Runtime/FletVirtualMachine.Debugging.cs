@@ -15,6 +15,9 @@ public sealed partial class FletVirtualMachine
     // always paid; with one attached it is zero, so every instruction takes the trap (OnInstructionTrap), which
     // checks the budget and then the debugger.
     private long _instructionTrap;
+    // FletExecutionOptions.AllocationBudget (0: none), and the thread's allocated bytes when the run began.
+    private long _activeAllocationBudget;
+    private long _allocatedAtStart;
 
     /// <summary>The debugger attached to this machine, if any.</summary>
     public FletDebugger? Debugger => _debugger;
@@ -51,7 +54,8 @@ public sealed partial class FletVirtualMachine
     // Called by BeginExecution once the budget is set.
     private void ArmInstructionTrap()
     {
-        _instructionTrap = _debugger is null ? _activeInstructionBudget : 0;
+        // A debugger, or an allocation budget, sees every instruction: the trap fires each time.
+        _instructionTrap = _debugger is null && _activeAllocationBudget == 0 ? _activeInstructionBudget : 0;
         _debugger?.OnExecutionStarted();
     }
 
@@ -68,6 +72,17 @@ public sealed partial class FletVirtualMachine
                 span);
             _debugger?.OnError(budgetError, instructionPointer, isCaught: false);
             return FletExecutionResult.Failure(budgetError, executedCount);
+        }
+
+        if (_activeAllocationBudget > 0 &&
+            GC.GetAllocatedBytesForCurrentThread() - _allocatedAtStart > _activeAllocationBudget)
+        {
+            FletRuntimeError memoryError = Error(
+                "FLET5002",
+                $"Allocation budget of {_activeAllocationBudget} bytes was exceeded.",
+                instruction.Span);
+            _debugger?.OnError(memoryError, instructionPointer, isCaught: false);
+            return FletExecutionResult.Failure(memoryError, executedCount);
         }
 
         _debugger?.OnInstruction(instructionPointer, _callFramePointer);

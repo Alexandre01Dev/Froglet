@@ -6,9 +6,16 @@ namespace Froglet.StandardLibrary;
 public sealed class StandardFletModule : IFletModule
 {
     private readonly TextWriter _output;
+    private readonly bool _pure;
 
-    public StandardFletModule(TextWriter? output = null)
+    /// <param name="output">Where print writes.</param>
+    /// <param name="pure">
+    /// Only what gives the same answer on every run: no clock (now, sleep, timers), no machine (cpuCount), no workers
+    /// (threads). A froglet lowering runs on this (FletFrogletLowering), so that the same source lowers the same way.
+    /// </param>
+    public StandardFletModule(TextWriter? output = null, bool pure = false)
     {
+        _pure = pure;
         // Workers print from their own threads (std.workers), so the writer is synchronised; Print holds its lock for a
         // whole line.
         _output = TextWriter.Synchronized(output ?? Console.Out);
@@ -47,8 +54,9 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.String,
                 [Parameter("value", FletTypeFacts.Any, "Value to convert.")]));
 
-        RegisterGlobalFunctions(module);
-        RegisterClockFunctions(module);
+        RegisterGlobalFunctions(module, _pure);
+        if (!_pure)
+            RegisterClockFunctions(module);
         RegisterStringMembers(module);
         RegisterNumberMembers(module);
         RegisterListMembers(module);
@@ -63,7 +71,8 @@ public sealed class StandardFletModule : IFletModule
         RegisterSlotMapMembers(module);
         RegisterErrorMembers(module);
         RegisterFutureMembers(module);
-        Workers.StandardWorkers.Register(module);
+        if (!_pure)
+            Workers.StandardWorkers.Register(module);
     }
 
     // Future.resolved, Future.failed and Future.from are compiler built-ins (a type offers no statics through the
@@ -162,7 +171,7 @@ public sealed class StandardFletModule : IFletModule
     /// <c>min</c>, <c>max</c> and <c>clamp</c> the promoted type of their arguments, and lower
     /// <c>panic</c> and <c>assert</c> to a throw.
     /// </summary>
-    private static void RegisterGlobalFunctions(FletModuleBuilder module)
+    private static void RegisterGlobalFunctions(FletModuleBuilder module, bool pure)
     {
         // Each registration names its function and states its summary and parameter types literally: the editor
         // metadata check (Editors/Language/test-metadata.mjs) reads them from this file.
@@ -205,14 +214,17 @@ public sealed class StandardFletModule : IFletModule
 
         // std.workers (FROGLET_SPEC.md §10.6): Worker and WorkerChannel themselves are registered in
         // StandardLibrary/Workers/StandardWorkers.cs.
-        module.NativeFunction("cpuCount", 0, 0,
-            (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
-                FletCallResult.Success(FletValue.FromInteger(Environment.ProcessorCount)),
-            realTimeSafe: true, mayAllocate: false,
-            new FletNativeFunctionInterface(
-                "Returns how many logical cores this machine has: how many workers keep every core busy.",
-                FletTypeFacts.Int,
-                []));
+        if (!pure)
+        {
+            module.NativeFunction("cpuCount", 0, 0,
+                (ref FletCallContext _, ReadOnlySpan<FletValue> _) =>
+                    FletCallResult.Success(FletValue.FromInteger(Environment.ProcessorCount)),
+                realTimeSafe: true, mayAllocate: false,
+                new FletNativeFunctionInterface(
+                    "Returns how many logical cores this machine has: how many workers keep every core busy.",
+                    FletTypeFacts.Int,
+                    []));
+        }
 
         module.NativeFunction("String", 1, 1,
             Stringify,
