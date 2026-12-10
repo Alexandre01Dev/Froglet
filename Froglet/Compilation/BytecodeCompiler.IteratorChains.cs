@@ -960,8 +960,9 @@ internal sealed partial class BytecodeCompiler
 
         // 4. The loop over the source.
         ChainLoop loop = new();
+        // The source's own test comes first, as a for loop's does: the C backend proves `index += 1` cannot overflow
+        // only when the header opens with `index < count`. The take checks follow; neither test has an effect.
         int header = _instructions.Count;
-        EmitTakeChecks(plan, fromStage: 0, exitPatches);
         if (chain.Range is not null)
         {
             EmitRangeCondition(index, end!, step!, chain.Range.Span);
@@ -975,6 +976,7 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.Less, span);
         }
         exitPatches.Add(EmitJump(OpCode.JumpIfFalse, span));
+        EmitTakeChecks(plan, fromStage: 0, exitPatches);
 
         VariableSymbol[] values;
         if (chain.Range is not null)
@@ -1318,13 +1320,13 @@ internal sealed partial class BytecodeCompiler
 
                     ChainLoop innerLoop = new();
                     int innerHeader = _instructions.Count;
-                    EmitTakeChecks(plan, stageIndex + 1, exitPatches);
                     EmitLoad(innerIndex, span);
                     EmitLoad(inner, span);
                     EmitLoad(innerVersion, span);
                     Emit(OpCode.GetIterationCount, span);
                     Emit(OpCode.Less, span);
                     int innerEnd = EmitJump(OpCode.JumpIfFalse, span);
+                    EmitTakeChecks(plan, stageIndex + 1, exitPatches);
                     VariableSymbol item = AllocateTemporary("chain-inner-item", stage.InnerType);
                     EmitLoad(inner, span);
                     EmitLoad(innerIndex, span);

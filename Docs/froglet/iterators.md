@@ -84,7 +84,8 @@ so a body that adds, removes or sorts is still `FLET2504`. Refused: a `ReadList`
 or range source, `retain`/`replaceAll` after an adapter, `ref` after `map`/`enumerate`/`zip`/`flatMap` (the value is
 no longer an element) — all `FLET1352` — and `ref` outside `forEach` (`FLET1353`).
 
-Everything on this list exists on every source; nothing else is added to a collection. The names already taken on a
+The adapters and the read-only terminals exist on every source; `retain`, `replaceAll` and `forEach(ref ...)` only on
+a `List` (the rules above). Nothing else is added to a collection. The names already taken on a
 collection (`length`, `contains`, `indexOf`, `last`, `sort`...) keep their meaning: `count()` is a chain terminal,
 `length` the collection's size.
 

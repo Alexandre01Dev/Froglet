@@ -2490,15 +2490,14 @@ export class Parser {
     fun parseShortLambda(): AnonymousFunctionExpressionSyntax {
         Int start = this.current().position;
         SyntaxToken keyword = SyntaxToken(SyntaxKind.FunKeyword, start, "");
-        SyntaxToken open;
-        List<ParameterSyntax> parameters;
-        SyntaxToken close;
+        SyntaxToken open = SyntaxToken(SyntaxKind.OpenParenthesisToken, start, "");
+        List<ParameterSyntax> parameters = [];
+        SyntaxToken close = open;
         if (this.current().kind == SyntaxKind.IdentifierToken || this.current().kind == SyntaxKind.RefKeyword) {
-            open = SyntaxToken(SyntaxKind.OpenParenthesisToken, start, "");
             SyntaxToken? refKeyword = if (this.current().kind == SyntaxKind.RefKeyword) this.nextToken() else null;
             SyntaxToken name = this.nextToken();
             parameters = [ParameterSyntax(name, refKeyword: refKeyword)];
-            close = SyntaxToken(SyntaxKind.CloseParenthesisToken, name.span().end, "");
+            close = SyntaxToken(SyntaxKind.CloseParenthesisToken, name.span().end(), "");
         } else {
             open = this.matchToken(SyntaxKind.OpenParenthesisToken);
             parameters = this.parseParameterList();
