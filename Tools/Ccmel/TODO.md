@@ -28,5 +28,6 @@ Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate fo
 
 ## FletVm
 
-- Running CCMEL natively works but is slow on the whole compiler (measured: ~2.5 s start-up, ~25 s for ~570 lines);
-  profile the interpreter loop before anything else.
+- Start-up: ~2.5 s to read the 4 MB stage and the host surface before compiling anything.
+- The native runtime's adaptive cycle-collector threshold should grow with the live heap, not stop at 64 times its
+  default: bootstrap.sh sets FROGLET_GC_THRESHOLD=1000000 meanwhile (DECISIONS.md D10).

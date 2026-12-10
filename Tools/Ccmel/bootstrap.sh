@@ -109,6 +109,9 @@ run_fletvm() {
     export FLETVM_FS="$src_native"
     export FLETVM_ENV="CCMEL_"
     export CCMEL_OUT="$src_native/out/$output.fletbc"
+    # The native runtime's cycle collector walks the live graph from its roots; at its adaptive ceiling (262 144
+    # roots) it runs so often over CCMEL's large live heap that the run turns quadratic (DECISIONS.md D10).
+    export FROGLET_GC_THRESHOLD="${FROGLET_GC_THRESHOLD:-1000000}"
     local flag="--$vm_tier"
     if [[ -n "$vcvars" ]]; then
         local script="$build/fletvm.cmd"

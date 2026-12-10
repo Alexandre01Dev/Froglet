@@ -89,3 +89,16 @@ port. Two C# features were missing from it, and are now ported in Froglet (no C#
 
 This is the rule for the compiler from now on: C# stays the bootstrap compiler, and the port follows it where it is
 behind; new compiler work goes into the Froglet sources.
+
+## D10. FletVm runs natively with a larger cycle-collector threshold
+
+Profiled with clang's instrumentation (-fprofile-instr-generate on the C that `frog run --native` writes), FletVm
+running CCMEL spent its time in the native runtime's cycle collector (froglet_visit_value, froglet_mark_gray,
+froglet_scan_black...), not in the interpreter. A collection walks the live graph reachable from its candidate roots;
+the adaptive threshold stops at 64 times the default (262 144 roots), so over CCMEL's large, long-lived heap (syntax
+trees, symbol tables) collections keep running and the time grows faster than the input: 7 s, 18 s, 87 s for 300,
+600 and 1 200 functions. With FROGLET_GC_THRESHOLD=1000000 (an environment setting the runtime already reads) the
+same files take 7 s, 12 s and 28 s, with identical output.
+
+The simplest change is the setting, in bootstrap.sh; the runtime is not changed. Raising the adaptive ceiling with
+the live heap's size (froglet_gc_adapt in Froglet/Native/froglet-rt.c) is in TODO.md.
