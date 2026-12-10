@@ -5,8 +5,6 @@ Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate fo
 
 ## Language
 
-- When wasm-compute lands in main: port the contextual `compute` before a module-level `fun` (the @compute
-  annotation, and "compute" among FletExtensionLowerer's built-in annotations) to the port's parser, with a parity test.
 
 Done in CCMEL (DECISIONS.md D12): `\u{...}` and `\0` escapes, `?:`, `1e3`, `<` / `>` on String, `import x as y`,
 bit operators, a bare binding arm in a `match` on a nullable, `UInt8(x)`. Left:

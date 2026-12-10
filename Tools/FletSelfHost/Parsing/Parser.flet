@@ -86,6 +86,12 @@ export class Parser {
     private var allowIfExpressionContinuation: Bool = false;
     private var extensionNesting: Int = 0;
     private var extensionNestingReported: Bool = false;
+    /// One past where a module-level statement (or the declaration after its `export`) starts, 0 before the first (a
+    /// field default must be a literal): the one place `compute` is a
+    /// modifier (Parser.cs, wasm-compute).
+    private var computeModifierEnd: Int = 0;
+    /// The `@compute` a `compute fun` stands for, which the module's statement loop adds before the function.
+    private var pendingComputeAnnotation: AnnotationStatementSyntax? = null;
 
     init(source: SourceText, extensions: FletActiveSyntaxSet? = null) {
         this.diagnostics = DiagnosticBag();
@@ -132,7 +138,14 @@ export class Parser {
 
         while (this.current().kind != SyntaxKind.EndOfFileToken) {
             Int start = this.current().position;
+            this.computeModifierEnd = start + 1;
             StatementSyntax statement = this.parseStatement();
+            AnnotationStatementSyntax? compute = this.pendingComputeAnnotation;
+            if (compute != null) {
+                // compute fun f(...): the annotation @compute, placed before the function it marks.
+                statements.add(compute);
+                this.pendingComputeAnnotation = null;
+            }
             this.refuseAnnotatedExternBlock(statements, statement);
             Parser.addModuleStatement(statements, statement);
 
@@ -220,6 +233,15 @@ export class Parser {
 
         if (this.current().kind == SyntaxKind.AtToken) {
             return this.parseAnnotationStatement();
+        }
+
+        if (this.isComputeFunctionStart()) {
+            SyntaxToken compute = this.nextToken();
+            List<SyntaxToken> segments = [compute];
+            List<AnnotationArgumentSyntax> noArguments = [];
+            this.pendingComputeAnnotation = AnnotationStatementSyntax(
+                SyntaxToken(SyntaxKind.AtToken, compute.position, ""), segments, null, noArguments, null);
+            return this.parseStatement();
         }
 
         StatementSyntax? extensionStatement = this.tryParseExtensionStatement(false);
@@ -419,8 +441,19 @@ export class Parser {
         return grouped;
     }
 
+    /// `compute` is a contextual word, as `async` is: before `fun` at the top of a module (`compute fun f`,
+    /// `export compute fun f`) it marks the function as `@compute` does (Docs/froglet/compute.md); anywhere else it is
+    /// an ordinary name. The parser turns it into that annotation, so nothing after it sees the difference.
+    fun isComputeFunctionStart(): Bool {
+        return this.current().position + 1 == this.computeModifierEnd && this.current().kind == SyntaxKind.IdentifierToken &&
+            this.current().text == "compute" && this.peek(1).kind == SyntaxKind.FunKeyword;
+    }
+
     fun parseExportDeclaration(): ExportDeclarationSyntax {
         SyntaxToken exportKeyword = this.matchToken(SyntaxKind.ExportKeyword);
+        if (exportKeyword.position + 1 == this.computeModifierEnd) {
+            this.computeModifierEnd = this.current().position + 1;
+        }
         StatementSyntax declaration = this.parseStatement();
         return ExportDeclarationSyntax(exportKeyword, declaration);
     }
