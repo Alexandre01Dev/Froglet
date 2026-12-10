@@ -60,7 +60,9 @@ internal sealed partial class Cli
             throw new FrogPackageException($"Nothing to build at '{DisplayPath(input)}': give a site folder or a .flet file.");
         if (!input.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(input))
             throw new CliUsageException($"'{DisplayPath(input)}' is not a Froglet file (.flet, .fletx) nor a site folder.");
-        FletWebCompilationResult module = FletWebCompiler.CompileFile(input, FletWebCompiler.CreateHost(SourceModuleProviders()));
+        // --dev: the evaluation console's agent and every function kept (Docs/froglet/web.md, "Dev eval"); never shipped.
+        FletWebCompilationResult module = FletWebCompiler.CompileFile(input, FletWebCompiler.CreateHost(SourceModuleProviders()),
+            dev: _args.Flag("dev"));
         int moduleErrors = PrintDiagnostics(module.Diagnostics);
         if (!module.IsSuccess)
         {

@@ -569,7 +569,10 @@ public sealed class FrogletDebugSession
 
     private void Evaluate(JsonObject request, JsonObject arguments)
     {
-        string expression = arguments["expression"]?.GetValue<string>() ?? "";
+        // The evaluation console's request ({id, expr, scope?}, Docs/froglet/web.md "Dev eval") rides on DAP's evaluate:
+        // `expr` stands for `expression`, `id` is echoed (the request's seq without one); scope is the stopped frame.
+        string expression = arguments["expression"]?.GetValue<string>() ?? arguments["expr"]?.GetValue<string>() ?? "";
+        JsonNode consoleId = arguments["id"]?.DeepClone() ?? JsonValue.Create(request["seq"]?.GetValue<int>() ?? 0);
         if (_debugger?.CurrentStop is not { } stop)
         {
             _channel.SendError(request, "The program must be paused to evaluate an expression.");
@@ -579,10 +582,19 @@ public sealed class FrogletDebugSession
         FletDebugFrame frame = arguments["frameId"]?.GetValue<int>() is { } frameId
             ? Lookup<FletDebugFrame>(frameId)
             : stop.Frames[0];
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         FletDebugEvaluation evaluation = frame.Evaluate(expression);
+        double ms = Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, 3);
         if (!evaluation.IsSuccess)
         {
-            _channel.SendError(request, evaluation.Error!);
+            _channel.SendError(request, evaluation.Error!,
+                new JsonObject { ["id"] = consoleId, ["ok"] = false },
+                new JsonObject
+                {
+                    ["message"] = evaluation.Error,
+                    ["line"] = evaluation.ErrorLine,
+                    ["column"] = evaluation.ErrorColumn
+                });
             return;
         }
 
@@ -591,7 +603,11 @@ public sealed class FrogletDebugSession
         {
             ["result"] = value.Value,
             ["type"] = value.TypeName,
-            ["variablesReference"] = value.HasChildren ? Allocate(value) : 0
+            ["variablesReference"] = value.HasChildren ? Allocate(value) : 0,
+            ["id"] = consoleId,
+            ["ok"] = true,
+            ["value"] = evaluation.Preview,
+            ["ms"] = ms
         };
         if (value.HasChildren)
         {

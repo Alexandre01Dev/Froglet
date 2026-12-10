@@ -24,12 +24,12 @@ internal static class FletDebugExpressionEvaluator
     /// Checks what can be checked without a frame: that the text is one Froglet expression the debugger may evaluate.
     /// Returns why not, or null. Names and types are only known at a stop.
     /// </summary>
-    public static string? Check(string expression) => Parse(expression, out _);
+    public static string? Check(string expression) => Parse(expression, out _, out _);
 
     public static FletDebugEvaluation Evaluate(FletDebugFrame frame, string expression)
     {
-        if (Parse(expression, out ExpressionSyntax? syntax) is { } problem)
-            return FletDebugEvaluation.Failure(problem);
+        if (Parse(expression, out ExpressionSyntax? syntax, out int at) is { } problem)
+            return Failure(expression, problem, at);
 
         try
         {
@@ -38,13 +38,31 @@ internal static class FletDebugExpressionEvaluator
         }
         catch (EvaluationException exception)
         {
-            return FletDebugEvaluation.Failure(exception.Message);
+            return Failure(expression, exception.Message, exception.At);
         }
     }
 
-    private static string? Parse(string expression, out ExpressionSyntax? syntax)
+    // The failure with its line and column (from 1) inside the expression as given: `at` counts in the trimmed text.
+    private static FletDebugEvaluation Failure(string expression, string message, int at)
+    {
+        int offset = Math.Clamp(Math.Max(at, 0) + (expression.Length - expression.TrimStart().Length), 0, expression.Length);
+        int line = 1;
+        int lineStart = 0;
+        for (int index = 0; index < offset; index++)
+        {
+            if (expression[index] == '\n')
+            {
+                line++;
+                lineStart = index + 1;
+            }
+        }
+        return FletDebugEvaluation.Failure(message, line, offset - lineStart + 1);
+    }
+
+    private static string? Parse(string expression, out ExpressionSyntax? syntax, out int at)
     {
         syntax = null;
+        at = 0;
         string text = expression.Trim();
         if (text.Length == 0)
             return "The expression is empty.";
@@ -57,12 +75,13 @@ internal static class FletDebugExpressionEvaluator
             unit.Statements[0] is not ExpressionStatementSyntax { Expression: var parsed })
         {
             if (unit.Statements is [ExpressionStatementSyntax { Expression: var partial }] &&
-                Refusal(partial) is { } refused)
+                Refusal(partial, out at) is { } refused)
                 return refused;
+            at = parser.Diagnostics.Count > 0 ? parser.Diagnostics.First().Span.Start : 0;
             return "This is not a valid Froglet expression.";
         }
 
-        if (Refusal(parsed) is { } refusal)
+        if (Refusal(parsed, out at) is { } refusal)
             return refusal;
 
         syntax = parsed;
@@ -70,10 +89,11 @@ internal static class FletDebugExpressionEvaluator
     }
 
     // Checked over the whole tree before evaluating anything, so a refused part is never half-evaluated.
-    private static string? Refusal(SyntaxNode syntax)
+    private static string? Refusal(SyntaxNode syntax, out int at)
     {
         foreach (SyntaxNode node in syntax.DescendantsAndSelf())
         {
+            at = node.Span.Start;
             switch (node)
             {
                 case CallExpressionSyntax or GenericConstructionExpressionSyntax:
@@ -88,10 +108,24 @@ internal static class FletDebugExpressionEvaluator
             }
         }
 
+        at = 0;
         return null;
     }
 
+    // An error is placed at the innermost expression that raised it.
     private static (FletValue Value, string? Type) Eval(FletDebugFrame frame, ExpressionSyntax syntax)
+    {
+        try
+        {
+            return EvalNode(frame, syntax);
+        }
+        catch (EvaluationException exception) when (exception.At < 0)
+        {
+            throw new EvaluationException(exception.Message, syntax.Span.Start);
+        }
+    }
+
+    private static (FletValue Value, string? Type) EvalNode(FletDebugFrame frame, ExpressionSyntax syntax)
     {
         switch (syntax)
         {
@@ -499,5 +533,8 @@ internal static class FletDebugExpressionEvaluator
         _ => null
     };
 
-    private sealed class EvaluationException(string message) : Exception(message);
+    private sealed class EvaluationException(string message, int at = -1) : Exception(message)
+    {
+        public int At { get; } = at;
+    }
 }
