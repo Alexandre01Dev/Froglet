@@ -25,24 +25,43 @@ public final class FrogletRunFileAction extends AnAction {
         if (project == null || file == null || !file.isInLocalFileSystem()) return;
         Path entryFile = file.toNioPath();
         Path projectBase = project.getBasePath() == null ? null : Path.of(project.getBasePath());
-        Path coreProject = FrogletRunnerCommand.findCoreProject(entryFile, projectBase);
-        if (coreProject == null) {
-            Messages.showErrorDialog(
-                project,
-                "Core/Core.csproj could not be found in the Froglet file or project parent directories.",
-                "Run Froglet File"
-            );
-            return;
-        }
         FrogletRunDialog dialog = new FrogletRunDialog(project);
         if (!dialog.showAndGet()) return;
-        List<String> command = FrogletRunnerCommand.build(coreProject, entryFile, dialog.options());
+        FrogletRunnerCommand.Options options = dialog.options();
+        // The engine's Core runs the VM and IL modes where it is above the file; everything else, native C and the
+        // web build included, goes through the Froglet CLI, as in VS Code and Neovim.
+        Path coreProject = options.mode().coreRuns() ? FrogletRunnerCommand.findCoreProject(entryFile, projectBase) : null;
+        List<String> command;
+        Path workDirectory;
+        try {
+            if (coreProject != null) {
+                command = FrogletRunnerCommand.build(coreProject, entryFile, options);
+                workDirectory = coreProject.getParent().getParent();
+            } else {
+                List<String> frog = FrogletRunnerCommand.findFrog(entryFile, projectBase);
+                if (frog == null) {
+                    Messages.showErrorDialog(project,
+                        "No Froglet CLI was found: no build of Tools/FrogCli in this checkout, no frog on the PATH, " +
+                            "nothing in ~/.frog/bin. Build it with `dotnet build Tools/FrogCli -c Release` or install frog.",
+                        "Run Froglet File");
+                    return;
+                }
+                command = FrogletRunnerCommand.buildFrog(frog, entryFile, options);
+                workDirectory = entryFile.toAbsolutePath().normalize().getParent();
+            }
+        } catch (IllegalArgumentException exception) {
+            Messages.showErrorDialog(project, exception.getMessage(), "Run Froglet File");
+            return;
+        }
         try {
             FileDocumentManager.getInstance().saveAllDocuments();
             GeneralCommandLine commandLine = new GeneralCommandLine(command)
-                .withWorkDirectory(coreProject.getParent().getParent().toString());
+                .withWorkDirectory(workDirectory.toString())
+                .withEnvironment("NO_COLOR", "1");
             OSProcessHandler process = new OSProcessHandler(commandLine);
-            FrogletRunnerCommand.Options options = dialog.options();
+            if (options.mode() == FrogletRunnerCommand.Mode.NATIVE || options.mode() == FrogletRunnerCommand.Mode.NATIVE_DEV) {
+                NativeBuildProgress.attach(project, process);
+            }
             String backend = FrogletRunnerCommand.backendStatus(options).label();
             new RunContentExecutor(project, process)
                 .withTitle("Froglet " + backend + " · " + file.getName())

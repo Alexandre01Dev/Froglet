@@ -270,13 +270,26 @@ and go-to-definition still lands on the line the file on disk has.
 ## Debugging (Debug Adapter Protocol)
 
 The debugger is one server, `froglet debug` (`Froglet.DebugAdapter`, started by `Tools/FrogletCli`), speaking the
-Debug Adapter Protocol on stdin/stdout and always driving the program on the bytecode VM. Each editor only needs a
+Debug Adapter Protocol on stdin/stdout and driving the program on the bytecode VM. Each editor only needs a
 DAP client pointed at it.
+
+The same server is the run layer the editors share for the other backends (2026-12-10): a launch request with
+`"backend": "il" | "native" | "web"` (`"profile": "release" | "dev"` for native) makes it start `frog run --il`,
+`frog run --native [--dev]` or `frog build --target web` as a child process (`Froglet.DebugAdapter/BackendRun.cs`),
+stream its output, report a native build as DAP `progressStart`/`progressEnd`, and kill it on terminate. None of those
+tiers has debugger hooks, so breakpoints stay unverified there and the console says so. The run commands of the three
+editors map onto the same `frog` command lines:
+
+| Editor | Run command | Run/Debug configurations |
+|---|---|---|
+| VS Code | Run Froglet File: VM, IL, Native (release), Native (dev build), Web | one per backend in the Run and Debug view, and snippets |
+| Neovim | `:FrogletRun [vm\|il\|native\|native-dev\|web]` in a terminal split | `froglet` adapter and one configuration per backend, registered with nvim-dap when it is installed |
+| JetBrains | Run Froglet File: the same five modes; native shows a cancellable status-bar task | LSP4IJ's generic DAP configuration with `"backend"` (below) |
 
 | Editor | State |
 |---|---|
 | VS Code | `contributes.debuggers` (type `froglet`), `contributes.breakpoints`, launch snippets, F5 on a `.flet` without `launch.json`, dotted-name hovers (`src/froglet-debug.js`). Verified end to end in VS Code 1.147 by `Editors/VSCode/test/e2e/run-debug-e2e.sh`. |
-| Neovim | No plugin code: `nvim-dap` accepts any stdio adapter; the guide's Debugging page gives the configuration. Not verified here. |
+| Neovim | `lua/froglet/run.lua` registers the `froglet` adapter (`frog debug`) and a configuration per backend with nvim-dap; `test/run.lua` checks the registration headless. Not verified in a dap session here. |
 | JetBrains | **No run configuration ships.** See below. |
 
 ### JetBrains: why there is no debug run configuration
@@ -292,7 +305,7 @@ changes the picture under the same condition the LSP decision already names: if 
 Froglet debug run configuration becomes a small descriptor around `froglet debug`. Until then, a user who installs
 LSP4IJ next to this plugin can configure its generic DAP run configuration with the command `froglet debug` (or
 `dotnet <path>/FrogletCli.dll debug`) and a launch request `{"type": "froglet", "request": "launch", "program":
-"<file.flet>"}`. Neither path was verified in this environment, which has no JetBrains IDE session to drive.
+"<file.flet>"}`; adding `"backend": "native"` runs it natively through the same adapter. Neither path was verified in this environment, which has no JetBrains IDE session to drive.
 
 ## Folders you did not write (2026-11-21)
 
