@@ -17,6 +17,8 @@ internal sealed partial class Cli
         string output = line.Output ?? (line.Check || !line.HasSettings ? "." : throw new CliUsageException(
             "frog bind needs --out <folder>: the package folder it writes (created if missing)."));
         string folder = Path.GetFullPath(output);
+        // clang reads C headers as the MSVC target: it needs the Windows SDK's include folders, as when compiling.
+        Froglet.Tiering.FletMsvcEnvironment.Ensure();
         FrogBind bind = new(folder, ClangTool.Find(line.Clang));
         try
         {

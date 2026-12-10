@@ -21,6 +21,14 @@
 #define FROGLET_RT_H
 
 /*
+ * The runtime reads its variables with getenv, which the Windows SDK marks deprecated in favour of _dupenv_s: under
+ * the MSVC headers and -Werror, every unit would stop there. Set before any standard header is included.
+ */
+#if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS
+#endif
+
+/*
  * For the static tables a generated unit declares. A record that never escapes is never materialised, so
  * its definition can go unreferenced — which is the optimisation working, not a mistake, and the units are
  * built with -Werror.
