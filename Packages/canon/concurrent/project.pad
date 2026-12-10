@@ -1,0 +1,10 @@
+// project.pad — canon.concurrent, combinators over Futures.
+project canon.concurrent {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's combinators over Futures: all, settleAll, first, withTimeout, mapLimited, retry, with failures as values"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "async", "future", "concurrency", "timeout"]
+
+    include std
+}

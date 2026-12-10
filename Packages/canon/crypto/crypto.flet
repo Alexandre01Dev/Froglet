@@ -1,0 +1,98 @@
+/// canon.crypto — hash functions, in Froglet.
+///
+/// For now SHA-1 (FIPS 180-4), which the WebSocket handshake needs. SHA-1 is broken for collisions: use it where a
+/// protocol asks for it, never to sign or to store passwords.
+///
+/// ```froglet
+/// import canon.crypto.{sha1Hex};
+///
+/// print(sha1Hex(toUtf8("abc")));   // a9993e364706816aba3e25717850c26c9cd0d89d
+/// ```
+
+import canon.math.bits.{Bits, rotl32, add32, wordToBytes, bytesToWord};
+import canon.text.{hexEncode};
+
+/// The SHA-1 digest of `data`: 20 bytes.
+export fun sha1(data: List<UInt8>): List<UInt8> {
+    var bits = Bits();
+    List<Int> h = [1732584193, 4023233417, 2562383102, 271733878, 3285377520];
+    // Padding: a 1 bit, zeros, and the length in bits on 64 bits, to a multiple of 64 bytes.
+    List<UInt8> message = data[0:data.length];
+    UInt8 one = 128;
+    message.add(one);
+    UInt8 zero = 0;
+    while (message.length % 64 != 56) {
+        message.add(zero);
+    }
+    Int length = data.length * 8;
+    List<Int> lengthBytes = [];
+    for (i in 0..8) {
+        lengthBytes.add(length % 256);
+        length = length / 256;
+    }
+    for (i in 0..8) {
+        UInt8 b = lengthBytes[7 - i];
+        message.add(b);
+    }
+    List<Int> w = [];
+    for (i in 0..80) {
+        w.add(0);
+    }
+    Int block = 0;
+    while (block < message.length) {
+        for (t in 0..16) {
+            w[t] = bytesToWord(message, block + t * 4);
+        }
+        for (t in 16..80) {
+            Int mixed = bits.xor32(bits.xor32(w[t - 3], w[t - 8]), bits.xor32(w[t - 14], w[t - 16]));
+            w[t] = rotl32(mixed, 1);
+        }
+        Int a = h[0];
+        Int b = h[1];
+        Int c = h[2];
+        Int d = h[3];
+        Int e = h[4];
+        for (t in 0..80) {
+            Int f = 0;
+            Int k = 0;
+            if (t < 20) {
+                f = bits.or32(bits.and32(b, c), bits.and32(bits.not32(b), d));
+                k = 1518500249;
+            } else if (t < 40) {
+                f = bits.xor32(bits.xor32(b, c), d);
+                k = 1859775393;
+            } else if (t < 60) {
+                f = bits.or32(bits.or32(bits.and32(b, c), bits.and32(b, d)), bits.and32(c, d));
+                k = 2400959708;
+            } else {
+                f = bits.xor32(bits.xor32(b, c), d);
+                k = 3395469782;
+            }
+            Int temp = add32(add32(rotl32(a, 5), f), add32(add32(e, k), w[t]));
+            e = d;
+            d = c;
+            c = rotl32(b, 30);
+            b = a;
+            a = temp;
+        }
+        h[0] = add32(h[0], a);
+        h[1] = add32(h[1], b);
+        h[2] = add32(h[2], c);
+        h[3] = add32(h[3], d);
+        h[4] = add32(h[4], e);
+        block = block + 64;
+    }
+    List<UInt8> digest = [];
+    for (value in h) {
+        for (byte in wordToBytes(value)) {
+            UInt8 b = byte;
+            digest.add(b);
+        }
+    }
+    return digest;
+}
+
+/// The SHA-1 digest in lower-case hexadecimal.
+export fun sha1Hex(data: List<UInt8>): String {
+    return hexEncode(sha1(data));
+}

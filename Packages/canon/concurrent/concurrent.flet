@@ -1,0 +1,201 @@
+/// canon.concurrent — combinators over Futures: wait for all, for the first, with a time limit, a bounded number
+/// at a time, again after a failure.
+///
+/// The building blocks come from the language and std: `async`/`await`, `Future`, `sleep`, std.sync's Semaphore
+/// and Channel, `Worker.spawn` and WorkerChannel for threads. This module adds what programs keep rewriting on top
+/// of them, with failures as values: a time limit gives `Err(ConcurrentError.TimedOut)` rather than throwing.
+///
+/// Futures and async functions run on the virtual machine only for now (the IL and C tiers refuse them, see
+/// TODO.md), and so does this module.
+///
+/// ```froglet
+/// import canon.concurrent.{withTimeout, mapLimited, ConcurrentError, describeError};
+///
+/// async fun fetchAll(urls: List<String>): List<Int> {
+///     // At most four requests at a time, the answers in the order of the URLs.
+///     return await mapLimited(urls, 4, fun(url: String): Future<Int> { return fetchSize(url); });
+/// }
+///
+/// match (await withTimeout(fetchAll(urls), 2s)) {
+///     Ok(sizes) => print(sizes),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+
+import std.sync.{Semaphore, Permit};
+
+/// Why a combinator gave up.
+export enum ConcurrentError {
+    /// The time limit passed first: a description of it.
+    TimedOut(String),
+    /// The work failed: its error's message.
+    Failed(String),
+    /// Nothing to wait for.
+    Empty
+}
+
+export fun describeError(error: ConcurrentError): String {
+    return match (error) {
+        ConcurrentError.TimedOut(what) => "timed out after ${what}",
+        ConcurrentError.Failed(why) => "failed: ${why}",
+        ConcurrentError.Empty => "nothing to wait for"
+    };
+}
+
+/// A Duration as people write it: 250ms, 2s.
+export fun describeDuration(duration: Duration): String {
+    Any raw = duration;
+    Float seconds = raw;
+    var millis = Int(seconds * 1000.0 + 0.5);
+    if (millis % 1000 == 0) {
+        return "${millis / 1000}s";
+    }
+    return "${millis}ms";
+}
+
+/// Settles once: the first call wins, the later ones do nothing.
+class Once {
+    var done: Bool = false;
+    var complete: Any? = null;
+    var timer: Future<Void>? = null;
+
+    fun settle(outcome: Any): Bool {
+        if (this.done) {
+            return false;
+        }
+        this.done = true;
+        Future<Void>? timer = this.timer;
+        if (timer != null) {
+            var ignored = timer.cancel();
+        }
+        var complete = this.complete;
+        if (complete != null) {
+            complete(outcome);
+        }
+        return true;
+    }
+}
+
+/// What `future` gives, or `Err(TimedOut)` if `limit` passes first (the work goes on, its result is dropped), or
+/// `Err(Failed)` if it fails.
+export fun withTimeout<T>(future: Future<T>, limit: Duration): Future<Result<T, ConcurrentError>> {
+    var once = Once();
+    Future<Result<T, ConcurrentError>> result = Future.from(fun(complete) { once.complete = complete; });
+    Future<Void> timer = sleep(limit);
+    once.timer = timer;
+    String described = describeDuration(limit);
+    timer.then(fun(outcome) {
+        var ignored = once.settle(Ok(Err(ConcurrentError.TimedOut(described))));
+    });
+    future.then(fun(outcome) {
+        var ignored = match (outcome) {
+            Ok(value) => once.settle(Ok(Ok(value))),
+            Err(error) => once.settle(Ok(Err(ConcurrentError.Failed(error.message))))
+        };
+    });
+    return result;
+}
+
+/// The values of every Future, in their order; the first failure (in that order) instead if one fails.
+export async fun all<T>(futures: List<Future<T>>): Result<List<T>, ConcurrentError> {
+    List<Result<T, ConcurrentError>> outcomes = await settleAll(futures);
+    List<T> values = [];
+    for (outcome in outcomes) {
+        match (outcome) {
+            Ok(value) => values.add(value),
+            Err(error) => {
+                return Err(error);
+            }
+        }
+    }
+    return Ok(values);
+}
+
+/// Each Future's outcome, in their order, once all have completed: none is left running.
+export async fun settleAll<T>(futures: List<Future<T>>): List<Result<T, ConcurrentError>> {
+    List<Result<T, ConcurrentError>> outcomes = [];
+    for (future in futures) {
+        Result<T, ConcurrentError> outcome = await settled(future);
+        outcomes.add(outcome);
+    }
+    return outcomes;
+}
+
+/// The outcome of one Future, a failure as a value.
+export fun settled<T>(future: Future<T>): Future<Result<T, ConcurrentError>> {
+    var once = Once();
+    Future<Result<T, ConcurrentError>> result = Future.from(fun(complete) { once.complete = complete; });
+    future.then(fun(outcome) {
+        var ignored = match (outcome) {
+            Ok(value) => once.settle(Ok(Ok(value))),
+            Err(error) => once.settle(Ok(Err(ConcurrentError.Failed(error.message))))
+        };
+    });
+    return result;
+}
+
+/// The outcome of whichever Future completes first, with its position; the others go on, their results dropped.
+export fun first<T>(futures: List<Future<T>>): Future<Result<Winner<T>, ConcurrentError>> {
+    var once = Once();
+    Future<Result<Winner<T>, ConcurrentError>> result = Future.from(fun(complete) { once.complete = complete; });
+    if (futures.length == 0) {
+        var ignored = once.settle(Ok(Err(ConcurrentError.Empty)));
+        return result;
+    }
+    for (i in 0..futures.length) {
+        Int index = i;
+        futures[i].then(fun(outcome) {
+            var ignored = match (outcome) {
+                Ok(value) => once.settle(Ok(Ok(Winner(index: index, value: value)))),
+                Err(error) => once.settle(Ok(Err(ConcurrentError.Failed(error.message))))
+            };
+        });
+    }
+    return result;
+}
+
+/// The Future that won a [`first`], and its value.
+export record Winner<T> { index: Int, value: T }
+
+/// `work` applied to every item, at most `limit` running at a time; the results in the order of the items, or the
+/// first failure.
+export async fun mapLimited<A, B>(items: List<A>, limit: Int, work: fun(A): Future<B>): Result<List<B>, ConcurrentError> {
+    var gate = Semaphore(if (limit < 1) 1 else limit);
+    List<Future<B>> started = [];
+    for (item in items) {
+        started.add(guarded(gate, item, work));
+    }
+    return await all(started);
+}
+
+async fun guarded<A, B>(gate: Semaphore, item: A, work: fun(A): Future<B>): B {
+    using var permit = await gate.acquire() {
+        B value = await work(item);
+        return value;
+    }
+}
+
+/// Runs `attempt` until it gives `Ok`, at most `times` times, waiting `delay` before the second try and twice as
+/// long before each next one. The last `Err` if every try fails.
+export async fun retry<T, E>(times: Int, delay: Duration, attempt: fun(Int): Future<Result<T, E>>): Result<T, E> {
+    Any raw = delay;
+    Float wait = raw;
+    Int tries = if (times < 1) 1 else times;
+    Result<T, E> last = await attempt(1);
+    Int n = 1;
+    while (n < tries) {
+        match (last) {
+            Ok(value) => {
+                return last;
+            }
+            Err(error) => {}
+        }
+        Any pause = wait;
+        Duration sleepFor = pause;
+        await sleep(sleepFor);
+        wait = wait * 2.0;
+        n = n + 1;
+        last = await attempt(n);
+    }
+    return last;
+}

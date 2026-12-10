@@ -1,0 +1,15 @@
+// project.pad — canon.crypto, hash functions.
+project canon.crypto {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's Hash functions in Froglet: SHA-1 (FIPS 180-4), for the protocols that ask for it"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "crypto", "hash", "sha1"]
+
+    include std
+
+    dependencies {
+        canon.math = "^0.1.0"
+        canon.text = "^0.1.0"
+    }
+}
