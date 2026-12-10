@@ -90,6 +90,9 @@ public sealed class FletServerPage
             compiled.Diagnostics.Where(diagnostic => diagnostic.Severity != FletDiagnosticSeverity.Error).ToArray());
     }
 
+    /// <summary>The address a render's <c>location</c> reads (the request's path and query): <c>http://localhost/</c> by default.</summary>
+    public Uri Address { get; set; } = new("http://localhost/");
+
     /// <summary>
     /// Calls the exported <paramref name="function"/> with <paramref name="arguments"/> (Strings) on a fresh virtual
     /// machine, and answers the node it returns, as HTML.
@@ -97,7 +100,7 @@ public sealed class FletServerPage
     /// <exception cref="FletServerPageException">The function failed or answered no node of the page.</exception>
     public FletServerRender Render(string function, params string[] arguments)
     {
-        FletServerDom document = new(_templates);
+        FletServerDom document = new(_templates) { Address = Address };
         using IDisposable scope = document.Enter();
         using FletVirtualMachine machine = new(_module, _host);
         FletExecutionOptions options = new() { InstructionBudget = InstructionBudget };

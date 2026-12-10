@@ -6,6 +6,7 @@
 //   {"message": ["channel", "payload"]}                   the host's message to the page
 //   {"advance": 100}                                      the clock moved by that many milliseconds
 //   {"dump": true}                                        the page's tree printed (mini-dom's serialize)
+//   {"back": true}                                        the browser's Back: history.back(), popstate on window
 // Output: one line per console call ("log: …", "error: …"), per send ("send: channel payload"), and the dumps.
 // LilyFrame's differential test runs the same page, logic and steps on its native host and compares the outputs.
 import { readFileSync } from "node:fs";
@@ -50,6 +51,8 @@ for (const step of JSON.parse(readFileSync(stepsPath, "utf8"))) {
         logic.__froglet?.message(step.message[0], step.message[1]);
     } else if (step.advance !== undefined) {
         advance(step.advance);
+    } else if (step.back) {
+        globalThis.history.back();
     } else if (step.dump) {
         out.push("dump:", ...serialize(doc.documentElement));
     }
