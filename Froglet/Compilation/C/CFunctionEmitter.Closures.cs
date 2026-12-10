@@ -95,6 +95,17 @@ internal sealed partial class CFunctionEmitter
                     .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
                 continue;
             }
+            // An Error parameter is boxed the same way: the cell holds the boxed Error, or the instance it is.
+            if (cellType is null && CValueModel.TryGetCType(module, typed.ParameterTypes[slot]) == CValueModel.ErrorCType)
+            {
+                builder.AppendLine("    {").Append("        FrogletValue boxed = froglet_error_box(").Append(parameter)
+                    .AppendLine(", status);")
+                    .Append("        froglet_cell_assign(").Append(cell).AppendLine(", boxed);")
+                    .AppendLine("        froglet_release(&boxed);")
+                    .AppendLine("    }")
+                    .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+                continue;
+            }
             builder.Append(cellType switch
             {
                 "int64_t" => $"    {cell}->as.i64 = {parameter};\n",

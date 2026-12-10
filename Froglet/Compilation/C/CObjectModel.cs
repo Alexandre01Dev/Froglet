@@ -1326,6 +1326,16 @@ internal sealed partial class CObjectModel
             }
 
             string? cType = CValueModel.TryGetCType(_module, typed.ParameterTypes[parameter]);
+            // An Error crosses as its value: the boxed Error, or the error-class instance, read back.
+            if (cType == CValueModel.ErrorCType)
+            {
+                body.Append("    ").Append(cType).Append(" p").Append(parameter).Append(" = froglet_error_unbox(")
+                    .Append(argument).AppendLine(", status);");
+                body.AppendLine("    if (status->code != NULL)");
+                body.AppendLine("        return froglet_null();");
+                call.Append('p').Append(parameter).Append(", ");
+                continue;
+            }
             string read = cType switch
             {
                 "FrogletValue" => argument,
@@ -1356,6 +1366,8 @@ internal sealed partial class CObjectModel
         };
         if (box == "?" && CValueModel.IsSumCType(returnCType))
             box = $"{returnCType}_box(result, status)";
+        if (box == "?" && returnCType == CValueModel.ErrorCType)
+            box = "froglet_error_box(result, status)";
         if (box == "?" || CValueModel.TryGetByValueRecord(_module, typed.ReturnType) >= 0)
         {
             reason = FletCFallbackReason.UnsupportedType(typed.ReturnType.DisplayName,

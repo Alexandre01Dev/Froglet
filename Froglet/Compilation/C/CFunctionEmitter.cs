@@ -1409,6 +1409,23 @@ internal sealed partial class CFunctionEmitter(
         IlValueType source = Effective(state, depth);
         if (ConversionCanFail(source, element.SlotType))
         {
+            // A dynamic value into a list of references (List<ActorCell>, List<Future<Int>>): the list holds it as
+            // the value it is. The virtual machine stores it unchecked; natively a value the element type does
+            // not accept would later be read as something it is not, so its contract is checked first.
+            if (element.HoldsReferences && CValueModel.TryGetCType(module, source) == "FrogletValue" &&
+                objects is not null && element.ElementType.DynamicTypeName is { } elementType &&
+                checkTable(elementType) is { } table)
+            {
+                if (!TryPeek(state, depth, out string? dynamicRaw, out reason))
+                    return false;
+                _body.Append("    if (!").Append(objects.AcceptsExpression(elementType, table, dynamicRaw!)).AppendLine(") {");
+                _body.Append("        froglet_fail(status, \"FLET2005\", ")
+                    .Append(CStringLiteral($"List element expects '{elementType}'.")).AppendLine(");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                value = dynamicRaw;
+                return true;
+            }
             reason = UnsupportedList("a list element whose kind is only known at runtime");
             return false;
         }

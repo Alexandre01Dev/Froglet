@@ -861,6 +861,22 @@
       "expected": "expected/workers-channels.out",
       "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
       "il": "fallback:FLETIL1407"
+    },
+    {
+      "id": "map-nullable-records",
+      "path": "programs/map-nullable-records.flet",
+      "entry": "script",
+      "expected": "expected/map-nullable-records.out",
+      "source": "pond tadpole/app/src/model/engine.flet (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "function-values-kinds",
+      "path": "programs/function-values-kinds.flet",
+      "entry": "script",
+      "expected": "expected/function-values-kinds.out",
+      "source": "FROGLET_SPEC.md (backend parity)",
+      "il": "match"
     }
   ]
 }

@@ -233,7 +233,17 @@ public sealed class BackendParityMatrixTests(ITestOutputHelper log)
             arguments.Add("-lm");
             (int exitCode, string _, string error) build = BoundedProcess.Run(compiler, arguments, work);
             if (build.exitCode != 0)
+            {
+                // FROGLET_PARITY_DUMP=<folder>: the unit and the whole compiler output, for a failure the table cuts.
+                if (Environment.GetEnvironmentVariable("FROGLET_PARITY_DUMP") is { Length: > 0 } dump)
+                {
+                    Directory.CreateDirectory(dump);
+                    string stem = Path.Combine(dump, Path.GetFileName(work));
+                    File.Copy(Path.Combine(work, "program.c"), stem + ".c", overwrite: true);
+                    File.WriteAllText(stem + ".log", build.error);
+                }
                 return "C build failed: " + OneLine(FirstError(build.error));
+            }
             (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [], work, TimeSpan.FromSeconds(60));
             if (run.exitCode != 0 || run.error.Length != 0)
                 return $"native run failed (exit {run.exitCode}): " + OneLine(FirstError(run.error));

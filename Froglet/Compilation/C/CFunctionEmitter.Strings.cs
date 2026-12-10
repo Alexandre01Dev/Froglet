@@ -699,6 +699,15 @@ internal sealed partial class CFunctionEmitter
         }
         if (CValueModel.IsBareList(from) && to is null)
             return null;
+        // A list of references (List<StreamCell>, List<Future<Int>>) seen as the gradual List: both hold their
+        // elements as dynamic values, one FrogletValue each, so the same cell reads the same through either, and
+        // the cell keeps its own definition for whatever reads it dynamically. The gradual view is what the
+        // standard library takes its lists of streams and waiters as.
+        if (CValueModel.IsBareList(to) && from is { HoldsReferences: true, IsRecord: false })
+        {
+            UseList(CValueModel.BareListElement);
+            return true;
+        }
         reason = UnsupportedList($"a conversion from '{source.DisplayName}' to '{target.DisplayName}', which would " +
             "read one list as two layouts");
         return false;
