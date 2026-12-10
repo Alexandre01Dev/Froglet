@@ -77,7 +77,11 @@ foreach ($line in $catalog) {
         $current = $null
     }
 }
-if ($Kernel.Count -gt 0) { $kernels = @($kernels | Where-Object { $Kernel -contains $_.Name }) }
+# powershell -File passes "a,b" as one string: split it here. Copied out of $Kernel, which is $kernel to PowerShell:
+# the loops below reuse that name, and the parameter's [string[]] type would turn each kernel into a string.
+$only = @($Kernel | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+Remove-Variable Kernel
+if ($only.Count -gt 0) { $kernels = @($kernels | Where-Object { $only -contains $_.Name }) }
 
 $programs = Join-Path $Work "programs"
 New-Item -ItemType Directory -Force $programs | Out-Null
@@ -155,9 +159,9 @@ foreach ($entry in $results.Values | Sort-Object { $kernels.Name.IndexOf($_.Name
     if ($entry.Failure) { Write-Host "* $($entry.Name): FAILED $($entry.Failure)"; continue }
     $entry.Wall = Get-Median $full
     $entry.Startup = Get-Median $zero
-    $entry.Pass = [math]::Max(0, $entry.Wall - $entry.Startup)
+    $entry.Pass = [math]::Max([double]0, $entry.Wall - $entry.Startup)
     $entry.Peak = Get-Median $peaks
-    $entry.CpuPass = [math]::Max(0, (Get-Median $cpuFull) - (Get-Median $cpuZero))
+    $entry.CpuPass = [math]::Max([double]0, (Get-Median $cpuFull) - (Get-Median $cpuZero))
     $sortedFull = $full | Sort-Object
     $entry.WallMin = $sortedFull[0]; $entry.WallMax = $sortedFull[-1]
     $entry.Checksum = ($checksums.Keys -join " | ")
