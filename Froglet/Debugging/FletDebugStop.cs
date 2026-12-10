@@ -126,7 +126,8 @@ public sealed class FletDebugFrame
     public IReadOnlyList<FletDebugVariable> GetLocals()
     {
         EnsureCurrent();
-        return CollectLocals().Select(local => new FletDebugVariable(local.Name, local.Value, local.TypeName, local.Name))
+        return CollectLocals().Select(local => new FletDebugVariable(local.Name, local.Value, local.TypeName, local.Name,
+                _debugger.Machine))
             .ToArray();
     }
 
@@ -134,7 +135,8 @@ public sealed class FletDebugFrame
     public IReadOnlyList<FletDebugVariable> GetGlobals()
     {
         EnsureCurrent();
-        return CollectGlobals().Select(global => new FletDebugVariable(global.Name, global.Value, global.TypeName, global.Name))
+        return CollectGlobals().Select(global => new FletDebugVariable(global.Name, global.Value, global.TypeName, global.Name,
+                _debugger.Machine))
             .ToArray();
     }
 

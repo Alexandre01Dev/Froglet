@@ -223,6 +223,51 @@ public sealed class DebugAdapterTests : IDisposable
         editor.WaitForEvent("terminated");
     }
 
+    /// <summary>A ref local shows the value behind it in Locals, written as the evaluation console writes values.</summary>
+    [Fact]
+    public void Session_LocalsShowTheValueBehindARef()
+    {
+        string file = Write("refs.flet", """
+            struct Cart {
+                Float total = 0.0;
+            }
+            fun report(ref c: Cart, ref n: Int): Void {
+                print(n);
+            }
+            fun run(): Void {
+                Cart cart = Cart();
+                cart.total = 40.0;
+                var count = 3;
+                report(ref cart, ref count);
+            }
+            run();
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+        editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = file },
+            ["breakpoints"] = new JsonArray(new JsonObject { ["line"] = 5 })
+        });
+        editor.Request("configurationDone");
+        editor.WaitForEvent("stopped");
+        int frameId = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })
+            ["body"]!["stackFrames"]![0]!["id"]!.GetValue<int>();
+        JsonArray scopes = editor.Request("scopes", new JsonObject { ["frameId"] = frameId })["body"]!["scopes"]!.AsArray();
+        JsonArray locals = editor.Variables(scopes[0]!["variablesReference"]!.GetValue<int>());
+        Dictionary<string, JsonNode> byName = locals.ToDictionary(local => local!["name"]!.GetValue<string>(), local => local!);
+        Assert.Equal("ref → Cart {total: 40.0}", byName["c"]["value"]!.GetValue<string>());
+        Assert.Equal("ref → 3", byName["n"]["value"]!.GetValue<string>());
+        // The value behind the ref expands as the value itself.
+        JsonArray fields = editor.Variables(byName["c"]["variablesReference"]!.GetValue<int>());
+        Assert.Equal("40.0", Assert.Single(fields)!["value"]!.GetValue<string>());
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        editor.WaitForEvent("terminated");
+    }
+
     [Fact]
     public void Session_FieldConditionStopsOnlyWhenTrue_AndBadConditionsAreReported()
     {
