@@ -25,6 +25,11 @@
 #ifndef FROGLET_TRACY_H
 #define FROGLET_TRACY_H
 
+/* Force-included before the runtime: the define froglet-rt.h needs comes before any standard header (froglet-rt.h). */
+#if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS
+#endif
+
 /* fopencookie, for the tee of standard output; before any system header. */
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE 1

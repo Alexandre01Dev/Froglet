@@ -1430,7 +1430,7 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
-            foreach (string argument in arguments)
+            foreach (string argument in Froglet.Tiering.FletMsvcEnvironment.ArgumentsFor(file, arguments))
                 info.ArgumentList.Add(argument);
 
             using Process process = Process.Start(info)

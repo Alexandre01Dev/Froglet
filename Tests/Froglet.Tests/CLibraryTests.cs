@@ -3114,7 +3114,7 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding = System.Text.Encoding.UTF8
         };
-        foreach (string argument in arguments)
+        foreach (string argument in Froglet.Tiering.FletMsvcEnvironment.ArgumentsFor(file, arguments))
             info.ArgumentList.Add(argument);
         foreach ((string key, string value) in environment ?? new Dictionary<string, string>())
             info.Environment[key] = value;
