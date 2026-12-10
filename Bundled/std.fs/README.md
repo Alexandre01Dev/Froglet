@@ -31,6 +31,7 @@ print(fs.list("saves"));                   // [slot1.txt]
 | `writeText(path: String, text: String)` | writes a UTF-8 text file, without a byte order mark, replacing it if it exists |
 | `exists(path: String): Bool` | whether a file or a folder is there |
 | `list(folder: String): List<String>` | the names in a folder, sorted |
+| `createFolder(folder: String)` | creates a folder and the missing folders above it; nothing if it is there; a file of that name fails |
 | `readBytes(path: String): List<UInt8>` | reads a whole file as bytes (at most 64 MiB) |
 | `writeBytes(path: String, bytes: List<UInt8>)` | writes bytes, each from 0 to 255, replacing the file if it exists |
 
