@@ -1,0 +1,76 @@
+# CCMEL: design decisions
+
+CCMEL is the Froglet compiler written in Froglet. Each entry says what was decided, the options weighed, and why. The
+simplest option that keeps the goal (a compiler that compiles itself to a fixed point) won each time.
+
+## D1. CCMEL builds on Tools/FletSelfHost instead of starting over
+
+Tools/FletSelfHost already ports the C# front end and bytecode compiler to Froglet, with parity tests against C# on
+hundreds of files and thousands of literals. Rewriting a compiler would have produced a second, weaker one. CCMEL is
+FletSelfHost plus what a self-hosting compiler needs and the port lacked: a bytecode file writer, file access that a
+bytecode file may carry, and an entry point.
+
+## D2. The output is the .fletbc bytecode file, the one FletVm reads
+
+The goal names "the target of the dev VM": FletVm (Tools/FletVm, the VM written in Froglet) reads `.fletbc`
+(FROGLET_SPEC.md §15.9). CCMEL's writer (src/Ccmel/BytecodeWriter.flet) ports FletBytecodeWriter.cs byte for byte, with
+the C# writer's default options (sources and debug information kept, paths as given). Native code (Froglet's C
+backend) was not chosen: it needs a C toolchain at every stage and CCMEL's front end has no C emitter.
+
+## D3. File access through std.fs and std.env, not extern "c"
+
+FletSelfHost reads files with `extern "c"` (fopen, fread). A `.fletbc` file cannot carry an extern (FLET6004: it binds
+a native library of the machine it was compiled on), and FletVm refuses CallExtern. So CCMEL reads and writes through
+the standard modules std.fs and std.env, which a bytecode file names like any native function.
+
+- std.fs had text only. It gained `readBytes` and `writeBytes` (Froglet/StandardLibrary/Files/StandardFsModule.cs),
+  the smallest fix FletSelfHost's GAPS.md §2 names. That is the only change to the C# compiler side, and it is an
+  addition to the standard library, not to the compiler.
+- FletVm gained the same functions (Tools/FletVm/StandardLibrary/GrantedFilesModule.flet), implemented with its own
+  externs. They exist only when the runner grants a folder (FLETVM_FS) and a variable prefix (FLETVM_ENV): a mod run
+  by FletVm still gets neither.
+- Arguments come from CCMEL_* environment variables: Froglet gives a program no command-line arguments on every tier.
+
+The Froglet Canon packages (canon.fs, canon.process) offer the same, with Result types. CCMEL can move to them once
+they are on main; nothing in CCMEL's design depends on which file API it calls (src/Host/Files.flet is the one seam).
+
+## D4. Decimal-to-double parsing in Froglet, exact
+
+FletSelfHost parses float literals with strtod (an extern). CCMEL parses them itself (src/Host/Numbers.flet): the
+exact fast path when the digits fit 2^53 and the power of ten is exact, otherwise the exact quotient of two big
+integers, rounded half to even. That is what .NET's parser returns, so the module is the same.
+
+## D5. An overlay, not a copy
+
+CCMEL's own files are few (src/). bootstrap.sh assembles the compiler in Tools/Ccmel/build/src: every .flet file of
+Tools/FletSelfHost, then src/ over it (replacing Host/Files.flet, Host/FileSystem.flet, Host/Numbers.flet and
+main.flet). The port stays one source of truth, its parity tests keep running unchanged, and the native build of the
+port (which needs the C runtime's externs) keeps working.
+
+## D6. Two refusals of the port were lifted, in the port
+
+- FLETSH04: the port refused every import when the host registers generated module providers (std.math, std.actors,
+  ...), because the surface gave only their count. The surface now lists their names, and only those modules are
+  refused; any other import is a file, as in C#.
+- FLETSH02: the port refused any file whose text contains "abstract", or "when" and "platform" (C#'s cheap pre-test).
+  It now looks at the parsed tree, as FletPlatformFile.Analyze does: a file without a real construct (a @platform
+  annotation, a module-level abstract function, a `when platform`) is selected as it is.
+
+Both changes make the parity tests compare more files than before.
+
+## D7. The host surface is committed
+
+CCMEL compiles against the host of `frog run` (its native functions, types and modules), which only C# can describe.
+Tools/Ccmel/host-surface.txt is written by `CcmelHostSurfaceTests` (CCMEL_WRITE_SURFACE=1) and checked by it, so the
+bootstrap needs no .NET test run. The host is the parity tests' one, without Fory (whose modules are C# generated
+code), with std.fs and std.env, for the Windows platform whatever machine writes it.
+
+## D8. The fixed point is checked three ways
+
+- stage2 (CCMEL compiled by CCMEL running as C#-compiled code) equals, byte for byte, what the C# compiler and C#
+  writer produce for the same sources (CcmelBootstrapTests).
+- stage3 (compiled by stage2, running on FletVm) equals stage2.
+- stage4 (compiled by stage3) equals stage3.
+
+FletVm runs natively (Froglet's C backend) in the bootstrap by default when a C compiler is there: on its own virtual
+machine tier it would interpret an interpreter, far too slowly for a 4 MB compiler.

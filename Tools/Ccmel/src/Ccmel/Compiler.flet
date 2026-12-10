@@ -1,6 +1,6 @@
 // What CCMEL does with one entry file: read it, compile it as FletSelfHost's CompileDriver does (the module graph from
 // the entry, the default standard library, the gradual edition), and write the module as a .fletbc file.
-import Host.Files.{readAllText, writeAllText, writeAllBytes, FileText};
+import Host.Files.{readAllText, writeAllText, writeAllBytes, environmentVariable, FileText};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -25,8 +25,20 @@ export fun compileFile(inputPath: String, outputPath: String, surfacePath: Strin
     }
     SourceText source = SourceText.fromCodes(file.text, file.codes, inputPath);
     CompiledSource compiled = compileSource(source, host as FletHost);
+    // Errors one per line; warnings counted (CCMEL_WARNINGS=1 prints them too).
+    Bool showWarnings = (environmentVariable("CCMEL_WARNINGS") ?? "") == "1";
+    var warnings = 0;
     for (diagnostic in compiled.diagnostics) {
-        print("${diagnostic.filePath}(${diagnostic.position.line},${diagnostic.position.column}): ${str(diagnostic.severity)} ${diagnostic.code}: ${diagnostic.message}");
+        Bool isError = str(diagnostic.severity).endsWith("Error");
+        if (!isError) {
+            warnings += 1;
+        }
+        if (isError || showWarnings) {
+            print("${diagnostic.filePath}(${diagnostic.position.line},${diagnostic.position.column}): ${str(diagnostic.severity)} ${diagnostic.code}: ${diagnostic.message}");
+        }
+    }
+    if (warnings > 0 && !showWarnings) {
+        print("ccmel: ${warnings} warning(s); CCMEL_WARNINGS=1 lists them.");
     }
     if (dumpPath != null) {
         if (!writeAllText(dumpPath, writeModuleDump(compiled.module, compiled.diagnostics))) {
