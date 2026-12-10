@@ -579,14 +579,20 @@ class Decoded {
     var points: List<Int> = [];
     var offsets: List<Int> = [];
 
-    /// The code point index of a String index (the next one, inside a pair).
+    /// The code point index of a String index (the next one, inside a pair). The offsets only grow, so a binary
+    /// search finds it: findAll asks once per match, and a scan from the start made it quadratic.
     fun pointAt(offset: Int): Int {
-        for (i in 0..this.offsets.length) {
-            if (this.offsets[i] >= offset) {
-                return i;
+        Int low = 0;
+        Int high = this.offsets.length;
+        while (low < high) {
+            Int middle = (low + high) / 2;
+            if (this.offsets[middle] >= offset) {
+                high = middle;
+            } else {
+                low = middle + 1;
             }
         }
-        return this.points.length;
+        return if (low < this.offsets.length) low else this.points.length;
     }
 }
 
