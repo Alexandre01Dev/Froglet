@@ -1,0 +1,35 @@
+{
+  "direction": "host-to-page",
+  "protocol": 2,
+  "cases": [
+    { "name": "hello for protocol 2 from Kassina", "message": { "pond": 1, "type": "hello", "protocol": 2, "host": "kassina" }, "valid": true },
+    { "name": "hello for protocol 2 from FrogLight's host", "message": { "pond": 1, "type": "hello", "protocol": 2, "host": "lilyframe" }, "valid": true },
+    { "name": "hello for protocol 1 from VS Code is still valid", "message": { "pond": 1, "type": "hello", "protocol": 1, "host": "vscode" }, "valid": true },
+    { "name": "hello for protocol 3", "message": { "pond": 1, "type": "hello", "protocol": 3, "host": "kassina" }, "reason": "bad-field:protocol" },
+    { "name": "hello from an unknown host", "message": { "pond": 1, "type": "hello", "protocol": 2, "host": "emacs" }, "reason": "bad-field:host" },
+
+    { "name": "show-flow with the flow as an object", "message": { "pond": 1, "type": "show-flow", "flow": { "flow": 1, "id": "f", "nodes": [ { "id": "start", "kind": "trigger" } ] }, "skin": "cards", "select": "start" }, "valid": true },
+    { "name": "show-flow with the flow as text, no skin", "message": { "pond": 1, "type": "show-flow", "flow": "{\"flow\":1,\"nodes\":[{\"id\":\"a\",\"kind\":\"agent\"}]}" }, "valid": true },
+    { "name": "show-flow in Kassina's words", "message": { "pond": 1, "type": "show-flow", "flow": { "nodes": [ { "id": "a", "kind": "agent" } ] }, "skin": "schema" }, "valid": true },
+    { "name": "show-flow selecting none", "message": { "pond": 1, "type": "show-flow", "flow": { "nodes": [ { "id": "a", "kind": "agent" } ] }, "select": "" }, "valid": true },
+    { "name": "show-flow whose flow breaks the format: the page says so with flow-error", "message": { "pond": 1, "type": "show-flow", "flow": { "nodes": [ { "id": "a", "kind": "robot" } ] } }, "valid": true },
+    { "name": "show-flow without a flow", "message": { "pond": 1, "type": "show-flow", "skin": "cards" }, "reason": "bad-field:flow" },
+    { "name": "show-flow with a flow that is a list", "message": { "pond": 1, "type": "show-flow", "flow": [1, 2] }, "reason": "bad-field:flow" },
+    { "name": "show-flow with an unknown skin", "message": { "pond": 1, "type": "show-flow", "flow": { "nodes": [] }, "skin": "neon" }, "reason": "bad-field:skin" },
+    { "name": "show-flow selecting markup", "message": { "pond": 1, "type": "show-flow", "flow": { "nodes": [] }, "select": "<b>" }, "reason": "bad-field:select" },
+    { "name": "show-flow selecting a 65-character id", "message": { "pond": 1, "type": "show-flow", "flow": { "nodes": [] }, "select": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, "reason": "bad-field:select" },
+
+    { "name": "theme with a skin and a surface", "message": { "pond": 1, "type": "theme", "kind": "light", "colors": { "background": "#f4f4f2", "foreground": "#1f1f1c", "accent": "#4b6720", "border": "#e4e2dc", "muted": "#62615b", "surface": "#ffffff" }, "font": "Inter, system-ui, sans-serif", "fontSize": 13, "skin": "cards" }, "valid": true },
+    { "name": "theme with a surface that is CSS", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "#000", "foreground": "#fff", "accent": "#00f", "border": "#ccc", "muted": "#888", "surface": "red;x:y" } }, "reason": "bad-field:colors" },
+    { "name": "theme with an unknown skin", "message": { "pond": 1, "type": "theme", "kind": "dark", "colors": { "background": "#000", "foreground": "#fff", "accent": "#00f", "border": "#ccc", "muted": "#888" }, "skin": "neon" }, "reason": "bad-field:skin" },
+
+    { "name": "a message the host does not send", "message": { "pond": 1, "type": "flow-select", "node": "a" }, "reason": "unknown-type" },
+    { "name": "a long show-flow is read up to 2097152 characters", "raw": "@2097152", "reason": "not-json" },
+    { "name": "a show-flow longer than 2097152 characters", "raw": "@2097153", "reason": "too-large" }
+  ],
+  "notes": [
+    "Same checks and order as version 1. A message from the host is at most 65536 characters, show-flow 2097152: '@<n>' stands for a string of n spaces, checked against the larger bound since its type is not known yet.",
+    "A skin is cards, wires, cartes or schema. An id is 1 to 64 of A-Z, a-z, 0-9, _ and -. A colour is as in version 1.",
+    "The host checks only that flow is an object or a string; the flow's own rules are the page's (flow-error)."
+  ]
+}
