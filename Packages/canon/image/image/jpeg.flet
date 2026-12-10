@@ -1,0 +1,570 @@
+/// canon.image.jpeg — JPEG pictures read in Froglet: baseline and extended sequential DCT with Huffman coding (ITU-T
+/// T.81, the JPEGs cameras and encoders write by default), grey or YCbCr, any sampling factors, restart markers.
+///
+/// ```froglet
+/// import canon.image.{Image, ImageError};
+/// import canon.image.jpeg.{decodeJpeg};
+///
+/// fun size(bytes: List<UInt8>): Result<String, ImageError> {
+///     Image picture = decodeJpeg(bytes)?;
+///     return Ok("${picture.width} × ${picture.height}");
+/// }
+/// ```
+///
+/// The inverse DCT is computed in floating point and chroma is upsampled by repeating samples, so the pixels can
+/// differ from another decoder's by a few levels (JPEG itself only bounds that error). Not read, as
+/// `ImageError.Unsupported`: progressive and lossless JPEG, arithmetic coding, 12-bit samples, CMYK (four
+/// components). The EXIF orientation is not applied.
+
+import canon.image.{Image, ImageError};
+include std.math as fmath;
+
+/// The JPEG zigzag order: the natural (row-major) index of the k-th coefficient.
+fun zigzag(): List<Int> {
+    return [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7,
+        14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46,
+        53, 60, 61, 54, 47, 55, 62, 63];
+}
+
+fun powers(): List<Int> {
+    return [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536];
+}
+
+/// A Huffman table as T.81 F.2.2.3 decodes it: for each code length, the largest code, the smallest, and where its
+/// values start.
+class HuffmanTable {
+    var maxCode: List<Int> = [];
+    var minCode: List<Int> = [];
+    var start: List<Int> = [];
+    var values: List<Int> = [];
+    var defined: Bool = false;
+
+    init() {
+        this.maxCode.resize(18, -1);
+        this.minCode.resize(18, 0);
+        this.start.resize(18, 0);
+    }
+
+    fun build(counts: List<Int>, values: List<Int>) {
+        this.values = values;
+        Int code = 0;
+        Int k = 0;
+        for (length in 1..17) {
+            Int count = counts[length - 1];
+            if (count > 0) {
+                this.start[length] = k;
+                this.minCode[length] = code;
+                code = code + count;
+                k = k + count;
+                this.maxCode[length] = code - 1;
+            } else {
+                this.maxCode[length] = -1;
+            }
+            code = code * 2;
+        }
+        this.defined = true;
+    }
+}
+
+/// Bits of entropy-coded data, most significant first, with the 0xFF 0x00 stuffing taken out. At a marker it gives
+/// zeros and stays there.
+class BitReader {
+    var data: List<UInt8>;
+    var at: Int;
+    var current: Int = 0;
+    var left: Int = 0;
+    var powers: List<Int> = [];
+
+    init(data: List<UInt8>, at: Int) {
+        this.data = data;
+        this.at = at;
+        this.powers = powers();
+    }
+
+    fun bit(): Int {
+        if (this.left == 0) {
+            Int value = 0;
+            if (this.at < this.data.length) {
+                value = this.data[this.at];
+                if (value == 255) {
+                    Int next = if (this.at + 1 < this.data.length) this.data[this.at + 1] else 0;
+                    if (next == 0) {
+                        this.at = this.at + 2;
+                    } else {
+                        // A marker: the data of this interval is over.
+                        value = 0;
+                    }
+                } else {
+                    this.at = this.at + 1;
+                }
+            }
+            this.current = value;
+            this.left = 8;
+        }
+        this.left = this.left - 1;
+        return (this.current / this.powers[this.left]) % 2;
+    }
+
+    fun bits(count: Int): Int {
+        Int value = 0;
+        for (i in 0..count) {
+            value = value * 2 + this.bit();
+        }
+        return value;
+    }
+
+    /// The value of `count` bits as T.81's EXTEND makes it signed.
+    fun signed(count: Int): Int {
+        if (count == 0) {
+            return 0;
+        }
+        Int value = this.bits(count);
+        if (value < this.powers[count - 1]) {
+            return value - this.powers[count] + 1;
+        }
+        return value;
+    }
+
+    fun decode(table: HuffmanTable): Result<Int, ImageError> {
+        Int code = this.bit();
+        Int length = 1;
+        while (code > table.maxCode[length]) {
+            code = code * 2 + this.bit();
+            length = length + 1;
+            if (length > 16) {
+                return Err(ImageError.Corrupt("a Huffman code that the table does not have"));
+            }
+        }
+        Int index = table.start[length] + code - table.minCode[length];
+        if (index >= table.values.length) {
+            return Err(ImageError.Corrupt("a Huffman code past the table's values"));
+        }
+        return Ok(table.values[index]);
+    }
+
+    /// Drops the bits left of the current byte, then the restart marker that should follow.
+    fun restart(): Result<Bool, ImageError> {
+        this.left = 0;
+        if (this.at + 1 < this.data.length && this.data[this.at] == 255 && this.data[this.at + 1] >= 208 && this.data[this.at + 1] <= 215) {
+            this.at = this.at + 2;
+            return Ok(true);
+        }
+        return Err(ImageError.Corrupt("a restart marker missing at byte ${this.at}"));
+    }
+}
+
+class Component {
+    var id: Int = 0;
+    var h: Int = 1;
+    var v: Int = 1;
+    var table: Int = 0;
+    var dcTable: Int = 0;
+    var acTable: Int = 0;
+    var predictor: Int = 0;
+    /// Blocks across and down that its samples fill (whole MCUs).
+    var blocksAcross: Int = 0;
+    var blocksDown: Int = 0;
+    /// Its samples, `blocksAcross * 8` a row.
+    var samples: List<UInt8> = [];
+}
+
+class Decoder {
+    var data: List<UInt8>;
+    var width: Int = 0;
+    var height: Int = 0;
+    var components: List<Component> = [];
+    var quantization: List<List<Int>> = [];
+    var dcTables: List<HuffmanTable> = [];
+    var acTables: List<HuffmanTable> = [];
+    var restartInterval: Int = 0;
+    var maxH: Int = 1;
+    var maxV: Int = 1;
+    var mcusAcross: Int = 0;
+    var mcusDown: Int = 0;
+    var seenFrame: Bool = false;
+    var adobe: Bool = false;
+    var adobeTransform: Int = 0;
+    var order: List<Int> = [];
+    /// c[x * 8 + u] = C(u) cos((2x + 1) u π / 16) / 2.
+    var cosines: List<Float> = [];
+    var coefficients: List<Int> = [];
+    var block: List<Float> = [];
+
+    init(data: List<UInt8>) {
+        this.data = data;
+        this.order = zigzag();
+        for (i in 0..4) {
+            List<Int> empty = [];
+            empty.resize(64, 1);
+            this.quantization.add(empty);
+            this.dcTables.add(HuffmanTable());
+            this.acTables.add(HuffmanTable());
+        }
+        for (x in 0..8) {
+            for (u in 0..8) {
+                Float scale = if (u == 0) 1.0 / fmath.sqrt(2.0) else 1.0;
+                this.cosines.add(scale * fmath.cos(Float(2 * x + 1) * Float(u) * fmath.PI / 16.0) / 2.0);
+            }
+        }
+        this.coefficients.resize(64, 0);
+        this.block.resize(64, 0.0);
+    }
+
+    fun word(at: Int): Int {
+        Int high = this.data[at];
+        Int low = this.data[at + 1];
+        return high * 256 + low;
+    }
+
+    fun readQuantization(at: Int, end: Int): Result<Bool, ImageError> {
+        Int p = at;
+        while (p < end) {
+            Int info = this.data[p];
+            Int precision = info / 16;
+            Int index = info % 16;
+            if (index > 3) {
+                return Err(ImageError.Corrupt("quantization table ${index}"));
+            }
+            List<Int> table = [];
+            table.resize(64, 0);
+            for (k in 0..64) {
+                Int value = if (precision == 0) this.data[p + 1 + k] else this.word(p + 1 + k * 2);
+                table[this.order[k]] = value;
+            }
+            this.quantization[index] = table;
+            p = p + 1 + (if (precision == 0) 64 else 128);
+        }
+        return Ok(true);
+    }
+
+    fun readHuffman(at: Int, end: Int): Result<Bool, ImageError> {
+        Int p = at;
+        while (p < end) {
+            Int info = this.data[p];
+            Int kind = info / 16;
+            Int index = info % 16;
+            if (index > 3 || kind > 1) {
+                return Err(ImageError.Corrupt("Huffman table ${kind}/${index}"));
+            }
+            List<Int> counts = [];
+            Int total = 0;
+            for (i in 0..16) {
+                Int count = this.data[p + 1 + i];
+                counts.add(count);
+                total = total + count;
+            }
+            if (p + 17 + total > end) {
+                return Err(ImageError.Corrupt("a Huffman table runs past its segment"));
+            }
+            List<Int> values = [];
+            for (i in 0..total) {
+                Int value = this.data[p + 17 + i];
+                values.add(value);
+            }
+            var table = HuffmanTable();
+            table.build(counts, values);
+            if (kind == 0) {
+                this.dcTables[index] = table;
+            } else {
+                this.acTables[index] = table;
+            }
+            p = p + 17 + total;
+        }
+        return Ok(true);
+    }
+
+    fun readFrame(at: Int, limit: Int): Result<Bool, ImageError> {
+        if (this.seenFrame) {
+            return Err(ImageError.Unsupported("more than one frame"));
+        }
+        this.seenFrame = true;
+        Int precision = this.data[at];
+        if (precision != 8) {
+            return Err(ImageError.Unsupported("${precision}-bit samples"));
+        }
+        this.height = this.word(at + 1);
+        this.width = this.word(at + 3);
+        Int count = this.data[at + 5];
+        if (this.width == 0 || this.height == 0) {
+            return Err(ImageError.Unsupported("a height given after the first scan (DNL)"));
+        }
+        if (this.width > limit / this.height) {
+            return Err(ImageError.TooLarge("${this.width} × ${this.height} pixels, the limit is ${limit}"));
+        }
+        if (count != 1 && count != 3) {
+            return Err(ImageError.Unsupported("${count} components (CMYK and others)"));
+        }
+        for (i in 0..count) {
+            var component = Component();
+            component.id = this.data[at + 6 + i * 3];
+            Int sampling = this.data[at + 7 + i * 3];
+            component.h = sampling / 16;
+            component.v = sampling % 16;
+            component.table = this.data[at + 8 + i * 3];
+            if (component.h < 1 || component.h > 4 || component.v < 1 || component.v > 4 || component.table > 3) {
+                return Err(ImageError.Corrupt("component ${component.id}'s sampling or table"));
+            }
+            this.maxH = if (component.h > this.maxH) component.h else this.maxH;
+            this.maxV = if (component.v > this.maxV) component.v else this.maxV;
+            this.components.add(component);
+        }
+        this.mcusAcross = (this.width + 8 * this.maxH - 1) / (8 * this.maxH);
+        this.mcusDown = (this.height + 8 * this.maxV - 1) / (8 * this.maxV);
+        for (component in this.components) {
+            component.blocksAcross = this.mcusAcross * component.h;
+            component.blocksDown = this.mcusDown * component.v;
+            component.samples.resize(component.blocksAcross * component.blocksDown * 64, 0);
+        }
+        return Ok(true);
+    }
+
+    /// Decodes one block into the component's samples at block (bx, by).
+    fun decodeBlock(reader: BitReader, component: Component, bx: Int, by: Int): Result<Bool, ImageError> {
+        HuffmanTable dc = this.dcTables[component.dcTable];
+        HuffmanTable ac = this.acTables[component.acTable];
+        List<Int> quant = this.quantization[component.table];
+        for (i in 0..64) {
+            this.coefficients[i] = 0;
+        }
+        Int size = reader.decode(dc)?;
+        if (size > 11) {
+            return Err(ImageError.Corrupt("a DC difference of ${size} bits"));
+        }
+        component.predictor = component.predictor + reader.signed(size);
+        this.coefficients[0] = component.predictor * quant[0];
+        Int k = 1;
+        while (k < 64) {
+            Int symbol = reader.decode(ac)?;
+            Int run = symbol / 16;
+            Int bits = symbol % 16;
+            if (bits == 0) {
+                if (run != 15) {
+                    break;
+                }
+                k = k + 16;
+            } else {
+                k = k + run;
+                if (k > 63) {
+                    return Err(ImageError.Corrupt("AC coefficients past the end of a block"));
+                }
+                Int natural = this.order[k];
+                this.coefficients[natural] = reader.signed(bits) * quant[natural];
+                k = k + 1;
+            }
+        }
+        this.inverseDct();
+        Int stride = component.blocksAcross * 8;
+        Int origin = by * 8 * stride + bx * 8;
+        for (y in 0..8) {
+            for (x in 0..8) {
+                Float value = this.block[y * 8 + x] + 128.5;
+                Int level = if (value < 0.0) 0 else Int(value);
+                UInt8 clamped = if (level > 255) 255 else level;
+                component.samples[origin + y * stride + x] = clamped;
+            }
+        }
+        return Ok(true);
+    }
+
+    /// The 8 × 8 inverse DCT of `coefficients` into `block`: rows, then columns.
+    fun inverseDct() {
+        List<Float> rows = [];
+        rows.resize(64, 0.0);
+        for (v in 0..8) {
+            Bool empty = true;
+            for (u in 0..8) {
+                if (this.coefficients[v * 8 + u] != 0) {
+                    empty = false;
+                }
+            }
+            if (!empty) {
+                for (x in 0..8) {
+                    Float sum = 0.0;
+                    for (u in 0..8) {
+                        sum = sum + this.cosines[x * 8 + u] * Float(this.coefficients[v * 8 + u]);
+                    }
+                    rows[v * 8 + x] = sum;
+                }
+            }
+        }
+        for (x in 0..8) {
+            for (y in 0..8) {
+                Float sum = 0.0;
+                for (v in 0..8) {
+                    sum = sum + this.cosines[y * 8 + v] * rows[v * 8 + x];
+                }
+                this.block[y * 8 + x] = sum;
+            }
+        }
+    }
+
+    /// Reads a scan's header at `at` and its entropy-coded data after it; where the data ends.
+    fun readScan(at: Int, length: Int): Result<Int, ImageError> {
+        if (!this.seenFrame) {
+            return Err(ImageError.Corrupt("a scan before the frame header"));
+        }
+        Int count = this.data[at];
+        List<Component> inScan = [];
+        for (i in 0..count) {
+            Int id = this.data[at + 1 + i * 2];
+            Int tables = this.data[at + 2 + i * 2];
+            Bool found = false;
+            for (component in this.components) {
+                if (component.id == id) {
+                    component.dcTable = tables / 16;
+                    component.acTable = tables % 16;
+                    if (component.dcTable > 3 || component.acTable > 3 || !this.dcTables[component.dcTable].defined || !this.acTables[component.acTable].defined) {
+                        return Err(ImageError.Corrupt("component ${id} uses a Huffman table never defined"));
+                    }
+                    component.predictor = 0;
+                    inScan.add(component);
+                    found = true;
+                }
+            }
+            if (!found) {
+                return Err(ImageError.Corrupt("a scan of component ${id}, which the frame does not have"));
+            }
+        }
+        var reader = BitReader(this.data, at + length - 2);
+        Int done = 0;
+        if (inScan.length == 1) {
+            // One component: its blocks in raster order, only those covering the picture.
+            Component component = inScan[0];
+            Int across = ((this.width * component.h + this.maxH - 1) / this.maxH + 7) / 8;
+            Int down = ((this.height * component.v + this.maxV - 1) / this.maxV + 7) / 8;
+            for (by in 0..down) {
+                for (bx in 0..across) {
+                    if (this.restartInterval > 0 && done > 0 && done % this.restartInterval == 0) {
+                        Bool restarted = reader.restart()?;
+                        component.predictor = 0;
+                    }
+                    Bool decoded = this.decodeBlock(reader, component, bx, by)?;
+                    done = done + 1;
+                }
+            }
+        } else {
+            for (my in 0..this.mcusDown) {
+                for (mx in 0..this.mcusAcross) {
+                    if (this.restartInterval > 0 && done > 0 && done % this.restartInterval == 0) {
+                        Bool restarted = reader.restart()?;
+                        for (component in inScan) {
+                            component.predictor = 0;
+                        }
+                    }
+                    for (component in inScan) {
+                        for (v in 0..component.v) {
+                            for (h in 0..component.h) {
+                                Bool decoded = this.decodeBlock(reader, component, mx * component.h + h, my * component.v + v)?;
+                            }
+                        }
+                    }
+                    done = done + 1;
+                }
+            }
+        }
+        return Ok(reader.at);
+    }
+
+    fun picture(): Image {
+        var image = Image(this.width, this.height);
+        Component first = this.components[0];
+        Bool colour = this.components.length == 3 && !(this.adobe && this.adobeTransform == 0);
+        for (y in 0..this.height) {
+            for (x in 0..this.width) {
+                Int c0 = sampleAt(first, x, y, this.maxH, this.maxV);
+                if (this.components.length == 1) {
+                    image.setPixel(x, y, c0, c0, c0, 255);
+                } else {
+                    Int c1 = sampleAt(this.components[1], x, y, this.maxH, this.maxV);
+                    Int c2 = sampleAt(this.components[2], x, y, this.maxH, this.maxV);
+                    if (colour) {
+                        Float luma = Float(c0);
+                        Float cb = Float(c1) - 128.0;
+                        Float cr = Float(c2) - 128.0;
+                        image.setPixel(x, y, clamp(luma + 1.402 * cr), clamp(luma - 0.344136 * cb - 0.714136 * cr), clamp(luma + 1.772 * cb), 255);
+                    } else {
+                        image.setPixel(x, y, c0, c1, c2, 255);
+                    }
+                }
+            }
+        }
+        return image;
+    }
+}
+
+fun sampleAt(component: Component, x: Int, y: Int, maxH: Int, maxV: Int): Int {
+    Int sx = x * component.h / maxH;
+    Int sy = y * component.v / maxV;
+    return component.samples[sy * component.blocksAcross * 8 + sx];
+}
+
+fun clamp(value: Float): Int {
+    Float rounded = value + 0.5;
+    if (rounded < 0.0) {
+        return 0;
+    }
+    Int level = Int(rounded);
+    return if (level > 255) 255 else level;
+}
+
+/// Reads a JPEG into RGBA (opaque), refusing more than `limit` pixels.
+export fun decodeJpeg(bytes: List<UInt8>, limit: Int = 67108864): Result<Image, ImageError> {
+    if (bytes.length < 4 || bytes[0] != 255 || bytes[1] != 216) {
+        return Err(ImageError.Corrupt("no JPEG start of image"));
+    }
+    var decoder = Decoder(bytes);
+    Int at = 2;
+    Bool scanned = false;
+    while (at + 1 < bytes.length) {
+        if (bytes[at] != 255) {
+            at = at + 1;
+            continue;
+        }
+        Int marker = bytes[at + 1];
+        if (marker == 255 || marker == 0 || (marker >= 208 && marker <= 215) || marker == 1) {
+            at = at + (if (marker == 255) 1 else 2);
+            continue;
+        }
+        if (marker == 217) {
+            break;
+        }
+        if (at + 3 >= bytes.length) {
+            return Err(ImageError.Corrupt("a marker segment cut off"));
+        }
+        Int length = decoder.word(at + 2);
+        Int start = at + 4;
+        Int end = at + 2 + length;
+        if (length < 2 || end > bytes.length) {
+            return Err(ImageError.Corrupt("a segment of ${length} bytes at ${at}"));
+        }
+        if (marker == 192 || marker == 193) {
+            Bool framed = decoder.readFrame(start, limit)?;
+        } else if (marker == 194 || marker == 198 || marker == 202 || marker == 206) {
+            return Err(ImageError.Unsupported("progressive JPEG"));
+        } else if (marker == 195 || marker == 199 || marker == 203 || marker == 207) {
+            return Err(ImageError.Unsupported("lossless JPEG"));
+        } else if (marker == 201 || marker == 205 || marker == 204) {
+            return Err(ImageError.Unsupported("arithmetic coding"));
+        } else if (marker == 197) {
+            return Err(ImageError.Unsupported("hierarchical JPEG"));
+        } else if (marker == 196) {
+            Bool tables = decoder.readHuffman(start, end)?;
+        } else if (marker == 219) {
+            Bool tables = decoder.readQuantization(start, end)?;
+        } else if (marker == 221) {
+            decoder.restartInterval = decoder.word(start);
+        } else if (marker == 238 && length >= 14 && fromUtf8(bytes[start:start + 5]) == "Adobe") {
+            decoder.adobe = true;
+            decoder.adobeTransform = bytes[start + 11];
+        } else if (marker == 218) {
+            at = decoder.readScan(start, length)?;
+            scanned = true;
+            continue;
+        }
+        at = end;
+    }
+    if (!scanned) {
+        return Err(ImageError.Corrupt("no scan"));
+    }
+    return Ok(decoder.picture());
+}

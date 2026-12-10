@@ -1,6 +1,6 @@
 # Froglet Canon — debt
 
-What lots 1 to 4 left open, with what would close it.
+What lots 1 to 5 left open, with what would close it.
 
 ## Packaging
 
@@ -74,6 +74,19 @@ Worked around in Canon, and marked "VM and IL only" where there is no way around
   SQLite's read-only flag: canon.db sets `PRAGMA query_only` on every read-only connection.
 - **The native tier**: an enum whose payload is a list (`Blob(List<UInt8>)`) has no C representation (FLETC1501):
   canon.db's `DbValue` is a class with a type and one field per storage class.
+
+## Pictures and localization (lot 5)
+
+- **canon.image**: JPEG is read only (no encoder), baseline and extended sequential only: progressive JPEG, which
+  many web pictures are, gives `Unsupported`; chroma is upsampled by repetition, not libjpeg's triangle filter; no
+  GIF, WebP or BMP codec; no resizing or colour management. Decoding is Froglet arithmetic without bit operators:
+  a megapixel takes seconds on the VM.
+- **canon.i18n**: four languages, their data written in the module, not read from CLDR's files: a fifth language
+  means its rules and patterns by hand (or a generator from CLDR JSON). No currencies, units, relative times
+  ("in 3 days"), time zone names, compact numbers ("1,2 k") or non-Gregorian calendars; French's `many` for
+  compact exponents (`1,2 M`) is never selected, since numbers are never written compact.
+- Froglet strings have no `\u` escape: the no-break spaces and the direction marks are built from their
+  UTF-8 bytes.
 
 ## The language (all tiers)
 
