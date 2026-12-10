@@ -46,8 +46,9 @@ function Invoke-Measured([string] $exe, [hashtable] $environment, [string] $dire
     $process.WaitForExit()
     $watch.Stop()
     $peak = [CcmelBenchMemory]::Peak($process.Handle)
+    $cpu = $process.TotalProcessorTime.TotalSeconds
     $result = [pscustomobject]@{
-        Seconds = $watch.Elapsed.TotalSeconds; Peak = $peak; Exit = $process.ExitCode
+        Seconds = $watch.Elapsed.TotalSeconds; Cpu = $cpu; Peak = $peak; Exit = $process.ExitCode
         Output = $output.Trim(); Errors = $errors.Result.Trim()
     }
     $process.Dispose()
@@ -114,12 +115,12 @@ foreach ($kernel in $kernels) {
             break
         }
     }
-    Write-Host ("· {0,-16} compiled by CCMEL in {1:N2} s{2}" -f $kernel.Name, $entry.CompileSeconds, $(if ($entry.Gap) { " — GAP: $($entry.Gap)" } else { "" }))
+    Write-Host ("* {0,-16} compiled by CCMEL in {1:N2} s{2}" -f $kernel.Name, $entry.CompileSeconds, $(if ($entry.Gap) { " - GAP: $($entry.Gap)" } else { "" }))
     $results[$kernel.Name] = $entry
 }
 
 # 2. The C# compiler and writer write the same programs (CcmelBenchBytecodeTests), to compare the bytes.
-Write-Host "· the C# compiler writes the same programs"
+Write-Host "* the C# compiler writes the same programs"
 $env:CCMEL_BENCH_DIR = $programs
 & dotnet test (Join-Path $repo "Tests\Froglet.Tests\Froglet.Tests.csproj") -c Debug -nologo -v q `
     --filter "FullyQualifiedName~CcmelBenchBytecodeTests" | Select-String -Pattern "total|rreur|error" | ForEach-Object { Write-Host "  $_" }
@@ -131,7 +132,7 @@ foreach ($entry in $results.Values) {
         $theirs = Join-Path $programs "$($entry.Name)$suffix.csharp.fletbc"
         if (-not (Test-Path $ours) -or -not (Test-Path $theirs)) { $same = $null; break }
         $a = [System.IO.File]::ReadAllBytes($ours); $b = [System.IO.File]::ReadAllBytes($theirs)
-        if ($a.Length -ne $b.Length -or -not [System.Linq.Enumerable]::SequenceEqual($a, $b)) { $same = $false }
+        if ($a.Length -ne $b.Length) { $same = $false } else { for ($i = 0; $i -lt $a.Length; $i++) { if ($a[$i] -ne $b[$i]) { $same = $false; break } } }
     }
     $entry.Identical = $same
 }
@@ -141,25 +142,29 @@ foreach ($entry in $results.Values | Sort-Object { $kernels.Name.IndexOf($_.Name
     if ($entry.Gap) { continue }
     $full = [System.Collections.Generic.List[double]]::new(); $zero = [System.Collections.Generic.List[double]]::new()
     $peaks = [System.Collections.Generic.List[double]]::new(); $checksums = @{}
+    $cpuFull = [System.Collections.Generic.List[double]]::new(); $cpuZero = [System.Collections.Generic.List[double]]::new()
     for ($run = 0; $run -lt $Runs; $run++) {
         foreach ($suffix in @("", ".zero")) {
             $file = (Join-Path $programs "$($entry.Name)$suffix.ccmel.fletbc").Replace('\', '/')
             $ran = Invoke-Measured $FletVm @{ FLETVM_FILE = $file } $programs
             if ($ran.Exit -ne 0) { $entry.Failure = ($ran.Output + " " + $ran.Errors).Trim(); break }
-            if ($suffix -eq "") { $full.Add($ran.Seconds); $peaks.Add($ran.Peak); $checksums[$ran.Output] = $true } else { $zero.Add($ran.Seconds) }
+            if ($suffix -eq "") { $full.Add($ran.Seconds); $cpuFull.Add($ran.Cpu); $peaks.Add($ran.Peak); $checksums[$ran.Output] = $true } else { $zero.Add($ran.Seconds); $cpuZero.Add($ran.Cpu) }
         }
         if ($entry.Failure) { break }
     }
-    if ($entry.Failure) { Write-Host "· $($entry.Name): FAILED $($entry.Failure)"; continue }
+    if ($entry.Failure) { Write-Host "* $($entry.Name): FAILED $($entry.Failure)"; continue }
     $entry.Wall = Get-Median $full
     $entry.Startup = Get-Median $zero
     $entry.Pass = [math]::Max(0, $entry.Wall - $entry.Startup)
     $entry.Peak = Get-Median $peaks
+    $entry.CpuPass = [math]::Max(0, (Get-Median $cpuFull) - (Get-Median $cpuZero))
+    $sortedFull = $full | Sort-Object
+    $entry.WallMin = $sortedFull[0]; $entry.WallMax = $sortedFull[-1]
     $entry.Checksum = ($checksums.Keys -join " | ")
-    Write-Host ("· {0,-16} FletVm {1:N4} s a pass (wall {2:N4} s, start {3:N4} s), peak {4:N1} MB, checksum {5}" -f `
-        $entry.Name, $entry.Pass, $entry.Wall, $entry.Startup, ($entry.Peak / 1MB), $entry.Checksum)
+    Write-Host ("* {0,-16} FletVm {1:N4} s a pass (wall {2:N4} s, start {3:N4} s, cpu {6:N4} s), peak {4:N1} MB, checksum {5}" -f `
+        $entry.Name, $entry.Pass, $entry.Wall, $entry.Startup, ($entry.Peak / 1MB), $entry.Checksum, $entry.CpuPass)
 }
 
 $json = Join-Path $Work "fletvm-results.json"
 $results.Values | ForEach-Object { [pscustomobject]$_ } | ConvertTo-Json | Set-Content -Encoding utf8 $json
-Write-Host "· results: $json"
+Write-Host "* results: $json"

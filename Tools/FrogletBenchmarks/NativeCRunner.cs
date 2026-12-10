@@ -193,7 +193,8 @@ internal sealed class NativeBinary : IDisposable
             // FROGLET_BENCH_FUEL=1 builds with the fuel checks on (Docs/froglet/memory.md), with no budget: what they
             // cost when compiled in, the figure the memory work reports.
             .. Environment.GetEnvironmentVariable("FROGLET_BENCH_FUEL") == "1" ? ["-DFROGLET_FUEL"] : Array.Empty<string>(),
-            "-lm"
+            // libm is part of the C library under MSVC, where clang's linker refuses -lm (no m.lib).
+            .. OperatingSystem.IsWindows() ? Array.Empty<string>() : ["-lm"]
         ];
 
         string timed = Path.Combine(work, "timed");
@@ -407,6 +408,15 @@ internal sealed class NativeBinary : IDisposable
             #endif
 
                 for (int repeat = 0; repeat < repeats; repeat++) {
+            #if defined(_WIN32)
+                    /* The UCRT has no clock_gettime: the performance counter is Windows' monotonic clock. */
+                    LARGE_INTEGER frequency, before, after;
+                    QueryPerformanceFrequency(&frequency);
+                    QueryPerformanceCounter(&before);
+                    sink = {{entryPoint}}(iterations, &status);
+                    QueryPerformanceCounter(&after);
+                    printf("elapsed %.6f\n", (double)(after.QuadPart - before.QuadPart) * 1000.0 / (double)frequency.QuadPart);
+            #else
                     struct timespec before, after;
                     clock_gettime(CLOCK_MONOTONIC, &before);
                     sink = {{entryPoint}}(iterations, &status);
@@ -414,6 +424,7 @@ internal sealed class NativeBinary : IDisposable
                     printf("elapsed %.6f\n",
                         (after.tv_sec - before.tv_sec) * 1000.0 +
                         (after.tv_nsec - before.tv_nsec) / 1000000.0);
+            #endif
                 }
 
                 printf("checksum %lld\n", checksum_bits(sink));
@@ -452,8 +463,10 @@ internal sealed class NativeBinary : IDisposable
 
     private static string? Compile(string compiler, string[] arguments, string work)
     {
-        (int exitCode, _, string error) = NativeCRunner.Execute(compiler, arguments, work);
-        return exitCode == 0 ? null : $"the C did not build:{Environment.NewLine}{error.Trim()}";
+        (int exitCode, string output, string error) = NativeCRunner.Execute(compiler, arguments, work);
+        // clang-cl style linkers write their errors to stdout: both streams, and the exit code, say why.
+        return exitCode == 0 ? null
+            : $"the C did not build (exit {exitCode}):{Environment.NewLine}{error.Trim()}{Environment.NewLine}{output.Trim()}".TrimEnd();
     }
 
     private string[] RunBinary(string binary, long iterations, int warmups, int repeats)

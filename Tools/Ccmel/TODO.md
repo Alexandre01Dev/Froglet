@@ -5,6 +5,9 @@ Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate fo
 
 ## Language
 
+- When wasm-compute lands in main: port the contextual `compute` before a module-level `fun` (the @compute
+  annotation, and "compute" among FletExtensionLowerer's built-in annotations) to the port's parser, with a parity test.
+
 Done in CCMEL (DECISIONS.md D12): `\u{...}` and `\0` escapes, `?:`, `1e3`, `<` / `>` on String, `import x as y`,
 bit operators, a bare binding arm in a `match` on a nullable, `UInt8(x)`. Left:
 
@@ -25,6 +28,8 @@ bit operators, a bare binding arm in a `match` on a nullable, `UInt8(x)`. Left:
   `List<Map>` indexed in the caller becomes `Any`; `m[k] = if ... else ...` is refused (Canon lot 2,
   Packages/canon/TODO.md).
 - Three native Windows/MSVC fixes to frog are in dc5299c8 (feat/froglet-canon), to take when that branch lands.
+- A global reassigned inside a `match` is refused: FLETC1503 here, FLETIL1307 on the IL tier ("Control-flow
+  paths disagree about global slot"). Reported 2026-12-10.
 
 ## IL backend
 
