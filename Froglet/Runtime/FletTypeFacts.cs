@@ -544,7 +544,7 @@ public static partial class FletTypeFacts
         return false;
     }
 
-    private static bool TryGetGenericArguments(
+    internal static bool TryGetGenericArguments(
         string typeName,
         string genericTypeName,
         int expectedCount,

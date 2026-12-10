@@ -2254,6 +2254,7 @@ internal sealed partial class BytecodeCompiler
             _scopes.AddRange(function.EnclosingScopes);
         _deferredScopes.Add([]);
         function.EntryPoint = _instructions.Count;
+        _syntheticSpan = function.SyntheticSpan;
         int parameterOffset = function.DeclaringClass is null || function.IsStatic ? 0 : 1;
         function.NextLocalSlot = function.Parameters.Count + parameterOffset;
         _currentFunction = function;
@@ -2307,8 +2308,14 @@ internal sealed partial class BytecodeCompiler
         {
             CompileConstructorThunkBody(function, thunkTarget);
         }
+        else if (function.CopyBody is { } copyBody)
+        {
+            copyBody();
+            StampSyntheticSpans(function.EntryPoint, function.SyntheticSpan!.Value);
+        }
         else
         {
+            EmitCloneParameterCopies(function, parameterOffset);
             _leadingSuperConstructorCall = function.IsConstructor ? FindLeadingSuperConstructorCall(function) : null;
             CompileBlockStatement(function.Body);
             MarkSequencePoint(function.Body.CloseBraceToken.Span);
@@ -2327,6 +2334,7 @@ internal sealed partial class BytecodeCompiler
         PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
         _currentFunction = null;
+        _syntheticSpan = null;
         LeaveTypeParameterScope();
     }
 
@@ -4040,6 +4048,8 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpressionCore(CallExpressionSyntax call, string? expectedType)
     {
+        if (TryCompileCopyIntrinsic(call) || TryCompileCopyCall(call))
+            return;
         if (TryCompileUiCall(call, expectedType))
             return;
         if (TryCompileInferredCollectionConstruction(call))
@@ -6042,6 +6052,7 @@ internal sealed partial class BytecodeCompiler
             when TryGetQualifiedModuleMemberName(newtypeMember, out string? qualifiedNewtypeName) &&
                  TryResolveNewtype(qualifiedNewtypeName, out NewtypeBuilder? qualifiedNewtype) &&
                  qualifiedNewtype is not null => GetVisibleNewtypeName(qualifiedNewtype),
+        CallExpressionSyntax call when TryInferCopyCallType(call, out string copyType) => copyType,
         CallExpressionSyntax call when TryInferUiCallType(call, out string uiCallType) => uiCallType,
         CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
             inferredCollection,
@@ -6629,6 +6640,7 @@ internal sealed partial class BytecodeCompiler
         _instructions.Add(new Instruction(opCode, operand, InstructionSpan(span), _currentModule.Source.SourceIndex));
 
     private TextSpan InstructionSpan(TextSpan span) =>
+        _syntheticSpan is { } synthetic ? synthetic :
         _currentGlueStart >= 0 && span.Start >= _currentGlueStart ? MapGlueSpan(span) : span;
 
     private int EmitJump(OpCode opCode, TextSpan span)
@@ -7123,6 +7135,18 @@ internal sealed partial class BytecodeCompiler
         /// runs. Its body is generated, not compiled from syntax.
         /// </summary>
         public FunctionBuilder? ThunkConstructor { get; init; }
+
+        /// <summary>
+        /// For a copy helper (BytecodeCompiler.Copies.cs): what emits its body, in place of compiling
+        /// <see cref="Body"/>, and returns.
+        /// </summary>
+        public Action? CopyBody { get; set; }
+
+        /// <summary>
+        /// For a function the compiler wrote, with no source of its own: the span its instructions and diagnostics
+        /// take, that of the code that asked for it.
+        /// </summary>
+        public TextSpan? SyntheticSpan { get; init; }
 
         /// <summary>The extern this function's body calls, or -1 when the declaration was refused.</summary>
         public int ExternId { get; init; } = -1;
