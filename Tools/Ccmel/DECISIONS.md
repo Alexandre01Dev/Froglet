@@ -139,3 +139,17 @@ uses none of them compiles once, exactly as before, which is why CCMEL compiled 
 
 CCMEL's own sources do not use the extensions, so that the C# compiler still bootstraps it. When they first do, a
 seed .fletbc will be versioned and the bootstrap will start from it; that will be its own decision here.
+
+## D13. Three bootstraps: fast on the C# VM, --quick and --full on FletVm
+
+The full bootstrap of D10 took 90 min on 2026-12-10 (stage1 337 s on the C# VM, stage2 2 561 s and stage3 2 447 s on
+FletVm native), too long to run after every change. bootstrap.sh now has three modes:
+
+- default, the fast routine: stage1 as before, then stage2.fletbc runs on the C# virtual machine
+  (Tests/Froglet.Tests/Ccmel/CcmelStageRunnerTests.cs, given the file by CCMEL_RUN_FLETBC) and writes stage3; requires
+  stage2 == stage3 == the C# compiler's bytes. It proves CCMEL's fixed point without FletVm.
+- `--quick`: stage2 on FletVm native, stage2 == stage3: the fixed point and FletVm together.
+- `--full`: as --quick plus stage3 on FletVm, stage3 == stage4. Required before a merge into main.
+
+FletVm is 7 to 8 times slower than the C# VM on this load (43 min against about 6), although faster on
+FletVm/bench/mixed.flet (COMPARISON.md): finding and removing that cost is the next piece of work.
