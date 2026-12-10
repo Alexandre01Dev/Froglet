@@ -11,6 +11,12 @@ public static class FletPathDependencies
     private const int MaxFolders = 1000;
 
     /// <summary>
+    /// The version of a folder package whose manifest declares none. Resolution accepts it; only publishing a package
+    /// that depends on such a folder warns.
+    /// </summary>
+    public const string ImplicitVersion = "0.0.0-path";
+
+    /// <summary>
     /// Folder (relative to the project, '/' separators, as the lock records it) → package name, for every folder the
     /// manifests reach. A folder whose manifest is missing or unreadable ends the walk there (its own dependencies are
     /// unknown); the caller reports the folder itself.

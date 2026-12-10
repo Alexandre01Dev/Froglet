@@ -832,6 +832,23 @@ public static class FrogPublisher
         public IReadOnlyList<FrogAiReviewedSkill> AiSkills { get; init; } = [];
     }
 
+    /// <summary>The folder dependencies of <paramref name="package"/> whose own manifest declares no version.</summary>
+    private static IReadOnlySet<string> VersionlessFolders(FrogProject project, FletPackageMetadata package)
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (FletProjectDependency dependency in package.Dependencies.Where(dependency => dependency.Path is not null))
+        {
+            string folder = Path.GetFullPath(Path.Combine(project.Directory, dependency.Path!));
+            if (!FletProjectManifest.ExistsIn(folder))
+                continue;
+            string manifestPath = FletProjectManifest.PathIn(folder);
+            FletProjectManifestResult read = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifestPath), manifestPath);
+            if (read.IsSuccess && read.Manifest!.Package.Version is null)
+                names.Add(dependency.Name);
+        }
+        return names;
+    }
+
     /// <summary>Validates the project as a library and packs it, without publishing.</summary>
     public static FrogPackPreview Pack(FrogProject project)
     {
@@ -896,8 +913,10 @@ public static class FrogPublisher
         if (docs is { Pages.Count: 0 })
             warnings.Add("No documentation page: add a README.md or docs/*.md; the registry shows the API reference alone.");
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);
-        // The registry applies the same rules to what it receives; checking here first means nothing is sent.
-        FrogPublishRules.Validate(package, files);
+        // The registry applies the same rules to what it receives; checking here first means nothing is sent. A folder
+        // dependency is refused there; one that declares no version (read as 0.0.0-path) is only named here, where the
+        // package leaves its folder: resolution never complains about it.
+        FrogPublishRules.Validate(package, files, VersionlessFolders(project, package));
         FrogPublishRules.ValidateCommands(package, archive);
         if (!FrogPublishRules.HasLicenseFile(files))
             warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");

@@ -1,3 +1,4 @@
+using Froglet.Extensions;
 using Froglet.ProjectSystem;
 
 namespace Froglet.Packages;
@@ -114,13 +115,14 @@ public sealed class FrogSourceRouter : IFrogRoutedIndexSource
         FletPackageMetadata metadata = result.Manifest!.Package;
         if (metadata.Name != name)
             throw NotThatPackage(name, relative, metadata.Name, requiredBy);
-        if (metadata.Version is null)
-            throw new FrogPackageException($"The package '{name}' in {relative} declares no 'version' in its {FletProjectManifest.DefaultFileName}.");
+        // A folder package need not be versioned: it is read as it stands, so it takes ImplicitPathVersion
+        // (publishing is where a missing version matters, and FrogPublishRules says so there).
+        FletSemanticVersion version = metadata.Version ?? ImplicitPathVersion;
         Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
         foreach (FletProjectDependency dependency in metadata.Dependencies)
             dependencies[dependency.Name] = dependency.Git is null && dependency.Path is null ? dependency.Range.Text : "*";
         FrogPublishedVersion published = new(
-            metadata.Version.ToString(),
+            version.ToString(),
             "",
             dependencies,
             metadata.FrogletVersion?.ToString(2),
@@ -129,6 +131,16 @@ public sealed class FrogSourceRouter : IFrogRoutedIndexSource
             metadata.Keywords.Count == 0 ? null : metadata.Keywords,
             Capabilities: metadata.Capabilities.Count == 0 ? null : metadata.Capabilities);
         return new FrogPathPackage(name, relative, directory, metadata, published);
+    }
+
+    /// <summary>The version of a folder dependency whose manifest declares none: <c>0.0.0-path</c>.</summary>
+    public static readonly FletSemanticVersion ImplicitPathVersion = ParseImplicitPathVersion();
+
+    private static FletSemanticVersion ParseImplicitPathVersion()
+    {
+        if (!FletSemanticVersion.TryParse(FletPathDependencies.ImplicitVersion, out FletSemanticVersion version))
+            throw new InvalidOperationException("0.0.0-path is not a semantic version.");
+        return version;
     }
 
     private static FrogPackageException NotThatPackage(string name, string relative, string? found, string requiredBy) => new(

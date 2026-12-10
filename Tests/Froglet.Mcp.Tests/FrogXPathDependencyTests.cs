@@ -55,6 +55,78 @@ public sealed class FrogXPathDependencyTests : IDisposable
         Assert.Contains("hello frog", greet.Output);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task APathDependencyIsReadFromItsSourcesFolder()
+    {
+        _folder.Write("greet/project.pad", """
+            project frogs.greet {
+                version = "0.1.0"
+                include std
+                sources = "src"
+            }
+            """);
+        _folder.Write("greet/src/greet.flet", """
+            import frogs.greet.words.{word};
+            export fun hello(name: String): String {
+                return word() + " " + name;
+            }
+            """);
+        _folder.Write("greet/src/greet/words.flet", "export fun word(): String {\n    return \"hello\";\n}\n");
+        _folder.Write("app/project.pad", """
+            project {
+                include std
+                dependencies {
+                    frogs.greet { path = "../greet" }
+                }
+            }
+            """);
+        _folder.Write("app/main.flet", "import frogs.greet.{hello};\nprint(hello(\"frog\"));\n");
+        ExpectExit(0, await Frog("app", "install"));
+
+        FrogRun run = await Frog("app", "run", "main.flet");
+        ExpectExit(0, run);
+        Assert.Contains("hello frog", run.Output);
+    }
+
+    [Fact(Timeout = Timeout)]
+    public async Task APathDependencyWithoutAVersionResolvesAsTheImplicitPathVersion()
+    {
+        _folder.Write("greet/project.pad", """
+            project frogs.greet {
+                include std
+            }
+            """);
+        _folder.Write("greet/greet.flet", "export fun hello(name: String): String {\n    return \"hello \" + name;\n}\n");
+        _folder.Write("app/project.pad", """
+            project frogs.app {
+                version = "0.1.0"
+                license = "MIT"
+                description = "Greets"
+                froglet = "0.1"
+                include std
+                dependencies {
+                    frogs.greet { path = "../greet" }
+                }
+            }
+            """);
+        _folder.Write("app/app.flet", "import frogs.greet.{hello};\nexport fun greet(): String {\n    return hello(\"frog\");\n}\nprint(greet());\n");
+        FrogRun install = await Frog("app", "install");
+        ExpectExit(0, install);
+        Assert.Contains("0.0.0-path", install.Output);
+        Assert.Contains("\"version\": \"0.0.0-path\"", File.ReadAllText(_folder.Full("app/frog.lock")));
+
+        FrogRun run = await Frog("app", "run", "app.flet");
+        ExpectExit(0, run);
+        Assert.Contains("hello frog", run.Output);
+
+        // Only publishing names the missing version: a folder dependency is refused there anyway, and the refusal says
+        // how frog read it.
+        FrogRun publish = await Frog("app", "publish", "--dry-run");
+        Assert.NotEqual(0, publish.ExitCode);
+        Assert.Contains("declares no 'version'", publish.Output + publish.Error);
+        Assert.Contains("0.0.0-path", publish.Output + publish.Error);
+    }
+
     private static void ExpectExit(int expected, FrogRun run) =>
         Assert.True(run.ExitCode == expected,
             $"frog {run.Arguments} exited with {run.ExitCode}, expected {expected}.\n" +

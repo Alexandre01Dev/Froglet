@@ -55,7 +55,8 @@ public static class FrogPublishRules
     }
 
     /// <summary>Throws the first rule <paramref name="package"/> breaks; <paramref name="files"/> are its archive paths.</summary>
-    public static void Validate(FletPackageMetadata package, IReadOnlyList<string> files)
+    public static void Validate(FletPackageMetadata package, IReadOnlyList<string> files,
+        IReadOnlySet<string>? versionlessFolders = null)
     {
         string name = package.Name ?? "the package";
         if (package.License is null)
@@ -108,7 +109,11 @@ public static class FrogPublishRules
         {
             throw new FrogPackageException(
                 $"'{name}' depends on '{path.Name}' from the folder {path.Path}, which exists only on this machine; a " +
-                "registry package depends only on registry packages.",
+                "registry package depends only on registry packages." +
+                (versionlessFolders?.Contains(path.Name) == true
+                    ? $" Its {FletProjectManifest.DefaultFileName} declares no 'version' either: frog reads it as " +
+                      $"{FletPathDependencies.ImplicitVersion}, which no registry takes."
+                    : ""),
                 $"Publish '{path.Name}' too and depend on a version range, for example {path.Name} = \"^1.0\".");
         }
 
