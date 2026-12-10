@@ -157,6 +157,10 @@ internal sealed class JsTypes(BytecodeModule module)
                 return "v=>v===window";
             case "Console":
                 return "v=>v===console";
+            case "History":
+                return "v=>v===history";
+            case "Location":
+                return "v=>v===location";
             case "Json":
                 return "v=>v instanceof $J";
         }

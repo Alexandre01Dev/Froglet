@@ -1114,6 +1114,9 @@ internal sealed class CLibraryWriter
             .Append(" * One translation unit: the compiled module, CCMEL (the native runtime, private to this library) and\n")
             .Append(" * the functions ").Append(_name).Append(".h declares. Build it with any C11 compiler, -fvisibility=hidden\n")
             .Append(" * for a shared library; it needs libc and libm and nothing else.\n */\n");
+        // Before any standard header: the runtime's getenv is deprecated under the MSVC headers (froglet-rt.h), and
+        // the library's own header includes <stdint.h> first.
+        c.AppendLine("#if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)").AppendLine("#define _CRT_SECURE_NO_WARNINGS").AppendLine("#endif");
         c.AppendLine("#define FROGLET_RT_PRIVATE 1");
         c.Append("#define ").Append(_macro).AppendLine("_BUILD 1");
         c.Append("#include \"").Append(_name).AppendLine(".h\"").AppendLine();

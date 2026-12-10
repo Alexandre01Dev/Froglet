@@ -305,6 +305,7 @@ internal static class NativeProgramBuild
     private static async Task<(int ExitCode, string Error)> Execute(string compiler, IReadOnlyList<string> arguments,
         string workingDirectory)
     {
+        Froglet.Tiering.FletMsvcEnvironment.Ensure();
         ProcessStartInfo info = new(compiler)
         {
             WorkingDirectory = workingDirectory,
@@ -318,6 +319,9 @@ internal static class NativeProgramBuild
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
-        return (process.ExitCode, (await stderr) + (await stdout));
+        string error = (await stderr) + (await stdout);
+        if (process.ExitCode != 0 && Froglet.Tiering.FletMsvcEnvironment.HintFor(error) is { } hint)
+            error += Environment.NewLine + hint;
+        return (process.ExitCode, error);
     }
 }

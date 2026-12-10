@@ -200,7 +200,19 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": ["class", "struct", "global", "function", "expressionStatement", "passthrough"]
+          "enum": ["class", "struct", "enum", "global", "function", "expressionStatement", "passthrough"]
+        },
+        "forEach": {
+          "description": "Repeats this declaration once per occurrence of the named capture (a capture inside a 'repeat' element matches many times); in each copy, the capture and its {placeholder} mean that occurrence.",
+          "$ref": "#/$defs/identifier"
+        },
+        "cases": {
+          "description": "For kind 'enum': the capture whose occurrences, each an identifier, are its variants in order.",
+          "$ref": "#/$defs/templateValue"
+        },
+        "value": {
+          "description": "For kind 'global': its initializer, built from an expression template (instead of 'initializer', which copies a capture).",
+          "$ref": "#/$defs/expressionTemplate"
         },
         "name": { "$ref": "#/$defs/templateValue" },
         "type": { "$ref": "#/$defs/templateValue" },
@@ -219,7 +231,14 @@
               "name": { "$ref": "#/$defs/templateValue" },
               "static": { "type": "boolean" },
               "private": { "type": "boolean" },
-              "default": { "$ref": "#/$defs/expressionTemplate" }
+              "default": {
+                "description": "A field's default is a literal; a static field's may be any expression, assigned when the module starts, after the type.",
+                "$ref": "#/$defs/expressionTemplate"
+              },
+              "forEach": {
+                "description": "One field per occurrence of the named capture, each seeing that occurrence.",
+                "$ref": "#/$defs/identifier"
+              }
             }
           }
         },
@@ -242,7 +261,7 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["capture", "intLiteral", "stringTemplate", "call", "binary"] },
+        "kind": { "enum": ["capture", "intLiteral", "stringTemplate", "name", "call", "binary"] },
         "capture": { "$ref": "#/$defs/identifier" },
         "value": { "type": "integer" },
         "template": { "type": "string", "maxLength": 256 },

@@ -37,6 +37,14 @@ public sealed class FletServerDom
     /// <summary>The body element (a page's <c>start</c> appends there).</summary>
     public FletServerNode Body { get; }
 
+    /// <summary>
+    /// The page's address, as <c>location</c> reads it: the request's path (and query), which the server sets before
+    /// the render; <c>history.pushState</c> and <c>replaceState</c> change it, as they change a browser's.
+    /// </summary>
+    public Uri Address { get; set; } = new("http://localhost/");
+
+    private readonly List<string?> _states = [null];
+
     /// <summary>The title a script set (<c>document.title = …</c>), or null.</summary>
     public string? Title { get; private set; }
 
@@ -157,6 +165,34 @@ public sealed class FletServerDom
                 return Ok(FletValue.FromNativeObject("Window", 1));
             case "console":
                 return Ok(FletValue.FromNativeObject("Console", 1));
+            case "history":
+                return Ok(FletValue.FromNativeObject("History", 1));
+            case "location":
+                return Ok(FletValue.FromNativeObject("Location", 1));
+            case "History.pushState" or "History.replaceState":
+                Address = new Uri(Address, a[2].AsString());
+                if (key == "History.pushState")
+                    _states.Add(a[1].AsString());
+                else
+                    _states[^1] = a[1].AsString();
+                return Done;
+            case "History.back":
+                // Nothing to go back to on a server: the render is one step.
+                return Done;
+            case "History.length":
+                return Ok(FletValue.FromInteger(_states.Count));
+            case "History.state":
+                return Ok(_states[^1] is { } state ? FletValue.FromString(state) : FletValue.Null);
+            case "Location.pathname":
+                return Ok(FletValue.FromString(Address.AbsolutePath));
+            case "Location.search":
+                return Ok(FletValue.FromString(Address.Query));
+            case "Location.hash":
+                return Ok(FletValue.FromString(Address.Fragment));
+            case "Location.href":
+                return Ok(FletValue.FromString(Address.ToString()));
+            case "Event.state":
+                return Ok(FletValue.Null);
             case "setTimeout" or "setInterval":
                 return Ok(FletValue.FromInteger(0));
             case "clearTimeout" or "clearInterval" or "send" or "onMessage":

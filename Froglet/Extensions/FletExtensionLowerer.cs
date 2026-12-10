@@ -230,25 +230,68 @@ public sealed class FletExtensionLowerer
         List<StatementSyntax> produced = [];
         foreach (FletDeclarationTemplate template in node.Definition.Lowering.Declarations)
         {
-            if (!Spend(1, node.KeywordToken.Span))
-                break;
-            StatementSyntax? declaration = ExpandDeclarationTemplate(template, node, depth);
-            if (declaration is not null)
-                produced.Add(declaration);
+            foreach (ExtensionDeclarationSyntax scope in Occurrences(node, template.ForEach))
+            {
+                if (!Spend(1, node.KeywordToken.Span))
+                    return produced;
+                List<StatementSyntax> after = [];
+                StatementSyntax? declaration = ExpandDeclarationTemplate(template, scope, depth, after);
+                if (declaration is not null)
+                    produced.Add(declaration);
+                if (after.Count > 0)
+                {
+                    if ((context & FletSyntaxContexts.TopLevel) == 0)
+                    {
+                        ReportInvalidTemplate(node, "a top-level declaration to initialize a static member with an expression");
+                        continue;
+                    }
+                    produced.AddRange(after);
+                }
+            }
         }
         return produced;
+    }
+
+    /// <summary>
+    /// The node itself when <paramref name="forEach"/> is null; otherwise one view of it per occurrence of that capture
+    /// (a repeated pattern element captures once per match), in which the occurrence comes first, so that
+    /// <see cref="ExtensionDeclarationSyntax.FindCapture"/> and template placeholders see it. None when it never matched.
+    /// </summary>
+    private static IEnumerable<ExtensionDeclarationSyntax> Occurrences(ExtensionDeclarationSyntax node, string? forEach)
+    {
+        if (forEach is null)
+        {
+            yield return node;
+            yield break;
+        }
+        for (int index = 0; index < node.Captures.Count; index++)
+        {
+            FletSyntaxCapture current = node.Captures[index];
+            if (!string.Equals(current.Name, forEach, StringComparison.Ordinal))
+                continue;
+            List<FletSyntaxCapture> ordered = [current];
+            for (int other = 0; other < node.Captures.Count; other++)
+            {
+                if (other != index)
+                    ordered.Add(node.Captures[other]);
+            }
+            yield return new ExtensionDeclarationSyntax(node.Definition, node.FeatureName, node.KeywordToken, ordered, node.Span);
+        }
     }
 
     private StatementSyntax? ExpandDeclarationTemplate(
         FletDeclarationTemplate template,
         ExtensionDeclarationSyntax node,
-        int depth)
+        int depth,
+        List<StatementSyntax> after)
     {
         FletSyntaxFactory factory = new(node.Span.Start);
         switch (template.Kind)
         {
             case "class" or "struct":
-                return ExpandTypeTemplate(template, node, factory, depth);
+                return ExpandTypeTemplate(template, node, factory, depth, after);
+            case "enum":
+                return ExpandEnumTemplate(template, node, factory);
             case "global":
             {
                 SyntaxToken? name = ResolveNameToken(template.Name, node, factory);
@@ -257,7 +300,11 @@ public sealed class FletExtensionLowerer
                 TypeReferenceSyntax? type = ResolveType(template.Type, node, factory);
                 if (type is null)
                     return ReportInvalidTemplate(node, "a type");
-                ExpressionSyntax? initializer = ResolveOptionalExpression(template.Initializer, node, depth);
+                ExpressionSyntax? initializer = template.Value is { } value
+                    ? BuildExpression(value, node, new FletSyntaxFactory(node.Span.End), depth)
+                    : ResolveOptionalExpression(template.Initializer, node, depth);
+                if (template.Value is not null && initializer is null)
+                    return null;
                 RecordMetadata(template.Metadata, node, name.Text);
                 return new VariableDeclarationSyntax(
                     keyword: null,
@@ -335,11 +382,55 @@ public sealed class FletExtensionLowerer
         }
     }
 
+    /// <summary>An <c>enum</c> with one variant per occurrence of the <c>cases</c> capture (each an identifier).</summary>
+    private StatementSyntax? ExpandEnumTemplate(
+        FletDeclarationTemplate template,
+        ExtensionDeclarationSyntax node,
+        FletSyntaxFactory factory)
+    {
+        SyntaxToken? name = ResolveNameToken(template.Name, node, factory);
+        if (name is null)
+            return ReportInvalidTemplate(node, "an enum name");
+        if (template.Cases?.Capture is not { } casesCapture)
+            return ReportInvalidTemplate(node, "'cases' naming the capture of the enum's variants");
+        List<EnumVariantSyntax> variants = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (FletSyntaxCapture capture in node.Captures)
+        {
+            if (!string.Equals(capture.Name, casesCapture, StringComparison.Ordinal))
+                continue;
+            if (capture.Value is not SyntaxToken variant)
+                return ReportInvalidTemplate(node, $"identifiers in the capture '{casesCapture}'");
+            if (!seen.Add(variant.Text))
+            {
+                _diagnostics.Report(
+                    "FLET1716",
+                    $"The enum '{name.Text}' generated by '{node.Definition.Id}' has the variant '{variant.Text}' twice.",
+                    _source,
+                    variant.Span);
+                continue;
+            }
+            if (!Spend(1, variant.Span))
+                break;
+            variants.Add(new EnumVariantSyntax(variant, [], variant.Span));
+        }
+        if (variants.Count == 0)
+            return ReportInvalidTemplate(node, $"at least one variant in the capture '{casesCapture}'");
+        RecordMetadata(template.Metadata, node, name.Text);
+        return new EnumDeclarationSyntax(
+            factory.Keyword(SyntaxKind.EnumKeyword, "enum"),
+            name,
+            factory.Token(SyntaxKind.OpenBraceToken, "{"),
+            variants,
+            factory.Token(SyntaxKind.CloseBraceToken, "}"));
+    }
+
     private StatementSyntax? ExpandTypeTemplate(
         FletDeclarationTemplate template,
         ExtensionDeclarationSyntax node,
         FletSyntaxFactory factory,
-        int depth)
+        int depth,
+        List<StatementSyntax> after)
     {
         SyntaxToken? name = ResolveNameToken(template.Name, node, factory);
         if (name is null)
@@ -363,9 +454,10 @@ public sealed class FletExtensionLowerer
         }
 
         foreach (FletFieldTemplate field in template.Fields ?? [])
+        foreach (ExtensionDeclarationSyntax scope in Occurrences(node, field.ForEach))
         {
-            SyntaxToken? fieldName = ResolveNameToken(field.Name, node, factory);
-            string? fieldType = ResolveText(field.Type, node);
+            SyntaxToken? fieldName = ResolveNameToken(field.Name, scope, factory);
+            string? fieldType = ResolveText(field.Type, scope);
             if (fieldName is null || fieldType is null)
             {
                 ReportInvalidTemplate(node, "a field type and name");
@@ -374,7 +466,22 @@ public sealed class FletExtensionLowerer
             bool nullable = fieldType.EndsWith('?');
             ExpressionSyntax? defaultValue = field.Default is null
                 ? null
-                : BuildExpression(field.Default, node, factory, depth);
+                : BuildExpression(field.Default, scope, factory, depth);
+            if (field.IsStatic && defaultValue is not null and not LiteralExpressionSyntax)
+            {
+                // A class field's default is a literal (FLET1405); a static one that is computed is declared bare and
+                // assigned when the module starts, after the type: `Type.field = value;`.
+                // Same origin as the value, so the assignment's span stays ordered.
+                after.Add(factory.Statement(factory.AssignMember(factory.Name(name.Text), fieldName.Text, defaultValue)));
+                // Until then it holds a literal of its type where the type has no default of its own (a String).
+                defaultValue = nullable ? null : fieldType switch
+                {
+                    "String" => factory.StringLiteral(string.Empty),
+                    "Int" or "Int64" or "Int32" or "Int16" or "Int8" or "UInt64" or "UInt32" or "UInt16" or "UInt8" =>
+                        factory.IntLiteral(0),
+                    _ => null
+                };
+            }
             members.Add(new VariableDeclarationSyntax(
                 keyword: null,
                 fieldName,
@@ -914,6 +1021,8 @@ public sealed class FletExtensionLowerer
                 return null;
             case "intLiteral":
                 return factory.IntLiteral(template.IntegerValue);
+            case "name":
+                return factory.Name(template.Name!);
             case "stringTemplate":
             {
                 string? text = InterpolateTemplate(template.StringTemplate!, node);

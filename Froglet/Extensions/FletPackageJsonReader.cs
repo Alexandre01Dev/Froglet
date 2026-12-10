@@ -577,7 +577,7 @@ public static class FletPackageJsonReader
         string? kind = ReadString(element, "kind", errors, required: true, path: path, maxLength: FletPackageLimits.MaxIdentifierLength);
         if (kind is null)
             return null;
-        if (kind is not ("class" or "struct" or "global" or "function" or "expressionStatement" or "passthrough"))
+        if (kind is not ("class" or "struct" or "enum" or "global" or "function" or "expressionStatement" or "passthrough"))
         {
             errors.Add($"{path} has unknown lowering declaration kind '{kind}'");
             return null;
@@ -603,7 +603,23 @@ public static class FletPackageJsonReader
             handlers,
             ReadExpressionTemplate(element, "expression", errors, path, nesting: 0),
             passthrough,
-            ReadMetadata(element, errors, path));
+            ReadMetadata(element, errors, path),
+            ReadCaptureName(element, "forEach", errors, path),
+            ReadTemplateValue(element, "cases", errors, path),
+            ReadExpressionTemplate(element, "value", errors, path, nesting: 0));
+    }
+
+    /// <summary>A property naming a capture (<c>"forEach": "member"</c>), or null when absent or invalid.</summary>
+    private static string? ReadCaptureName(JsonElement element, string propertyName, Issues errors, string path)
+    {
+        string? name = ReadString(element, propertyName, errors, required: false, path: path,
+            maxLength: FletPackageLimits.MaxIdentifierLength);
+        if (name is not null && !FletPackageNames.IsIdentifier(name))
+        {
+            errors.Add(FletPackageCodes.InvalidIdentifier, $"{path} {propertyName} '{name}' must be an ASCII identifier");
+            return null;
+        }
+        return name;
     }
 
     private static List<FletHandlerReference>? ReadHandlerReferences(
@@ -681,7 +697,8 @@ public static class FletPackageJsonReader
                 name,
                 ReadBool(entry, "static"),
                 ReadBool(entry, "private"),
-                ReadExpressionTemplate(entry, "default", errors, path, nesting: 0)));
+                ReadExpressionTemplate(entry, "default", errors, path, nesting: 0),
+                ReadCaptureName(entry, "forEach", errors, path)));
         }
         return templates;
     }
@@ -767,6 +784,17 @@ public static class FletPackageJsonReader
                 return capture is null ? null : new FletExpressionTemplate(kind, Capture: capture);
             case "intLiteral":
                 return new FletExpressionTemplate(kind, IntegerValue: ReadLong(element, "value", errors, path));
+            case "name":
+            {
+                string? referenced = ReadString(element, "name", errors, required: true, path: path,
+                    maxLength: FletPackageLimits.MaxIdentifierLength);
+                if (referenced is not null && !FletPackageNames.IsIdentifier(referenced))
+                {
+                    errors.Add(FletPackageCodes.InvalidIdentifier, $"{path} name '{referenced}' must be an ASCII identifier");
+                    return null;
+                }
+                return referenced is null ? null : new FletExpressionTemplate(kind, Name: referenced);
+            }
             case "stringTemplate":
                 string? template = ReadString(element, "template", errors, required: true, path: path,
                     maxLength: FletPackageLimits.MaxTemplateLength);

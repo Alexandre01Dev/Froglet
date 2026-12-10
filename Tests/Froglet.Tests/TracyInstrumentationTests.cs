@@ -323,7 +323,7 @@ public sealed class TracyInstrumentationTests
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (string argument in arguments)
+        foreach (string argument in Froglet.Tiering.FletMsvcEnvironment.ArgumentsFor(file, arguments))
             info.ArgumentList.Add(argument);
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
             info.Environment[name] = value;

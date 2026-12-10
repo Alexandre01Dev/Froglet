@@ -46,6 +46,8 @@ internal static class BoundedProcess
     internal static (int ExitCode, string Output, string Error) Run(string file, IEnumerable<string> arguments,
         string directory, TimeSpan? timeout = null, IReadOnlyDictionary<string, string>? environment = null)
     {
+        // As frog does before starting a C compiler: the Visual C++ variables (INCLUDE, LIB), found by vswhere.
+        Froglet.Tiering.FletMsvcEnvironment.Ensure();
         ProcessStartInfo info = new(file)
         {
             WorkingDirectory = directory,
@@ -55,7 +57,7 @@ internal static class BoundedProcess
             StandardOutputEncoding = Utf8,
             StandardErrorEncoding = Utf8
         };
-        foreach (string argument in arguments)
+        foreach (string argument in Froglet.Tiering.FletMsvcEnvironment.ArgumentsFor(file, arguments))
             info.ArgumentList.Add(argument);
         if (environment is not null)
         {
