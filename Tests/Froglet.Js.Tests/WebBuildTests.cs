@@ -680,6 +680,8 @@ public sealed class WebBuildTests
     [InlineData("bind")]
     [InlineData("rect")]
     [InlineData("history")]
+    // std.ui's Style: what MOSS generates, a record of style functions (FLETC1501 natively before).
+    [InlineData("styles")]
     public async Task DomScript_RunsOnAPageAsJavaScriptWould(string name)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-dom-").FullName;
