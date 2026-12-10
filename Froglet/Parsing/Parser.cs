@@ -1446,7 +1446,22 @@ internal sealed partial class Parser
 
     private ParameterSyntax ParseParameter(bool externParameter = false)
     {
-        SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
+        // ref, clone and readonly, in any order; the compiler refuses more than one (FLET1622).
+        SyntaxToken? refKeyword = null;
+        SyntaxToken? cloneKeyword = null;
+        SyntaxToken? readonlyKeyword = null;
+        while (true)
+        {
+            if (Current.Kind == SyntaxKind.RefKeyword && refKeyword is null)
+                refKeyword = NextToken();
+            else if (Current.Kind == SyntaxKind.ReadonlyKeyword && readonlyKeyword is null)
+                readonlyKeyword = NextToken();
+            else if (cloneKeyword is null && Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "clone" &&
+                     Peek(1).Kind == SyntaxKind.IdentifierToken)
+                cloneKeyword = NextToken();
+            else
+                break;
+        }
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         ReportIfHidesState(identifier);
         SyntaxToken? colonToken = null;
@@ -1455,6 +1470,8 @@ internal sealed partial class Parser
         {
             colonToken = NextToken();
             type = ParseTypeReference();
+            if (readonlyKeyword is not null)
+                type = WrapInRead(readonlyKeyword, type);
         }
 
         SyntaxToken? countKeyword = null;
@@ -1475,7 +1492,16 @@ internal sealed partial class Parser
         }
 
         return new ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword,
-            countType);
+            countType, cloneKeyword, readonlyKeyword);
+    }
+
+    /// <summary><c>readonly e: T</c> is <c>e: Read&lt;T&gt;</c>: the type the rest of the compiler sees.</summary>
+    private static TypeReferenceSyntax WrapInRead(SyntaxToken readonlyKeyword, TypeReferenceSyntax type)
+    {
+        SyntaxToken name = new(SyntaxKind.IdentifierToken, readonlyKeyword.Position, "Read");
+        SyntaxToken less = new(SyntaxKind.LessToken, type.Span.Start, "<");
+        SyntaxToken greater = new(SyntaxKind.GreaterToken, Math.Max(type.Span.Start, type.Span.End - 1), ">");
+        return new TypeReferenceSyntax(name, less, [type], [], greater);
     }
 
     private TypeReferenceSyntax ParseTypeReference()

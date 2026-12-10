@@ -521,6 +521,7 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `List` | mutable ordered list | `[1, 2, 3]` |
 | `Map` | mutable ordered map | `{name: "Kat"}` |
 | `ReadList<T>`, `ReadMap<K, V>` | read-only views of a List or Map, erased to it at runtime (§8) | `ReadList<Int> view = items` |
+| `Read<T>` | deep read-only view of any value, erased to it at runtime (§6.2) | `fun show(readonly e: Entity)` |
 | `Set<T>` | mutable insertion-ordered hash set | `Set<String>()` |
 | `Deque<T>` | mutable double-ended queue (also the queue) | `Deque<Int>()` |
 | `PriorityQueue<T>` | mutable min-heap keyed by a numeric priority | `PriorityQueue<Job>()` |
@@ -733,6 +734,60 @@ Froglet has no `in` (read-only reference) parameter. Records are immutable and s
 already pass without a copy; only a large `struct` would gain from one, and a backend may pass a struct argument the
 callee never writes by address as an optimisation. Should `in` be added, it follows the same rules: never stored or
 returned, and it may not alias a `ref` argument of the same call (two `in` arguments may alias each other).
+
+### 6.2 Copies and Read-Only Views: `clone`, `deepClone`, `readonly`, `Read<T>`
+
+> Stage: implemented on 2026-12-10 in the C# compiler, on the VM, typed IL and native C; the web build runs them for
+> records, Lists and Maps (it has no classes yet). Not yet in CCMEL. The design and its open questions:
+> `Docs/froglet/copy-control.md`.
+
+Objects, Lists and Maps are passed by reference. Froglet never copies one behind the programmer's back; it offers
+three explicit ways to stop a callee from changing what the caller holds, each visible at the call or in the
+signature.
+
+**`value.clone()` and `value.deepClone()`.** The compiler writes them for every class, List, Map and record; nothing
+has to be declared. `clone()` is a shallow copy: a new object (of the same runtime class, a subclass included) or
+collection whose fields and elements are the same values as the original's, so nested objects are shared.
+`deepClone()` copies nested objects, Lists and Maps too, all the way down. Scalars, Strings, enums, newtypes and
+records without mutable parts are values already and are returned as they are; a `struct` is copied as any struct
+assignment is. A type the compiler cannot see into (`Any`, an untyped `List`, an interface with an implementer
+outside the program, a native handle) is `FLET1623`. A user method named `clone` or `deepClone` wins over the
+generated one.
+
+`deepClone()` copies a tree. Two references to one object become two copies, and a cycle is followed until it is
+more than 1 000 objects or records deep, where it stops with `FLET2013` rather than exhausting memory. A
+`deepClone()` inside a loop or a frame handler (`update`, `fixedUpdate`, a real-time event) is the warning
+`FLET1625`: it allocates as much as it copies, every time.
+
+**`clone` parameters.** `fun simuler(clone e: Entite)` gives the callee its own shallow copy, made on entry, so the
+caller's object is never changed and the signature says so. The caller writes nothing special. `clone` on a scalar,
+record, struct or untyped parameter is `FLET1624`.
+
+**`Read<T>` and `readonly` parameters.** `Read<T>` is a deep read-only view of a `T`: the same object, through a
+reference that cannot be used to change it. `fun afficher(readonly e: Entite)` is shorthand for
+`fun afficher(e: Read<Entite>)`; `Read<T>` is the spelling for variables, fields and return types.
+
+- A `T` converts implicitly to `Read<T>`, never back: `Read<Entite>` is not assignable to `Entite` or to `Any`
+  (`FLET1215`), except as an argument of `print`, `str`, `typeOf` and the other display functions.
+- The view is deep. A field read through a view is itself a view: `Read<Entite>`'s `armes: List<Arme>` reads as
+  `ReadList<Read<Arme>>`. `Read<List<E>>` is `ReadList<Read<E>>`, `Read<Map<K, V>>` is `ReadMap<K, Read<V>>`, and
+  `Read<S>` for a scalar or an immutable record is `S`. This unifies `Read` with the `ReadList` and `ReadMap` of §8.
+- Assigning a field through a view, or calling a mutating List or Map member, is `FLET1289`. A method may be called
+  through a view only if the compiler can see that it changes neither `this` nor anything reachable from it
+  (`FLET1621`); for a method that is overridden, every implementation must pass. Its result is read through a view
+  too.
+- `view.clone()` is `FLET1627` (the copy would share the nested objects the view protects); `view.deepClone()`
+  returns an owned `T`.
+- `ref`, `clone` and `readonly` are mutually exclusive on one parameter (`FLET1622`).
+- A view promises something about one reference, not about the object: the caller, or another reference, may still
+  change it, and the view sees the change.
+
+`Read<T>` costs nothing. It exists only in the checker: the bytecode, its type names and the generated C and IL are
+the same as for `T`, with no wrapper, allocation or indirection (`CopyControlTests`). Unlike `ref`, which lets the
+callee write the caller's storage, `readonly` makes the opposite promise and the compiler enforces it.
+
+When a function never changes an object, List or Map parameter, `frog check` hints `FLET1626` that it could be
+`readonly` (a build does not report hints; `FletCompilation.ReportHints` turns them on), except for overrides and interface implementations, whose signature is not their own.
 
 ## 7. Operators
 

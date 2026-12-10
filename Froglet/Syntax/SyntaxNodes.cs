@@ -695,9 +695,27 @@ public sealed class ParameterSyntax(
     SyntaxToken? equalsToken = null,
     ExpressionSyntax? defaultValue = null,
     SyntaxToken? countKeyword = null,
-    TypeReferenceSyntax? countType = null) : SyntaxNode
+    TypeReferenceSyntax? countType = null,
+    SyntaxToken? cloneKeyword = null,
+    SyntaxToken? readonlyKeyword = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.Parameter;
+
+    /// <summary>
+    /// The contextual <c>clone</c> before the name (<c>clone e: Entite</c>): the function receives its own shallow
+    /// copy of the argument, <c>e = e.clone()</c> on entry (docs/froglet/copy-control.md §2). Null otherwise.
+    /// </summary>
+    public SyntaxToken? CloneKeyword { get; } = cloneKeyword;
+
+    public bool IsClone => CloneKeyword is not null;
+
+    /// <summary>
+    /// The <c>readonly</c> before the name (<c>readonly e: Entite</c>), sugar for <c>e: Read&lt;Entite&gt;</c>: the
+    /// parser has already wrapped <see cref="Type"/> in <c>Read</c>. Null otherwise.
+    /// </summary>
+    public SyntaxToken? ReadonlyKeyword { get; } = readonlyKeyword;
+
+    public bool IsReadonly => ReadonlyKeyword is not null;
 
     public SyntaxToken Identifier { get; } = identifier;
 
@@ -727,7 +745,9 @@ public sealed class ParameterSyntax(
     public bool HasDefault => DefaultValue is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
-        RefKeyword?.Span.Start ?? Identifier.Span.Start,
+        Math.Min(RefKeyword?.Span.Start ?? int.MaxValue,
+            Math.Min(CloneKeyword?.Span.Start ?? int.MaxValue,
+                Math.Min(ReadonlyKeyword?.Span.Start ?? int.MaxValue, Identifier.Span.Start))),
         DefaultValue?.Span.End ?? CountType?.Span.End ?? Type?.Span.End ?? Identifier.Span.End);
 }
 
