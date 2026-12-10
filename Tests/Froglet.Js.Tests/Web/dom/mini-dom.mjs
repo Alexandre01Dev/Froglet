@@ -197,6 +197,13 @@ export class Element extends Node {
     focus() { this.ownerDocument._active = this; }
     blur() { if (this.ownerDocument._active === this) this.ownerDocument._active = null; }
     scrollIntoView() {}
+    set innerHTML(html) {
+        const parsed = parseHTML("<body><template>" + html + "</template></body>").documentElement.querySelector("template").content;
+        const adopt = n => { n.ownerDocument = this.ownerDocument; for (const c of n.childNodes) adopt(c); if (n instanceof HTMLTemplateElement) adopt(n.content); };
+        const nodes = [...parsed.childNodes];
+        nodes.forEach(adopt);
+        (this instanceof HTMLTemplateElement ? this.content : this).replaceChildren(...nodes);
+    }
     cloneNode(deep) {
         const e = this.ownerDocument.createElement(this.localName);
         e.attributes = this.attributes.map(a => ({ ...a }));

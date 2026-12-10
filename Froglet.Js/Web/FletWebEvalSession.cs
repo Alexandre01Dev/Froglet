@@ -18,6 +18,18 @@ namespace Froglet.Js.Web;
 /// <param name="PagePayload">The payload to post to the page on <see cref="FletWebEvalSession.Channel"/>.</param>
 public sealed record FletWebEvalStep(string? Answer, string? PagePayload);
 
+/// <summary>A hot reload prepared by <see cref="FletWebEvalSession.PrepareReload"/>: the payload to post, or why there is none.</summary>
+/// <param name="PagePayload">
+/// <c>{type: "reload", js, templates}</c>, to post to the page on <see cref="FletWebEvalSession.Channel"/>; null when the
+/// new source does not build.
+/// </param>
+/// <param name="Diagnostics">The dev build's diagnostics (its errors when <paramref name="PagePayload"/> is null).</param>
+public sealed record FletWebReloadStep(string? PagePayload, IReadOnlyList<Diagnostic> Diagnostics)
+{
+    /// <summary>Whether there is a payload to post.</summary>
+    public bool IsSuccess => PagePayload is not null;
+}
+
 /// <summary>
 /// The evaluation console of a web app in dev mode (Docs/froglet/web.md, "Dev eval"). The host (the Studio) keeps
 /// one session per running dev build (<c>frog build --target web --dev</c>, <see cref="FletWebCompiler.CompileFile(string, FletHost?, bool)"/>):
@@ -35,9 +47,10 @@ public sealed partial class FletWebEvalSession
 
     private const string EvalName = "__froglet_eval";
 
-    private readonly string _entry;
+    private string _entry;
     private readonly Func<FletHost> _host;
-    private readonly BytecodeModule _page;
+    private BytecodeModule _page;
+    private (string Entry, BytecodeModule Page)? _reloading;
     private readonly Dictionary<string, int> _functions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _globals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _records = new(StringComparer.Ordinal);
@@ -50,6 +63,14 @@ public sealed partial class FletWebEvalSession
         _entry = entry;
         _host = host;
         _page = page;
+        Index(page);
+    }
+
+    /// <summary>The page's names, which the expressions' compiled code is renamed to.</summary>
+    private void Index(BytecodeModule page)
+    {
+        foreach (Dictionary<string, int> names in new[] { _functions, _globals, _records, _enums, _classes })
+            names.Clear();
         for (int id = 0; id < page.Functions.Count; id++)
         {
             if (FunctionKey(page, id) is { } key)
@@ -144,11 +165,49 @@ public sealed partial class FletWebEvalSession
         return new FletWebEvalStep(null, new JsonObject { ["id"] = id?.DeepClone(), ["js"] = javaScript }.ToJsonString());
     }
 
-    /// <summary>The console's answer to the page's message on <see cref="Channel"/>.</summary>
+    /// <summary>
+    /// Hot reload (Docs/froglet/web.md, "Hot reload"): the dev build of <paramref name="newEntryPath"/> (the app's
+    /// entry, edited) as the payload <c>{type: "reload", js, templates}</c> to post to the page on <see cref="Channel"/>.
+    /// The page carries its stores' values over to the new module and answers on that channel
+    /// <c>{type: "reloaded", statePreserved, reason?}</c> (or <c>{type: "reloadFailed", reason}</c>), which
+    /// <see cref="Complete"/> takes: from a <c>reloaded</c> on, expressions are compiled against the new program.
+    /// </summary>
+    public FletWebReloadStep PrepareReload(string newEntryPath)
+    {
+        string entry = FletBuildTargets.ResolveSourceFile(Path.GetFullPath(newEntryPath), FletBuildTarget.Web);
+        FletWebCompilationResult built = FletWebCompiler.CompileFile(entry, _host(), dev: true);
+        if (!built.IsSuccess)
+            return new FletWebReloadStep(null, built.Diagnostics);
+        FletCompilationResult compiled = FletCompilation.Create(File.ReadAllText(entry), entry).Compile(_host());
+        if (!compiled.IsSuccess)
+            return new FletWebReloadStep(null, compiled.Diagnostics);
+        _reloading = (entry, compiled.Module!);
+        JsonObject templates = [];
+        foreach ((string id, string html) in built.Templates)
+            templates[id] = html;
+        string payload = new JsonObject { ["type"] = "reload", ["js"] = built.JavaScript, ["templates"] = templates }.ToJsonString();
+        return new FletWebReloadStep(payload, built.Diagnostics);
+    }
+
+    /// <summary>
+    /// The console's answer to the page's message on <see cref="Channel"/>. A hot reload's notice (a message with a
+    /// <c>type</c>: <c>reloaded</c>, <c>reloadFailed</c>) is given back as the page wrote it; after <c>reloaded</c> the
+    /// session names the new program (<see cref="PrepareReload"/>).
+    /// </summary>
     public string Complete(string pagePayload)
     {
         JsonObject answer = JsonNode.Parse(pagePayload) as JsonObject
             ?? throw new ArgumentException("The page's answer is not a JSON object.", nameof(pagePayload));
+        if (answer["type"]?.GetValue<string>() is { } type)
+        {
+            if (type == "reloaded" && _reloading is { } reloaded)
+            {
+                (_entry, _page) = reloaded;
+                Index(_page);
+            }
+            _reloading = null;
+            return pagePayload;
+        }
         JsonNode? id = answer["id"]?.DeepClone();
         string key = Key(id);
         _pending.Remove(key, out string? staticType);
