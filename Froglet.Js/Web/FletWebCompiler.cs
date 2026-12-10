@@ -134,6 +134,28 @@ public static class FletWebCompiler
 
             JsModuleContext context = new(module, host, typed);
             StringBuilder functions = new();
+            // FROGLET_JS_FUNCTION_MAP=<file>: each JS function's Froglet name and source (`f117<TAB>renderTree<TAB>file:line`),
+            // for reading a browser's profile of the web build, whose functions are named by number. The page is unchanged.
+            if (Environment.GetEnvironmentVariable("FROGLET_JS_FUNCTION_MAP") is { Length: > 0 } mapPath)
+            {
+                StringBuilder map = new();
+                foreach (int id in typed.Keys.Order())
+                {
+                    FletFunction f = module.Functions[id];
+                    Instruction first = module.Instructions[f.EntryPoint];
+                    string where = "?";
+                    if (first.SourceIndex >= 0 && first.SourceIndex < module.Sources.Count)
+                    {
+                        SourceText text = module.Sources[first.SourceIndex];
+                        int line = 0;
+                        while (line + 1 < text.LineCount && text.GetLineStart(line + 1) <= first.Span.Start)
+                            line++;
+                        where = text.FilePath + ":" + (line + 1).ToString(CultureInfo.InvariantCulture);
+                    }
+                    map.Append(JsFunctionEmitter.FunctionName(id)).Append('\t').Append(f.Name).Append('\t').Append(where).Append('\n');
+                }
+                File.WriteAllText(mapPath, map.ToString());
+            }
             foreach ((int id, TypedFunction function) in typed.OrderBy(entry => entry.Key))
             {
                 string? body = EmitBody(context, function, function.Function.EntryPoint, function.EndPoint, topLevel: false);
