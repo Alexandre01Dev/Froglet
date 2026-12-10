@@ -212,7 +212,8 @@ public sealed class FrogNativeBuilder(FrogNativeBuildOptions options) : IFrogNat
         bool libcxx = cxx is not null && cxxVersion is not null && FrogNativeTools.IsClang(cxxVersion) && !OperatingSystem.IsWindows();
 
         string include = Path.Combine(request.BuildDirectory, "include");
-        List<string> common = ["-O2", "-Wall", "-fPIC", "-ffile-prefix-map=" + folder + "=."];
+        // clang for MSVC refuses -fPIC, and a DLL needs none (as frog build --lib).
+        List<string> common = ["-O2", "-Wall", .. OperatingSystem.IsWindows() ? [] : (string[])["-fPIC"], "-ffile-prefix-map=" + folder + "=."];
         common.AddRange(request.Source.Defines.Select(define => "-D" + define));
         common.AddRange(["-I", folder, "-I", include]);
 

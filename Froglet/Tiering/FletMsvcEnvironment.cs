@@ -211,6 +211,55 @@ public static class FletMsvcEnvironment
         }
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> MsvcTargets =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// <paramref name="arguments"/> without the flags a C compiler targeting MSVC refuses or cannot satisfy: <c>-fPIC</c>
+    /// (clang: "unsupported option for target x86_64-pc-windows-msvc"; a DLL needs none) and <c>-lm</c> (the maths
+    /// are in the C runtime; the linker looks for an m.lib that does not exist), and, when it compiles a C or C++
+    /// source, with the C runtime's deprecations of getenv, strdup and the POSIX names turned off. Unchanged off Windows, for a MinGW
+    /// toolchain, and for anything not named like a C compiler (clang, clang++, gcc, g++, cc, c++), which is never
+    /// started to ask.
+    /// </summary>
+    public static IReadOnlyList<string> ArgumentsFor(string compiler, IEnumerable<string> arguments)
+    {
+        List<string> list = [.. arguments];
+        bool compiles = list.Any(argument => argument.EndsWith(".c", StringComparison.OrdinalIgnoreCase) ||
+                                             argument.EndsWith(".cpp", StringComparison.OrdinalIgnoreCase) ||
+                                             argument.EndsWith(".cc", StringComparison.OrdinalIgnoreCase));
+        if (!OperatingSystem.IsWindows() || !(compiles || list.Contains("-fPIC") || list.Contains("-lm")) || !TargetsMsvc(compiler))
+            return list;
+        list.RemoveAll(argument => argument is "-fPIC" or "-lm");
+        // The C runtime of MSVC deprecates getenv, strdup and the other POSIX names that portable C uses; under
+        // -Werror, that stops a build that is right everywhere else.
+        if (compiles)
+            list.InsertRange(0, ["-D_CRT_SECURE_NO_WARNINGS", "-D_CRT_NONSTDC_NO_WARNINGS"]);
+        return list;
+    }
+
+    /// <summary>Whether <paramref name="compiler"/> is a clang or gcc that targets MSVC (<c>-dumpmachine</c>), cached.</summary>
+    public static bool TargetsMsvc(string compiler)
+    {
+        string name = Path.GetFileNameWithoutExtension(compiler).ToLowerInvariant();
+        bool looksLikeCompiler = name is "cc" or "c++" || name.StartsWith("clang", StringComparison.Ordinal) ||
+                                 name.StartsWith("gcc", StringComparison.Ordinal) || name.StartsWith("g++", StringComparison.Ordinal) ||
+                                 name.EndsWith("-gcc", StringComparison.Ordinal) || name.EndsWith("-clang", StringComparison.Ordinal);
+        if (!OperatingSystem.IsWindows() || !looksLikeCompiler)
+            return false;
+        return MsvcTargets.GetOrAdd(compiler, static file =>
+        {
+            try
+            {
+                return RunAndRead(file, ["-dumpmachine"]).Contains("msvc", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                return false;
+            }
+        });
+    }
+
     private static string RunAndRead(string file, IReadOnlyList<string> arguments, bool rawArguments = false)
     {
         ProcessStartInfo info = new(file)

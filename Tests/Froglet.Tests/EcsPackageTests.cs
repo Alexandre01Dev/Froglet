@@ -656,7 +656,7 @@ public sealed class EcsPackageTests
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (string argument in arguments)
+        foreach (string argument in Froglet.Tiering.FletMsvcEnvironment.ArgumentsFor(file, arguments))
             info.ArgumentList.Add(argument);
         using Process process = Process.Start(info)
             ?? throw new InvalidOperationException($"'{file}' could not be started.");

@@ -241,7 +241,8 @@ internal static class FletNativeTier
         // two processes load the same mod at once.
         string partial = Path.Combine(directory, $"tier-{Environment.ProcessId}-{Guid.NewGuid():N}{extension}");
         (int exitCode, string output, string error) = Run(compiler,
-            [.. flags, "-I", directory, unit, "-o", partial, "-lm"], directory);
+            // libm is a library of its own on Linux; elsewhere the maths are in the C runtime (MSVC has no m.lib).
+            [.. flags, "-I", directory, unit, "-o", partial, .. OperatingSystem.IsWindows() ? [] : (string[])["-lm"]], directory);
         if (exitCode != 0 || !File.Exists(partial))
         {
             failure = $"The C compiler rejected the tiered unit ({Path.GetFileName(compiler)}, exit code " +

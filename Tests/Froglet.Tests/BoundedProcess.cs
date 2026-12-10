@@ -57,7 +57,7 @@ internal static class BoundedProcess
             StandardOutputEncoding = Utf8,
             StandardErrorEncoding = Utf8
         };
-        foreach (string argument in arguments)
+        foreach (string argument in Froglet.Tiering.FletMsvcEnvironment.ArgumentsFor(file, arguments))
             info.ArgumentList.Add(argument);
         if (environment is not null)
         {
