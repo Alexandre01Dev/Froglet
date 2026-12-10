@@ -1,6 +1,6 @@
-// project.pad — canon, the pack of Froglet Canon (lots 1 to 5). A pack carries no code: `frog add canon` adds each
+// project.pad — canon.all, the pack of Froglet Canon (lots 1 to 5). A pack carries no code: `frog add canon.all` adds each
 // member, and a program imports the members (`import canon.fs.{File};`), never the pack.
-pack canon {
+pack canon.all {
     version      = "0.1.0"
     froglet      = "0.1"
     description  = "Froglet Canon, the base library: text, paths, files, processes, command lines, logging, tests, mathematics, time, data formats, regular expressions, networking with TLS, HTTP and HTTPS, WebSockets, cryptography, compression, SQLite, PNG and JPEG pictures, localization and Future combinators, over the frogsys system layer"
