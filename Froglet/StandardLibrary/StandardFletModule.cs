@@ -135,10 +135,10 @@ public sealed class StandardFletModule : IFletModule
         double seconds = duration.AsFloat();
         if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds > TimeSpan.MaxValue.TotalSeconds / 2)
             return FletCallResult.Failure("FLET3002", "sleep needs a finite Duration.");
-        if (context.Runtime is not FletVirtualMachine runtime)
+        if (context.Runtime is not IFletTimerRuntime runtime)
         {
             return FletCallResult.Failure("FLET2028",
-                "sleep runs on the Froglet virtual machine; typed IL has no scheduler for async code.");
+                "sleep runs on a Froglet runtime that keeps timers: the virtual machine or a typed IL module.");
         }
 
         TimeSpan delay = seconds <= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(seconds);
@@ -150,13 +150,22 @@ public sealed class StandardFletModule : IFletModule
         ReadOnlySpan<FletValue> arguments)
     {
         FletValue callback = arguments[1];
-        if (callback.Kind != FletValueKind.Function || callback.AsClosure().Owner is not { } runtime)
-        {
-            return FletCallResult.Failure("FLET2028",
-                "then needs a function built by the Froglet virtual machine; async code does not run on typed IL.");
-        }
+        // A virtual machine's closure names its machine; a typed IL closure has none, and its module's execution
+        // context is the runtime of the call.
+        IFletTimerRuntime? runtime = callback.Kind != FletValueKind.Function
+            ? null
+            : callback.AsClosure().Owner ?? context.Runtime as IFletTimerRuntime;
+        if (runtime is null)
+            return FletCallResult.Failure("FLET2028", "then needs a function of the runtime that runs it.");
 
-        runtime.AttachContinuation(arguments[0].AsFuture(), callback);
+        try
+        {
+            runtime.AttachContinuation(arguments[0].AsFuture(), callback);
+        }
+        catch (InvalidOperationException exception) when (exception.Message.StartsWith("FLET2028", StringComparison.Ordinal))
+        {
+            return FletCallResult.Failure("FLET2028", exception.Message["FLET2028: ".Length..]);
+        }
         return FletCallResult.Success(FletValue.Null);
     }
 

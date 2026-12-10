@@ -50,6 +50,15 @@ a Future stays on the virtual machine, whose scheduler holds the continuations a
 
 **Estimate.** 4 to 6 days. Risk: medium (ordering between tiers, and the error paths of `await` inside `try`).
 
+**Done (2026-12-10, feat/il-futures).** The VM's own `FletFuture` serves both tiers. The four future opcodes call
+`IlDynamicOperations.Futures.cs`, whose execution context posts continuations to the host's scheduler, or to a queue
+of its own that each entry point drains (`Settle`, with `sleep`'s timers; FLET2031, FLET2032 as on the VM). The
+AsyncLowerer's closures are already plain functions, so no IL state machine was needed. The native `then` (a receiver
+typed Any) goes through `IFletTimerRuntime.AttachContinuation`. A merge whose stacks differ only in the source type of
+dynamic values (`a ?? f()` inside a `try`) no longer refuses. The std.actors, std.streams, host-clock and canon tests
+now compare IL with the VM (`AsyncLibraryTestKit.AssertVmAndIlPrint`), plus `AsyncIlTests`. FLETIL1407 remains only
+for workers: spawning one, or awaiting `join`, `send`, `receive` or `next` on a typed receiver, stays on the VM.
+
 ## 3. Futures on the C backend (native)
 
 **Today.** `CreateFuture`, `CompleteFuture` and `FutureThen` are refused by the C backend; an async export is refused

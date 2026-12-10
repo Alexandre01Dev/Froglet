@@ -50,7 +50,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void MapFilterAndTakeKeepTheOrderOfTheItems()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             fun main() {
                 var numbers = streamOf([1, 2, 3, 4, 5, 6, 7, 8]);
                 var even = filter(numbers, fun(n: Int) => n % 2 == 0);
@@ -69,7 +69,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void ASlowConsumerSuspendsTheProducer()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             var produced = 0;
             var consumed = 0;
             var widest = 0;
@@ -97,7 +97,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void BackpressureReachesThroughEveryStage()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             var produced = 0;
             fun main() {
                 var numbers = generate(fun(sink: Sink<Int>) {
@@ -124,7 +124,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void MapAsyncRunsAtMostItsConcurrencyAndKeepsTheOrder()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             var running = 0;
             var peak = 0;
             async fun slowSquare(n: Int): Int {
@@ -145,7 +145,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void MergeInterleavesItemsAsTheyComeAndEndsWhenAllHaveEnded()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Timed + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Timed + """
             fun main() {
                 var left = beats([Beat(value: "a", after: 10ms), Beat(value: "b", after: 20ms), Beat(value: "c", after: 20ms)]);
                 var right = beats([Beat(value: "x", after: 15ms), Beat(value: "y", after: 30ms)]);
@@ -160,7 +160,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void DebounceLetsThroughTheLastItemOfEachBurstOnceTheStreamIsQuiet()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Timed + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Timed + """
             fun main() {
                 var typing = beats([
                     Beat(value: "h", after: 0ms), Beat(value: "he", after: 10ms), Beat(value: "hel", after: 10ms),
@@ -180,7 +180,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void ThrottleLetsThroughOneItemPerIntervalAndDropsTheRest()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             fun main() {
                 var ticks = generate(fun(sink: Sink<Int>) {
                     for (i in 0..10) {
@@ -199,7 +199,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void AnErrorTravelsDownstreamAndStopsTheProducer()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             var produced = 0;
             fun main() {
                 var numbers = generate(fun(sink: Sink<Int>) {
@@ -228,7 +228,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void AProducerThatFailsEndsItsStreamWithItsError()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             fun main() {
                 var broken = generate(fun(sink: Sink<String>) {
                     await push(sink, "ok");
@@ -247,7 +247,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void CancellingAStreamStopsWhatProducesIt()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             import std.sync.{ Channel }
             var produced = 0;
             var ended = "";
@@ -284,7 +284,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void OperatorsRefuseImpossibleSettings()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             async fun same(n: Int): Int { return n; }
             try { var s = take(streamOf([1]), -1); } catch (error) { print(error.code, error.message); }
             try { var s = mapAsync(streamOf([1]), same, 0); } catch (error) { print(error.code, error.message); }
@@ -302,7 +302,7 @@ public sealed class StandardStreamsTests
     [Fact]
     public void AStreamFeedsAnActor()
     {
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(Imports + """
+        AsyncLibraryTestKit.AssertVmAndIlPrint(Imports + """
             import std.actors.{ ActorRef, Reply, spawn, send, call, answer }
             enum Total { Add(Int), Get(Reply<Int>) }
             async fun sum(total: Int, message: Total): Int {

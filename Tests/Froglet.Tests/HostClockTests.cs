@@ -218,8 +218,8 @@ public sealed class HostClockTests
     }
 
     [Fact]
-    public void AModuleThatSleepsStaysOnTheVirtualMachine() =>
-        AsyncLibraryTestKit.AssertIlRefusesForAsyncOnly("""
+    public void AModuleThatSleepsRunsOnTypedIl() =>
+        AsyncLibraryTestKit.AssertIlRuns("""
             fun main() { await sleep(1s); }
             main().detach();
             """);

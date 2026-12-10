@@ -141,18 +141,24 @@ public sealed class IlFallbackClassificationTests
     [Fact]
     public void CompileModule_RefusalOfEveryMode_IsLoweredOnce()
     {
-        // An async function is refused with or without the generated types, so the unrefined lowering is not
-        // run a second time only to refuse it again.
+        // A jump out of the function's body (matching the built-in Result against an Any subject) is refused with
+        // or without the generated types, so the unrefined lowering is not run a second time only to refuse it again.
         FletCompilationResult compilation = Compile(
             """
-            async fun ready(): Int { return 1; }
-            var result = ready();
+            fun inspect(value: Any): Int {
+                return match (value) {
+                    Result.Ok(_) => 1,
+                    Result.Err(_) => 0,
+                    _ => -1
+                };
+            }
+            var result = inspect(1);
             """);
 
         FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!).CompileModule();
 
         Assert.False(ilCompilation.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.AsyncUnsupported, ilCompilation.Reason!.Code);
+        Assert.Equal(FletIlFallbackCode.InvalidJumpTarget, ilCompilation.Reason!.Code);
         Assert.Equal(1, FletIlCompiler.LastCompilationPasses);
         Assert.Null(FletIlCompiler.LastRefinementFailure);
     }

@@ -52,7 +52,7 @@ public sealed class ActorExampleTests
     public void TheSupervisedRoomRestartsAfterItsGlitchAndKeepsServing()
     {
         string path = ExamplePath("supervised_room.flet");
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(File.ReadAllText(path), SupervisedTranscript, path);
+        AsyncLibraryTestKit.AssertVmAndIlPrint(File.ReadAllText(path), SupervisedTranscript, path);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class ActorExampleTests
     public void TheDebouncedRoomOnlySeesWhereEachDragEnds()
     {
         string path = ExamplePath("debounced_room.flet");
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm(File.ReadAllText(path), DebouncedTranscript, path);
+        AsyncLibraryTestKit.AssertVmAndIlPrint(File.ReadAllText(path), DebouncedTranscript, path);
     }
 
     private static string ExamplePath(string fileName)

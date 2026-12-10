@@ -2351,7 +2351,7 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
     public void CombinatorsWaitForAllTheFirstWithinATimeAndABoundedNumber()
     {
         canon.Harness();
-        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm("""
+        AsyncLibraryTestKit.AssertVmAndIlPrint("""
             import canon.concurrent.{withTimeout, all, settleAll, settled, first, Winner, mapLimited, retry, ConcurrentError, describeError, describeDuration};
 
             class Tally {
