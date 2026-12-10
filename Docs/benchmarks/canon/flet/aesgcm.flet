@@ -1,0 +1,15 @@
+// aesgcm_100mb: AES-256-GCM seal then open of 100 MiB (fixed key and nonce). The check is the opened length.
+import canon.crypto.{seal, open, Cipher};
+import canon.text.{repeat};
+import bench.{bench, hundredMegabytes};
+
+List<UInt8> data = hundredMegabytes();
+List<UInt8> key = toUtf8(repeat("k", 32));
+List<UInt8> nonce = toUtf8(repeat("n", 12));
+List<UInt8> none = [];
+bench("aesgcm_100mb", fun(): Int {
+    return match (seal(Cipher.Aes256Gcm, key, nonce, data, none)) {
+        Ok(sealed) => match (open(Cipher.Aes256Gcm, key, nonce, sealed, none)) { Ok(back) => back.length, Err(_) => -1 },
+        Err(_) => -2
+    };
+});

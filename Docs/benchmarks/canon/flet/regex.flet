@@ -1,0 +1,7 @@
+// regex10mb: the matches of `w9[0-9]{4} ` (written out) over about 10 MB of words. The check is their number.
+import canon.regex.{Regex, compileOrNull};
+import bench.{bench, words};
+
+String text = words(1450000, " ");
+Regex simple = compileOrNull("w9[0-9][0-9][0-9][0-9] ") ?? panic("pattern");
+bench("regex10mb", fun(): Int { return simple.findAll(text).length; });

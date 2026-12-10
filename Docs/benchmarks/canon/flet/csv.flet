@@ -1,0 +1,22 @@
+// csv100k: 100,000 lines of four fields parsed into rows. The check is the sum of the fields' lengths.
+include canon.data.csv as csv;
+import bench.{bench};
+
+List<String> lines = [];
+for (i in 0..100000) {
+    lines.add(str(i) + ",frog " + str(i) + "," + str(i * 7 % 1000) + "," + (if (i % 10 == 0) "ten" else "plain") + "\n");
+}
+String text = lines.join("");
+fun fieldLengths(rows: List<List<String>>): Int {
+    Int total = 0;
+    for (row in rows) {
+        for (field in row) {
+            total = total + field.length;
+        }
+    }
+    return if (rows.length == 100000) total else -2;
+}
+
+bench("csv100k", fun(): Int {
+    return match (csv.parse(text)) { Ok(rows) => fieldLengths(rows), Err(_) => -1 };
+});
