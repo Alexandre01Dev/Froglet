@@ -141,6 +141,133 @@ public sealed class DebugAdapterTests : IDisposable
         editor.Request("disconnect");
     }
 
+    /// <summary>
+    /// evaluate while paused answers in the evaluation console's shape (the web app's dev eval gives the same):
+    /// {id, ok, value, type, ms} beside DAP's result, {id, ok: false, error: {message, line, column}} beside DAP's error.
+    /// </summary>
+    [Fact]
+    public void Session_EvaluateAnswersInTheConsoleShape_WithALocal()
+    {
+        string file = Write("console.flet", """
+            record Point { x: Int, y: Int }
+            fun run(): Void {
+                var many: List<Int> = [];
+                var i = 0;
+                while (i < 30) {
+                    many.add(i);
+                    i += 1;
+                }
+                var p = Point(x: 1, y: 2);
+                print(many.length + p.x);
+            }
+            run();
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+        editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = file },
+            ["breakpoints"] = new JsonArray(new JsonObject { ["line"] = 10 })
+        });
+        editor.Request("configurationDone");
+        editor.WaitForEvent("stopped");
+        int frameId = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })
+            ["body"]!["stackFrames"]![0]!["id"]!.GetValue<int>();
+
+        JsonObject local = editor.Request("evaluate", new JsonObject
+        {
+            ["expression"] = "many.length + p.x", ["frameId"] = frameId, ["id"] = "a1"
+        })["body"]!.AsObject();
+        Assert.Equal("a1", local["id"]!.GetValue<string>());
+        Assert.True(local["ok"]!.GetValue<bool>());
+        Assert.Equal("31", local["value"]!.GetValue<string>());
+        Assert.Equal("Int", local["type"]!.GetValue<string>());
+        Assert.True(local["ms"]!.GetValue<double>() >= 0);
+        Assert.Equal("31", local["result"]!.GetValue<string>());
+        Assert.Equal(0, local["variablesReference"]!.GetValue<int>());
+
+        // `expr` stands for `expression`; a list is previewed as the console shows it.
+        JsonObject list = editor.Request("evaluate", new JsonObject { ["expr"] = "many", ["frameId"] = frameId, ["id"] = 2 })
+            ["body"]!.AsObject();
+        Assert.Equal(2, list["id"]!.GetValue<int>());
+        Assert.Equal("[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, … (+10)]",
+            list["value"]!.GetValue<string>());
+        Assert.Equal("List<Int>", list["type"]!.GetValue<string>());
+        Assert.True(list["variablesReference"]!.GetValue<int>() > 0);
+        JsonObject point = editor.Request("evaluate", new JsonObject { ["expression"] = "p", ["frameId"] = frameId })
+            ["body"]!.AsObject();
+        Assert.Equal("Point(x: 1, y: 2)", point["value"]!.GetValue<string>());
+
+        JsonObject failed = editor.Request("evaluate", new JsonObject
+        {
+            ["expression"] = "p.x +\n  p.missing", ["frameId"] = frameId, ["id"] = 3
+        }, expectSuccess: false)["body"]!.AsObject();
+        Assert.Equal(3, failed["id"]!.GetValue<int>());
+        Assert.False(failed["ok"]!.GetValue<bool>());
+        Assert.Contains("missing", failed["error"]!["message"]!.GetValue<string>());
+        Assert.Equal(2, failed["error"]!["line"]!.GetValue<int>());
+        Assert.Equal(3, failed["error"]!["column"]!.GetValue<int>());
+        Assert.NotNull(failed["error"]!["format"]);
+
+        JsonObject syntax = editor.Request("evaluate", new JsonObject
+        {
+            ["expression"] = "p.x + )", ["frameId"] = frameId
+        }, expectSuccess: false)["body"]!.AsObject();
+        Assert.False(syntax["ok"]!.GetValue<bool>());
+        Assert.Equal(1, syntax["error"]!["line"]!.GetValue<int>());
+        Assert.True(syntax["error"]!["column"]!.GetValue<int>() > 1);
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        editor.WaitForEvent("terminated");
+    }
+
+    /// <summary>A ref local shows the value behind it in Locals, written as the evaluation console writes values.</summary>
+    [Fact]
+    public void Session_LocalsShowTheValueBehindARef()
+    {
+        string file = Write("refs.flet", """
+            struct Cart {
+                Float total = 0.0;
+            }
+            fun report(ref c: Cart, ref n: Int): Void {
+                print(n);
+            }
+            fun run(): Void {
+                Cart cart = Cart();
+                cart.total = 40.0;
+                var count = 3;
+                report(ref cart, ref count);
+            }
+            run();
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+        editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = file },
+            ["breakpoints"] = new JsonArray(new JsonObject { ["line"] = 5 })
+        });
+        editor.Request("configurationDone");
+        editor.WaitForEvent("stopped");
+        int frameId = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })
+            ["body"]!["stackFrames"]![0]!["id"]!.GetValue<int>();
+        JsonArray scopes = editor.Request("scopes", new JsonObject { ["frameId"] = frameId })["body"]!["scopes"]!.AsArray();
+        JsonArray locals = editor.Variables(scopes[0]!["variablesReference"]!.GetValue<int>());
+        Dictionary<string, JsonNode> byName = locals.ToDictionary(local => local!["name"]!.GetValue<string>(), local => local!);
+        Assert.Equal("ref → Cart {total: 40.0}", byName["c"]["value"]!.GetValue<string>());
+        Assert.Equal("ref → 3", byName["n"]["value"]!.GetValue<string>());
+        // The value behind the ref expands as the value itself.
+        JsonArray fields = editor.Variables(byName["c"]["variablesReference"]!.GetValue<int>());
+        Assert.Equal("40.0", Assert.Single(fields)!["value"]!.GetValue<string>());
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        editor.WaitForEvent("terminated");
+    }
+
     [Fact]
     public void Session_FieldConditionStopsOnlyWhenTrue_AndBadConditionsAreReported()
     {
