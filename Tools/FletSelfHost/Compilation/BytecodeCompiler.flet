@@ -5452,18 +5452,44 @@ export class BytecodeCompiler {
                 }
                 for (index in order) {
                     ExpressionSyntax argument = call.arguments[index];
+                    Int argumentStart = this.instructions.length;
                     this.compileFunctionArgument(argument, index, parameters, declaringModule, typeArguments);
                     temporaries[index] = this.allocateTemporary("call-argument", this.inferExpressionType(argument));
                     this.emitStore(temporaries[index] as VariableSymbol, argument.span());
+                    this.respanDefaultArgument(call, index, parameters, argumentStart);
                 }
                 for (index in 0..temporaries.length) {
+                    Int loadStart = this.instructions.length;
                     this.emitLoad(temporaries[index] as VariableSymbol, call.arguments[index].span());
+                    this.respanDefaultArgument(call, index, parameters, loadStart);
                 }
                 return;
             }
         }
         for (index in 0..call.arguments.length) {
+            Int start = this.instructions.length;
             this.compileFunctionArgument(call.arguments[index], index, parameters, declaringModule, typeArguments);
+            this.respanDefaultArgument(call, index, parameters, start);
+        }
+    }
+
+    /// A default argument is the parameter's own constant, written where the function is declared, which may be
+    /// another module's source (`capacity: Int = 16` in std.streams): what it compiles to is placed at the call,
+    /// whose source the instructions name, so it carries the call's closing parenthesis as its span
+    /// (BytecodeCompiler.RespanDefaultArgument).
+    fun respanDefaultArgument(call: CallExpressionSyntax, index: Int, parameters: List<ParameterSyntax>, start: Int) {
+        if (index >= parameters.length) {
+            return;
+        }
+        // ReferenceEquals(call.Arguments[index], parameters[index].DefaultValue): syntax nodes declare no equals.
+        ExpressionSyntax? defaultValue = parameters[index].defaultValue;
+        if (defaultValue == null || call.arguments[index] != defaultValue) {
+            return;
+        }
+        TextSpan span = call.closeParenthesisToken.span();
+        for (at in start..this.instructions.length) {
+            Instruction old = this.instructions[at];
+            this.instructions[at] = Instruction(old.opCode, old.operand, old.operand2, span, old.sourceIndex);
         }
     }
 
