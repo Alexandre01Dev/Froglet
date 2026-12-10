@@ -61,14 +61,19 @@ public static class FletWebCompiler
     /// <summary>
     /// Compiles the file at <paramref name="path"/>, or its <c>.web.flet</c> variant when there is one beside it.
     /// </summary>
-    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null)
+    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null, string? entryFunction = null)
     {
         string resolved = FletBuildTargets.ResolveSourceFile(Path.GetFullPath(path), FletBuildTarget.Web);
-        return CompileSource(File.ReadAllText(resolved), resolved, host);
+        return CompileSource(File.ReadAllText(resolved), resolved, host, entryFunction);
     }
 
-    /// <summary>Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from.</summary>
-    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null)
+    /// <summary>
+    /// Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from. The module's top-level
+    /// code runs when it loads, then <paramref name="entryFunction"/> when one is named, as frog run --entry does on
+    /// the virtual machine, IL and native: a function called main is not called otherwise.
+    /// </summary>
+    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null,
+        string? entryFunction = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         host ??= CreateHost();
@@ -76,7 +81,8 @@ public static class FletWebCompiler
         FletCompilationResult compiled = compilation.Compile(host);
         if (!compiled.IsSuccess)
             return new FletWebCompilationResult(null, compiled.Diagnostics, [], filePath);
-        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree).Emit(compiled.Diagnostics);
+        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree, entryFunction)
+            .Emit(compiled.Diagnostics);
         return new FletWebCompilationResult(emitted.JavaScript, emitted.Diagnostics, emitted.Exports, emitted.SourcePath)
         {
             StringConstants = emitted.StringConstants,
@@ -87,7 +93,7 @@ public static class FletWebCompiler
         };
     }
 
-    private sealed class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree)
+    private sealed class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree, string? entryFunction = null)
     {
         private readonly List<Diagnostic> _diagnostics = [];
 
@@ -220,6 +226,18 @@ public static class FletWebCompiler
             output.Append(wrappers);
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
+            if (entryFunction is not null)
+            {
+                int entry = module.Functions.ToList().FindIndex(function => function.Name == entryFunction);
+                if (entry < 0 || !typed.ContainsKey(entry) || module.Functions[entry].ParameterCount != 0 ||
+                    module.Functions[entry].Captures.Count != 0)
+                {
+                    Report("FLETJS002", $"--entry names '{entryFunction}', which is not a function of this module " +
+                        "that takes no parameters.", 0, 0);
+                    return Failed();
+                }
+                output.Append(JsFunctionEmitter.FunctionName(entry)).Append("();\n");
+            }
             // A page's script (std.dom) hands the page runtime its table of listeners: the host's messages reach the
             // script's onMessage listener through it (froglet-page.js).
             if (context.Needs.Contains("fl"))
@@ -276,6 +294,7 @@ public static class FletWebCompiler
                     .Append("={n:").Append(JsText.Quote(module.GetDisplayTypeName(definition.Name)))
                     .Append(",a:new Set([").Append(string.Join(',', names.Select(JsText.Quote))).Append("])")
                     .Append(",f:()=>[").Append(string.Join(',', defaults)).Append(']')
+                    .Append(definition.IsStruct ? ",s:true" : "")
                     .Append(",m:{").Append(string.Join(',', methods)).Append("}};\n");
             }
             return output.ToString();

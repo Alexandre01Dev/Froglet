@@ -201,7 +201,7 @@ public sealed class FletBytecodeFileTests
         FletBytecodeFormatException refused = Assert.Throws<FletBytecodeFormatException>(
             () => FletBytecodeFile.Read(major, host));
         Assert.Equal("FLET6002", refused.Code);
-        Assert.Contains("format 2.0", refused.Message);
+        Assert.Contains($"format 2.{FletBytecodeFile.FormatMinor}", refused.Message);
 
         // A later minor version may add optional sections at the end: this reader skips them.
         byte[] minor = [.. bytes, 0x80 | 0x7F, 3, 1, 2, 3];
