@@ -121,8 +121,12 @@ const Rf=c=>{const g=(a,b)=>W.message(a,b);
 const j=x=>{try{x=JSON.parse(x)}catch{return}for(const[a,b]of Array.isArray(x)?x:[[x.channel,x.payload]])g(a,b)};
 //#end
 if(c=="none")return()=>{};
-//#if post
-if(c=="post"){const o=A("origin")||location.origin,p=parent!=window?parent:opener;addEventListener("message",e=>{const d=e.data;e.origin==o&&d&&d.froglet=="message"&&g(d.channel,d.payload)});return(a,b)=>p&&p.postMessage({froglet:"send",channel:a,payload:b},o)}
+//#if post frame
+// post: to the page around this page's iframe (or its opener), {froglet:"send"}; what it posts back, {froglet:"message"},
+// goes to the logic. frame:<id>: the other way, to the page of this page's iframe of that id, whose post sends come
+// back, only from that iframe's window. Both to and from the origin data-origin names, else this page's. LilyFrame's
+// FrogLight carries the same natively.
+if(c=="post"||c.startsWith("frame:")){const o=A("origin")||location.origin,f=c!="post",w=()=>f?D.getElementById(c.slice(6))?.contentWindow:parent!=window?parent:opener;addEventListener("message",e=>{const d=e.data;e.origin==o&&d?.froglet==(f?"send":"message")&&(!f||e.source&&e.source==w())&&g(d.channel,d.payload)});return(a,b)=>w()?.postMessage({froglet:f?"message":"send",channel:a,payload:b},o)}
 //#end
 //#if fetch
 // data-fetch-token="<header>": the token of the page's address (#token=…) goes in that header, to the page's own origin only.

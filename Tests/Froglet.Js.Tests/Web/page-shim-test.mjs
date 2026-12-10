@@ -283,6 +283,31 @@ check("a page's channel and registered effect", JSON.stringify(sent) === JSON.st
         { "data-route-pond": "none", "data-route-api": "none" });
     check("routes: two channels routed to one transport (none)", !logs.some(l => l.includes("message pond") || l.includes("message api")), logs);
 }
+// ───────────── frame:<id>: a host page's channel to the page of its iframe, and back (LilyFrame's FrogLight's too) ─────────────
+{
+    const posts = [], windowListeners = [];
+    const view = { postMessage: (message, origin) => posts.push([message, origin]) };
+    globalThis.addEventListener = (type, listener) => type === "message" && windowListeners.push(listener);
+    globalThis.location = { origin: "http://127.0.0.1:4000", href: "http://127.0.0.1:4000/" };
+    globalThis.froglet = undefined;
+    const frame = new El("iframe", { id: "vue" });
+    frame.contentWindow = view;
+    await open([frame], "data:text/javascript," + encodeURIComponent(
+        `export const start=()=>"send\\ttadpole\\tshow\\nsend\\tlost\\tx\\n";export const message=(c,p)=>"log\\tmessage "+c+" "+p+"\\n";`),
+        { "data-route-tadpole": "frame:vue", "data-route-lost": "frame:gone" });
+    check("frame: the routed channel goes to the iframe's window, of this page's origin",
+        JSON.stringify(posts) === JSON.stringify([[{ froglet: "message", channel: "tadpole", payload: "show" }, "http://127.0.0.1:4000"]]), posts);
+    check("frame: an id that names no iframe posts nothing", posts.length === 1 && !logs.some(l => l.includes("lost")), logs);
+    const hear = (source, origin, payload) => {
+        for (const listener of windowListeners) listener({ source, origin, data: { froglet: "send", channel: "pond", payload } });
+    };
+    hear({}, "http://127.0.0.1:4000", "spoof");
+    hear(view, "https://evil.example", "spoof");
+    check("frame: a post from another window or origin is not taken", !logs.some(l => l.includes("spoof")), logs);
+    hear(view, "http://127.0.0.1:4000", "ready");
+    check("frame: the iframe's post reaches the logic", logs.includes("log: message pond ready"), logs);
+    globalThis.froglet = undefined;
+}
 // ───────────── fetch token: the address's #token= in the header the script names, to the page's origin only ─────────────
 {
     const sent = [];
