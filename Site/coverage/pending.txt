@@ -76,6 +76,3 @@ history/tried-and-dropped
 changelog/index
 search
 contributing
-book/13-iterators
-book/15-ref
-book/16-clone-and-readonly
