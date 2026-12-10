@@ -1,0 +1,25 @@
+List<Int> scores = [3, 8, 1, 9, 4, 7];
+Int total = scores.filter(s -> s > 3).map(s -> s * 10).sum();
+print(total);
+List<Int> top = scores.filter(s -> s >= 7).take(2).collect();
+print(top);
+print(scores.any(s -> s == 0), scores.all(s -> s > 0));
+print(scores.find(s -> s % 2 == 0) ?? -1);
+var labelled = scores.enumerate().map((i, s) -> "${i}:${s}");
+print(labelled);
+print(scores.zip([10, 20, 30]).map((a, b) -> a * b).sum());
+print(range(0, 10).map(i -> i * i).sum());
+print(scores.count(), scores.min() ?? -1, scores.max() ?? -1, scores.fold(100, (acc, s) -> acc - s));
+print(scores.reduce((a, b) -> a + b) ?? -1);
+Map<String, Int> prices = {apple: 3, pear: 12, plum: 7};
+Map<String, Int> cheap = prices.filter((name, price) -> price < 10);
+print(cheap);
+List<Int> none = [];
+List<List<Int>> nested = [[1, 2], [3], none];
+print(nested.flatMap(l -> l).map(x -> x + 1).toList());
+print(scores.skip(2).take(3).toList(), scores.skipWhile(s -> s < 9).toList(), scores.takeWhile(s -> s != 1).toList());
+print([1, 2, 2, 3].toSet());
+var k = 5;
+scores.filter(s -> s > k).forEach(s -> print("big", s));
+fun double(x: Int): Int { return x * 2; }
+print(scores.map(double).sum());

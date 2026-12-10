@@ -1,0 +1,48 @@
+// §10.6: std.workers: spawn, join, joinBlocking, WorkerChannel, move, errors crossing.
+fun square(n: Int): Int { return n * n; }
+
+fun total(values: List<Int>): Int {
+    var sum = 0;
+    for (value in values) { sum = sum + value; }
+    return sum;
+}
+
+fun fail(why: String): Int { throw Error("WorkerFailed", why); }
+
+fun producer(channel: WorkerChannel<Int>, count: Int): Int {
+    for (i in 0..count) { channel.sendBlocking(i); }
+    channel.close();
+    return count;
+}
+
+async fun main(): Void {
+    List<Worker<Int>> workers = [];
+    for (i in 1..5) { workers.add(Worker.spawn(square, i)); }
+    var squares = [];
+    for (worker in workers) { squares.add(await worker.join()); }
+    print("squares", squares);
+
+    List<Int> numbers = [];
+    for (i in 1..101) { numbers.add(i); }
+    var summer = Worker.spawn(total, move numbers);
+    print("moved sum", await summer.join());
+
+    var failing = Worker.spawn(fail, "on purpose");
+    try {
+        await failing.join();
+    } catch (error) {
+        print("caught", error.code, error.message);
+    }
+
+    var channel = WorkerChannel<Int>(capacity: 4);
+    var sender = Worker.spawn(producer, channel, 10);
+    var received = 0;
+    for await (value in channel) { received = received + value; }
+    print("channel", received, await sender.join());
+
+    const factor = 3;
+    var lambda = Worker.spawn(fun(n: Int): Int => n * factor, 14);
+    print("lambda", lambda.joinBlocking());
+}
+
+main().detach();

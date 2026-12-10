@@ -162,7 +162,7 @@ public sealed class FletVmParityTests
         return PrepareSource(id, File.ReadAllText(path), path);
     }
 
-    private static (string Expected, string BytecodePath) PrepareSource(string id, string source, string? path = null)
+    internal static (string Expected, string BytecodePath) PrepareSource(string id, string source, string? path = null)
     {
         path ??= Path.Combine(Path.GetTempPath(), id + ".flet");
         StringWriter output = new();
@@ -226,7 +226,7 @@ public sealed class FletVmParityTests
     }
 
     /// <summary>Tools/FletVm compiled once by the typed IL tier; each program is a call of its runFile.</summary>
-    private sealed class PortOnIl
+    internal sealed class PortOnIl
     {
         private readonly StringWriter _output = new();
         private readonly FletIlCompiledModule _module;

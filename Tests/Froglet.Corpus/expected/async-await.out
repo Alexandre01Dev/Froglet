@@ -1,0 +1,12 @@
+before
+after
+first 42
+sum 14
+finally ran
+caught Broken: inside
+pending 1
+from 7
+then ok 10
+then err Nope
+lambda 42
+loop 3

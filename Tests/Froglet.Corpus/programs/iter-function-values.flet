@@ -1,0 +1,18 @@
+// Functions that are not written in the chain are called per step: named functions, variables, longer lambdas.
+fun square(x: Int): Int { return x * x; }
+fun isOdd(x: Int): Bool { return x % 2 == 1; }
+
+List<Int> xs = [1, 2, 3, 4, 5];
+print(xs.map(square).sum(), xs.filter(isOdd).collect());
+fun(Int): Int triple = fun(x: Int): Int { return x * 3; };
+print(xs.map(triple).collect());
+List<String> words = xs.map(fun(x: Int): String {
+    if (x % 2 == 0) {
+        return "even";
+    }
+    return "odd";
+}).collect();
+print(words);
+Int offset = 100;
+print(xs.fold(offset, (acc, x) -> acc + x * offset));
+print(xs.enumerate().filter((i, x) -> i != x).count(), xs.enumerate().all((i, x) -> x == i + 1));

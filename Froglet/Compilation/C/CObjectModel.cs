@@ -369,6 +369,9 @@ internal sealed partial class CObjectModel
     }
 
     /// <summary>The variable a closure's capture refers to: the function that owns the cell and its slot.</summary>
+    /// <summary>The owner a captured global's cell is named by: no function, and so no typed cell.</summary>
+    internal const int GlobalCellOwner = -1;
+
     internal (int Function, int Slot)? CaptureOwner(int functionId, int capture) =>
         _captureOwners.TryGetValue((functionId, capture), out (int Function, int Slot) owner) ? owner : null;
 
@@ -395,6 +398,8 @@ internal sealed partial class CObjectModel
     {
         get
         {
+            if (TypedBytecodeLowerer.GetCapturedGlobalSlots(_module).Count > 0)
+                return true;
             foreach ((int functionId, TypedFunction typed) in _functions)
             {
                 foreach (int slot in typed.Function.CapturedLocals)
@@ -439,6 +444,9 @@ internal sealed partial class CObjectModel
                     (int, int)? owner = captures[capture].Source switch
                     {
                         FletCaptureSource.Local => (outer, captures[capture].Slot),
+                        // A global a closure captures lives in a cell of its own (FletCCompiler.RenderGlobals),
+                        // which holds any value: the owner -1 has no typed cells.
+                        FletCaptureSource.Global => (GlobalCellOwner, captures[capture].Slot),
                         FletCaptureSource.Upvalue => CaptureOwner(outer, captures[capture].Slot),
                         _ => null
                     };
@@ -1275,6 +1283,19 @@ internal sealed partial class CObjectModel
                     $"Function value '{function.Name}' takes a ref parameter, which no unknown call can pass.");
                 return false;
             }
+            // A Result or an enum the function takes by value (a continuation's Result<T, Error>): its unbox
+            // tests the enum, the variant and each payload's contract, as the contract check would, and fails
+            // the call the same way.
+            if (CValueModel.TryGetCType(_module, typed.ParameterTypes[parameter]) is { } sumParameter &&
+                CValueModel.IsSumCType(sumParameter))
+            {
+                body.Append("    ").Append(sumParameter).Append(" p").Append(parameter).Append(" = ")
+                    .Append(sumParameter).Append("_unbox(").Append(argument).AppendLine(", status);");
+                body.AppendLine("    if (status->code != NULL)");
+                body.AppendLine("        return froglet_null();");
+                call.Append('p').Append(parameter).Append(", ");
+                continue;
+            }
             if (contract is not null)
             {
                 if (checks.TryRegister(contract) is not { } table)
@@ -1305,6 +1326,16 @@ internal sealed partial class CObjectModel
             }
 
             string? cType = CValueModel.TryGetCType(_module, typed.ParameterTypes[parameter]);
+            // An Error crosses as its value: the boxed Error, or the error-class instance, read back.
+            if (cType == CValueModel.ErrorCType)
+            {
+                body.Append("    ").Append(cType).Append(" p").Append(parameter).Append(" = froglet_error_unbox(")
+                    .Append(argument).AppendLine(", status);");
+                body.AppendLine("    if (status->code != NULL)");
+                body.AppendLine("        return froglet_null();");
+                call.Append('p').Append(parameter).Append(", ");
+                continue;
+            }
             string read = cType switch
             {
                 "FrogletValue" => argument,
@@ -1333,7 +1364,32 @@ internal sealed partial class CObjectModel
             "bool" => "froglet_from_bool(result)",
             _ => "?"
         };
-        if (box == "?" || CValueModel.TryGetByValueRecord(_module, typed.ReturnType) >= 0)
+        if (box == "?" && CValueModel.IsSumCType(returnCType))
+            box = $"{returnCType}_box(result, status)";
+        if (box == "?" && returnCType == CValueModel.ErrorCType)
+            box = "froglet_error_box(result, status)";
+        // A record of scalars comes back by value: a new cell holding its fields, as the virtual machine's record.
+        int returnRecord = CValueModel.TryGetByValueRecord(_module, typed.ReturnType);
+        if (returnRecord >= 0)
+        {
+            string cellType = CValueModel.RecordCellName(returnRecord);
+            body.Append("    ").Append(CValueModel.RecordValueName(returnRecord)).Append(" result = ").Append(call).AppendLine(";");
+            body.AppendLine("    if (status->code != NULL)");
+            body.AppendLine("        return froglet_null();");
+            body.Append("    FrogletValue boxed = froglet_record_new_bare(&")
+                .Append(CValueModel.RecordDefinitionName(returnRecord)).AppendLine(", status);");
+            body.AppendLine("    if (status->code != NULL)");
+            body.AppendLine("        return froglet_null();");
+            for (int field = 0; field < _module.Records[returnRecord].Fields.Count; field++)
+                body.Append("    ((").Append(cellType).Append(" *)froglet_as_record(boxed))->")
+                    .Append(CValueModel.RecordFieldName(field)).Append(" = result.")
+                    .Append(CValueModel.RecordFieldName(field)).AppendLine(";");
+            body.AppendLine("    return boxed;");
+            body.AppendLine("}");
+            builder.Append(body);
+            goto afterInvoke;
+        }
+        if (box == "?" || returnRecord >= 0)
         {
             reason = FletCFallbackReason.UnsupportedType(typed.ReturnType.DisplayName,
                 $"the result of the function value '{function.Name}'");
@@ -1352,6 +1408,7 @@ internal sealed partial class CObjectModel
         body.AppendLine("}");
         builder.Append(body);
 
+        afterInvoke:
         // The typed entry, where the function's own signature has one: the body with its cells.
         string typedEntry = "NULL";
         if (TryGetTypedSignature(_module, SignatureText(function)) is { } signature &&

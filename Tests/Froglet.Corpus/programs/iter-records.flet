@@ -1,0 +1,18 @@
+// Chains over records and Maps.
+record Player { name: String, score: Int, alive: Bool }
+
+List<Player> players = [
+    Player(name: "ana", score: 12, alive: true),
+    Player(name: "bo", score: 30, alive: false),
+    Player(name: "cy", score: 7, alive: true),
+    Player(name: "di", score: 25, alive: true)
+];
+print(players.filter(p -> p.alive).map(p -> p.score).sum());
+print(players.map(p -> p.name).collect());
+Player? best = players.filter(p -> p.alive).reduce((a, b) -> if (b.score > a.score) b else a);
+print(best?.name ?? "nobody");
+Map<String, Int> scores = players.map(p -> p.name).zip(range(0, 10)).collect();
+print(scores);
+Map<String, Int> stock = {apple: 3, pear: 0, plum: 7};
+print(stock.filter((name, count) -> count > 0).map((name, count) -> "${name}x${count}").collect());
+print(stock.count(), stock.any((name, count) -> count == 0), stock.fold(0, (acc, name, count) -> acc + count));

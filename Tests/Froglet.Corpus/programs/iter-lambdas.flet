@@ -1,0 +1,20 @@
+// Every lambda form a chain takes (FROGLET_SPEC.md §10): `->` short lambdas, blocks whose last expression is the
+// value, typed parameters, `fun(...) ->`, and the `=>` alias kept for older code.
+List<Int> scores = [1, 4, 2, 5, 3];
+print(scores.filter(s -> s > 3).map(s -> s * 10).sum());
+print(scores.filter(s -> (s > 3)).count());
+print(scores.map((s: Int) -> s + 1).sum());
+print(scores.fold(0, (total, s) -> total + s));
+print(scores.map(s -> { var doubled = s * 2; doubled + 1 }).toList());
+print(scores.filter(s -> { var doubled = s * 2; return doubled > 3; }).count());
+print(scores.filter(fun(s) -> s > 2).count());
+print(scores.filter(s => s > 2).count());
+print(scores.filter(fun(s) => s > 2).count());
+var area = fun(width: Int, height: Int) -> { var cells = width * height; cells };
+print(area(3, 4));
+var square = (x: Int) -> x * x;
+print(square(5));
+var zero = () -> 0;
+print(zero());
+Int k = 5;
+print(k - -1);

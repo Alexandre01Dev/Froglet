@@ -524,6 +524,9 @@ internal sealed partial class CFunctionEmitter(
         // The program's entry point is a tick of its own: it starts with the world's whole budget.
         if (IsEntryPoint)
             builder.AppendLine("#ifdef FROGLET_FUEL").AppendLine("    froglet_fuel_begin_tick();").AppendLine("#endif");
+        // Futures: the unit's Result variants, before any Future is made (FletCCompiler.RenderFutureHooks).
+        if (IsEntryPoint && programGlobals)
+            builder.AppendLine("    flet_futures_start();");
         builder.Append("    if (FROGLET_FUEL_SPENT(1) && froglet_fuel_out(status)) goto ").Append(EpilogueLabel).AppendLine(";");
 
 
@@ -707,6 +710,9 @@ internal sealed partial class CFunctionEmitter(
         // Strings, maps and slices: CFunctionEmitter.Strings.cs, .Maps.cs and .Slices.cs.
         if (TryEmitTextOrMapInstruction(index, instruction, state, depth, out reason) is { } textOrMap)
             return textOrMap;
+        // Futures: CFunctionEmitter.Futures.cs.
+        if (TryEmitFutureInstruction(index, instruction, state, depth, out reason) is { } future)
+            return future;
         switch (instruction.OpCode)
         {
             case OpCode.LoadConstant:
@@ -1403,6 +1409,23 @@ internal sealed partial class CFunctionEmitter(
         IlValueType source = Effective(state, depth);
         if (ConversionCanFail(source, element.SlotType))
         {
+            // A dynamic value into a list of references (List<ActorCell>, List<Future<Int>>): the list holds it as
+            // the value it is. The virtual machine stores it unchecked; natively a value the element type does
+            // not accept would later be read as something it is not, so its contract is checked first.
+            if (element.HoldsReferences && CValueModel.TryGetCType(module, source) == "FrogletValue" &&
+                objects is not null && element.ElementType.DynamicTypeName is { } elementType &&
+                checkTable(elementType) is { } table)
+            {
+                if (!TryPeek(state, depth, out string? dynamicRaw, out reason))
+                    return false;
+                _body.Append("    if (!").Append(objects.AcceptsExpression(elementType, table, dynamicRaw!)).AppendLine(") {");
+                _body.Append("        froglet_fail(status, \"FLET2005\", ")
+                    .Append(CStringLiteral($"List element expects '{elementType}'.")).AppendLine(");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                value = dynamicRaw;
+                return true;
+            }
             reason = UnsupportedList("a list element whose kind is only known at runtime");
             return false;
         }
@@ -1628,6 +1651,9 @@ internal sealed partial class CFunctionEmitter(
         {
             if (!TryGetNullableListAt(state, depth - 2, out element))
             {
+                if (IsDynamicValue(Effective(state, depth - 2)) &&
+                    CValueModel.TryGetCType(module, Effective(state, depth - 2)) == "FrogletValue")
+                    return TryEmitDynamicGetIndex(index, state, depth, out reason);
                 reason = UnsupportedList($"indexing into '{Effective(state, depth - 2).DisplayName}'");
                 return false;
             }
@@ -1652,6 +1678,19 @@ internal sealed partial class CFunctionEmitter(
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
             loanRoot, LoanRootAt(depth - 1));
         return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
+    }
+
+    /// <summary>
+    /// <c>receiver[index]</c> on a value only known at run time (Any, a gradual Deque): the runtime reads it as the
+    /// virtual machine's TryReadIndex does and hands back an owned dynamic value.
+    /// </summary>
+    private bool TryEmitDynamicGetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, depth - 2, IlValueType.Dynamic, out string? receiver, out reason) ||
+            !TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? position, out reason))
+            return false;
+        return TryStoreOwnedCall(index, depth - 2, $"froglet_dynamic_get_index({receiver}, {position}, status)",
+            out reason);
     }
 
     /// <summary>
@@ -1817,6 +1856,9 @@ internal sealed partial class CFunctionEmitter(
             // A List<T>? after a null test (`if (xs == null) return …; for (x in xs)`), as TryEmitGetIndex.
             if (!TryGetNullableListAt(state, listDepth, out element))
             {
+                if (IsDynamicValue(Effective(state, listDepth)) &&
+                    CValueModel.TryGetCType(module, Effective(state, listDepth)) == "FrogletValue")
+                    return TryEmitDynamicIteration(index, instruction, state, depth, listDepth, out reason);
                 reason = UnsupportedList($"iterating over '{Effective(state, listDepth).DisplayName}'");
                 return false;
             }
@@ -1878,6 +1920,82 @@ internal sealed partial class CFunctionEmitter(
         return TryPushElement(index, listDepth, list!, slot, element!, out reason);
     }
 
+    /// <summary>
+    /// A for loop over a value only known at run time (Any, a gradual collection): version, count and item come
+    /// from the runtime, which follows the virtual machine's TryGetCollectionState and its FLET2503/FLET2504.
+    /// </summary>
+    private bool TryEmitDynamicIteration(int index, Instruction instruction, FlowState state, int depth, int listDepth,
+        out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, listDepth, IlValueType.Dynamic, out string? collection, out reason))
+            return false;
+        if (instruction.OpCode == OpCode.GetIterationVersion)
+        {
+            ForgetSlot(listDepth);
+            return TryStoreStandardScalar(index, listDepth,
+                $"froglet_dynamic_iteration_version({collection}, status)", IntegerType, fails: true, out reason);
+        }
+        if (!TryStandardArgument(state, depth - 1, IntegerType, out string? version, out reason))
+            return false;
+        if (instruction.OpCode == OpCode.GetIterationCount)
+        {
+            ForgetSlot(listDepth);
+            return TryStoreStandardScalar(index, listDepth,
+                $"froglet_dynamic_iteration_count({collection}, {version}, status)", IntegerType, fails: true,
+                out reason);
+        }
+        if (instruction.OpCode != OpCode.GetIterationItem)
+        {
+            reason = UnsupportedList($"'{instruction.OpCode}' over '{Effective(state, listDepth).DisplayName}'");
+            return false;
+        }
+        if (!TryStandardArgument(state, depth - 2, IntegerType, out string? position, out reason))
+            return false;
+        return TryStoreOwnedCall(index, listDepth,
+            $"froglet_dynamic_iteration_item({collection}, {position}, {version}, status)", out reason);
+    }
+
+    /// <summary>A receiver only known at run time: a dynamic value the lowering did not type (Any, a gradual collection).</summary>
+    private bool IsDynamicReceiver(FlowState state, int depth) =>
+        IsDynamicValue(Effective(state, depth)) &&
+        CValueModel.TryGetCType(module, Effective(state, depth)) == "FrogletValue";
+
+    /// <summary><c>value.name</c> on a dynamic receiver, read by the runtime (froglet_dynamic_property).</summary>
+    private bool TryEmitDynamicProperty(int index, FlowState state, int depth, string name,
+        out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? receiver, out reason))
+            return false;
+        return TryStoreOwnedCall(index, depth - 1,
+            $"froglet_dynamic_property({receiver}, {CStringLiteral(name)}, " +
+            $"{CStringLiteral($"Type 'Null' has no property '{name}'.")}, status)", out reason);
+    }
+
+    /// <summary><c>receiver.name(arguments)</c> on a dynamic receiver, run by the runtime (froglet_dynamic_method).</summary>
+    private bool TryEmitDynamicMethod(int index, FlowState state, int depth, int receiverDepth, string name,
+        int arguments, out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, receiverDepth, IlValueType.Dynamic, out string? receiver, out reason))
+            return false;
+        string array = "NULL";
+        if (arguments > 0)
+        {
+            string[] values = new string[arguments];
+            for (int argument = 0; argument < arguments; argument++)
+            {
+                if (!TryStandardArgument(state, receiverDepth + 1 + argument, IlValueType.Dynamic, out string? value,
+                        out reason))
+                    return false;
+                values[argument] = value!;
+            }
+            // A compound literal: no declaration a goto could jump over.
+            array = $"(const FrogletValue[]){{ {string.Join(", ", values)} }}";
+        }
+        return TryStoreOwnedCall(index, receiverDepth,
+            $"froglet_dynamic_method({receiver}, {CStringLiteral(name)}, {array}, {arguments}, " +
+            $"{CStringLiteral($"Type 'Null' has no method '{name}'.")}, status)", out reason);
+    }
+
     private bool TryEmitListProperty(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -1890,6 +2008,8 @@ internal sealed partial class CFunctionEmitter(
         if (name is not ("length" or "last") || !TryGetListAt(state, depth - 1, out element) &&
             !(nullable = TryGetNullableListAt(state, depth - 1, out element)))
         {
+            if (IsDynamicReceiver(state, depth - 1))
+                return TryEmitDynamicProperty(index, state, depth, name, out reason);
             reason = UnsupportedList($"the property '{name}' on '{Effective(state, depth - 1).DisplayName}'");
             return false;
         }
@@ -2048,6 +2168,8 @@ internal sealed partial class CFunctionEmitter(
         {
             if (!TryGetNullableListAt(state, receiverDepth, out element))
             {
+                if (IsDynamicReceiver(state, receiverDepth))
+                    return TryEmitDynamicMethod(index, state, depth, receiverDepth, name, arguments, out reason);
                 reason = UnsupportedList($"the method '{name}' on '{Effective(state, receiverDepth).DisplayName}'");
                 return false;
             }
@@ -2397,6 +2519,15 @@ internal sealed partial class CFunctionEmitter(
         reason = null;
         string expectedName = module.Constants[instruction.Operand].AsString();
         IlValueType sourceType = Effective(state, depth - 1);
+        if (IsDynamicValue(sourceType) && FletTypeFacts.IsFutureTypeName(expectedName.TrimEnd('?')))
+        {
+            if (!TryDynamicOperand(state, depth - 1, out string? subject, out reason))
+                return false;
+            string test = expectedName.EndsWith('?')
+                ? $"(froglet_is_future({subject}) || {subject}.kind == FROGLET_NULL)"
+                : $"froglet_is_future({subject})";
+            return TryStore(index, depth - 1, test, IlValueType.Boolean, owned: false, out reason);
+        }
         if (!IsDynamicValue(sourceType) || checkTable(expectedName) is not { } table)
         {
             reason = FletCFallbackReason.UnsupportedOpCode(OpCode.TypeIs);
@@ -2422,6 +2553,23 @@ internal sealed partial class CFunctionEmitter(
         _body.AppendLine("    }");
     }
 
+    /// <summary>
+    /// Whether two spellings name one type: records written by their display name on one side and by their runtime
+    /// key (`record:23:41Doc.in.engine`, between the control characters U+001F and U+001E) or through a module
+    /// alias (`nm.NodeCall`) on the other. Every name that resolves to a record is replaced by that record's index,
+    /// so two records of one name in two modules stay two types.
+    /// </summary>
+    private bool SameTypeIgnoringRecordKeys(string left, string right)
+    {
+        string Normalize(string name) =>
+            System.Text.RegularExpressions.Regex.Replace(name.Replace(" ", "", StringComparison.Ordinal),
+                @"\x1F?record:\d+:\d+\x1E?[A-Za-z_][A-Za-z0-9_.]*|[A-Za-z_][A-Za-z0-9_.]*",
+                match => CValueModel.TryResolveRecordId(module, match.Value, out int record)
+                    ? $"#record{record}"
+                    : match.Value);
+        return string.Equals(Normalize(left), Normalize(right), StringComparison.Ordinal);
+    }
+
     private bool TryEmitTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2434,6 +2582,8 @@ internal sealed partial class CFunctionEmitter(
             reason = FletCFallbackReason.UnsupportedType(expectedName, "type check target");
             return false;
         }
+        if (IsDynamicValue(sourceType) && TryEmitFutureCheck(expectedName, state, depth, out reason) is { } futureCheck)
+            return futureCheck;
 
         // The null constant against a nullable contract passes whatever the contract's type: no table is needed,
         // even for a type the native runtime cannot test (`Map<String, Item>?`, a record field given null). So does a
@@ -2444,7 +2594,12 @@ internal sealed partial class CFunctionEmitter(
              sourceType.DynamicTypeName is { } staticName && !staticName.EndsWith('?') &&
              (CValueModel.TryGetListElement(module, staticName) is not null ||
               CValueModel.TryGetMapLayout(module, staticName) is not null) &&
-             module.GetDisplayTypeName(staticName) == module.GetDisplayTypeName(expectedName[..^1])))
+             module.GetDisplayTypeName(staticName) == module.GetDisplayTypeName(expectedName[..^1]) ||
+             // The same nullable collection type under its two spellings (`Map<String, Doc>?`, read from a field,
+             // against the contract `Map<String, record:23:41Doc.in.engine>?`): null or the same collection.
+             sourceType.DynamicTypeName is { Length: > 1 } nullableName && nullableName.EndsWith('?') &&
+             (FletTypeFacts.IsListType(nullableName[..^1]) || FletTypeFacts.IsMapType(nullableName[..^1])) &&
+             SameTypeIgnoringRecordKeys(nullableName, expectedName)))
         {
             if (!TryPeek(state, depth - 1, out string? nullValue, out reason))
                 return false;
@@ -2472,7 +2627,8 @@ internal sealed partial class CFunctionEmitter(
                 CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList) &&
                 // The same list type, whichever spelling of its element each side carries (`Diag`, the runtime key
                 // `record:2:2Diag`): a list of references is one C type for every element type.
-                (!nullableSource || module.GetDisplayTypeName(sourceName![..^1]) == module.GetDisplayTypeName(expectedName)))
+                (!nullableSource || module.GetDisplayTypeName(sourceName![..^1]) == module.GetDisplayTypeName(expectedName) ||
+                 SameTypeIgnoringRecordKeys(sourceName![..^1], expectedName)))
             {
                 if (nullableSource)
                 {
@@ -2484,7 +2640,7 @@ internal sealed partial class CFunctionEmitter(
             }
             if (sourceList is not null || !IsDynamicValue(sourceType))
             {
-                reason = UnsupportedList($"a runtime check against '{expectedName}'");
+                reason = UnsupportedList($"a runtime check against '{expectedName}' of a '{sourceType.DisplayName}'");
                 return false;
             }
         }
@@ -2525,7 +2681,8 @@ internal sealed partial class CFunctionEmitter(
         {
             if (checkTable(expectedName) is not { } table)
             {
-                reason = FletCFallbackReason.UnsupportedType(expectedName, "runtime type check");
+                reason = FletCFallbackReason.UnsupportedType(expectedName,
+                    $"runtime type check of a '{sourceType.DisplayName}'");
                 return false;
             }
 

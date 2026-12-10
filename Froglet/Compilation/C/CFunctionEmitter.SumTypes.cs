@@ -395,6 +395,11 @@ internal sealed partial class CFunctionEmitter
             return false;
         if (FletTypeFacts.IsTypeAssignableTo(sourceName, targetName))
             return false;
+        // The same type with its records named by key on one side and by name on the other, also across modules
+        // (`Map<String, Pos>` against `Map<String, (Pos's key, declared in another module)>`).
+        if (SameTypeIgnoringRecordKeys(sourceName, targetName) ||
+            (!sourceName.EndsWith('?') && SameTypeIgnoringRecordKeys(sourceName + "?", targetName)))
+            return false;
         // The same two spellings inside a collection: a `Map<String, Diag>?` field read into a parameter whose contract
         // names `Map<String, (Diag's runtime key)>?`. Compared as written, without the keys.
         string sourceDisplay = module.GetDisplayTypeName(sourceName);
