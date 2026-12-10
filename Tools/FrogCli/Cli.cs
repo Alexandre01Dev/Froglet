@@ -50,6 +50,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             return 0;
         }
 
+        // --page-reset=scoped (or FROGLET_PAGE_RESET=scoped): every MOSS sheet's page base resets only inside
+        // [data-lf-root], as if each said `page scoped`, for a site that embeds a Froglet component.
+        string? pageReset = _args.Value("page-reset") ?? Environment.GetEnvironmentVariable("FROGLET_PAGE_RESET");
+        if (pageReset is not (null or "scoped" or "global" or "sheet"))
+            throw new CliUsageException($"--page-reset '{pageReset}': scoped, global or sheet (each sheet says, the default).");
+        PageReset = pageReset ?? "sheet";
+
         string? command = _args.Command;
         if (command is null || command is "help" || _args.Flag("help"))
             return Help(command is null or "help" ? _args.Positionals.FirstOrDefault() : command);
@@ -1055,13 +1062,24 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
 internal sealed partial class Cli
 {
+    /// <summary>The MOSS page base this run asks for: --page-reset (scoped, global), else what each sheet says.</summary>
+    internal static string PageReset { get; private set; } = "sheet";
+
     /// <summary>
     /// The providers of the files a module includes by path: MOSS (<c>include "app.moss" as s;</c>) when frog was
     /// built with LilyFrame's MOSS compiler (Froglet.Moss; FROGLET_MOSS), none otherwise.
     /// </summary>
     internal static IReadOnlyList<IFletSourceModuleProvider> SourceModuleProviders() =>
 #if FROGLET_MOSS
-        [new Froglet.Moss.MossSourceModuleProvider()];
+        [new Froglet.Moss.MossSourceModuleProvider
+        {
+            PageReset = PageReset switch
+            {
+                "scoped" => Froglet.Moss.MossPageReset.Scoped,
+                "global" => Froglet.Moss.MossPageReset.Global,
+                _ => Froglet.Moss.MossPageReset.AsTheSheetSays,
+            },
+        }];
 #else
         [];
 #endif
