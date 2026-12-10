@@ -126,4 +126,76 @@ public sealed class ServerPageTests
         FletServerPageException refused = Assert.Throws<FletServerPageException>(() => Render(source, "Link", " JavaScript:alert(1)"));
         Assert.Contains("FLET3305", refused.Message);
     }
+
+    /// <summary>
+    /// On the virtual machine: an if among a component's children is shown again when the state it reads changes, as
+    /// one among an element's children is. (The server's DOM dispatches no event: the page does what the button's
+    /// listener does, then the flush its timer would run.)
+    /// </summary>
+    [Fact]
+    public void AnIfAmongAComponentsChildrenFollowsItsState()
+    {
+        const string source = """
+            include std.dom;
+            include std.ui;
+            store { open: Bool = false }
+            fun Box(children: List<Node>): Node { return <div id="box">{children}</div>; }
+            fun Direct(): Node { return <div id="direct">{if (open()) <p id="direct-on">on</p>}</div>; }
+            fun Wrapped(): Node { return <Box><span id="static">static</span>{if (open()) <p id="wrapped-on">on</p>}{if (!open()) <p id="wrapped-off">off</p>}</Box>; }
+            fun shown(root: Element): String {
+                String seen = "";
+                if (root.querySelector("#direct-on") != null) { seen = seen + "direct-on "; }
+                if (root.querySelector("#wrapped-on") != null) { seen = seen + "wrapped-on "; }
+                if (root.querySelector("#wrapped-off") != null) { seen = seen + "wrapped-off "; }
+                if (root.querySelector("#static") != null) { seen = seen + "static "; }
+                return seen;
+            }
+            export fun Toggled(): Node {
+                const root = <div><button id="toggle" onClick={fun(e: Event) { setOpen(!open()); }}>toggle</button><Direct/><Wrapped/></div>;
+                String log = shown(root);
+                setOpen(!open());
+                flush();
+                log = log + "| " + shown(root);
+                setOpen(!open());
+                flush();
+                log = log + "| " + shown(root);
+                return <section><pre>{log}</pre>{root}</section>;
+            }
+            """;
+        string html = Render(source, "Toggled");
+        Assert.Contains("<pre>wrapped-off static | direct-on wrapped-on static | wrapped-off static </pre>", html);
+        // The static child keeps its place before the holes, inside the component's element.
+        string box = html[html.IndexOf("id=\"box\"", StringComparison.Ordinal)..];
+        Assert.True(box.IndexOf("id=\"static\"", StringComparison.Ordinal) < box.IndexOf("id=\"wrapped-off\"", StringComparison.Ordinal), html);
+    }
+
+    /// <summary>
+    /// On the virtual machine: a for among a component's children that lists a store's field is listed again when the
+    /// field is set (then flushed, as the timer a write starts would).
+    /// </summary>
+    [Fact]
+    public void AForAmongAComponentsChildrenFollowsItsState()
+    {
+        const string source = """
+            include std.dom;
+            include std.ui;
+            store { items: List<String> = ["a"] }
+            fun Box(children: List<Node>): Node { return <div id="box">{children}</div>; }
+            fun Listed(): Node { return <Box><span id="static">static</span>{for (x in items()) <i class="item">{x}</i>}</Box>; }
+            export fun Listing(): Node {
+                const root = <div><Listed/></div>;
+                String log = root.textContent;
+                setItems(["a", "b"]);
+                flush();
+                log = log + "|" + root.textContent;
+                setItems(["c"]);
+                flush();
+                log = log + "|" + root.textContent;
+                return <section><pre>{log}</pre>{root}</section>;
+            }
+            """;
+        string html = Render(source, "Listing");
+        Assert.Contains("<pre>statica|staticab|staticc</pre>", html);
+        Assert.Contains("<div id=\"box\"><span id=\"static\">static</span><i class=\"item\">c</i>", html);
+    }
 }

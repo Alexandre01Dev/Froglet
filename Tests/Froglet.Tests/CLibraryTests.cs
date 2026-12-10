@@ -2495,6 +2495,51 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
             """.ReplaceLineEndings("\n"), BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// Natively, an if among a component's children follows its state as on the virtual machine and the web: the
+    /// library calls std.ui's fx_q (an effect that keeps the hole's place in the list the component receives), not
+    /// fx_kON (the value read once), and builds under the C compiler's checks. The page's DOM is its host's
+    /// (LilyFrame's): no host in these tests clones templates, so the clicks themselves are not run here.
+    /// </summary>
+    [Fact]
+    public void AnIfAmongAComponentsChildrenFollowsItsStateNatively()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        const string source = """
+            include std.dom;
+            include std.ui;
+            store { open: Bool = false }
+            fun Box(children: List<Node>): Node { return <div id="box">{children}</div>; }
+            fun Direct(): Node { return <div id="direct">{if (open()) <p id="direct-on">on</p>}</div>; }
+            fun Wrapped(): Node { return <Box><span id="static">static</span>{if (open()) <p id="wrapped-on">on</p>}{if (!open()) <p id="wrapped-off">off</p>}</Box>; }
+            export fun start() { document.body.append(<div><button id="toggle" onClick={fun(e: Event) { setOpen(!open()); }}>toggle</button><Direct/><Wrapped/></div>); }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, Path.Combine(Path.GetTempPath(), "page.fletx"), "page",
+            pageHost, out FletCompilationResult compilation, "page.fletx");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("page_start", library.ExportedSymbols);
+        // Every std.ui function is in the library: what tells is the calls, one per if among Wrapped's children.
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(library.Source!, @"\bflet_fx_q_\d+\((?!FrogletValue )"));
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK)
+                    return 1;
+                printf("created\n");
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        Assert.Equal("created", BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
     private const string TracePageSource = """
         include std.trace as trace;
 

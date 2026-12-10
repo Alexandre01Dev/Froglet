@@ -784,6 +784,76 @@ public sealed class FletxTests
         Assert.Contains("\"0\"", dumps[2]);
     }
 
+    /// <summary>The page of <see cref="AnIfAmongAComponentsChildren_FollowsItsState"/> and its VM and native twins.</summary>
+    internal const string IfAmongChildrenSource = """
+        include std.dom;
+        include std.ui;
+        store { open: Bool = false }
+        fun Box(children: List<Node>): Node { return <div id="box">{children}</div>; }
+        fun Direct(): Node { return <div id="direct">{if (open()) <p id="direct-on">on</p>}</div>; }
+        fun Wrapped(): Node { return <Box><span id="static">static</span>{if (open()) <p id="wrapped-on">on</p>}{if (!open()) <p id="wrapped-off">off</p>}</Box>; }
+        export fun App(): Node { return <div><button id="toggle" onClick={fun(e: Event) { setOpen(!open()); }}>toggle</button><Direct/><Wrapped/></div>; }
+        """;
+
+    /// <summary>
+    /// An if among a component's children is shown again when the state it reads changes, as one among an element's
+    /// children is: the list the component receives holds a place for it.
+    /// </summary>
+    [Fact]
+    public async Task AnIfAmongAComponentsChildren_FollowsItsState()
+    {
+        string output = await RunApplication(new() { ["app.fletx"] = IfAmongChildrenSource },
+            """[{"dump": true}, {"event": "click", "target": "#toggle"}, {"advance": 0}, {"dump": true}, {"event": "click", "target": "#toggle"}, {"advance": 0}, {"dump": true}]""");
+
+        string[] dumps = output.Split("dump:\n");
+        Assert.Equal(4, dumps.Length);
+        (bool Direct, bool On, bool Off, bool Static) Shown(string dump) => (
+            dump.Contains("id=\"direct-on\"", StringComparison.Ordinal),
+            dump.Contains("id=\"wrapped-on\"", StringComparison.Ordinal),
+            dump.Contains("id=\"wrapped-off\"", StringComparison.Ordinal),
+            dump.Contains("id=\"static\"", StringComparison.Ordinal));
+        Assert.Equal((false, false, true, true), Shown(dumps[1]));
+        Assert.Equal((true, true, false, true), Shown(dumps[2]));
+        Assert.Equal((false, false, true, true), Shown(dumps[3]));
+        // The static child keeps its place before the holes, inside the component's element.
+        string box = dumps[3][dumps[3].IndexOf("id=\"box\"", StringComparison.Ordinal)..];
+        Assert.True(box.IndexOf("id=\"static\"", StringComparison.Ordinal) < box.IndexOf("id=\"wrapped-off\"", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A for among a component's children that lists a store's field is listed again when the field changes: its
+    /// items are a hole that follows its state, as an if there is.
+    /// </summary>
+    [Fact]
+    public async Task AForAmongAComponentsChildren_FollowsItsState()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+                include std.ui;
+                store { items: List<String> = ["a"] }
+                fun Box(children: List<Node>): Node { return <div id="box">{children}</div>; }
+                fun more() {
+                    if (items().length == 1) { setItems(["a", "b"]); } else { setItems(["c"]); }
+                }
+                fun Listed(): Node { return <Box><span id="static">static</span>{for (x in items()) <i id={"item-" + x}>{x}</i>}</Box>; }
+                export fun App(): Node { return <div><button id="more" onClick={fun(e: Event) { more(); }}>more</button><Listed/></div>; }
+                """
+        }, """[{"dump": true}, {"event": "click", "target": "#more"}, {"advance": 0}, {"dump": true}, {"event": "click", "target": "#more"}, {"advance": 0}, {"dump": true}]""");
+
+        string[] dumps = output.Split("dump:\n");
+        Assert.Equal(4, dumps.Length);
+        string Items(string dump) => string.Concat(new[] { "a", "b", "c" }
+            .Where(x => dump.Contains("id=\"item-" + x + "\"", StringComparison.Ordinal)));
+        Assert.Equal("a", Items(dumps[1]));
+        Assert.Equal("ab", Items(dumps[2]));
+        Assert.Equal("c", Items(dumps[3]));
+        // The static child keeps its place before the items, inside the component's element.
+        string box = dumps[3][dumps[3].IndexOf("id=\"box\"", StringComparison.Ordinal)..];
+        Assert.True(box.IndexOf("id=\"static\"", StringComparison.Ordinal) < box.IndexOf("id=\"item-c\"", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AStoreField_SetToTheValueItHolds_RunsNothing()
     {
