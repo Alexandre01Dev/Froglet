@@ -425,6 +425,33 @@ To run it: copy `Tests/Froglet.Js.Tests/Web/bench/` outside the repository, then
 `node build.mjs <the site-web folder of the counter>`. Then run `node serve.mjs site 8766`, open
 `http://localhost:8766/harness.html` in a Chromium started with the flags above, and run `node summary.mjs`.
 
+## Dev eval: the evaluation console
+
+The Studio's Run console evaluates a Froglet expression in a running web app, as `frog debug` evaluates one in a
+paused program, with one shape for both.
+
+- **Request** (host to app): `{id, expr, scope?}`. `scope` is `"global"` (the entry module, by default) or the name of
+  a screen or a store: the file name of one of the app's modules (`counter` for `counter.fletx`), whose private
+  variables and store fields are then in scope (`count()`).
+- **Answer**: `{id, ok: true, value, type, ms}`, or `{id, ok: false, error: {message, line, column}}` with the position
+  inside the expression (1, 1 for a failure at run time). `value` is written by `FletValuePreview` (Froglet/Debugging):
+  at most 4 KB, 20 elements or fields of a collection or record then `… (+N)`, 4 levels deep. `type` is the static
+  type, or the runtime one when the static type is `Any`. `ms` is the evaluation's time.
+- **Dev build only.** `frog build --target web --dev` (`FletWebCompiler.CompileFile(path, host, dev: true)`) keeps every
+  function, record and enum and the whole runtime, and appends `froglet-dev.js`: `$ev` (a direct `eval` inside the
+  module, so it sees the module's variables) and the agent listening on the channel `froglet.eval`. A build without
+  `--dev` contains none of it (no `eval`, no agent, no compiler: the expression is compiled by the host).
+- **The host's part**: `FletWebEvalSession.Open(entry)` once per running dev build. `Prepare(request)` compiles the
+  expression with the real compiler, as a function appended to the scope's module, then renames the compiled
+  JavaScript's functions, globals and definitions to the page's (by name and declaring file). It answers at once
+  (a compile error) or gives the payload `{id, js}` to post to the page on `froglet.eval`. The page answers on the
+  same channel with the value bounded as a tree; `Complete(payload)` formats it into the answer.
+- **`frog debug`**: DAP's `evaluate` while paused keeps `result`, `type`, `variablesReference`, and adds `id` (the
+  argument `id`, else the request's `seq`), `ok`, `value` and `ms` to its body. A failure keeps DAP's error response
+  (`success: false`, `body.error.format`) and adds `id` and `ok: false` to the body and `message`, `line`, `column` to
+  `body.error`. `expr` is accepted for `expression`; `scope` is the stopped frame. The debugger still refuses calls and
+  assignments; the web console runs them.
+
 ## Tests
 
 - `Tests/Froglet.Js.Tests/WebBuildTests.cs`:

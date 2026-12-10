@@ -6,17 +6,17 @@ async fun tick(name: String, delay: Duration): Void {
 
 async fun main(): Void {
     var started = now();
-    var slow = tick("slow", 30ms);
+    var slow = tick("slow", 150ms);
     var fast = tick("fast", 5ms);
-    var same1 = tick("same-1", 15ms);
-    var same2 = tick("same-2", 15ms);
+    var same1 = tick("same-1", 60ms);
+    var same2 = tick("same-2", 60ms);
     var never = sleep(1s);
     print("cancelled", never.cancel(), never.cancel());
     await slow;
     await fast;
     await same1;
     await same2;
-    print("waited", now() - started >= 30ms);
+    print("waited", now() - started >= 150ms);
     await sleep(0s);
     print("zero sleep done");
 }

@@ -1,0 +1,38 @@
+// deepClone copies a tree: a cycle stops with FLET2013, the same way on every backend.
+class Noeud {
+    var nom: String = "";
+    var parent: Noeud? = null;
+    var enfants: List<Noeud> = [];
+}
+
+var racine = Noeud();
+racine.nom = "racine";
+var feuille = Noeud();
+feuille.nom = "feuille";
+racine.enfants.add(feuille);
+
+// a tree without back links is copied
+var copie = racine.deepClone();
+copie.enfants[0].nom = "autre";
+print(racine.enfants[0].nom, copie.enfants[0].nom);
+
+// a chain of 300 objects is 300 levels: within the bound
+var chaine = Noeud();
+var courant = chaine;
+for (i in 0..300) {
+    var suivant = Noeud();
+    courant.enfants.add(suivant);
+    courant = suivant;
+}
+var chaine2 = chaine.deepClone();
+print(chaine2.enfants.length);
+
+// a back link makes a cycle
+feuille.parent = racine;
+try {
+    racine.deepClone();
+    print("pas d'erreur");
+} catch (erreur) {
+    print(erreur.code);
+    print(erreur.message);
+}

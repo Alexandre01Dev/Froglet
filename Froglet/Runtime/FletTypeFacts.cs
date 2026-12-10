@@ -116,7 +116,7 @@ public static partial class FletTypeFacts
     // rejected on length, cost less than building any set.
     private static readonly string[] NamedBuiltInTypes =
         [Any, Null, Bool, Number, String, List, Map, Optional, Void, Error, Disposable, Duration, Angle, Length, LengthUnit,
-            ReadList, ReadMap, Pointer];
+            ReadList, ReadMap, Read, Pointer];
 
     /// <summary>
     /// Gets every built-in type name a source file can write in a type position without declaring it.
@@ -139,7 +139,7 @@ public static partial class FletTypeFacts
     public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
     {
         List or Optional or Set or Deque or PriorityQueue or PersistentList or SortedSet or SlotMap or ReadList or
-            Future or Worker or WorkerChannel => 1,
+            Read or Future or Worker or WorkerChannel => 1,
         Map or Result or PersistentMap or SortedMap or ReadMap => 2,
         _ => 0
     };
@@ -544,7 +544,7 @@ public static partial class FletTypeFacts
         return false;
     }
 
-    private static bool TryGetGenericArguments(
+    internal static bool TryGetGenericArguments(
         string typeName,
         string genericTypeName,
         int expectedCount,

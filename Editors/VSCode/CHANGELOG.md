@@ -4,6 +4,15 @@
 
 Released with frog 0.1.2 (the 0.1.1 release carried 0.9.0). Everything under "Unreleased" below ships in it.
 
+## Unreleased
+
+- Run natively and build for the web. **Run Froglet File** offers Native (C, release), Native (C, dev build) and
+  Web, through `frog run --native [--dev]` and `frog build --target web`, also where the engine's Core runs VM and IL.
+  Launch configurations take `"backend": "vm" | "il" | "native" | "web"` (and `"profile"`, `"entry"`, `"args"`):
+  `frog debug` runs the non-VM backends through `frog` without the debugger, with the native build as a progress
+  notification. The Run and Debug view lists the active file on every backend. The same adapter serves JetBrains
+  (LSP4IJ) and Neovim (nvim-dap).
+
 ## Unreleased (before 0.9.5)
 
 - New command **Pond: Open Graph to the Side**, with a button in a Froglet file's title bar: Tadpole, pond's graph,

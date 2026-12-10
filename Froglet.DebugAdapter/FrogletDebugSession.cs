@@ -22,8 +22,9 @@ namespace Froglet.DebugAdapter;
 /// questions about the stop (stack, variables, watches) by reading the stopped state.
 /// </para>
 /// <para>
-/// The program always runs on the VM, the reference tier: the IL and native C tiers have no debugger hooks, so a
-/// launch says so in the debug console rather than silently changing tier.
+/// The debugger runs the program on the VM, the reference tier: the IL and native C tiers have no debugger hooks.
+/// A launch that names another <c>"backend"</c> (il, native, web) runs it through <c>frog</c> instead, without
+/// breakpoints (<see cref="BackendLaunch"/>), so every editor gets the same Run targets from this one adapter.
 /// </para>
 /// </remarks>
 public sealed class FrogletDebugSession
@@ -43,6 +44,9 @@ public sealed class FrogletDebugSession
     private Thread? _programThread;
     private volatile bool _terminating;
     private bool _exitSent;
+    private bool _clientReportsProgress;
+    private BackendLaunch? _backendLaunch;
+    private BackendProcess? _backendProcess;
 
     /// <summary>Creates a session over two streams, usually the process's standard input and output.</summary>
     public FrogletDebugSession(Stream input, Stream output)
@@ -53,6 +57,12 @@ public sealed class FrogletDebugSession
 
     /// <summary>A writer to the editor's debug console, for messages from the adapter itself.</summary>
     public TextWriter Console { get; }
+
+    /// <summary>
+    /// The command that runs <c>frog</c>, for a launch on the IL, native or web backend: this process's own by
+    /// default (<see cref="BackendLaunch.CurrentFrog"/>). Tests put another program here.
+    /// </summary>
+    public IReadOnlyList<string> FrogCommand { get; set; } = BackendLaunch.CurrentFrog();
 
     /// <summary>
     /// Runs the adapter on standard input and output. Anything else that writes to the console would corrupt the
@@ -102,6 +112,7 @@ public sealed class FrogletDebugSession
             case "initialize":
                 _linesStartAt1 = arguments["linesStartAt1"]?.GetValue<bool>() ?? true;
                 _columnsStartAt1 = arguments["columnsStartAt1"]?.GetValue<bool>() ?? true;
+                _clientReportsProgress = arguments["supportsProgressReporting"]?.GetValue<bool>() ?? false;
                 _channel.SendResponse(request, Capabilities());
                 return true;
             case "launch":
@@ -120,7 +131,11 @@ public sealed class FrogletDebugSession
             case "threads":
                 _channel.SendResponse(request, new JsonObject
                 {
-                    ["threads"] = new JsonArray(new JsonObject { ["id"] = ThreadId, ["name"] = "Froglet (VM)" })
+                    ["threads"] = new JsonArray(new JsonObject
+                    {
+                        ["id"] = ThreadId,
+                        ["name"] = _backendLaunch is null ? "Froglet (VM)" : $"Froglet ({BackendName(_backendLaunch.Backend)})"
+                    })
                 });
                 return true;
             case "stackTrace":
@@ -222,6 +237,18 @@ public sealed class FrogletDebugSession
             return;
         }
 
+        if (!BackendLaunch.TryParseBackend(arguments["backend"]?.GetValue<string>(), out LaunchBackend backend,
+                out string? backendProblem))
+        {
+            _channel.SendError(request, backendProblem!);
+            return;
+        }
+        if (backend != LaunchBackend.Vm)
+        {
+            LaunchOnBackend(request, arguments, target!, backend);
+            return;
+        }
+
         DapOutputWriter stdout = new(_channel, "stdout");
         DapOutputWriter stderr = new(_channel, "stderr");
         LaunchedProgram? launched = LaunchedProgram.Compile(target!, stdout, stderr, Console,
@@ -249,6 +276,7 @@ public sealed class FrogletDebugSession
             FletDebugger debugger = new(launched.Module);
             debugger.Stopped += OnStopped;
             debugger.Output += text => Console.Write(text);
+            debugger.BreakpointChanged += OnBreakpointChanged;
             if (arguments["stopOnEntry"]?.GetValue<bool>() ?? false)
                 debugger.StopOnEntry();
             launched.Machine.AttachDebugger(debugger);
@@ -267,6 +295,95 @@ public sealed class FrogletDebugSession
         _programThread = new Thread(RunProgram) { IsBackground = true, Name = "Froglet VM" };
         _programThread.Start();
     }
+
+    /// <summary>
+    /// A launch on the IL, native or web backend: <c>frog</c> runs it as a child process once the editor has sent
+    /// its configuration. The debugger hooks are the VM's, so this launch only runs the program.
+    /// </summary>
+    private void LaunchOnBackend(JsonObject request, JsonObject arguments, LaunchTarget target, LaunchBackend backend)
+    {
+        string? profile = arguments["profile"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+        if (profile is not (null or "" or "release" or "dev"))
+        {
+            _channel.SendError(request, $"Unknown profile '{profile}': release (-O2, the default) or dev (-O1, a faster build).");
+            return;
+        }
+        List<string> programArguments = [];
+        if (arguments["args"] is JsonArray list)
+            programArguments.AddRange(list.Select(item => item?.ToString() ?? ""));
+        // A project runs from its folder with no file, so frog runs its startup entry (function or event) too.
+        bool project = target.ProjectDirectory is not null;
+        BackendLaunch launch = new(backend,
+            project ? null : target.EntryFile,
+            target.ProjectDirectory ?? Path.GetDirectoryName(target.EntryFile)!,
+            profile == "dev",
+            arguments["entry"]?.GetValue<string>(),
+            programArguments);
+        IReadOnlyList<string> words;
+        try
+        {
+            if (backend == LaunchBackend.Web && project)
+                launch = launch with { EntryFile = target.EntryFile };
+            words = launch.FrogArguments();
+        }
+        catch (ArgumentException exception)
+        {
+            _channel.SendError(request, exception.Message);
+            return;
+        }
+
+        _backendLaunch = launch;
+        _backendProcess = new BackendProcess(_channel, _clientReportsProgress);
+        IReadOnlyList<string> command = [.. FrogCommand, .. words];
+        Console.Write($"Froglet: {target.Description} runs on the {BackendName(backend)} backend, without the " +
+            "debugger (breakpoints stop the VM backend only).\n");
+        Console.Write("  frog " + string.Join(' ', words.Select(Quote)) + "\n");
+        Console.Flush();
+
+        _channel.SendResponse(request);
+        _channel.SendEvent("initialized");
+        _programThread = new Thread(() => RunBackend(command, launch.WorkingDirectory))
+        {
+            IsBackground = true,
+            Name = "frog " + BackendName(backend)
+        };
+        _programThread.Start();
+    }
+
+    private void RunBackend(IReadOnlyList<string> command, string workingDirectory)
+    {
+        _configured.Wait(TimeSpan.FromSeconds(30));
+        int exitCode;
+        try
+        {
+            exitCode = _terminating ? 137 : _backendProcess!.Run(command, workingDirectory);
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            exitCode = 127;
+            DapOutputWriter stderr = new(_channel, "stderr");
+            stderr.Write($"Could not start frog ({command[0]}): {exception.Message}\n");
+            stderr.Flush();
+        }
+
+        Console.Write(exitCode == 137 && _terminating
+            ? "Program stopped.\n"
+            : $"The program exited with code {exitCode}.\n");
+        Console.Flush();
+        SendExit(exitCode);
+        _programExited.Set();
+    }
+
+    private static string BackendName(LaunchBackend backend) => backend switch
+    {
+        LaunchBackend.Il => "IL",
+        LaunchBackend.Native => "native C",
+        LaunchBackend.Web => "web",
+        _ => "VM"
+    };
+
+    private static string Quote(string word) =>
+        word.Length > 0 && !word.Any(char.IsWhiteSpace) && !word.Contains('"') ? word : "\"" + word.Replace("\"", "\\\"") + "\"";
 
     private void RunProgram()
     {
@@ -318,6 +435,7 @@ public sealed class FrogletDebugSession
         _configured.Set();
         _debugger?.Terminate();
         _program?.StopServing();
+        _backendProcess?.Stop();
         if (_programThread is null)
         {
             SendExit(0);
@@ -396,7 +514,9 @@ public sealed class FrogletDebugSession
                 {
                     ["verified"] = false,
                     ["line"] = ToClientLine(breakpoint.Line),
-                    ["message"] = "No program is being debugged."
+                    ["message"] = _backendLaunch is { } launch
+                        ? $"Breakpoints stop the VM backend; this launch runs on {BackendName(launch.Backend)}."
+                        : "No program is being debugged."
                 });
             }
         }
@@ -404,16 +524,46 @@ public sealed class FrogletDebugSession
         {
             foreach (FletBreakpointResult result in _debugger.SetBreakpoints(path, requests))
             {
-                JsonObject item = new() { ["id"] = result.Id, ["verified"] = result.Verified };
-                if (result.Line is { } line)
-                    item["line"] = ToClientLine(line);
-                if (result.Message is { } message)
-                    item["message"] = message;
-                results.Add(item);
+                results.Add(BreakpointJson(result));
+                // A breakpoint on a real line that is still refused has a condition problem: say it in the console
+                // too, not only in a tooltip on the breakpoint.
+                if (!result.Verified && result.Line is not null && result.Message is { } message)
+                    ReportBreakpointProblem(path, result.Line.Value, message);
             }
         }
 
         _channel.SendResponse(request, new JsonObject { ["breakpoints"] = results });
+    }
+
+    private JsonObject BreakpointJson(FletBreakpointResult result)
+    {
+        JsonObject item = new() { ["id"] = result.Id, ["verified"] = result.Verified };
+        if (result.Line is { } line)
+            item["line"] = ToClientLine(line);
+        if (result.Message is { } message)
+            item["message"] = message;
+        return item;
+    }
+
+    private void OnBreakpointChanged(FletBreakpointResult result)
+    {
+        if (!result.Verified && result.Message is { } message)
+            ReportBreakpointProblem(null, result.Line ?? 0, message);
+        _channel.SendEvent("breakpoint", new JsonObject
+        {
+            ["reason"] = "changed",
+            ["breakpoint"] = BreakpointJson(result)
+        });
+    }
+
+    private void ReportBreakpointProblem(string? path, int line, string message)
+    {
+        string where = path is null ? "" : $"{Path.GetFileName(path)}:{ToClientLine(line)}: ";
+        _channel.SendEvent("output", new JsonObject
+        {
+            ["category"] = "important",
+            ["output"] = where + message + "\n"
+        });
     }
 
     private void SetExceptionBreakpoints(JsonObject request, JsonObject arguments)
@@ -538,7 +688,10 @@ public sealed class FrogletDebugSession
 
     private void Evaluate(JsonObject request, JsonObject arguments)
     {
-        string expression = arguments["expression"]?.GetValue<string>() ?? "";
+        // The evaluation console's request ({id, expr, scope?}, Docs/froglet/web.md "Dev eval") rides on DAP's evaluate:
+        // `expr` stands for `expression`, `id` is echoed (the request's seq without one); scope is the stopped frame.
+        string expression = arguments["expression"]?.GetValue<string>() ?? arguments["expr"]?.GetValue<string>() ?? "";
+        JsonNode consoleId = arguments["id"]?.DeepClone() ?? JsonValue.Create(request["seq"]?.GetValue<int>() ?? 0);
         if (_debugger?.CurrentStop is not { } stop)
         {
             _channel.SendError(request, "The program must be paused to evaluate an expression.");
@@ -548,10 +701,19 @@ public sealed class FrogletDebugSession
         FletDebugFrame frame = arguments["frameId"]?.GetValue<int>() is { } frameId
             ? Lookup<FletDebugFrame>(frameId)
             : stop.Frames[0];
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
         FletDebugEvaluation evaluation = frame.Evaluate(expression);
+        double ms = Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, 3);
         if (!evaluation.IsSuccess)
         {
-            _channel.SendError(request, evaluation.Error!);
+            _channel.SendError(request, evaluation.Error!,
+                new JsonObject { ["id"] = consoleId, ["ok"] = false },
+                new JsonObject
+                {
+                    ["message"] = evaluation.Error,
+                    ["line"] = evaluation.ErrorLine,
+                    ["column"] = evaluation.ErrorColumn
+                });
             return;
         }
 
@@ -560,7 +722,11 @@ public sealed class FrogletDebugSession
         {
             ["result"] = value.Value,
             ["type"] = value.TypeName,
-            ["variablesReference"] = value.HasChildren ? Allocate(value) : 0
+            ["variablesReference"] = value.HasChildren ? Allocate(value) : 0,
+            ["id"] = consoleId,
+            ["ok"] = true,
+            ["value"] = evaluation.Preview,
+            ["ms"] = ms
         };
         if (value.HasChildren)
         {
@@ -630,7 +796,8 @@ public sealed class FrogletDebugSession
 }
 
 /// <summary>What a launch configuration names: a source file, or a project and its startup entry.</summary>
-internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startup, string Description)
+internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startup, string Description,
+    string? ProjectDirectory = null)
 {
     public static bool TryResolve(string program, string? cwd, out LaunchTarget? target, out string? problem)
     {
@@ -696,7 +863,7 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
                 FletProjectStartupKind.Event => $"{Path.GetFileName(entry)}, then event {startup.Target}",
                 _ => Path.GetFileName(entry)
             };
-            target = new LaunchTarget(entry, startup, $"project {Path.GetFileName(directory)} ({description})");
+            target = new LaunchTarget(entry, startup, $"project {Path.GetFileName(directory)} ({description})", directory);
             return true;
         }
 
