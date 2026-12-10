@@ -1022,6 +1022,141 @@ public sealed class LanguageModdingTests
         Assert.Contains("singleton stable true", output.ToString(), StringComparison.Ordinal);
     }
 
+    private const string SettingsPackageJson = """
+        {
+          "schemaVersion": 1,
+          "id": "example.settings",
+          "version": "1.0.0",
+          "froglet": { "minimumVersion": "0.1" },
+          "features": [
+            {
+              "name": "example.settings",
+              "syntaxes": [
+                {
+                  "id": "settings",
+                  "category": "typeDeclaration",
+                  "pattern": [
+                    { "kind": "keyword", "text": "settings" },
+                    { "kind": "identifier", "capture": "name" },
+                    { "kind": "punctuation", "text": "{" },
+                    {
+                      "kind": "repeat", "maxCount": 16,
+                      "elements": [
+                        { "kind": "identifier", "capture": "key" },
+                        { "kind": "punctuation", "text": ";" }
+                      ]
+                    },
+                    { "kind": "punctuation", "text": "}" }
+                  ],
+                  "lowering": {
+                    "declarations": [
+                      { "kind": "enum", "name": { "template": "{name}Key" }, "cases": { "capture": "key" } },
+                      {
+                        "kind": "class",
+                        "name": { "capture": "name" },
+                        "fields": [
+                          {
+                            "type": { "template": "String" }, "name": { "capture": "key" }, "forEach": "key",
+                            "default": { "kind": "stringTemplate", "template": "<{key}>" }
+                          },
+                          {
+                            "type": { "template": "String" }, "name": { "template": "label" }, "static": true,
+                            "default": {
+                              "kind": "binary", "operator": "+",
+                              "left": { "kind": "stringTemplate", "template": "{name}" },
+                              "right": { "kind": "call", "name": "suffix" }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "global",
+                        "name": { "template": "{name}Twice" },
+                        "type": { "template": "Int" },
+                        "value": { "kind": "binary", "operator": "*", "left": { "kind": "call", "name": "two" }, "right": { "kind": "intLiteral", "value": 2 } }
+                      },
+                      {
+                        "kind": "function",
+                        "name": { "template": "reset_{key}" },
+                        "forEach": "key"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+        """;
+
+    [Fact]
+    public void Lowering_RepeatsMembersBuildsEnumsAndInitializesStatics()
+    {
+        const string source = """
+            use example.settings;
+
+            fun suffix(): String {
+                return "!";
+            }
+
+            fun two(): Int {
+                return 2;
+            }
+
+            settings Prefs { theme; locale; }
+
+            var prefs = Prefs();
+            print(prefs.theme + prefs.locale);
+            print(Prefs.label);
+            print(PrefsTwice);
+            print(PrefsKey.locale == PrefsKey.locale);
+            print(PrefsKey.theme == PrefsKey.locale);
+            reset_theme();
+            reset_locale();
+            """;
+
+        string expected = string.Join(Environment.NewLine, "<theme><locale>", "Prefs!", "4", "true", "false") + Environment.NewLine;
+        AssertVmIlParity(source, expected, out FletCompilationResult result,
+            SettingsPackageJson);
+        Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public void Lowering_ReportsAnEnumVariantGeneratedTwice()
+    {
+        FletCompilationResult result = Compile("""
+            use example.settings;
+
+            fun suffix(): String {
+                return "!";
+            }
+
+            fun two(): Int {
+                return 2;
+            }
+
+            settings Twice { theme; theme; }
+            """, [SettingsPackageJson]);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1716" &&
+            diagnostic.Message.Contains("'theme' twice", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Reader_AcceptsEnumsRepetitionAndExpressionInitializers()
+    {
+        FletPackageReadResult result = FletPackageJsonReader.Read(SettingsPackageJson, "settings.json");
+
+        Assert.True(result.IsSuccess, string.Join("; ", result.Errors));
+        IReadOnlyList<FletDeclarationTemplate> declarations =
+            result.Package!.Features.Single().Syntaxes.Single().Lowering.Declarations;
+        Assert.Equal("key", declarations[0].Cases!.Capture);
+        Assert.Equal("key", declarations[1].Fields![0].ForEach);
+        Assert.Equal("binary", declarations[2].Value!.Kind);
+        Assert.Equal("key", declarations[3].ForEach);
+    }
+
     private static void AssertVmIlParity(
         string source,
         string expectedOutput,
