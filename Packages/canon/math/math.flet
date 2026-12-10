@@ -1,0 +1,182 @@
+/// canon.math — integer arithmetic Froglet's operators leave out, and the error every `canon.math` module answers.
+///
+/// Its sub-modules: `canon.math.bigint` (integers of any size), `canon.math.decimal` (exact decimal numbers with a
+/// scale and a rounding mode), `canon.math.random` (a seedable generator, and the system's random bytes) and
+/// `canon.math.uuid` (UUID versions 4 and 7). Froglet has no bit operators: everything here is written with `+`,
+/// `-`, `*`, `/` and `%`, which is why the generator is MRG32k3a, a generator built on modular products.
+
+/// Why a `canon.math` operation failed.
+export enum MathError {
+    /// The text is not a number (or a UUID) of the expected form: what was expected, and where (a byte index).
+    Syntax(String, Int),
+    /// A division, or a remainder, by zero.
+    DivisionByZero,
+    /// The value does not fit where it was asked to go (an `Int`, a scale).
+    OutOfRange(String),
+    /// The system's random source failed: its message.
+    RandomSource(String)
+}
+
+/// One line saying what went wrong.
+///
+/// ```froglet
+/// print(describeError(MathError.DivisionByZero));   // division by zero
+/// ```
+export fun describeError(error: MathError): String {
+    return match (error) {
+        MathError.Syntax(what, at) => "expected ${what} at byte ${at}",
+        MathError.DivisionByZero => "division by zero",
+        MathError.OutOfRange(what) => "out of range: ${what}",
+        MathError.RandomSource(message) => "the system's random source failed: ${message}"
+    };
+}
+
+/// The quotient rounded toward negative infinity (`/` rounds toward zero): `floorDiv(-7, 2)` is `-4`.
+/// `divisor` is not zero.
+///
+/// ```froglet
+/// print(floorDiv(7, 2), floorDiv(-7, 2), floorDiv(7, -2));   // 3 -4 -4
+/// ```
+export fun floorDiv(value: Int, divisor: Int): Int {
+    Int quotient = value / divisor;
+    if (value % divisor != 0 && (value < 0) != (divisor < 0)) {
+        return quotient - 1;
+    }
+    return quotient;
+}
+
+/// The remainder with the sign of the divisor (`%` takes the dividend's): `floorMod(-7, 3)` is `2`.
+///
+/// ```froglet
+/// print(floorMod(7, 3), floorMod(-7, 3), floorMod(7, -3));   // 1 2 -2
+/// ```
+export fun floorMod(value: Int, divisor: Int): Int {
+    Int remainder = value % divisor;
+    if (remainder != 0 && (remainder < 0) != (divisor < 0)) {
+        return remainder + divisor;
+    }
+    return remainder;
+}
+
+/// The greatest common divisor, never negative; `gcd(0, 0)` is `0`.
+///
+/// ```froglet
+/// print(gcd(12, 18), gcd(-4, 6), gcd(0, 5));   // 6 2 5
+/// ```
+export fun gcd(left: Int, right: Int): Int {
+    Int a = left;
+    Int b = right;
+    while (b != 0) {
+        Int next = a % b;
+        a = b;
+        b = next;
+    }
+    return if (a < 0) -a else a;
+}
+
+/// The least common multiple, never negative; `0` when either is `0`. An overflow is the runtime error FLET2003.
+///
+/// ```froglet
+/// print(lcm(4, 6), lcm(-3, 5), lcm(0, 7));   // 12 15 0
+/// ```
+export fun lcm(left: Int, right: Int): Int {
+    if (left == 0 || right == 0) {
+        return 0;
+    }
+    Int product = (left / gcd(left, right)) * right;
+    return if (product < 0) -product else product;
+}
+
+/// `base` to the power `exponent` (not negative), by squaring. An overflow is the runtime error FLET2003.
+///
+/// ```froglet
+/// print(powInt(2, 10), powInt(-3, 3), powInt(7, 0));   // 1024 -27 1
+/// ```
+export fun powInt(base: Int, exponent: Int): Int {
+    Int result = 1;
+    Int factor = base;
+    Int remaining = exponent;
+    while (remaining > 0) {
+        if (remaining % 2 == 1) {
+            result = result * factor;
+        }
+        remaining = remaining / 2;
+        if (remaining > 0) {
+            factor = factor * factor;
+        }
+    }
+    return result;
+}
+
+/// `(base ^ exponent) % modulus`, with every product kept exact (`modulus` up to 3037000499, whose square fits in
+/// an `Int`); the result is in `0..modulus`.
+///
+/// ```froglet
+/// print(powMod(4, 13, 497), powMod(2, 100, 1000000007));   // 445 976371285
+/// ```
+export fun powMod(base: Int, exponent: Int, modulus: Int): Int {
+    if (modulus == 1) {
+        return 0;
+    }
+    Int result = 1;
+    Int factor = floorMod(base, modulus);
+    Int remaining = exponent;
+    while (remaining > 0) {
+        if (remaining % 2 == 1) {
+            result = (result * factor) % modulus;
+        }
+        factor = (factor * factor) % modulus;
+        remaining = remaining / 2;
+    }
+    return result;
+}
+
+/// The integer square root: the largest `r` with `r * r <= value` (`value` not negative).
+///
+/// ```froglet
+/// print(isqrt(0), isqrt(15), isqrt(16), isqrt(9223372036854775807));   // 0 3 4 3037000499
+/// ```
+export fun isqrt(value: Int): Int {
+    if (value < 2) {
+        return value;
+    }
+    // Newton's iteration from an estimate above the root, in integers only.
+    Int estimate = value / 2 + 1;
+    if (estimate > 3037000500) {
+        estimate = 3037000500;
+    }
+    Int next = (estimate + value / estimate) / 2;
+    while (next < estimate) {
+        estimate = next;
+        next = (estimate + value / estimate) / 2;
+    }
+    return estimate;
+}
+
+/// `value` held between `low` and `high` (`low <= high`).
+///
+/// ```froglet
+/// print(clamp(5, 0, 3), clamp(-2, 0, 3), clamp(1, 0, 3));   // 3 0 1
+/// ```
+export fun clamp(value: Int, low: Int, high: Int): Int {
+    if (value < low) {
+        return low;
+    }
+    if (value > high) {
+        return high;
+    }
+    return value;
+}
+
+/// The absolute value of an `Int` (`std.math.abs` is the Float one). `abs(-9223372036854775808)` overflows.
+export fun absInt(value: Int): Int {
+    return if (value < 0) -value else value;
+}
+
+/// -1, 0 or 1.
+export fun signum(value: Int): Int {
+    if (value < 0) {
+        return -1;
+    }
+    return if (value > 0) 1 else 0;
+}

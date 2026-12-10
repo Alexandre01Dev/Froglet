@@ -103,6 +103,9 @@ export extern "frogsys" {
     fun fsys_monotonic_ns(): Int
     fun fsys_wall_ms(): Int
     fun fsys_sleep_ms(milliseconds: Int)
+    fun fsys_local_offset(epochSeconds: Int): Int
+
+    fun fsys_random_bytes(ref destination: List<UInt8>, capacity: Int): Int32
 
     fun fsys_parse_float(text: List<UInt8>, ref value: Float): Bool
     fun fsys_format_float(value: Float): String? free "fsys_string_free"
@@ -110,7 +113,7 @@ export extern "frogsys" {
 }
 
 /// The ABI version this module was written against; [`checkAbi`] compares it with the library's.
-export const ABI_VERSION: Int = 1;
+export const ABI_VERSION: Int = 2;
 
 /// A failure frogsys recorded: its kind (one of the `FSYS_E_*` codes) and the operating system's message.
 export record SysFailure {

@@ -1,0 +1,15 @@
+// project.pad — canon.time, instants, durations, dates and ISO 8601.
+project canon.time {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's time: Instant, exact TimeSpan, Date, TimeOfDay, DateTime at a UTC offset, the local offset, ISO 8601 and HTTP dates, formatting patterns, a monotonic Stopwatch"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "time", "date", "datetime", "iso8601", "duration"]
+
+    include std
+    capabilities ffi
+
+    dependencies {
+        canon.sys = "^0.1.0"
+    }
+}

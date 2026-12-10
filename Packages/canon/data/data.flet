@@ -1,0 +1,454 @@
+/// canon.data — the value tree every data format of Canon reads into and writes from, and its errors.
+///
+/// A [`Value`] is null, a Bool, an Int, a Float, a String, an array of values, or an object (keys in the order
+/// they were added). `canon.data.json`, `canon.data.toml` and `canon.data.ini` read text into a `Value` and write a
+/// `Value` back; `canon.data.csv` reads rows of strings and `canon.data.xml` its own element tree.
+///
+/// A `Value` is built in place (`add`, `set`) and read with `get`, `at` and `find`:
+///
+/// ```froglet
+/// import canon.data.{Value};
+///
+/// var config = Value.object().set("name", Value.ofString("frog")).set("ports", Value.array().add(Value.ofInt(80)));
+/// print(config, config.find("ports[0]")?.asInt() ?? 0);   // {"name":"frog","ports":[80]} 80
+/// ```
+///
+/// (A value tree is a class and not an enum with payloads because the native backend does not compile a
+/// recursive enum yet.)
+
+import canon.text.number.{formatFloat};
+import canon.text.{encodeCodePoint};
+
+/// Why reading or converting data failed.
+export enum DataError {
+    /// The text is not of the format: the message, the line and the column (both from 1).
+    Syntax(String, Int, Int),
+    /// The data is well formed but not what was asked (a key defined twice, a value of the wrong kind…).
+    Invalid(String)
+}
+
+/// One line saying what went wrong, with the place for a syntax error.
+///
+/// ```froglet
+/// print(describeError(DataError.Syntax("expected ':'", 3, 14)));   // 3:14: expected ':'
+/// ```
+export fun describeError(error: DataError): String {
+    return match (error) {
+        DataError.Syntax(message, line, column) => "${line}:${column}: ${message}",
+        DataError.Invalid(message) => message
+    };
+}
+
+/// What a [`Value`] holds.
+export enum Kind { Null, Bool, Int, Float, String, Array, Object }
+
+export class Value {
+    var kind: Kind
+    var flag: Bool = false;
+    var integer: Int = 0;
+    var number: Float = 0.0;
+    var text: String = "";
+    /// The items of an array, or the values of an object (in the order of `names`).
+    var items: List<Value> = [];
+    /// The keys of an object.
+    var names: List<String> = [];
+
+    init(kind: Kind) {
+        this.kind = kind;
+    }
+
+    static fun ofNull(): Value {
+        return Value(Kind.Null);
+    }
+
+    static fun ofBool(flag: Bool): Value {
+        var value = Value(Kind.Bool);
+        value.flag = flag;
+        return value;
+    }
+
+    static fun ofInt(integer: Int): Value {
+        var value = Value(Kind.Int);
+        value.integer = integer;
+        return value;
+    }
+
+    static fun ofFloat(number: Float): Value {
+        var value = Value(Kind.Float);
+        value.number = number;
+        return value;
+    }
+
+    static fun ofString(text: String): Value {
+        var value = Value(Kind.String);
+        value.text = text;
+        return value;
+    }
+
+    /// An empty array.
+    static fun array(): Value {
+        return Value(Kind.Array);
+    }
+
+    /// An array of these items.
+    static fun arrayOf(items: List<Value>): Value {
+        var value = Value(Kind.Array);
+        for (item in items) {
+            value.items.add(item);
+        }
+        return value;
+    }
+
+    /// An array of strings.
+    static fun ofStrings(texts: List<String>): Value {
+        var value = Value(Kind.Array);
+        for (text in texts) {
+            value.items.add(Value.ofString(text));
+        }
+        return value;
+    }
+
+    /// An empty object.
+    static fun object(): Value {
+        return Value(Kind.Object);
+    }
+
+    fun isNull(): Bool {
+        return this.kind == Kind.Null;
+    }
+
+    fun isArray(): Bool {
+        return this.kind == Kind.Array;
+    }
+
+    fun isObject(): Bool {
+        return this.kind == Kind.Object;
+    }
+
+    /// The Bool, or null for another kind.
+    fun asBool(): Bool? {
+        if (this.kind == Kind.Bool) {
+            return this.flag;
+        }
+        return null;
+    }
+
+    /// The Int, or null for another kind (a Float is not converted).
+    fun asInt(): Int? {
+        if (this.kind == Kind.Int) {
+            return this.integer;
+        }
+        return null;
+    }
+
+    /// The number as a Float (an Int converted), or null for another kind.
+    fun asFloat(): Float? {
+        if (this.kind == Kind.Float) {
+            return this.number;
+        }
+        if (this.kind == Kind.Int) {
+            return Float(this.integer);
+        }
+        return null;
+    }
+
+    /// The String, or null for another kind.
+    fun asString(): String? {
+        if (this.kind == Kind.String) {
+            return this.text;
+        }
+        return null;
+    }
+
+    /// The number of items of an array or keys of an object; 0 for any other kind.
+    fun length(): Int {
+        if (this.kind == Kind.Array || this.kind == Kind.Object) {
+            return this.items.length;
+        }
+        return 0;
+    }
+
+    /// The item at `index` of an array, or null.
+    fun at(index: Int): Value? {
+        if (this.kind != Kind.Array || index < 0 || index >= this.items.length) {
+            return null;
+        }
+        return this.items[index];
+    }
+
+    /// The value of `key` in an object, or null.
+    fun get(key: String): Value? {
+        if (this.kind != Kind.Object) {
+            return null;
+        }
+        Int index = this.indexOf(key);
+        if (index < 0) {
+            return null;
+        }
+        return this.items[index];
+    }
+
+    fun has(key: String): Bool {
+        return this.kind == Kind.Object && this.indexOf(key) >= 0;
+    }
+
+    /// The keys of an object, in order (a copy); empty for any other kind.
+    fun keys(): List<String> {
+        return this.names[0:this.names.length];
+    }
+
+    /// The value at a path of keys and indexes, `server.ports[0]` or `[2].name`; null where it leads nowhere.
+    /// A key holding `.` or `[` cannot be reached this way: use `get`.
+    fun find(path: String): Value? {
+        Value current = this;
+        List<UInt8> bytes = toUtf8(path);
+        Int index = 0;
+        while (index < bytes.length) {
+            if (bytes[index] == 46) {
+                index = index + 1;
+                continue;
+            }
+            if (bytes[index] == 91) {
+                Int end = index + 1;
+                Int position = 0;
+                while (end < bytes.length && bytes[end] >= 48 && bytes[end] <= 57) {
+                    position = position * 10 + (bytes[end] - 48);
+                    end = end + 1;
+                }
+                if (end == index + 1 || end >= bytes.length || bytes[end] != 93) {
+                    return null;
+                }
+                Value? item = current.at(position);
+                if (item == null) {
+                    return null;
+                }
+                current = item ?? current;
+                index = end + 1;
+                continue;
+            }
+            Int end = index;
+            while (end < bytes.length && bytes[end] != 46 && bytes[end] != 91) {
+                end = end + 1;
+            }
+            Value? child = current.get(fromUtf8(bytes[index:end]));
+            if (child == null) {
+                return null;
+            }
+            current = child ?? current;
+            index = end;
+        }
+        return current;
+    }
+
+    /// Appends an item to an array (nothing for another kind); the array, to chain.
+    fun add(item: Value): Value {
+        if (this.kind == Kind.Array) {
+            this.items.add(item);
+        }
+        return this;
+    }
+
+    /// Sets a key of an object, in place when it exists, at the end when it does not (nothing for another kind);
+    /// the object, to chain.
+    fun set(key: String, value: Value): Value {
+        if (this.kind != Kind.Object) {
+            return this;
+        }
+        Int index = this.indexOf(key);
+        if (index >= 0) {
+            this.items[index] = value;
+        } else {
+            this.names.add(key);
+            this.items.add(value);
+        }
+        return this;
+    }
+
+    /// Removes a key of an object; whether it was there.
+    fun remove(key: String): Bool {
+        Int index = this.indexOf(key);
+        if (this.kind != Kind.Object || index < 0) {
+            return false;
+        }
+        List<String> names = [];
+        List<Value> items = [];
+        for (i in 0..this.names.length) {
+            if (i != index) {
+                names.add(this.names[i]);
+                items.add(this.items[i]);
+            }
+        }
+        this.names = names;
+        this.items = items;
+        return true;
+    }
+
+    /// Whether both hold the same data: same kinds, same scalars, same items, same keys with equal values in
+    /// any order. An Int and a Float are different kinds.
+    fun isEqual(other: Value): Bool {
+        if (this.kind != other.kind) {
+            return false;
+        }
+        if (this.kind == Kind.Null) {
+            return true;
+        }
+        if (this.kind == Kind.Bool) {
+            return this.flag == other.flag;
+        }
+        if (this.kind == Kind.Int) {
+            return this.integer == other.integer;
+        }
+        if (this.kind == Kind.Float) {
+            return this.number == other.number;
+        }
+        if (this.kind == Kind.String) {
+            return this.text == other.text;
+        }
+        if (this.items.length != other.items.length) {
+            return false;
+        }
+        if (this.kind == Kind.Array) {
+            for (i in 0..this.items.length) {
+                if (!this.items[i].isEqual(other.items[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        for (i in 0..this.names.length) {
+            Value? theirs = other.get(this.names[i]);
+            if (theirs == null) {
+                return false;
+            }
+            if (!this.items[i].isEqual(theirs ?? this)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Compact JSON.
+    fun toString(): String {
+        return this.toJson("");
+    }
+
+    /// JSON, compact for an empty `indent`, else one item per line indented by it.
+    fun toJson(indent: String): String {
+        List<String> out = [];
+        writeJson(this, indent, "", out);
+        String text = "";
+        for (piece in out) {
+            text = text + piece;
+        }
+        return text;
+    }
+
+    fun indexOf(key: String): Int {
+        for (i in 0..this.names.length) {
+            if (this.names[i] == key) {
+                return i;
+            }
+        }
+        return -1;
+    }
+}
+
+/// The JSON text of a string, quotes included: `"`, `\` and control characters escaped, the rest as is.
+///
+/// ```froglet
+/// print(quoteJson("a\"b\n"));   // "a\"b\n"
+/// ```
+export fun quoteJson(text: String): String {
+    List<UInt8> bytes = toUtf8(text);
+    List<UInt8> out = [];
+    UInt8 quote = 34;
+    UInt8 slash = 92;
+    out.add(quote);
+    for (byte in bytes) {
+        if (byte == 34 || byte == 92) {
+            out.add(slash);
+            out.add(byte);
+        } else if (byte < 32) {
+            for (b in toUtf8(controlEscape(byte))) {
+                out.add(b);
+            }
+        } else {
+            out.add(byte);
+        }
+    }
+    out.add(quote);
+    return fromUtf8(out);
+}
+
+/// JSON's text of a Float: the shortest form that reads back, with `.0` added to a whole number; `null` for NaN
+/// and the infinities, which JSON cannot write.
+export fun jsonFloat(number: Float): String {
+    String text = formatFloat(number);
+    if (text == "NaN" || text == "inf" || text == "-inf") {
+        return "null";
+    }
+    List<UInt8> bytes = toUtf8(text);
+    for (byte in bytes) {
+        if (byte == 46 || byte == 101 || byte == 69) {
+            return text;
+        }
+    }
+    return text + ".0";
+}
+
+fun controlEscape(byte: Int): String {
+    if (byte == 10) {
+        return "\\n";
+    }
+    if (byte == 13) {
+        return "\\r";
+    }
+    if (byte == 9) {
+        return "\\t";
+    }
+    if (byte == 8) {
+        return "\\b";
+    }
+    if (byte == 12) {
+        return "\\f";
+    }
+    String hex = "0123456789abcdef";
+    return "\\u00" + hex.substring(byte / 16, 1) + hex.substring(byte % 16, 1);
+}
+
+fun writeJson(value: Value, indent: String, current: String, out: List<String>) {
+    if (value.kind == Kind.Null) {
+        out.add("null");
+    } else if (value.kind == Kind.Bool) {
+        out.add(if (value.flag) "true" else "false");
+    } else if (value.kind == Kind.Int) {
+        out.add(str(value.integer));
+    } else if (value.kind == Kind.Float) {
+        out.add(jsonFloat(value.number));
+    } else if (value.kind == Kind.String) {
+        out.add(quoteJson(value.text));
+    } else {
+        Bool isArray = value.kind == Kind.Array;
+        out.add(if (isArray) "[" else "{");
+        if (value.items.length > 0) {
+            String inner = current + indent;
+            for (i in 0..value.items.length) {
+                if (i > 0) {
+                    out.add(",");
+                }
+                if (indent != "") {
+                    out.add("\n" + inner);
+                }
+                if (!isArray) {
+                    out.add(quoteJson(value.names[i]));
+                    out.add(if (indent != "") ": " else ":");
+                }
+                writeJson(value.items[i], indent, inner, out);
+            }
+            if (indent != "") {
+                out.add("\n" + current);
+            }
+        }
+        out.add(if (isArray) "]" else "}");
+    }
+}

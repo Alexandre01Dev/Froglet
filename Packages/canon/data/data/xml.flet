@@ -1,0 +1,559 @@
+/// canon.data.xml — XML 1.0 documents, read into a tree of [`XmlNode`] and written back.
+///
+/// Read: elements, attributes (in order), text, CDATA sections (as text), comments, the five predefined entities
+/// and character references (`&#233;`, `&#xE9;`). The XML declaration, processing instructions and the
+/// document type declaration are skipped, and no entity it declares is ever expanded, so a hostile document
+/// cannot grow (no "billion laughs"); an unknown entity is an error. Namespaces are not resolved: a name
+/// keeps its prefix (`svg:rect`). Text made only of white space between elements is dropped unless asked for.
+///
+/// ```froglet
+/// include canon.data.xml as xml;
+///
+/// match (xml.parse("<frogs><frog name=\"Kassina\" legs=\"4\">jumps</frog></frogs>")) {
+///     Ok(root) => print(root.child("frog")?.attribute("name") ?? "", root.child("frog")?.textContent() ?? ""),
+///     Err(error) => print(describeError(error))
+/// }
+/// // Kassina jumps
+/// ```
+
+import canon.data.{DataError};
+import canon.text.{encodeCodePoint};
+
+/// What an [`XmlNode`] is.
+export enum NodeKind { Element, Text, Comment }
+
+export class XmlNode {
+    var kind: NodeKind
+    /// An element's name.
+    var name: String = "";
+    /// The text of a text or comment node.
+    var text: String = "";
+    var attributeNames: List<String> = [];
+    var attributeValues: List<String> = [];
+    var children: List<XmlNode> = [];
+
+    init(kind: NodeKind) {
+        this.kind = kind;
+    }
+
+    /// An element with no attribute and no child.
+    static fun element(name: String): XmlNode {
+        var node = XmlNode(NodeKind.Element);
+        node.name = name;
+        return node;
+    }
+
+    static fun textNode(text: String): XmlNode {
+        var node = XmlNode(NodeKind.Text);
+        node.text = text;
+        return node;
+    }
+
+    static fun comment(text: String): XmlNode {
+        var node = XmlNode(NodeKind.Comment);
+        node.text = text;
+        return node;
+    }
+
+    fun isElement(): Bool {
+        return this.kind == NodeKind.Element;
+    }
+
+    /// The value of an attribute, or null.
+    fun attribute(name: String): String? {
+        for (i in 0..this.attributeNames.length) {
+            if (this.attributeNames[i] == name) {
+                return this.attributeValues[i];
+            }
+        }
+        return null;
+    }
+
+    /// Sets an attribute, in place when it exists; the element, to chain.
+    fun setAttribute(name: String, value: String): XmlNode {
+        for (i in 0..this.attributeNames.length) {
+            if (this.attributeNames[i] == name) {
+                this.attributeValues[i] = value;
+                return this;
+            }
+        }
+        this.attributeNames.add(name);
+        this.attributeValues.add(value);
+        return this;
+    }
+
+    /// Appends a child; the element, to chain.
+    fun append(child: XmlNode): XmlNode {
+        this.children.add(child);
+        return this;
+    }
+
+    /// Appends a text child; the element, to chain.
+    fun appendText(text: String): XmlNode {
+        this.children.add(XmlNode.textNode(text));
+        return this;
+    }
+
+    /// The first child element of this name, or null.
+    fun child(name: String): XmlNode? {
+        for (node in this.children) {
+            if (node.kind == NodeKind.Element && node.name == name) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    /// The child elements of this name, in order.
+    fun childrenNamed(name: String): List<XmlNode> {
+        List<XmlNode> found = [];
+        for (node in this.children) {
+            if (node.kind == NodeKind.Element && node.name == name) {
+                found.add(node);
+            }
+        }
+        return found;
+    }
+
+    /// The child elements, without text and comments.
+    fun elements(): List<XmlNode> {
+        List<XmlNode> found = [];
+        for (node in this.children) {
+            if (node.kind == NodeKind.Element) {
+                found.add(node);
+            }
+        }
+        return found;
+    }
+
+    /// The text of this node and of all its descendants, in order (comments left out).
+    fun textContent(): String {
+        if (this.kind == NodeKind.Text) {
+            return this.text;
+        }
+        if (this.kind == NodeKind.Comment) {
+            return "";
+        }
+        String text = "";
+        for (node in this.children) {
+            text = text + node.textContent();
+        }
+        return text;
+    }
+
+    /// The XML text of this node, on one line.
+    fun toString(): String {
+        List<String> out = [];
+        writeNode(this, "", "", out);
+        return joined(out);
+    }
+
+    /// The XML text with child elements on lines of their own, indented by `indent`; an element holding text
+    /// keeps its content on one line.
+    fun pretty(indent: String = "  "): String {
+        List<String> out = [];
+        writeNode(this, indent, "", out);
+        return joined(out);
+    }
+}
+
+/// Reads a document: its root element. White-space-only text between elements is kept with `keepSpace`.
+export fun parse(text: String, keepSpace: Bool = false): Result<XmlNode, DataError> {
+    Reader reader = Reader(toUtf8(text), keepSpace);
+    return reader.document();
+}
+
+/// [`parse`], or null when the text is not well-formed XML.
+export fun parseOrNull(text: String): XmlNode? {
+    return match (parse(text, false)) {
+        Ok(node) => node,
+        Err(error) => null
+    };
+}
+
+/// The text with `&`, `<` and `>` escaped, for element content.
+export fun escapeText(text: String): String {
+    return escape(text, false);
+}
+
+/// The text with `&`, `<`, `>` and `"` escaped, for an attribute value in double quotes.
+export fun escapeAttribute(text: String): String {
+    return escape(text, true);
+}
+
+fun escape(text: String, attribute: Bool): String {
+    List<UInt8> bytes = toUtf8(text);
+    List<UInt8> out = [];
+    for (byte in bytes) {
+        if (byte == 38) {
+            for (b in toUtf8("&amp;")) { out.add(b); }
+        } else if (byte == 60) {
+            for (b in toUtf8("&lt;")) { out.add(b); }
+        } else if (byte == 62) {
+            for (b in toUtf8("&gt;")) { out.add(b); }
+        } else if (byte == 34 && attribute) {
+            for (b in toUtf8("&quot;")) { out.add(b); }
+        } else if ((byte == 10 || byte == 13 || byte == 9) && attribute) {
+            String reference = "&#" + str(byte) + ";";
+            for (b in toUtf8(reference)) { out.add(b); }
+        } else {
+            out.add(byte);
+        }
+    }
+    return fromUtf8(out);
+}
+
+fun joined(parts: List<String>): String {
+    String text = "";
+    for (part in parts) {
+        text = text + part;
+    }
+    return text;
+}
+
+fun writeNode(node: XmlNode, indent: String, current: String, out: List<String>) {
+    if (node.kind == NodeKind.Text) {
+        out.add(escape(node.text, false));
+        return;
+    }
+    if (node.kind == NodeKind.Comment) {
+        out.add("<!--" + node.text + "-->");
+        return;
+    }
+    out.add("<" + node.name);
+    for (i in 0..node.attributeNames.length) {
+        out.add(" " + node.attributeNames[i] + "=\"" + escape(node.attributeValues[i], true) + "\"");
+    }
+    if (node.children.length == 0) {
+        out.add("/>");
+        return;
+    }
+    out.add(">");
+    Bool hasText = false;
+    for (child in node.children) {
+        if (child.kind == NodeKind.Text) {
+            hasText = true;
+        }
+    }
+    Bool lines = indent != "" && !hasText;
+    for (child in node.children) {
+        if (lines) {
+            out.add("\n" + current + indent);
+        }
+        writeNode(child, if (lines) indent else "", current + indent, out);
+    }
+    if (lines) {
+        out.add("\n" + current);
+    }
+    out.add("</" + node.name + ">");
+}
+
+class Reader {
+    var bytes: List<UInt8>
+    var index: Int
+    var keepSpace: Bool
+
+    init(bytes: List<UInt8>, keepSpace: Bool) {
+        this.bytes = bytes;
+        this.index = 0;
+        this.keepSpace = keepSpace;
+    }
+
+    fun error(message: String): DataError {
+        Int line = 1;
+        Int column = 1;
+        Int end = if (this.index < this.bytes.length) this.index else this.bytes.length;
+        for (i in 0..end) {
+            if (this.bytes[i] == 10) {
+                line = line + 1;
+                column = 1;
+            } else if (this.bytes[i] < 128 || this.bytes[i] >= 192) {
+                column = column + 1;
+            }
+        }
+        return DataError.Syntax(message, line, column);
+    }
+
+    fun peek(): Int {
+        return if (this.index < this.bytes.length) this.bytes[this.index] else -1;
+    }
+
+    fun startsWith(text: String): Bool {
+        List<UInt8> expected = toUtf8(text);
+        if (this.index + expected.length > this.bytes.length) {
+            return false;
+        }
+        for (i in 0..expected.length) {
+            if (this.bytes[this.index + i] != expected[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Moves past `end`; false when the text ends first.
+    fun skipPast(end: String): Bool {
+        while (this.index < this.bytes.length) {
+            if (this.startsWith(end)) {
+                this.index = this.index + toUtf8(end).length;
+                return true;
+            }
+            this.index = this.index + 1;
+        }
+        return false;
+    }
+
+    fun skipSpace() {
+        while (this.peek() == 32 || this.peek() == 9 || this.peek() == 10 || this.peek() == 13) {
+            this.index = this.index + 1;
+        }
+    }
+
+    /// The prolog and epilog: declarations, processing instructions, comments, the document type, white space.
+    fun skipMisc(): Result<Bool, DataError> {
+        while (true) {
+            this.skipSpace();
+            if (this.startsWith("<?")) {
+                if (!this.skipPast("?>")) {
+                    return Err(this.error("unterminated processing instruction"));
+                }
+            } else if (this.startsWith("<!--")) {
+                if (!this.skipPast("-->")) {
+                    return Err(this.error("unterminated comment"));
+                }
+            } else if (this.startsWith("<!DOCTYPE")) {
+                // To its '>', past an internal subset in brackets; nothing in it is used.
+                Int depth = 0;
+                while (this.index < this.bytes.length) {
+                    Int byte = this.bytes[this.index];
+                    this.index = this.index + 1;
+                    if (byte == 91) {
+                        depth = depth + 1;
+                    } else if (byte == 93) {
+                        depth = depth - 1;
+                    } else if (byte == 62 && depth <= 0) {
+                        break;
+                    }
+                }
+            } else {
+                return Ok(true);
+            }
+        }
+        return Ok(true);
+    }
+
+    fun document(): Result<XmlNode, DataError> {
+        if (this.bytes.length >= 3 && this.bytes[0] == 239 && this.bytes[1] == 187 && this.bytes[2] == 191) {
+            this.index = 3;
+        }
+        this.skipMisc()?;
+        if (this.peek() != 60) {
+            return Err(this.error("expected the root element"));
+        }
+        XmlNode root = this.element(0)?;
+        this.skipMisc()?;
+        if (this.index < this.bytes.length) {
+            return Err(this.error("unexpected text after the root element"));
+        }
+        return Ok(root);
+    }
+
+    fun name(): Result<String, DataError> {
+        Int start = this.index;
+        while (this.index < this.bytes.length) {
+            Int byte = this.bytes[this.index];
+            Bool nameByte = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95 || byte == 58 ||
+                byte >= 128 || (this.index > start && ((byte >= 48 && byte <= 57) || byte == 45 || byte == 46));
+            if (!nameByte) {
+                break;
+            }
+            this.index = this.index + 1;
+        }
+        if (this.index == start) {
+            return Err(this.error("expected a name"));
+        }
+        return Ok(fromUtf8(this.bytes[start:this.index]));
+    }
+
+    fun element(depth: Int): Result<XmlNode, DataError> {
+        if (depth > 500) {
+            return Err(this.error("nested more than 500 levels"));
+        }
+        this.index = this.index + 1;
+        String name = this.name()?;
+        XmlNode node = XmlNode.element(name);
+        while (true) {
+            Int before = this.index;
+            this.skipSpace();
+            if (this.startsWith("/>")) {
+                this.index = this.index + 2;
+                return Ok(node);
+            }
+            if (this.peek() == 62) {
+                this.index = this.index + 1;
+                break;
+            }
+            if (this.index == before) {
+                return Err(this.error("expected a space, '>' or '/>'"));
+            }
+            String attribute = this.name()?;
+            this.skipSpace();
+            if (this.peek() != 61) {
+                return Err(this.error("expected '=' after the attribute name"));
+            }
+            this.index = this.index + 1;
+            this.skipSpace();
+            Int quote = this.peek();
+            if (quote != 34 && quote != 39) {
+                return Err(this.error("expected a quoted attribute value"));
+            }
+            this.index = this.index + 1;
+            String value = this.characters(quote)?;
+            this.index = this.index + 1;
+            if (node.attribute(attribute) != null) {
+                return Err(this.error("the attribute '${attribute}' is given twice"));
+            }
+            node.attributeNames.add(attribute);
+            node.attributeValues.add(value);
+        }
+        // Content, to the end tag.
+        while (true) {
+            if (this.index >= this.bytes.length) {
+                return Err(this.error("the element '${name}' is not closed"));
+            }
+            if (this.startsWith("</")) {
+                this.index = this.index + 2;
+                String closing = this.name()?;
+                if (closing != name) {
+                    return Err(this.error("expected '</${name}>', found '</${closing}>'"));
+                }
+                this.skipSpace();
+                if (this.peek() != 62) {
+                    return Err(this.error("expected '>'"));
+                }
+                this.index = this.index + 1;
+                return Ok(node);
+            }
+            if (this.startsWith("<!--")) {
+                Int start = this.index + 4;
+                if (!this.skipPast("-->")) {
+                    return Err(this.error("unterminated comment"));
+                }
+                node.children.add(XmlNode.comment(fromUtf8(this.bytes[start:(this.index - 3)])));
+            } else if (this.startsWith("<![CDATA[")) {
+                Int start = this.index + 9;
+                if (!this.skipPast("]]>")) {
+                    return Err(this.error("unterminated CDATA section"));
+                }
+                this.addText(node, fromUtf8(this.bytes[start:(this.index - 3)]), true);
+            } else if (this.startsWith("<?")) {
+                if (!this.skipPast("?>")) {
+                    return Err(this.error("unterminated processing instruction"));
+                }
+            } else if (this.peek() == 60) {
+                XmlNode child = this.element(depth + 1)?;
+                node.children.add(child);
+            } else {
+                String text = this.characters(60)?;
+                this.addText(node, text, false);
+            }
+        }
+        return Ok(node);
+    }
+
+    /// Text up to `end` (not taken), entities and character references decoded.
+    fun characters(end: Int): Result<String, DataError> {
+        List<UInt8> out = [];
+        while (true) {
+            Int byte = this.peek();
+            if (byte < 0) {
+                if (end == 60) {
+                    return Ok(fromUtf8(out));
+                }
+                return Err(this.error("unterminated attribute value"));
+            }
+            if (byte == end) {
+                return Ok(fromUtf8(out));
+            }
+            if (byte == 60) {
+                return Err(this.error("'<' is not allowed in an attribute value"));
+            }
+            if (byte != 38) {
+                out.add(this.bytes[this.index]);
+                this.index = this.index + 1;
+                continue;
+            }
+            Int semicolon = this.index + 1;
+            while (semicolon < this.bytes.length && semicolon - this.index < 12 && this.bytes[semicolon] != 59) {
+                semicolon = semicolon + 1;
+            }
+            if (semicolon >= this.bytes.length || this.bytes[semicolon] != 59) {
+                return Err(this.error("expected ';' to end the reference"));
+            }
+            String entity = fromUtf8(this.bytes[(this.index + 1):semicolon]);
+            Int codePoint = -1;
+            if (entity == "lt") {
+                codePoint = 60;
+            } else if (entity == "gt") {
+                codePoint = 62;
+            } else if (entity == "amp") {
+                codePoint = 38;
+            } else if (entity == "quot") {
+                codePoint = 34;
+            } else if (entity == "apos") {
+                codePoint = 39;
+            } else if (entity.startsWith("#x")) {
+                codePoint = numberOf(entity.substring(2, entity.length - 2), 16);
+            } else if (entity.startsWith("#")) {
+                codePoint = numberOf(entity.substring(1, entity.length - 1), 10);
+            } else {
+                return Err(this.error("unknown entity '&${entity};'"));
+            }
+            if (codePoint <= 0 || codePoint > 1114111 || (codePoint >= 55296 && codePoint <= 57343)) {
+                return Err(this.error("'&${entity};' is not a character"));
+            }
+            for (b in encodeCodePoint(codePoint)) {
+                out.add(b);
+            }
+            this.index = semicolon + 1;
+        }
+        return Ok("");
+    }
+
+    fun addText(node: XmlNode, text: String, cdata: Bool) {
+        if (!cdata && !this.keepSpace && text.trim() == "") {
+            return;
+        }
+        // Text next to text (around a CDATA section) is one node.
+        if (node.children.length > 0 && node.children[node.children.length - 1].kind == NodeKind.Text) {
+            XmlNode last = node.children[node.children.length - 1];
+            last.text = last.text + text;
+            return;
+        }
+        node.children.add(XmlNode.textNode(text));
+    }
+}
+
+/// The number of these digits in this radix, or -1.
+fun numberOf(digits: String, radix: Int): Int {
+    List<UInt8> bytes = toUtf8(digits);
+    if (bytes.length == 0 || bytes.length > 8) {
+        return -1;
+    }
+    Int value = 0;
+    for (byte in bytes) {
+        Int digit = -1;
+        if (byte >= 48 && byte <= 57) {
+            digit = byte - 48;
+        } else if (byte >= 97 && byte <= 102) {
+            digit = byte - 87;
+        } else if (byte >= 65 && byte <= 70) {
+            digit = byte - 55;
+        }
+        if (digit < 0 || digit >= radix) {
+            return -1;
+        }
+        value = value * radix + digit;
+    }
+    return value;
+}
