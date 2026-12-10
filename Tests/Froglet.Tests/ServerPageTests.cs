@@ -168,4 +168,34 @@ public sealed class ServerPageTests
         string box = html[html.IndexOf("id=\"box\"", StringComparison.Ordinal)..];
         Assert.True(box.IndexOf("id=\"static\"", StringComparison.Ordinal) < box.IndexOf("id=\"wrapped-off\"", StringComparison.Ordinal), html);
     }
+
+    /// <summary>
+    /// On the virtual machine: a for among a component's children that lists a store's field is listed again when the
+    /// field is set (then flushed, as the timer a write starts would).
+    /// </summary>
+    [Fact]
+    public void AForAmongAComponentsChildrenFollowsItsState()
+    {
+        const string source = """
+            include std.dom;
+            include std.ui;
+            store { items: List<String> = ["a"] }
+            fun Box(children: List<Node>): Node { return <div id="box">{children}</div>; }
+            fun Listed(): Node { return <Box><span id="static">static</span>{for (x in items()) <i class="item">{x}</i>}</Box>; }
+            export fun Listing(): Node {
+                const root = <div><Listed/></div>;
+                String log = root.textContent;
+                setItems(["a", "b"]);
+                flush();
+                log = log + "|" + root.textContent;
+                setItems(["c"]);
+                flush();
+                log = log + "|" + root.textContent;
+                return <section><pre>{log}</pre>{root}</section>;
+            }
+            """;
+        string html = Render(source, "Listing");
+        Assert.Contains("<pre>statica|staticab|staticc</pre>", html);
+        Assert.Contains("<div id=\"box\"><span id=\"static\">static</span><i class=\"item\">c</i>", html);
+    }
 }

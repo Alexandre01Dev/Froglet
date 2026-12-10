@@ -820,6 +820,40 @@ public sealed class FletxTests
         Assert.True(box.IndexOf("id=\"static\"", StringComparison.Ordinal) < box.IndexOf("id=\"wrapped-off\"", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A for among a component's children that lists a store's field is listed again when the field changes: its
+    /// items are a hole that follows its state, as an if there is.
+    /// </summary>
+    [Fact]
+    public async Task AForAmongAComponentsChildren_FollowsItsState()
+    {
+        string output = await RunApplication(new()
+        {
+            ["app.fletx"] = """
+                include std.dom;
+                include std.ui;
+                store { items: List<String> = ["a"] }
+                fun Box(children: List<Node>): Node { return <div id="box">{children}</div>; }
+                fun more() {
+                    if (items().length == 1) { setItems(["a", "b"]); } else { setItems(["c"]); }
+                }
+                fun Listed(): Node { return <Box><span id="static">static</span>{for (x in items()) <i id={"item-" + x}>{x}</i>}</Box>; }
+                export fun App(): Node { return <div><button id="more" onClick={fun(e: Event) { more(); }}>more</button><Listed/></div>; }
+                """
+        }, """[{"dump": true}, {"event": "click", "target": "#more"}, {"advance": 0}, {"dump": true}, {"event": "click", "target": "#more"}, {"advance": 0}, {"dump": true}]""");
+
+        string[] dumps = output.Split("dump:\n");
+        Assert.Equal(4, dumps.Length);
+        string Items(string dump) => string.Concat(new[] { "a", "b", "c" }
+            .Where(x => dump.Contains("id=\"item-" + x + "\"", StringComparison.Ordinal)));
+        Assert.Equal("a", Items(dumps[1]));
+        Assert.Equal("ab", Items(dumps[2]));
+        Assert.Equal("c", Items(dumps[3]));
+        // The static child keeps its place before the items, inside the component's element.
+        string box = dumps[3][dumps[3].IndexOf("id=\"box\"", StringComparison.Ordinal)..];
+        Assert.True(box.IndexOf("id=\"static\"", StringComparison.Ordinal) < box.IndexOf("id=\"item-c\"", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AStoreField_SetToTheValueItHolds_RunsNothing()
     {
