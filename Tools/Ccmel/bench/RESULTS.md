@@ -6,7 +6,12 @@ Branch feat/ccmel-next at b1ea607b (main 4ea26970 merged). Machine: the owner's 
 
 - CPU at 100 % for the whole run (load.csv: 226 samples every 30 s, mean 99.99 %), free RAM between 98 MB and 4 GB.
   Other agents were building and testing at the same time. Ranges (min–max) are wide; ratios hold to about ±30 %,
-  single figures less. Rerun on a quiet machine with `bash Tools/Ccmel/bench/bench.sh` before quoting a number.
+  single figures less.
+- A Kassina bench (Edge headless, 6 passes) ran at the same time, between 16:00 and 16:30, the time zone not known.
+  If local (UTC+1): the slices started 16:19 (integer, control, calls, widths, float) and 16:25 (units, closures,
+  refs, record, state). If UTC (17:00–17:30 local): the slices started 17:00 (optional, result, exceptions,
+  strings) and 17:07 (string-build, text), and the FletVm runs of section 2 (17:20–17:37). Those figures are the
+  least reliable; the owner's full run is the reference. Rerun on a quiet machine with `bash Tools/Ccmel/bench/bench.sh` before quoting a number.
 - Native C: `clang -std=c11 -O2` in the MSVC environment (vcvars64 of VS 2022 Community, loaded from PowerShell),
   no `-lm` on Windows, the performance counter as clock. FletVm: `frog run --native` release profile, the same
   `-std=c11 -O2`, built from this branch.
