@@ -64,6 +64,43 @@ public sealed class FletCUnitSplitterTests
     private static readonly string[] Functions = ["flet_hash", "flet_leaf", "flet_caller", "flet_lonely", "flet__module_0"];
 
     [Fact]
+    public void AFunctionUnderAnIfdef_KeepsItsCondition_AndAFunctionAMacroNames_IsShared()
+    {
+        string filler = string.Concat(Enumerable.Range(0, 40).Select(k => $"static int f{k}(void) {{ return {k}; }}\n"));
+        const string unit = "#include <stdint.h>\n" +
+            "#ifndef GUARD_RT\n#define GUARD_RT 1\nstatic void reset(void) { }\n#endif\n" +
+            "#define ENTER() do { reset(); } while (0)\n" +
+            "#ifdef TRACKING\nstatic int tracked;\nint live(void) { return tracked; }\n#endif\n";
+        FletCSplitUnit? split = FletCUnitSplitter.TrySplit(unit + filler + "int entry(void) { ENTER(); return f1(); }\n", 4, 1, 1);
+        Assert.NotNull(split);
+        string withLive = Assert.Single(split.Parts, part => part.Contains("int live(void) {", StringComparison.Ordinal));
+        int body = withLive.IndexOf("int live(void) {", StringComparison.Ordinal);
+        Assert.True(withLive.LastIndexOf("#ifdef TRACKING", body, StringComparison.Ordinal) >
+                    withLive.LastIndexOf("#endif", body, StringComparison.Ordinal));
+        string withEntry = Assert.Single(split.Parts, part => part.Contains("int entry(void) {", StringComparison.Ordinal));
+        if (!withEntry.Contains("void reset(void) {", StringComparison.Ordinal))
+            Assert.Contains("void reset(void);", withEntry);
+        Assert.DoesNotContain("static void reset(void) {", string.Concat(split.Parts));
+    }
+
+    [Fact]
+    public void ARuntimeBlockTwoDefinitionsCarry_IsWrittenOnce_SoTheUnitCanBeCut()
+    {
+        // Every page function carries the page runtime under one guard; the unit kept eighteen copies and the
+        // splitter, finding one name defined many times, left Tadpole's 19 MB unit to one compiler process.
+        const string block = "#ifndef FROGLET_JSON_RT\n#define FROGLET_JSON_RT 1\n#ifdef X\nstatic int inner;\n#endif\nstatic int froglet_json_count;\n#endif\n";
+        HashSet<string> guards = new(StringComparer.Ordinal);
+        string first = FletCCompiler.WithoutRepeatedGuards(block + "static int a(void) { return 1; }\n", guards);
+        string second = FletCCompiler.WithoutRepeatedGuards(block + "static int b(void) { return 2; }\n", guards);
+        Assert.Contains("froglet_json_count", first);
+        Assert.DoesNotContain("froglet_json_count", second);
+        Assert.DoesNotContain("#endif", second);
+        Assert.Contains("static int b(void)", second);
+        string unit = "#include <stdint.h>\n" + first + second + "int main(void) { return a() + b(); }\n";
+        Assert.NotNull(FletCUnitSplitter.TrySplit(unit, 2, 1, 1));
+    }
+
+    [Fact]
     public void EachFunctionGetsItsPartWhenPartsAreOneByte()
     {
         FletCSplitUnit split = SplitIntoSingleFunctions(Unit);
