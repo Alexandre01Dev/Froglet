@@ -49,6 +49,28 @@ public sealed class MossModuleTests
 
     private static FletHost Host() => FletWebCompiler.CreateHost([new MossSourceModuleProvider()]);
 
+    [Theory]
+    [InlineData("page scoped\n", MossPageReset.AsTheSheetSays, true)]
+    [InlineData("", MossPageReset.Scoped, true)]
+    [InlineData("page scoped\n", MossPageReset.Global, false)]
+    [InlineData("", MossPageReset.AsTheSheetSays, false)]
+    public void APageResetScoped_ResetsOnlyInsideTheComponentsRoot(string directive, MossPageReset reset, bool scoped)
+    {
+        // The documentation site embeds Ribbit's code blocks: a global reset made its own bare div and p flex boxes
+        // without margins. Scoped, only what sits inside [data-lf-root] starts from LilyFrame's defaults.
+        string moss = directive + "style card {\n    padding: 8px\n}\n";
+        FletWebCompilationResult result = Compile("""
+            include std.dom;
+            include "app.moss" as s;
+            export fun App(): Node { return <p class={s.card}>x</p>; }
+            """, moss, new MossSourceModuleProvider { PageReset = reset });
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        string css = result.StyleSheets["app.css"];
+        Assert.Equal(scoped, css.Contains(":where([data-lf-root]){font-family:", StringComparison.Ordinal));
+        Assert.Equal(!scoped, css.Contains(":where(html){", StringComparison.Ordinal));
+        Assert.Equal(!scoped, css.Contains(":where(body){", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ASheetWithItsOwnPageRules_IsWrittenWithoutLilyFramesPageBase()
     {
@@ -210,14 +232,17 @@ public sealed class MossModuleTests
     public void AMossName_BecomesAFrogletName(string moss, bool type, string expected) =>
         Assert.Equal(expected, MossSourceModuleProvider.Identifier(moss, type));
 
-    private static FletWebCompilationResult Compile(string application, string moss)
+    private static FletWebCompilationResult Compile(string application, string moss) =>
+        Compile(application, moss, new MossSourceModuleProvider());
+
+    private static FletWebCompilationResult Compile(string application, string moss, MossSourceModuleProvider provider)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-moss-").FullName;
         try
         {
             File.WriteAllText(Path.Combine(folder, "app.moss"), moss);
             File.WriteAllText(Path.Combine(folder, "app.fletx"), application);
-            return FletWebCompiler.CompileFile(Path.Combine(folder, "app.fletx"), Host());
+            return FletWebCompiler.CompileFile(Path.Combine(folder, "app.fletx"), FletWebCompiler.CreateHost([provider]));
         }
         finally
         {
