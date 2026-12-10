@@ -2,7 +2,7 @@
 # Froglet Canon end to end, as a user gets it: a local frogpkg registry, the canon packages published to it, then
 # lines (Examples/canon/lines) installed from it and run on the VM, the IL tier and natively.
 #   1. starts frogpkg on 127.0.0.1 (SQLite and blobs in a temporary folder), an account and a token,
-#   2. publishes canon.sys, text, path, fs, process, cli, log, test, then the pack canon,
+#   2. publishes canon.sys, text, path, fs, process, cli, log, test, then the pack canon.all,
 #   3. lines: frog add canon.sys (frogsys is a cargo crate: cargo runs only for a package added by name),
 #      frog install, then frog run on each tier with arguments after --, and the exit codes.
 # Nothing leaves the machine; the temporary folder is removed at the end (KEEP=1 keeps the server and the folder).
@@ -65,7 +65,7 @@ for package in sys text path fs process cli log test; do
      "$FROG" publish --plain | tail -1)
 done
 # A frogpkg older than the block-format pack manifest refuses the pack; lines does not need it.
-(cd "$WORK/canon/all" && "$FROG" publish --plain | tail -1) || echo "the pack canon was not published (see above)"
+(cd "$WORK/canon/all" && "$FROG" publish --plain | tail -1) || echo "the pack canon.all was not published (see above)"
 
 echo "== 3. install lines"
 cd "$WORK/lines"

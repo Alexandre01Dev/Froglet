@@ -1,4 +1,4 @@
-# canon
+# canon.all
 
 Froglet Canon, the base library of Froglet: one pack that adds every member.
 
@@ -13,7 +13,7 @@ Froglet Canon, the base library of Froglet: one pack that adds every member.
 | `canon.test` | assertions, snapshots, a suite runner |
 | `canon.sys` | frogsys, the Rust layer under them (not imported directly) |
 
-`frog add canon` adds them all; a program imports the members (`import canon.fs.{File};`), never the pack.
+`frog add canon.all` adds them all; a program imports the members (`import canon.fs.{File};`), never the pack.
 
 Errors are `Result` values with one enum per module (`FsError`, `ProcessError`, `TextError`, `CliError`), resources
 are `Disposable`, functions that may find nothing have an `…OrNull` form.

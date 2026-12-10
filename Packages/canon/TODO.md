@@ -4,10 +4,8 @@ What lots 1 to 5 left open, with what would close it.
 
 ## Packaging
 
-- **The pack `canon` was not published end to end.** `Examples/canon/run-lines.sh` publishes the eight packages to a
-  local frogpkg, but the frogpkg build used (2026-12-06) reads the pack's block-format manifest wrongly
-  (`version = "0.1.0"` taken as `= "0.1.0"`). Rebuilding frogpkg needs a LilyFrame checkout (`LILYFRAME_ROOT`).
-  Close: run the script with a current frogpkg.
+- **The pack `canon.all` is published end to end (2026-12-10)** to a current local frogpkg: it was named `canon`,
+  which a registry refuses (a published name is owner.name), and is now `canon.all`. It brings the 21 members.
 - **A user of a package over canon.sys has to `frog add canon.sys`.** frogsys is a cargo crate, and frog runs cargo
   only for a package added by name; frog.lock then remembers it. Close: publish prebuilt frogsys libraries per
   platform (`native frogsys win-x64 …` with their SHA-256, and the import library on Windows), so that cargo is only
