@@ -70,8 +70,10 @@ step, `replaceState` rewrites the current one, and the browser's Back (or `histo
 fires `popstate` on `window`; the event's `state` is the String that step was pushed with, null for the page's first
 step. A window stack opens a step per window and closes the top one on `popstate`: Back closes what is on top, as
 people expect of a dialog in a web app. On a server render, `location` reads the request's address
-(`FletServerPage.Address`) and `pushState` moves it; `back` does nothing. A native host that does not keep a history
-yet refuses these calls (FLET3305): LilyFrame's host is the next to answer them (c-abi.md).
+(`FletServerPage.Address`) and `pushState` moves it; `back` does nothing. LilyFrame's native host keeps a history
+too: a page's first address is `app://local/`, popstate comes at the host's next pump (as a browser's, in a later
+task), and Alt+←, the keyboard's Back key, the mouse's Back button and the host's own Back (a phone's gesture) go back
+when the page does not take them. A native host without a history refuses these calls (FLET3305).
 
 A member of a nullable receiver (`document.getElementById("x").textContent`) is accepted, as JavaScript accepts it,
 and fails at run time with FLET3304 when the receiver is null. A listener is a function value; `removeEventListener`

@@ -321,6 +321,10 @@ internal sealed partial class Cli
         bool android = platform == "android";
         bool windows = !android && OperatingSystem.IsWindows();
         bool apple = !android && OperatingSystem.IsMacOS();
+        // clang on Windows finds the C library's headers (math.h) and import libraries through Visual C++'s variables,
+        // as frog run --native does: set once in this process when the shell has none.
+        if (windows)
+            Froglet.Tiering.FletMsvcEnvironment.Ensure();
         // mimalloc's arguments: its macro, mode and headers for the library's unit, and its single-file build as a
         // second unit (FletCMimalloc). The last one is the source file; the rest are flags.
         IReadOnlyList<string> allocator = mimalloc ? FletCMimalloc.CompilerArguments() : [];
