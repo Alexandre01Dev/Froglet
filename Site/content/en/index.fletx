@@ -1,72 +1,13 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Cover};
 
+// The home page: the Book's cover, its first example and its contents.
 export fun App(): Node {
-    return <Page>
+    return <Cover title="Dynamic without magic." accent="Concise without ambiguity." example="index/pond">
         <p>
-            Froglet is a programming language for games, tools and applications. It reads like Java or Haxe, writes as
-            simply as Python, handles errors with <code>Result</code>, <code>match</code> and <code>?</code>, and runs
-            the same program on several tiers: a virtual machine that starts at once, a typed tier compiled for .NET,
-            native code through C, JavaScript for the web, and WebAssembly. Its principle: dynamic without magic,
-            concise without ambiguity.
+            A language for games, tools and apps, read the way you read a book: one chapter after another, each one
+            building on the last. Every example on these pages runs.
         </p>
-        <Example id="index/taste"/>
-        <p>
-            This site documents Froglet 0.1.0 (the tag <code>frog-v0.1.0</code>) and what has come since: a feature
-            pushed on a branch and not released yet carries an <strong>Upcoming</strong> badge naming its branch.
-            Every example on the site runs each time the site is built, and shows what it really prints.
-        </p>
-
-        <h2>Learn</h2>
-        <ul>
-            <li><Xref page="learn/index">Learn Froglet: programming from zero</Xref>, for those who have never
-                programmed: one idea per page, with exercises.</li>
-            <li><Xref page="from/index">Coming from another language</Xref>: Froglet for those who know Python,
-                JavaScript, C#, Rust or C++.</li>
-            <li><Xref page="book/index">The Froglet Book</Xref>: the whole language, in order, for programmers.</li>
-            <li><Xref page="notes/index">Froglet by Example</Xref>: short programs, one feature each.</li>
-            <li><Xref page="notes/index">The Cookbook</Xref>: recipes for common tasks.</li>
-            <li><Xref page="notes/index">Learn by building</Xref>: a game on FrogEngine, a desktop application, a
-                command-line tool, a library published on frogpkg.</li>
-        </ul>
-
-        <h2>Look up</h2>
-        <ul>
-            <li><Xref page="reference/index">The Reference</Xref>: every form of the language, every rule.</li>
-            <li><Xref page="reference/diagnostics/index">The diagnostics index</Xref>: every error and warning code,
-                with its reason and its fix.</li>
-            <li><Xref page="std/index">The standard library</Xref>.</li>
-            <li><Xref page="tools/index">The toolchain</Xref>: the <code>frog</code> command, project.pad, packages
-                and the frogpkg registry, the editors, the installers.</li>
-            <li><Xref page="glossary">The glossary</Xref>: every word this site uses.</li>
-        </ul>
-
-        <h2>Go further</h2>
-        <ul>
-            <li><Xref page="ffi/index">FFI and embedding</Xref>: calling C, C++ and Rust libraries, and putting
-                Froglet in a C# or C program.</li>
-            <li><Xref page="backends/index">Backends</Xref> and <Xref page="perf/index">performance and memory</Xref>.</li>
-            <li><Xref page="ui/index">User interfaces</Xref> with fletx and MOSS, <Xref page="web/index">the
-                web</Xref>, and <Xref page="lilyframe/index">LilyFrame</Xref>, the engine under them.</li>
-            <li><Xref page="security/index">Security</Xref>: capabilities, sandboxes and mods.</li>
-            <li><Xref page="platforms/index">Platforms</Xref>: Windows, macOS, Linux, Android, iOS and the web.</li>
-            <li><Xref page="workbench/index">The language workbench</Xref>: languages of your own that lower to
-                Froglet.</li>
-        </ul>
-
-        <h2>Inside Froglet</h2>
-        <ul>
-            <li><Xref page="internals/index">How Froglet works</Xref>: the lexer, the parser, the checker, the
-                bytecode, the virtual machine and each backend.</li>
-            <li><Xref page="selfhost/index">Froglet written in Froglet</Xref>.</li>
-            <li><Xref page="history/index">How Froglet was made</Xref>, and <Xref page="changelog/index">the
-                changelog</Xref>.</li>
-            <li><Xref page="contributing">Contributing to Froglet and to this site</Xref>.</li>
-        </ul>
-        <Note>
-            To try Froglet on your machine, install it (<Xref page="learn/02-install">Installing Froglet</Xref>),
-            then run a file with <code>frog run main.flet</code>.
-        </Note>
-    </Page>;
+    </Cover>;
 }

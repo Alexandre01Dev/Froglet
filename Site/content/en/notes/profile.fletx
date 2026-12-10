@@ -21,7 +21,7 @@ export fun App(): Node {
             error; <code>trace.plot</code> records a numeric series; <code>trace.mark</code> logs a named instant;
             and <code>trace.frame()</code> marks a frame boundary. Under plain <code>frog run</code> these calls do
             nothing and cost almost zero, so you can leave them in the program: they feed Tracy under <code>frog
-            diagnose</code>, the black box in FrogEngine or LilyFrame, and <code>performance.measure</code> in a
+            diagnose</code>, a host's black box, and <code>performance.measure</code> in a
             browser.
         </p>
 
@@ -34,7 +34,7 @@ export fun App(): Node {
         <p>
             Each report folder holds <code>capture.tracy</code> (open in Tracy 0.14.1, where clicking any zone or
             allocation stack opens the Froglet file and line), <code>trace.json</code> (Chrome trace format
-            for <Xref page="tools/scalpel">Scalpel</Xref> or Perfetto), <code>resume.md</code> (top self-time zones,
+            for Perfetto), <code>resume.md</code> (top self-time zones,
             peak memory and frame percentiles) and <code>logs.txt</code>. To watch a live session instead:
         </p>
         <Code text={"frog run sim.flet --native --tracy --tracy-wait\n# Connect Tracy 0.14.1 to 127.0.0.1:8086 (or forward over SSH:\n# ssh -L 8086:127.0.0.1:8086 <host>)"}/>
@@ -67,7 +67,7 @@ export fun App(): Node {
 
         <h2>Inspect black-box reports after a hitch or crash</h2>
         <p>
-            In FrogEngine and LilyFrame, the black box keeps the last 30 seconds of every thread in memory and
+            In a host that installs one, the black box keeps the last 30 seconds of every thread in memory and
             writes a report on a slow frame, a crash, Ctrl+Alt+F12, or a call to <code>trace.report("reason")</code>.
             Tune the hitch threshold in <code>project.pad</code> and inspect saved reports from the command line:
         </p>

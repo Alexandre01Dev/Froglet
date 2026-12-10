@@ -10,8 +10,8 @@ export fun App(): Node {
             thread of a game or a page, and writes a report on a slow frame, a crash, or when asked.
         </p>
         <Note>
-            <code>frog run</code> installs no black box, so in these programs every call of <code>std.trace</code> does nothing and <code>report</code> answers false. The same code in a game on FrogEngine,
-            or in a page of LilyFrame's host, records what it says. The calls never fail a program.
+            <code>frog run</code> installs no black box, so in these programs every call of <code>std.trace</code> does nothing and <code>report</code> answers false. The same code in a host
+            that installs a black box records what it says. The calls never fail a program.
         </Note>
 
         <h2>Nested phases</h2>

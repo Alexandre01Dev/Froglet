@@ -1,1 +1,1 @@
-{"id":"notes/events/engine-events","run":false,"reason":"game.start, game.update and game.fixedUpdate are declared by FrogEngine's host; under frog run they are undeclared (FLET1262)."}
+{"id":"notes/events/engine-events","run":false,"reason":"game.start, game.update and game.fixedUpdate are declared by a game engine's host; under frog run they are undeclared (FLET1262)."}

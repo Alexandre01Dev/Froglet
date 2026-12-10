@@ -7,7 +7,7 @@ what a writer needs; `SITEMAP.md` says what each part is for, `coverage/README.m
 
 ```bash
 # frog built with LilyFrame's MOSS compiler (LILYFRAME_ROOT set when frog was built), else includes of .moss fail (FLET1280)
-node Site/tools/build.mjs --frog <frog> --out <folder> --check learn/03-first-program   # one page
+node Site/tools/build.mjs --frog <frog> --out <folder> --check book/15-ref             # one page
 node Site/tools/build.mjs --frog <frog> --out <folder> --check                          # every written page
 dotnet test Tests/Froglet.Tests -c Release --filter "FullyQualifiedName~SiteCoverageTests" -p:SkipNativeEngineBuild=true
 ```
@@ -42,9 +42,9 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Upcoming, Planned, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["learn/02-install"]}>
+    return <Page needs={["book/01-hello"]}>
         <p>Text of the page.</p>
-        <Example id="learn/03-first-program/hello"/>
+        <Example id="book/01-hello/hello"/>
     </Page>;
 }
 ```
@@ -61,13 +61,19 @@ export fun App(): Node {
 | Component | Use |
 |---|---|
 | `<Page needs={[…]}>…</Page>` | the whole page (`<Page>` without prerequisites) |
+| `<Page upcoming="feat/x">…</Page>` | a chapter about a branch not in `main`: the badge under the title names it |
+| `<Lead>…</Lead>` | the opening paragraph of a chapter, set larger with a drop cap |
+| `<Margin kind="rust">…</Margin>` | a margin note beside the text on a wide screen, under it on a narrow one; `kind` is `rust`, `python`, `js`, `csharp`, `cpp`, `kotlin` (Coming from…), `hood` (Under the hood), `careful`, `style`, `new` |
+| `<Recap>…</Recap>` | the closing box "What you now know", one `<li>` per point; put a `<Try>` inside it |
+| `<Try>…</Try>` | the "Try it" exercise at the end of a chapter |
+| `<Cover …/>`, `<BookContents/>` | the home page and the book's contents (used once each) |
 | `<Example id="part/page/name"/>` | a runnable example, from `examples/part/page/name/` (below) |
 | `<Code text={"frog run main.flet"}/>` | code that is shown and not run: a command, a manifest, a fragment |
 | `<Note>…</Note>`, `<Warning>…</Warning>` | an aside; a trap |
 | `<Upcoming branch="feat/x">…</Upcoming>` | a feature whose status is `branch:feat/x` |
 | `<Planned>…</Planned>` | a feature whose status is `planned` |
 | `<Term id="string">string</Term>` | a word defined in the glossary (`glossary#string`): its id must be in `coverage/glossary.tsv`, which `node Site/tools/glossary.mjs --add <file of "id — definition" lines>` extends; that command also writes the glossary page |
-| `<Xref page="learn/11-mistakes">text</Xref>` | a link to another page, checked by the build |
+| `<Xref page="book/17-errors">text</Xref>` | a link to another page, checked by the build |
 | `<Diag code="FLET1216"/>` | a diagnostic code, linked to its entry in the diagnostics reference; the build fails on a code the index does not have |
 
 A feature whose status is `partial:<what>` is documented as available, with its limit written in the text.
@@ -92,6 +98,25 @@ A feature whose status is `partial:<what>` is documented as available, with its 
   interpolates).
 - **Elements** are closed (`<br/>`); there are no fragments; attributes are lower case (`class`, not `className`).
 - **An `import` list** stays on one line: split a long one into two imports.
+
+### A chapter of the book
+
+Parts and chapters are in `coverage/parts.tsv` (numeral, title, blurb, chapter ids, `@branch` after a chapter that is
+not in `main`); the rail, "Chapter 12", the reading time, previous and next come from it and from `pages.tsv`. A
+chapter opens with `<Lead>`, names its sections with `<h2>` (the build gives them ids; "On this page" lists them), puts
+"Coming from…", "Under the hood", "Careful" and style advice in `<Margin>` notes, and ends with `<Recap>` and its
+`<Try>`. Never write "Next: …": the shell turns the page.
+
+### What MOSS cannot say (2026-12-10)
+
+`shell/docs.moss` holds the whole theme. Three things are outside MOSS today and live in `shell/fonts/fonts.css`, the
+only hand-written CSS: `@font-face`, the drop cap (`::first-letter` with `float`), `text-decoration` (links of the top
+bar, the rail and the footer are not underlined). List bullets are removed with `display: block` on
+`li` under `when in`. Each one belongs in MOSS; when MOSS gains it, move the rule and delete it from `fonts.css`.
+
+The fonts are files of `shell/fonts/` with their OFL licences beside them: JetBrains Mono (code) and Fraunces
+(titles). The text face, Newsreader, is not embedded yet: the text falls back to Iowan Old Style or Georgia. A page
+makes no request outside the site.
 
 ## An example
 

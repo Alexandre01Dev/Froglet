@@ -1,5 +1,5 @@
 Hello from Froglet!
-Running on FrogEngine
+Written in Froglet
 true 5
 Number at index 0 is 1
 Number at index 1 is 2

@@ -1,0 +1,8 @@
+fun swap(ref a: Int, ref b: Int) {
+    var t = a;
+    a = b;
+    b = t;
+}
+
+Int x = 1;
+swap(ref x, ref x);

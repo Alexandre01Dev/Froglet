@@ -1,7 +1,7 @@
 print("Hello from Froglet!")
 
-var engine = "FrogEngine"
-print("Running on", engine)
+var language = "Froglet"
+print("Written in", language)
 
 Bool ready = true
 List numbers = [1, 2, 3, 4, 5]

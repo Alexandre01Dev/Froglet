@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Note, Warning, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/19-modules-and-projects"]}>
+    return <Page needs={["book/10-null-and-optional"]}>
         <p>
             A <code>{"List<T>"}</code> is Froglet's ordered, growable sequence: an array that can change size. It is
             also Froglet's stack, and the collection to reach for first, since a contiguous array beats a linked
@@ -205,7 +205,6 @@ export fun App(): Node {
         <p>
             Reference: <Xref page="reference/types/collections">List, Map, Set and the other collections</Xref>, <Xref page="reference/expressions/collections">Collection
             literals and indexing</Xref>, <Xref page="std/collections">Collections</Xref>.
-            Next: <Xref page="book/11-collections">Maps, sets and other collections</Xref>.
         </p>
         <h2>Maps, sets and other collections</h2>
         <p>
@@ -407,7 +406,6 @@ export fun App(): Node {
         <p>
             Reference: <Xref page="reference/types/collections">List, Map, Set and the other collections</Xref>, <Xref page="reference/types/persistent">Persistent
             collections</Xref>, <Xref page="std/collections">Collections</Xref>.
-            Next: <Xref page="book/17-errors">Errors, try and catch</Xref>.
         </p>
     </Page>;
 }

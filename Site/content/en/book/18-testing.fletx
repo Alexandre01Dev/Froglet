@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/19-modules-and-projects", "book/17-errors"]}>
+    return <Page needs={["book/17-errors"]}>
         <p>
             A test is code that runs other code and fails when it does not do what it should. Froglet has no test
             framework to install: <code>frog test</code> finds the tests of a project, runs each one alone, and says
@@ -130,7 +130,6 @@ export fun App(): Node {
         <p>
             Reference: <Xref page="tools/frog/test">frog test</Xref>, which lists every option. More examples
             in <Xref page="notes/testing">By Example: testing</Xref>.
-            Next: <Xref page="book/27-final-project">An I/O project: a command-line tool</Xref>.
         </p>
     </Page>;
 }

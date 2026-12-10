@@ -1,9 +1,50 @@
 // covers:
 include std.dom;
 import site.{Page, Example, Note, Warning, Term, Xref, Code};
+import site.{Lead, Margin};
 
 export fun App(): Node {
-    return <Page needs={["book/20-generics-and-interfaces"]}>
+    return <Page needs={["book/11-collections"]} upcoming="feat/iterator-chains">
+        <Lead>
+            A lambda is a small function written where it is used, without a name: <code>s -&gt; s * 2</code> takes <code>s</code> and gives back <code>s * 2</code>. You hand it to another function, keep it in a variable
+            or a list, and call it later. This chapter shows how to write one, then what it remembers of the place it
+            was written: its closure.
+        </Lead>
+
+        <h2>Four ways to write a lambda</h2>
+        <p>
+            Parameters go before the arrow, the value after it. One parameter needs no parentheses; several do; a
+            type goes after a colon, as everywhere in Froglet. When the value takes more than one line, write a
+            block: its last expression is the lambda's value.
+        </p>
+        <Example id="book/12-lambdas/forms"/>
+        <table>
+            <thead><tr><th>Form</th><th>Reads as</th></tr></thead>
+            <tbody>
+                <tr><td><code>s -&gt; s * 2</code></td><td>one parameter, one expression</td></tr>
+                <tr><td><code>(a, b) -&gt; a + b</code></td><td>several parameters</td></tr>
+                <tr><td><code>(s: Int) -&gt; s * 2</code></td><td>with a type</td></tr>
+                <tr><td><code>{"s -> { var t = s * 2; t > 3 }"}</code></td><td>a block: its last expression is the value</td></tr>
+                <tr><td><code>() -&gt; 42</code></td><td>no parameter</td></tr>
+            </tbody>
+        </table>
+        <Margin kind="style">
+            <code>=&gt;</code> works too, as an alias of <code>-&gt;</code> for older code. A flint rule can turn it
+            off for your project.
+        </Margin>
+        <p>
+            A parameter without a type takes its type from where the lambda is used: passed to <code>filter</code> on a <code>List{"<"}Int{">"}</code>, <code>s</code> is an <code>Int</code>. Stored
+            in a variable, a lambda has nothing to learn its types from, so write them.
+        </p>
+        <p>
+            The longer form, <code>fun(s: Int): Int {"{"} return s * 2; {"}"}</code>, is still valid, and <code>fun(s) -&gt; s * 2</code> as well. Use it when a lambda needs <code>return</code> in several places.
+        </p>
+        <Margin kind="kotlin">
+            No implicit <code>it</code> and no brace-only lambda: <code>{"{ it > 3 }"}</code> reads like a block or a
+            map, and an undeclared name could clash with a variable in scope. A name is always declared before <code>-&gt;</code>.
+        </Margin>
+
+        <h2>Closures: what a lambda remembers</h2>
         <p>
             Chapter 3 showed function values, anonymous functions and a counter that keeps its count between calls.
             This chapter is about what makes the counter work, the <Term id="closure">closure</Term>: how variables
@@ -161,7 +202,7 @@ export fun App(): Node {
         </ul>
         <p>
             Reference: <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>, <Xref page="reference/types/functions">Function
-            types</Xref>, <Xref page="reference/names/scopes">Scopes</Xref>. Next: <Xref page="book/12-lambdas">Events</Xref>.
+            types</Xref>, <Xref page="reference/names/scopes">Scopes</Xref>.
         </p>
         <h2>Events and handlers</h2>
         <p>
@@ -307,7 +348,7 @@ export fun App(): Node {
             write the parentheses.
         </Note>
         <p>
-            Reference: <Xref page="reference/items/events">Events</Xref>. Next: <Xref page="book/18-testing">Testing</Xref>.
+            Reference: <Xref page="reference/items/events">Events</Xref>.
         </p>
     </Page>;
 }

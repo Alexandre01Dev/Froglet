@@ -172,7 +172,7 @@ export fun App(): Node {
         </ul>
         <p>
             Reference: <Xref page="reference/statements/try">try, catch, finally and throw</Xref>, <Xref page="reference/statements/using">using</Xref>, <Xref page="reference/runtime/errors">Runtime
-            errors and panics</Xref>. Next: <Xref page="book/17-errors">Result and Optional</Xref>.
+            errors and panics</Xref>.
         </p>
         <h2>Result and Optional</h2>
         <p>
@@ -311,8 +311,7 @@ export fun App(): Node {
                 
         </ul>
         <p>
-            Reference: <Xref page="reference/types/optional-result">Optional and Result</Xref>. Next: <Xref page="book/20-generics-and-interfaces">Generic
-            types and functions</Xref>.
+            Reference: <Xref page="reference/types/optional-result">Optional and Result</Xref>.
         </p>
     </Page>;
 }

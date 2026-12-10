@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/14-shared-or-copied"]}>
+    return <Page needs={["book/09-enums-and-match"]}>
         <p>
             <code>null</code> means "no value". In Froglet a type says whether it allows it: <code>T</code> never
             holds <code>null</code>, <code>T?</code> may. The checker then makes every use of a <code>T?</code> deal
@@ -98,7 +98,7 @@ export fun App(): Node {
             <li><code>print</code> refuses a <code>T?</code>: give a fallback.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/types/nullable">Nullable types</Xref>, <Xref page="reference/expressions/null-operators">Null operators</Xref>. Next: <Xref page="book/03-values">Strings and text</Xref>.
+            Reference: <Xref page="reference/types/nullable">Nullable types</Xref>, <Xref page="reference/expressions/null-operators">Null operators</Xref>.
         </p>
     </Page>;
 }

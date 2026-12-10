@@ -1,9 +1,61 @@
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref};
+import site.{Lead, Margin};
 
 export fun App(): Node {
-    return <Page needs={["book/05-deciding-and-repeating"]}>
+    return <Page needs={["book/13-iterators"]}>
+        <Lead>
+            Give a list to a function, and the function can add to it. Give it a number, and whatever it does, your
+            number stays. Both are right, and the rule behind them fits in one table. This chapter draws it, so that
+            you know, for every value, whether the other side sees your changes.
+        </Lead>
+
+        <h2>Objects and lists are shared</h2>
+        <p>
+            An object made from a class, a <code>List</code>, a <code>Map</code> or a <code>Set</code> is never copied
+            by assignment or by a call. A second variable is a second name for the same object, and a change made
+            through one name is seen through the other:
+        </p>
+        <Example id="book/14-shared-or-copied/shared"/>
+        <Margin kind="hood">
+            Froglet has no garbage collector. Each object counts the names that hold it and is freed when the count
+            reaches zero. Sharing costs one count, never a copy: there is no copy on write.
+        </Margin>
+        <p>A function that receives a list receives the list itself:</p>
+        <Example id="book/14-shared-or-copied/argument"/>
+        <p>
+            <code>const</code> does not change that. It says the name will always refer to the same list, not that
+            the list cannot change: <code>fixed.add(8)</code> is accepted. To promise that a function only reads a
+            list, give it a <code>ReadList</code>, or wait for <code>readonly</code> in
+            <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
+        </p>
+
+        <h2>Structs are copied, records never change</h2>
+        <p>
+            A <code>struct</code> is a small value, such as a point or a colour, and it is copied at every boundary:
+            assignment, a call, a return. A <code>record</code> is immutable: its fields never change, so sharing it
+            and copying it cannot be told apart, and Froglet shares it. To get a record with one field changed, use <code>with</code>:
+        </p>
+        <Example id="book/14-shared-or-copied/copied"/>
+        <Margin kind="csharp">
+            Close to C#: classes are references, structs are values, records are immutable. One difference: a Froglet
+            record is always immutable, there is no <code>record class</code> with setters.
+        </Margin>
+
+        <h2>Three ways to declare</h2>
+        <p>
+            Froglet has no <code>val</code>. A variable is declared with <code>var</code> (its type inferred), with
+            its type first (<code>{"List<Int> scores = [];"}</code>, the same as <code>var</code> with a type), or
+            with <code>const</code>, which forbids giving the name another value later. None of the three says
+            anything about whether the value itself can change: that is the kind of the value, in the table below.
+        </p>
+        <Margin kind="rust">
+            No <code>let mut</code>: mutability belongs to the type, not to the binding. A <code>List</code> can
+            change, a record cannot, whatever the variable is declared with.
+        </Margin>
+
+        <h2>The whole picture</h2>
         <p>
             What happens when a value is assigned, passed to a function or compared depends on its kind. Froglet has
             two: values, which behave as if copied, and objects, which are shared and have an identity. This chapter
@@ -139,7 +191,7 @@ export fun App(): Node {
             <li>Memory is reclaimed by .NET's collector on the VM and IL, by reference counting plus a cycle collector natively.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/memory/model">Memory model</Xref>, <Xref page="reference/memory/value-semantics">Value semantics</Xref>, <Xref page="reference/memory/reference-counting">Reference counting</Xref>. Next: <Xref page="book/10-null-and-optional">Nullability</Xref>.
+            Reference: <Xref page="reference/memory/model">Memory model</Xref>, <Xref page="reference/memory/value-semantics">Value semantics</Xref>, <Xref page="reference/memory/reference-counting">Reference counting</Xref>.
         </p>
     </Page>;
 }

@@ -121,7 +121,7 @@ export fun App(): Node {
         </ul>
         <p>
             The same tool, built further, is the <Xref page="notes/build-cli-tool">command-line tool project</Xref> of Learn by
-            building. Next: <Xref page="book/21-frog-and-frogpkg">More about frog and frogpkg</Xref>.
+            building.
         </p>
     </Page>;
 }

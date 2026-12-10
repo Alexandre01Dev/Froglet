@@ -116,7 +116,7 @@ export fun App(): Node {
             <li>Immutability is shallow: a mutable list in a field is shared and compared by identity.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/items/records">Records</Xref>. Next: <Xref page="book/08-classes">Classes, constructors and methods</Xref>.
+            Reference: <Xref page="reference/items/records">Records</Xref>.
         </p>
     </Page>;
 }

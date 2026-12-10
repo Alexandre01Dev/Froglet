@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Note, Warning, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/07-structs"]}>
+    return <Page needs={["book/08-classes"]}>
         <p>
             An <Term id="enum">enum</Term> is a type with a closed list of cases, its <Term id="variant">variants</Term>.
             A value of the enum is always exactly one of them, and the compiler knows
@@ -144,8 +144,7 @@ export fun App(): Node {
             <li>Enum values are immutable and compare by content; enums can be generic and recursive.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/items/enums">Enums</Xref>. Next: <Xref page="book/09-enums-and-match">Pattern
-            matching with match</Xref>.
+            Reference: <Xref page="reference/items/enums">Enums</Xref>.
         </p>
         <h2>Pattern matching with match</h2>
         <p>
@@ -301,7 +300,6 @@ export fun App(): Node {
         </ul>
         <p>
             Reference: <Xref page="reference/statements/match">match</Xref>, <Xref page="reference/patterns">Patterns</Xref>.
-            Next: <Xref page="book/19-modules-and-projects">Modules, import and include</Xref>.
         </p>
     </Page>;
 }

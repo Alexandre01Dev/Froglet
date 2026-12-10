@@ -130,7 +130,7 @@ export fun App(): Node {
             <li>One base class with <code>extends</code>, any number of interfaces; <code>abstract</code> and <code>override</code> are checked.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/items/classes">Classes</Xref>, <Xref page="reference/items/interfaces">Interfaces</Xref>. Next: <Xref page="book/07-structs">Structs and value types</Xref>.
+            Reference: <Xref page="reference/items/classes">Classes</Xref>, <Xref page="reference/items/interfaces">Interfaces</Xref>.
         </p>
     </Page>;
 }

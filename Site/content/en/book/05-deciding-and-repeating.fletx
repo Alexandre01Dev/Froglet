@@ -96,7 +96,7 @@ export fun App(): Node {
             <li><code>match</code> on literals needs <code>_</code> unless the subject is a typed <code>Bool</code>.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/statements/if">if</Xref>, <Xref page="reference/statements/loops">Loops</Xref>, <Xref page="reference/statements/match">match</Xref>. Next: <Xref page="book/14-shared-or-copied">Values, references and memory</Xref>.
+            Reference: <Xref page="reference/statements/if">if</Xref>, <Xref page="reference/statements/loops">Loops</Xref>, <Xref page="reference/statements/match">match</Xref>.
         </p>
     </Page>;
 }

@@ -71,7 +71,6 @@ export fun App(): Node {
             <li><Xref page="notes/ffi">extern blocks</Xref></li>
             <li><Xref page="notes/dom">The DOM</Xref></li>
             <li><Xref page="notes/fletx">fletx components</Xref></li>
-            <li><Xref page="by-example/moss">MOSS styles</Xref></li>
             <li><Xref page="notes/gpu">@gpu functions</Xref></li>
             <li><Xref page="notes/platforms">when platform</Xref></li>
         </ul>
@@ -102,8 +101,7 @@ export fun App(): Node {
             <li><code>packages</code> and <code>FrogPackages</code>: keywords defined by packages
                 (<code>component</code>, <code>shared</code>, <code>singleton class</code>), and walkthroughs of
                 adding, locking and publishing packages.</li>
-            <li><code>fory</code>: binary messages; <code>core</code>: a sprite moved by the engine's game loop,
-                which needs FrogEngine.</li>
+            <li><code>fory</code>: binary messages.</li>
         </ul>
         <p>
             The example <code>dialogue</code> includes a file written in another language, a dialogue
@@ -252,7 +250,7 @@ export fun App(): Node {
         </ul>
 
         <h2>User interfaces and the web</h2>
-        <h3><Xref page="cookbook/desktop-app">Make a desktop window</Xref></h3>
+        <h3>Make a desktop window</h3>
         <ul>
             <li>Build a styled window with state and a timer</li>
             <li>Exchange JSON messages with the native host</li>
@@ -312,7 +310,7 @@ export fun App(): Node {
             These four tutorials each build a complete, multi-module Froglet project from start to finish. Every step
             is a working program that you can run and test before moving to the next. They pick up right where
             the guide in <Xref page="book/index">the Book</Xref> leaves off: <Xref page="book/27-final-project">chapter 13</Xref>,
-            the UI tour in <Xref page="book/ch16-ui">chapter 16</Xref> and <Xref page="notes/web-server">chapter 21</Xref> introduce
+            the UI tour in chapter 16 and <Xref page="notes/web-server">chapter 21</Xref> introduce
             small single-feature projects, while the pages here build fuller applications with clean boundaries between
             pure logic and the host environment.
         </p>
@@ -320,16 +318,9 @@ export fun App(): Node {
         <h2>Choose a project</h2>
         <ul>
             <li>
-                <Xref page="build/game">Build a small game on FrogEngine</Xref>: builds <em>Pond Catch</em>, a 2D
-                arcade game with fixed-step simulation, deterministic spawning, AABB collision detection, combo scoring,
-                lives and restart. Tests every rule in plain Froglet, then connects the simulation to FrogEngine's
-                sprite and keyboard bindings.
-            </li>
-            <li>
-                <Xref page="build/desktop-app">Build a desktop app with fletx and MOSS</Xref>: builds <em>Field Notes</em>,
-                a multi-pane desktop note application with a shared reactive store, tag filtering, live search, pinned
-                notes, typed MOSS style variants and a live word count, built for both the web target and LilyFrame's
-                native desktop host.
+                Build an app with fletx and MOSS: builds <em>Field Notes</em>,
+                a multi-pane note application with a shared reactive store, tag filtering, live search, pinned
+                notes, typed MOSS style variants and a live word count, built for the web target.
             </li>
             <li>
                 <Xref page="notes/build-cli-tool">Build a command-line tool</Xref>: builds <code>logstat</code>, a structured

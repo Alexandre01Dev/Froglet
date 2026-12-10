@@ -49,7 +49,7 @@ export fun App(): Node {
         <h2>Events from the engine</h2>
         <Example id="notes/events/engine-events"/>
         <p>
-            This is the program <code>events.flet</code> of Froglet's repository. FrogEngine's host declares the
+            This is the program <code>events.flet</code> of Froglet's repository. A game engine's host declares the
             events <code>game.start</code>, <code>game.update</code> and <code>game.fixedUpdate</code> and emits
             them from its loop. Under <code>frog run</code> no host declares them, and the program does not
             compile (<Diag code="FLET1262"/>), so the site does not run it.

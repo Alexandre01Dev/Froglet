@@ -120,6 +120,5 @@ export fun App(): Node {
             <li><code>if</code>, <code>while</code>, <code>for</code>, <code>break</code>: <Xref page="book/05-deciding-and-repeating">Control flow</Xref>.</li>
             <li>Lists: <Xref page="book/11-collections">Lists</Xref>; interpolation: <Xref page="book/03-values">Strings and text</Xref>.</li>
         </ul>
-        <p>Next: <Xref page="book/03-values">Variables, constants and scope</Xref>.</p>
-    </Page>;
+            </Page>;
 }

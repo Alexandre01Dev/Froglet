@@ -136,7 +136,6 @@ export fun App(): Node {
             Reference: <Xref page="reference/concurrency/workers">workers</Xref>,
             and <Xref page="reference/concurrency/actors">actors</Xref>; more programs
             in <Xref page="notes/workers">By Example</Xref> and the <Xref page="notes/concurrency">cookbook</Xref>.
-            Next: <Xref page="book/ch16-ui">Building a user interface with fletx and MOSS</Xref>.
         </p>
     </Page>;
 }

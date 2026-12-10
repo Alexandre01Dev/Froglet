@@ -1,0 +1,6 @@
+error FLET2504: A collection cannot be modified while it is being iterated.
+  --> main.flet:2:1
+  |
+2 | scores.forEach(s -> scores.add(s));
+  | ^^^^^^
+error: Runtime error

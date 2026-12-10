@@ -8,8 +8,8 @@ export fun App(): Node {
             <code>std.dom</code> is a page's script in Froglet: it finds the elements of a plain HTML page, changes
             their text, classes and attributes, clones its templates and listens to its events, under the web's names.
             The page holds its structure in its HTML and its look in its CSS; the script never builds markup in strings.
-            The same <code>logic.flet</code> builds for a browser (<code>frog build --target web</code>) and for
-            LilyFrame's native host (<code>frog build --lib</code>, which FrogLight runs in place of JavaScript). How a
+            The same <code>logic.flet</code> builds for a browser (<code>frog build --target web</code>) and as a
+            native library (<code>frog build --lib</code>). How a
             page names its script and how the host runs it is <Xref page="web/page-logic">page logic</Xref>; a guided
             tour of the API is <Xref page="web/dom">the DOM API</Xref>, with short programs
             in <Xref page="notes/dom">by example</Xref>.
@@ -148,8 +148,7 @@ export fun App(): Node {
             kept in a <code>const</code>. A failure inside a listener is written on the console and the page goes on, as
             a browser reports a listener's exception. Which events the native host sends (pointer, mouse, wheel, keys,
             typed text, <code>change</code>, <code>resize</code>), and in what order, is
-            in <Xref page="web/page-logic">page logic</Xref>; how the host dispatches them
-            in <Xref page="internals/16-ui-hosting">how LilyFrame hosts pages</Xref>.
+            in <Xref page="web/page-logic">page logic</Xref>.
         </p>
         <p>
             Here is a page's logic that uses most of the API: a template cloned at each click, a class toggled,
@@ -251,7 +250,7 @@ export fun App(): Node {
             <ul>
                 <li>Text typed in a field: the native host gives <code>beforeinput</code> (cancel it to keep the field from typing) and <code>change</code> with the value, not <code>input</code> at each key.</li>
                 <li>Selectors natively beyond the set above.</li>
-                <li>Components: a page written in <code>.fletx</code> rather than beside HTML is <Xref page="ui/fletx">fletx</Xref>, on its own path.</li>
+                <li>Components: a page written in <code>.fletx</code> rather than beside HTML is fletx, on its own path.</li>
             </ul>
         </Planned>
     </Page>;

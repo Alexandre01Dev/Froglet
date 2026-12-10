@@ -1,8 +1,12 @@
 # Coverage matrix of the Froglet documentation site
 
-The site must document every feature of Froglet and of what a Froglet user meets (toolchain, packages, frogpkg,
-editors, FFI, backends, UI with fletx and MOSS, LilyFrame and FrogLight, security, platforms, the workbench,
-self-hosting, performance). This folder proves it.
+The site must document every feature of the Froglet language and of what a Froglet user meets (toolchain, packages,
+frogpkg, editors, FFI, backends, security, platforms, self-hosting, performance). This folder proves it.
+
+Since 2026-12-10 the site is a book: The Book (8 parts, 27 chapters, `parts.tsv`), Field Notes (`notes/`) and the
+Reference (`reference/`, `std/`, `tools/`, diagnostics). What is not the language (the UI toolkit, the engine, the
+desktop apps and their tools) left the site: its pages, examples and merged sources are under `Site/attic/`, and its
+764 features under `Site/attic/coverage/features-removed.jsonl`. The fletx and MOSS expressions stay in the Reference.
 
 ## Files
 
@@ -10,6 +14,8 @@ self-hosting, performance). This folder proves it.
   `sources` (files with sections or lines, commit shas), `doc` (what the page must say: syntax, flags, codes, limits
   per tier), `example` (an idea for a runnable example and its output), `caps` (capabilities the example needs),
   `page` (the page that documents it), `also` (pages that mention it and link to the home page).
+- `parts.tsv` — the parts of the book: numeral, title, blurb, and its chapters in order; `@feat/x` after a chapter
+  that documents a branch not merged into `main`.
 - `pages.tsv` — every page of the site: id (its path under `Site/content/en/`, the English source; translations live under `Site/content/<language>/`), level (beginner, intermediate,
   advanced, reference, internals, all) and title.
 - `sources.md` — every source that was read to build the matrix (plans, design documents, handovers, Docs pages,

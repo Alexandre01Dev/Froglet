@@ -66,7 +66,7 @@ export fun App(): Node {
             struct as a map key written <code>{"{"}(first): …{"}"}</code>. In the same folder, the
             program <code>source_events.flet</code> declares an event with two handlers and calls a method
             through <code>?.</code> on an object that implements an interface, the
-            program <code>events.flet</code> handles the engine's game events, which only run inside FrogEngine
+            program <code>events.flet</code> handles a game engine's events, which only run inside its host
             (<Xref page="notes/events">Events</Xref>), and the program <code>memory.flet</code> asks the
             module std.memory to collect a graph of rooms that point at each other
             (<Xref page="notes/memory">Memory inspection</Xref>).

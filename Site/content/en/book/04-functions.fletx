@@ -159,7 +159,7 @@ export fun App(): Node {
             <li><code>if</code> is also an expression, and a trailing block passes <code>children</code>.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/items/functions">Functions</Xref>, <Xref page="reference/expressions/calls">Calls</Xref>, <Xref page="reference/expressions/lambdas">Lambdas</Xref>, <Xref page="reference/expressions/operators">Operators</Xref>. Next: <Xref page="book/04-functions">Comments and doc comments</Xref>.
+            Reference: <Xref page="reference/items/functions">Functions</Xref>, <Xref page="reference/expressions/calls">Calls</Xref>, <Xref page="reference/expressions/lambdas">Lambdas</Xref>, <Xref page="reference/expressions/operators">Operators</Xref>.
         </p>
         <h2>Comments and doc comments</h2>
         <p>
@@ -217,7 +217,7 @@ export fun App(): Node {
             <li><code>///</code> before a declaration documents it for the language server and <code>frog doc</code>.</li>
         </ul>
         <p>
-            Lexical details: <Xref page="reference/lexical/comments">Comments</Xref>. Next: <Xref page="book/05-deciding-and-repeating">Control flow</Xref>.
+            Lexical details: <Xref page="reference/lexical/comments">Comments</Xref>.
         </p>
     </Page>;
 }

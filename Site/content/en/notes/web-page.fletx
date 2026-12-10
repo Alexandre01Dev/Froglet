@@ -73,8 +73,8 @@ export fun App(): Node {
             records, <code>List</code>, <code>Map</code>, <code>Int</code> and <code>Float</code>.
         </Warning>
         <Note>
-            For reactive components without hand-written HTML, see <Xref page="cookbook/desktop-app">Make a desktop
-            window</Xref>; for the full web build contract and limits, see <Xref page="web/build">Building for the
+            For reactive components without hand-written HTML, see Make a desktop
+            window; for the full web build contract and limits, see <Xref page="web/build">Building for the
             web</Xref>.
         </Note>
     </Page>;

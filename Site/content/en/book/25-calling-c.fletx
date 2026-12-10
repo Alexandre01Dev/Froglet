@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["notes/several-platforms"]}>
+    return <Page needs={["book/24-web-and-compute"]}>
         <p>
             Most of the world's libraries speak C. Froglet calls them directly: an <Term id="extern">extern</Term> declaration
             names a library and gives a C function a Froglet signature, and from then on the function is called like
@@ -171,7 +171,6 @@ export fun App(): Node {
             Reference: <Xref page="ffi/index">the FFI part</Xref>, <Xref page="ffi/native-libraries">native
             libraries in packages</Xref>, <Xref page="ffi/c-library">Froglet as a C
             library</Xref> and <Xref page="ffi/c-abi">its ABI</Xref>.
-            Next: <Xref page="book/26-capabilities">Capabilities: what a program may do</Xref>.
         </p>
     </Page>;
 }

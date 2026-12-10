@@ -55,7 +55,6 @@ export fun App(): Node {
                 diagnostics, completion, hover and navigation.</li>
             <li><code>vscode</code>: the Visual Studio Code extension. JetBrains IDEs and Neovim are covered
                 in <Xref page="tools/editors/overview">Editors</Xref>.</li>
-            <li><code>froglight</code>: FrogLight, which shows Froglet user interfaces in a window.</li>
             <li><code>registry</code>: the package registry frog uses by default, written to <code>~/.frog/config</code>.</li>
         </ul>
         <Code text={"frog setup                    # everything, asking first\nfrog setup --only lsp,vscode  # only some parts\nfrog update --self            # a newer frog, and what frog setup installed"}/>
@@ -124,8 +123,7 @@ export fun App(): Node {
             <li><code>frog new</code>, <code>run</code>, <code>check</code>, <code>test</code> and <code>explain</code> are
                 the commands of everyday work.</li>
         </ul>
-        <p>Next: <Xref page="book/01-hello">Hello, world</Xref>.</p>
-        <h2>Hello, world</h2>
+                <h2>Hello, world</h2>
         <p>
             The first program prints a line. Make a folder, create a file named <code>main.flet</code> in it, and
             write:
@@ -238,8 +236,7 @@ export fun App(): Node {
             <li>Statements end at the end of a line; an expression continues after an operator, never before one.</li>
             <li>A mistake stops the program before it starts, with a code that <code>frog explain</code> expands.</li>
         </ul>
-        <p>Next: <Xref page="book/01-hello">Hello, project</Xref>.</p>
-        <h2>Hello, project: frog new and project.pad</h2>
+                <h2>Hello, project: frog new and project.pad</h2>
         <p>
             A single file is enough for a script. Anything larger is a project: a folder with a manifest, several
             modules, tests and dependencies. <code>frog new</code> creates one that already runs and already passes
@@ -354,6 +351,5 @@ export fun App(): Node {
             <li><code>project.pad</code> is a data-only block; in a project, <code>include std</code> is explicit.</li>
             <li>Declarations are private to their file unless exported; <code>frog test</code> runs the <code>test…</code> functions.</li>
         </ul>
-        <p>Next: <Xref page="book/02-guessing-game">Programming a guessing game</Xref>.</p>
-    </Page>;
+            </Page>;
 }

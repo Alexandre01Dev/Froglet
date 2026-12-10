@@ -71,12 +71,12 @@ export fun App(): Node {
         </Warning>
         <p>
             The fourth repository example, <code>styles</code>, gives its elements MOSS styles; it is on the
-            page <Xref page="by-example/moss">MOSS styles</Xref>. The rules of components, holes and events are
-            in <Xref page="ui/fletx">fletx</Xref>; state, derived values, effects and stores
-            in <Xref page="ui/signals">State, derived values, effects and stores</Xref>.
+            page MOSS styles. The rules of components, holes and events are
+            in fletx; state, derived values, effects and stores
+            in State, derived values, effects and stores.
         </p>
         <p>
-            More: <Xref page="book/ch16-ui">Building a user interface with fletx and MOSS</Xref> in the Book; <Xref page="ui/fletx">fletx</Xref>, <Xref page="ui/signals">State, derived values, effects and stores</Xref> and <Xref page="ui/lists-forms">Keyed lists and forms</Xref>; <Xref page="reference/expressions/markup">Markup expressions</Xref> in the Reference; <Xref page="std/ui">std.ui</Xref>.
+            More: Building a user interface with fletx and MOSS in the Book; fletx, State, derived values, effects and stores and Keyed lists and forms; <Xref page="reference/expressions/markup">Markup expressions</Xref> in the Reference; <Xref page="std/ui">std.ui</Xref>.
         </p>
     </Page>;
 }

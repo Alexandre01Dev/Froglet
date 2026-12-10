@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/08-classes"]}>
+    return <Page needs={["book/06-records"]}>
         <p>
             A struct is a small value with mutable fields: a vector, a colour, a grid cell. It has fields, constructors
             and methods like a class, but it is copied wherever it goes, as a number is. Changing a copy never changes
@@ -106,7 +106,7 @@ export fun App(): Node {
             <li>Structs compare and hash by their fields, and implement interfaces but never inherit.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/items/structs">Structs</Xref>, <Xref page="reference/memory/value-semantics">Value semantics</Xref>. Next: <Xref page="book/09-enums-and-match">Enums</Xref>.
+            Reference: <Xref page="reference/items/structs">Structs</Xref>, <Xref page="reference/memory/value-semantics">Value semantics</Xref>.
         </p>
     </Page>;
 }

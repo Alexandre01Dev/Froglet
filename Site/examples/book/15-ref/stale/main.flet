@@ -1,0 +1,7 @@
+fun grow(items: List<Int>) {
+    ref var first = items[0];
+    items.add(4);
+    first += 1;
+}
+
+grow([1, 2, 3]);

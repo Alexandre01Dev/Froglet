@@ -73,7 +73,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            The same script also builds natively for LilyFrame's host with <code>frog build --lib</code>; how a
+            The same script also builds natively as a library with <code>frog build --lib</code>; how a
             page names its script, and which events each host sends, is
             in <Xref page="web/page-logic">Froglet as a page's logic</Xref>. Every member, check and bound
             is in <Xref page="std/dom">std.dom</Xref>.

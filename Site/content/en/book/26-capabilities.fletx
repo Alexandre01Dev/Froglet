@@ -140,7 +140,6 @@ export fun App(): Node {
         <p>
             Reference: <Xref page="security/index">the security part</Xref>, <Xref page="security/capabilities">capabilities</Xref> and <Xref page="security/supply-chain">the
             supply chain</Xref>.
-            Next: <Xref page="notes/web-server">Final project: a multi-threaded web server</Xref>.
         </p>
     </Page>;
 }

@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/09-enums-and-match"]}>
+    return <Page needs={["book/18-testing"]}>
         <p>
             A program grows past one file quickly. In Froglet every <code>.flet</code> file is
             a <Term id="module">module</Term>: its declarations are private to it unless it marks them
@@ -187,7 +187,7 @@ export fun App(): Node {
         </ul>
         <p>
             Reference: <Xref page="reference/names/modules">Modules, import and include</Xref>, <Xref page="reference/items/visibility">Visibility
-            and export</Xref>. Next: <Xref page="book/19-modules-and-projects">Projects, packages and visibility</Xref>.
+            and export</Xref>.
         </p>
         <h2>Projects, packages and visibility</h2>
         <p>
@@ -328,7 +328,6 @@ export fun App(): Node {
         <p>
             Reference: <Xref page="reference/items/visibility">Visibility and export</Xref>, <Xref page="tools/manifest/dependencies">Dependencies
             and version ranges</Xref>, <Xref page="tools/packages/lock">frog.lock, installation and the cache</Xref>.
-            Next: <Xref page="book/11-collections">Lists</Xref>.
         </p>
     </Page>;
 }

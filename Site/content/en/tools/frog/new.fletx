@@ -132,7 +132,7 @@ export fun App(): Node {
         </Upcoming>
         <Planned>
             The project window (<code>frog config --gui</code>, <code>frog new --gui</code>) is to be written
-            in <code>.fletx</code> and MOSS and shown by FrogLight, with a new grant that lets it run only the frog it was
+            in <code>.fletx</code> and MOSS, with a new grant that lets it run only the frog it was
             started with, with fixed arguments (<code>config list|apply --json</code>, <code>new --from-json</code>).
         </Planned>
         <Note>

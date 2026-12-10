@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             Froglet is a programming language with a structured syntax in the line of Java and Haxe, the light touch
             of Python, and the error handling of modern languages (<code>Result</code>, <code>match</code>, a
-            postfix <code>?</code>). It was made as the native scripting language of the FrogEngine game engine, and it
+            postfix <code>?</code>). It was made as the native scripting language of a game engine, and it
             now also builds command-line tools, web servers, user interfaces and C libraries. Source files end
             in <code>.flet</code>, are read as UTF-8, and are compiled before anything runs.
         </p>
@@ -17,8 +17,8 @@ export fun App(): Node {
             You already program, in any language. The book does not explain what a variable or a loop is; it explains
             what Froglet's variables and loops are, how they differ from the ones you know, and what the compiler
             says when you get them wrong. If you have never programmed, start with the
-            beginners' <Xref page="learn/index">Learn Froglet</Xref>. If you know one language well, the pages
-            of <Xref page="from/index">Coming from another language</Xref> map it to Froglet in an afternoon, and
+            beginners' Learn Froglet. If you know one language well, the pages
+            of Coming from another language map it to Froglet in an afternoon, and
             this book fills in the rest.
         </p>
         <p>
@@ -33,8 +33,8 @@ export fun App(): Node {
             </li>
             <li>
                 <strong>People who build with an AI</strong> and know a little programming. The language is not
-                simplified for them. The tools give them views instead: Tadpole shows a program as a graph and as code,
-                the inline values of the editors and the frogpkg site show what a program does and what it depends on,
+                simplified for them. The tools give them views instead: the inline values of
+                the editors and the frogpkg site show what a program does and what it depends on,
                 and <code>frog mcp</code> serves the compiler's checks to an AI agent.
             </li>
         </ul>
@@ -139,7 +139,7 @@ export fun App(): Node {
         </p>
         <Note>
             The language is the same for both audiences. Nothing in this book is a simplified dialect: the views of
-            Tadpole, Scalpel and the editors show the same programs the compiler checks.
+            the editors show the same programs the compiler checks.
         </Note>
 
         <h2>How the book is organized</h2>
@@ -150,6 +150,5 @@ export fun App(): Node {
             tests, a command-line tool, packages, concurrency, user interfaces, the web, platforms, C, capabilities, and
             a web server. The appendices list keywords, operators, tiers, tools and versions.
         </p>
-        <p>Next: <Xref page="book/01-hello">Installation</Xref>.</p>
-    </Page>;
+            </Page>;
 }

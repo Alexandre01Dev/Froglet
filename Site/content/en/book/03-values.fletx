@@ -129,7 +129,7 @@ export fun App(): Node {
             <li>Scope is lexical, inner names hide outer ones, and assignment never declares.</li>
         </ul>
         <p>
-            The full rules are in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/names/scopes">Scopes</Xref>. Next: <Xref page="book/03-values">Data types</Xref>.
+            The full rules are in <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/names/scopes">Scopes</Xref>.
         </p>
         <h2>Data types</h2>
         <p>
@@ -296,7 +296,7 @@ export fun App(): Node {
             <li>Units make durations, angles and lengths distinct types.</li>
         </ul>
         <p>
-            Every type and its rules: <Xref page="reference/types/overview">Types</Xref>. Next: <Xref page="book/04-functions">Functions</Xref>.
+            Every type and its rules: <Xref page="reference/types/overview">Types</Xref>.
         </p>
         <h2>Strings and text</h2>
         <p>
@@ -393,7 +393,7 @@ export fun App(): Node {
             <li>No indexing, iteration, ordering or split yet: <code>substring</code> and <code>indexOf</code> cover them.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/lexical/strings">String literals</Xref>, <Xref page="reference/types/text">Text</Xref>. Next: <Xref page="book/06-records">Records</Xref>.
+            Reference: <Xref page="reference/lexical/strings">String literals</Xref>, <Xref page="reference/types/text">Text</Xref>.
         </p>
     </Page>;
 }

@@ -123,7 +123,7 @@ export fun App(): Node {
         <p>
             Reference: <Xref page="reference/concurrency/async">async and await</Xref> and
             then <Xref page="reference/concurrency/sync">std.sync</Xref>; examples in <Xref page="notes/async">By
-            Example</Xref>. Next: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref>.
+            Example</Xref>.
         </p>
     </Page>;
 }

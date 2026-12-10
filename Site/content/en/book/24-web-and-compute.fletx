@@ -1,6 +1,7 @@
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
+import site.{Margin};
 
 export fun App(): Node {
     return <Page needs={["book/21-frog-and-frogpkg"]}>
@@ -52,7 +53,7 @@ export fun App(): Node {
             over HTTP (browsers do not load modules from <code>file://</code>) and each click rewrites the count. The
             page never holds markup in strings: its structure is its HTML, its look its CSS, and the script only
             moves, fills and clones what the page holds. Writing the page itself in Froglet is
-            what <Xref page="book/ch16-ui">.fletx</Xref> does.
+            what .fletx does.
         </p>
 
         <h2>One code base, several targets</h2>
@@ -122,10 +123,27 @@ export fun App(): Node {
             <li><code>std.platform</code> and per-target files keep one code base for the web and native.</li>
             <li>The web build takes a subset; what it refuses has a <code>FLETJS</code> code at the source line.</li>
         </ul>
+        <h2>compute fun: WebAssembly where it pays</h2>
+        <p>
+            The web build turns Froglet into JavaScript. For a function that only computes with numbers, such as a
+            noise field, a physics step or a checksum, write <code>compute</code> before <code>fun</code>, and the web
+            build compiles that function to WebAssembly as well. The page's JavaScript calls the WebAssembly version,
+            with the same results and the same errors, and keeps the JavaScript version as the fallback.
+        </p>
+        <Example id="book/24-web-and-compute/compute"/>
+        <p>
+            Everywhere else, <code>compute</code> changes nothing: the program above runs the same with <code>frog run</code>, and the compiler drops the word before it writes bytecode. A compute function may
+            use <code>Int</code>, <code>Float</code>, <code>Bool</code>, <code>List{"<"}Float{">"}</code>, <code>List{"<"}Int{">"}</code>, loops, <code>std.math</code> and other compute functions. Anything
+            else is refused by the web build, with the codes <code>FLETJS020</code> to <code>FLETJS023</code>.
+        </p>
+        <Margin kind="hood">
+            <code>compute</code> is a contextual word, valid only before <code>fun</code> at the top of a module;
+            <code>@compute</code> on the line above means the same. A page compares both versions with <code>globalThis.frogletCompute.wasm = false</code>, which sends every compute function to its
+            JavaScript version.
+        </Margin>
         <p>
             Reference: <Xref page="web/build">the web build</Xref>, <Xref page="web/dom">std.dom</Xref>,
             and <Xref page="backends/js">the JavaScript backend</Xref>.
-            Next: <Xref page="notes/several-platforms">Writing for several platforms</Xref>.
         </p>
     </Page>;
 }

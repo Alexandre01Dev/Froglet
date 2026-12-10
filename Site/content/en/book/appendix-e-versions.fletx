@@ -57,7 +57,7 @@ export fun App(): Node {
         <h2>A short history</h2>
         <p>
             Froglet was created by Alexandre Taillet. Its first commit, on 13 July 2026, added a language to the
-            studio of the FrogEngine game engine, as its scripting language; 842 commits later, on 6 December 2026,
+            studio of a game engine, as its scripting language; 842 commits later, on 6 December 2026,
             the tag <code>frog-v0.1.0</code> marked the first version. The <Xref page="history/timeline">timeline</Xref> tells
             what came when, and <Xref page="history/decisions">the big decisions</Xref> why.
         </p>

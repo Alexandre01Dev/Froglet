@@ -278,7 +278,8 @@ for (const id of wanted) {
         continue;
     }
     const source = fs.readFileSync(path.join(content, id + ".fletx"), "utf8");
-    const exampleIds = [...source.matchAll(/<Example\s+id="([^"]+)"/g)].map((match) => match[1]);
+    // <Example id="…"/>, and the example a component takes as an attribute (<Cover example="…">).
+    const exampleIds = [...source.matchAll(/(?:<Example\s+id|\sexample)="([^"]+)"/g)].map((match) => match[1]);
     const examples = exampleIds.map((exampleId) => readExample(exampleId, id)).filter(Boolean);
     const linked = new Set(pages.filter((other) => part(other.id) === part(id)).map((other) => other.id));
     const targets = [

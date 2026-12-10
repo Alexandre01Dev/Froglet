@@ -158,6 +158,5 @@ export fun App(): Node {
             <li><code>frog.lock</code> pins exact versions and hashes; commit it, and update on purpose.</li>
             <li><code>frog publish</code> checks before uploading; published versions never change, they are yanked.</li>
         </ul>
-        <p>Next: <Xref page="book/22-async">async and await</Xref>.</p>
-    </Page>;
+            </Page>;
 }

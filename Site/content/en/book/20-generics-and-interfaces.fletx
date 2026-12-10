@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Note, Warning, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/17-errors"]}>
+    return <Page needs={["book/19-modules-and-projects"]}>
         <p>
             The collections of chapter 8 already take type
             arguments: <code>{"List<Int>"}</code>, <code>{"Map<String, Int>"}</code>. This chapter writes your own: functions, records and enums with
@@ -144,7 +144,7 @@ export fun App(): Node {
         </ul>
         <p>
             Reference: <Xref page="reference/types/generics">Generics</Xref>, <Xref page="reference/items/type-aliases">Type
-            aliases and newtypes</Xref>. Next: <Xref page="book/20-generics-and-interfaces">Interfaces</Xref>.
+            aliases and newtypes</Xref>.
         </p>
         <h2>Interfaces</h2>
         <p>
@@ -295,8 +295,7 @@ export fun App(): Node {
             <li>A function type is often simpler than a one-method interface.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/items/interfaces">Interfaces</Xref>, <Xref page="reference/items/classes">Classes</Xref>. Next: <Xref page="book/20-generics-and-interfaces">Overloads
-            and named constructors</Xref>.
+            Reference: <Xref page="reference/items/interfaces">Interfaces</Xref>, <Xref page="reference/items/classes">Classes</Xref>.
         </p>
         <h2>Overloads and named constructors</h2>
         <p>
@@ -459,7 +458,7 @@ export fun App(): Node {
                 are not inherited.</li>
         </ul>
         <p>
-            Reference: <Xref page="reference/items/functions">Functions</Xref>, <Xref page="reference/items/classes">Classes</Xref>. Next: <Xref page="book/12-lambdas">Closures</Xref>.
+            Reference: <Xref page="reference/items/functions">Functions</Xref>, <Xref page="reference/items/classes">Classes</Xref>.
         </p>
     </Page>;
 }
