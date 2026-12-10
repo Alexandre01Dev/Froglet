@@ -1578,6 +1578,10 @@ internal sealed partial class Parser
             SyntaxToken throwKeyword = NextToken();
             left = new ThrowExpressionSyntax(throwKeyword, ParseBinaryExpression());
         }
+        else if (Current.Kind == SyntaxKind.RefKeyword && IsShortLambdaStart())
+        {
+            left = ParseShortLambda();
+        }
         else if (Current.Kind == SyntaxKind.RefKeyword)
         {
             SyntaxToken refKeyword = NextToken();
@@ -1833,6 +1837,9 @@ internal sealed partial class Parser
 
         if (IsMatchStart())
             return ParseMatchExpression();
+
+        if (IsShortLambdaStart())
+            return ParseShortLambda();
 
         if (Current.Kind == SyntaxKind.FunKeyword)
             return ParseAnonymousFunction();

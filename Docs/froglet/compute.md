@@ -78,6 +78,18 @@ inside WebAssembly.
 When WebAssembly is missing, the JavaScript version serves every call. When the build finds no clang for wasm32,
 it warns (`FLETJS022`) and the module is plain JavaScript.
 
+### The page's switch: one function, run both ways
+
+`globalThis.frogletCompute.wasm = false` sends every compute function to its JavaScript version, which the module
+keeps anyway as the fallback; `true` (the default) sends them back to WebAssembly. The guard reads the switch at
+each call, so a page can flip it between two calls. To compare JavaScript with WebAssembly, write the function
+once and flip the switch around the two calls: no second copy of the function in the source.
+
+The module creates `globalThis.frogletCompute` (`{ wasm: true }`) when it loads, unless the page made it first: a
+page that sets `{ wasm: false }` before importing the module starts in JavaScript. The switch is the page's, not
+the program's. It adds no syntax, no native and no bytecode: Froglet code does not see it, and on every other
+target there is nothing to switch. `Examples/Froglet/wasm-demo` uses it for its JS and WASM buttons.
+
 ### Lists: one copy in, one copy back if written
 
 The web build's `List<Float>` is a JavaScript array of boxed Floats (web.md, "Float"). WebAssembly cannot read

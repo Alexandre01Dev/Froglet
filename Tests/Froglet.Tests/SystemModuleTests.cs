@@ -164,6 +164,35 @@ public sealed class SystemModuleTests : IDisposable
     }
 
     [Fact]
+    public void AReadAskedLaterIsAnsweredThroughSettleInItsOwnTurn()
+    {
+        // The host answers `later` with a ticket at once; its answer comes as a message on "std.system" ("<ticket>",
+        // 1 or 0, the text, a line each), which settle hands to the read's done, once; other messages are left alone.
+        Dictionary<string, string> answers = new(Machine, StringComparer.Ordinal) { ["later"] = "7" };
+        FakeSystem reader = new(answers);
+        (string output, string? code, string? message) = Run("""
+            include std.system as system;
+            import std.system.{Process};
+
+            system.processesLater(fun(table: List<Process>?, why: String): Void {
+                if (table == null) { print("refused: " + why); } else { const t: List<Process> = table; print("listed ${t.length}"); }
+            });
+            print(system.pending());
+            system.settle("other", "7\n1\n[]");
+            system.settle("std.system", "8\n1\n[]");
+            print(system.pending());
+            system.settle("std.system", "7\n1\n[{\"pid\":1,\"ppid\":0,\"name\":\"a\",\"executable\":\"\",\"command\":\"\"}]");
+            print(system.pending());
+            system.settle("std.system", "7\n1\n[]");
+            system.later("machine", "", fun(ok: Bool, text: String): Void { print("${ok} ${text}"); });
+            system.settle("std.system", "7\n0\nstd.system: no");
+            """, reader);
+        Assert.True(code is null, code + ": " + message);
+        Assert.Equal("true\ntrue\nlisted 1\nfalse\nfalse std.system: no\n", output);
+        Assert.Equal(["later processes\n", "later machine\n"], reader.Asked);
+    }
+
+    [Fact]
     public void WithoutAReaderEveryCallIsRefusedAndAvailableSaysSo()
     {
         foreach (bool registerOwn in new[] { true, false })
@@ -242,12 +271,13 @@ public sealed class SystemModuleTests : IDisposable
         Assert.Contains("export fun available(): Bool { return false; }", web);
         string native = StandardSystemModule.TextFor(FletBuildTarget.Native);
         Assert.StartsWith("include nativesystem as host;", native);
-        // The verbs it asks are the host's reading ones and its own settings: none starts, stops or signals.
+        // The verbs it asks are the host's reading ones (at once, or `later` on the host's thread) and its own settings:
+        // none starts, stops or signals.
         string[] asked = System.Text.RegularExpressions.Regex.Matches(native, "ask\\(\"([a-z.]+)\"")
             .Select(match => match.Groups[1].Value).Distinct().Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(
         [
-            "bridge", "clock", "counters", "environments", "footprints", "machine", "memory", "processes", "running",
+            "bridge", "clock", "counters", "environments", "footprints", "later", "machine", "memory", "processes", "running",
             "self", "settings.get", "settings.put", "stats"
         ], asked);
     }

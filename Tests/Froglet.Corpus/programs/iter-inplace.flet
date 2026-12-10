@@ -1,0 +1,43 @@
+// retain, replaceAll and forEach(ref ...) change the List itself (FROGLET_SPEC.md §8.1).
+struct Particle {
+    Int x = 0;
+    Int vx = 1;
+}
+
+fun particle(x: Int, vx: Int): Particle {
+    Particle p = Particle();
+    p.x = x;
+    p.vx = vx;
+    return p;
+}
+
+fun step(): Void {
+    List<Int> xs = [5, 1, 8, 3, 9, 2];
+    xs.retain(s -> s > 2);
+    print(xs);
+    xs.replaceAll(s -> s * 10);
+    print(xs);
+    xs.retain(s -> { var half = s / 2; half != 15 });
+    print(xs);
+
+    List<Particle> ps = [particle(0, 1), particle(10, -2), particle(20, 3)];
+    ps.forEach(ref p -> p.x += p.vx);
+    print(ps[0].x, ps[1].x, ps[2].x);
+    ps.filter(p -> p.vx > 0).forEach(ref p -> { p.x += 100; p.vx = 0 });
+    print(ps[0].x, ps[1].x, ps[2].x, ps[0].vx, ps[1].vx);
+    ps.forEach(p -> p.x = 7);
+    print(ps[0].x);
+
+    List<Int> ys = [1, 2, 3, 4];
+    ys.take(2).forEach(ref v -> v *= 3);
+    print(ys);
+    Int total = 0;
+    ys.forEach(v -> { total += v; });
+    print(total);
+    List<Int> empty = [];
+    empty.retain(s -> s > 0);
+    empty.replaceAll(s -> s + 1);
+    print(empty.length);
+}
+
+step();

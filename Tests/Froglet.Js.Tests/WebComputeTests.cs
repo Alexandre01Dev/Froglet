@@ -115,6 +115,21 @@ public sealed class WebComputeTests
         Assert.Equal(0, run.WasmCalls);
     }
 
+    [Fact]
+    public async Task ThePageSwitch_SendsComputeFunctionsToTheirJavaScriptVersion()
+    {
+        // globalThis.frogletCompute.wasm = false: the instance is there, but no call reaches it, and the results are
+        // the same: one compute function compared with itself, without a second copy in the source.
+        string vm = RunVmPrints(Kernels);
+        (string js, bool wasm) = Compile(Kernels);
+        if (wasm)
+            Assert.Contains("globalThis.frogletCompute", js);
+        Run run = await RunMain(js, wasmSwitchedOff: true);
+        Assert.True(run.ExitCode == 0, run.Error);
+        Assert.Equal(vm, run.Output);
+        Assert.Equal(0, run.WasmCalls);
+    }
+
     [Theory]
     [InlineData("print(times(4611686018427387904, 2));", "FLET2003")]
     [InlineData("print(divide(1, 0));", "FLET2002")]
@@ -317,14 +332,14 @@ public sealed class WebComputeTests
     /// The module imported after the harness wraps WebAssembly.Instance to count the calls its exports get (or
     /// removes WebAssembly), then its main called; the count is the last line of stderr.
     /// </summary>
-    private static async Task<Run> RunMain(string module, bool withoutWebAssembly = false)
+    private static async Task<Run> RunMain(string module, bool withoutWebAssembly = false, bool wasmSwitchedOff = false)
     {
         string folder = Directory.CreateTempSubdirectory("froglet-wasm-").FullName;
         try
         {
             string path = Path.Combine(folder, "module.mjs");
             await File.WriteAllTextAsync(path, module, new UTF8Encoding(false));
-            string harness = (withoutWebAssembly
+            string harness = (wasmSwitchedOff ? "globalThis.frogletCompute = { wasm: false };\n" : "") + (withoutWebAssembly
                     ? "delete globalThis.WebAssembly;\n"
                     : """
                       const I = WebAssembly.Instance;
