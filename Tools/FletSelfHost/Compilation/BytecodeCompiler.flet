@@ -37,6 +37,7 @@ import Runtime.FletValue.{FletLengthUnit, FletLength, FletValueKind, FletValue};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnonymousFunctionExpressionSyntax, AssignmentExpressionSyntax, AwaitExpressionSyntax, BinaryExpressionSyntax, BlockStatementSyntax, BreakStatementSyntax, CallExpressionSyntax, CastExpressionSyntax, CatchClauseSyntax, ChildBlockSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, ConstructorDeclarationSyntax, ContextualMemberAccessExpressionSyntax, ContinueStatementSyntax, DeferStatementSyntax, EmitStatementSyntax, EnumDeclarationSyntax, EnumVariantPatternSyntax, EnumVariantSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, ExcludeDeclarationSyntax, ExportDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, ExtensionDeclarationSyntax, ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax, FinallyClauseSyntax, ForStatementSyntax, FunctionDeclarationSyntax, FutureCompletionStatementSyntax, GenericConstructionExpressionSyntax, IFletClosureCreatingSyntax, IfExpressionSyntax, IfStatementSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, IndexAssignmentExpressionSyntax, IndexExpressionSyntax, InterfaceDeclarationSyntax, InterpolatedStringExpressionPartSyntax, InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, IsExpressionSyntax, ListExpressionSyntax, LiteralExpressionSyntax, LoweredAwaitStatementSyntax, LoweredAwaitedValueStatementSyntax, LoweredCheckStatementSyntax, LoweredCompletionStatementSyntax, LoweredFutureCreationExpressionSyntax, LoweredIterationExpressionSyntax, LoweredIterationPart, LoweredOptionalSourceExpressionSyntax, LoweredPropagationExpressionSyntax, LoweredRangeValueExpressionSyntax, LoweredRootReturnStatementSyntax, LoweredTypedDeclarationSyntax, MapEntrySyntax, MapExpressionSyntax, MatchArmSyntax, MatchBindingPatternSyntax, MatchExpressionSyntax, MatchLiteralPatternSyntax, MatchPatternSyntax, MatchStatementSyntax, MatchWildcardPatternSyntax, MemberAccessExpressionSyntax, MemberAssignmentExpressionSyntax, MoveExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, NewtypeDeclarationSyntax, ParameterSyntax, ParenthesizedExpressionSyntax, RangeExpressionSyntax, RecordDeclarationSyntax, RecordFieldPatternSyntax, RecordFieldSyntax, RecordPatternSyntax, RecordWithExpressionSyntax, ReferenceExpressionSyntax, ResultPropagationExpressionSyntax, ReturnStatementSyntax, SliceExpressionSyntax, StatementSyntax, SyntaxNode, ThrowExpressionSyntax, ThrowStatementSyntax, TryStatementSyntax, TypeParameterListSyntax, TypePatternSyntax, TypeReferenceSyntax, UnaryExpressionSyntax, UseDeclarationSyntax, UsingStatementSyntax, VariableDeclarationSyntax, WhileStatementSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.CcmelLanguage.{ccmelExtensions, compareStringsName, bitsName, hasHelper, requestHelper};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
@@ -3574,6 +3575,18 @@ export class BytecodeCompiler {
     }
 
     fun compileUnaryExpression(unary: UnaryExpressionSyntax) {
+        if (unary.operatorToken.kind == SyntaxKind.TildeToken) {
+            // CCMEL's `~x`: -x - 1.
+            String operandType = this.inferExpressionType(unary.operand);
+            if (!this.isIntegerOrAny(operandType)) {
+                this.report("FLET1224", "Operator '~' requires an Int operand, but found '${operandType}'.", unary.span());
+            }
+            this.compileExpression(unary.operand);
+            this.emitOp(OpCode.Negate, unary.span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(1)), unary.span());
+            this.emitOp(OpCode.Subtract, unary.span());
+            return;
+        }
         this.validateUnaryOperator(unary);
         this.compileExpression(unary.operand);
         if (unary.operatorToken.kind == SyntaxKind.MinusToken) {
@@ -3593,6 +3606,14 @@ export class BytecodeCompiler {
             return;
         }
 
+        if (ccmelExtensions() && this.isStringComparison(binary)) {
+            this.compileStringComparison(binary);
+            return;
+        }
+        if (BytecodeCompiler.ccmelBitOperation(binary.operatorToken.kind) >= 0) {
+            this.compileBitOperation(binary);
+            return;
+        }
         this.validateBinaryOperator(binary);
         this.compileExpression(binary.left);
         this.compileExpression(binary.right);
@@ -3627,6 +3648,146 @@ export class BytecodeCompiler {
             this.emitTypeCheck(coalesced, binary.left.span());
         }
         this.patchJump(end, this.instructions.length);
+    }
+
+    /// CCMEL's `UInt8(x)`, `Int16(x)`...: the sized integer type a one-argument call by a numeric type's name converts
+    /// to, when no function, class or record of the module has that name; null otherwise. Int64 and UInt64 are left
+    /// out (Int(x) is Int64's).
+    fun sizedConversionTarget(call: CallExpressionSyntax): FletNumericType? {
+        if (!(call.target is NameExpressionSyntax) || call.arguments.length != 1) {
+            return null;
+        }
+        String name = (call.target as NameExpressionSyntax).identifierToken.text;
+        FletNumericType? numeric = FletTypeFacts.lookUpNumericType(name);
+        if (numeric == null || !numeric.isInteger || numeric.bitWidth >= 64) {
+            return null;
+        }
+        if (this.currentModule.functions.containsKey(name) || this.currentModule.nativeFunctions.containsKey(name) ||
+            this.currentModule.classes.containsKey(name) || this.currentModule.records.containsKey(name)) {
+            return null;
+        }
+        return numeric;
+    }
+
+    /// `UInt8(x)` wraps x into the type's range as a two's-complement cast does (300 -> 44, -1 -> 255; Int8(200) ->
+    /// -56), a Float truncated toward zero first: `(x % 2^n + 2^n) % 2^n`, or for a signed type
+    /// `(x % 2^n + 2^n + 2^(n-1)) % 2^n - 2^(n-1)`, then the type's check, so the value is typed as the type.
+    fun tryCompileSizedConversion(call: CallExpressionSyntax): Bool {
+        FletNumericType? target = this.sizedConversionTarget(call);
+        if (target == null) {
+            return false;
+        }
+        FletNumericType numeric = target as FletNumericType;
+        ExpressionSyntax argument = call.arguments[0];
+        TextSpan at = call.span();
+        String argumentType = this.inferExpressionType(argument);
+        FletNumericType? argumentNumeric = FletTypeFacts.lookUpNumericType(argumentType);
+        ExpressionSyntax value = argument;
+        if (argumentNumeric == null || !argumentNumeric.isInteger) {
+            value = CallExpressionSyntax(
+                NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, at.start, "Int")),
+                SyntaxToken(SyntaxKind.OpenParenthesisToken, at.start, "("), [argument],
+                SyntaxToken(SyntaxKind.CloseParenthesisToken, at.start, ")"));
+        }
+        var span = 1;
+        for (i in 0..numeric.bitWidth) {
+            span = span * 2;
+        }
+        Int half = if (numeric.isSigned) span / 2 else 0;
+        ExpressionSyntax wrapped = BytecodeCompiler.ccmelBinary(
+            BytecodeCompiler.ccmelBinary(
+                BytecodeCompiler.ccmelBinary(
+                    BytecodeCompiler.ccmelBinary(value, SyntaxKind.PercentToken, "%", BytecodeCompiler.ccmelInt(span, at)),
+                    SyntaxKind.PlusToken, "+", BytecodeCompiler.ccmelInt(span + half, at)),
+                SyntaxKind.PercentToken, "%", BytecodeCompiler.ccmelInt(span, at)),
+            SyntaxKind.MinusToken, "-", BytecodeCompiler.ccmelInt(half, at));
+        this.compileExpression(wrapped);
+        this.emitTypeCheck(numeric.canonicalName, at);
+        return true;
+    }
+
+    static fun ccmelBinary(left: ExpressionSyntax, kind: SyntaxKind, text: String, right: ExpressionSyntax): BinaryExpressionSyntax {
+        // Synthesized tokens are empty, at the end of the call, so that every span made of them keeps start <= end.
+        return BinaryExpressionSyntax(left, SyntaxToken(kind, right.span().start, ""), right);
+    }
+
+    static fun ccmelInt(value: Int, at: TextSpan): LiteralExpressionSyntax {
+        return LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NumberToken, at.end(), "", value));
+    }
+
+    /// CCMEL's `<`, `<=`, `>`, `>=` on two Strings (Syntax/CcmelLanguage.flet).
+    fun isStringComparison(binary: BinaryExpressionSyntax): Bool {
+        SyntaxKind kind = binary.operatorToken.kind;
+        if (!(kind == SyntaxKind.LessToken || kind == SyntaxKind.LessOrEqualsToken || kind == SyntaxKind.GreaterToken || kind == SyntaxKind.GreaterOrEqualsToken)) {
+            return false;
+        }
+        return this.inferExpressionType(binary.left) == FletTypeFacts.string && this.inferExpressionType(binary.right) == FletTypeFacts.string;
+    }
+
+    /// `a < b` on Strings is `__ccmelCompareStrings(a, b) < 0`, the helper appended to the module. A module that has
+    /// not got it yet asks for it and gets a stand-in comparison: the driver compiles the program again.
+    fun compileStringComparison(binary: BinaryExpressionSyntax) {
+        CallExpressionSyntax? call = this.ccmelHelperCall(compareStringsName(), [binary.left, binary.right], binary.span());
+        if (call == null) {
+            return;
+        }
+        TextSpan at = binary.operatorToken.span();
+        LiteralExpressionSyntax zero = LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NumberToken, at.start, "0", 0));
+        this.compileExpression(BinaryExpressionSyntax(call as CallExpressionSyntax, binary.operatorToken, zero));
+    }
+
+    /// A call of the helper `name` of CCMEL's language with `arguments`, or null when this module has not got it
+    /// yet: it asks for it, the arguments are compiled into a stand-in value, and the driver compiles the program
+    /// again with the helper appended (Syntax/CcmelLanguage.flet).
+    fun ccmelHelperCall(name: String, arguments: List<ExpressionSyntax>, span: TextSpan): CallExpressionSyntax? {
+        String filePath = this.currentModule.source.syntaxTree.text.filePath;
+        if (this.currentModule.localFunctions.get(name) == null) {
+            if (hasHelper(filePath, name)) {
+                this.report("FLET9003", "The helper '${name}' of CCMEL's language is missing from this module.", span);
+            }
+            requestHelper(filePath, name);
+            for (argument in arguments) {
+                this.compileExpression(argument);
+                this.emitOp(OpCode.Pop, span);
+            }
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
+            return null;
+        }
+        return CallExpressionSyntax(
+            NameExpressionSyntax(SyntaxToken(SyntaxKind.IdentifierToken, span.start, name)),
+            SyntaxToken(SyntaxKind.OpenParenthesisToken, span.start, ""),
+            arguments,
+            SyntaxToken(SyntaxKind.CloseParenthesisToken, span.end(), ""));
+    }
+
+    /// CCMEL's bit operators on Int: the operation code of __ccmelBits, or -1.
+    static fun ccmelBitOperation(kind: SyntaxKind): Int {
+        return if (kind == SyntaxKind.AmpersandToken) 0 else if (kind == SyntaxKind.PipeToken) 1 else if (kind == SyntaxKind.CaretToken) 2
+            else if (kind == SyntaxKind.LessLessToken) 3 else if (kind == SyntaxKind.GreaterGreaterToken) 4 else -1;
+    }
+
+    /// `a & b` is `__ccmelBits(0, a, b)`, and so on (Syntax/CcmelLanguage.flet); both operands must be Ints.
+    fun compileBitOperation(binary: BinaryExpressionSyntax) {
+        String leftType = this.inferExpressionType(binary.left);
+        String rightType = this.inferExpressionType(binary.right);
+        if (!(this.isIntegerOrAny(leftType) && this.isIntegerOrAny(rightType))) {
+            this.report("FLET1224", "Operator '${binary.operatorToken.text}' requires Int operands, but found '${leftType}' and '${rightType}'.", binary.span());
+        }
+        Int operation = BytecodeCompiler.ccmelBitOperation(binary.operatorToken.kind);
+        LiteralExpressionSyntax code = LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NumberToken, binary.span().start, "", operation));
+        List<ExpressionSyntax> arguments = [code, binary.left, binary.right];
+        CallExpressionSyntax? call = this.ccmelHelperCall(bitsName(), arguments, binary.span());
+        if (call != null) {
+            this.compileExpression(call as CallExpressionSyntax);
+        }
+    }
+
+    fun isIntegerOrAny(typeName: String): Bool {
+        if (typeName == FletTypeFacts.any) {
+            return true;
+        }
+        FletNumericType? numeric = FletTypeFacts.lookUpNumericType(typeName);
+        return numeric != null && numeric.isInteger;
     }
 
     fun emitBinaryOperator(binary: BinaryExpressionSyntax) {
@@ -3756,6 +3917,9 @@ export class BytecodeCompiler {
 
     fun compileCallExpression(callSyntax: CallExpressionSyntax, expectedType: String? = null) {
         CallExpressionSyntax call = callSyntax;
+        if (ccmelExtensions() && this.tryCompileSizedConversion(call)) {
+            return;
+        }
         if (this.tryCompileInferredCollectionConstruction(call)) {
             return;
         }
@@ -5697,6 +5861,12 @@ export class BytecodeCompiler {
     /// The arms of InferExpressionType's switch on a CallExpressionSyntax that come before MemberAccessExpressionSyntax,
     /// in C#'s order; null when none matches (the switch then goes on to its later arms).
     fun inferCallExpressionType(call: CallExpressionSyntax): String? {
+        if (ccmelExtensions()) {
+            FletNumericType? sized = this.sizedConversionTarget(call);
+            if (sized != null) {
+                return sized.canonicalName;
+            }
+        }
         if (call.target is NameExpressionSyntax newtypeName) {
             NewtypeBuilder? newtype = this.tryResolveNewtype(newtypeName.identifierToken.text);
             if (newtype != null) {
@@ -6053,6 +6223,9 @@ export class BytecodeCompiler {
             return this.inferCoalescingType(binary);
         }
         SyntaxKind operatorKind = binary.operatorToken.kind;
+        if (BytecodeCompiler.ccmelBitOperation(operatorKind) >= 0) {
+            return FletTypeFacts.int;
+        }
         if (operatorKind == SyntaxKind.EqualsEqualsToken || operatorKind == SyntaxKind.BangEqualsToken ||
             operatorKind == SyntaxKind.LessToken || operatorKind == SyntaxKind.LessOrEqualsToken || operatorKind == SyntaxKind.GreaterToken ||
             operatorKind == SyntaxKind.GreaterOrEqualsToken || operatorKind == SyntaxKind.AmpersandAmpersandToken || operatorKind == SyntaxKind.PipePipeToken) {
@@ -6541,7 +6714,18 @@ export class BytecodeCompiler {
     }
 
     fun tryResolveClass(name: String): ClassBuilder? {
-        return this.currentModule.classes.get(name);
+        ClassBuilder? found = this.currentModule.classes.get(name);
+        if (found != null || !ccmelExtensions()) {
+            return found;
+        }
+        // CCMEL's `import M.{Box as Cube}`: a value of the class keeps its declared name.
+        for (localName in this.currentModule.classes) {
+            ClassBuilder candidate = this.currentModule.classes[localName];
+            if (candidate.name == name && candidate.importedTypeNames.contains(localName)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     fun resolveVisibleTypeName(declaringModule: ModuleState, typeName: String): String {
@@ -11911,7 +12095,44 @@ export class BytecodeCompiler {
     }
     // ==== Froglet/Compilation/BytecodeCompiler.Match.cs ====
 
+    /// CCMEL's bare binding arm, `match (x) { null => ..., n => ... }` on a subject that is not an enum: `n` becomes the
+    /// type pattern `T n`, T the subject's type without `?`, so it binds the value once it is not null and the
+    /// exhaustiveness check counts it as T's. Left alone for an enum subject (`Dot` is its variant), an `Any` one, or
+    /// a generic or function type.
+    fun rewriteBareBindingArms(subject: ExpressionSyntax, arms: List<MatchArmSyntax>) {
+        if (!ccmelExtensions()) {
+            return;
+        }
+        var bare = false;
+        for (arm in arms) {
+            if (arm.variantPattern is EnumVariantPatternSyntax candidate) {
+                if (candidate.enumName == null && candidate.payloadPatterns.length == 0) {
+                    bare = true;
+                }
+            }
+        }
+        if (!bare) {
+            return;
+        }
+        String subjectType = this.inferExpressionType(subject);
+        String valueType = FletTypeFacts.getNonNullableTypeName(subjectType);
+        if (valueType == FletTypeFacts.any || valueType.indexOf("<") >= 0 || valueType.indexOf("(") >= 0 ||
+            this.tryResolveEnum(BytecodeCompiler.getMatchEnumTypeName(subjectType)) != null) {
+            return;
+        }
+        for (arm in arms) {
+            if (arm.variantPattern is EnumVariantPatternSyntax pattern) {
+                if (pattern.enumName == null && pattern.payloadPatterns.length == 0 &&
+                    pattern.span().length == pattern.variantName.span().length) {
+                    SyntaxToken typeName = SyntaxToken(SyntaxKind.IdentifierToken, pattern.variantName.span().start, valueType);
+                    arm.variantPattern = TypePatternSyntax(TypeReferenceSyntax(typeName), pattern.variantName);
+                }
+            }
+        }
+    }
+
     fun inferMatchExpressionType(subject: ExpressionSyntax, arms: List<MatchArmSyntax>): String {
+        this.rewriteBareBindingArms(subject, arms);
         String subjectType = this.inferExpressionType(subject);
         String? result = FletTypeFacts.never;
         for (index in 0..arms.length) {
@@ -11927,6 +12148,7 @@ export class BytecodeCompiler {
     }
 
     fun inferMatchArmValueType(subject: ExpressionSyntax, arms: List<MatchArmSyntax>, armIndex: Int, subjectType: String): String {
+        this.rewriteBareBindingArms(subject, arms);
         MatchArmSyntax arm = arms[armIndex];
         Map<String, VariableSymbol>? narrowing = this.createMatchNarrowingScope(subject, subjectType, arms, armIndex);
         if (narrowing != null) {
@@ -11999,6 +12221,7 @@ export class BytecodeCompiler {
     }
 
     fun compileMatch(subject: ExpressionSyntax, arms: List<MatchArmSyntax>, span: TextSpan, valueRequired: Bool, expectedType: String? = null) {
+        this.rewriteBareBindingArms(subject, arms);
         String declaredSubjectType = this.inferExpressionType(subject);
         // Patterns are resolved against the value type; absence is covered separately, by a `null` arm or `_`, so a
         // nullable enum or record subject can be exhaustive once its null case is handled.

@@ -208,6 +208,9 @@ export class ImportDeclarationSyntax extends StatementSyntax {
     var commaTokens: List<SyntaxToken>;
     var closeBraceToken: SyntaxToken?;
     var starToken: SyntaxToken?;
+    /// CCMEL's `import M.a as b` and `import M.{a as b}` (Syntax/CcmelLanguage.flet): the local name of each renamed
+    /// symbol, by the name the module exports.
+    var renames: Map<String, String> = {};
 
     init(importKeyword: SyntaxToken, pathSegments: List<SyntaxToken>, dotTokens: List<SyntaxToken>, openBraceToken: SyntaxToken? = null, importedNames: List<SyntaxToken>? = null, commaTokens: List<SyntaxToken>? = null, closeBraceToken: SyntaxToken? = null, starToken: SyntaxToken? = null) {
         this.importKeyword = importKeyword;

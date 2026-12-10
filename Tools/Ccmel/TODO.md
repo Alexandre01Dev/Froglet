@@ -5,12 +5,13 @@ Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate fo
 
 ## Language
 
-- No `\u{...}` or `\0` escape in strings.
-- No `?:` (Elvis) operator.
-- No `1e3` float literal (exponent).
-- No `<` / `>` on String.
-- No `import x as y`.
-- No bitwise operators; no `match` on a nullable; no `UInt8(x)` conversion (Canon lot 2).
+Done in CCMEL (DECISIONS.md D12): `\u{...}` and `\0` escapes, `?:`, `1e3`, `<` / `>` on String, `import x as y`,
+bit operators, a bare binding arm in a `match` on a nullable, `UInt8(x)`. Left:
+
+- Hexadecimal literals (`0xFF`), so that bit masks read as such.
+- A renamed `const` import.
+- The native (C) and IL backends compile the helpers like any Froglet function, but none of their tests runs a
+  program that uses the extensions yet.
 
 ## Native backend (C)
 
@@ -34,5 +35,4 @@ Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate fo
 ## FletVm
 
 - Start-up: ~2.5 s to read the 4 MB stage and the host surface before compiling anything.
-- The native runtime's adaptive cycle-collector threshold should grow with the live heap, not stop at 64 times its
-  default: bootstrap.sh sets FROGLET_GC_THRESHOLD=1000000 meanwhile (DECISIONS.md D10).
+- Done: the cycle collector's threshold follows the heap it walks (DECISIONS.md D11).

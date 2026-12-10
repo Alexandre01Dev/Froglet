@@ -1,0 +1,27 @@
+// CCMEL's operators (Tools/Ccmel/DECISIONS.md D12): `?:` and `<` `<=` `>` `>=` on Strings.
+String? missing = null;
+String? present = "here";
+print(missing ?: "fallback");
+print(present ?: "fallback");
+print("apple" < "banana");
+print("banana" < "apple");
+print("abc" < "abcd");
+print("abc" <= "abc");
+print("abc" < "abc");
+print("b" > "a");
+print("a" >= "b");
+print("Z" < "a");
+print("\u{E9}" > "z");
+String first = "pear";
+String second = "peach";
+print(if (first < second) first else second);
+fun smallest(words: List<String>): String {
+    var best = words[0];
+    for (word in words) {
+        if (word < best) {
+            best = word;
+        }
+    }
+    return best;
+}
+print(smallest(["kiwi", "fig", "plum", "date"]));

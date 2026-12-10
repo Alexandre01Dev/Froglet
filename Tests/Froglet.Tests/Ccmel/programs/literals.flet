@@ -1,0 +1,13 @@
+// CCMEL's literals (Tools/Ccmel/DECISIONS.md D12): \0 and \u{...} escapes, Float literals with an exponent.
+String nul = "a\0b";
+print(nul.length);
+print(toUtf8(nul)[1]);
+print("caf\u{E9}");
+print("\u{1F438}".length);
+print(toUtf8("\u{1F438}").length);
+print("\u{41}\u{42}${1 + 1}");
+print(1e3);
+print(2.5e-3);
+print(6E+2);
+print(1.5e2 + 0.5);
+print(1e0 == 1.0);

@@ -55,37 +55,51 @@ export class SyntaxFacts {
 
     /// The precedence of `as` and `as?`: above every binary operator, at the level of a prefix operator, so a
     /// prefix operator's operand stops before `as` and the cast applies to the whole prefix expression.
-    static var castPrecedence: Int = 7;
+    // Precedences are the C# compiler's times ten, so that CCMEL's bit operators fit between them: a shift between
+    // `+` and a comparison, then `&`, `^`, `|` between `==` and `&&`, as in C.
+    static var castPrecedence: Int = 70;
 
     static fun getUnaryOperatorPrecedence(kind: SyntaxKind): Int {
-        if (kind == SyntaxKind.PlusToken || kind == SyntaxKind.MinusToken || kind == SyntaxKind.BangToken) {
-            return 7;
+        if (kind == SyntaxKind.PlusToken || kind == SyntaxKind.MinusToken || kind == SyntaxKind.BangToken || kind == SyntaxKind.TildeToken) {
+            return 70;
         }
         return 0;
     }
 
     static fun getBinaryOperatorPrecedence(kind: SyntaxKind): Int {
         if (kind == SyntaxKind.StarToken || kind == SyntaxKind.SlashToken || kind == SyntaxKind.PercentToken) {
-            return 6;
+            return 60;
         }
         if (kind == SyntaxKind.PlusToken || kind == SyntaxKind.MinusToken) {
-            return 5;
+            return 50;
+        }
+        if (kind == SyntaxKind.LessLessToken || kind == SyntaxKind.GreaterGreaterToken) {
+            return 45;
         }
         if (kind == SyntaxKind.LessToken || kind == SyntaxKind.LessOrEqualsToken ||
             kind == SyntaxKind.GreaterToken || kind == SyntaxKind.GreaterOrEqualsToken) {
-            return 4;
+            return 40;
         }
         if (kind == SyntaxKind.EqualsEqualsToken || kind == SyntaxKind.BangEqualsToken) {
-            return 3;
+            return 30;
+        }
+        if (kind == SyntaxKind.AmpersandToken) {
+            return 28;
+        }
+        if (kind == SyntaxKind.CaretToken) {
+            return 26;
+        }
+        if (kind == SyntaxKind.PipeToken) {
+            return 24;
         }
         if (kind == SyntaxKind.AmpersandAmpersandToken) {
-            return 2;
+            return 20;
         }
         if (kind == SyntaxKind.PipePipeToken) {
-            return 1;
+            return 10;
         }
         if (kind == SyntaxKind.QuestionQuestionToken) {
-            return 1;
+            return 10;
         }
         return 0;
     }

@@ -1,0 +1,18 @@
+// Imported by imports.flet under other names.
+export fun area(width: Int, height: Int): Int {
+    return width * height;
+}
+
+export fun perimeter(width: Int, height: Int): Int {
+    return 2 * (width + height);
+}
+
+export class Box {
+    var side: Int;
+    init(side: Int) {
+        this.side = side;
+    }
+    fun volume(): Int {
+        return this.side * this.side * this.side;
+    }
+}

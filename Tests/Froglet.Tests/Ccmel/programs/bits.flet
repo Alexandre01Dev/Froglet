@@ -1,0 +1,29 @@
+// CCMEL's bit operators (Tools/Ccmel/DECISIONS.md D12): & | ^ ~ << >> on Int, two's complement.
+print(12 & 10);
+print(12 | 10);
+print(12 ^ 10);
+print(~5);
+print(~-1);
+print(1 << 10);
+print(1024 >> 3);
+print(-16 >> 2);
+print(-1 >> 70);
+print(-8 & 255);
+print(-8 | 3);
+print(-8 ^ -1);
+print(1 << 63);
+print((1 << 63) >> 63);
+print(3 << 62);
+print(1 + 2 << 3);
+print((6 & 3) == 2);
+print(1 | 2 ^ 3 & 4);
+fun crc(bytes: List<Int>): Int {
+    var value = 0;
+    for (b in bytes) {
+        value = (value << 5 ^ value >> 2 ^ b) & 65535;
+    }
+    return value;
+}
+print(crc([70, 114, 111, 103]));
+List<List<Int>> grid = [[1, 2], [3]];
+print(grid.length);

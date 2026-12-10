@@ -25,6 +25,7 @@ import Extensions.FletPackageModel.{FletSyntaxExtension, FletPatternElement, Fle
 import Extensions.FletPackageLimits.{FletPackageLimits};
 import Runtime.FletTypeFacts.{FletTypeFacts};
 import Host.StringBuilder.{join};
+import Syntax.CcmelLanguage.{ccmelExtensions};
 
 /// ParseMatchParts' named tuple.
 /// ParseOptionalReturnType's result and its out colon.
@@ -318,7 +319,13 @@ export class Parser {
             pathSegments.add(this.matchToken(SyntaxKind.IdentifierToken));
         }
 
-        return ImportDeclarationSyntax(importKeyword, pathSegments, dotTokens);
+        ImportDeclarationSyntax single = ImportDeclarationSyntax(importKeyword, pathSegments, dotTokens);
+        // CCMEL's `import M.a as b`.
+        if (ccmelExtensions() && this.current().kind == SyntaxKind.AsKeyword) {
+            this.nextToken();
+            single.renames[pathSegments[pathSegments.length - 1].text] = this.matchToken(SyntaxKind.IdentifierToken).text;
+        }
+        return single;
     }
 
     fun parseIncludeDeclaration(): IncludeDeclarationSyntax {
@@ -372,6 +379,7 @@ export class Parser {
         SyntaxToken openBraceToken = this.matchToken(SyntaxKind.OpenBraceToken);
         List<SyntaxToken> importedNames = [];
         List<SyntaxToken> commaTokens = [];
+        Map<String, String> renames = {};
         // Like a list literal: a line break may follow '{', each name and each ',', so a long list takes one name per line.
         this.skipLineBreaks();
         if (this.current().kind == SyntaxKind.CloseBraceToken) {
@@ -382,7 +390,13 @@ export class Parser {
                 this.current().span());
         } else {
             while (this.current().kind != SyntaxKind.CloseBraceToken && this.current().kind != SyntaxKind.EndOfFileToken) {
-                importedNames.add(this.matchToken(SyntaxKind.IdentifierToken));
+                SyntaxToken importedName = this.matchToken(SyntaxKind.IdentifierToken);
+                importedNames.add(importedName);
+                // CCMEL's `import M.{a as b}`.
+                if (ccmelExtensions() && this.current().kind == SyntaxKind.AsKeyword) {
+                    this.nextToken();
+                    renames[importedName.text] = this.matchToken(SyntaxKind.IdentifierToken).text;
+                }
                 this.skipLineBreaks();
                 if (this.current().kind != SyntaxKind.CommaToken) {
                     break;
@@ -393,7 +407,7 @@ export class Parser {
         }
 
         SyntaxToken closeBraceToken = this.matchToken(SyntaxKind.CloseBraceToken);
-        return ImportDeclarationSyntax(
+        ImportDeclarationSyntax grouped = ImportDeclarationSyntax(
             importKeyword,
             pathSegments,
             dotTokens,
@@ -401,6 +415,8 @@ export class Parser {
             importedNames,
             commaTokens,
             closeBraceToken);
+        grouped.renames = renames;
+        return grouped;
     }
 
     fun parseExportDeclaration(): ExportDeclarationSyntax {
@@ -1562,7 +1578,7 @@ export class Parser {
             left = ThrowExpressionSyntax(throwKeyword, this.parseBinaryExpression());
         } else if (this.current().kind == SyntaxKind.RefKeyword) {
             SyntaxToken refKeyword = this.nextToken();
-            left = ReferenceExpressionSyntax(refKeyword, this.parseBinaryExpression(7));
+            left = ReferenceExpressionSyntax(refKeyword, this.parseBinaryExpression(70));
         } else if (this.isAwaitExpressionStart()) {
             left = this.parsePostfixOperators(this.parseAwaitExpression(), false);
         } else if (this.isMoveExpressionStart()) {
@@ -1585,7 +1601,7 @@ export class Parser {
                 continue;
             }
 
-            if (this.current().kind == SyntaxKind.IsKeyword && parentPrecedence < 4) {
+            if (this.current().kind == SyntaxKind.IsKeyword && parentPrecedence < 40) {
                 SyntaxToken isKeyword = this.nextToken();
                 TypeReferenceSyntax type = this.parseTypeReference();
                 SyntaxToken? bindingIdentifier = if (this.current().kind == SyntaxKind.IdentifierToken) this.nextToken() else null;
@@ -1593,18 +1609,44 @@ export class Parser {
                 continue;
             }
 
-            Int precedence = SyntaxFacts.getBinaryOperatorPrecedence(this.current().kind);
+            // CCMEL's `<<` and `>>`: two adjacent `<` or `>` (the lexer keeps them apart for `List<List<Int>>`).
+            SyntaxKind? shift = this.shiftOperatorKind();
+            Int precedence = SyntaxFacts.getBinaryOperatorPrecedence(shift ?? this.current().kind);
             if (precedence == 0 || precedence <= parentPrecedence) {
                 break;
             }
 
             SyntaxToken operatorToken = this.nextToken();
+            if (shift != null) {
+                this.nextToken();
+                operatorToken = SyntaxToken(shift, operatorToken.position, if (shift == SyntaxKind.LessLessToken) "<<" else ">>");
+            }
             this.skipLineBreaksAfterBinaryOperator();
             ExpressionSyntax right = this.parseBinaryExpression(precedence);
             result = BinaryExpressionSyntax(result, operatorToken, right);
         }
 
         return result;
+    }
+
+    /// CCMEL's shift at the current token: LessLessToken or GreaterGreaterToken when it and the next are the same
+    /// angle bracket with nothing between them; null otherwise or when the extensions are off.
+    fun shiftOperatorKind(): SyntaxKind? {
+        if (!ccmelExtensions()) {
+            return null;
+        }
+        SyntaxToken first = this.current();
+        SyntaxToken second = this.peek(1);
+        if (second.position != first.position + 1 || first.kind != second.kind) {
+            return null;
+        }
+        if (first.kind == SyntaxKind.LessToken) {
+            return SyntaxKind.LessLessToken;
+        }
+        if (first.kind == SyntaxKind.GreaterToken) {
+            return SyntaxKind.GreaterGreaterToken;
+        }
+        return null;
     }
 
     /// `(Enemy) thing` and `(Int) x`: a C-style cast, which Froglet does not have. It is recognized only where a
