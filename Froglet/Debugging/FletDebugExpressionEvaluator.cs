@@ -20,37 +20,53 @@ internal static class FletDebugExpressionEvaluator
 {
     private const int MaxLength = 4096;
 
+    /// <summary>
+    /// Checks what can be checked without a frame: that the text is one Froglet expression the debugger may evaluate.
+    /// Returns why not, or null. Names and types are only known at a stop.
+    /// </summary>
+    public static string? Check(string expression) => Parse(expression, out _);
+
     public static FletDebugEvaluation Evaluate(FletDebugFrame frame, string expression)
     {
-        string text = expression.Trim();
-        if (text.Length == 0)
-            return FletDebugEvaluation.Failure("The expression is empty.");
-        if (text.Length > MaxLength)
-            return FletDebugEvaluation.Failure("The expression is too long.");
-
-        Parser parser = new(SourceText.From(text, "<watch>"));
-        CompilationUnitSyntax unit = parser.ParseCompilationUnit();
-        if (parser.Diagnostics.Count > 0 || unit.Statements.Count != 1 ||
-            unit.Statements[0] is not ExpressionStatementSyntax { Expression: var syntax })
-        {
-            if (unit.Statements is [ExpressionStatementSyntax { Expression: var partial }] &&
-                Refusal(partial) is { } refused)
-                return FletDebugEvaluation.Failure(refused);
-            return FletDebugEvaluation.Failure("This is not a valid Froglet expression.");
-        }
-
-        if (Refusal(syntax) is { } refusal)
-            return FletDebugEvaluation.Failure(refusal);
+        if (Parse(expression, out ExpressionSyntax? syntax) is { } problem)
+            return FletDebugEvaluation.Failure(problem);
 
         try
         {
-            (FletValue value, string? type) = Eval(frame, syntax);
-            return FletDebugEvaluation.Success(text, value, type);
+            (FletValue value, string? type) = Eval(frame, syntax!);
+            return FletDebugEvaluation.Success(expression.Trim(), value, type);
         }
         catch (EvaluationException exception)
         {
             return FletDebugEvaluation.Failure(exception.Message);
         }
+    }
+
+    private static string? Parse(string expression, out ExpressionSyntax? syntax)
+    {
+        syntax = null;
+        string text = expression.Trim();
+        if (text.Length == 0)
+            return "The expression is empty.";
+        if (text.Length > MaxLength)
+            return "The expression is too long.";
+
+        Parser parser = new(SourceText.From(text, "<watch>"));
+        CompilationUnitSyntax unit = parser.ParseCompilationUnit();
+        if (parser.Diagnostics.Count > 0 || unit.Statements.Count != 1 ||
+            unit.Statements[0] is not ExpressionStatementSyntax { Expression: var parsed })
+        {
+            if (unit.Statements is [ExpressionStatementSyntax { Expression: var partial }] &&
+                Refusal(partial) is { } refused)
+                return refused;
+            return "This is not a valid Froglet expression.";
+        }
+
+        if (Refusal(parsed) is { } refusal)
+            return refusal;
+
+        syntax = parsed;
+        return null;
     }
 
     // Checked over the whole tree before evaluating anything, so a refused part is never half-evaluated.
@@ -87,7 +103,12 @@ internal static class FletDebugExpressionEvaluator
             {
                 string identifier = name.IdentifierToken.Text;
                 if (frame.TryResolveName(identifier, out FletValue value, out string? type))
+                {
+                    // A `ref` parameter or local holds a reference: the source reads through it, so does the debugger.
+                    if (value.Kind == FletValueKind.Reference && !frame.TryDereference(value, out value))
+                        throw new EvaluationException($"The debugger cannot read through the ref '{identifier}'.");
                     return (value, type);
+                }
                 throw new EvaluationException($"'{identifier}' does not exist at this point of the program.");
             }
             case MemberAccessExpressionSyntax member:

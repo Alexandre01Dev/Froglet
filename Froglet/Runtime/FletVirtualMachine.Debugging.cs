@@ -181,6 +181,42 @@ public sealed partial class FletVirtualMachine
     internal FletValue ReadDebugGlobal(int slot) =>
         (uint)slot < (uint)_globals.Length ? LoadGlobal(slot) : FletValue.Null;
 
+    /// <summary>
+    /// Reads what a <c>ref</c> value points to, for the debugger, without running any code: a local, a global, an
+    /// object or struct field, or an external cell. A native property or an indexer could run host or user code, so
+    /// they are refused (false).
+    /// </summary>
+    internal bool TryReadDebugReference(FletValue reference, out FletValue value)
+    {
+        value = FletValue.Null;
+        if (reference.Kind != FletValueKind.Reference)
+            return false;
+        switch (reference.ReferenceKind)
+        {
+            case FletReferenceKind.Local:
+                if ((uint)reference.ReferenceSlot >= (uint)_stackPointer)
+                    return false;
+                value = _stack[reference.ReferenceSlot];
+                return true;
+            case FletReferenceKind.Global:
+                if ((uint)reference.ReferenceSlot >= (uint)_globals.Length)
+                    return false;
+                value = LoadGlobal(reference.ReferenceSlot);
+                return true;
+            case FletReferenceKind.ObjectField:
+                FletObject target = reference.ReferenceObject;
+                if ((uint)reference.ReferenceSlot >= (uint)target.ClassDefinition.Fields.Count)
+                    return false;
+                value = target.GetField(reference.ReferenceSlot);
+                return true;
+            case FletReferenceKind.External:
+                value = reference.ReferenceCell.Value;
+                return true;
+            default:
+                return false;
+        }
+    }
+
     internal static void AbortForDebugger() => throw new FletDebugTerminatedException();
 }
 

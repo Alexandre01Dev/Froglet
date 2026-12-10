@@ -276,6 +276,7 @@ public sealed class FrogletDebugSession
             FletDebugger debugger = new(launched.Module);
             debugger.Stopped += OnStopped;
             debugger.Output += text => Console.Write(text);
+            debugger.BreakpointChanged += OnBreakpointChanged;
             if (arguments["stopOnEntry"]?.GetValue<bool>() ?? false)
                 debugger.StopOnEntry();
             launched.Machine.AttachDebugger(debugger);
@@ -523,16 +524,46 @@ public sealed class FrogletDebugSession
         {
             foreach (FletBreakpointResult result in _debugger.SetBreakpoints(path, requests))
             {
-                JsonObject item = new() { ["id"] = result.Id, ["verified"] = result.Verified };
-                if (result.Line is { } line)
-                    item["line"] = ToClientLine(line);
-                if (result.Message is { } message)
-                    item["message"] = message;
-                results.Add(item);
+                results.Add(BreakpointJson(result));
+                // A breakpoint on a real line that is still refused has a condition problem: say it in the console
+                // too, not only in a tooltip on the breakpoint.
+                if (!result.Verified && result.Line is not null && result.Message is { } message)
+                    ReportBreakpointProblem(path, result.Line.Value, message);
             }
         }
 
         _channel.SendResponse(request, new JsonObject { ["breakpoints"] = results });
+    }
+
+    private JsonObject BreakpointJson(FletBreakpointResult result)
+    {
+        JsonObject item = new() { ["id"] = result.Id, ["verified"] = result.Verified };
+        if (result.Line is { } line)
+            item["line"] = ToClientLine(line);
+        if (result.Message is { } message)
+            item["message"] = message;
+        return item;
+    }
+
+    private void OnBreakpointChanged(FletBreakpointResult result)
+    {
+        if (!result.Verified && result.Message is { } message)
+            ReportBreakpointProblem(null, result.Line ?? 0, message);
+        _channel.SendEvent("breakpoint", new JsonObject
+        {
+            ["reason"] = "changed",
+            ["breakpoint"] = BreakpointJson(result)
+        });
+    }
+
+    private void ReportBreakpointProblem(string? path, int line, string message)
+    {
+        string where = path is null ? "" : $"{Path.GetFileName(path)}:{ToClientLine(line)}: ";
+        _channel.SendEvent("output", new JsonObject
+        {
+            ["category"] = "important",
+            ["output"] = where + message + "\n"
+        });
     }
 
     private void SetExceptionBreakpoints(JsonObject request, JsonObject arguments)
