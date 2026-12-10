@@ -1,0 +1,322 @@
+/// canon.math.decimal — exact decimal numbers: money, measures, anything a `Float` would round.
+///
+/// A [`Decimal`] is an integer (its unscaled value, a [`BigInt`]) and a scale, the number of digits after the
+/// point: `12.50` is `1250` at scale 2. Addition, subtraction and multiplication are exact; division and
+/// [`Decimal.setScale`] take the scale they round to and a [`Rounding`]. Like `BigInt`, a `Decimal` is a value.
+///
+/// ```froglet
+/// include canon.math.decimal as dec;
+/// import canon.math.decimal.{Decimal, Rounding};
+///
+/// Decimal price = dec.parseOrZero("19.99");
+/// Decimal total = price.times(Decimal.of(3)).plus(dec.parseOrZero("0.05"));
+/// print(total, total.divide(Decimal.of(7), 2, Rounding.HalfEven));   // 60.02 Ok(8.57)
+/// ```
+
+import canon.math.{MathError};
+import canon.math.bigint.{BigInt, QuotientRemainder};
+import canon.text.number.{parseFloat, formatFloat};
+
+/// How a result with more digits than its scale holds is rounded.
+export enum Rounding {
+    /// To the nearest; a half to the even neighbour (banker's rounding, IEEE 754's default).
+    HalfEven,
+    /// To the nearest; a half away from zero (the school rule).
+    HalfUp,
+    /// To the nearest; a half toward zero.
+    HalfDown,
+    /// Away from zero.
+    Up,
+    /// Toward zero (truncation).
+    Down,
+    /// Toward positive infinity.
+    Ceiling,
+    /// Toward negative infinity.
+    Floor
+}
+
+export class Decimal {
+    /// The digits, as an integer.
+    var unscaled: BigInt
+    /// How many of them are after the point; negative for trailing zeros left out (`1E+3` is 1 at scale -3).
+    var scale: Int
+
+    init(unscaled: BigInt, scale: Int) {
+        this.unscaled = unscaled;
+        this.scale = scale;
+    }
+
+    /// An `Int`, at scale 0.
+    static fun of(value: Int): Decimal {
+        return Decimal(BigInt.of(value), 0);
+    }
+
+    /// `unscaled` divided by 10 to the power `scale`: `Decimal.ofUnscaled(1250, 2)` is `12.50`.
+    static fun ofUnscaled(unscaled: Int, scale: Int): Decimal {
+        return Decimal(BigInt.of(unscaled), scale);
+    }
+
+    /// The shortest decimal that reads back as `value` (`0.1` for the Float nearest one tenth, not its exact
+    /// binary expansion); [`MathError.OutOfRange`] for NaN and the infinities.
+    static fun ofFloat(value: Float): Result<Decimal, MathError> {
+        String text = formatFloat(value);
+        return match (Decimal.parse(text)) {
+            Ok(decimal) => Ok(decimal),
+            Err(error) => Err(MathError.OutOfRange("${text} is not a decimal number"))
+        };
+    }
+
+    /// Reads a decimal: an optional sign, digits with an optional point, and an optional exponent
+    /// (`-12.50`, `.5`, `3.`, `6.02e23`, `1E-3`). The scale is the number of digits written after the point,
+    /// less the exponent.
+    ///
+    /// ```froglet
+    /// print(Decimal.parse("12.50"), Decimal.parse("1.5e3"), Decimal.parse("1,5"));   // Ok(12.50) Ok(1500) Err(...)
+    /// ```
+    static fun parse(text: String): Result<Decimal, MathError> {
+        List<UInt8> bytes = toUtf8(text);
+        Int index = 0;
+        Bool negative = false;
+        if (bytes.length > 0 && (bytes[0] == 45 || bytes[0] == 43)) {
+            negative = bytes[0] == 45;
+            index = 1;
+        }
+        List<UInt8> digits = [];
+        Int fraction = 0;
+        Bool point = false;
+        while (index < bytes.length && ((bytes[index] >= 48 && bytes[index] <= 57) || (bytes[index] == 46 && !point))) {
+            if (bytes[index] == 46) {
+                point = true;
+            } else {
+                digits.add(bytes[index]);
+                if (point) {
+                    fraction = fraction + 1;
+                }
+            }
+            index = index + 1;
+        }
+        if (digits.length == 0) {
+            return Err(MathError.Syntax("a digit", index));
+        }
+        Int exponent = 0;
+        if (index < bytes.length && (bytes[index] == 101 || bytes[index] == 69)) {
+            index = index + 1;
+            Int exponentSign = 1;
+            if (index < bytes.length && (bytes[index] == 45 || bytes[index] == 43)) {
+                exponentSign = if (bytes[index] == 45) -1 else 1;
+                index = index + 1;
+            }
+            Int start = index;
+            while (index < bytes.length && bytes[index] >= 48 && bytes[index] <= 57) {
+                if (index - start >= 9) {
+                    return Err(MathError.OutOfRange("the exponent of ${text}"));
+                }
+                exponent = exponent * 10 + (bytes[index] - 48);
+                index = index + 1;
+            }
+            if (index == start) {
+                return Err(MathError.Syntax("a digit", index));
+            }
+            exponent = exponent * exponentSign;
+        }
+        if (index < bytes.length) {
+            return Err(MathError.Syntax("a digit, '.' or an exponent", index));
+        }
+        String unscaledText = fromUtf8(digits);
+        if (negative) {
+            unscaledText = "-" + unscaledText;
+        }
+        return match (BigInt.parse(unscaledText)) {
+            Ok(unscaled) => Ok(Decimal(unscaled, fraction - exponent)),
+            Err(error) => Err(error)
+        };
+    }
+
+    fun signum(): Int {
+        return this.unscaled.signum();
+    }
+
+    fun isZero(): Bool {
+        return this.unscaled.isZero();
+    }
+
+    fun negate(): Decimal {
+        return Decimal(this.unscaled.negate(), this.scale);
+    }
+
+    fun abs(): Decimal {
+        return Decimal(this.unscaled.abs(), this.scale);
+    }
+
+    fun plus(other: Decimal): Decimal {
+        Int scale = if (this.scale > other.scale) this.scale else other.scale;
+        BigInt left = this.unscaled.timesPowerOfTen(scale - this.scale);
+        return Decimal(left.plus(other.unscaled.timesPowerOfTen(scale - other.scale)), scale);
+    }
+
+    fun minus(other: Decimal): Decimal {
+        return this.plus(other.negate());
+    }
+
+    /// The exact product, at the sum of both scales.
+    fun times(other: Decimal): Decimal {
+        return Decimal(this.unscaled.times(other.unscaled), this.scale + other.scale);
+    }
+
+    /// The quotient at `scale`, rounded by `rounding`; [`MathError.DivisionByZero`] for a zero divisor.
+    ///
+    /// ```froglet
+    /// print(Decimal.of(1).divide(Decimal.of(3), 4, Rounding.HalfEven));   // Ok(0.3333)
+    /// ```
+    fun divide(divisor: Decimal, scale: Int, rounding: Rounding): Result<Decimal, MathError> {
+        if (divisor.isZero()) {
+            return Err(MathError.DivisionByZero);
+        }
+        // this / divisor at `scale` is (u1 * 10^(scale - s1 + s2)) / u2, rounded.
+        Int exponent = scale - this.scale + divisor.scale;
+        BigInt numerator = this.unscaled;
+        BigInt denominator = divisor.unscaled;
+        if (exponent >= 0) {
+            numerator = numerator.timesPowerOfTen(exponent);
+        } else {
+            denominator = denominator.timesPowerOfTen(-exponent);
+        }
+        return Ok(Decimal(divideRounded(numerator, denominator, rounding), scale));
+    }
+
+    /// The remainder of the division truncated to an integer quotient: it has this number's sign.
+    fun remainder(divisor: Decimal): Result<Decimal, MathError> {
+        if (divisor.isZero()) {
+            return Err(MathError.DivisionByZero);
+        }
+        Int scale = if (this.scale > divisor.scale) this.scale else divisor.scale;
+        BigInt left = this.unscaled.timesPowerOfTen(scale - this.scale);
+        BigInt right = divisor.unscaled.timesPowerOfTen(scale - divisor.scale);
+        BigInt rest = left.remainder(right)?;
+        return Ok(Decimal(rest, scale));
+    }
+
+    /// The same number at another scale: more digits are exact, fewer are rounded by `rounding`.
+    ///
+    /// ```froglet
+    /// print(dec.parseOrZero("2.345").setScale(2, Rounding.HalfEven), dec.parseOrZero("2.5").setScale(0, Rounding.HalfUp));   // 2.34 3
+    /// ```
+    fun setScale(scale: Int, rounding: Rounding): Decimal {
+        if (scale >= this.scale) {
+            return Decimal(this.unscaled.timesPowerOfTen(scale - this.scale), scale);
+        }
+        BigInt divisor = BigInt.one().timesPowerOfTen(this.scale - scale);
+        return Decimal(divideRounded(this.unscaled, divisor, rounding), scale);
+    }
+
+    /// The same number without trailing zeros after the point (`12.500` becomes `12.5`, `100` stays `100`).
+    fun stripTrailingZeros(): Decimal {
+        if (this.unscaled.isZero()) {
+            return Decimal(this.unscaled, 0);
+        }
+        BigInt value = this.unscaled;
+        Int scale = this.scale;
+        BigInt ten = BigInt.of(10);
+        while (scale > 0) {
+            QuotientRemainder both = match (value.divideAndRemainder(ten)) {
+                Ok(found) => found,
+                Err(error) => QuotientRemainder(quotient: value, remainder: ten)
+            };
+            if (!both.remainder.isZero()) {
+                return Decimal(value, scale);
+            }
+            value = both.quotient;
+            scale = scale - 1;
+        }
+        return Decimal(value, scale);
+    }
+
+    /// -1, 0 or 1, comparing the numbers (`1.0` and `1.00` are equal).
+    fun compareTo(other: Decimal): Int {
+        Int scale = if (this.scale > other.scale) this.scale else other.scale;
+        BigInt left = this.unscaled.timesPowerOfTen(scale - this.scale);
+        return left.compareTo(other.unscaled.timesPowerOfTen(scale - other.scale));
+    }
+
+    /// Whether both are the same number, whatever their scales.
+    fun isEqual(other: Decimal): Bool {
+        return this.compareTo(other) == 0;
+    }
+
+    /// The integer part, truncated toward zero.
+    fun toBigInt(): BigInt {
+        return this.setScale(0, Rounding.Down).unscaled;
+    }
+
+    /// The `Float` nearest this number, correctly rounded.
+    fun toFloat(): Float {
+        return match (parseFloat(this.toString())) {
+            Ok(value) => value,
+            Err(error) => 0.0
+        };
+    }
+
+    /// The plain decimal text, with exactly `scale` digits after the point (`-0.050`, `1200`).
+    fun toString(): String {
+        String digits = this.unscaled.abs().toString();
+        String sign = if (this.unscaled.isNegative()) "-" else "";
+        if (this.scale <= 0) {
+            if (this.unscaled.isZero()) {
+                return "0";
+            }
+            String zeros = "";
+            for (i in 0..(-this.scale)) {
+                zeros = zeros + "0";
+            }
+            return sign + digits + zeros;
+        }
+        while (digits.length <= this.scale) {
+            digits = "0" + digits;
+        }
+        Int point = digits.length - this.scale;
+        return sign + digits.substring(0, point) + "." + digits.substring(point, this.scale);
+    }
+}
+
+/// Reads a decimal, or `null` when the text is not one.
+export fun parseOrNull(text: String): Decimal? {
+    return match (Decimal.parse(text)) {
+        Ok(value) => value,
+        Err(error) => null
+    };
+}
+
+/// Reads a decimal, or zero when the text is not one: for literals a program writes itself.
+export fun parseOrZero(text: String): Decimal {
+    return match (Decimal.parse(text)) {
+        Ok(value) => value,
+        Err(error) => Decimal.of(0)
+    };
+}
+
+/// `numerator / denominator` (not zero), rounded to an integer by `rounding`.
+fun divideRounded(numerator: BigInt, denominator: BigInt, rounding: Rounding): BigInt {
+    QuotientRemainder both = match (numerator.divideAndRemainder(denominator)) {
+        Ok(found) => found,
+        Err(error) => QuotientRemainder(quotient: BigInt.zero(), remainder: BigInt.zero())
+    };
+    if (both.remainder.isZero()) {
+        return both.quotient;
+    }
+    Int sign = numerator.signum() * denominator.signum();
+    // How the dropped part compares with one half: -1, 0 or 1.
+    Int half = both.remainder.abs().timesInt(2).compareTo(denominator.abs());
+    Bool away = match (rounding) {
+        Rounding.Up => true,
+        Rounding.Down => false,
+        Rounding.Ceiling => sign > 0,
+        Rounding.Floor => sign < 0,
+        Rounding.HalfUp => half >= 0,
+        Rounding.HalfDown => half > 0,
+        Rounding.HalfEven => half > 0 || (half == 0 && !both.quotient.isEven())
+    };
+    if (away) {
+        return both.quotient.plus(BigInt.of(sign));
+    }
+    return both.quotient;
+}

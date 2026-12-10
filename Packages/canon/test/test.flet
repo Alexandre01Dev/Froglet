@@ -1,0 +1,387 @@
+/// canon.test — assertions with messages that say what differed, snapshots kept in files, and a small runner.
+///
+/// Each assertion throws an `Error` with code [`FAILURE_CODE`] when it does not hold, so it works the same way
+/// in two settings:
+///
+/// - under `frog test`, where a file ending in `_test.flet` holds `test…` functions and a test fails when it raises
+///   an error;
+/// - in a program, through [`Suite`], which runs named tests on any tier (VM, IL, native), catches each failure,
+///   prints a line per test and a total, and gives the exit code.
+///
+/// ```froglet
+/// import canon.test.{expectStringsEqual, Suite};
+///
+/// fun testSplit() {
+///     List<String> expected = ["a", "b"];
+///     expectStringsEqual(split("a,b", ","), expected);
+/// }
+///
+/// fun main() {
+///     var suite = Suite("text");
+///     suite.test("split", testSplit);
+///     suite.runAndExit();
+/// }
+/// ```
+///
+/// Equality: [`expectEqual`] compares numbers, strings, Booleans, records, enums and `Result` values by value, as
+/// `==` does, and lists and maps by their type and printed form. [`expectStringsEqual`] and [`expectIntsEqual`]
+/// compare two lists element by element and name the first difference, on every tier; [`expectListEqual`] does it
+/// for any element type, and [`expectDeepEqual`] compares nested lists and maps exactly (a map's order does not
+/// count), on the VM and IL: the native tier does not compile those two yet, since its C backend reads a list or a
+/// map only as the type it was declared with (no generic list, no list as `Any`).
+
+import canon.fs.{File, Dir};
+import canon.path.{join};
+import canon.process.{env, exit, writeOutLine};
+import canon.text.{split};
+
+/// The code of the `Error` a failed assertion throws.
+export const FAILURE_CODE = "CANON_TEST";
+
+/// The `Error` a failed assertion throws: `throw failure("why")` fails where a value of any type is expected.
+export fun failure(message: String): Error {
+    return Error(FAILURE_CODE, message);
+}
+
+/// Fails the test with `message`.
+export fun fail(message: String) {
+    throw failure(message);
+}
+
+/// A value as a failure message shows it: `null`, strings in quotes, everything else as `str` writes it.
+export fun show(value: Any?): String {
+    if (value == null) {
+        return "null";
+    }
+    // typeOf rather than `is`: the native tier tells types apart by name only (no TypeIs in its C backend yet).
+    if (typeOf(value) == "String") {
+        return "\"" + str(value) + "\"";
+    }
+    return str(value);
+}
+
+/// Equality as [`expectEqual`] checks it, on every tier: lists and maps by their type and printed form (so `["1"]`
+/// and `[1]` look alike, and a map's order counts), everything else by `==`.
+export fun sameValue(left: Any?, right: Any?): Bool {
+    if (left == null || right == null) {
+        return left == null && right == null;
+    }
+    String type = typeOf(left);
+    if (type == "List" || type == "Map") {
+        return typeOf(right) == type && str(left) == str(right);
+    }
+    return left == right;
+}
+
+/// Exact deep equality: lists and maps element by element (a map's order does not count), everything else by
+/// `==`. VM and IL only for now (see the module's documentation).
+export fun deepEqual(left: Any?, right: Any?): Bool {
+    if (left == null || right == null) {
+        return left == null && right == null;
+    }
+    if (left is ReadList<Any?> && right is ReadList<Any?>) {
+        if (left.length != right.length) {
+            return false;
+        }
+        Int index = 0;
+        while (index < left.length) {
+            if (!deepEqual(left[index], right[index])) {
+                return false;
+            }
+            index = index + 1;
+        }
+        return true;
+    }
+    if (left is ReadMap<Any, Any?> && right is ReadMap<Any, Any?>) {
+        if (left.length != right.length) {
+            return false;
+        }
+        for (key, value in left) {
+            if (!right.containsKey(key) || !deepEqual(value, right[key])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return left == right;
+}
+
+fun prefixed(message: String?, text: String): String {
+    if (message == null) {
+        return text;
+    }
+    return message + ": " + text;
+}
+
+/// Fails unless `condition` holds.
+export fun expect(condition: Bool, message: String? = null) {
+    if (!condition) {
+        fail(message ?? "expected a true condition");
+    }
+}
+
+/// Fails unless `value` is true.
+export fun expectTrue(value: Bool, message: String? = null) {
+    if (!value) {
+        fail(prefixed(message, "expected true, got false"));
+    }
+}
+
+/// Fails unless `value` is false.
+export fun expectFalse(value: Bool, message: String? = null) {
+    if (value) {
+        fail(prefixed(message, "expected false, got true"));
+    }
+}
+
+/// Fails unless `actual` equals `expected` (see [`sameValue`]); the message shows both.
+export fun expectEqual(actual: Any?, expected: Any?, message: String? = null) {
+    if (!sameValue(actual, expected)) {
+        fail(prefixed(message, "expected " + show(expected) + ", got " + show(actual)));
+    }
+}
+
+/// Fails unless `actual` deeply and exactly equals `expected` (see [`deepEqual`]). VM and IL only for now.
+export fun expectDeepEqual(actual: Any?, expected: Any?, message: String? = null) {
+    if (!deepEqual(actual, expected)) {
+        fail(prefixed(message, "expected " + show(expected) + ", got " + show(actual)));
+    }
+}
+
+/// Fails unless both lists of strings hold the same strings in the same order; the message names the first
+/// difference. Every tier.
+export fun expectStringsEqual(actual: List<String>, expected: List<String>, message: String? = null) {
+    Int index = 0;
+    while (index < actual.length && index < expected.length) {
+        if (actual[index] != expected[index]) {
+            fail(prefixed(message, "lists differ at index " + str(index) + ": expected " + show(expected[index]) +
+                ", got " + show(actual[index])));
+        }
+        index = index + 1;
+    }
+    if (actual.length != expected.length) {
+        fail(prefixed(message, "expected " + str(expected.length) + " elements, got " + str(actual.length)));
+    }
+}
+
+/// Fails unless both lists of integers hold the same numbers in the same order; the message names the first
+/// difference. Every tier.
+export fun expectIntsEqual(actual: List<Int>, expected: List<Int>, message: String? = null) {
+    Int index = 0;
+    while (index < actual.length && index < expected.length) {
+        if (actual[index] != expected[index]) {
+            fail(prefixed(message, "lists differ at index " + str(index) + ": expected " + str(expected[index]) +
+                ", got " + str(actual[index])));
+        }
+        index = index + 1;
+    }
+    if (actual.length != expected.length) {
+        fail(prefixed(message, "expected " + str(expected.length) + " elements, got " + str(actual.length)));
+    }
+}
+
+/// Fails unless both lists hold equal elements in the same order; the message names the first difference.
+/// VM and IL only for now (see the module's documentation).
+export fun expectListEqual<T>(actual: ReadList<T>, expected: ReadList<T>, message: String? = null) {
+    Int index = 0;
+    while (index < actual.length && index < expected.length) {
+        if (actual[index] != expected[index]) {
+            fail(prefixed(message, "lists differ at index " + str(index) + ": expected " + show(expected[index]) +
+                ", got " + show(actual[index])));
+        }
+        index = index + 1;
+    }
+    if (actual.length != expected.length) {
+        fail(prefixed(message, "expected " + str(expected.length) + " elements, got " + str(actual.length)));
+    }
+}
+
+/// Fails when `actual` equals `unexpected` (see [`sameValue`]).
+export fun expectNotEqual(actual: Any?, unexpected: Any?, message: String? = null) {
+    if (sameValue(actual, unexpected)) {
+        fail(prefixed(message, "expected a value other than " + show(unexpected)));
+    }
+}
+
+/// Fails unless `actual` is within `tolerance` of `expected`.
+export fun expectNear(actual: Float, expected: Float, tolerance: Float, message: String? = null) {
+    Float gap = if (actual > expected) actual - expected else expected - actual;
+    if (gap > tolerance) {
+        fail(prefixed(message, "expected ${expected} ± ${tolerance}, got ${actual}"));
+    }
+}
+
+/// Fails unless `value` is null.
+export fun expectNull(value: Any?, message: String? = null) {
+    if (value != null) {
+        fail(prefixed(message, "expected null, got " + show(value)));
+    }
+}
+
+/// Fails when `value` is null; returns it otherwise, no longer nullable.
+export fun expectNotNull<T>(value: T?, message: String? = null): T {
+    if (value == null) {
+        throw failure(prefixed(message, "expected a value, got null"));
+    }
+    return value;
+}
+
+/// Fails unless `text` contains `part`.
+export fun expectContains(text: String, part: String, message: String? = null) {
+    if (!text.contains(part)) {
+        fail(prefixed(message, "expected " + show(text) + " to contain " + show(part)));
+    }
+}
+
+/// Fails unless the result is `Ok`; returns its value.
+export fun expectOk<T, E>(result: Result<T, E>, message: String? = null): T {
+    return match (result) {
+        Ok(value) => value,
+        Err(error) => throw failure(prefixed(message, "expected Ok, got Err(" + show(error) + ")"))
+    };
+}
+
+/// Fails unless the result is `Err`; returns its error.
+export fun expectErr<T, E>(result: Result<T, E>, message: String? = null): E {
+    return match (result) {
+        Ok(value) => throw failure(prefixed(message, "expected Err, got Ok(" + show(value) + ")")),
+        Err(error) => error
+    };
+}
+
+/// Fails unless `body` throws an `Error` (with `code`, when one is given); returns that error.
+export fun expectThrows(body: fun(): Void, code: String? = null, message: String? = null): Error {
+    // The code and the message are kept rather than the Error itself: the native tier has no nullable Error local.
+    Bool thrown = false;
+    String caughtCode = "";
+    String caughtMessage = "";
+    try {
+        body();
+    }
+    catch (error: Error) {
+        thrown = true;
+        caughtCode = error.code;
+        caughtMessage = error.message;
+    }
+    if (!thrown) {
+        fail(prefixed(message, "expected an error, nothing was thrown"));
+    }
+    if (code != null && caughtCode != code) {
+        fail(prefixed(message, "expected error " + code + ", got " + caughtCode + " (" + caughtMessage + ")"));
+    }
+    return Error(caughtCode, caughtMessage);
+}
+
+// ------------------------------------------------------------------------------------------------ snapshots
+
+/// Texts kept in a folder, one file per name (`<name>.snap`). The first check of a name records it; later checks
+/// compare with it. With the environment variable `CANON_UPDATE_SNAPSHOTS=1`, every check records again.
+export class Snapshots {
+    var folder: String = "";
+
+    /// Snapshots kept in `folder` (created when the first one is recorded).
+    init(folder: String) {
+        this.folder = folder;
+    }
+
+    /// Fails unless `text` equals the snapshot `name`; the message names the first line that differs.
+    fun check(name: String, text: String) {
+        String path = join(this.folder, name + ".snap");
+        Bool update = (env("CANON_UPDATE_SNAPSHOTS") ?? "") == "1";
+        String? kept = null;
+        if (!update) {
+            match (File.readText(path)) {
+                Ok(content) => { kept = content; },
+                Err(_) => { kept = null; }
+            }
+        }
+        if (kept == null) {
+            match (Dir.create(this.folder, true)) {
+                Ok(_) => {},
+                Err(_) => { fail("snapshot " + name + ": cannot create " + this.folder); }
+            }
+            match (File.writeText(path, text)) {
+                Ok(_) => {},
+                Err(_) => { fail("snapshot " + name + ": cannot write " + path); }
+            }
+            return;
+        }
+        if (kept == text) {
+            return;
+        }
+        List<String> before = split(kept, "\n");
+        List<String> after = split(text, "\n");
+        Int line = 0;
+        while (line < before.length && line < after.length && before[line] == after[line]) {
+            line = line + 1;
+        }
+        String was = if (line < before.length) show(before[line]) else "(end)";
+        String now = if (line < after.length) show(after[line]) else "(end)";
+        fail("snapshot " + name + " differs at line " + str(line + 1) + ": expected " + was + ", got " + now +
+            " (CANON_UPDATE_SNAPSHOTS=1 records the new text)");
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ runner
+
+/// What a test ended with.
+export record Outcome {
+    name: String,
+    passed: Bool,
+    message: String
+}
+
+/// Named tests run one after the other, each failure caught and reported; the same on every tier.
+export class Suite {
+    var name: String = "";
+    var names: List<String> = [];
+    var bodies: List<fun(): Void> = [];
+    var outcomes: List<Outcome> = [];
+
+    /// An empty suite called `name`.
+    init(name: String) {
+        this.name = name;
+    }
+
+    /// Adds a test.
+    fun test(name: String, body: fun(): Void): Suite {
+        this.names.add(name);
+        this.bodies.add(body);
+        return this;
+    }
+
+    /// Runs every test, prints `ok name` or `FAIL name: why` for each and a total; returns how many failed.
+    fun run(): Int {
+        Int failed = 0;
+        Int index = 0;
+        while (index < this.bodies.length) {
+            String name = this.names[index];
+            fun(): Void body = this.bodies[index];
+            index = index + 1;
+            String? why = null;
+            try {
+                body();
+            }
+            catch (error: Error) {
+                why = if (error.code == FAILURE_CODE) error.message else error.code + ": " + error.message;
+            }
+            if (why == null) {
+                this.outcomes.add(Outcome(name: name, passed: true, message: ""));
+                writeOutLine("ok    " + this.name + " › " + name);
+            } else {
+                failed = failed + 1;
+                this.outcomes.add(Outcome(name: name, passed: false, message: why));
+                writeOutLine("FAIL  " + this.name + " › " + name + ": " + why);
+            }
+        }
+        Int passed = this.bodies.length - failed;
+        writeOutLine(if (failed == 0) "${passed} passed" else "${failed} of ${this.bodies.length} failed");
+        return failed;
+    }
+
+    /// Runs the suite and ends the program: exit code 0 when every test passed, 1 otherwise.
+    fun runAndExit() {
+        Int failed = this.run();
+        exit(if (failed == 0) 0 else 1);
+    }
+}

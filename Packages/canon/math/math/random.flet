@@ -1,0 +1,255 @@
+/// canon.math.random — random numbers: a seedable generator, and the system's random bytes.
+///
+/// [`Random`] is L'Ecuyer's MRG32k3a: two multiple recursive generators combined, a period of about 2^191,
+/// and good statistical quality (it passes TestU01's BigCrush). It needs no bit operator — its steps are products
+/// modulo two primes below 2^32, which `Int` holds exactly — so it gives the same numbers on every tier and every
+/// platform for the same seed. It is not a cryptographic generator: for keys, tokens and anything an attacker
+/// must not guess, use [`randomBytes`], which asks the operating system.
+///
+/// ```froglet
+/// import canon.math.random.{Random};
+///
+/// var dice = Random.seeded(42);
+/// print(dice.nextInt(6) + 1, dice.nextFloat() < 1.0);
+/// ```
+
+import canon.math.{MathError, floorMod, floorDiv};
+import canon.sys.{fsys_random_bytes, lastFailure};
+include std.math as fmath;
+
+
+export class Random {
+    var s10: Int = 12345;
+    var s11: Int = 12345;
+    var s12: Int = 12345;
+    var s20: Int = 12345;
+    var s21: Int = 12345;
+    var s22: Int = 12345;
+
+    /// A generator whose numbers depend only on `seed`: the same seed, the same numbers, everywhere.
+    static fun seeded(seed: Int): Random {
+        // The seed's two halves, folded into a minimal standard generator (16807, 2^31 - 1) whose first six
+        // values (all in 1..2^31 - 1, so below both moduli and never zero) are the state.
+        Int low = floorMod(seed, 2147483647);
+        Int high = floorMod(floorDiv(seed, 2147483647), 2147483647);
+        Int x = (low + high * 16807) % 2147483647;
+        if (x == 0) {
+            x = 1;
+        }
+        List<Int> state = [];
+        for (i in 0..6) {
+            x = (x * 16807) % 2147483647;
+            state.add(x);
+        }
+        var random = Random();
+        random.setState(state);
+        // The first outputs of a fresh state are the most alike between close seeds: skip a few.
+        for (i in 0..8) {
+            random.next();
+        }
+        return random;
+    }
+
+    /// A generator seeded from the operating system's random source: different at every run.
+    static fun fromSystem(): Result<Random, MathError> {
+        List<UInt8> bytes = randomBytes(24)?;
+        List<Int> state = [];
+        for (i in 0..6) {
+            Int value = 0;
+            for (j in 0..4) {
+                value = value * 256 + bytes[i * 4 + j];
+            }
+            state.add(value % (if (i < 3) 4294967087 else 4294944443));
+        }
+        // Neither half of the state may be all zero.
+        if (state[0] == 0 && state[1] == 0 && state[2] == 0) {
+            state[0] = 1;
+        }
+        if (state[3] == 0 && state[4] == 0 && state[5] == 0) {
+            state[3] = 1;
+        }
+        var random = Random();
+        random.setState(state);
+        return Ok(random);
+    }
+
+    /// A generator at this state, as [`state`] gave it: six numbers, the first three in `0..4294967087`, the last
+    /// three in `0..4294944443`, neither three all zero. With `[12345, 12345, 12345, 12345, 12345, 12345]` it is
+    /// L'Ecuyer's reference stream.
+    static fun fromState(state: List<Int>): Result<Random, MathError> {
+        if (state.length != 6) {
+            return Err(MathError.OutOfRange("a state is six numbers"));
+        }
+        for (i in 0..6) {
+            Int modulus = if (i < 3) 4294967087 else 4294944443;
+            if (state[i] < 0 || state[i] >= modulus) {
+                return Err(MathError.OutOfRange("state[${i}] must be in 0..${modulus}"));
+            }
+        }
+        if ((state[0] == 0 && state[1] == 0 && state[2] == 0) || (state[3] == 0 && state[4] == 0 && state[5] == 0)) {
+            return Err(MathError.OutOfRange("neither half of a state may be all zero"));
+        }
+        var random = Random();
+        random.setState(state);
+        return Ok(random);
+    }
+
+    /// The six numbers of the state, to save it and continue later with [`fromState`].
+    fun state(): List<Int> {
+        return [this.s10, this.s11, this.s12, this.s20, this.s21, this.s22];
+    }
+
+    /// The next raw output, in `1..4294967088` (`1` to `m1`, as the reference implementation gives it).
+    fun next(): Int {
+        Int p1 = floorMod(1403580 * this.s11 - 810728 * this.s10, 4294967087);
+        this.s10 = this.s11;
+        this.s11 = this.s12;
+        this.s12 = p1;
+        Int p2 = floorMod(527612 * this.s22 - 1370589 * this.s20, 4294944443);
+        this.s20 = this.s21;
+        this.s21 = this.s22;
+        this.s22 = p2;
+        return if (p1 > p2) p1 - p2 else p1 - p2 + 4294967087;
+    }
+
+    /// A Float uniform in `[0, 1)`, with 53 random bits.
+    fun nextFloat(): Float {
+        Int high = this.nextBits31() % 134217728;
+        Int low = this.nextBits31() % 67108864;
+        return (Float(high) * 67108864.0 + Float(low)) / 9007199254740992.0;
+    }
+
+    /// An Int uniform in `0..bound` (`bound` positive), without modulo bias.
+    ///
+    /// ```froglet
+    /// print(Random.seeded(7).nextInt(10) < 10);   // true
+    /// ```
+    fun nextInt(bound: Int): Int {
+        if (bound <= 0) {
+            throw Error("CANON_MATH", "nextInt needs a positive bound, not ${bound}");
+        }
+        if (bound <= 4294967087) {
+            Int limit = 4294967087 - 4294967087 % bound;
+            while (true) {
+                Int value = this.next() - 1;
+                if (value < limit) {
+                    return value % bound;
+                }
+            }
+        }
+        // Wider bounds: 62 random bits from two draws of 31, and rejection above the last whole multiple.
+        Int span = 4611686018427387904;
+        if (bound <= span) {
+            Int limit = span - span % bound;
+            while (true) {
+                Int value = this.nextBits31() * 2147483648 + this.nextBits31();
+                if (value < limit) {
+                    return value % bound;
+                }
+            }
+        }
+        // Above 2^62: 63 bits (a 62-bit draw and one more bit), kept when below the bound (more than half are).
+        while (true) {
+            Int value = this.nextBits31() * 2147483648 + this.nextBits31();
+            if (this.nextBool()) {
+                value = value + span;
+            }
+            if (value < bound) {
+                return value;
+            }
+        }
+        return 0;
+    }
+
+    /// An Int uniform in `from..to` (`to` excluded, `from < to`).
+    fun nextRange(from: Int, to: Int): Int {
+        return from + this.nextInt(to - from);
+    }
+
+    fun nextBool(): Bool {
+        return this.nextBits31() % 2 == 1;
+    }
+
+    /// A Float from the normal distribution of this mean and standard deviation (Box–Muller).
+    fun nextGaussian(mean: Float = 0.0, deviation: Float = 1.0): Float {
+        Float u = 1.0 - this.nextFloat();
+        Float v = this.nextFloat();
+        return mean + deviation * fmath.sqrt(-2.0 * fmath.log(u)) * fmath.cos(2.0 * fmath.PI * v);
+    }
+
+    /// `count` random bytes from this generator (reproducible; not for secrets: see [`randomBytes`]).
+    fun nextBytes(count: Int): List<UInt8> {
+        List<UInt8> bytes = [];
+        for (i in 0..count) {
+            UInt8 byte = this.nextBits31() % 256;
+            bytes.add(byte);
+        }
+        return bytes;
+    }
+
+    /// The numbers `0..count` in a random order (Fisher–Yates): index a list through it to shuffle the list.
+    ///
+    /// ```froglet
+    /// List<String> names = ["a", "b", "c"];
+    /// for (i in Random.seeded(1).permutation(names.length)) { print(names[i]); }
+    /// ```
+    fun permutation(count: Int): List<Int> {
+        List<Int> order = [];
+        for (i in 0..count) {
+            order.add(i);
+        }
+        Int index = count - 1;
+        while (index > 0) {
+            Int other = this.nextInt(index + 1);
+            Int kept = order[index];
+            order[index] = order[other];
+            order[other] = kept;
+            index = index - 1;
+        }
+        return order;
+    }
+
+    /// `count` distinct numbers of `0..population`, in the order drawn (`count <= population`).
+    fun sample(population: Int, count: Int): List<Int> {
+        List<Int> order = this.permutation(population);
+        return order[0:count];
+    }
+
+    /// 31 uniform bits: the raw output, rejected above 2^31 (about half of them).
+    fun nextBits31(): Int {
+        while (true) {
+            Int value = this.next() - 1;
+            if (value < 2147483648) {
+                return value;
+            }
+        }
+        return 0;
+    }
+
+    fun setState(state: List<Int>) {
+        this.s10 = state[0];
+        this.s11 = state[1];
+        this.s12 = state[2];
+        this.s20 = state[3];
+        this.s21 = state[4];
+        this.s22 = state[5];
+    }
+}
+
+/// `count` bytes from the operating system's cryptographic random source (BCryptGenRandom on Windows,
+/// `/dev/urandom` elsewhere): for keys, tokens, salts and UUIDs.
+///
+/// ```froglet
+/// match (randomBytes(16)) { Ok(bytes) => print(bytes.length), Err(error) => print(describeError(error)) }   // 16
+/// ```
+export fun randomBytes(count: Int): Result<List<UInt8>, MathError> {
+    List<UInt8> bytes = [];
+    if (count <= 0) {
+        return Ok(bytes);
+    }
+    bytes.resize(count, 0);
+    if (fsys_random_bytes(ref bytes, count) != 0) {
+        return Err(MathError.RandomSource(lastFailure().message));
+    }
+    return Ok(bytes);
+}

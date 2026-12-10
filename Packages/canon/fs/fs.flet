@@ -1,0 +1,747 @@
+/// canon.fs — files and folders: whole files read and written in one call ([`File`]), files read and written in
+/// pieces ([`FileStream`], [`TextReader`], [`TextWriter`], all `Disposable`), folders listed and walked ([`Dir`]),
+/// metadata, renames, copies, removals and temporary files.
+///
+/// Every operation that can fail answers a `Result` whose error is an [`FsError`] naming the path, so `?` carries it
+/// up. Text is UTF-8: a byte order mark at the start of a file is skipped when it is read and never written, and a
+/// byte sequence that is not UTF-8 reads as U+FFFD. Paths are Strings (`canon.path` builds them); a relative path is
+/// taken from the current folder (`canon.process.cwd()`).
+///
+/// The module calls the operating system through `canon.sys` (frogsys), so a program using it is granted `ffi`.
+
+import canon.sys.{Buffer, OpenFile, SysFailure, lastFailure, takeBytes, splitNul, holdsNul, fsys_file_read, fsys_file_write,
+    fsys_file_open, fsys_file_read_some, fsys_file_write_all, fsys_file_flush, fsys_file_seek, fsys_stat,
+    fsys_dir_list, fsys_dir_create, fsys_file_remove, fsys_dir_remove, fsys_rename, fsys_file_copy, fsys_canonical,
+    fsys_temp_dir, fsys_temp_create, FSYS_E_NOT_FOUND, FSYS_E_DENIED, FSYS_E_EXISTS, FSYS_E_NOT_A_DIRECTORY,
+    FSYS_E_IS_A_DIRECTORY, FSYS_E_NOT_EMPTY, FSYS_E_INVALID_INPUT, FSYS_E_INVALID_DATA, FSYS_E_CLOSED,
+    FSYS_OPEN_READ, FSYS_OPEN_WRITE, FSYS_OPEN_APPEND, FSYS_OPEN_CREATE_NEW, FSYS_OPEN_READ_WRITE, FSYS_KIND_FILE,
+    FSYS_KIND_DIRECTORY, FSYS_KIND_SYMLINK};
+import canon.path.{join};
+
+/// Why a file operation failed. Each case names the path it was about.
+export enum FsError {
+    /// Nothing is at the path (or a folder on the way is missing).
+    NotFound(String),
+    /// The system refused: permissions, a file in use, a read-only medium.
+    Denied(String),
+    /// Something is already at the path, where the operation needs it free.
+    AlreadyExists(String),
+    /// A folder was expected and a file is there (or on the way).
+    NotADirectory(String),
+    /// A file was expected and a folder is there.
+    IsADirectory(String),
+    /// The folder is not empty.
+    NotEmpty(String),
+    /// The path is not one the system accepts.
+    InvalidPath(String),
+    /// The stream was disposed, or the operation needs a mode it was not opened in.
+    Closed(String),
+    /// Anything else: the path and the system's message.
+    Io(String, String)
+}
+
+/// The text of an [`FsError`], for a person.
+///
+/// ```froglet
+/// print(describeError(FsError.NotFound("a.txt")));   // a.txt: not found
+/// ```
+export fun describeError(error: FsError): String {
+    return match (error) {
+        FsError.NotFound(path) => "${path}: not found",
+        FsError.Denied(path) => "${path}: access denied",
+        FsError.AlreadyExists(path) => "${path}: already exists",
+        FsError.NotADirectory(path) => "${path}: not a folder",
+        FsError.IsADirectory(path) => "${path}: is a folder",
+        FsError.NotEmpty(path) => "${path}: folder not empty",
+        FsError.InvalidPath(path) => "${path}: invalid path",
+        FsError.Closed(path) => "${path}: closed",
+        FsError.Io(path, message) => "${path}: ${message}"
+    };
+}
+
+/// The path an [`FsError`] is about.
+export fun errorPath(error: FsError): String {
+    return match (error) {
+        FsError.NotFound(path) => path,
+        FsError.Denied(path) => path,
+        FsError.AlreadyExists(path) => path,
+        FsError.NotADirectory(path) => path,
+        FsError.IsADirectory(path) => path,
+        FsError.NotEmpty(path) => path,
+        FsError.InvalidPath(path) => path,
+        FsError.Closed(path) => path,
+        FsError.Io(path, _) => path
+    };
+}
+
+/// The last failure frogsys recorded, as an FsError about `path`.
+fun failure(path: String): FsError {
+    SysFailure found = lastFailure();
+    Int code = found.code;
+    if (code == FSYS_E_NOT_FOUND) {
+        return FsError.NotFound(path);
+    }
+    if (code == FSYS_E_DENIED) {
+        return FsError.Denied(path);
+    }
+    if (code == FSYS_E_EXISTS) {
+        return FsError.AlreadyExists(path);
+    }
+    if (code == FSYS_E_NOT_A_DIRECTORY) {
+        return FsError.NotADirectory(path);
+    }
+    if (code == FSYS_E_IS_A_DIRECTORY) {
+        return FsError.IsADirectory(path);
+    }
+    if (code == FSYS_E_NOT_EMPTY) {
+        return FsError.NotEmpty(path);
+    }
+    if (code == FSYS_E_INVALID_INPUT) {
+        return FsError.InvalidPath(path);
+    }
+    if (code == FSYS_E_CLOSED) {
+        return FsError.Closed(path);
+    }
+    return FsError.Io(path, found.message);
+}
+
+/// A path frogsys can receive: a C string ends at its first zero, so a path holding one is refused here rather
+/// than read as a shorter path.
+fun checkPath(path: String): FsError? {
+    if (path.length == 0 || holdsNul(path)) {
+        return FsError.InvalidPath(path);
+    }
+    return null;
+}
+
+/// `bytes` without a leading UTF-8 byte order mark, decoded.
+fun decodeText(bytes: List<UInt8>): String {
+    if (bytes.length >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191) {
+        return fromUtf8(bytes[3:bytes.length]);
+    }
+    return fromUtf8(bytes);
+}
+
+// ------------------------------------------------------------------------------------------------ whole files
+
+/// Whole files in one call.
+///
+/// ```froglet
+/// File.writeText("notes.txt", "one\ntwo\n")?;
+/// print(File.readText("notes.txt")?);   // one, two (two lines)
+/// ```
+export class File {
+    /// Every byte of the file.
+    static fun readBytes(path: String): Result<List<UInt8>, FsError> {
+        FsError? refused = checkPath(path);
+        if (refused != null) {
+            return Err(refused);
+        }
+        Buffer? buffer = fsys_file_read(path);
+        if (buffer == null) {
+            return Err(failure(path));
+        }
+        return Ok(takeBytes(buffer));
+    }
+
+    /// The file's text, decoded from UTF-8.
+    static fun readText(path: String): Result<String, FsError> {
+        List<UInt8> bytes = File.readBytes(path)?;
+        return Ok(decodeText(bytes));
+    }
+
+    /// The file's lines, without their `\n` or `\r\n`; a final line end does not start an empty line.
+    static fun readLines(path: String): Result<List<String>, FsError> {
+        List<UInt8> bytes = File.readBytes(path)?;
+        List<String> result = [];
+        Int length = bytes.length;
+        Int start = 0;
+        if (length >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191) {
+            start = 3;
+        }
+        Int index = start;
+        while (index < length) {
+            if (bytes[index] == 10) {
+                Int end = index;
+                if (end > start && bytes[end - 1] == 13) {
+                    end = end - 1;
+                }
+                result.add(fromUtf8(bytes[start:end]));
+                start = index + 1;
+            }
+            index = index + 1;
+        }
+        if (start < length) {
+            Int end = length;
+            if (bytes[end - 1] == 13) {
+                end = end - 1;
+            }
+            result.add(fromUtf8(bytes[start:end]));
+        }
+        return Ok(result);
+    }
+
+    /// Writes the bytes, creating the file or replacing what it held.
+    static fun writeBytes(path: String, bytes: List<UInt8>): Result<Void, FsError> {
+        FsError? refused = checkPath(path);
+        if (refused != null) {
+            return Err(refused);
+        }
+        if (fsys_file_write(path, bytes, false) != 0) {
+            return Err(failure(path));
+        }
+        return Ok(null);
+    }
+
+    /// Writes the text as UTF-8 (no byte order mark), creating the file or replacing what it held.
+    static fun writeText(path: String, text: String): Result<Void, FsError> {
+        return File.writeBytes(path, toUtf8(text));
+    }
+
+    /// Adds the bytes after the file's end, creating it if needed.
+    static fun appendBytes(path: String, bytes: List<UInt8>): Result<Void, FsError> {
+        FsError? refused = checkPath(path);
+        if (refused != null) {
+            return Err(refused);
+        }
+        if (fsys_file_write(path, bytes, true) != 0) {
+            return Err(failure(path));
+        }
+        return Ok(null);
+    }
+
+    /// Adds the text after the file's end, creating it if needed.
+    static fun appendText(path: String, text: String): Result<Void, FsError> {
+        return File.appendBytes(path, toUtf8(text));
+    }
+
+    /// Opens the file to read or write in pieces ([`OpenMode`], `Read` when null).
+    static fun open(path: String, mode: OpenMode? = null): Result<FileStream, FsError> {
+        FsError? refused = checkPath(path);
+        if (refused != null) {
+            return Err(refused);
+        }
+        Int32 code = match (mode ?? OpenMode.Read) {
+            OpenMode.Read => FSYS_OPEN_READ,
+            OpenMode.Write => FSYS_OPEN_WRITE,
+            OpenMode.Append => FSYS_OPEN_APPEND,
+            OpenMode.CreateNew => FSYS_OPEN_CREATE_NEW,
+            OpenMode.ReadWrite => FSYS_OPEN_READ_WRITE
+        };
+        OpenFile? handle = fsys_file_open(path, code);
+        if (handle == null) {
+            return Err(failure(path));
+        }
+        var stream = FileStream();
+        stream.path = path;
+        stream.handle = handle;
+        return Ok(stream);
+    }
+
+    /// Opens the file to read its text line by line, without reading it whole.
+    ///
+    /// ```froglet
+    /// using var reader = File.openText("big.log")? {
+    ///     while (true) {
+    ///         String? line = reader.readLine()?;
+    ///         if (line == null) { break; }
+    ///         print(line);
+    ///     }
+    /// }
+    /// ```
+    static fun openText(path: String): Result<TextReader, FsError> {
+        var stream = File.open(path, OpenMode.Read)?;
+        return Ok(TextReader(stream));
+    }
+
+    /// Creates (or empties) the file to write text in pieces; `append` writes after its end instead.
+    static fun createText(path: String, append: Bool = false): Result<TextWriter, FsError> {
+        var stream = File.open(path, if (append) OpenMode.Append else OpenMode.Write)?;
+        return Ok(TextWriter(stream));
+    }
+
+    /// Copies the file's bytes to `to`, replacing what was there.
+    static fun copy(from: String, to: String): Result<Void, FsError> {
+        FsError? refused = checkPath(from) ?? checkPath(to);
+        if (refused != null) {
+            return Err(refused);
+        }
+        if (fsys_file_copy(from, to) != 0) {
+            return Err(failure(from));
+        }
+        return Ok(null);
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- streams
+
+/// How [`File.open`] opens a file.
+export enum OpenMode {
+    /// To read; the file must exist.
+    Read,
+    /// To write from its start, created or emptied.
+    Write,
+    /// To write after its end, created if needed.
+    Append,
+    /// To write a file that must not exist yet (`AlreadyExists` otherwise): the safe way to claim a name.
+    CreateNew,
+    /// To read and write, created if needed, kept as it is.
+    ReadWrite
+}
+
+/// Where [`FileStream.seek`] counts from.
+export enum SeekFrom { Start, Current, End }
+
+/// An open file, read and written in pieces. `dispose` (or `using`) closes it; every call after that is
+/// `FsError.Closed`.
+export class FileStream : Disposable {
+    var path: String = "";
+    var handle: OpenFile? = null;
+
+    fun live(): Result<OpenFile, FsError> {
+        OpenFile? open = this.handle;
+        if (open == null) {
+            return Err(FsError.Closed(this.path));
+        }
+        return Ok(open);
+    }
+
+    /// Up to `max` bytes from the current position: fewer near the end, none at the end.
+    fun read(max: Int = 65536): Result<List<UInt8>, FsError> {
+        OpenFile open = this.live()?;
+        List<UInt8> bytes = [];
+        if (max <= 0) {
+            return Ok(bytes);
+        }
+        bytes.resize(max, 0);
+        Int count = fsys_file_read_some(open, ref bytes, max);
+        if (count < 0) {
+            return Err(failure(this.path));
+        }
+        bytes.truncate(count);
+        return Ok(bytes);
+    }
+
+    /// Every byte from the current position to the end.
+    fun readToEnd(): Result<List<UInt8>, FsError> {
+        List<UInt8> all = [];
+        List<UInt8> piece = this.read()?;
+        while (piece.length > 0) {
+            for (byte in piece) {
+                all.add(byte);
+            }
+            piece = this.read()?;
+        }
+        return Ok(all);
+    }
+
+    /// Writes all the bytes at the current position.
+    fun write(bytes: List<UInt8>): Result<Void, FsError> {
+        OpenFile open = this.live()?;
+        if (fsys_file_write_all(open, bytes) != 0) {
+            return Err(failure(this.path));
+        }
+        return Ok(null);
+    }
+
+    /// Writes the text as UTF-8.
+    fun writeText(text: String): Result<Void, FsError> {
+        return this.write(toUtf8(text));
+    }
+
+    /// Sends what was written to the disk.
+    fun flush(): Result<Void, FsError> {
+        OpenFile open = this.live()?;
+        if (fsys_file_flush(open) != 0) {
+            return Err(failure(this.path));
+        }
+        return Ok(null);
+    }
+
+    /// Moves the position, and answers the new one (from the start).
+    /// `from` null counts from the start.
+    fun seek(offset: Int, from: SeekFrom? = null): Result<Int, FsError> {
+        OpenFile open = this.live()?;
+        Int32 whence = match (from ?? SeekFrom.Start) {
+            SeekFrom.Start => 0,
+            SeekFrom.Current => 1,
+            SeekFrom.End => 2
+        };
+        Int position = fsys_file_seek(open, offset, whence);
+        if (position < 0) {
+            return Err(failure(this.path));
+        }
+        return Ok(position);
+    }
+
+    /// The current position, from the start.
+    fun position(): Result<Int, FsError> {
+        return this.seek(0, SeekFrom.Current);
+    }
+
+    fun isOpen(): Bool {
+        return this.handle != null;
+    }
+
+    /// Closes the file. A second call does nothing.
+    fun dispose() {
+        OpenFile? open = this.handle;
+        if (open != null) {
+            open.dispose();
+            this.handle = null;
+        }
+    }
+}
+
+/// A text file read line by line through a 64 KiB window: lines of any length, any file size.
+export class TextReader : Disposable {
+    var stream: FileStream;
+    var pending: List<UInt8> = [];
+    var position: Int = 0;
+    var ended: Bool = false;
+    var started: Bool = false;
+
+    /// A reader of the stream, which it closes when disposed.
+    init(stream: FileStream) {
+        this.stream = stream;
+    }
+
+    /// Reads the next window into `pending`, keeping what was not consumed. False at the end.
+    fun fill(): Result<Bool, FsError> {
+        if (this.ended) {
+            return Ok(false);
+        }
+        List<UInt8> piece = this.stream.read()?;
+        if (piece.length == 0) {
+            this.ended = true;
+            return Ok(false);
+        }
+        List<UInt8> kept = this.pending[this.position:this.pending.length];
+        for (byte in piece) {
+            kept.add(byte);
+        }
+        this.pending = kept;
+        this.position = 0;
+        if (!this.started) {
+            this.started = true;
+            if (kept.length >= 3 && kept[0] == 239 && kept[1] == 187 && kept[2] == 191) {
+                this.position = 3;
+            }
+        }
+        return Ok(true);
+    }
+
+    /// The next line without its `\n` or `\r\n`, or `null` at the end of the file.
+    fun readLine(): Result<String?, FsError> {
+        Int scan = this.position;
+        while (true) {
+            while (scan < this.pending.length) {
+                if (this.pending[scan] == 10) {
+                    Int end = scan;
+                    if (end > this.position && this.pending[end - 1] == 13) {
+                        end = end - 1;
+                    }
+                    String line = fromUtf8(this.pending[this.position:end]);
+                    this.position = scan + 1;
+                    return Ok(line);
+                }
+                scan = scan + 1;
+            }
+            Int consumed = this.position;
+            if (!this.fill()?) {
+                if (this.position >= this.pending.length) {
+                    return Ok(null);
+                }
+                Int end = this.pending.length;
+                if (this.pending[end - 1] == 13) {
+                    end = end - 1;
+                }
+                String last = fromUtf8(this.pending[this.position:end]);
+                this.position = this.pending.length;
+                return Ok(last);
+            }
+            scan = scan - consumed;
+        }
+        return Ok(null);
+    }
+
+    /// The rest of the file's text.
+    fun readToEnd(): Result<String, FsError> {
+        while (this.fill()?) {
+        }
+        String rest = fromUtf8(this.pending[this.position:this.pending.length]);
+        this.position = this.pending.length;
+        return Ok(rest);
+    }
+
+    fun dispose() {
+        this.stream.dispose();
+    }
+}
+
+/// A text file written in pieces, kept in memory until 64 KiB have gathered (or `flush`, or `dispose`).
+export class TextWriter : Disposable {
+    var stream: FileStream;
+    var parts: List<String> = [];
+    var gathered: Int = 0;
+
+    /// A writer to the stream, which it flushes and closes when disposed.
+    init(stream: FileStream) {
+        this.stream = stream;
+    }
+
+    /// Writes the text.
+    fun write(text: String): Result<Void, FsError> {
+        this.parts.add(text);
+        this.gathered = this.gathered + text.length;
+        if (this.gathered >= 65536) {
+            return this.flush();
+        }
+        return Ok(null);
+    }
+
+    /// Writes the text, then a line feed.
+    fun writeLine(text: String = ""): Result<Void, FsError> {
+        this.write(text)?;
+        return this.write("\n");
+    }
+
+    /// Writes what was gathered to the file and the disk.
+    fun flush(): Result<Void, FsError> {
+        if (this.parts.length > 0) {
+            String text = this.parts.join("");
+            this.parts.clear();
+            this.gathered = 0;
+            this.stream.writeText(text)?;
+        }
+        return this.stream.flush();
+    }
+
+    /// Writes what was gathered, then closes the file. A failure of that last write is lost: call `flush` first
+    /// to see it.
+    fun dispose() {
+        if (this.stream.isOpen()) {
+            match (this.flush()) {
+                Ok(_) => {},
+                Err(_) => {}
+            }
+        }
+        this.stream.dispose();
+    }
+}
+
+// ----------------------------------------------------------------------------------------- what is at a path
+
+/// What a path holds.
+export enum FileKind { File, Directory, Symlink, Other }
+
+/// What [`stat`] knows of a path.
+export record FileInfo {
+    kind: FileKind,
+    /// In bytes (for a folder, the size the system reports).
+    size: Int,
+    /// The last modification, in milliseconds since 1970-01-01 UTC.
+    modifiedMs: Int,
+    readOnly: Bool
+}
+
+/// What is at `path`, following a symbolic link to what it points to (`followLinks` false describes the link).
+export fun stat(path: String, followLinks: Bool = true): Result<FileInfo, FsError> {
+    FsError? refused = checkPath(path);
+    if (refused != null) {
+        return Err(refused);
+    }
+    Int32 kind = 0;
+    Int size = 0;
+    Int modified = 0;
+    Bool readOnly = false;
+    if (fsys_stat(path, followLinks, ref kind, ref size, ref modified, ref readOnly) != 0) {
+        return Err(failure(path));
+    }
+    FileKind found = FileKind.Other;
+    if (kind == FSYS_KIND_FILE) {
+        found = FileKind.File;
+    } else if (kind == FSYS_KIND_DIRECTORY) {
+        found = FileKind.Directory;
+    } else if (kind == FSYS_KIND_SYMLINK) {
+        found = FileKind.Symlink;
+    }
+    return Ok(FileInfo(kind: found, size: size, modifiedMs: modified, readOnly: readOnly));
+}
+
+/// Whether anything is at `path`.
+export fun exists(path: String): Bool {
+    return match (stat(path)) {
+        Ok(_) => true,
+        Err(_) => false
+    };
+}
+
+/// Whether a file is at `path`.
+export fun isFile(path: String): Bool {
+    return match (stat(path)) {
+        Ok(info) => info.kind == FileKind.File,
+        Err(_) => false
+    };
+}
+
+/// Whether a folder is at `path`.
+export fun isDir(path: String): Bool {
+    return match (stat(path)) {
+        Ok(info) => info.kind == FileKind.Directory,
+        Err(_) => false
+    };
+}
+
+/// The absolute path of what is at `path`, with every link resolved.
+export fun canonical(path: String): Result<String, FsError> {
+    FsError? refused = checkPath(path);
+    if (refused != null) {
+        return Err(refused);
+    }
+    String? found = fsys_canonical(path);
+    if (found == null) {
+        return Err(failure(path));
+    }
+    return Ok(found);
+}
+
+/// Moves or renames a file or a folder; on most systems what was at `to` is replaced.
+export fun rename(from: String, to: String): Result<Void, FsError> {
+    FsError? refused = checkPath(from) ?? checkPath(to);
+    if (refused != null) {
+        return Err(refused);
+    }
+    if (fsys_rename(from, to) != 0) {
+        return Err(failure(from));
+    }
+    return Ok(null);
+}
+
+/// Removes the file, or the empty folder, at `path`. Ok(false) when nothing was there.
+export fun remove(path: String): Result<Bool, FsError> {
+    FileInfo? info = null;
+    match (stat(path, false)) {
+        Ok(found) => { info = found; },
+        Err(FsError.NotFound(_)) => { return Ok(false); },
+        Err(error) => { return Err(error); }
+    }
+    if (info == null) {
+        return Ok(false);
+    }
+    Int32 status = if (info.kind == FileKind.Directory) fsys_dir_remove(path, false) else fsys_file_remove(path);
+    if (status != 0) {
+        return Err(failure(path));
+    }
+    return Ok(true);
+}
+
+/// Removes what is at `path`, a folder with everything inside it. Ok(false) when nothing was there.
+export fun removeAll(path: String): Result<Bool, FsError> {
+    FileInfo? info = null;
+    match (stat(path, false)) {
+        Ok(found) => { info = found; },
+        Err(FsError.NotFound(_)) => { return Ok(false); },
+        Err(error) => { return Err(error); }
+    }
+    if (info == null) {
+        return Ok(false);
+    }
+    Int32 status = if (info.kind == FileKind.Directory) fsys_dir_remove(path, true) else fsys_file_remove(path);
+    if (status != 0) {
+        return Err(failure(path));
+    }
+    return Ok(true);
+}
+
+// -------------------------------------------------------------------------------------------------- folders
+
+/// Folders: listed, walked, created.
+export class Dir {
+    /// The names in the folder (not paths), sorted by their UTF-8 bytes.
+    static fun list(path: String): Result<List<String>, FsError> {
+        FsError? refused = checkPath(path);
+        if (refused != null) {
+            return Err(refused);
+        }
+        Buffer? names = fsys_dir_list(path);
+        if (names == null) {
+            return Err(failure(path));
+        }
+        return Ok(splitNul(takeBytes(names)));
+    }
+
+    /// The paths of every file under the folder, at any depth (`root` joined with what leads there), in sorted
+    /// order, a folder's files before its sub-folders' (depth first). Links to folders are not followed, so a
+    /// link back up cannot loop; `includeDirs` adds the folders' own paths.
+    static fun walk(root: String, includeDirs: Bool = false): Result<List<String>, FsError> {
+        List<String> found = [];
+        List<String> pending = [root];
+        while (pending.length > 0) {
+            String folder = pending.pop();
+            List<String> folders = [];
+            List<String> names = Dir.list(folder)?;
+            for (name in names) {
+                String child = join(folder, name);
+                FileInfo info = stat(child, false)?;
+                if (info.kind == FileKind.Directory) {
+                    folders.add(child);
+                    if (includeDirs) {
+                        found.add(child);
+                    }
+                } else {
+                    found.add(child);
+                }
+            }
+            Int index = folders.length - 1;
+            while (index >= 0) {
+                pending.add(folders[index]);
+                index = index - 1;
+            }
+        }
+        return Ok(found);
+    }
+
+    /// Creates the folder, and with `parents` every missing folder above it. Ok(false) when it already exists
+    /// (with `parents`; without, that is `AlreadyExists`).
+    static fun create(path: String, parents: Bool = true): Result<Bool, FsError> {
+        FsError? refused = checkPath(path);
+        if (refused != null) {
+            return Err(refused);
+        }
+        if (parents && isDir(path)) {
+            return Ok(false);
+        }
+        if (fsys_dir_create(path, parents) != 0) {
+            return Err(failure(path));
+        }
+        return Ok(true);
+    }
+}
+
+// --------------------------------------------------------------------------------------------- temporary files
+
+/// The system's folder for temporary files.
+export fun tempDir(): String {
+    return fsys_temp_dir() ?? ".";
+}
+
+/// Creates a new empty file with a name nothing else has, in the system's temporary folder (or `parent`): its
+/// path. The program removes it when done.
+export fun createTempFile(prefix: String = "tmp", suffix: String = "", parent: String? = null): Result<String, FsError> {
+    String? created = fsys_temp_create(parent, prefix, suffix, false);
+    if (created == null) {
+        return Err(failure(parent ?? tempDir()));
+    }
+    return Ok(created);
+}
+
+/// Creates a new empty folder with a name nothing else has, in the system's temporary folder (or `parent`): its
+/// path. The program removes it when done (`removeAll`).
+export fun createTempDir(prefix: String = "tmp", parent: String? = null): Result<String, FsError> {
+    String? created = fsys_temp_create(parent, prefix, "", true);
+    if (created == null) {
+        return Err(failure(parent ?? tempDir()));
+    }
+    return Ok(created);
+}

@@ -1,0 +1,15 @@
+// project.pad — canon.text, text and bytes in plain Froglet.
+project canon.text {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's text: StringBuilder, StringView (UTF-8 slices without copies), split, lines, format, integers in any radix, Base64, hexadecimal; canon.text.number reads and writes floats through frogsys (shortest round-trip form)"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "text", "string", "utf8", "base64", "hex", "parse"]
+
+    include std
+    capabilities ffi
+
+    dependencies {
+        canon.sys = "^0.1.0"
+    }
+}

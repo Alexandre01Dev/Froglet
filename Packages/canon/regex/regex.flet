@@ -1,0 +1,1172 @@
+/// canon.regex — regular expressions that never backtrack.
+///
+/// A pattern is compiled to a small program run by a Pike virtual machine (Thompson's construction with
+/// captures): every position of the text is looked at once for all the ways the pattern can match there, so a
+/// search takes time proportional to the length of the text times the size of the pattern, whatever both are.
+/// No input can make it run for ages ("catastrophic backtracking", ReDoS). The price is two features that need
+/// backtracking: backreferences (`\1`) and lookaround (`(?=…)`, `(?<=…)`) are refused with an error.
+///
+/// Syntax (a subset of Perl's, as in RE2 and Rust's `regex`):
+///
+/// | `.` | any character but a line break (any at all with the flag `s`) |
+/// | `[abc]` `[^a-z]` | a class, ranges, its complement |
+/// | `\d` `\w` `\s` `\D` `\W` `\S` | ASCII digit, word character (`[A-Za-z0-9_]`), white space, and their complements |
+/// | `\b` `\B` | at a word boundary, not at one |
+/// | `^` `$` | the start and end of the text (of each line with the flag `m`) |
+/// | `\A` `\z` | the start and end of the text, always |
+/// | `*` `+` `?` `{n}` `{n,}` `{n,m}` | repetition, greedy; followed by `?`, lazy |
+/// | `(…)` `(?:…)` `(?<name>…)` | a capturing group, a group that does not capture, a named group |
+/// | `a|b` | either |
+/// | `\n` `\t` `\r` `\f` `\v` `\0` `\xHH` `\u{H…}` | characters by escape; `\` before any punctuation is that punctuation |
+///
+/// Flags, as a string of letters: `i` ignores case (ASCII, Latin-1, Greek and Cyrillic letters), `m` makes `^`
+/// and `$` match at line breaks, `s` lets `.` match a line break, `x` ignores white space and `#` comments in
+/// the pattern. A match reports its places as String indexes (UTF-16 code units, as `substring` counts).
+///
+/// ```froglet
+/// import canon.regex.{Regex, Match, describeError};
+///
+/// match (Regex.compile("(?<year>\\d{4})-(?<month>\\d{2})", "")) {
+///     Ok(date) => {
+///         Match? found = date.find("due 2024-12, paid 2025-01", 0);
+///         print(found?.named("month") ?? "", date.replace("2024-12", "\${month}/\${year}"));   // 12 12/2024
+///     }
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+
+/// Why a pattern does not compile.
+export enum RegexError {
+    /// The pattern is not well formed: what is wrong, and where (a character index of the pattern).
+    Syntax(String, Int),
+    /// The pattern asks for something this engine does not do (a backreference, lookaround): what, and where.
+    Unsupported(String, Int),
+    /// The compiled program would be too large (a repetition count too high).
+    TooLarge(String)
+}
+
+export fun describeError(error: RegexError): String {
+    return match (error) {
+        RegexError.Syntax(message, at) => "${message} at ${at}",
+        RegexError.Unsupported(message, at) => "${message} at ${at}: this engine does not backtrack",
+        RegexError.TooLarge(message) => message
+    };
+}
+
+// Instructions.
+// CHAR c; ANY; CLASS index; SPLIT x y (x preferred); JUMP x; SAVE slot; ASSERT kind; MATCH.
+// The constants are written as numbers in the code below (a module constant is not readable from typed IL yet):
+// 0 CHAR, 1 ANY, 2 CLASS, 3 SPLIT, 4 JUMP, 5 SAVE, 6 ASSERT, 7 MATCH.
+// Assertions: 0 start of text, 1 end of text, 2 start of line, 3 end of line, 4 word boundary, 5 not one.
+
+export class Regex {
+    var pattern: String = "";
+    var flags: String = "";
+    var ops: List<Int> = [];
+    var first: List<Int> = [];
+    var second: List<Int> = [];
+    var classRanges: List<List<Int>> = [];
+    var classNegated: List<Bool> = [];
+    /// The number of capturing groups, the whole match (group 0) not counted.
+    var groupCount: Int = 0;
+    var groupNames: List<String> = [];
+    var groupNameIndexes: List<Int> = [];
+    var ignoreCase: Bool = false;
+    var dotAll: Bool = false;
+    var multiline: Bool = false;
+
+    /// Compiles a pattern with flags (`""`, or letters of `imsx`).
+    static fun compile(pattern: String, flags: String = ""): Result<Regex, RegexError> {
+        var regex = Regex();
+        regex.pattern = pattern;
+        regex.flags = flags;
+        Bool extended = false;
+        for (byte in toUtf8(flags)) {
+            if (byte == 105) {
+                regex.ignoreCase = true;
+            } else if (byte == 109) {
+                regex.multiline = true;
+            } else if (byte == 115) {
+                regex.dotAll = true;
+            } else if (byte == 120) {
+                extended = true;
+            } else {
+                return Err(RegexError.Syntax("unknown flag in '${flags}'", 0));
+            }
+        }
+        Parser parser = Parser(decode(pattern).points, extended, regex);
+        PatternNode tree = parser.alternation(0)?;
+        if (parser.index < parser.points.length) {
+            return Err(RegexError.Syntax("unmatched ')'", parser.index));
+        }
+        regex.instruction(5, 0, 0);
+        regex.compileNode(tree)?;
+        regex.instruction(5, 1, 0);
+        regex.instruction(7, 0, 0);
+        return Ok(regex);
+    }
+
+    /// Whether the pattern matches somewhere in the text.
+    fun isMatch(text: String): Bool {
+        return this.find(text, 0) != null;
+    }
+
+    /// Whether the pattern matches the whole text.
+    fun matchesAll(text: String): Bool {
+        Match? found = this.find(text, 0);
+        if (found == null) {
+            return false;
+        }
+        Match whole = found ?? Match();
+        // A leftmost match that does not cover the text may hide one that does: try anchored.
+        if (whole.start == 0 && whole.end == text.length) {
+            return true;
+        }
+        return this.run(decode(text), 0, true, text) != null;
+    }
+
+    /// The first match at or after the String index `from`, or null.
+    fun find(text: String, from: Int = 0): Match? {
+        Decoded decoded = decode(text);
+        return this.run(decoded, decoded.pointAt(from), false, text);
+    }
+
+    /// Every match, left to right, none overlapping; an empty match is followed by the next character.
+    fun findAll(text: String): List<Match> {
+        Decoded decoded = decode(text);
+        List<Match> found = [];
+        Int point = 0;
+        while (point <= decoded.points.length) {
+            Match? next = this.run(decoded, point, false, text);
+            if (next == null) {
+                break;
+            }
+            Match match = next ?? Match();
+            found.add(match);
+            Int end = decoded.pointAt(match.end);
+            point = if (match.end == match.start) end + 1 else end;
+        }
+        return found;
+    }
+
+    /// The text with every match replaced. In the replacement, `$0` to `$9` and `${name}` or `${12}` are the
+    /// groups' texts (empty for one that did not take part), and `$$` is one `$`.
+    fun replace(text: String, replacement: String): String {
+        return this.replaceMatches(text, replacement, this.findAll(text));
+    }
+
+    /// The text with the first match replaced.
+    fun replaceFirst(text: String, replacement: String): String {
+        List<Match> matches = [];
+        Match? first = this.find(text, 0);
+        if (first != null) {
+            matches.add(first);
+        }
+        return this.replaceMatches(text, replacement, matches);
+    }
+
+    /// The pieces of the text between the matches (an empty match at the start or end of the text splits nothing).
+    ///
+    /// ```froglet
+    /// print(splitter.split("a, b,c"));   // with ",\\s*": [a, b, c]
+    /// ```
+    fun split(text: String): List<String> {
+        List<String> pieces = [];
+        Int last = 0;
+        for (match in this.findAll(text)) {
+            // An empty match at the very start or end splits nothing.
+            if (match.end > match.start || (match.start > 0 && match.start < text.length)) {
+                pieces.add(text.substring(last, match.start - last));
+                last = match.end;
+            }
+        }
+        pieces.add(text.substring(last, text.length - last));
+        return pieces;
+    }
+
+    fun toString(): String {
+        return "/" + this.pattern + "/" + this.flags;
+    }
+
+    fun replaceMatches(text: String, replacement: String, matches: List<Match>): String {
+        List<UInt8> template = toUtf8(replacement);
+        String result = "";
+        Int last = 0;
+        for (match in matches) {
+            result = result + text.substring(last, match.start - last);
+            Int i = 0;
+            while (i < template.length) {
+                Int byte = template[i];
+                if (byte != 36 || i + 1 >= template.length) {
+                    Int end = i + 1;
+                    while (end < template.length && template[end] != 36) {
+                        end = end + 1;
+                    }
+                    result = result + fromUtf8(template[i:end]);
+                    i = end;
+                    continue;
+                }
+                Int next = template[i + 1];
+                if (next == 36) {
+                    result = result + "$";
+                    i = i + 2;
+                } else if (next >= 48 && next <= 57) {
+                    result = result + (match.group(next - 48) ?? "");
+                    i = i + 2;
+                } else if (next == 123) {
+                    Int close = i + 2;
+                    while (close < template.length && template[close] != 125) {
+                        close = close + 1;
+                    }
+                    String name = fromUtf8(template[(i + 2):close]);
+                    Int number = groupNumber(name);
+                    result = result + (if (number >= 0) match.group(number) ?? "" else match.named(name) ?? "");
+                    i = close + 1;
+                } else {
+                    result = result + "$";
+                    i = i + 1;
+                }
+            }
+            last = match.end;
+        }
+        return result + text.substring(last, text.length - last);
+    }
+
+    fun instruction(op: Int, a: Int, b: Int): Int {
+        this.ops.add(op);
+        this.first.add(a);
+        this.second.add(b);
+        return this.ops.length - 1;
+    }
+
+    fun compileNode(node: PatternNode): Result<Bool, RegexError> {
+        if (this.ops.length > 100000) {
+            return Err(RegexError.TooLarge("the pattern compiles to more than 100000 instructions"));
+        }
+        Int kind = node.kind;
+        if (kind == 0) {
+            this.instruction(0, node.value, 0);
+        } else if (kind == 1) {
+            this.instruction(1, 0, 0);
+        } else if (kind == 2) {
+            this.instruction(2, node.value, 0);
+        } else if (kind == 3) {
+            for (child in node.children) {
+                this.compileNode(child)?;
+            }
+        } else if (kind == 4) {
+            // a|b|c: SPLIT to each alternative in turn, each jumping to the end.
+            List<Int> jumps = [];
+            for (i in 0..node.children.length) {
+                if (i < node.children.length - 1) {
+                    Int split = this.instruction(3, 0, 0);
+                    this.first[split] = this.ops.length;
+                    this.compileNode(node.children[i])?;
+                    jumps.add(this.instruction(4, 0, 0));
+                    this.second[split] = this.ops.length;
+                } else {
+                    this.compileNode(node.children[i])?;
+                }
+            }
+            for (jump in jumps) {
+                this.first[jump] = this.ops.length;
+            }
+        } else if (kind == 5) {
+            PatternNode child = node.children[0];
+            for (i in 0..node.min) {
+                this.compileNode(child)?;
+            }
+            if (node.max < 0) {
+                // L: SPLIT body, out; body; JUMP L
+                Int loop = this.instruction(3, 0, 0);
+                Int body = this.ops.length;
+                this.compileNode(child)?;
+                this.instruction(4, loop, 0);
+                this.setSplit(loop, body, this.ops.length, node.greedy);
+            } else {
+                List<Int> splits = [];
+                for (i in node.min..node.max) {
+                    Int split = this.instruction(3, 0, 0);
+                    splits.add(split);
+                    this.first[split] = this.ops.length;
+                    this.compileNode(child)?;
+                }
+                for (split in splits) {
+                    this.setSplit(split, split + 1, this.ops.length, node.greedy);
+                }
+            }
+        } else if (kind == 6) {
+            if (node.value >= 0) {
+                this.instruction(5, node.value * 2, 0);
+                this.compileNode(node.children[0])?;
+                this.instruction(5, node.value * 2 + 1, 0);
+            } else {
+                this.compileNode(node.children[0])?;
+            }
+        } else if (kind == 7) {
+            this.instruction(6, node.value, 0);
+        }
+        return Ok(true);
+    }
+
+    fun setSplit(split: Int, body: Int, out: Int, greedy: Bool) {
+        Int preferred = body;
+        Int other = out;
+        if (!greedy) {
+            preferred = out;
+            other = body;
+        }
+        this.first[split] = preferred;
+        this.second[split] = other;
+    }
+
+    /// The Pike machine: from code point `start`, the leftmost match (or one starting at `start`, anchored, that
+    /// ends at the end of the text).
+    fun run(decoded: Decoded, start: Int, whole: Bool, text: String): Match? {
+        Int size = this.ops.length;
+        Int slots = (this.groupCount + 1) * 2;
+        ThreadList current = ThreadList(size);
+        ThreadList next = ThreadList(size);
+        List<Int> found = [];
+        Bool matched = false;
+        Int position = start;
+        List<Int> empty = [];
+        for (i in 0..slots) {
+            empty.add(-1);
+        }
+        current.stamp = 1;
+        next.stamp = 2;
+        Int generation = 2;
+        while (position <= decoded.points.length) {
+            // A new thread at this position, last in priority, while no match has been found.
+            if (!matched && (position == start || !whole)) {
+                this.addThread(current, 0, empty, position, decoded);
+            }
+            // No thread left: done once a match is found or none can start here any more.
+            if (current.pcs.length == 0 && (matched || whole)) {
+                break;
+            }
+            Int c = if (position < decoded.points.length) decoded.points[position] else -1;
+            for (t in 0..current.pcs.length) {
+                Int pc = current.pcs[t];
+                Int op = this.ops[pc];
+                if (op == 7) {
+                    if (!whole || position == decoded.points.length) {
+                        found = current.captures[t];
+                        matched = true;
+                        // Lower-priority threads are cut.
+                        break;
+                    }
+                } else if (c >= 0) {
+                    Bool step = false;
+                    if (op == 0) {
+                        step = c == this.first[pc] || (this.ignoreCase && fold(c) == fold(this.first[pc]));
+                    } else if (op == 1) {
+                        step = this.dotAll || c != 10;
+                    } else if (op == 2) {
+                        step = this.inClass(this.first[pc], c);
+                    }
+                    if (step) {
+                        this.addThread(next, pc + 1, current.captures[t], position + 1, decoded);
+                    }
+                }
+            }
+            ThreadList swap = current;
+            current = next;
+            next = swap;
+            generation = generation + 1;
+            next.clear(generation);
+            position = position + 1;
+        }
+        if (!matched) {
+            return null;
+        }
+        var match = Match();
+        match.source = text;
+        for (slot in found) {
+            match.slots.add(if (slot < 0) -1 else decoded.offsets[slot]);
+        }
+        match.start = match.slots[0];
+        match.end = match.slots[1];
+        match.names = this.groupNames;
+        match.nameIndexes = this.groupNameIndexes;
+        return match;
+    }
+
+    /// Adds the thread at `pc`, following jumps, splits (in priority order), saves and assertions.
+    fun addThread(list: ThreadList, pc: Int, captures: List<Int>, position: Int, decoded: Decoded) {
+        List<Int> pcs = [pc];
+        List<List<Int>> saved = [captures];
+        while (pcs.length > 0) {
+            Int at = pcs.pop();
+            List<Int> caps = saved.pop();
+            if (list.marks[at] == list.stamp) {
+                continue;
+            }
+            list.marks[at] = list.stamp;
+            Int op = this.ops[at];
+            if (op == 4) {
+                pcs.add(this.first[at]);
+                saved.add(caps);
+            } else if (op == 3) {
+                // The second is pushed first, so the first is taken first.
+                pcs.add(this.second[at]);
+                saved.add(caps);
+                pcs.add(this.first[at]);
+                saved.add(caps);
+            } else if (op == 5) {
+                List<Int> copy = caps[0:caps.length];
+                copy[this.first[at]] = position;
+                pcs.add(at + 1);
+                saved.add(copy);
+            } else if (op == 6) {
+                if (this.holds(this.first[at], position, decoded)) {
+                    pcs.add(at + 1);
+                    saved.add(caps);
+                }
+            } else {
+                list.pcs.add(at);
+                list.captures.add(caps);
+            }
+        }
+    }
+
+    fun holds(kind: Int, position: Int, decoded: Decoded): Bool {
+        Int count = decoded.points.length;
+        Int before = if (position > 0) decoded.points[position - 1] else -1;
+        Int after = if (position < count) decoded.points[position] else -1;
+        if (kind == 0) {
+            return position == 0;
+        }
+        if (kind == 1) {
+            return position == count;
+        }
+        if (kind == 2) {
+            return position == 0 || (this.multiline && before == 10);
+        }
+        if (kind == 3) {
+            return position == count || (this.multiline && after == 10);
+        }
+        Bool boundary = isWord(before) != isWord(after);
+        return if (kind == 4) boundary else !boundary;
+    }
+
+    fun inClass(index: Int, c: Int): Bool {
+        Bool inside = rangesHold(this.classRanges[index], c);
+        if (!inside && this.ignoreCase) {
+            Int other = otherCase(c);
+            if (other != c) {
+                inside = rangesHold(this.classRanges[index], other);
+            }
+        }
+        return inside != this.classNegated[index];
+    }
+}
+
+/// One match: where it is, and where each group is.
+export class Match {
+    var source: String = "";
+    /// The String index of the start of the match, and of its end (excluded).
+    var start: Int = 0;
+    var end: Int = 0;
+    /// For each group (0 the whole match), its start and end, -1 for one that did not take part.
+    var slots: List<Int> = [];
+    var names: List<String> = [];
+    var nameIndexes: List<Int> = [];
+
+    /// The matched text.
+    fun text(): String {
+        return this.source.substring(this.start, this.end - this.start);
+    }
+
+    /// The text of group `index` (0 is the whole match), or null when it did not take part or does not exist.
+    fun group(index: Int): String? {
+        if (index < 0 || index * 2 + 1 >= this.slots.length) {
+            return null;
+        }
+        Int from = this.slots[index * 2];
+        Int to = this.slots[index * 2 + 1];
+        if (from < 0 || to < 0) {
+            return null;
+        }
+        return this.source.substring(from, to - from);
+    }
+
+    /// The text of the group of this name, or null.
+    fun named(name: String): String? {
+        for (i in 0..this.names.length) {
+            if (this.names[i] == name) {
+                return this.group(this.nameIndexes[i]);
+            }
+        }
+        return null;
+    }
+
+    /// The String index where group `index` starts, or -1.
+    fun groupStart(index: Int): Int {
+        if (index < 0 || index * 2 >= this.slots.length) {
+            return -1;
+        }
+        return this.slots[index * 2];
+    }
+
+    /// The String index where group `index` ends, or -1.
+    fun groupEnd(index: Int): Int {
+        if (index < 0 || index * 2 + 1 >= this.slots.length) {
+            return -1;
+        }
+        return this.slots[index * 2 + 1];
+    }
+
+    /// The number of groups, the whole match not counted.
+    fun groupCount(): Int {
+        return this.slots.length / 2 - 1;
+    }
+
+    fun toString(): String {
+        return "Match(${this.start}..${this.end}: ${this.text()})";
+    }
+}
+
+/// The pattern that matches `text` literally: every character with a meaning escaped.
+///
+/// ```froglet
+/// print(escape("1+1=2?"));   // 1\+1=2\?
+/// ```
+export fun escape(text: String): String {
+    List<UInt8> out = [];
+    UInt8 slash = 92;
+    for (byte in toUtf8(text)) {
+        if (isMeta(byte)) {
+            out.add(slash);
+        }
+        out.add(byte);
+    }
+    return fromUtf8(out);
+}
+
+/// Compiles, or null when the pattern does not compile.
+export fun compileOrNull(pattern: String, flags: String = ""): Regex? {
+    return match (Regex.compile(pattern, flags)) {
+        Ok(regex) => regex,
+        Err(error) => null
+    };
+}
+
+// --------------------------------------------------------------------------------------------- the machine
+
+class ThreadList {
+    var pcs: List<Int> = [];
+    var captures: List<List<Int>> = [];
+    var marks: List<Int> = [];
+    var stamp: Int = 0;
+
+    init(size: Int) {
+        for (i in 0..size) {
+            this.marks.add(0);
+        }
+    }
+
+    fun clear(stamp: Int) {
+        this.pcs = this.pcs[0:0];
+        this.captures = this.captures[0:0];
+        this.stamp = stamp;
+    }
+}
+
+/// A text as code points, and the String index (UTF-16) of each, plus one for the end.
+class Decoded {
+    var points: List<Int> = [];
+    var offsets: List<Int> = [];
+
+    /// The code point index of a String index (the next one, inside a pair).
+    fun pointAt(offset: Int): Int {
+        for (i in 0..this.offsets.length) {
+            if (this.offsets[i] >= offset) {
+                return i;
+            }
+        }
+        return this.points.length;
+    }
+}
+
+fun decode(text: String): Decoded {
+    var decoded = Decoded();
+    List<UInt8> bytes = toUtf8(text);
+    Int index = 0;
+    Int offset = 0;
+    while (index < bytes.length) {
+        Int byte = bytes[index];
+        Int point = byte;
+        Int count = 1;
+        if (byte >= 240 && index + 3 < bytes.length) {
+            point = (byte - 240) * 262144 + (bytes[index + 1] - 128) * 4096 + (bytes[index + 2] - 128) * 64 +
+                (bytes[index + 3] - 128);
+            count = 4;
+        } else if (byte >= 224 && index + 2 < bytes.length) {
+            point = (byte - 224) * 4096 + (bytes[index + 1] - 128) * 64 + (bytes[index + 2] - 128);
+            count = 3;
+        } else if (byte >= 192 && index + 1 < bytes.length) {
+            point = (byte - 192) * 64 + (bytes[index + 1] - 128);
+            count = 2;
+        }
+        decoded.points.add(point);
+        decoded.offsets.add(offset);
+        offset = offset + (if (point >= 65536) 2 else 1);
+        index = index + count;
+    }
+    decoded.offsets.add(offset);
+    return decoded;
+}
+
+fun rangesHold(ranges: List<Int>, c: Int): Bool {
+    Int i = 0;
+    while (i < ranges.length) {
+        if (c >= ranges[i] && c <= ranges[i + 1]) {
+            return true;
+        }
+        i = i + 2;
+    }
+    return false;
+}
+
+fun isWord(c: Int): Bool {
+    return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
+}
+
+fun isMeta(byte: Int): Bool {
+    // \ . + * ? ( ) | [ ] { } ^ $ # and space (for the x flag)
+    return byte == 92 || byte == 46 || byte == 43 || byte == 42 || byte == 63 || byte == 40 || byte == 41 ||
+        byte == 124 || byte == 91 || byte == 93 || byte == 123 || byte == 125 || byte == 94 || byte == 36 ||
+        byte == 35 || byte == 32;
+}
+
+/// The other case of a letter (ASCII, Latin-1, Greek, Cyrillic), or the character itself.
+fun otherCase(c: Int): Int {
+    if (c >= 65 && c <= 90) {
+        return c + 32;
+    }
+    if (c >= 97 && c <= 122) {
+        return c - 32;
+    }
+    if (c >= 192 && c <= 222 && c != 215) {
+        return c + 32;
+    }
+    if (c >= 224 && c <= 254 && c != 247) {
+        return c - 32;
+    }
+    if (c >= 913 && c <= 937 && c != 930) {
+        return c + 32;
+    }
+    if (c >= 945 && c <= 969 && c != 962) {
+        return c - 32;
+    }
+    if (c >= 1040 && c <= 1071) {
+        return c + 32;
+    }
+    if (c >= 1072 && c <= 1103) {
+        return c - 32;
+    }
+    if (c >= 1024 && c <= 1039) {
+        return c + 80;
+    }
+    if (c >= 1104 && c <= 1119) {
+        return c - 80;
+    }
+    return c;
+}
+
+/// The lower case of a letter, for comparing without case.
+fun fold(c: Int): Int {
+    Int other = otherCase(c);
+    return if (other > c) other else c;
+}
+
+fun groupNumber(name: String): Int {
+    List<UInt8> bytes = toUtf8(name);
+    if (bytes.length == 0 || bytes.length > 4) {
+        return -1;
+    }
+    Int value = 0;
+    for (byte in bytes) {
+        if (byte < 48 || byte > 57) {
+            return -1;
+        }
+        value = value * 10 + (byte - 48);
+    }
+    return value;
+}
+
+// ----------------------------------------------------------------------------------------------- the parser
+
+/// A node of the pattern's tree. Kinds: 0 a character (`value`), 1 any, 2 a class (`value` its index), 3 a
+/// sequence, 4 alternatives, 5 a repetition (`min`, `max` or -1, `greedy`), 6 a group (`value` its number or -1),
+/// 7 an assertion (`value` its kind).
+class PatternNode {
+    var kind: Int = 0;
+    var value: Int = 0;
+    var min: Int = 0;
+    var max: Int = 0;
+    var greedy: Bool = true;
+    var children: List<PatternNode> = [];
+}
+
+fun makeNode(kind: Int, value: Int): PatternNode {
+    var made = PatternNode();
+    made.kind = kind;
+    made.value = value;
+    return made;
+}
+
+class Parser {
+    var points: List<Int>
+    var index: Int
+    var extended: Bool
+    var regex: Regex
+
+    init(points: List<Int>, extended: Bool, regex: Regex) {
+        this.points = points;
+        this.index = 0;
+        this.extended = extended;
+        this.regex = regex;
+    }
+
+    fun peek(): Int {
+        if (this.extended) {
+            this.skipExtended();
+        }
+        return if (this.index < this.points.length) this.points[this.index] else -1;
+    }
+
+    fun skipExtended() {
+        while (this.index < this.points.length) {
+            Int c = this.points[this.index];
+            if (c == 32 || c == 9 || c == 10 || c == 13) {
+                this.index = this.index + 1;
+            } else if (c == 35) {
+                while (this.index < this.points.length && this.points[this.index] != 10) {
+                    this.index = this.index + 1;
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    fun alternation(depth: Int): Result<PatternNode, RegexError> {
+        if (depth > 200) {
+            return Err(RegexError.TooLarge("the pattern nests groups more than 200 deep"));
+        }
+        List<PatternNode> choices = [];
+        PatternNode first = this.sequence(depth)?;
+        choices.add(first);
+        while (this.peek() == 124) {
+            this.index = this.index + 1;
+            PatternNode next = this.sequence(depth)?;
+            choices.add(next);
+        }
+        if (choices.length == 1) {
+            return Ok(choices[0]);
+        }
+        PatternNode alternatives = makeNode(4, 0);
+        alternatives.children = choices;
+        return Ok(alternatives);
+    }
+
+    fun sequence(depth: Int): Result<PatternNode, RegexError> {
+        PatternNode sequence = makeNode(3, 0);
+        while (true) {
+            Int c = this.peek();
+            if (c < 0 || c == 124 || c == 41) {
+                return Ok(sequence);
+            }
+            PatternNode atom = this.atom(depth)?;
+            PatternNode repeated = this.quantifier(atom)?;
+            sequence.children.add(repeated);
+        }
+        return Ok(sequence);
+    }
+
+    fun quantifier(atom: PatternNode): Result<PatternNode, RegexError> {
+        Int c = this.peek();
+        Int min = -1;
+        Int max = -1;
+        Int at = this.index;
+        if (c == 42) {
+            min = 0;
+            max = -1;
+            this.index = this.index + 1;
+        } else if (c == 43) {
+            min = 1;
+            max = -1;
+            this.index = this.index + 1;
+        } else if (c == 63) {
+            min = 0;
+            max = 1;
+            this.index = this.index + 1;
+        } else if (c == 123 && this.isCount()) {
+            this.index = this.index + 1;
+            min = this.number();
+            max = min;
+            if (this.peek() == 44) {
+                this.index = this.index + 1;
+                max = if (this.peek() == 125) -1 else this.number();
+            }
+            this.index = this.index + 1;
+            if (min > 1000 || max > 1000) {
+                return Err(RegexError.TooLarge("a repetition count above 1000"));
+            }
+            if (max >= 0 && max < min) {
+                return Err(RegexError.Syntax("a repetition {n,m} with m below n", at));
+            }
+        } else {
+            return Ok(atom);
+        }
+        if (atom.kind == 7) {
+            return Err(RegexError.Syntax("an assertion cannot be repeated", at));
+        }
+        PatternNode repeat = makeNode(5, 0);
+        repeat.min = min;
+        repeat.max = max;
+        repeat.children.add(atom);
+        if (this.peek() == 63) {
+            repeat.greedy = false;
+            this.index = this.index + 1;
+        }
+        Int after = this.peek();
+        if (after == 42 || after == 43 || after == 63) {
+            return Err(RegexError.Syntax("a repetition of a repetition", this.index));
+        }
+        return Ok(repeat);
+    }
+
+    /// Whether a `{` starts a count (`{3}`, `{2,}`, `{2,5}`); if not it is a plain brace.
+    fun isCount(): Bool {
+        Int i = this.index + 1;
+        Int digits = 0;
+        while (i < this.points.length && this.points[i] >= 48 && this.points[i] <= 57) {
+            i = i + 1;
+            digits = digits + 1;
+        }
+        if (digits == 0 || i >= this.points.length) {
+            return false;
+        }
+        if (this.points[i] == 125) {
+            return true;
+        }
+        if (this.points[i] != 44) {
+            return false;
+        }
+        i = i + 1;
+        while (i < this.points.length && this.points[i] >= 48 && this.points[i] <= 57) {
+            i = i + 1;
+        }
+        return i < this.points.length && this.points[i] == 125;
+    }
+
+    fun number(): Int {
+        Int value = 0;
+        while (this.index < this.points.length && this.points[this.index] >= 48 && this.points[this.index] <= 57) {
+            if (value < 100000) {
+                value = value * 10 + (this.points[this.index] - 48);
+            }
+            this.index = this.index + 1;
+        }
+        return value;
+    }
+
+    fun atom(depth: Int): Result<PatternNode, RegexError> {
+        Int at = this.index;
+        Int c = this.peek();
+        this.index = this.index + 1;
+        if (c == 46) {
+            return Ok(makeNode(1, 0));
+        }
+        if (c == 94) {
+            return Ok(makeNode(7, 2));
+        }
+        if (c == 36) {
+            return Ok(makeNode(7, 3));
+        }
+        if (c == 91) {
+            PatternNode made = this.characterClass()?;
+            return Ok(made);
+        }
+        if (c == 40) {
+            PatternNode made = this.parseGroup(depth, at)?;
+            return Ok(made);
+        }
+        if (c == 42 || c == 43 || c == 63) {
+            return Err(RegexError.Syntax("nothing to repeat", at));
+        }
+        if (c == 92) {
+            PatternNode made = this.escapeAtom(at)?;
+            return Ok(made);
+        }
+        return Ok(makeNode(0, c));
+    }
+
+    fun parseGroup(depth: Int, at: Int): Result<PatternNode, RegexError> {
+        Int number = -1;
+        if (this.peek() == 63) {
+            this.index = this.index + 1;
+            Int kind = this.peek();
+            if (kind == 58) {
+                this.index = this.index + 1;
+            } else if (kind == 61 || kind == 33) {
+                return Err(RegexError.Unsupported("lookahead", at));
+            } else if (kind == 60 && (this.peekAt(1) == 61 || this.peekAt(1) == 33)) {
+                return Err(RegexError.Unsupported("lookbehind", at));
+            } else if (kind == 60 || kind == 80) {
+                // (?<name>…) or (?P<name>…)
+                if (kind == 80) {
+                    this.index = this.index + 1;
+                }
+                this.index = this.index + 1;
+                Int start = this.index;
+                while (this.index < this.points.length && this.points[this.index] != 62) {
+                    if (!isWord(this.points[this.index])) {
+                        return Err(RegexError.Syntax("a group name is letters, digits and '_'", this.index));
+                    }
+                    this.index = this.index + 1;
+                }
+                if (this.index >= this.points.length || this.index == start) {
+                    return Err(RegexError.Syntax("expected a group name and '>'", start));
+                }
+                String name = pointsText(this.points[start:this.index]);
+                this.index = this.index + 1;
+                for (existing in this.regex.groupNames) {
+                    if (existing == name) {
+                        return Err(RegexError.Syntax("the group name '${name}' is used twice", start));
+                    }
+                }
+                this.regex.groupCount = this.regex.groupCount + 1;
+                number = this.regex.groupCount;
+                this.regex.groupNames.add(name);
+                this.regex.groupNameIndexes.add(number);
+            } else {
+                return Err(RegexError.Syntax("unknown group kind '(?'", at));
+            }
+        } else {
+            this.regex.groupCount = this.regex.groupCount + 1;
+            number = this.regex.groupCount;
+        }
+        PatternNode inner = this.alternation(depth + 1)?;
+        if (this.peek() != 41) {
+            return Err(RegexError.Syntax("unclosed group", at));
+        }
+        this.index = this.index + 1;
+        PatternNode group = makeNode(6, number);
+        group.children.add(inner);
+        return Ok(group);
+    }
+
+    fun peekAt(offset: Int): Int {
+        Int at = this.index + offset;
+        return if (at < this.points.length) this.points[at] else -1;
+    }
+
+    fun escapeAtom(at: Int): Result<PatternNode, RegexError> {
+        if (this.index >= this.points.length) {
+            return Err(RegexError.Syntax("a '\\' at the end of the pattern", at));
+        }
+        Int c = this.points[this.index];
+        this.index = this.index + 1;
+        if (c == 98) {
+            return Ok(makeNode(7, 4));
+        }
+        if (c == 66) {
+            return Ok(makeNode(7, 5));
+        }
+        if (c == 65) {
+            return Ok(makeNode(7, 0));
+        }
+        if (c == 122) {
+            return Ok(makeNode(7, 1));
+        }
+        if (c >= 49 && c <= 57) {
+            return Err(RegexError.Unsupported("a backreference", at));
+        }
+        List<Int> ranges = [];
+        Int negated = this.shorthand(c, ranges);
+        if (negated >= 0) {
+            return Ok(makeNode(2, this.addClass(ranges, negated == 1)));
+        }
+        Int literal = this.escapedChar(c, at)?;
+        return Ok(makeNode(0, literal));
+    }
+
+    /// For `\d \w \s` and their capitals, adds the ranges and answers 0 (or 1 when negated); -1 for any other.
+    fun shorthand(c: Int, ranges: List<Int>): Int {
+        Int lower = if (c >= 65 && c <= 90) c + 32 else c;
+        if (lower == 100) {
+            ranges.add(48);
+            ranges.add(57);
+        } else if (lower == 119) {
+            for (r in [48, 57, 65, 90, 97, 122, 95, 95]) {
+                ranges.add(r);
+            }
+        } else if (lower == 115) {
+            for (r in [9, 13, 32, 32]) {
+                ranges.add(r);
+            }
+        } else {
+            return -1;
+        }
+        return if (c >= 65 && c <= 90) 1 else 0;
+    }
+
+    /// The character an escape stands for (after the `\`, already taken).
+    fun escapedChar(c: Int, at: Int): Result<Int, RegexError> {
+        if (c == 110) {
+            return Ok(10);
+        }
+        if (c == 116) {
+            return Ok(9);
+        }
+        if (c == 114) {
+            return Ok(13);
+        }
+        if (c == 102) {
+            return Ok(12);
+        }
+        if (c == 118) {
+            return Ok(11);
+        }
+        if (c == 48) {
+            return Ok(0);
+        }
+        if (c == 120) {
+            Int value = this.hex(2, at)?;
+            return Ok(value);
+        }
+        if (c == 117) {
+            if (this.peekAt(0) == 123) {
+                this.index = this.index + 1;
+                Int value = 0;
+                Int digits = 0;
+                while (this.index < this.points.length && this.points[this.index] != 125) {
+                    Int digit = hexValue(this.points[this.index]);
+                    if (digit < 0 || digits >= 6) {
+                        return Err(RegexError.Syntax("expected hexadecimal digits in '\\u{…}'", this.index));
+                    }
+                    value = value * 16 + digit;
+                    digits = digits + 1;
+                    this.index = this.index + 1;
+                }
+                this.index = this.index + 1;
+                if (digits == 0 || value > 1114111) {
+                    return Err(RegexError.Syntax("not a Unicode code point", at));
+                }
+                return Ok(value);
+            }
+            Int value = this.hex(4, at)?;
+            return Ok(value);
+        }
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+            return Err(RegexError.Syntax("unknown escape", at));
+        }
+        return Ok(c);
+    }
+
+    fun hex(count: Int, at: Int): Result<Int, RegexError> {
+        Int value = 0;
+        for (i in 0..count) {
+            Int digit = if (this.index < this.points.length) hexValue(this.points[this.index]) else -1;
+            if (digit < 0) {
+                return Err(RegexError.Syntax("expected a hexadecimal digit", this.index));
+            }
+            value = value * 16 + digit;
+            this.index = this.index + 1;
+        }
+        return Ok(value);
+    }
+
+    fun characterClass(): Result<PatternNode, RegexError> {
+        Int at = this.index - 1;
+        Bool negated = false;
+        if (this.index < this.points.length && this.points[this.index] == 94) {
+            negated = true;
+            this.index = this.index + 1;
+        }
+        List<Int> ranges = [];
+        Bool first = true;
+        while (true) {
+            if (this.index >= this.points.length) {
+                return Err(RegexError.Syntax("unclosed class '['", at));
+            }
+            Int c = this.points[this.index];
+            if (c == 93 && !first) {
+                this.index = this.index + 1;
+                break;
+            }
+            first = false;
+            this.index = this.index + 1;
+            Int low = c;
+            if (c == 92) {
+                if (this.index >= this.points.length) {
+                    return Err(RegexError.Syntax("unclosed class '['", at));
+                }
+                Int e = this.points[this.index];
+                this.index = this.index + 1;
+                if (this.shorthand(e, ranges) >= 0) {
+                    if (e >= 65 && e <= 90) {
+                        return Err(RegexError.Syntax("a negated shorthand inside a class; use [^…]", this.index - 2));
+                    }
+                    continue;
+                }
+                low = this.escapedChar(e, this.index - 2)?;
+            }
+            Int high = low;
+            if (this.index + 1 < this.points.length && this.points[this.index] == 45 && this.points[this.index + 1] != 93) {
+                this.index = this.index + 1;
+                high = this.points[this.index];
+                this.index = this.index + 1;
+                if (high == 92) {
+                    if (this.index >= this.points.length) {
+                        return Err(RegexError.Syntax("unclosed class '['", at));
+                    }
+                    Int e = this.points[this.index];
+                    this.index = this.index + 1;
+                    high = this.escapedChar(e, this.index - 2)?;
+                }
+                if (high < low) {
+                    return Err(RegexError.Syntax("a range out of order", this.index - 1));
+                }
+            }
+            ranges.add(low);
+            ranges.add(high);
+        }
+        return Ok(makeNode(2, this.addClass(ranges, negated)));
+    }
+
+    fun addClass(ranges: List<Int>, negated: Bool): Int {
+        this.regex.classRanges.add(ranges);
+        this.regex.classNegated.add(negated);
+        return this.regex.classRanges.length - 1;
+    }
+}
+
+fun hexValue(c: Int): Int {
+    if (c >= 48 && c <= 57) {
+        return c - 48;
+    }
+    if (c >= 97 && c <= 102) {
+        return c - 87;
+    }
+    if (c >= 65 && c <= 70) {
+        return c - 55;
+    }
+    return -1;
+}
+
+fun pointsText(points: List<Int>): String {
+    String text = "";
+    for (p in points) {
+        List<UInt8> bytes = [];
+        UInt8 byte = p;
+        bytes.add(byte);
+        text = text + fromUtf8(bytes);
+    }
+    return text;
+}

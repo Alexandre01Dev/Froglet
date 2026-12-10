@@ -1,0 +1,210 @@
+/// canon.data.csv — comma-separated values (RFC 4180), read into rows of strings and written back.
+///
+/// A field in double quotes may hold the separator, line breaks and `""` for one quote; a field without quotes
+/// is taken as it is, spaces included. Lines end with LF or CRLF; a blank line is skipped; the last line needs
+/// no line break. The separator is any single character (`,`, `;`, a tab).
+///
+/// ```froglet
+/// include canon.data.csv as csv;
+///
+/// match (csv.parseWithHeader("name,legs\nfrog,4\n\"spider, big\",8\n")) {
+///     Ok(table) => print(table.get(1, "name") ?? "", table.length()),   // spider, big 2
+///     Err(error) => print(describeError(error))
+/// }
+/// print(csv.format([["a", "b,c"], ["say \"hi\"", ""]]));   // a,"b,c"  /  "say ""hi""",
+/// ```
+
+import canon.data.{DataError};
+
+/// The rows of the text, each a list of fields.
+export fun parse(text: String, separator: String = ","): Result<List<List<String>>, DataError> {
+    List<UInt8> bytes = toUtf8(text);
+    List<UInt8> separatorBytes = toUtf8(separator);
+    if (separatorBytes.length != 1 || separatorBytes[0] == 34 || separatorBytes[0] == 10 || separatorBytes[0] == 13) {
+        return Err(DataError.Invalid("the separator must be one ASCII character other than a quote or a line break"));
+    }
+    Int split = separatorBytes[0];
+    List<List<String>> rows = [];
+    List<String> row = [];
+    List<UInt8> field = [];
+    Int index = 0;
+    Int line = 1;
+    Int lineStart = 0;
+    // Whether the current row has begun (a blank line has not).
+    Bool started = false;
+    while (index < bytes.length) {
+        Int byte = bytes[index];
+        if (byte == 34 && field.length == 0) {
+            // A quoted field, to the closing quote.
+            Int openLine = line;
+            Int openColumn = index - lineStart + 1;
+            started = true;
+            index = index + 1;
+            Bool closed = false;
+            while (index < bytes.length) {
+                if (bytes[index] == 34) {
+                    if (index + 1 < bytes.length && bytes[index + 1] == 34) {
+                        field.add(bytes[index]);
+                        index = index + 2;
+                        continue;
+                    }
+                    closed = true;
+                    index = index + 1;
+                    break;
+                }
+                if (bytes[index] == 10) {
+                    line = line + 1;
+                    lineStart = index + 1;
+                }
+                field.add(bytes[index]);
+                index = index + 1;
+            }
+            if (!closed) {
+                return Err(DataError.Syntax("a quoted field is not closed", openLine, openColumn));
+            }
+            if (index < bytes.length && bytes[index] != split && bytes[index] != 10 && bytes[index] != 13) {
+                return Err(DataError.Syntax("expected a separator or the end of the line after a quoted field", line,
+                    index - lineStart + 1));
+            }
+            continue;
+        }
+        if (byte == split) {
+            row.add(fromUtf8(field));
+            field = field[0:0];
+            started = true;
+            index = index + 1;
+            continue;
+        }
+        if (byte == 13 || byte == 10) {
+            if (started || field.length > 0) {
+                row.add(fromUtf8(field));
+                rows.add(row);
+            }
+            row = row[0:0];
+            field = field[0:0];
+            started = false;
+            index = index + 1;
+            if (byte == 13 && index < bytes.length && bytes[index] == 10) {
+                index = index + 1;
+            }
+            line = line + 1;
+            lineStart = index;
+            continue;
+        }
+        field.add(bytes[index]);
+        started = true;
+        index = index + 1;
+    }
+    if (started || field.length > 0) {
+        row.add(fromUtf8(field));
+        rows.add(row);
+    }
+    return Ok(rows);
+}
+
+/// A CSV text with a header: the names of the first row, and the rows after it.
+export class Table {
+    var names: List<String> = [];
+    var rows: List<List<String>> = [];
+
+    /// The number of rows, the header not counted.
+    fun length(): Int {
+        return this.rows.length;
+    }
+
+    /// The index of the column of this name, or -1.
+    fun column(name: String): Int {
+        for (i in 0..this.names.length) {
+            if (this.names[i] == name) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// The field of row `row` (from 0) in the column `name`; null when there is no such row or column. A row
+    /// shorter than the header has empty fields.
+    fun get(row: Int, name: String): String? {
+        Int index = this.column(name);
+        if (index < 0 || row < 0 || row >= this.rows.length) {
+            return null;
+        }
+        List<String> fields = this.rows[row];
+        return if (index < fields.length) fields[index] else "";
+    }
+
+    /// The fields of one column, `""` where a row is short.
+    fun columnValues(name: String): List<String> {
+        List<String> values = [];
+        Int index = this.column(name);
+        for (fields in this.rows) {
+            String value = if (index >= 0 && index < fields.length) fields[index] else "";
+            values.add(value);
+        }
+        return values;
+    }
+}
+
+/// The text read with its first row as the header; a row with more fields than the header is an error.
+export fun parseWithHeader(text: String, separator: String = ","): Result<Table, DataError> {
+    List<List<String>> rows = parse(text, separator)?;
+    var table = Table();
+    if (rows.length == 0) {
+        return Ok(table);
+    }
+    table.names = rows[0];
+    for (r in 1..rows.length) {
+        if (rows[r].length > table.names.length) {
+            return Err(DataError.Invalid("row ${r + 1} has ${rows[r].length} fields, the header ${table.names.length}"));
+        }
+        table.rows.add(rows[r]);
+    }
+    return Ok(table);
+}
+
+/// The CSV text of the rows, a line break (`lineEnd`) after each; a field is quoted when it holds the
+/// separator, a quote, a line break, or a leading or trailing space.
+export fun format(rows: List<List<String>>, separator: String = ",", lineEnd: String = "\n"): String {
+    List<String> out = [];
+    for (row in rows) {
+        for (i in 0..row.length) {
+            if (i > 0) {
+                out.add(separator);
+            }
+            out.add(quoteField(row[i], separator));
+        }
+        out.add(lineEnd);
+    }
+    String text = "";
+    for (piece in out) {
+        text = text + piece;
+    }
+    return text;
+}
+
+/// The field as CSV writes it: as it is, or in quotes with each quote doubled when it must be.
+export fun quoteField(field: String, separator: String = ","): String {
+    List<UInt8> bytes = toUtf8(field);
+    List<UInt8> separatorBytes = toUtf8(separator);
+    Int split = if (separatorBytes.length > 0) separatorBytes[0] else 44;
+    Bool quote = bytes.length > 0 && (bytes[0] == 32 || bytes[bytes.length - 1] == 32);
+    for (byte in bytes) {
+        if (byte == split || byte == 34 || byte == 10 || byte == 13) {
+            quote = true;
+        }
+    }
+    if (!quote) {
+        return field;
+    }
+    List<UInt8> out = [];
+    UInt8 mark = 34;
+    out.add(mark);
+    for (byte in bytes) {
+        if (byte == 34) {
+            out.add(mark);
+        }
+        out.add(byte);
+    }
+    out.add(mark);
+    return fromUtf8(out);
+}
