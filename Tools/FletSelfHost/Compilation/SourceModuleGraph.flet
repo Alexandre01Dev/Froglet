@@ -27,6 +27,8 @@
 //   registered. With none, the lookups find nothing, as C#'s do; with some, a lookup C# would make (a non-.flet
 //   string-path include, or any module import or include that reaches the generated-provider lookup) is FLETSH04.
 //   LoadConstantModule and LoadGeneratedModule are therefore not ported; ValidateConstantExports and IsIdentifier are.
+// - FLETSH05. A module whose file is a component (name.fletx, no name.flet): C#'s lexer lowers its markup to std.ui
+//   calls (Lexer.Markup.cs), which is not ported.
 // Files are read with Host/Files.flet (readAllText: a file holding a zero byte is refused, so it is FLET1302 where C#
 // reads it) and paths are Host/FileSystem.flet's (.NET's Windows semantics; see its header).
 //
@@ -371,7 +373,41 @@ export class DefaultPlatformSelection {
         if (tree.diagnostics.length > 0) {
             return text;
         }
+        // A file whose words only look like constructs (in comments, strings, an abstract class) has none for
+        // FletPlatformFile.Analyze to collect: SelectFor then blanks nothing and the text stays as it is.
+        if (!DefaultPlatformSelection.hasConstructs(tree)) {
+            return text;
+        }
         return null;
+    }
+
+    /// Whether `tree` holds what FletPlatformFile collects: a @platform annotation (CollectModuleScope's and
+    /// CollectNested's), an abstract function at module scope (CollectModuleScope), a when platform statement or
+    /// expression (CollectNested).
+    static fun hasConstructs(tree: SyntaxTree): Bool {
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exported) {
+                declaration = exported.declaration;
+            }
+            if (declaration is FunctionDeclarationSyntax function) {
+                if (function.abstractKeyword != null) {
+                    return true;
+                }
+            }
+        }
+        for (node in tree.root.descendantsAndSelf()) {
+            SyntaxKind kind = node.kind();
+            if (kind == SyntaxKind.WhenPlatformStatement || kind == SyntaxKind.WhenPlatformExpression) {
+                return true;
+            }
+            if (node is AnnotationStatementSyntax annotation) {
+                if (annotation.qualifiedName() == "platform") {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// ResolveModuleFile: `basePath` when the module has no per-platform file; null when it has one (choosing among
@@ -583,6 +619,10 @@ export class SourceModuleGraphBuilder {
         if (statement is ExternConstantDeclarationSyntax) {
             return true;
         }
+        // A module's own variables (not ref aliases) are set before the entry runs (BytecodeCompiler.compile).
+        if (statement is VariableDeclarationSyntax variable) {
+            return !variable.isReference();
+        }
         return false;
     }
 
@@ -650,7 +690,7 @@ export class SourceModuleGraphBuilder {
             }
 
             if (!module.isEntry && !SourceModuleGraphBuilder.isModuleLevelStatement(statement)) {
-                var message = "Imported modules cannot execute top-level statements yet.";
+                var message = "Imported modules cannot execute top-level statements yet (their own variables excepted).";
                 if (statement is EventDeclarationSyntax) {
                     message = "Event declarations are only allowed in the entry module.";
                 }
@@ -705,7 +745,7 @@ export class SourceModuleGraphBuilder {
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
         SourceModule? target = null;
-        if (this.host.generatedModuleProviderCount > 0) {
+        if (this.mayBeGeneratedModule(moduleName)) {
             // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
             this.reportGeneratedProviders(module, moduleName, importValue.span());
             return;
@@ -792,7 +832,7 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule? target = null;
-        if (this.host.generatedModuleProviderCount > 0) {
+        if (this.mayBeGeneratedModule(moduleName)) {
             // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
             this.reportGeneratedProviders(module, moduleName, includeValue.span());
             return;
@@ -1001,6 +1041,22 @@ export class SourceModuleGraphBuilder {
             this.validateConstantExports(exportValue.members, source, visiting);
             visiting.removeAt(visiting.indexOf(exportValue));
         }
+    }
+
+    /// Whether `moduleName` may be one C# serves from a generated module provider, or its built-in std.ui source
+    /// (IsBuiltInSourceModule, when the host has std.dom): neither is ported, so the caller reports FLETSH04. When the
+    /// surface lists the providers' names, only those are; when it gives only their count, any name may be one.
+    fun mayBeGeneratedModule(moduleName: String): Bool {
+        if (moduleName == "std.ui" && this.host.modules.containsKey("std.dom")) {
+            return true;
+        }
+        if (this.host.generatedModuleProviderCount == 0) {
+            return false;
+        }
+        if (!this.host.knowsGeneratedModuleNames) {
+            return true;
+        }
+        return this.host.generatedModuleNames.containsKey(moduleName);
     }
 
     /// The FLETSH04 report that stands for C#'s lookup of a generated module provider.
@@ -1817,7 +1873,21 @@ export class SourceModuleGraphBuilder {
         if (fileExists(path)) {
             return LocateModuleResult(path, owner);
         }
+        // A component file (name.fletx) stands for a module with no .flet file; its markup is lowered by C#'s lexer
+        // (Lexer.Markup.cs), which is not ported.
+        if (fileExists(getFullPath(combine(root, combineAll(segments)) + ".fletx"))) {
+            this.report("FLETSH05", "Module '${SourceModuleGraphBuilder.join(".", segments)}' is a component file (.fletx); reading its markup is not ported to the self-hosted compiler.", module, reportSpan);
+            return null;
+        }
         FletInstalledPackage? target = installed.tryGet(segments[0]);
+        // A module Froglet ships that this host does not provide is not a missing file (NotProvidedHere).
+        if (target == null) {
+            String? notProvided = this.notProvidedHere(segments);
+            if (notProvided != null) {
+                this.report("FLET1725", notProvided, module, reportSpan);
+                return null;
+            }
+        }
         if (target == null || target == owner) {
             return LocateModuleResult(path, owner);
         }
@@ -1868,6 +1938,37 @@ export class SourceModuleGraphBuilder {
             return null;
         }
         return resolved;
+    }
+
+    /// NotProvidedHere: the FLET1725 message when the module ships with Froglet (FletBundledCatalog.PackageOfModule:
+    /// the exact name, else its longest prefix of two segments or more), else null.
+    fun notProvidedHere(segments: List<String>): String? {
+        String moduleName = SourceModuleGraphBuilder.join(".", segments);
+        String? packageName = this.host.bundledPackageOfModule.get(moduleName);
+        Int count = segments.length - 1;
+        while (packageName == null && count >= 2) {
+            List<String> prefix = [];
+            for (i in 0..count) {
+                prefix.add(segments[i]);
+            }
+            packageName = this.host.bundledPackageOfModule.get(SourceModuleGraphBuilder.join(".", prefix));
+            count = count - 1;
+        }
+        if (packageName == null) {
+            return null;
+        }
+        String build = if (this.host.buildTarget == FletBuildTarget.Web) "web" else "native";
+        String platform = this.host.platform;
+        DefaultPlatformSelection? platforms = this.platforms;
+        if (platforms != null) {
+            platform = platforms.platform;
+        }
+        String runsOn = "";
+        List<String>? works = this.host.bundledPackagePlatforms.get(packageName);
+        if (works != null && works.length > 0) {
+            runsOn = " It runs on ${SourceModuleGraphBuilder.join(", ", works)}.";
+        }
+        return "Module '${moduleName}' ships with Froglet in package '${packageName}', but the host compiling this " + "program does not provide it (a ${build} build for ${platform}).${runsOn}";
     }
 
     /// FletBuildTargets.ResolveSourceFile: name.native.flet or name.web.flet when it exists, else the path.

@@ -250,6 +250,15 @@ export class FletHost {
     var moduleAliases: Map<String, String> = {};
     var sourceModuleProviderCount: Int = 0;
     var generatedModuleProviderCount: Int = 0;
+    /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
+    /// of another name is a file, as in C#, and only these stay FLETSH04 (Compilation/SourceModuleGraph.flet).
+    var generatedModuleNames: Map<String, Bool> = {};
+    /// Whether the surface lists generatedModule lines; an older surface gives only the count.
+    var knowsGeneratedModuleNames: Bool = false;
+    /// FletBundledCatalog.Shipped: the package of each module Froglet ships (bundledModule lines), and the platforms
+    /// of each such package; NotProvidedHere (FLET1725, Compilation/SourceModuleGraph.flet) reads them.
+    var bundledPackageOfModule: Map<String, String> = {};
+    var bundledPackagePlatforms: Map<String, List<String>> = {};
 
     init() {
         this.buildTarget = FletBuildTarget.Native;
@@ -438,6 +447,14 @@ export class FletHost {
                 host.sourceModuleProviderCount = reader.integer();
             } else if (kind == "generatedModuleProviders") {
                 host.generatedModuleProviderCount = reader.integer();
+            } else if (kind == "generatedModule") {
+                host.generatedModuleNames[reader.text()] = true;
+                host.knowsGeneratedModuleNames = true;
+            } else if (kind == "bundledModule") {
+                String moduleName = reader.text();
+                String packageName = reader.text();
+                host.bundledPackageOfModule[moduleName] = packageName;
+                host.bundledPackagePlatforms[packageName] = reader.list();
             }
         }
         return host;

@@ -120,7 +120,8 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         string root = FletSelfHostPaths.RepositoryRoot();
         string separator = Path.DirectorySeparatorChar.ToString();
         List<string> files = Directory.EnumerateFiles(root, "*.flet", SearchOption.AllDirectories)
-            .Where(file => !file.Contains($"{separator}bin{separator}") && !file.Contains($"{separator}obj{separator}"))
+            .Where(file => !file.Contains($"{separator}bin{separator}") && !file.Contains($"{separator}obj{separator}") &&
+                           !file.Contains($"{separator}Ccmel{separator}build{separator}"))
             .OrderBy(file => file, StringComparer.Ordinal)
             .ToList();
         AssertParity(files, run: false);

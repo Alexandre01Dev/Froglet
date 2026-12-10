@@ -144,7 +144,9 @@ public sealed class FletSelfHostParityTests
         string root = RepositoryRoot();
         List<string> files = Directory.EnumerateFiles(root, "*.flet", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") &&
-                           !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+                           !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") &&
+                           // CCMEL's bootstrap build copies Tools/FletSelfHost there (Tools/Ccmel/bootstrap.sh).
+                           !file.Contains($"{Path.DirectorySeparatorChar}Ccmel{Path.DirectorySeparatorChar}build{Path.DirectorySeparatorChar}"))
             .OrderBy(file => file, StringComparer.Ordinal)
             .ToList();
         Assert.NotEmpty(files);

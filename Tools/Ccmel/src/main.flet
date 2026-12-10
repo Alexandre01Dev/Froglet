@@ -1,0 +1,34 @@
+// CCMEL, the Froglet compiler written in Froglet: compiles the program whose entry file CCMEL_IN names and writes it
+// as a .fletbc file (FROGLET_SPEC.md §15.9) to CCMEL_OUT. Its front end and bytecode compiler are Tools/FletSelfHost's
+// port of the C# compiler; Tools/Ccmel adds the file writer and file access through std.fs (README.md, DECISIONS.md).
+//
+// Froglet gives a program no command-line arguments on every tier, so CCMEL reads its own from the environment:
+//   CCMEL_IN       the entry .flet file, absolute
+//   CCMEL_OUT      the .fletbc file to write
+//   CCMEL_SURFACE  the host surface it compiles against (host-surface.txt beside this file)
+//   CCMEL_CWD      the directory a relative path is taken from
+//   CCMEL_DUMP     optional: also write the module's canonical dump there (FletSelfHost's ModuleDump), to compare
+//
+// A compilation that fails prints its diagnostics, one per line, and stops with a panic, so the process fails.
+import Ccmel.Compiler.{compileFile};
+import Host.Files.{environmentVariable};
+
+fun required(name: String): String {
+    String? value = environmentVariable(name);
+    if (value == null) {
+        panic("ccmel: ${name} is not set.");
+    }
+    return value as String;
+}
+
+fun start() {
+    String input = required("CCMEL_IN");
+    String output = required("CCMEL_OUT");
+    String surface = required("CCMEL_SURFACE");
+    String? dump = environmentVariable("CCMEL_DUMP");
+    if (!compileFile(input, output, surface, dump)) {
+        panic("ccmel: the compilation failed.");
+    }
+}
+
+start();

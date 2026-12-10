@@ -3,6 +3,7 @@
 extern "c" fun fopen(path: String, mode: String): Pointer?
 extern "c" fun fclose(stream: Pointer): Int32
 extern "c" fun fread(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
+extern "c" fun fwrite(ref buffer: List<UInt8>, size: Int, count: Int, stream: Pointer): Int
 extern "c" fun getenv(name: String): String?
 
 /// The bytes of the file `path`, or null when it cannot be opened.
@@ -33,4 +34,31 @@ export fun readAllBytes(path: String): List<UInt8>? {
 /// The value of the environment variable `name`, or null.
 export fun environmentVariable(name: String): String? {
     return getenv(name);
+}
+
+/// Writes `bytes` to the file `path`, replacing it; false when it cannot be opened or written whole.
+export fun writeAllBytes(path: String, bytes: List<UInt8>): Bool {
+    Pointer? stream = fopen(path, "wb");
+    if (stream == null) {
+        return false;
+    }
+    var written = 0;
+    if (bytes.length > 0) {
+        written = fwrite(ref bytes, 1, bytes.length, stream);
+    }
+    fclose(stream);
+    return written == bytes.length;
+}
+
+/// Whether `path` names a file that can be opened for reading (a folder is not one).
+export fun fileExists(path: String): Bool {
+    if (path.length == 0) {
+        return false;
+    }
+    Pointer? stream = fopen(path, "rb");
+    if (stream == null) {
+        return false;
+    }
+    fclose(stream);
+    return true;
 }

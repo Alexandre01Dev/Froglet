@@ -1,0 +1,67 @@
+// System.IO.File for CCMEL: Tools/FletSelfHost/Host/Files.flet with the C runtime replaced by std.fs and std.env, so
+// that the compiled module holds no extern function and can be written as a .fletbc file (DECISIONS.md, D3). The
+// functions keep FletSelfHost's names and contracts: a file that cannot be read is null, a failed write is false.
+import Host.Chars.{codeUnitsOf};
+include std.fs as fs;
+include std.env as env;
+
+/// The text of a file as File.ReadAllText(path, Encoding.UTF8) returns it: the String and its UTF-16 code units.
+export class FileText {
+    var text: String;
+    var codes: List<Int>;
+    init(text: String, codes: List<Int>) {
+        this.text = text;
+        this.codes = codes;
+    }
+}
+
+/// The bytes of the file `path`, or null when it cannot be read.
+export fun readAllBytes(path: String): List<UInt8>? {
+    if (!fs.exists(path)) {
+        return null;
+    }
+    try {
+        return fs.readBytes(path);
+    } catch (error: Error) {
+        return null;
+    }
+}
+
+/// File.ReadAllText(path, Encoding.UTF8), which std.fs.readText is: a byte order mark is dropped, ill-formed bytes
+/// become U+FFFD. The code units are those of the String, through UTF-8 (Host/Chars.flet).
+export fun readAllText(path: String): FileText? {
+    if (!fs.exists(path)) {
+        return null;
+    }
+    try {
+        String text = fs.readText(path);
+        return FileText(text, codeUnitsOf(text));
+    } catch (error: Error) {
+        return null;
+    }
+}
+
+/// Writes `text` to `path` as UTF-8 without a byte order mark; false when the file cannot be written.
+export fun writeAllText(path: String, text: String): Bool {
+    try {
+        fs.writeText(path, text);
+        return true;
+    } catch (error: Error) {
+        return false;
+    }
+}
+
+/// Writes `bytes` to `path`; false when the file cannot be written.
+export fun writeAllBytes(path: String, bytes: List<UInt8>): Bool {
+    try {
+        fs.writeBytes(path, bytes);
+        return true;
+    } catch (error: Error) {
+        return false;
+    }
+}
+
+/// An environment variable, or null.
+export fun environmentVariable(name: String): String? {
+    return env.get(name);
+}

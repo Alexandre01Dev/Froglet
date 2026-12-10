@@ -1,11 +1,12 @@
 // What main.flet runs, apart so that a host can call it: the parity test compiles a call of runFile next to it
 // (Tests/Froglet.Tests/FletVm) and runs it on the C# machine, the IL tier and natively.
-import Host.Files.{readAllBytes};
+import Host.Files.{readAllBytes, environmentVariable};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
 import Runtime.Values.{FletRuntimeError};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
+import StandardLibrary.GrantedFilesModule.{GrantedFilesModule};
 
 /// Reads the bytecode file at `path`, runs it with the standard module, and prints what it printed. A failed run ends
 /// with the line `#fletvm-error CODE: message`; a refusal's code starts with FLETVM. Returns 0 when the program ran to
@@ -31,7 +32,7 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
     if (module == null) {
         return 1;
     }
-    FletVirtualMachine vm = FletVirtualMachine(module, StandardFletModule());
+    FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
     FletExecutionResult result = vm.executeWithBudget(budget);
     FletRuntimeError? failure = result.error;
     if (!result.isSuccess && failure != null) {
@@ -39,4 +40,15 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
         return 1;
     }
     return 0;
+}
+
+/// The standard module, wrapped in std.fs and std.env when FLETVM_FS names the one folder the program may read and
+/// write (and FLETVM_ENV the prefix of the variables it may read): what the runner of a trusted program, such as
+/// CCMEL's bootstrap, sets. Unset, as for a mod, the program gets neither module.
+fun hostModule(): IFletHostModule {
+    String? folder = environmentVariable("FLETVM_FS");
+    if (folder == null || folder.length == 0) {
+        return StandardFletModule();
+    }
+    return GrantedFilesModule(StandardFletModule(), folder, environmentVariable("FLETVM_ENV") ?? "");
 }

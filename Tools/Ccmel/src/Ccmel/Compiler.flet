@@ -1,0 +1,60 @@
+// What CCMEL does with one entry file: read it, compile it as FletSelfHost's CompileDriver does (the module graph from
+// the entry, the default standard library, the gradual edition), and write the module as a .fletbc file.
+import Host.Files.{readAllText, writeAllText, writeAllBytes, environmentVariable, FileText};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Hosting.FletHost.{FletHost};
+import CompileDriver.{compileSource, CompiledSource};
+import Dump.ModuleDump.{writeModuleDump};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Ccmel.BytecodeWriter.{writeBytecode};
+
+/// Compiles `inputPath` against the host surface at `surfacePath` and writes the module to `outputPath` (and its
+/// dump to `dumpPath` when given). Prints what went wrong and returns false when it cannot.
+export fun compileFile(inputPath: String, outputPath: String, surfacePath: String, dumpPath: String?): Bool {
+    FletHost? host = FletHost.load(surfacePath);
+    if (host == null) {
+        print("ccmel: cannot read the host surface ${surfacePath}.");
+        return false;
+    }
+    FileText? file = readAllText(inputPath);
+    if (file == null) {
+        print("ccmel: cannot read ${inputPath}.");
+        return false;
+    }
+    SourceText source = SourceText.fromCodes(file.text, file.codes, inputPath);
+    CompiledSource compiled = compileSource(source, host as FletHost);
+    // Errors one per line; warnings counted (CCMEL_WARNINGS=1 prints them too).
+    Bool showWarnings = (environmentVariable("CCMEL_WARNINGS") ?? "") == "1";
+    var warnings = 0;
+    for (diagnostic in compiled.diagnostics) {
+        Bool isError = str(diagnostic.severity).endsWith("Error");
+        if (!isError) {
+            warnings += 1;
+        }
+        if (isError || showWarnings) {
+            print("${diagnostic.filePath}(${diagnostic.position.line},${diagnostic.position.column}): ${str(diagnostic.severity)} ${diagnostic.code}: ${diagnostic.message}");
+        }
+    }
+    if (warnings > 0 && !showWarnings) {
+        print("ccmel: ${warnings} warning(s); CCMEL_WARNINGS=1 lists them.");
+    }
+    if (dumpPath != null) {
+        if (!writeAllText(dumpPath, writeModuleDump(compiled.module, compiled.diagnostics))) {
+            print("ccmel: cannot write ${dumpPath}.");
+            return false;
+        }
+    }
+    BytecodeModule? module = compiled.module;
+    if (module == null) {
+        return false;
+    }
+    List<UInt8> bytes = writeBytecode(module, host);
+    if (!writeAllBytes(outputPath, bytes)) {
+        print("ccmel: cannot write ${outputPath}.");
+        return false;
+    }
+    print("ccmel: ${inputPath} -> ${outputPath} (${bytes.length} bytes, ${module.instructions.length} instructions)");
+    return true;
+}
