@@ -283,3 +283,29 @@ test("what frog run cannot do is refused with the reason", () => {
   assert.throws(() => buildFrogArguments({ entryFile: file, mode: "native" }), /Unsupported Froglet runner mode/u);
   assert.throws(() => buildFrogArguments({ mode: "vm" }), /entry file is required/u);
 });
+
+test("the native backend runs frog run --native, with --dev for the dev profile", () => {
+  const { buildFrogBackendArguments } = require("../src/froglet-runner");
+  const file = path.resolve("/work/hello.flet");
+  assert.deepEqual(buildFrogBackendArguments({ entryFile: file, backend: "native" }),
+    { args: ["run", file, "--native"], cwd: path.dirname(file) });
+  assert.deepEqual(buildFrogBackendArguments({ entryFile: file, backend: "native", profile: "dev", programArguments: ["x"] }).args,
+    ["run", file, "--native", "--dev", "--", "x"]);
+  // A project runs from its folder, so frog runs its startup entry.
+  const manifest = path.resolve("/work/game/project.pad");
+  assert.deepEqual(buildFrogBackendArguments({ entryFile: manifest, backend: "native" }),
+    { args: ["run", "--native"], cwd: path.dirname(manifest) });
+  assert.throws(() => buildFrogBackendArguments({ entryFile: file, backend: "native", profile: "fast" }), /release \(-O2\) or dev/u);
+});
+
+test("the web backend builds the file, or a project's startup file", () => {
+  const { buildFrogBackendArguments } = require("../src/froglet-runner");
+  const file = path.resolve("/work/hello.flet");
+  assert.deepEqual(buildFrogBackendArguments({ entryFile: file, backend: "web" }).args,
+    ["build", "--target", "web", file]);
+  const manifest = path.resolve("/work/game/project.pad");
+  assert.deepEqual(buildFrogBackendArguments({ entryFile: manifest, backend: "web", startupFile: "src/main.flet" }).args,
+    ["build", "--target", "web", path.resolve("/work/game/src/main.flet")]);
+  assert.throws(() => buildFrogBackendArguments({ entryFile: manifest, backend: "web" }), /no startup file/u);
+  assert.throws(() => buildFrogBackendArguments({ entryFile: file, backend: "jvm" }), /native or web/u);
+});

@@ -300,4 +300,60 @@ public final class FrogletRunnerCommandTest {
             core::equals
         ));
     }
+
+    private static FrogletRunnerCommand.Options plain(FrogletRunnerCommand.Mode mode) {
+        return new FrogletRunnerCommand.Options(mode, "", "", false, List.of(),
+            FrogletRunnerCommand.BudgetMode.OFF, "", "", "", "");
+    }
+
+    @Test
+    public void frogRunsTheNativeBackendWithDevForTheDevBuild() {
+        Path file = Path.of("/work/hello.flet").toAbsolutePath().normalize();
+        List<String> frog = List.of("dotnet", "/f/frog.dll");
+        assertEquals(List.of("dotnet", "/f/frog.dll", "run", file.toString(), "--native"),
+            FrogletRunnerCommand.buildFrog(frog, file, plain(FrogletRunnerCommand.Mode.NATIVE)));
+        assertEquals(List.of("frog", "run", file.toString(), "--native", "--dev"),
+            FrogletRunnerCommand.buildFrog(List.of("frog"), file, plain(FrogletRunnerCommand.Mode.NATIVE_DEV)));
+        assertEquals(List.of("frog", "run", file.toString(), "--il"),
+            FrogletRunnerCommand.buildFrog(List.of("frog"), file, plain(FrogletRunnerCommand.Mode.IL)));
+        assertEquals(List.of("frog", "build", "--target", "web", file.toString()),
+            FrogletRunnerCommand.buildFrog(List.of("frog"), file, plain(FrogletRunnerCommand.Mode.WEB)));
+        // A project runs from its folder, so frog runs its startup entry.
+        Path manifest = Path.of("/work/game/project.pad").toAbsolutePath().normalize();
+        assertEquals(List.of("frog", "run", "--native"),
+            FrogletRunnerCommand.buildFrog(List.of("frog"), manifest, plain(FrogletRunnerCommand.Mode.NATIVE)));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void theCoreRunnerRefusesTheNativeBackend() {
+        FrogletRunnerCommand.build(Path.of("/repo/Core/Core.csproj"), Path.of("/repo/a.flet"),
+            plain(FrogletRunnerCommand.Mode.NATIVE));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void theNativeBackendHasNoEvents() {
+        FrogletRunnerCommand.buildFrog(List.of("frog"), Path.of("/w/a.flet"), new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.NATIVE, "", "game.start", false, List.of(),
+            FrogletRunnerCommand.BudgetMode.OFF, "", "", "", ""));
+    }
+
+    @Test
+    public void findsTheCheckoutsCliBeforeThePath() {
+        Path repo = Path.of("/repo").toAbsolutePath().normalize();
+        Path dll = repo.resolve(Path.of("Tools", "FrogCli", "bin", "Release", "net10.0", "frog.dll"));
+        Path onPath = Path.of("/usr/bin").toAbsolutePath().resolve("frog");
+        java.util.Set<Path> files = java.util.Set.of(repo.resolve("Froglet.sln"), dll, onPath);
+        assertEquals(List.of("dotnet", dll.toString()), FrogletRunnerCommand.findFrog(
+            repo.resolve("Examples/a.flet"), null, onPath.getParent().toString(), Path.of("/home/me"), false, files::contains));
+        assertEquals(List.of(onPath.toString()), FrogletRunnerCommand.findFrog(
+            Path.of("/elsewhere/a.flet"), null, onPath.getParent().toString(), Path.of("/home/me"), false, files::contains));
+        assertEquals(null, FrogletRunnerCommand.findFrog(
+            Path.of("/elsewhere/a.flet"), null, "", Path.of("/home/me"), false, files::contains));
+    }
+
+    @Test
+    public void readsFrogsNativeBuildLines() {
+        assertTrue(FrogletRunnerCommand.startsNativeBuild("· Compiling natively…\n"));
+        assertTrue(FrogletRunnerCommand.endsNativeBuild("  compiled natively with clang.exe in 41 s (release), cached\n"));
+    }
 }

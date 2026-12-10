@@ -81,6 +81,11 @@ end
 function M.setup(options)
   M.config = vim.tbl_extend("force", M.config, options or {})
 
+  -- :FrogletRun and, with nvim-dap, the `froglet` adapter and a configuration per backend (lua/froglet/run.lua).
+  local run = require("froglet.run")
+  run.create_commands()
+  run.setup_dap()
+
   if M.config.auto_start == false then
     return
   end

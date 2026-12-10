@@ -19,7 +19,9 @@ import java.util.List;
 import javax.swing.event.DocumentEvent;
 
 final class FrogletRunDialog extends DialogWrapper {
-    private final ComboBox<String> mode = new ComboBox<>(new String[]{"VM", "IL"});
+    private final ComboBox<String> mode = new ComboBox<>(new String[]{
+        "VM", "IL", "Native (C, release)", "Native (C, dev build, -O1)", "Web build"
+    });
     private final ComboBox<String> startupTarget = new ComboBox<>(new String[]{
         "Use manifest startup", "Root", "Function", "Event"
     });
@@ -59,9 +61,7 @@ final class FrogletRunDialog extends DialogWrapper {
     }
 
     FrogletRunnerCommand.Options options() {
-        FrogletRunnerCommand.Mode selected = mode.getSelectedIndex() == 1
-            ? FrogletRunnerCommand.Mode.IL
-            : FrogletRunnerCommand.Mode.VM;
+        FrogletRunnerCommand.Mode selected = selectedMode();
         boolean functionSelected = startupTarget.getSelectedIndex() == 2 && !function.getText().isBlank();
         boolean eventSelected = startupTarget.getSelectedIndex() == 3 && !event.getText().isBlank();
         List<String> repeatedArguments = functionSelected || eventSelected
@@ -136,14 +136,23 @@ final class FrogletRunDialog extends DialogWrapper {
         return positiveInteger(field, label);
     }
 
+    private FrogletRunnerCommand.Mode selectedMode() {
+        return FrogletRunnerCommand.Mode.values()[Math.max(0, mode.getSelectedIndex())];
+    }
+
     private void updateMode() {
         boolean il = mode.getSelectedIndex() == 1;
+        boolean vm = mode.getSelectedIndex() == 0;
+        boolean core = selectedMode().coreRuns();
         boolean ilBudgetEnabled = il && ilBudgetMode.getSelectedIndex() != 0;
         boolean functionSelected = startupTarget.getSelectedIndex() == 2 && !function.getText().isBlank();
         boolean eventSelected = startupTarget.getSelectedIndex() == 3 && !event.getText().isBlank();
         arguments.setEnabled(functionSelected || eventSelected);
         ilBudgetMode.setEnabled(il);
-        maxInstructions.setEnabled(!il || ilBudgetEnabled);
+        maxInstructions.setEnabled(vm || ilBudgetEnabled);
+        width.setEnabled(core);
+        height.setEnabled(core);
+        title.setEnabled(core);
         maxInstructions.setToolTipText(il
             ? ilBudgetEnabled
                 ? "Positive IL limit. Safe is approximate; exact matches VM instruction accounting."
@@ -153,7 +162,7 @@ final class FrogletRunDialog extends DialogWrapper {
             ? FrogletRunnerCommand.BudgetMode.values()[ilBudgetMode.getSelectedIndex()]
             : FrogletRunnerCommand.BudgetMode.OFF;
         FrogletRunnerCommand.Options current = new FrogletRunnerCommand.Options(
-            il ? FrogletRunnerCommand.Mode.IL : FrogletRunnerCommand.Mode.VM,
+            selectedMode(),
             functionSelected ? function.getText() : "",
             eventSelected ? event.getText() : "",
             startupTarget.getSelectedIndex() == 1,
