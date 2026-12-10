@@ -16,7 +16,7 @@ const $E=(c,m)=>{const e=new Error(c+": "+m);e.code=c;throw e};
 //# F
 class $F{constructor(f){this.f=f}}
 //# tn F
-const $tn=v=>v===null?"Null":typeof v=="boolean"?"Bool":typeof v=="string"?"String":typeof v=="number"||typeof v=="bigint"?"Int":typeof v=="function"?"Function":v instanceof $F?"Float":Array.isArray(v)?"List":v instanceof Map?"Map":v.d?v.d.n:typeof Node!="undefined"&&v instanceof Node?"Element":v.j!==undefined?"Json":"Any";
+const $tn=v=>v===null?"Null":typeof v=="boolean"?"Bool":typeof v=="string"?"String":typeof v=="number"||typeof v=="bigint"?"Int":typeof v=="function"?"Function":v instanceof $F?"Float":Array.isArray(v)?"List":v instanceof Map?"Map":v.c!==undefined&&v.c.a!==undefined?v.c.n:v.d?v.d.n:typeof Node!="undefined"&&v instanceof Node?"Element":v.j!==undefined?"Json":"Any";
 //# B E
 const $B=r=>r< -9223372036854775808n||r>9223372036854775807n?$E("FLET2003","Integer arithmetic overflow."):r>=-9007199254740991n&&r<=9007199254740991n?Number(r):r;
 //# a B
@@ -83,7 +83,7 @@ const $t=v=>v!==null&&v!==false&&v!==0&&v!==""&&!(Array.isArray(v)?!v.length:v i
 //# q F fq
 const $q=(a,b)=>{if(a===b)return true;if(a instanceof $F||b instanceof $F)return $fq(a,b);if(a===null||b===null||typeof a!="object"||typeof b!="object"||!a.d||a.d!==b.d||a.k!==b.k)return false;for(let i=0;i<a.v.length;i++)if(!$q(a.v[i],b.v[i]))return false;return true};
 //# S F fs
-const $S=v=>v===null?"null":typeof v=="string"?v:typeof v!="object"?String(v):v instanceof $F?$fs(v.f):Array.isArray(v)?"["+v.map($S).join(", ")+"]":v instanceof Map?"{"+[...v].map(([k,x])=>$S(k)+": "+$S(x)).join(", ")+"}":v.k===undefined?v.d.n+"("+v.v.map($S).join(", ")+")":v.v.length?v.d.k[v.k]+"("+v.v.map($S).join(", ")+")":v.d.k[v.k];
+const $S=v=>v===null?"null":typeof v=="string"?v:typeof v!="object"?String(v):v instanceof $F?$fs(v.f):Array.isArray(v)?"["+v.map($S).join(", ")+"]":v instanceof Map?"{"+[...v].map(([k,x])=>$S(k)+": "+$S(x)).join(", ")+"}":v.c!==undefined&&v.c.a!==undefined?v.c.n+"#"+v.i:v.k===undefined?v.d.n+"("+v.v.map($S).join(", ")+")":v.v.length?v.d.k[v.k]+"("+v.v.map($S).join(", ")+")":v.d.k[v.k];
 //# P S
 const $P=(...a)=>{console.log(a.map($S).join(" "));return null};
 //# L tn E
@@ -169,6 +169,15 @@ const $rs=s=>s==0?$E("FLET2505","A range step cannot be zero."):s;
 const $rg=(a,b,s=1)=>{$rs(s);const l=[];if(s>0)for(let i=a;i<b;i+=s)l.push(i);else for(let i=a;i>b;i+=s)l.push(i);return l};
 //# R
 class $R{constructor(d,v){this.d=d;this.v=v}}
+// A class instance: c its class's definition (n its name, a the names it is assignable to, f() its fields' defaults,
+// m its methods by name), f its fields, i its identity. It is compared by identity, as the virtual machine compares it.
+//# O
+class $O{constructor(c){this.c=c;this.f=c.f();this.i=$O.n=($O.n||0)+1}}
+// A method call through the receiver's class (the method is overridden below the receiver's static type).
+//# or
+const $or=(o,i)=>({g:()=>o.f[i],s:x=>o.f[i]=x});
+//# mc E tn
+const $mc=(r,n,...a)=>{if(r===null||typeof r!="object"||r.c===undefined)$E("FLET2404","Method calls on Froglet objects require an object receiver.");const m=r.c.m[n];if(m===undefined)$E("FLET2404",`Class '${r.c.n}' has no method '${n}'.`);return m(r,...a)};
 //# ru R
 const $ru=(r,i,x)=>{const v=r.v.slice();v[i]=x;return new $R(r.d,v)};
 //# N

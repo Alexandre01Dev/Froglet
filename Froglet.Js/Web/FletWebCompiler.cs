@@ -162,6 +162,7 @@ public static class FletWebCompiler
                 wrappers.Append(ExportWrapper(context, wrapper, module.Functions[id], id));
                 exportList.Add(wrapper == name ? name : wrapper + " as " + name);
             }
+            string classes = ClassDefinitions(context, typed);
             if (HasErrors)
                 return Failed();
 
@@ -190,6 +191,7 @@ public static class FletWebCompiler
             }
             output.Append(context.CellDeclarations());
             output.Append(functions);
+            output.Append(classes);
             output.Append(wrappers);
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
@@ -204,6 +206,112 @@ public static class FletWebCompiler
             return new FletWebCompilationResult(output.ToString(), _diagnostics, exports.Select(export => export.Name).ToArray(),
                 tree.Text.FilePath) { StringConstants = strings, UsesDom = context.Needs.Contains("fl") };
         }
+
+        /// <summary>
+        /// The definitions of the classes the code makes instances of: O&lt;id&gt; = {n: its name, a: the names it is
+        /// assignable to, f: its fields' defaults, m: its methods by name, each adapted to dynamic arguments}.
+        /// </summary>
+        private string ClassDefinitions(JsModuleContext context, Dictionary<int, TypedFunction> typed)
+        {
+            StringBuilder output = new();
+            foreach (int id in context.Classes.ToArray())
+            {
+                FletClass definition = module.Classes[id];
+                List<string> defaults = [];
+                foreach (FletField field in definition.Fields)
+                {
+                    string? value = field.DefaultKind switch
+                    {
+                        FletFieldDefaultKind.EmptyList => "[]",
+                        FletFieldDefaultKind.EmptyMap => "new Map",
+                        FletFieldDefaultKind.Value => FieldDefault(context, field.DefaultValue),
+                        _ => null
+                    };
+                    if (value is null)
+                    {
+                        Report("FLETJS002", $"The field '{definition.Name}.{field.Name}': its default ({field.DefaultKind}) is not in the web build yet.", 0, 0);
+                        value = "null";
+                    }
+                    defaults.Add(value);
+                }
+                List<string> methods = [];
+                foreach (FletMethod method in definition.Methods)
+                {
+                    if (method.Name is "equals" or "hashCode" or "toString")
+                    {
+                        Report("FLETJS002", $"The class '{definition.Name}' declares the hook '{method.Name}', which the web build does not run yet.", 0, 0);
+                        continue;
+                    }
+                    if (method.FunctionId < 0 || !typed.TryGetValue(method.FunctionId, out TypedFunction? function))
+                        continue;
+                    methods.Add(JsText.Quote(method.Name) + ":" + MethodAdapter(context, method.FunctionId, function));
+                }
+                IEnumerable<string> names = new[] { definition.Name }.Concat(definition.AssignableTypeNames).Distinct(StringComparer.Ordinal);
+                output.Append("const O").Append(id.ToString(CultureInfo.InvariantCulture))
+                    .Append("={n:").Append(JsText.Quote(module.GetDisplayTypeName(definition.Name)))
+                    .Append(",a:new Set([").Append(string.Join(',', names.Select(JsText.Quote))).Append("])")
+                    .Append(",f:()=>[").Append(string.Join(',', defaults)).Append(']')
+                    .Append(",m:{").Append(string.Join(',', methods)).Append("}};\n");
+            }
+            return output.ToString();
+        }
+
+        /// <summary>A field's literal default, as a dynamic value (a Float boxed).</summary>
+        private static string? FieldDefault(JsModuleContext context, FletValue value) => value.Kind switch
+        {
+            FletValueKind.Integer => JsText.Int(value.AsInteger()),
+            FletValueKind.String => JsText.Quote(value.AsString()),
+            FletValueKind.Bool => value.AsBoolean() ? "true" : "false",
+            FletValueKind.Null => "null",
+            FletValueKind.Float => context.Use("fb") + "(" + JsText.Float(value.AsFloat()) + ")",
+            _ => null
+        };
+
+        /// <summary>
+        /// A method as its class's table holds it: the function itself, or a function taking dynamic arguments that
+        /// checks each against the method's own parameter (FLET2005) and hands a Float parameter a raw number, and
+        /// gives a raw Float result back boxed.
+        /// </summary>
+        private string MethodAdapter(JsModuleContext context, int functionId, TypedFunction function)
+        {
+            FletFunction source = module.Functions[functionId];
+            int count = source.ParameterCount;
+            bool adapted = false;
+            List<string> parameters = [];
+            List<string> arguments = [];
+            for (int index = 0; index < count; index++)
+            {
+                string name = "p" + index.ToString(CultureInfo.InvariantCulture);
+                parameters.Add(name);
+                string argument = name;
+                if (index > 0 && index < source.Parameters.Count)
+                {
+                    FletParameterInfo parameter = source.Parameters[index];
+                    string? typeName = parameter.RuntimeTypeName ?? parameter.TypeName;
+                    if (!parameter.IsReference && typeName is not null && typeName != FletTypeFacts.Any + "?")
+                    {
+                        argument = context.Check(argument, typeName, "FLET2005");
+                        adapted = true;
+                    }
+                }
+                if (index < function.ParameterTypes.Length && IsRawFloat(function.ParameterTypes[index]))
+                {
+                    argument = context.Use("fu") + "(" + argument + ")";
+                    adapted = true;
+                }
+                arguments.Add(argument);
+            }
+            string call = JsFunctionEmitter.FunctionName(functionId) + "(" + string.Join(',', arguments) + ")";
+            if (IsRawFloat(function.ReturnType))
+            {
+                call = context.Use("fb") + "(" + call + ")";
+                adapted = true;
+            }
+            return adapted ? "(" + string.Join(',', parameters) + ")=>" + call : JsFunctionEmitter.FunctionName(functionId);
+        }
+
+        private static bool IsRawFloat(IlValueType type) =>
+            type.IsNumeric && type.NumericType!.CanonicalName is FletTypeFacts.Float or "Float64";
 
         private bool HasErrors => _diagnostics.Any(diagnostic => diagnostic.Severity == FletDiagnosticSeverity.Error);
 

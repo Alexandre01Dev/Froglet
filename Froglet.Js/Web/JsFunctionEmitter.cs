@@ -813,6 +813,24 @@ internal sealed class JsFunctionEmitter
                 Statement(_context.Use("th") + "(" + Dyn(Pop()).Code + ")");
                 _live = false;
                 break;
+            // Classes: an instance is a $O, its class's definition (O<id>: name, the names it is assignable to,
+            // its fields' defaults, its methods) and its fields in an array, as the virtual machine's object is.
+            case OpCode.CreateObject:
+                Push(Call("new " + _context.Use("O") + "(" + _context.Class(instruction.Operand) + ")"));
+                break;
+            case OpCode.GetObjectField:
+                Push(new Val(Pop().Operand + ".f[" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + "]", true, false));
+                break;
+            case OpCode.SetObjectField or OpCode.InitializeObjectField:
+                EmitSetObjectField(pc, instruction);
+                break;
+            case OpCode.CallObjectMethod:
+                EmitObjectMethodCall(pc, instruction);
+                break;
+            // `this.x = …`, `this.x += …`: a reference to the field, its object evaluated once.
+            case OpCode.CreateObjectFieldReference:
+                Push(Call(_context.Use("or") + "(" + Pop().Code + "," + instruction.Operand.ToString(CultureInfo.InvariantCulture) + ")"));
+                break;
             default:
                 throw Unsupported("FLETJS002", WhatIsRefused(instruction.OpCode));
         }
@@ -1009,8 +1027,8 @@ internal sealed class JsFunctionEmitter
         }
         // Two Ints, or anything with a String, a Bool or null, compare as JavaScript primitives; an Int with a value
         // of unknown type may meet a boxed Float of the same value, which $q compares.
-        bool primitive = left is JsKind.String or JsKind.Bool or JsKind.Null ||
-            right is JsKind.String or JsKind.Bool or JsKind.Null ||
+        bool primitive = left is JsKind.String or JsKind.Bool or JsKind.Null or JsKind.Object ||
+            right is JsKind.String or JsKind.Bool or JsKind.Null or JsKind.Object ||
             left == JsKind.Int && right == JsKind.Int;
         if (primitive)
         {
@@ -1120,6 +1138,73 @@ internal sealed class JsFunctionEmitter
     }
 
     internal static string FunctionName(int id) => "f" + id.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// A field stored: the value is checked against the field's type (FLET2403, as the virtual machine checks it)
+    /// unless its static type proves it, and is the instruction's result, as on the virtual machine.
+    /// </summary>
+    private void EmitSetObjectField(int pc, Instruction instruction)
+    {
+        IlValueType receiverType = TypeAt(pc, 1);
+        Val[] values = PopMany(2);
+        string code = Dyn(values[1]).Code;
+        if (ClassOf(receiverType) is { } definition && instruction.Operand < definition.Fields.Count)
+        {
+            FletField field = definition.Fields[instruction.Operand];
+            if (field.IsConst && instruction.OpCode == OpCode.SetObjectField)
+                throw Unsupported("FLETJS002", $"an assignment to the constant field '{field.Name}'");
+            string? typeName = field.RuntimeTypeName ?? field.TypeName;
+            if (typeName is not null && typeName != FletTypeFacts.Any + "?" && !_context.Types.Satisfies(TypeAt(pc, 0), typeName))
+                code = _context.Check(code, typeName, "FLET2403");
+        }
+        Push(Call("(" + values[0].Operand + ".f[" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + "]=" + code + ")"));
+    }
+
+    /// <summary>The class a value of static type <paramref name="type"/> is an instance of, when the type names one.</summary>
+    private FletClass? ClassOf(IlValueType type)
+    {
+        if (!type.IsDynamic || type.DynamicTypeName is not { } name)
+            return null;
+        return _context.Types.ClassNamed(name.EndsWith('?') ? name[..^1] : name);
+    }
+
+    /// <summary>
+    /// A method call. When every class the receiver's static type admits has the same function for the method (it is
+    /// not overridden below that type), the function is called directly, its arguments checked and represented as a
+    /// direct call's are; otherwise the call goes through the receiver's class ($mc), whose table adapts the dynamic
+    /// arguments to the function and checks them against its own parameters, as the virtual machine's dispatch does.
+    /// </summary>
+    private void EmitObjectMethodCall(int pc, Instruction instruction)
+    {
+        string name = ConstantText(instruction.Operand);
+        int count = instruction.Operand2;
+        IlValueType receiverType = TypeAt(pc, count);
+        if (receiverType.IsDynamic && receiverType.DynamicTypeName is { } typeName && !typeName.EndsWith('?'))
+        {
+            int target = -1;
+            bool single = true;
+            foreach (FletClass definition in _module.Classes)
+            {
+                if (definition.IsInterface || definition.IsAbstract || !definition.IsAssignableTo(typeName))
+                    continue;
+                FletMethod? method = definition.FindMethod(name);
+                if (method is null || method.FunctionId < 0)
+                    continue;
+                if (target < 0)
+                    target = method.FunctionId;
+                else if (target != method.FunctionId)
+                    single = false;
+            }
+            if (single && target >= 0 && _context.Functions.ContainsKey(target))
+            {
+                EmitCall(pc, new Instruction(OpCode.CallFlet, target, count + 1, instruction.Span, instruction.SourceIndex));
+                return;
+            }
+        }
+        Val[] values = PopMany(count + 1);
+        Push(Call(_context.Use("mc") + "(" + string.Join(',', new[] { values[0].Code, JsText.Quote(name) }
+            .Concat(values.Skip(1).Select(value => Dyn(value).Code))) + ")"));
+    }
 
     private void EmitMakeRecord(int pc, Instruction instruction)
     {

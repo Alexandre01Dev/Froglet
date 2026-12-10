@@ -183,6 +183,73 @@ public sealed class WebBuildTests
         Assert.Equal("true false 9007199254740992 9007199254740993\n", js.Output);
     }
 
+    /// <summary>
+    /// Classes: fields and their defaults (a Float among them), a constructor, `this.x = …` and `+=`, a method
+    /// overridden below the receiver's static type (dispatched through the receiver's class), a method that is not
+    /// (called directly), `is`, identity equality and an instance kept in a list and a map.
+    /// </summary>
+    [Fact]
+    public async Task Classes_DispatchStoreAndCompareAsTheVirtualMachine() => await AssertSamePrints(
+        """
+        class Shape {
+            var name: String = "shape";
+            var scale: Float = 1.5;
+            var tags: List<String> = [];
+            fun area(): Float { return 0.0; }
+            fun describe(): String { return this.name + " " + str(this.area() * this.scale); }
+            fun grow(by: Float) { this.scale += by; }
+        }
+        class Square extends Shape {
+            var side: Float = 2.0;
+            init(side: Float) {
+                this.name = "square";
+                this.side = side;
+            }
+            override fun area(): Float { return this.side * this.side; }
+        }
+        class Counter {
+            var n: Int = 0;
+            var seen: Map<String, Int> = {};
+            var last: Counter? = null;
+            fun hit(key: String): Int {
+                this.n = this.n + 1;
+                this.seen.set(key, this.n);
+                return this.n;
+            }
+        }
+        export fun main() {
+            var shapes: List<Shape> = [Shape(), Square(3.0)];
+            for (s in shapes) {
+                s.grow(0.5);
+                s.tags.add("x");
+                print(s.describe(), s.tags.length, s is Square);
+            }
+            const c = Counter();
+            c.hit("a");
+            const d = Counter();
+            d.last = c;
+            var byName: Map<String, Counter> = {};
+            byName.set("c", c);
+            print(c.hit("b"), c == c, c == d, d.last == c, c.seen.get("b") ?? -1, byName.length);
+        }
+        """);
+
+    /// <summary>A call through a null receiver fails as the virtual machine's does.</summary>
+    [Fact]
+    public async Task Classes_MethodOfNullFailsAsTheVirtualMachine()
+    {
+        NodeRun js = await RunJsMain(Compile(
+            """
+            class A { fun f(): Int { return 1; } }
+            class B extends A { override fun f(): Int { return 2; } }
+            export fun main() {
+                var list: List<A?> = [B(), null];
+                for (x in list) { print(x?.f() ?? 0); }
+            }
+            """));
+        Assert.Equal("2\n0\n", js.Output);
+    }
+
     [Fact]
     public async Task DivisionByZero_FailsAsTheVirtualMachine() => await AssertSamePrints(
         """
