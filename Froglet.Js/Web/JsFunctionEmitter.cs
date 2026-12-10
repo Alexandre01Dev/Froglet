@@ -1457,6 +1457,7 @@ internal sealed class JsFunctionEmitter
             (JsKind.List, "contains", false, 1) => Call(_context.Use("lc") + "(" + all + ")"),
             (JsKind.List, "indexOf", false, 1) => Call(_context.Use("lx") + "(" + all + ")"),
             (JsKind.List, "clear", false, 0) => Call(_context.Use("lk") + "(" + all + ")"),
+            (JsKind.List, "truncate", false, 1) => Call(_context.Use("lt") + "(" + all + ")"),
             (JsKind.List, "pop", false, 0) => Call(_context.Use("lp") + "(" + all + ")"),
             (JsKind.List, "sort", false, 0 or 1) => Call(_context.Use("lo") + "(" + all + ")"),
             (JsKind.Map, "length", true, 0) => new Val(r + ".size", true, false),

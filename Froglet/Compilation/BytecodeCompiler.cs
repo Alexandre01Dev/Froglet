@@ -4040,6 +4040,8 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpressionCore(CallExpressionSyntax call, string? expectedType)
     {
+        if (TryCompileIteratorChain(call))
+            return;
         if (TryCompileUiCall(call, expectedType))
             return;
         if (TryCompileInferredCollectionConstruction(call))
@@ -5123,6 +5125,8 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateRealTimeCall(CallExpressionSyntax call, HashSet<int> visitedFunctions)
     {
+        if (TryValidateRealTimeChain(call, visitedFunctions))
+            return;
         if (call.Target is NameExpressionSyntax collectionName && TryGetInferredCollectionConstruction(call, out _))
         {
             foreach (ExpressionSyntax argument in call.Arguments)
@@ -6035,6 +6039,7 @@ internal sealed partial class BytecodeCompiler
         GenericConstructionExpressionSyntax construction
             when TryInferExplicitGenericConstructionType(construction, out string explicitType) => explicitType,
         GenericConstructionExpressionSyntax construction => construction.Type.Name,
+        CallExpressionSyntax chainCall when TryInferIteratorChainType(chainCall, out string chainType) => chainType,
         CallExpressionSyntax { Target: NameExpressionSyntax newtypeName }
             when TryResolveNewtype(newtypeName.IdentifierToken.Text, out NewtypeBuilder? newtype) &&
                  newtype is not null => GetVisibleNewtypeName(newtype),

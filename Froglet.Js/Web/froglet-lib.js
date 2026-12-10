@@ -114,6 +114,10 @@ const $lc=(c,x)=>c.some(y=>$q(y,x));
 const $lx=(c,x)=>c.findIndex(y=>$q(y,x));
 //# lk V
 const $lk=c=>{c.length=0;$V(c);return null};
+// List.truncate (FletList.Truncate): drops what is past length; a longer length changes nothing, a negative one is
+// FLET3002.
+//# lt V E
+const $lt=(c,n)=>{if(typeof n!="number"||n<0||!Number.isInteger(n))$E("FLET3002","truncate expects a length from 0 to 2147483591.");if(n<c.length){c.length=n;$V(c)}return null};
 //# lp V E
 const $lp=c=>c.length?($V(c),c.pop()):$E("FLET2507","pop() requires a non-empty List.");
 // List.sort (FletListSort): numbers or Strings in their natural order (FletKeyOrder: numbers exactly, Strings by UTF-16

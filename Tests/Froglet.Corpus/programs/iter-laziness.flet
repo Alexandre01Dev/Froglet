@@ -1,0 +1,41 @@
+// The order a chain runs its functions in: one step through every stage before the next step.
+List<String> log = [];
+fun seen(tag: String, x: Int): Int {
+    log.add("${tag}${x}");
+    return x;
+}
+
+List<Int> xs = [1, 2, 3, 4, 5, 6];
+List<Int> firstTwo = xs.map(x -> seen("m", x)).filter(x -> seen("f", x) % 2 == 0).take(2).collect();
+print(firstTwo, log);
+
+log.clear();
+Bool found = xs.map(x -> seen("m", x)).any(x -> x > 2);
+print(found, log);
+
+log.clear();
+List<Int> rest = xs.skipWhile(x -> seen("s", x) < 3).collect();
+print(rest, log);
+
+log.clear();
+List<Int> none = xs.map(x -> seen("m", x)).take(0).collect();
+print(none, log);
+
+log.clear();
+Int? stop = xs.map(x -> seen("m", x)).takeWhile(x -> x < 3).reduce((a, b) -> a + b);
+print(stop ?? -1, log);
+
+log.clear();
+List<Int> zipped = xs.map(x -> seen("a", x)).zip([10, 20]).map((a, b) -> a + b).collect();
+print(zipped, log);
+
+log.clear();
+List<List<Int>> groups = [[1, 2], [3, 4], [5]];
+List<Int> flat = groups.flatMap(g -> g).map(x -> seen("i", x)).take(3).collect();
+print(flat, log);
+
+Int counted = 0;
+Int evens = range(0, 10).filter(i -> i % 2 == 0).count();
+Int down = range(10, 0, -3).sum();
+print(evens, down, counted);
+print(range(5, 5).sum(), xs.filter(x -> x > 100).min() ?? -1, xs.max() ?? -1);
