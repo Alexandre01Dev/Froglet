@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Froglet : compute fun en WebAssembly</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 24px; background: #0f1115; color: #e6e6e6; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { color: #9aa0a6; margin: 0 0 16px; max-width: 820px; }
+  .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  button { font: inherit; padding: 8px 18px; border-radius: 6px; border: 1px solid #3a3f4b; background: #1c2028; color: #e6e6e6; cursor: pointer; }
+  button:hover { background: #262b36; }
+  button.js { border-color: #d6a400; } button.wasm { border-color: #5b8def; }
+  label { color: #9aa0a6; }
+  input { width: 60px; font: inherit; background: #1c2028; color: #e6e6e6; border: 1px solid #3a3f4b; border-radius: 4px; padding: 4px; }
+  table { border-collapse: collapse; margin-bottom: 14px; }
+  td, th { padding: 4px 14px; text-align: left; border-bottom: 1px solid #262b36; }
+  td.t { font-variant-numeric: tabular-nums; font-weight: 600; }
+  canvas { background: #151820; border-radius: 8px; display: block; }
+  #status { color: #9aa0a6; }
+</style>
+<h1>Froglet&nbsp;: <code>compute fun</code> compilé en WebAssembly</h1>
+<p>Layout par forces d'un graphe de <b id="n">2000</b> nœuds (répulsion O(n²) + ressorts). Le même code Froglet
+tourne soit en JS (<code>layoutJs</code>), soit en WebAssembly (<code>compute fun layout</code>). Chaque bouton
+repart du même graphe, lance les rounds et mesure le temps.</p>
+<div class="bar">
+  <button class="js" id="js">JS</button>
+  <button class="wasm" id="wasm">WASM</button>
+  <label>nœuds <input id="nodes" type="number" value="2000" min="10" max="5000"></label>
+  <label>rounds <input id="rounds" type="number" value="10" min="1" max="200"></label>
+  <span id="status"></span>
+</div>
+<table>
+  <tr><th></th><th>temps</th><th>énergie finale</th></tr>
+  <tr><td>JS</td><td class="t" id="tjs">–</td><td id="ejs">–</td></tr>
+  <tr><td>WASM</td><td class="t" id="twasm">–</td><td id="ewasm">–</td></tr>
+  <tr><td>gain</td><td class="t" id="gain">–</td><td id="same">–</td></tr>
+</table>
+<canvas id="c" width="760" height="560"></canvas>
+<script type="module">
+import * as g from './graph.js';
+const $ = id => document.getElementById(id);
+const times = {}, energies = {};
+if (typeof WebAssembly !== 'object') $('status').textContent = 'WebAssembly absent : la version wasm retombe sur JS.';
+
+function draw(color) {
+  const c = $('c'), ctx = c.getContext('2d'), n = g.count(), m = g.edges();
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const px = new Float64Array(n), py = new Float64Array(n);
+  for (let i = 0; i < n; i++) { px[i] = g.x(i); py[i] = g.y(i);
+    minX = Math.min(minX, px[i]); maxX = Math.max(maxX, px[i]); minY = Math.min(minY, py[i]); maxY = Math.max(maxY, py[i]); }
+  const s = Math.min((c.width - 40) / (maxX - minX || 1), (c.height - 40) / (maxY - minY || 1));
+  const X = v => 20 + (v - minX) * s, Y = v => 20 + (v - minY) * s;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = 'rgba(160,170,190,0.18)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let e = 0; e < m; e++) { const a = g.edgeA(e), b = g.edgeB(e); ctx.moveTo(X(px[a]), Y(py[a])); ctx.lineTo(X(px[b]), Y(py[b])); }
+  ctx.stroke();
+  ctx.fillStyle = color;
+  for (let i = 0; i < n; i++) ctx.fillRect(X(px[i]) - 1.5, Y(py[i]) - 1.5, 3, 3);
+}
+
+function run(kind) {
+  const n = +$('nodes').value, rounds = +$('rounds').value;
+  $('n').textContent = n;
+  $('status').textContent = `${kind.toUpperCase()} : calcul en cours…`;
+  setTimeout(() => {
+    g.reset(n);
+    const t = performance.now();
+    const energy = g.step(rounds, kind === 'wasm');
+    times[kind] = performance.now() - t; energies[kind] = energy;
+    $('t' + kind).textContent = times[kind].toFixed(0) + ' ms';
+    $('e' + kind).textContent = energy.toPrecision(10);
+    if (times.js && times.wasm) {
+      $('gain').textContent = '× ' + (times.js / times.wasm).toFixed(1);
+      $('same').textContent = energies.js === energies.wasm ? 'résultats identiques' : 'résultats différents (autres paramètres ?)';
+    }
+    $('status').textContent = `${kind.toUpperCase()} : ${n} nœuds, ${rounds} rounds`;
+    draw(kind === 'wasm' ? '#5b8def' : '#d6a400');
+  }, 30);
+}
+$('js').onclick = () => run('js');
+$('wasm').onclick = () => run('wasm');
+g.reset(+$('nodes').value); draw('#888');
+</script>
+</html>
