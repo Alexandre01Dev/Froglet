@@ -491,6 +491,9 @@ public sealed class FrogNativeInstaller
             if (File.Exists(cached))
             {
                 File.Copy(cached, Path.Combine(staging, Path.GetFileName(output)), overwrite: true);
+                // A DLL's import library, when the build left one (FrogNativeBuilder, cargo with MSVC).
+                if (File.Exists(cached + ".lib"))
+                    File.Copy(cached + ".lib", Path.Combine(staging, Path.GetFileName(output) + ".lib"), overwrite: true);
                 Promote(staging, Path.GetDirectoryName(output)!);
                 Outcomes.Add(new FrogNativeOutcome(library.Owner, library.Library, FrogNativeOrigin.FromBuildCache, output,
                     "from the build cache, same sources and tools"));
@@ -500,6 +503,8 @@ public sealed class FrogNativeInstaller
             _request.Progress?.Report(FrogPhase.Install, 0.97, $"building {library.Library} with {plan.Tool.Name}");
             FrogNativeBuildResult result = await builder.BuildAsync(request, plan, staging, cancellationToken).ConfigureAwait(false);
             StoreInBuildCache(result.StagedFile, cached);
+            if (File.Exists(result.StagedFile + ".lib"))
+                StoreInBuildCache(result.StagedFile + ".lib", cached + ".lib");
             Promote(staging, Path.GetDirectoryName(output)!);
             Warnings.AddRange(result.Warnings.Select(warning => $"{library.Display} ({library.Library}): {warning}"));
             Outcomes.Add(new FrogNativeOutcome(library.Owner, library.Library,

@@ -1,0 +1,938 @@
+/// canon.text — text and bytes in plain Froglet: [`StringBuilder`], [`StringView`] (a slice of UTF-8 bytes,
+/// taken without copying), splitting and joining, `format`, integers to and from text, Base64 and hexadecimal.
+///
+/// Nothing here reaches the system: the module runs wherever Froglet runs. Floating-point text, which needs a
+/// correctly rounded conversion, is in `canon.text.number`.
+///
+/// Indexes: a `String` is indexed by UTF-16 code unit, as `length` and `substring` are; a [`StringView`] by byte of
+/// its UTF-8 form. A scanner (a lexer, a parser of a file format) works on a `StringView`.
+
+/// Why a text could not be read as what was asked.
+export enum TextError {
+    /// There was nothing to read.
+    Empty,
+    /// The byte at this position (of the UTF-8 form) is not allowed there.
+    InvalidAt(Int),
+    /// The number does not fit in an `Int`.
+    Overflow,
+    /// The input's length is not one the format allows (Base64 without its padding, an odd hexadecimal length).
+    BadLength(Int)
+}
+
+/// The text of a [`TextError`], for a person.
+///
+/// ```froglet
+/// print(describeError(TextError.InvalidAt(3)));   // invalid character at byte 3
+/// ```
+export fun describeError(error: TextError): String {
+    return match (error) {
+        TextError.Empty => "empty text",
+        TextError.InvalidAt(position) => "invalid character at byte ${position}",
+        TextError.Overflow => "the number does not fit in an Int",
+        TextError.BadLength(length) => "a length of ${length} is not allowed here"
+    };
+}
+
+/// The smallest Int, -2^63: a function, because a constant is a single literal and this one is not.
+fun minInt(): Int {
+    return -9223372036854775807 - 1;
+}
+
+// ---------------------------------------------------------------------------------------------- StringBuilder
+
+/// Builds a String piece by piece in time proportional to its length, where `a = a + b` in a loop copies the
+/// whole text each time.
+///
+/// ```froglet
+/// var builder = StringBuilder();
+/// builder.append("frog").appendChar(32).appendInt(42);
+/// print(builder.toString());   // frog 42
+/// ```
+export class StringBuilder {
+    var parts: List<String> = [];
+    var count: Int = 0;
+
+    /// Appends the text.
+    fun append(text: String): StringBuilder {
+        if (text.length > 0) {
+            this.parts.add(text);
+            this.count = this.count + text.length;
+        }
+        return this;
+    }
+
+    /// Appends one Unicode character, given by its code point (`65` is `A`). A value outside Unicode, or a lone
+    /// surrogate, appends U+FFFD.
+    fun appendChar(codePoint: Int): StringBuilder {
+        return this.append(fromCodePoint(codePoint));
+    }
+
+    /// Appends the decimal text of an integer.
+    fun appendInt(value: Int): StringBuilder {
+        return this.append(str(value));
+    }
+
+    /// Appends a number as `print` shows it.
+    fun appendFloat(value: Float): StringBuilder {
+        return this.append(str(value));
+    }
+
+    /// Appends a value as `print` shows it.
+    fun appendValue(value: Any?): StringBuilder {
+        if (value == null) {
+            return this.append("null");
+        }
+        return this.append(str(value));
+    }
+
+    /// Appends the text, then a line feed.
+    fun appendLine(text: String = ""): StringBuilder {
+        this.append(text);
+        return this.append("\n");
+    }
+
+    /// The length of what was appended, in UTF-16 code units (as `String.length`).
+    fun length(): Int {
+        return this.count;
+    }
+
+    fun isEmpty(): Bool {
+        return this.count == 0;
+    }
+
+    /// Forgets what was appended.
+    fun clear() {
+        this.parts.clear();
+        this.count = 0;
+    }
+
+    /// The text built so far. The builder keeps it, as one piece, and can go on.
+    fun toString(): String {
+        if (this.parts.length == 0) {
+            return "";
+        }
+        if (this.parts.length > 1) {
+            String whole = this.parts.join("");
+            this.parts.clear();
+            this.parts.add(whole);
+        }
+        return this.parts[0];
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ characters
+
+/// The character at `index` (a UTF-16 code unit, as `substring` counts) as a one-unit String; `null` outside
+/// the text. A character outside the Basic Multilingual Plane takes two units.
+///
+/// ```froglet
+/// print(charAt("frog", 1), charAt("frog", 9));   // r null
+/// ```
+export fun charAt(text: String, index: Int): String? {
+    if (index < 0 || index >= text.length) {
+        return null;
+    }
+    return text.substring(index, 1);
+}
+
+/// The byte at `index` of the text's UTF-8 form, or -1 outside it. It encodes the whole text each call: to scan
+/// a text byte by byte, take a [`StringView`] once.
+///
+/// ```froglet
+/// print(byteAt("é", 0), byteAt("é", 1), byteAt("é", 2));   // 195 169 -1
+/// ```
+export fun byteAt(text: String, index: Int): Int {
+    List<UInt8> bytes = toUtf8(text);
+    if (index < 0 || index >= bytes.length) {
+        return -1;
+    }
+    return bytes[index];
+}
+
+/// The String of one Unicode code point; U+FFFD for a value outside Unicode or a surrogate.
+///
+/// ```froglet
+/// print(fromCodePoint(70), fromCodePoint(128056));   // F 🐸
+/// ```
+export fun fromCodePoint(codePoint: Int): String {
+    return fromUtf8(encodeCodePoint(codePoint));
+}
+
+/// The UTF-8 bytes of one code point; those of U+FFFD for a value outside Unicode or a surrogate.
+export fun encodeCodePoint(codePoint: Int): List<UInt8> {
+    Int value = codePoint;
+    if (value < 0 || value > 1114111 || (value >= 55296 && value <= 57343)) {
+        value = 65533;
+    }
+    List<UInt8> bytes = [];
+    if (value < 128) {
+        UInt8 one = value;
+        bytes.add(one);
+    } else if (value < 2048) {
+        UInt8 first = 192 + value / 64;
+        UInt8 second = 128 + value % 64;
+        bytes.add(first);
+        bytes.add(second);
+    } else if (value < 65536) {
+        UInt8 first = 224 + value / 4096;
+        UInt8 second = 128 + (value / 64) % 64;
+        UInt8 third = 128 + value % 64;
+        bytes.add(first);
+        bytes.add(second);
+        bytes.add(third);
+    } else {
+        UInt8 first = 240 + value / 262144;
+        UInt8 second = 128 + (value / 4096) % 64;
+        UInt8 third = 128 + (value / 64) % 64;
+        UInt8 fourth = 128 + value % 64;
+        bytes.add(first);
+        bytes.add(second);
+        bytes.add(third);
+        bytes.add(fourth);
+    }
+    return bytes;
+}
+
+/// Whether the byte is an ASCII digit, `0` to `9`.
+export fun isDigit(byte: Int): Bool {
+    return byte >= 48 && byte <= 57;
+}
+
+/// Whether the byte is an ASCII letter.
+export fun isLetter(byte: Int): Bool {
+    return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122);
+}
+
+/// Whether the byte is ASCII white space: space, tab, line feed, carriage return, vertical tab or form feed.
+export fun isSpace(byte: Int): Bool {
+    return byte == 32 || (byte >= 9 && byte <= 13);
+}
+
+// ------------------------------------------------------------------------------------------------ StringView
+
+/// A slice of a text's UTF-8 bytes: `slice`, `trim` and `split` give new views of the same bytes, never a copy.
+/// `toString` copies the slice out as a String. The bytes are shared, so a view is read-only by contract.
+///
+/// ```froglet
+/// var view = StringView.of("  let x = 42;  ").trim();
+/// print(view.toString(), view.length(), view.byteAt(0));   // let x = 42; 11 108
+/// print(view.slice(8, 10).parseInt());                       // Ok(42)
+/// ```
+export class StringView {
+    var bytes: List<UInt8> = [];
+    var start: Int = 0;
+    var end: Int = 0;
+
+    /// A view of all of `text`'s UTF-8 bytes (encoded once).
+    static fun of(text: String): StringView {
+        return StringView.ofBytes(toUtf8(text));
+    }
+
+    /// A view of `bytes`, which it shares: the caller does not change them afterwards.
+    static fun ofBytes(bytes: List<UInt8>): StringView {
+        var view = StringView();
+        view.bytes = bytes;
+        view.start = 0;
+        view.end = bytes.length;
+        return view;
+    }
+
+    /// Its length in bytes.
+    fun length(): Int {
+        return this.end - this.start;
+    }
+
+    fun isEmpty(): Bool {
+        return this.end == this.start;
+    }
+
+    /// The byte at `index`, or -1 outside the view.
+    fun byteAt(index: Int): Int {
+        if (index < 0 || index >= this.end - this.start) {
+            return -1;
+        }
+        return this.bytes[this.start + index];
+    }
+
+    /// The view from `from` (included) to `to` (excluded), both clamped to the view; no copy.
+    fun slice(from: Int, to: Int): StringView {
+        Int length = this.end - this.start;
+        Int low = if (from < 0) 0 else (if (from > length) length else from);
+        Int high = if (to < low) low else (if (to > length) length else to);
+        var view = StringView();
+        view.bytes = this.bytes;
+        view.start = this.start + low;
+        view.end = this.start + high;
+        return view;
+    }
+
+    /// The view from `from` to its end.
+    fun from(from: Int): StringView {
+        return this.slice(from, this.end - this.start);
+    }
+
+    /// The bytes of the view, copied.
+    fun toBytes(): List<UInt8> {
+        return this.bytes[this.start:this.end];
+    }
+
+    /// The view as a String (decoded from UTF-8; an ill-formed sequence becomes U+FFFD).
+    fun toString(): String {
+        if (this.start == 0 && this.end == this.bytes.length) {
+            return fromUtf8(this.bytes);
+        }
+        return fromUtf8(this.bytes[this.start:this.end]);
+    }
+
+    /// Whether the view holds exactly these bytes.
+    fun equalsView(other: StringView): Bool {
+        Int length = this.end - this.start;
+        if (length != other.end - other.start) {
+            return false;
+        }
+        Int index = 0;
+        while (index < length) {
+            if (this.bytes[this.start + index] != other.bytes[other.start + index]) {
+                return false;
+            }
+            index = index + 1;
+        }
+        return true;
+    }
+
+    /// Whether the view holds exactly the UTF-8 form of `text`.
+    fun equalsText(text: String): Bool {
+        return this.equalsView(StringView.of(text));
+    }
+
+    fun startsWith(prefix: String): Bool {
+        var other = StringView.of(prefix);
+        Int length = other.length();
+        return length <= this.length() && this.slice(0, length).equalsView(other);
+    }
+
+    fun endsWith(suffix: String): Bool {
+        var other = StringView.of(suffix);
+        Int length = this.length();
+        return other.length() <= length && this.slice(length - other.length(), length).equalsView(other);
+    }
+
+    /// The position of the first byte `byte` at or after `from`, or -1.
+    fun indexOfByte(byte: Int, from: Int = 0): Int {
+        Int index = this.start + (if (from < 0) 0 else from);
+        while (index < this.end) {
+            if (this.bytes[index] == byte) {
+                return index - this.start;
+            }
+            index = index + 1;
+        }
+        return -1;
+    }
+
+    /// The position of the first occurrence of `search` at or after `from`, or -1. An empty search is found at
+    /// `from`.
+    fun indexOf(search: String, from: Int = 0): Int {
+        List<UInt8> needle = toUtf8(search);
+        Int needleLength = needle.length;
+        Int length = this.end - this.start;
+        Int position = if (from < 0) 0 else from;
+        if (needleLength == 0) {
+            return if (position <= length) position else -1;
+        }
+        UInt8 first = needle[0];
+        while (position + needleLength <= length) {
+            if (this.bytes[this.start + position] == first) {
+                Int matched = 1;
+                while (matched < needleLength && this.bytes[this.start + position + matched] == needle[matched]) {
+                    matched = matched + 1;
+                }
+                if (matched == needleLength) {
+                    return position;
+                }
+            }
+            position = position + 1;
+        }
+        return -1;
+    }
+
+    /// Whether the view holds `search`.
+    fun contains(search: String): Bool {
+        return this.indexOf(search) >= 0;
+    }
+
+    /// The view without its leading and trailing ASCII white space.
+    fun trim(): StringView {
+        Int low = this.start;
+        Int high = this.end;
+        while (low < high && isSpace(this.bytes[low])) {
+            low = low + 1;
+        }
+        while (high > low && isSpace(this.bytes[high - 1])) {
+            high = high - 1;
+        }
+        return this.slice(low - this.start, high - this.start);
+    }
+
+    /// The parts between each occurrence of `separator` (a non-empty text): `"a,,b"` gives three parts, the
+    /// middle one empty.
+    fun split(separator: String): List<StringView> {
+        List<StringView> parts = [];
+        Int separatorLength = toUtf8(separator).length;
+        if (separatorLength == 0) {
+            parts.add(this);
+            return parts;
+        }
+        Int position = 0;
+        Int found = this.indexOf(separator, 0);
+        while (found >= 0) {
+            parts.add(this.slice(position, found));
+            position = found + separatorLength;
+            found = this.indexOf(separator, position);
+        }
+        parts.add(this.slice(position, this.length()));
+        return parts;
+    }
+
+    /// The lines of the view, without their `\n` or `\r\n`; a final line end does not start an empty line.
+    fun lines(): List<StringView> {
+        List<StringView> result = [];
+        Int length = this.end - this.start;
+        Int lineStart = 0;
+        Int index = 0;
+        while (index < length) {
+            if (this.bytes[this.start + index] == 10) {
+                Int lineEnd = index;
+                if (lineEnd > lineStart && this.bytes[this.start + lineEnd - 1] == 13) {
+                    lineEnd = lineEnd - 1;
+                }
+                result.add(this.slice(lineStart, lineEnd));
+                lineStart = index + 1;
+            }
+            index = index + 1;
+        }
+        if (lineStart < length) {
+            Int lineEnd = length;
+            if (this.bytes[this.start + lineEnd - 1] == 13) {
+                lineEnd = lineEnd - 1;
+            }
+            result.add(this.slice(lineStart, lineEnd));
+        }
+        return result;
+    }
+
+    /// The code point that starts at byte `index`, or -1 outside the view. A byte that does not start a
+    /// well-formed sequence is U+FFFD, one byte long ([`codePointLength`]).
+    fun codePointAt(index: Int): Int {
+        Int length = this.codePointLength(index);
+        if (length == 0) {
+            return -1;
+        }
+        Int first = this.bytes[this.start + index];
+        if (length == 1) {
+            return if (first < 128) first else 65533;
+        }
+        Int value = if (length == 2) first % 32 else (if (length == 3) first % 16 else first % 8);
+        Int offset = 1;
+        while (offset < length) {
+            value = value * 64 + this.bytes[this.start + index + offset] % 64;
+            offset = offset + 1;
+        }
+        return value;
+    }
+
+    /// How many bytes the code point at `index` takes: 1 to 4, 1 for a byte that does not start a well-formed
+    /// sequence, 0 outside the view.
+    fun codePointLength(index: Int): Int {
+        Int length = this.end - this.start;
+        if (index < 0 || index >= length) {
+            return 0;
+        }
+        Int first = this.bytes[this.start + index];
+        Int expected = 0;
+        if (first < 128) {
+            expected = 1;
+        } else if (first < 194) {
+            expected = 0;
+        } else if (first < 224) {
+            expected = 2;
+        } else if (first < 240) {
+            expected = 3;
+        } else if (first < 245) {
+            expected = 4;
+        }
+        if (expected <= 1) {
+            return 1;
+        }
+        if (index + expected > length) {
+            return 1;
+        }
+        Int second = this.bytes[this.start + index + 1];
+        Int low = 128;
+        Int high = 191;
+        if (first == 224) {
+            low = 160;
+        } else if (first == 237) {
+            high = 159;
+        } else if (first == 240) {
+            low = 144;
+        } else if (first == 244) {
+            high = 143;
+        }
+        if (second < low || second > high) {
+            return 1;
+        }
+        Int offset = 2;
+        while (offset < expected) {
+            Int next = this.bytes[this.start + index + offset];
+            if (next < 128 || next > 191) {
+                return 1;
+            }
+            offset = offset + 1;
+        }
+        return expected;
+    }
+
+    /// The view read as a decimal integer ([`parseIntBytes`]).
+    fun parseInt(radix: Int = 10): Result<Int, TextError> {
+        return parseIntBytes(this.bytes, this.start, this.end, radix);
+    }
+}
+
+// ----------------------------------------------------------------------------------------------- split, join
+
+/// The parts of `text` between each occurrence of `separator`. An empty separator gives the text whole.
+///
+/// ```froglet
+/// print(split("a,b,,c", ","));   // [a, b, , c]
+/// ```
+export fun split(text: String, separator: String): List<String> {
+    List<String> parts = [];
+    for (part in StringView.of(text).split(separator)) {
+        parts.add(part.toString());
+    }
+    return parts;
+}
+
+/// The lines of `text`, without their `\n` or `\r\n`; a final line end does not start an empty line.
+///
+/// ```froglet
+/// print(lines("one\r\ntwo\n"));   // [one, two]
+/// ```
+export fun lines(text: String): List<String> {
+    List<String> result = [];
+    for (line in StringView.of(text).lines()) {
+        result.add(line.toString());
+    }
+    return result;
+}
+
+/// The texts with `separator` between each two.
+///
+/// ```froglet
+/// print(join(["a", "b", "c"], ", "));   // a, b, c
+/// ```
+export fun join(parts: List<String>, separator: String = ""): String {
+    return parts.join(separator);
+}
+
+/// Orders two strings by their UTF-8 bytes, which is the order of their code points: negative when `left` comes
+/// first, 0 when they are equal, positive when `right` comes first. A prefix comes before the longer string. Not a
+/// language-aware collation: `"Z"` comes before `"a"`. Froglet's `<` takes numbers only, so this is what
+/// `list.sort(fun(a: String, b: String): Int { return compare(a, b); })` uses.
+///
+/// ```froglet
+/// print(compare("abc", "abd"), compare("ab", "abc"), compare("é", "z"), compare("x", "x"));   // -1 -1 1 0
+/// ```
+export fun compare(left: String, right: String): Int {
+    if (left == right) {
+        return 0;
+    }
+    List<UInt8> a = toUtf8(left);
+    List<UInt8> b = toUtf8(right);
+    Int shorter = if (a.length < b.length) a.length else b.length;
+    Int index = 0;
+    while (index < shorter) {
+        if (a[index] != b[index]) {
+            return if (a[index] < b[index]) -1 else 1;
+        }
+        index = index + 1;
+    }
+    return if (a.length < b.length) -1 else 1;
+}
+
+/// `text` written `count` times.
+export fun repeat(text: String, count: Int): String {
+    var builder = StringBuilder();
+    Int index = 0;
+    while (index < count) {
+        builder.append(text);
+        index = index + 1;
+    }
+    return builder.toString();
+}
+
+/// `text` with `fill` added before it until it is `width` UTF-16 units long.
+///
+/// ```froglet
+/// print(padStart("7", 3, "0"), padEnd("ab", 4, "."));   // 007 ab..
+/// ```
+export fun padStart(text: String, width: Int, fill: String = " "): String {
+    if (text.length >= width || fill.length == 0) {
+        return text;
+    }
+    return repeat(fill, (width - text.length + fill.length - 1) / fill.length).substring(0, width - text.length) + text;
+}
+
+/// `text` with `fill` added after it until it is `width` UTF-16 units long.
+export fun padEnd(text: String, width: Int, fill: String = " "): String {
+    if (text.length >= width || fill.length == 0) {
+        return text;
+    }
+    return text + repeat(fill, (width - text.length + fill.length - 1) / fill.length).substring(0, width - text.length);
+}
+
+/// `template` with each `{}` replaced by the next value, and `{0}`, `{1}`… by that value; `{{` and `}}` write a
+/// brace. Values are shown as `print` shows them. A placeholder without a value stays as written.
+///
+/// ```froglet
+/// print(format("{} has {} frogs, {0}!", ["Lily", 12]));   // Lily has 12 frogs, Lily!
+/// ```
+export fun format(template: String, values: ReadList<Any?>): String {
+    var builder = StringBuilder();
+    var view = StringView.of(template);
+    Int length = view.length();
+    Int index = 0;
+    Int literalStart = 0;
+    Int next = 0;
+    while (index < length) {
+        Int byte = view.byteAt(index);
+        if (byte == 123 && view.byteAt(index + 1) == 123) {
+            builder.append(view.slice(literalStart, index + 1).toString());
+            index = index + 2;
+            literalStart = index;
+        } else if (byte == 125 && view.byteAt(index + 1) == 125) {
+            builder.append(view.slice(literalStart, index + 1).toString());
+            index = index + 2;
+            literalStart = index;
+        } else if (byte == 123) {
+            Int close = view.indexOfByte(125, index + 1);
+            if (close < 0) {
+                index = length;
+            } else {
+                var inside = view.slice(index + 1, close);
+                Int position = -1;
+                if (inside.isEmpty()) {
+                    position = next;
+                    next = next + 1;
+                } else {
+                    match (inside.parseInt()) {
+                        Ok(number) => { position = number; },
+                        Err(_) => { position = -1; }
+                    }
+                }
+                if (position >= 0 && position < values.length) {
+                    builder.append(view.slice(literalStart, index).toString());
+                    builder.appendValue(values[position]);
+                    literalStart = close + 1;
+                }
+                index = close + 1;
+            }
+        } else {
+            index = index + 1;
+        }
+    }
+    builder.append(view.slice(literalStart, length).toString());
+    return builder.toString();
+}
+
+// -------------------------------------------------------------------------------------------------- integers
+
+/// The digit value of a byte in bases up to 36 (`0`–`9`, then `a`–`z` or `A`–`Z`), or -1.
+fun digitValue(byte: Int): Int {
+    if (byte >= 48 && byte <= 57) {
+        return byte - 48;
+    }
+    if (byte >= 97 && byte <= 122) {
+        return byte - 87;
+    }
+    if (byte >= 65 && byte <= 90) {
+        return byte - 55;
+    }
+    return -1;
+}
+
+/// Reads `bytes[start:end]` as an integer in `radix` (2 to 36): an optional `+` or `-`, then at least one digit,
+/// nothing else — no space, no prefix such as `0x`, no `_`. Every Int is accepted, `-9223372036854775808`
+/// included.
+export fun parseIntBytes(bytes: List<UInt8>, start: Int, end: Int, radix: Int = 10): Result<Int, TextError> {
+    if (radix < 2 || radix > 36) {
+        throw Error("CANON_RADIX", "a radix is 2 to 36, not ${radix}");
+    }
+    if (start >= end) {
+        return Err(TextError.Empty);
+    }
+    Int index = start;
+    Bool negative = false;
+    Int first = bytes[index];
+    if (first == 45 || first == 43) {
+        negative = first == 45;
+        index = index + 1;
+        if (index == end) {
+            return Err(TextError.InvalidAt(index - start));
+        }
+    }
+    // Accumulated as a negative number, whose range is one larger, so the smallest Int reads too.
+    Int value = 0;
+    Int smallest = minInt();
+    while (index < end) {
+        Int digit = digitValue(bytes[index]);
+        if (digit < 0 || digit >= radix) {
+            return Err(TextError.InvalidAt(index - start));
+        }
+        if (value < (smallest + digit) / radix) {
+            return Err(TextError.Overflow);
+        }
+        value = value * radix - digit;
+        index = index + 1;
+    }
+    if (negative) {
+        return Ok(value);
+    }
+    if (value == smallest) {
+        return Err(TextError.Overflow);
+    }
+    return Ok(-value);
+}
+
+/// Reads `text` as an integer ([`parseIntBytes`]).
+///
+/// ```froglet
+/// print(parseInt("-42"), parseInt("ff", 16), parseInt("4x"));   // Ok(-42) Ok(255) Err(InvalidAt(1))
+/// ```
+export fun parseInt(text: String, radix: Int = 10): Result<Int, TextError> {
+    List<UInt8> bytes = toUtf8(text);
+    return parseIntBytes(bytes, 0, bytes.length, radix);
+}
+
+/// Reads `text` as an integer, or `null` when it is not one.
+///
+/// ```froglet
+/// print(parseIntOrNull("12"), parseIntOrNull("twelve"));   // 12 null
+/// ```
+export fun parseIntOrNull(text: String, radix: Int = 10): Int? {
+    return match (parseInt(text, radix)) {
+        Ok(value) => value,
+        Err(_) => null
+    };
+}
+
+/// The text of `value` in `radix` (2 to 36), with lowercase letters past 9 and `-` before a negative value.
+///
+/// ```froglet
+/// print(intToString(255, 16), intToString(-5, 2), intToString(0));   // ff -101 0
+/// ```
+export fun intToString(value: Int, radix: Int = 10): String {
+    if (radix < 2 || radix > 36) {
+        throw Error("CANON_RADIX", "a radix is 2 to 36, not ${radix}");
+    }
+    if (radix == 10) {
+        return str(value);
+    }
+    if (value == 0) {
+        return "0";
+    }
+    List<UInt8> digits = [];
+    // Kept negative, so the smallest Int converts too.
+    Int rest = if (value > 0) -value else value;
+    while (rest != 0) {
+        Int digit = -(rest % radix);
+        UInt8 byte = if (digit < 10) 48 + digit else 87 + digit;
+        digits.add(byte);
+        rest = rest / radix;
+    }
+    if (value < 0) {
+        UInt8 minus = 45;
+        digits.add(minus);
+    }
+    List<UInt8> ordered = [];
+    Int index = digits.length - 1;
+    while (index >= 0) {
+        ordered.add(digits[index]);
+        index = index - 1;
+    }
+    return fromUtf8(ordered);
+}
+
+// -------------------------------------------------------------------------------------- Base64, hexadecimal
+
+fun base64Byte(value: Int, urlSafe: Bool): UInt8 {
+    if (value < 26) {
+        UInt8 upper = 65 + value;
+        return upper;
+    }
+    if (value < 52) {
+        UInt8 lower = 71 + value;
+        return lower;
+    }
+    if (value < 62) {
+        UInt8 digit = value - 4;
+        return digit;
+    }
+    UInt8 last = if (value == 62) (if (urlSafe) 45 else 43) else (if (urlSafe) 95 else 47);
+    return last;
+}
+
+/// The Base64 text of `bytes` (RFC 4648 §4, with `=` padding), or its URL-safe alphabet (§5, `-` and `_`,
+/// without padding) when `urlSafe`.
+///
+/// ```froglet
+/// print(base64Encode(toUtf8("frog")), base64Encode([251, 255], true));   // ZnJvZw== -_8
+/// ```
+export fun base64Encode(bytes: List<UInt8>, urlSafe: Bool = false): String {
+    List<UInt8> out = [];
+    Int length = bytes.length;
+    Int index = 0;
+    while (index + 2 < length) {
+        Int group = bytes[index] * 65536 + bytes[index + 1] * 256 + bytes[index + 2];
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        out.add(base64Byte((group / 64) % 64, urlSafe));
+        out.add(base64Byte(group % 64, urlSafe));
+        index = index + 3;
+    }
+    Int left = length - index;
+    UInt8 pad = 61;
+    if (left == 1) {
+        Int group = bytes[index] * 65536;
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        if (!urlSafe) {
+            out.add(pad);
+            out.add(pad);
+        }
+    } else if (left == 2) {
+        Int group = bytes[index] * 65536 + bytes[index + 1] * 256;
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        out.add(base64Byte((group / 64) % 64, urlSafe));
+        if (!urlSafe) {
+            out.add(pad);
+        }
+    }
+    return fromUtf8(out);
+}
+
+fun base64Value(byte: Int): Int {
+    if (byte >= 65 && byte <= 90) {
+        return byte - 65;
+    }
+    if (byte >= 97 && byte <= 122) {
+        return byte - 71;
+    }
+    if (byte >= 48 && byte <= 57) {
+        return byte + 4;
+    }
+    if (byte == 43 || byte == 45) {
+        return 62;
+    }
+    if (byte == 47 || byte == 95) {
+        return 63;
+    }
+    return -1;
+}
+
+/// The bytes of a Base64 text, in either alphabet, with or without its `=` padding. Spaces and line ends are
+/// not allowed: trim or join the text first.
+///
+/// ```froglet
+/// print(base64Decode("ZnJvZw=="));   // Ok([102, 114, 111, 103])
+/// ```
+export fun base64Decode(text: String): Result<List<UInt8>, TextError> {
+    List<UInt8> input = toUtf8(text);
+    Int length = input.length;
+    while (length > 0 && input[length - 1] == 61) {
+        length = length - 1;
+    }
+    if (input.length - length > 2 || length % 4 == 1) {
+        return Err(TextError.BadLength(input.length));
+    }
+    List<UInt8> out = [];
+    Int index = 0;
+    Int group = 0;
+    Int filled = 0;
+    while (index < length) {
+        Int value = base64Value(input[index]);
+        if (value < 0) {
+            return Err(TextError.InvalidAt(index));
+        }
+        group = group * 64 + value;
+        filled = filled + 1;
+        if (filled == 4) {
+            UInt8 first = group / 65536;
+            UInt8 second = (group / 256) % 256;
+            UInt8 third = group % 256;
+            out.add(first);
+            out.add(second);
+            out.add(third);
+            group = 0;
+            filled = 0;
+        }
+        index = index + 1;
+    }
+    if (filled == 2) {
+        UInt8 first = group / 16;
+        out.add(first);
+    } else if (filled == 3) {
+        UInt8 first = group / 1024;
+        UInt8 second = (group / 4) % 256;
+        out.add(first);
+        out.add(second);
+    }
+    return Ok(out);
+}
+
+/// The hexadecimal text of `bytes`, two lowercase digits per byte.
+///
+/// ```froglet
+/// print(hexEncode([0, 15, 255]));   // 000fff
+/// ```
+export fun hexEncode(bytes: List<UInt8>): String {
+    List<UInt8> out = [];
+    for (byte in bytes) {
+        Int high = byte / 16;
+        Int low = byte % 16;
+        UInt8 first = if (high < 10) 48 + high else 87 + high;
+        UInt8 second = if (low < 10) 48 + low else 87 + low;
+        out.add(first);
+        out.add(second);
+    }
+    return fromUtf8(out);
+}
+
+/// The bytes of a hexadecimal text, in either case; its length is even.
+///
+/// ```froglet
+/// print(hexDecode("00FfA0"));   // Ok([0, 255, 160])
+/// ```
+export fun hexDecode(text: String): Result<List<UInt8>, TextError> {
+    List<UInt8> input = toUtf8(text);
+    if (input.length % 2 != 0) {
+        return Err(TextError.BadLength(input.length));
+    }
+    List<UInt8> out = [];
+    Int index = 0;
+    while (index < input.length) {
+        Int high = digitValue(input[index]);
+        if (high < 0 || high > 15) {
+            return Err(TextError.InvalidAt(index));
+        }
+        Int low = digitValue(input[index + 1]);
+        if (low < 0 || low > 15) {
+            return Err(TextError.InvalidAt(index + 1));
+        }
+        UInt8 byte = high * 16 + low;
+        out.add(byte);
+        index = index + 2;
+    }
+    return Ok(out);
+}

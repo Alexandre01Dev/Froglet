@@ -1,0 +1,14 @@
+// project.pad — canon.cli, command-line arguments.
+project canon.cli {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's command-line arguments: flags, options, positional and rest arguments, sub-commands, generated help, precise errors"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "cli", "arguments", "options", "help"]
+
+    include std
+
+    dependencies {
+        canon.text = "^0.1.0"
+    }
+}

@@ -162,13 +162,17 @@ internal sealed class ForeignLibraryHarness
             [
                 "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
                 .. ForeignToolchains.SanitizerArguments, "-DFROGLET_TRACK_ALLOCATIONS",
+                // The MSVC headers mark getenv and its kind deprecated, which -Werror would make fatal.
+                .. (OperatingSystem.IsWindows() ? (string[])["-D_CRT_SECURE_NO_WARNINGS"] : []),
                 "-I", work,
                 Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"),
                 "-o", binary
             ];
             IReadOnlyList<string> linked = NativeLinkArguments ?? Host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries);
             arguments.AddRange(linked);
-            arguments.Add("-lm");
+            // libm is part of the C library with MSVC, which has no m.lib; MinGW and the Unix toolchains have one.
+            if (!(OperatingSystem.IsWindows() && ForeignToolchains.RustTarget is null))
+                arguments.Add("-lm");
             (int exitCode, string _, string error) build = BoundedProcess.Run(compiler, arguments, work);
             Assert.True(build.exitCode == 0,
                 $"The emitted C did not compile:{Environment.NewLine}{build.error}{Environment.NewLine}{emitted.Source}");

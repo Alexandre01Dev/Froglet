@@ -1,0 +1,65 @@
+/// canon.text.number — floating-point numbers to and from text, correctly rounded.
+///
+/// Reading `0.1` as the Float nearest to one tenth, and writing a Float as the shortest text that reads back as
+/// the same Float, need exact arithmetic that plain Froglet does not have yet (no big integers, no bit
+/// operators): this module asks frogsys, which uses Rust's own conversions. It is apart from `canon.text` so that
+/// a program that only builds strings is granted nothing; this one needs `ffi`.
+
+import canon.text.{TextError};
+import canon.sys.{fsys_parse_float, fsys_format_float, fsys_format_float_fixed};
+
+/// Reads a decimal number: an optional sign, digits with an optional point and fraction, an optional exponent
+/// (`1.5`, `-2e10`, `.5`, `7.`), or `inf`, `infinity`, `nan` in any case. No space, no `_`, no hexadecimal.
+///
+/// ```froglet
+/// print(parseFloat("0.1"), parseFloat("-2.5e3"), parseFloat("1,5"));   // Ok(0.1) Ok(-2500.0) Err(InvalidAt(0))
+/// ```
+export fun parseFloat(text: String): Result<Float, TextError> {
+    List<UInt8> bytes = toUtf8(text);
+    if (bytes.length == 0) {
+        return Err(TextError.Empty);
+    }
+    Float value = 0.0;
+    if (!fsys_parse_float(bytes, ref value)) {
+        // Rust says only that the text is not a number; the first byte no number may hold is the place.
+        Int index = 0;
+        while (index < bytes.length) {
+            Int byte = bytes[index];
+            Bool allowed = (byte >= 48 && byte <= 57) || byte == 46 || byte == 43 || byte == 45 || byte == 101 || byte == 69;
+            if (!allowed) {
+                return Err(TextError.InvalidAt(index));
+            }
+            index = index + 1;
+        }
+        return Err(TextError.InvalidAt(0));
+    }
+    return Ok(value);
+}
+
+/// Reads a decimal number, or `null` when the text is not one.
+export fun parseFloatOrNull(text: String): Float? {
+    return match (parseFloat(text)) {
+        Ok(value) => value,
+        Err(_) => null
+    };
+}
+
+/// The shortest decimal text that reads back as `value`: `0.1`, `1`, `1e300`, `-0`, `NaN`, `inf`.
+///
+/// ```froglet
+/// print(formatFloat(0.1 + 0.2), formatFloat(2.0), formatFloat(1e21));   // 0.30000000000000004 2 1000000000000000000000
+/// ```
+export fun formatFloat(value: Float): String {
+    return fsys_format_float(value) ?? str(value);
+}
+
+/// `value` with exactly `digits` digits after the point (0 to 100), rounded to the nearest, ties to even on the
+/// exact binary value.
+///
+/// ```froglet
+/// print(formatFixed(3.14159, 2), formatFixed(2.5, 0), formatFixed(-1.0, 3));   // 3.14 2 -1.000
+/// ```
+export fun formatFixed(value: Float, digits: Int): String {
+    Int32 count = if (digits < 0) 0 else (if (digits > 100) 100 else digits);
+    return fsys_format_float_fixed(value, count) ?? str(value);
+}

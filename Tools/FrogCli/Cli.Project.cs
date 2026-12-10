@@ -527,6 +527,8 @@ internal sealed partial class Cli
             "--invoke <event> [--arg <value>]…",
             "                          dispatches an event after initialization, with",
             "                          arguments parsed as null, true/false, numbers or text.",
+            "-- <word>…                the program's own arguments: canon.process.args() on",
+            "                          every tier, the native binary's argv.",
             "",
             "A program that starts an http server (include http;) keeps serving until",
             "Ctrl+C or SIGTERM. --port <n> imposes the port of every server it starts",

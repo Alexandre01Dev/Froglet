@@ -372,6 +372,10 @@ public sealed class FrogNativeBuilder(FrogNativeBuildOptions options) : IFrogNat
             "The wrapper crate's lib target must build as a cdylib exporting #[no_mangle] extern \"C\" functions.");
         string staged = Path.Combine(staging, Path.GetFileName(request.OutputPath));
         File.Copy(built, staged, overwrite: true);
+        // With MSVC a program links a DLL through its import library, which cargo writes beside it (frogsys.dll.lib):
+        // it goes with the DLL (FletNativeLibraries.GetLinkerArguments links it).
+        if (OperatingSystem.IsWindows() && File.Exists(built + ".lib"))
+            File.Copy(built + ".lib", staged + ".lib", overwrite: true);
         return new FrogNativeBuildResult(staged,
             $"built with {plan.Tool.Name} (Rust{(request.AllowNetwork ? ", crates downloaded as its Cargo.lock pins" : ", offline")})",
             Warnings(printed));

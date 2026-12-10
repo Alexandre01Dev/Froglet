@@ -1,0 +1,191 @@
+/// canon.sys — the system layer under Froglet Canon: the C ABI of the `frogsys` crate (`frogsys/src/lib.rs`), word
+/// for word, and the few helpers every other Canon module needs to use it (a `Buffer` into a `List<UInt8>`, the
+/// last failure as a [`SysFailure`]).
+///
+/// Programs use `canon.fs`, `canon.process` and the others; this module is what they are written on. Its rules:
+/// a call that can fail answers a status (0 for success), a null, or -1, and records the failure for the thread;
+/// [`lastFailure`] reads it. Bytes cross as `List<UInt8>`; lists of names come back NUL-separated.
+
+export extern "frogsys" {
+    handle Buffer close fsys_buf_free
+    handle OpenFile close fsys_file_close
+    handle ChildProcess close fsys_child_free
+
+    const FSYS_OK: Int32 = 0
+    const FSYS_E_NOT_FOUND: Int32 = 1
+    const FSYS_E_DENIED: Int32 = 2
+    const FSYS_E_EXISTS: Int32 = 3
+    const FSYS_E_NOT_A_DIRECTORY: Int32 = 4
+    const FSYS_E_IS_A_DIRECTORY: Int32 = 5
+    const FSYS_E_NOT_EMPTY: Int32 = 6
+    const FSYS_E_INVALID_INPUT: Int32 = 7
+    const FSYS_E_INVALID_DATA: Int32 = 8
+    const FSYS_E_INTERRUPTED: Int32 = 9
+    const FSYS_E_UNEXPECTED_EOF: Int32 = 10
+    const FSYS_E_BROKEN_PIPE: Int32 = 11
+    const FSYS_E_TIMED_OUT: Int32 = 12
+    const FSYS_E_UNSUPPORTED: Int32 = 13
+    const FSYS_E_OTHER: Int32 = 14
+    const FSYS_E_PANIC: Int32 = 15
+    const FSYS_E_CLOSED: Int32 = 16
+
+    const FSYS_OPEN_READ: Int32 = 0
+    const FSYS_OPEN_WRITE: Int32 = 1
+    const FSYS_OPEN_APPEND: Int32 = 2
+    const FSYS_OPEN_CREATE_NEW: Int32 = 3
+    const FSYS_OPEN_READ_WRITE: Int32 = 4
+
+    const FSYS_KIND_FILE: Int32 = 1
+    const FSYS_KIND_DIRECTORY: Int32 = 2
+    const FSYS_KIND_SYMLINK: Int32 = 3
+    const FSYS_KIND_OTHER: Int32 = 4
+
+    const FSYS_STDIN: Int32 = 0
+    const FSYS_STDOUT: Int32 = 1
+    const FSYS_STDERR: Int32 = 2
+
+    const FSYS_STDIO_INHERIT: Int32 = 0
+    const FSYS_STDIO_PIPE: Int32 = 1
+    const FSYS_STDIO_NULL: Int32 = 2
+
+    fun fsys_abi_version(): Int
+    fun fsys_error_code(): Int32
+    fun fsys_error_message(): String free "fsys_string_free"
+
+    fun fsys_buf_len(buffer: Buffer): Int
+    fun fsys_buf_copy(buffer: Buffer, ref destination: List<UInt8>)
+
+    fun fsys_file_read(path: String): Buffer?
+    fun fsys_file_write(path: String, data: List<UInt8>, append: Bool): Int32
+    fun fsys_file_open(path: String, mode: Int32): OpenFile?
+    fun fsys_file_read_some(file: OpenFile, ref destination: List<UInt8>, capacity: Int): Int
+    fun fsys_file_write_all(file: OpenFile, data: List<UInt8>): Int32
+    fun fsys_file_flush(file: OpenFile): Int32
+    fun fsys_file_seek(file: OpenFile, offset: Int, whence: Int32): Int
+
+    fun fsys_stat(path: String, follow: Bool, ref kind: Int32, ref size: Int, ref modifiedMs: Int, ref readOnly: Bool): Int32
+    fun fsys_dir_list(path: String): Buffer?
+    fun fsys_dir_create(path: String, recursive: Bool): Int32
+    fun fsys_file_remove(path: String): Int32
+    fun fsys_dir_remove(path: String, recursive: Bool): Int32
+    fun fsys_rename(from: String, to: String): Int32
+    fun fsys_file_copy(from: String, to: String): Int32
+    fun fsys_canonical(path: String): String? free "fsys_string_free"
+    fun fsys_temp_dir(): String? free "fsys_string_free"
+    fun fsys_temp_create(parent: String?, prefix: String, suffix: String, directory: Bool): String? free "fsys_string_free"
+
+    fun fsys_stream_write(stream: Int32, data: List<UInt8>): Int32
+    fun fsys_stdin_read_line(): Buffer?
+    fun fsys_stdin_read_all(): Buffer?
+    fun fsys_is_terminal(stream: Int32): Bool
+
+    fun fsys_args(): Buffer?
+    fun fsys_exit(code: Int32)
+    fun fsys_env_get(name: String): String? free "fsys_string_free"
+    fun fsys_env_set(name: String, value: String?): Int32
+    fun fsys_env_list(): Buffer?
+    fun fsys_cwd(): String? free "fsys_string_free"
+    fun fsys_set_cwd(path: String): Int32
+    fun fsys_pid(): Int
+    fun fsys_exe_path(): String? free "fsys_string_free"
+
+    fun fsys_spawn(program: String, arguments: List<UInt8>, directory: String?, environment: List<UInt8>, clearEnvironment: Bool, stdinMode: Int32, stdoutMode: Int32, stderrMode: Int32): ChildProcess?
+    fun fsys_child_pid(child: ChildProcess): Int
+    fun fsys_child_write(child: ChildProcess, data: List<UInt8>): Int32
+    fun fsys_child_close_stdin(child: ChildProcess)
+    fun fsys_child_read_some(child: ChildProcess, stream: Int32, ref destination: List<UInt8>, capacity: Int): Int
+    fun fsys_child_wait(child: ChildProcess, ref code: Int32): Int32
+    fun fsys_child_try_wait(child: ChildProcess, ref code: Int32): Int32
+    fun fsys_child_collect(child: ChildProcess, input: List<UInt8>, ref code: Int32): Int32
+    fun fsys_child_take(child: ChildProcess, stream: Int32): Buffer?
+    fun fsys_child_kill(child: ChildProcess): Int32
+
+    fun fsys_monotonic_ns(): Int
+    fun fsys_wall_ms(): Int
+    fun fsys_sleep_ms(milliseconds: Int)
+
+    fun fsys_parse_float(text: List<UInt8>, ref value: Float): Bool
+    fun fsys_format_float(value: Float): String? free "fsys_string_free"
+    fun fsys_format_float_fixed(value: Float, digits: Int32): String? free "fsys_string_free"
+}
+
+/// The ABI version this module was written against; [`checkAbi`] compares it with the library's.
+export const ABI_VERSION: Int = 1;
+
+/// A failure frogsys recorded: its kind (one of the `FSYS_E_*` codes) and the operating system's message.
+export record SysFailure {
+    code: Int,
+    message: String
+}
+
+/// The last failure recorded on this thread.
+export fun lastFailure(): SysFailure {
+    return SysFailure(code: fsys_error_code(), message: fsys_error_message());
+}
+
+/// The bytes of a buffer, which is released.
+export fun takeBytes(buffer: Buffer): List<UInt8> {
+    List<UInt8> bytes = [];
+    using var owned = buffer {
+        Int length = fsys_buf_len(owned);
+        if (length > 0) {
+            bytes.resize(length, 0);
+            fsys_buf_copy(owned, ref bytes);
+        }
+    }
+    return bytes;
+}
+
+/// The NUL-separated parts of `bytes`, each decoded from UTF-8; no part for no bytes.
+export fun splitNul(bytes: List<UInt8>): List<String> {
+    List<String> parts = [];
+    if (bytes.length == 0) {
+        return parts;
+    }
+    Int start = 0;
+    Int index = 0;
+    Int count = bytes.length;
+    while (index < count) {
+        if (bytes[index] == 0) {
+            parts.add(fromUtf8(bytes[start:index]));
+            start = index + 1;
+        }
+        index = index + 1;
+    }
+    parts.add(fromUtf8(bytes[start:count]));
+    return parts;
+}
+
+/// `parts` joined with NUL bytes, as frogsys takes a list of strings.
+export fun joinNul(parts: List<String>): List<UInt8> {
+    List<UInt8> bytes = [];
+    Int index = 0;
+    for (part in parts) {
+        if (index > 0) {
+            UInt8 zero = 0;
+            bytes.add(zero);
+        }
+        for (byte in toUtf8(part)) {
+            bytes.add(byte);
+        }
+        index = index + 1;
+    }
+    return bytes;
+}
+
+/// Whether the text holds U+0000. frogsys takes C strings, which end at their first zero, so such a text is
+/// refused before the call rather than read shorter than it is. (Froglet strings have no `\u` escape, so the
+/// character is made from its byte.)
+export fun holdsNul(text: String): Bool {
+    UInt8 zero = 0;
+    List<UInt8> bytes = [zero];
+    return text.contains(fromUtf8(bytes));
+}
+
+/// Throws when the loaded frogsys speaks another ABI than this module: a stale library is a clear error.
+export fun checkAbi() {
+    Int found = fsys_abi_version();
+    if (found != ABI_VERSION) {
+        throw Error("CANON_ABI", "frogsys speaks ABI ${found}, canon.sys expects ${ABI_VERSION}: rebuild frogsys.");
+    }
+}
