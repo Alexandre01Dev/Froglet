@@ -1,1 +1,1 @@
-{ "id": "book/16-clone-and-readonly/clone-parameter", "run": false, "reason": "clone, deepClone and readonly are on the branch feat/copy-control: run with its frog when the site was built" }
+{ "id": "book/16-clone-and-readonly/clone-parameter" }
