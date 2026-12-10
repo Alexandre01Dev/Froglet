@@ -205,6 +205,18 @@ and in lowering (`FLET1711`).
 The parser is bounded too: a `repeat` iteration that consumes no token ends the repeat (nested repeats can no longer
 multiply empty matches), and a construct nested deeper than 16 is skipped with `FLET1711` instead of recursing.
 
+### A lowering written in Froglet
+
+A package may lower a syntax with Froglet of its own (`"kind": "froglet"`, handler `froglet.lowering.froglet`,
+`Froglet/Extensions/FletFrogletLowering.cs`): that is code of the package running inside the compiler, so it runs only
+where the project names the package (`features { lily.app = [lowering-code] }`; a host that authorizes every registered
+feature never grants it), on a virtual machine with no capability: the pure part of `std` and `std.math`, no file, network,
+process, environment, clock, worker or native code (an `extern`, or another native, is refused before it runs), runtime
+grants `None`, 200 million instructions (`FLET5001`), 512 MiB allocated (`FLET5002`) and 4 MiB of answer. Its answer is
+text, parsed and checked as any source is; it sees no structure of the compiler. Failures are `FLET1751` at the
+construct. The amendment to `FROGLET_PLUGIN_HANDOFFS/04-json-language-modding.md` gives the contract, and
+`Tests/Froglet.Tests/FrogletLoweringTests.cs` tries each way out.
+
 ## The proof
 
 | Test | What it proves |

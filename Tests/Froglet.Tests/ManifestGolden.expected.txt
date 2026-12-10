@@ -4535,7 +4535,7 @@
   read: refused as Lines
     Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': 'my-app' is not a valid owner: lowercase letters, digits and '_', starting with a letter, at most 32 characters, and not a Froglet keyword.
     Error FLET1516 2:12 @26+6 «9lives» Invalid dependency name '9lives': '9lives' is not a valid package name: write owner.name, each part lowercase letters, digits and '_', starting with a letter, and not a Froglet keyword.
-    Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.
+    Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native] [lowering-code]'.
   legacy project.pad: 
     Warning FLET1523 1:1 @0+14 «name my-app.v2» project.pad is written in the line format, which is read until 2027-03-31. Convert it to the project block with 'frog migrate' (Docs/MANIFEST.md).
   legacy froglet.fletproj: 
@@ -4545,7 +4545,7 @@
   migrate: success False, changed False, error The manifest has errors; fix them, then migrate it.
     Error FLET1513 1:1 @0+14 «name my-app.v2» Invalid package name 'my-app.v2': 'my-app' is not a valid owner: lowercase letters, digits and '_', starting with a letter, at most 32 characters, and not a Froglet keyword.
     Error FLET1516 2:12 @26+6 «9lives» Invalid dependency name '9lives': '9lives' is not a valid package name: write owner.name, each part lowercase letters, digits and '_', starting with a letter, and not a Froglet keyword.
-    Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.
+    Error FLET1507 3:1 @40+25 «feature core.ecs Run-time» Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native] [lowering-code]'.
 ### lines: quoting
   text: description a \\ b " c\ttab ${x} $y\nlicense "MIT"\n
   isBlock: False

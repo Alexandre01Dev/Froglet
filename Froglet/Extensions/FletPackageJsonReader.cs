@@ -292,6 +292,12 @@ public static class FletPackageJsonReader
         string? documentation = ReadString(element, "documentation", errors, required: false, path: path);
         List<FletSyntaxExtension> syntaxes = ReadSyntaxes(element, errors, path);
         List<FletAnnotationExtension> annotations = ReadAnnotations(element, errors, path);
+        // A feature that runs its own Froglet while lowering says so: the project's grant then names what it allows.
+        if ((permissions & FletFeaturePermission.LoweringCode) == 0 &&
+            syntaxes.Any(syntax => syntax.Lowering.Declarations.Any(template => template.Kind == "froglet")))
+        {
+            errors.Add($"{path} lowers a syntax with 'froglet' declarations: list \"lowering-code\" in its 'permissions'");
+        }
 
         return new FletPackageFeature(
             name,
@@ -513,7 +519,7 @@ public static class FletPackageJsonReader
                 FletPatternElementKind.TypeReference or FletPatternElementKind.ParameterList or
                 FletPatternElementKind.Expression or FletPatternElementKind.Statement or
                 FletPatternElementKind.Block or FletPatternElementKind.ClassBody or
-                FletPatternElementKind.MemberDeclaration
+                FletPatternElementKind.MemberDeclaration or FletPatternElementKind.Tokens
                 when string.IsNullOrWhiteSpace(capture):
                 errors.Add($"{path} '{kindText}' elements require a 'capture' name");
                 return null;
@@ -577,11 +583,29 @@ public static class FletPackageJsonReader
         string? kind = ReadString(element, "kind", errors, required: true, path: path, maxLength: FletPackageLimits.MaxIdentifierLength);
         if (kind is null)
             return null;
-        if (kind is not ("class" or "struct" or "enum" or "global" or "function" or "expressionStatement" or "passthrough"))
+        if (kind is not ("class" or "struct" or "enum" or "global" or "function" or "expressionStatement" or "passthrough" or "froglet"))
         {
             errors.Add($"{path} has unknown lowering declaration kind '{kind}'");
             return null;
         }
+        // A froglet lowering: a .flet file of the package (a relative path without '.' or '..') and an exported function.
+        string? module = ReadString(element, "module", errors, required: kind == "froglet", path: path,
+            maxLength: FletPackageLimits.MaxIdentifierLength * 4);
+        string? function = ReadString(element, "function", errors, required: kind == "froglet", path: path,
+            maxLength: FletPackageLimits.MaxIdentifierLength);
+        if (module is not null && (Path.IsPathRooted(module) || !module.EndsWith(".flet", StringComparison.Ordinal) ||
+            module.Split('/', '\\').Any(segment => segment is "" or "." or "..")))
+        {
+            errors.Add($"{path} module '{module}' must be a .flet file of the package: a relative path without '.' or '..'");
+            module = null;
+        }
+        if (function is not null && !FletPackageNames.IsIdentifier(function))
+        {
+            errors.Add(FletPackageCodes.InvalidIdentifier, $"{path} function '{function}' must be an ASCII identifier");
+            function = null;
+        }
+        if (kind == "froglet" && (module is null || function is null))
+            return null;
 
         List<FletHandlerReference>? handlers = ReadHandlerReferences(element, errors, path);
         string? passthrough = ReadString(element, "passthroughCapture", errors, required: false, path: path,
@@ -606,7 +630,9 @@ public static class FletPackageJsonReader
             ReadMetadata(element, errors, path),
             ReadCaptureName(element, "forEach", errors, path),
             ReadTemplateValue(element, "cases", errors, path),
-            ReadExpressionTemplate(element, "value", errors, path, nesting: 0));
+            ReadExpressionTemplate(element, "value", errors, path, nesting: 0),
+            module,
+            function);
     }
 
     /// <summary>A property naming a capture (<c>"forEach": "member"</c>), or null when absent or invalid.</summary>
@@ -1151,6 +1177,7 @@ public static class FletPackageJsonReader
             "optional" => FletPatternElementKind.Optional,
             "repeat" => FletPatternElementKind.Repeat,
             "choice" => FletPatternElementKind.Choice,
+            "tokens" => FletPatternElementKind.Tokens,
             _ => (FletPatternElementKind)(-1)
         };
         return Enum.IsDefined(kind);

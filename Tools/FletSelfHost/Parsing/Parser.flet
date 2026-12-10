@@ -3153,6 +3153,28 @@ export class Parser {
             end = body.span().end();
             return true;
         }
+        if (kind == FletPatternElementKind.Tokens) {
+            // Braces balanced, nothing parsed: the text goes to a froglet lowering, which has its own grammar.
+            SyntaxToken open = this.matchToken(SyntaxKind.OpenBraceToken);
+            Int depth = 1;
+            Int closeEnd = open.span().end();
+            while (depth > 0 && this.current().kind != SyntaxKind.EndOfFileToken) {
+                if (this.current().kind == SyntaxKind.OpenBraceToken) {
+                    depth += 1;
+                } else if (this.current().kind == SyntaxKind.CloseBraceToken) {
+                    depth -= 1;
+                }
+                closeEnd = this.nextToken().span().end();
+            }
+            if (depth > 0) {
+                this.reportPatternMismatch(candidate, "a closing '}'");
+                return false;
+            }
+            TextSpan tokensSpan = TextSpan.fromBounds(open.span().start, closeEnd);
+            captures.add(FletSyntaxCapture(element.capture as String, element.kind, this.source.getText(tokensSpan), tokensSpan));
+            end = closeEnd;
+            return true;
+        }
         if (kind == FletPatternElementKind.MemberDeclaration) {
             StatementSyntax member = this.parseClassMember();
             captures.add(FletSyntaxCapture(element.capture as String, element.kind, member, member.span()));
@@ -3318,7 +3340,8 @@ export class Parser {
         if (kind == FletPatternElementKind.ParameterList) {
             return this.peek(offset).kind == SyntaxKind.OpenParenthesisToken;
         }
-        if (kind == FletPatternElementKind.Block || kind == FletPatternElementKind.ClassBody) {
+        if (kind == FletPatternElementKind.Block || kind == FletPatternElementKind.ClassBody ||
+            kind == FletPatternElementKind.Tokens) {
             return this.peek(offset).kind == SyntaxKind.OpenBraceToken;
         }
         if (kind == FletPatternElementKind.Optional || kind == FletPatternElementKind.Repeat ||

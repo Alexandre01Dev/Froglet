@@ -156,6 +156,12 @@ public static class FletSyntaxAnalysis
                 : FletProjectSettings.FromManifest(manifest);
 
             List<FletPackage> packages = host is null ? [] : [.. host.Packages];
+            // The language packages of the project's dependencies (lily.app's `app`), as the compilation reads them.
+            if (manifest is not null && FletInstalledPackageSet.Load(manifest, new DiagnosticBag()) is { } installed)
+            {
+                packages.AddRange(FletPackageResolver.LoadInstalledLanguagePackages(
+                    installed, diagnostics, source, new TextSpan(0, 0)));
+            }
             if (settings.PackageReferences.Count > 0 && settings.ProjectDirectory is not null)
             {
                 packages.AddRange(FletPackageResolver.LoadProjectPackages(

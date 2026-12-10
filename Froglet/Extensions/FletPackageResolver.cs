@@ -258,6 +258,58 @@ public static class FletPackageResolver
         return packages;
     }
 
+    /// <summary>
+    /// The language packages of the library packages a project depends on directly: a dependency that ships a
+    /// <c>froglet-package.json</c> at its root brings its syntax with it (still inactive until a file says
+    /// <c>use</c>, and still held to what the project's <c>features</c> line grants).
+    /// </summary>
+    public static IReadOnlyList<FletPackage> LoadInstalledLanguagePackages(
+        ProjectSystem.FletInstalledPackageSet installed,
+        DiagnosticBag diagnostics,
+        SourceText source,
+        TextSpan span)
+    {
+        List<FletPackage> packages = [];
+        foreach (ProjectSystem.FletInstalledPackage package in installed.Packages)
+        {
+            if (!installed.DirectDependencies.Contains(package.Name, StringComparer.Ordinal))
+                continue;
+            string root = Path.GetFullPath(package.RootDirectory);
+            string path = Path.Combine(root, "froglet-package.json");
+            if (!File.Exists(path))
+                continue;
+            FletPackageReadResult result;
+            try
+            {
+                EnsureNoLinks(root, path);
+                result = FletPackageSourceResolver.ReadCandidate(new FletPackageCandidate(path, ReadBounded(path)));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                diagnostics.Report(
+                    "FLET1706",
+                    $"The language package of '{package.Name}' could not be read: {exception.Message}",
+                    source,
+                    span);
+                continue;
+            }
+            if (!result.IsSuccess)
+            {
+                foreach (FletPackageReadIssue issue in result.Issues)
+                {
+                    diagnostics.Report(
+                        issue.Code,
+                        $"The language package of '{package.Name}' is invalid: {issue.Message}",
+                        source,
+                        span);
+                }
+                continue;
+            }
+            packages.Add(result.Package!);
+        }
+        return packages;
+    }
+
     internal static FletPackageCandidate ReadProjectCandidate(string root, string packagePath)
     {
         if (string.IsNullOrWhiteSpace(packagePath) || Path.IsPathRooted(packagePath) ||

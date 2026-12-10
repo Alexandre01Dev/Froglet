@@ -52,7 +52,12 @@ public enum FletPatternElementKind
     MemberDeclaration,
     Optional,
     Repeat,
-    Choice
+    Choice,
+    /// <summary>
+    /// A brace-balanced run of tokens, kept as source text and never parsed as Froglet: the input of a
+    /// <c>froglet</c> lowering (<see cref="FletDeclarationTemplate.Module"/>), which reads it with its own grammar.
+    /// </summary>
+    Tokens
 }
 
 /// <summary>One element of a compiled-from-JSON syntax pattern.</summary>
@@ -98,7 +103,9 @@ public sealed record FletFieldTemplate(
 /// <summary>
 /// One declaration produced by a declarative lowering. <see cref="ForEach"/> repeats it once per occurrence of a
 /// capture; <see cref="Cases"/> gives an <c>enum</c> one variant per occurrence of a capture; <see cref="Value"/> is a
-/// <c>global</c>'s initializer built from an expression template rather than captured.
+/// <c>global</c>'s initializer built from an expression template rather than captured. A <c>froglet</c> declaration
+/// runs <see cref="Function"/> of the package's <see cref="Module"/> on the construct's source text, and the Froglet it
+/// answers is the lowering (FletFrogletLowering: off unless the project grants the feature <c>lowering-code</c>).
 /// </summary>
 public sealed record FletDeclarationTemplate(
     string Kind,
@@ -115,7 +122,9 @@ public sealed record FletDeclarationTemplate(
     IReadOnlyDictionary<string, string>? Metadata = null,
     string? ForEach = null,
     FletTemplateValue? Cases = null,
-    FletExpressionTemplate? Value = null);
+    FletExpressionTemplate? Value = null,
+    string? Module = null,
+    string? Function = null);
 
 /// <summary>The complete declarative lowering of one syntax extension.</summary>
 public sealed record FletLoweringTemplate(IReadOnlyList<FletDeclarationTemplate> Declarations);
