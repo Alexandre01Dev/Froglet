@@ -1,93 +1,130 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref};
+import site.{Page, Lead, Example, Code, Margin, Recap, Try, Term};
+import site.{Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/17-errors"]}>
-        <p>
-            A program often waits: for a timer, a file, a reply from the network. Froglet's answer to waiting
-            is <code>async</code> and <code>await</code>, as in C#, JavaScript or Rust: a function that waits gives
-            back a <Term id="future">Future</Term> at once, and the code that needs its result awaits it. All of this
-            happens on one thread. Running code on several threads at once is the
-            next page, <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref>.
-        </p>
+        <Lead>
+            A program spends much of its life waiting: for a timer, a file, a reply from the network. You want it to
+            do something useful meanwhile, without threads and locks. Froglet says it with two words you may know
+            already, <code>async</code> and <code>await</code>.
+        </Lead>
 
-        <h2>A first await</h2>
-        <Example id="book/22-async/first-await"/>
-        <p>Read the output in order; it is the whole model:</p>
-        <ul>
-            <li><code>twice</code> awaits, so it is an <Term id="async-function">async function</Term>. Declared to
-                return <code>Int</code>, it returns <code>{"Future<Int>"}</code> to every caller. <code>main</code> awaits
-                too, so it is async as well; writing <code>async fun</code> is allowed and changes nothing here.</li>
-            <li>The code of an async function runs at once, in its caller, until its first <code>await</code>.
-                There it suspends, and the caller goes on with the Future in hand.</li>
-            <li><code>main().detach()</code> says that nothing will await the Future of <code>main</code>: it runs on
-                its own. The top-level code continues and ends.</li>
-            <li>The rest is run by the scheduler: when the timer fires, <code>twice</code> resumes, returns 42,
-                and <code>main</code> resumes with it. <code>frog run</code> ends once nothing is left to run and no
-                timer is pending.</li>
-        </ul>
+        <h2>A function that waits gives a Future</h2>
         <p>
-            <code>sleep(duration)</code> is a Future that completes after the duration, on the host's clock; a
+            A function that awaits gives back a <Term id="future">Future</Term> at once, and the code that needs its
+            result awaits it. Read the output of this program in order: it is the whole model.
+        </p>
+        <Example id="book/22-async/first-await"/>
+        <p>
+            <code>twice</code> awaits, so it is an <Term id="async-function">async function</Term>. Declared to
+            return <code>Int</code>, it returns <code>{"Future<Int>"}</code> to every caller. <code>main</code> awaits
+            too, so it is async as well; writing <code>async fun</code> is allowed and changes nothing here.
+        </p>
+        <Margin kind="js">
+            A <code>{"Future<T>"}</code> is the counterpart of a Promise, and an async function starts at once in its
+            caller, as in JavaScript. <code>setTimeout</code> becomes <code>await sleep(10ms)</code>: durations have units.
+        </Margin>
+
+        <h2>It runs in its caller until the first await</h2>
+        <p>
+            The code of an async function runs at once, in its caller, until its first <code>await</code>. There it
+            suspends, and the caller goes on with the Future in hand.
+        </p>
+        <p>
+            <code>main().detach()</code> says that nothing will await the Future of <code>main</code>: it runs on its
+            own. The top-level code continues and ends. The rest is run by the scheduler: when the timer
+            fires, <code>twice</code> resumes, returns 42, and <code>main</code> resumes with it. <code>frog run</code> ends
+            once nothing is left to run and no timer is pending.
+        </p>
+        <p>
+            <code>sleep(duration)</code> is a Future that completes after the duration, on the host's clock. A
             duration is a number with a unit, such as <code>10ms</code>, <code>2s</code> or <code>1min</code>. The
             function <code>now()</code> reads the same clock.
         </p>
 
-        <h2>Futures, values and errors</h2>
+        <h2>A value or an error, once</h2>
         <p>
             A Future completes once, with a value or with an error. <code>await</code> gives the value, or throws the
-            error at the point of the <code>await</code>, where an ordinary <code>try</code> catches it. Without
-            awaiting, <code>then</code> registers a callback that receives the outcome as
+            error at the point of the <code>await</code>, where an ordinary <code>try</code> catches it.
+        </p>
+        <p>
+            Without awaiting, <code>then</code> registers a callback that receives the outcome as
             a <code>{"Result<T, Error>"}</code>. <code>Future.resolved(value)</code> and <code>Future.failed(error)</code> build
-            a Future that is already complete:
+            a Future that is already complete.
         </p>
         <Example id="book/22-async/futures"/>
         <p>
             The two <code>then:</code> lines come before <code>caught</code>, although <code>main</code> started first.
-            A callback, and the code after an <code>await</code>, never runs at once, even when the Future is already
-            complete: it is queued, and runs in order. A program therefore behaves the same whether a value happened
-            to be ready or not.
         </p>
 
-        <h2>Two tasks at once</h2>
+        <h2>The rest always waits its turn</h2>
+        <p>
+            A callback, and the code after an <code>await</code>, never runs at once, even when the Future is already
+            complete. It is queued, and runs in order. A program therefore behaves the same whether a value happened
+            to be ready or not.
+        </p>
+        <Margin kind="hood">
+            The scheduler is a queue of continuations on one thread. A complete Future does not jump that queue, so
+            the output above comes out in the same order on every run.
+        </Margin>
+
+        <h2>Two tasks take turns</h2>
         <p>
             Calling two async functions without awaiting the first starts both. Each suspends at its own awaits, and
-            the scheduler resumes them in the order they became ready. Here each step awaits a Future that is already
-            complete, which is enough to let the other task run; a real program awaits a timer, a channel or a
-            request in the same place. Awaiting both Futures at the end waits for the slower one:
+            the scheduler resumes them in the order they became ready. Awaiting both Futures at the end waits for the
+            slower one.
         </p>
         <Example id="book/22-async/two-tasks"/>
         <p>
-            Nothing here runs in parallel: one task runs at a time, and switches happen only at an <code>await</code>.
-            Between two awaits, a task has the program to itself, so tasks need no locks to share a variable.
+            Each step here awaits a Future that is already complete, which is enough to let the other task run. A
+            real program awaits a timer, a channel or a request in the same place.
         </p>
+        <p>
+            Nothing runs in parallel: one task runs at a time, and switches happen only at an <code>await</code>.
+            Between two awaits, a task has the program to itself, so tasks need no locks to share a variable. Running
+            code on several threads at once is the next chapter,
+            on <Xref page="book/23-workers-and-actors">workers, actors and threads</Xref>.
+        </p>
+        <Margin kind="csharp">
+            <code>Task</code> is <code>{"Future<T>"}</code>, and <code>Task.Delay(10)</code> is <code>sleep(10ms)</code>.
+            The tasks of a program share one thread: there is no thread pool behind an await.
+        </Margin>
 
-        <h2>Coordinating tasks: std.sync</h2>
+        <h2>Tasks pass work through a channel</h2>
         <p>
             <code>std.sync</code> gives tasks two tools that never block the thread. A <code>Channel</code> carries values
             from tasks that send to tasks that receive; with a capacity, <code>send</code> waits while it is
-            full. <code>for await</code> reads each value until the channel is closed. A <code>Semaphore</code> lets at
-            most <code>n</code> tasks into a section at once.
+            full. <code>for await</code> reads each value until the channel is closed.
         </p>
         <Example id="book/22-async/channel"/>
+        <p>
+            The other tool, a <code>Semaphore</code>, lets at most <code>n</code> tasks into a section at once.
+        </p>
         <p>
             A channel carries <code>Any</code> values today; it becomes <code>{"Channel<T>"}</code> when classes take
             type parameters. <code>std.streams</code> builds typed streams with <code>map</code>, <code>filter</code>, <code>debounce</code> and
             backpressure on the same pieces (<Xref page="std/streams">std.streams</Xref>).
         </p>
 
-        <h2>Rules the compiler enforces</h2>
+        <h2>Await needs a function</h2>
         <p>
             <code>await</code> needs a function to suspend. At the top level of a file, or in a field initializer, it is
-            refused; wrap the code in a function and detach it, as above:
+            refused. Wrap the code in a function and detach it, as above.
         </p>
         <Example id="book/22-async/top-level-await"/>
+
+        <h2>A Future nobody holds is a mistake</h2>
         <p>
             A Future that nothing awaits, detaches or keeps loses its result and its error. Calling an async function
             as a statement is therefore the warning <code>FLET1961</code>, and an error in
-            the strict <Term id="edition">edition</Term> (<Xref page="book/appendix-e-versions">Appendix E</Xref>):
+            the strict <Term id="edition">edition</Term> (<Xref page="book/appendix-e-versions">Appendix E</Xref>).
         </p>
         <Example id="book/22-async/ignored-future"/>
+        <p>
+            A few more rules come from the same care:
+        </p>
         <ul>
             <li>An event handler that awaits must say so: <code>{"on tick() async { … }"}</code> (<code>FLET1965</code> otherwise).</li>
             <li>A constructor cannot await (<code>FLET1966</code>); awaiting something that is not a Future is <code>FLET1960</code>.</li>
@@ -96,34 +133,37 @@ export fun App(): Node {
             <li><code>sleep(…).cancel()</code> stops a pending timer; other Futures cannot be cancelled yet.</li>
         </ul>
 
-        <h2>Tiers</h2>
+        <h2>Where it runs</h2>
         <p>
             Async code runs on the virtual machine and on typed IL alike, with the same rules: a continuation is always
             queued, timers fire in the same order, and a failure nobody awaited is reported the same way. Workers are
             the exception: a module that spawns one, or awaits a worker's <code>join()</code> or a
-            channel's <code>send</code>, <code>receive</code> or <code>next</code>, stays on the VM (<code>FLETIL1407</code>).
+            worker channel's <code>send</code>, <code>receive</code> or <code>next</code>, stays on the VM (<code>FLETIL1407</code>).
         </p>
         <p>
-            The native C backend refuses async code too (<code>FLETC1502</code>, <code>FLETC1503</code>), and so does the
+            The native C backend refuses async code (<code>FLETC1502</code>, <code>FLETC1503</code>), and so does the
             web build (<code>FLETJS002</code>).
         </p>
-        <Warning>
+        <Margin kind="careful">
             <code>frog run</code> waits for every timer a program started, so <code>sleep(10min)</code> takes ten
             minutes. A game or an application whose frame must not block gives the VM its own scheduler, and its
             calls then return at once (<Xref page="reference/concurrency/async">the reference</Xref> describes hosts).
-        </Warning>
-
-        <h2>What you learned</h2>
-        <ul>
-            <li>A function that awaits is async and returns a <code>{"Future<T>"}</code>; its code runs in the caller until the first <code>await</code>.</li>
-            <li><code>await</code> yields the value or throws the error; <code>then</code> receives a <code>Result</code>; <code>detach</code> lets a Future run on its own.</li>
-            <li>Tasks share one thread and switch only at <code>await</code>; <code>std.sync</code> coordinates them.</li>
-            <li>Async code runs on the VM only.</li>
-        </ul>
+        </Margin>
         <p>
-            Reference: <Xref page="reference/concurrency/async">async and await</Xref> and
-            then <Xref page="reference/concurrency/sync">std.sync</Xref>; examples in <Xref page="notes/async">By
-            Example</Xref>.
+            The details are in the reference for <Xref page="reference/concurrency/async">async and await</Xref> and
+            for <Xref page="reference/concurrency/sync">std.sync</Xref>, with more examples
+            in <Xref page="notes/async">By Example</Xref>.
         </p>
+
+        <Recap>
+            <ul>
+                <li>A function that awaits is async and returns a <code>{"Future<T>"}</code>; it runs in its caller until the first <code>await</code>.</li>
+                <li><code>await</code> gives the value or throws the error; <code>then</code> receives a <code>Result</code>; <code>detach</code> lets a Future run on its own.</li>
+                <li>The code after an await is always queued, so a ready Future and a pending one behave the same.</li>
+                <li>Tasks share one thread and switch only at <code>await</code>; <code>std.sync</code> coordinates them.</li>
+                <li>Async code runs on the VM and on typed IL; a module that waits on workers stays on the VM.</li>
+            </ul>
+            <Try>Start three tasks that sleep for different times and print when they wake, and predict the order first.</Try>
+        </Recap>
     </Page>;
 }

@@ -1,104 +1,145 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref};
+import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/09-enums-and-match"]}>
-        <p>
-            <code>null</code> means "no value". In Froglet a type says whether it allows it: <code>T</code> never
-            holds <code>null</code>, <code>T?</code> may. The checker then makes every use of a <code>T?</code> deal
-            with the missing case, by a test, a fallback or a safe access. This removes the null reference errors of
-            languages where every reference may be null, without wrapping values in a container.
-        </p>
+        <Lead>
+            A player may have no nickname yet, a search may find nothing. You need a way to say "no value", and you
+            need to be reminded to handle it. In Froglet the type says whether a value may be missing, and the
+            checker will not let you forget.
+        </Lead>
 
-        <h2>T and T?</h2>
-        <Example id="book/10-null-and-optional/basics"/>
-        <Example id="book/10-null-and-optional/non-null"/>
+        <h2>Some values may be missing</h2>
         <p>
-            A <code>T?</code> is not a <code>T</code>: reading a member of it, passing it where a <code>T</code> is
+            <code>null</code> means "no value". A type <code>T</code> never holds it; the type <code>T?</code> may.
+            There is no container to wrap the value in: a <code>String?</code> is a string or <code>null</code>.
+        </p>
+        <Example id="book/10-null-and-optional/basics"/>
+        <p>
+            Giving <code>null</code> to a <code>String</code> is refused before the program runs:
+        </p>
+        <Example id="book/10-null-and-optional/non-null"/>
+
+        <h2>Check before you use</h2>
+        <p>
+            A <code>T?</code> is not a <code>T</code>. Reading a member of it, passing it where a <code>T</code> is
             expected, or assigning it to a <code>T</code> is refused until the value is known to be present.
         </p>
         <Example id="book/10-null-and-optional/member-access"/>
+        <Margin kind="csharp">
+            C#'s nullable reference types give warnings. Froglet's give errors: a <code>String?</code> cannot be used
+            as a <code>String</code> until it is tested.
+        </Margin>
+
+        <h2>Any is not null either</h2>
         <p>
-            This includes <code>Any</code>, the type of every value <em>except</em> null; the type of anything at
-            all is <code>Any?</code>. <code>T??</code> does not exist: a nullable type is nullable once.
+            <code>Any</code> is the type of every value except <code>null</code>. The type of anything at all
+            is <code>Any?</code>. And <code>T??</code> does not exist: a type is nullable once.
         </p>
         <Example id="book/10-null-and-optional/any-is-not-null"/>
 
-        <h2>?., ?? and ??=</h2>
-        <ul>
-            <li><code>a?.member</code> reads the member if <code>a</code> is present and gives <code>null</code> otherwise;
-                a chain <code>a?.b?.c</code> stops at the first null. The result is nullable.</li>
-            <li><code>a ?? b</code> is <code>a</code> if it is present, else <code>b</code>, evaluated only then.
-                Only <code>null</code> is replaced: <code>0</code>, <code>false</code> and <code>""</code> are values. The
-                result is non-null when <code>b</code> is.</li>
-            <li><code>a ??= b</code> assigns <code>b</code> to <code>a</code> only when <code>a</code> is null.</li>
-        </ul>
+        <h2>Safe access and fallbacks</h2>
+        <p>
+            Three operators handle the missing case without an <code>if</code>:
+        </p>
+        <table>
+            <thead><tr><th>Operator</th><th>Gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>a?.member</code></td><td>the member if <code>a</code> is present, else <code>null</code>; <code>a?.b?.c</code> stops at the first null</td></tr>
+                <tr><td><code>a ?? b</code></td><td><code>a</code> if present, else <code>b</code>, evaluated only then; non-null when <code>b</code> is</td></tr>
+                <tr><td><code>a ??= b</code></td><td>assigns <code>b</code> to <code>a</code> only when <code>a</code> is null</td></tr>
+            </tbody>
+        </table>
         <Example id="book/10-null-and-optional/operators"/>
         <p>
-            There is no <code>?[]</code> for indexing (a <code>?</code> after a value is error propagation, a different
-            operator) and no <code>!</code> that asserts presence; test the value, or cast it
-            with <code>value as T</code>, which fails at run time with <code>FLET2012</code> on null. A fallback on a
-            value that cannot be null is refused, since it can never be used:
+            Only <code>null</code> is replaced: <code>0</code>, <code>false</code> and <code>""</code> are values, as the
+            last line shows. The result of <code>?.</code> is always nullable.
+        </p>
+        <Margin kind="python">
+            <code>??</code> is not Python's <code>or</code>, which also replaces <code>0</code> and <code>""</code>. In
+            a condition, though, Froglet counts the same values as false as Python does.
+        </Margin>
+
+        <h2>No shortcut that skips the check</h2>
+        <p>
+            There is no <code>?[]</code> for indexing (a <code>?</code> after a value is error propagation, another
+            operator) and no <code>!</code> that asserts presence. Test the value, or cast it with <code>value as T</code>,
+            which fails at run time with <code>FLET2012</code> on null. A fallback on a value that cannot be null is
+            refused, since it could never be used:
         </p>
         <Example id="book/10-null-and-optional/fallback-on-non-null"/>
 
-        <h2>Narrowing</h2>
+        <h2>A test narrows the type</h2>
         <p>
-            After a test, the checker knows more. Where <code>x != null</code> holds (the branch of an <code>if</code>, the
-            body of a <code>while</code>, the right side of <code>&amp;&amp;</code>), <code>x</code> has
-            type <code>T</code>; where <code>x == null</code> holds, the same goes for the <code>else</code> branch and the
-            right side of <code>||</code>. A branch that certainly leaves (<code>return</code>, <code>throw</code>, <code>break</code>, <code>continue</code>) narrows the rest of the block. In a <code>match</code>, the arms
-            after a <code>null</code> arm see the value as present.
+            After a test, the checker knows more. Where <code>x != null</code> holds, <code>x</code> has
+            type <code>T</code>: in the branch of an <code>if</code>, the body of a <code>while</code>, the right side
+            of <code>&amp;&amp;</code>. Where <code>x == null</code> holds, the same goes for the <code>else</code> branch
+            and the right side of <code>||</code>.
         </p>
         <Example id="book/10-null-and-optional/narrowing"/>
         <p>
-            Narrowing applies to local variables and parameters, and to <code>readonly</code> or <code>const</code> fields
-            of <code>this</code>. It does not apply to a <code>var</code> field, a list element or a call's result:
-            those may change between the test and the use. Copy such a value into a local first, and test the local.
-            An assignment to the variable ends its narrowing.
+            A branch that certainly leaves (<code>return</code>, <code>throw</code>, <code>break</code>,
+            or <code>continue</code>) narrows the rest of the block. In a match, the arms after a <code>null</code> arm
+            see the value as present. An assignment to the variable ends its narrowing.
         </p>
-        <Note>
-            The specification says that top-level variables are never narrowed. The compiler does narrow one tested
-            inside a function's <code>if</code>, but not on the right of <code>&amp;&amp;</code> at the top level; do not
-            rely on either, and test a local copy.
-        </Note>
 
-        <h2>Printing a nullable value</h2>
+        <h2>Copy into a local, then test</h2>
         <p>
-            <code>print</code> and <code>str</code> take an <code>Any</code>, so a value typed <code>T?</code> is refused
-            even though <code>print(null)</code> could show <code>null</code>. Give a fallback, compare with null, or use
-            interpolation, which shows <code>null</code>:
+            Narrowing applies to local variables and parameters, and to <code>readonly</code> or <code>const</code> fields
+            of <code>this</code>. It does not apply to a <code>var</code> field, a list element or a call's result: those
+            may change between the test and the use. Copy such a value into a local, and test the local.
+        </p>
+        <Margin kind="careful">
+            The specification says top-level variables are never narrowed. The compiler does narrow one tested inside
+            a function's <code>if</code>, but not on the right of <code>&amp;&amp;</code> at the top level. Rely on
+            neither: test a local copy.
+        </Margin>
+
+        <h2>print wants a value</h2>
+        <p>
+            <code>print</code> and <code>str</code> take an <code>Any</code>, so a value typed <code>T?</code> is refused,
+            even though <code>print(null)</code> could show <code>null</code>:
         </p>
         <Example id="book/10-null-and-optional/print-nullable"/>
+        <p>
+            Give a fallback, compare with null, or use interpolation, which shows <code>null</code>:
+        </p>
         <Example id="book/10-null-and-optional/print-fixed"/>
 
-        <h2>Untyped variables</h2>
+        <h2>Untyped variables are not checked</h2>
         <p>
-            The checks above need a declared type. A variable without one keeps whatever it is given, null included, and
-            the checker does not track that the value may be absent; a member read on null then fails at run time.
-            Declare nullable results with their type (<code>String? result = find()</code>) to have them checked.
+            The checks need a declared type. A variable without one keeps whatever it is given, null included, and
+            the checker does not track that the value may be absent: a member read on null then fails at run time.
         </p>
         <Example id="book/10-null-and-optional/untyped-null"/>
-
-        <h2>Optional</h2>
         <p>
-            <code>{"Optional<T>"}</code> is the same thing as <code>T?</code>, with methods: <code>hasValue</code>, <code>value</code> (a runtime error when absent) and <code>orElse(fallback)</code>. <code>{"Optional<T>()"}</code> is absent and <code>{"Optional<T>(v)"}</code> present. It has the
-            representation of <code>T?</code>, allocates nothing, and the two convert freely. It suits interfaces that
-            prefer methods to operators; <Xref page="book/17-errors">Result and Optional</Xref> puts it
-            next to <code>Result</code>.
+            Declare nullable results with their type, as in <code>String? result = find()</code>, to have them checked.
+        </p>
+
+        <h2>Optional: the same thing, with methods</h2>
+        <p>
+            <code>{"Optional<T>"}</code> is <code>T?</code> with methods: <code>hasValue</code>, <code>value</code> (a
+            runtime error when absent) and <code>orElse(fallback)</code>. <code>{"Optional<T>()"}</code> is absent
+            and <code>{"Optional<T>(v)"}</code> present.
         </p>
         <Example id="book/10-null-and-optional/optional"/>
-
-        <h2>What you learned</h2>
-        <ul>
-            <li><code>T</code> excludes null and <code>T?</code> allows it; <code>Any</code> excludes it too.</li>
-            <li><code>?.</code>, <code>??</code> and <code>??=</code> handle absence; <code>??</code> replaces only null.</li>
-            <li>Tests narrow local variables and parameters; copy fields and elements into locals before testing.</li>
-            <li><code>print</code> refuses a <code>T?</code>: give a fallback.</li>
-        </ul>
         <p>
-            Reference: <Xref page="reference/types/nullable">Nullable types</Xref>, <Xref page="reference/expressions/null-operators">Null operators</Xref>.
+            It has the representation of <code>T?</code>, allocates nothing, and the two convert freely. It suits
+            interfaces that prefer methods to operators; <Xref page="book/17-errors">chapter 17</Xref> puts it next
+            to <code>Result</code>.
         </p>
+
+        <Recap>
+            <ul>
+                <li><code>T</code> never holds null and <code>T?</code> may; <code>Any</code> excludes null too.</li>
+                <li><code>?.</code>, <code>??</code> and <code>??=</code> handle absence, and <code>??</code> replaces only null.</li>
+                <li>A test narrows a local variable or a parameter; copy fields and elements into a local first.</li>
+                <li><code>print</code> refuses a <code>T?</code>: give a fallback or interpolate it.</li>
+                <li><code>{"Optional<T>"}</code> is <code>T?</code> with methods, at no cost.</li>
+            </ul>
+            <Try>Write a function that returns the first word longer than five letters in a list, or null, and print its result with a fallback.</Try>
+        </Recap>
     </Page>;
 }
