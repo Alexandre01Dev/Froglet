@@ -67,6 +67,16 @@ public sealed class BytecodeModule
     /// <summary>Statement starts and local names, for debuggers. The virtual machine never reads it.</summary>
     public FletDebugInfo DebugInfo { get; }
 
+    /// <summary>
+    /// Each newtype of the program, under every name a module spells it with (<c>Style</c>, <c>ui.Style</c>), mapped to
+    /// the runtime contract it is erased to (<c>String</c>). Contracts the compiler writes are erased already; a
+    /// backend's typing still meets the written names (a function value's signature read from a record field's type),
+    /// and resolves them here. A name two modules give to different newtypes is left out, and stays unresolved.
+    /// Empty for a module read back from bytecode.
+    /// </summary>
+    internal IReadOnlyDictionary<string, string> NewtypeErasures { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
     private readonly ConcurrentDictionary<string, FletRuntimeTypeCheck> _runtimeTypeChecks =
         new(StringComparer.Ordinal);
 

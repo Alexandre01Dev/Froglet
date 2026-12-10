@@ -22,6 +22,17 @@ styles (lily.app's host, every `.fletx` with a `class={ui.x}`) therefore fails, 
 
 **Estimate.** 1.5 to 2.5 days. Risk: low (a type erasure); the time is in the tests across the three backends.
 
+**Done (2026-12-10, feat/native-style).** The erasure was already in the bytecode (a newtype's construction is a type
+check of its underlying value, `.value` emits nothing) and in every contract the compiler writes; the `…Y` functions and
+MOSS's styles are ordinary Froglet the backend already took. What it refused was a written name that reached the typed
+lowering un-erased: a function value's signature read from a record field's source type (`views.style(…)` in lily.app's
+host, `style: fun(String, Bool, String): Style`). The module now carries each newtype's names to its erased contract
+(`BytecodeModule.NewtypeErasures`), and `FletRuntimeTypeCheck.Resolve` answers a newtype as its underlying type. Tests:
+`CBackendTests.Newtypes.cs` (over String, Int and a record, VM against native; std.ui under its three include forms),
+the web DOM case `Web/dom/styles` and its native twin in LilyFrame's `froglet_dom.rs`. LilyAppDemo then builds with
+`frog build --lib` once its generator keeps a dialog's pending value in a plain variable and its `App` is not exported
+(a `Node` has no C mapping): both on LilyFrame's side.
+
 ## 2. Futures and async functions on typed IL
 
 **Today.** `FletIlFallbackCode.AsyncUnsupported` (`FletIlSupportMatrix.cs`): a module that creates, completes or awaits

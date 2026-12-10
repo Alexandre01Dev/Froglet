@@ -121,6 +121,10 @@ internal readonly struct FletRuntimeTypeCheck
                 return Unresolved;
         }
 
+        // A newtype is its underlying type at run time: `Style` is checked as the String it wraps.
+        if (module.NewtypeErasures.TryGetValue(name, out string? erased) && erased != name)
+            return Resolve(module, nullable ? erased + "?" : erased);
+
         // Plain `Any` rejects null; only `Any?` accepts it. Hardcoding nullable here would have widened a
         // contract, which is the one kind of mistake a cache must never make.
         if (name == FletTypeFacts.Any)

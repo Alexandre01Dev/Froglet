@@ -211,7 +211,10 @@ internal sealed partial class BytecodeCompiler
                 recordBuilder.ToDefinition(CreateErasingNormalizer(recordBuilder.TypeParameters))).ToArray(),
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray(),
             _externs.ToArray(),
-            BuildDebugInfo(functions));
+            BuildDebugInfo(functions))
+        {
+            NewtypeErasures = BuildNewtypeErasures()
+        };
         AnalyzeWorkerStatics(module);
         if (_diagnostics.Count > 0)
             return new FletCompilationResult(null, [.. _diagnostics, .. _warnings], _sourceGraph.Features);
