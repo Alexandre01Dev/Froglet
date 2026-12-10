@@ -92,6 +92,11 @@ public sealed class FletCompilation
         DiagnosticBag packageDiagnostics = new();
         TextSpan packageSpan = new(0, 0);
         List<FletPackage> installedPackages = [.. host.Packages];
+        installedPackages.AddRange(FletPackageResolver.LoadInstalledLanguagePackages(
+            projectSettings.InstalledPackages,
+            packageDiagnostics,
+            SyntaxTree.Text,
+            packageSpan));
         if (projectSettings.PackageReferences.Count > 0 && projectSettings.ProjectDirectory is not null)
         {
             installedPackages.AddRange(FletPackageResolver.LoadProjectPackages(

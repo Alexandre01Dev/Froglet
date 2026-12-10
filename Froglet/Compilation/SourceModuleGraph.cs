@@ -1651,8 +1651,9 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             }
 
+            // Running a package's code while compiling is never granted wholesale (FletExtensionPipeline).
             FletFeaturePermission grantedPermissions = _projectSettings.AuthorizeRegisteredFeatures
-                ? manifest.Permissions
+                ? manifest.Permissions & ~FletFeaturePermission.LoweringCode
                 : authorization!.Permissions;
             FletFeaturePermission missingPermissions = manifest.Permissions & ~grantedPermissions;
             if (missingPermissions != FletFeaturePermission.None)

@@ -40,6 +40,7 @@ public sealed class FletExtensionLowerer
     private readonly HashSet<string> _declaredNames = new(StringComparer.Ordinal);
     private bool _depthReported;
     private readonly long _budget;
+    private readonly FletFrogletLowering? _froglet;
     private long _spent;
     private bool _budgetReported;
 
@@ -48,8 +49,10 @@ public sealed class FletExtensionLowerer
         FletActiveSyntaxSet activeSet,
         IReadOnlyDictionary<string, FletFeaturePermission> grantedPermissions,
         IReadOnlyDictionary<string, IFletLoweringHandler> handlers,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        FletFrogletLowering? froglet)
     {
+        _froglet = froglet;
         _source = source;
         _activeSet = activeSet;
         _grantedPermissions = grantedPermissions;
@@ -97,10 +100,11 @@ public sealed class FletExtensionLowerer
         IReadOnlyDictionary<string, FletFeaturePermission> grantedPermissions,
         IReadOnlyDictionary<string, IFletLoweringHandler> handlers,
         DiagnosticBag diagnostics,
-        out IReadOnlyList<FletExtensionMetadataRecord> metadata)
+        out IReadOnlyList<FletExtensionMetadataRecord> metadata,
+        FletFrogletLowering? froglet = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
-        FletExtensionLowerer lowerer = new(tree.Text, activeSet, grantedPermissions, handlers, diagnostics);
+        FletExtensionLowerer lowerer = new(tree.Text, activeSet, grantedPermissions, handlers, diagnostics, froglet);
         lowerer.CollectDeclaredNames(tree.Root.Statements);
         List<StatementSyntax> statements = lowerer.LowerStatements(
             tree.Root.Statements,
@@ -230,6 +234,12 @@ public sealed class FletExtensionLowerer
         List<StatementSyntax> produced = [];
         foreach (FletDeclarationTemplate template in node.Definition.Lowering.Declarations)
         {
+            if (template.Kind == "froglet")
+            {
+                if (Spend(1, node.KeywordToken.Span))
+                    produced.AddRange(ExpandFroglet(node, template, context, depth));
+                continue;
+            }
             foreach (ExtensionDeclarationSyntax scope in Occurrences(node, template.ForEach))
             {
                 if (!Spend(1, node.KeywordToken.Span))
@@ -250,6 +260,104 @@ public sealed class FletExtensionLowerer
             }
         }
         return produced;
+    }
+
+    /// <summary>
+    /// A <c>froglet</c> lowering (FletFrogletLowering): the package's function reads the construct's text and answers
+    /// Froglet, which is parsed here as any source is and lowered again (it may not use extension syntax). Refused
+    /// unless the project grants the feature <c>lowering-code</c>.
+    /// </summary>
+    private List<StatementSyntax> ExpandFroglet(
+        ExtensionDeclarationSyntax node,
+        FletDeclarationTemplate template,
+        FletSyntaxContexts context,
+        int depth)
+    {
+        string origin = $"The Froglet that syntax '{node.Definition.Id}' of feature '{node.FeatureName}' lowers to";
+        if (!_grantedPermissions.TryGetValue(node.FeatureName, out FletFeaturePermission granted) ||
+            (granted & FletFeaturePermission.LoweringCode) == 0)
+        {
+            _diagnostics.Report(
+                FletPackageCodes.LoweringCodeRefused,
+                $"Syntax '{node.Definition.Id}' of feature '{node.FeatureName}' is lowered by the package's own Froglet " +
+                $"({FletFrogletLowering.HandlerId}), which runs only where the project allows it: write " +
+                $"'features {{ {node.FeatureName} = [lowering-code] }}' in its manifest, or generate the code instead.",
+                _source,
+                node.KeywordToken.Span);
+            return [];
+        }
+        if (_froglet is null)
+        {
+            _diagnostics.Report(
+                FletPackageCodes.LoweringCodeRefused,
+                $"Syntax '{node.Definition.Id}' of feature '{node.FeatureName}' is lowered by the package's own Froglet " +
+                $"({FletFrogletLowering.HandlerId}), which this host does not run.",
+                _source,
+                node.KeywordToken.Span);
+            return [];
+        }
+
+        string text = _source.GetText(node.Span);
+        FletFrogletLoweringResult result = _froglet.Run(
+            node.FeatureName,
+            template.Module!,
+            template.Function!,
+            text,
+            Path.GetFileName(_source.FilePath));
+        if (result.Error is not null)
+        {
+            _diagnostics.Report(
+                FletPackageCodes.LoweringCodeFailed,
+                $"Syntax '{node.Definition.Id}' of feature '{node.FeatureName}' could not be lowered: {result.Error}.",
+                _source,
+                node.KeywordToken.Span);
+            return [];
+        }
+
+        // Lines that start with '!' are the function's own diagnostics: "!line:column: message", in the construct.
+        string output = result.Output!;
+        if (output.StartsWith('!'))
+        {
+            SourceText construct = SourceText.From(text, _source.FilePath);
+            foreach (string line in output.Split('\n'))
+            {
+                if (!line.StartsWith('!'))
+                    continue;
+                ReportFromLowering(node, construct, line[1..]);
+            }
+            return [];
+        }
+
+        IReadOnlyList<StatementSyntax>? statements = Froglet.Parsing.Parser.ParseAnchored(
+            _source,
+            output,
+            node.Span.Start,
+            _diagnostics,
+            origin);
+        if (statements is null)
+            return [];
+        return LowerStatements(statements, context, depth + 1);
+    }
+
+    private void ReportFromLowering(ExtensionDeclarationSyntax node, SourceText construct, string line)
+    {
+        // "line:column: message", both counted from 1 in the construct's text; anything else points at its keyword.
+        TextSpan span = node.KeywordToken.Span;
+        string message = line.Trim();
+        string[] parts = line.Split(':', 3);
+        if (parts.Length == 3 &&
+            int.TryParse(parts[0], out int lineNumber) && int.TryParse(parts[1], out int column) &&
+            lineNumber >= 1 && lineNumber <= construct.LineCount && column >= 1)
+        {
+            int offset = Math.Min(construct.GetLineStart(lineNumber - 1) + column - 1, construct.Length);
+            span = new TextSpan(Math.Min(node.Span.Start + offset, Math.Max(0, _source.Length - 1)), 1);
+            message = parts[2].Trim();
+        }
+        _diagnostics.Report(
+            FletPackageCodes.LoweringCodeReported,
+            $"{message} (feature '{node.FeatureName}')",
+            _source,
+            span);
     }
 
     /// <summary>

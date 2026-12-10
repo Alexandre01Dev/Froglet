@@ -90,7 +90,7 @@
       "maxLength": 128,
       "pattern": "^[0-9]+(\\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
     },
-    "permission": { "enum": ["declarative", "runtime", "compiler", "native"] },
+    "permission": { "enum": ["declarative", "runtime", "compiler", "native", "lowering-code"] },
     "handlerReference": {
       "type": "object",
       "required": ["id", "version"],
@@ -158,7 +158,7 @@
           "enum": [
             "keyword", "punctuation", "identifier", "qualifiedName", "typeReference",
             "parameterList", "expression", "statement", "block", "classBody",
-            "memberDeclaration", "optional", "repeat", "choice"
+            "memberDeclaration", "optional", "repeat", "choice", "tokens"
           ]
         },
         "text": { "type": "string", "maxLength": 64 },
@@ -200,7 +200,16 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": ["class", "struct", "enum", "global", "function", "expressionStatement", "passthrough"]
+          "enum": ["class", "struct", "enum", "global", "function", "expressionStatement", "passthrough", "froglet"]
+        },
+        "module": {
+          "description": "For kind 'froglet': a .flet file of the package (a relative path without '.' or '..') whose function lowers the construct. The feature lists 'lowering-code' in its permissions, and runs only where the project grants it.",
+          "type": "string",
+          "maxLength": 256
+        },
+        "function": {
+          "description": "For kind 'froglet': the function of 'module' the compiler calls with the construct's text and its file's name; it answers Froglet, or lines '!line:column: message'. It runs in a virtual machine without capabilities, within budgets.",
+          "$ref": "#/$defs/identifier"
         },
         "forEach": {
           "description": "Repeats this declaration once per occurrence of the named capture (a capture inside a 'repeat' element matches many times); in each copy, the capture and its {placeholder} mean that occurrence.",

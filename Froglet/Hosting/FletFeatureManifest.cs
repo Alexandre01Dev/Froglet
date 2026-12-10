@@ -7,7 +7,13 @@ public enum FletFeaturePermission
     Declarative = 1 << 0,
     Runtime = 1 << 1,
     Compiler = 1 << 2,
-    Native = 1 << 3
+    Native = 1 << 3,
+    /// <summary>
+    /// The feature's package may run Froglet code of its own while the compiler lowers its syntax (a <c>froglet</c>
+    /// lowering), in a virtual machine without any capability. Only a project's explicit grant
+    /// (<c>features { lily.app = [lowering-code] }</c>) gives it, never a host that authorizes registered features.
+    /// </summary>
+    LoweringCode = 1 << 4
 }
 
 /// <summary>Describes one installed, independently activatable Froglet feature bundle.</summary>
@@ -78,7 +84,8 @@ internal static class FletFeaturePermissionFacts
     private const FletFeaturePermission All = FletFeaturePermission.Declarative |
         FletFeaturePermission.Runtime |
         FletFeaturePermission.Compiler |
-        FletFeaturePermission.Native;
+        FletFeaturePermission.Native |
+        FletFeaturePermission.LoweringCode;
 
     public static bool IsValid(FletFeaturePermission permissions) => (permissions & ~All) == 0;
 
@@ -90,6 +97,7 @@ internal static class FletFeaturePermissionFacts
             "runtime" => FletFeaturePermission.Runtime,
             "compiler" => FletFeaturePermission.Compiler,
             "native" => FletFeaturePermission.Native,
+            "lowering-code" => FletFeaturePermission.LoweringCode,
             _ => FletFeaturePermission.None
         };
         return permission != FletFeaturePermission.None;
@@ -102,13 +110,16 @@ internal static class FletFeaturePermissionFacts
             FletFeaturePermission.Declarative,
             FletFeaturePermission.Runtime,
             FletFeaturePermission.Compiler,
-            FletFeaturePermission.Native
+            FletFeaturePermission.Native,
+            FletFeaturePermission.LoweringCode
         ];
         return string.Join(
             ", ",
             knownPermissions
                 .Where(permission => permissions.HasFlag(permission))
-                .Select(permission => permission.ToString().ToLowerInvariant()));
+                .Select(permission => permission == FletFeaturePermission.LoweringCode
+                    ? "lowering-code"
+                    : permission.ToString().ToLowerInvariant()));
     }
 }
 

@@ -85,7 +85,7 @@ export class FletSyntaxContexts {
 }
 
 /// The safe, versioned pattern element kinds a manifest may combine.
-export enum FletPatternElementKind { Keyword, Punctuation, Identifier, QualifiedName, TypeReference, ParameterList, Expression, Statement, Block, ClassBody, MemberDeclaration, Optional, Repeat, Choice }
+export enum FletPatternElementKind { Keyword, Punctuation, Identifier, QualifiedName, TypeReference, ParameterList, Expression, Statement, Block, ClassBody, MemberDeclaration, Optional, Repeat, Choice, Tokens }
 
 /// One element of a compiled-from-JSON syntax pattern.
 export class FletPatternElement {
@@ -191,8 +191,11 @@ export class FletDeclarationTemplate {
     var forEach: String?;
     var cases: FletTemplateValue?;
     var value: FletExpressionTemplate?;
+    /// For kind "froglet": the package's .flet file and its function that lower the construct (FletFrogletLowering.cs).
+    var module: String?;
+    var function: String?;
 
-    init(kind: String, name: FletTemplateValue? = null, type: FletTemplateValue? = null, body: FletTemplateValue? = null, initializer: FletTemplateValue? = null, parameters: FletTemplateValue? = null, interfaces: List<String>? = null, fields: List<FletFieldTemplate>? = null, handlers: List<FletHandlerReference>? = null, expression: FletExpressionTemplate? = null, passthroughCapture: String? = null, metadata: Map<String, String>? = null, forEach: String? = null, cases: FletTemplateValue? = null, value: FletExpressionTemplate? = null) {
+    init(kind: String, name: FletTemplateValue? = null, type: FletTemplateValue? = null, body: FletTemplateValue? = null, initializer: FletTemplateValue? = null, parameters: FletTemplateValue? = null, interfaces: List<String>? = null, fields: List<FletFieldTemplate>? = null, handlers: List<FletHandlerReference>? = null, expression: FletExpressionTemplate? = null, passthroughCapture: String? = null, metadata: Map<String, String>? = null, forEach: String? = null, cases: FletTemplateValue? = null, value: FletExpressionTemplate? = null, module: String? = null, function: String? = null) {
         this.kind = kind;
         this.name = name;
         this.type = type;
@@ -208,6 +211,8 @@ export class FletDeclarationTemplate {
         this.forEach = forEach;
         this.cases = cases;
         this.value = value;
+        this.module = module;
+        this.function = function;
     }
 }
 

@@ -23,6 +23,10 @@ internal sealed class FletExtensionPipeline(
     private readonly List<FletExtensionMetadataRecord> _metadata = [];
     private readonly List<FletAppliedSuppression> _suppressions = [];
     private readonly List<Diagnostic> _allowDiagnostics = [];
+    private FletFrogletLowering? _froglet;
+
+    /// <summary>The <c>froglet</c> lowering of these packages, made when a construct first needs it.</summary>
+    private FletFrogletLowering Froglet => _froglet ??= FletFrogletLowering.For(Packages);
 
     public FletPackageSet Packages { get; } = packages;
 
@@ -79,7 +83,7 @@ internal sealed class FletExtensionPipeline(
             return tree;
 
         Dictionary<string, FletFeaturePermission> granted = BuildGrantedPermissions(activeSet);
-        return FletExtensionLowerer.Lower(tree, activeSet, granted, handlers, diagnostics, out _);
+        return FletExtensionLowerer.Lower(tree, activeSet, granted, handlers, diagnostics, out _, Froglet);
     }
 
     private FletActiveSyntaxSet CreateModuleSyntaxSet(SourceText source, DiagnosticBag diagnostics)
@@ -113,7 +117,8 @@ internal sealed class FletExtensionPipeline(
             granted,
             handlers,
             loweringDiagnostics,
-            out IReadOnlyList<FletExtensionMetadataRecord> metadata);
+            out IReadOnlyList<FletExtensionMetadataRecord> metadata,
+            Froglet);
         _metadata.AddRange(metadata);
         return lowered;
     }
@@ -146,7 +151,8 @@ internal sealed class FletExtensionPipeline(
     {
         if (projectSettings.AuthorizeRegisteredFeatures)
         {
-            granted = manifest.Permissions;
+            // Running a package's code while compiling is never granted wholesale: only a project's own line does.
+            granted = manifest.Permissions & ~FletFeaturePermission.LoweringCode;
             return true;
         }
 
