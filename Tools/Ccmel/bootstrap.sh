@@ -96,10 +96,13 @@ if [[ "$vm_tier" == "native" || "$vm_tier" == "vm" ]]; then :; else echo "bootst
 if [[ "$vm_tier" == "native" ]] && command -v cmd.exe >/dev/null 2>&1 && [[ -z "${INCLUDE:-}" ]]; then
     vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
     if [[ -x "$vswhere" ]]; then
-        install="$("$vswhere" -latest -products '*' -property installationPath | tr -d '\r' | head -1)"
-        if [[ -n "$install" && -f "$install/VC/Auxiliary/Build/vcvars64.bat" ]]; then
-            vcvars="$install\VC\Auxiliary\Build\vcvars64.bat"
-        fi
+        # Every installation, newest first: the latest may be a Build Tools without the C++ toolset.
+        while IFS= read -r install; do
+            if [[ -n "$install" && -f "$install/VC/Auxiliary/Build/vcvars64.bat" ]]; then
+                vcvars="$install\VC\Auxiliary\Build\vcvars64.bat"
+                break
+            fi
+        done < <("$vswhere" -products '*' -sort -property installationPath | tr -d '\r')
     fi
 fi
 
@@ -109,9 +112,6 @@ run_fletvm() {
     export FLETVM_FS="$src_native"
     export FLETVM_ENV="CCMEL_"
     export CCMEL_OUT="$src_native/out/$output.fletbc"
-    # The native runtime's cycle collector walks the live graph from its roots; at its adaptive ceiling (262 144
-    # roots) it runs so often over CCMEL's large live heap that the run turns quadratic (DECISIONS.md D10).
-    export FROGLET_GC_THRESHOLD="${FROGLET_GC_THRESHOLD:-1000000}"
     local flag="--$vm_tier"
     if [[ -n "$vcvars" ]]; then
         local script="$build/fletvm.cmd"
