@@ -61,7 +61,7 @@ export fun App(): Node {
             stripped shared library <code>libscoring.dylib</code> is about 67 KB.
         </p>
         <Note>
-            For the reverse direction — calling an existing C, C++ or Rust library from Froglet — see <Xref page="cookbook/call-c">Call a C library</Xref>.
+            For the reverse direction — calling an existing C, C++ or Rust library from Froglet — see <Xref page="notes/call-c">Call a C library</Xref>.
         </Note>
     </Page>;
 }

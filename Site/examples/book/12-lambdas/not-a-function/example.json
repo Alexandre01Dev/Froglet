@@ -1,0 +1,1 @@
+{ "id": "book/12-lambdas/not-a-function", "expectCodes": ["FLET2028"], "expectExit": 2 }

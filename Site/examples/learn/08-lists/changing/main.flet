@@ -1,9 +1,0 @@
-var shopping: List<String> = ["bread", "milk"]
-shopping.add("eggs")
-print(shopping)
-shopping[1] = "oat milk"
-print(shopping)
-shopping.removeAt(0)
-print(shopping)
-print("Need eggs?", shopping.contains("eggs"))
-print("Where are the eggs?", shopping.indexOf("eggs"))

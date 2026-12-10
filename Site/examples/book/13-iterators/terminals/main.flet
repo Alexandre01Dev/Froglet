@@ -1,0 +1,9 @@
+List<Int> scores = [3, 8, 1, 9, 4, 7];
+
+List<Int> top = scores.filter(s -> s >= 7).take(2).collect();
+print(top);
+print(scores.any(s -> s == 0));
+print(scores.find(s -> s % 2 == 0) ?? -1);
+print(scores.enumerate().map((i, s) -> "${i}:${s}"));
+print(range(0, 5).map(i -> i * i).sum());
+print(scores.fold(0, (acc, s) -> acc + s));

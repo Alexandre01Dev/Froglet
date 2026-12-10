@@ -1,4 +1,0 @@
-Score(Kat, 12)
-Score(Mo, 7)
-Score(Lin, 15)
-Best: Lin with 15

@@ -1,0 +1,196 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref};
+import site.{Lead, Margin};
+
+export fun App(): Node {
+    return <Page needs={["book/13-iterators"]}>
+        <Lead>
+            Give a list to a function, and the function can add to it. Give it a number, and whatever it does, your
+            number stays. Both are right, and the rule behind them fits in one table. This chapter draws it, so that
+            you know, for every value, whether the other side sees your changes.
+        </Lead>
+
+        <h2>Objects and lists are shared</h2>
+        <p>
+            An object made from a class, a <code>List</code>, a <code>Map</code> or a <code>Set</code> is never copied
+            by assignment or by a call. A second variable is a second name for the same object, and a change made
+            through one name is seen through the other:
+        </p>
+        <Example id="book/14-shared-or-copied/shared"/>
+        <Margin kind="hood">
+            Froglet has no garbage collector. Each object counts the names that hold it and is freed when the count
+            reaches zero. Sharing costs one count, never a copy: there is no copy on write.
+        </Margin>
+        <p>A function that receives a list receives the list itself:</p>
+        <Example id="book/14-shared-or-copied/argument"/>
+        <p>
+            <code>const</code> does not change that. It says the name will always refer to the same list, not that
+            the list cannot change: <code>fixed.add(8)</code> is accepted. To promise that a function only reads a
+            list, give it a <code>ReadList</code>, or wait for <code>readonly</code> in <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
+        </p>
+
+        <h2>Structs are copied, records never change</h2>
+        <p>
+            A <code>struct</code> is a small value, such as a point or a colour, and it is copied at every boundary:
+            assignment, a call, a return. A <code>record</code> is immutable: its fields never change, so sharing it
+            and copying it cannot be told apart, and Froglet shares it. To get a record with one field changed, use <code>with</code>:
+        </p>
+        <Example id="book/14-shared-or-copied/copied"/>
+        <Margin kind="csharp">
+            Close to C#: classes are references, structs are values, records are immutable. One difference: a Froglet
+            record is always immutable, there is no <code>record class</code> with setters.
+        </Margin>
+
+        <h2>Three ways to declare</h2>
+        <p>
+            Froglet has no <code>val</code>. A variable is declared with <code>var</code> (its type inferred), with
+            its type first (<code>{"List<Int> scores = [];"}</code>, the same as <code>var</code> with a type), or
+            with <code>const</code>, which forbids giving the name another value later. None of the three says
+            anything about whether the value itself can change: that is the kind of the value, in the table below.
+        </p>
+        <Margin kind="rust">
+            No <code>let mut</code>: mutability belongs to the type, not to the binding. A <code>List</code> can
+            change, a record cannot, whatever the variable is declared with.
+        </Margin>
+
+        <h2>The whole picture</h2>
+        <p>
+            What happens when a value is assigned, passed to a function or compared depends on its kind. Froglet has
+            two: values, which behave as if copied, and objects, which are shared and have an identity. This chapter
+            draws the line between them, shows the one way to let a function change a caller's variable
+            (<code>ref</code>), and explains how memory is reclaimed on each tier.
+        </p>
+
+        <h2>Values and objects</h2>
+        <table>
+            <thead><tr><th>Kind</th><th>Types</th><th>Assignment and arguments</th><th>==</th></tr></thead>
+            <tbody>
+                <tr><td>value</td><td>numbers, <code>Bool</code>, <code>String</code>, records, enums, units, persistent collections</td><td>the same immutable value</td><td>by contents</td></tr>
+                <tr><td>struct</td><td><code>struct</code> types</td><td>a copy</td><td>by contents</td></tr>
+                <tr><td>object</td><td>class instances, <code>List</code>, <code>Map</code>, <code>Set</code> and the other mutable collections, functions</td><td>the same object, shared</td><td>by identity</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Strings and records are not copied in memory (they are shared by reference count), but since nothing can
+            change them, sharing and copying cannot be told apart. Only a struct is really copied
+            (<Xref page="book/07-structs">Structs and value types</Xref>).
+        </p>
+        <Example id="book/14-shared-or-copied/copies-and-shares"/>
+        <p>
+            Arguments follow the same rule. A parameter is a local variable of the function, initialized with the
+            argument: assigning it changes nothing for the caller, while changing the object it refers to is
+            visible to everyone who holds that object.
+        </p>
+        <Example id="book/14-shared-or-copied/arguments"/>
+        <p>
+            Equality follows the kind as well. Two values are equal when their contents are; two objects are equal
+            only when they are the same object. A class can give its own meaning to equality with
+            an <code>equals</code> method (<Xref page="book/08-classes">Classes</Xref>).
+        </p>
+        <Example id="book/14-shared-or-copied/equality"/>
+
+        <h2>ref: lending a variable</h2>
+        <p>
+            A parameter marked <code>ref</code> receives a reference to the caller's storage instead of a value: the
+            function reads and writes the caller's variable, list element, field or map entry. The call repeats the
+            word, so a reader of the call sees that the argument may change. Inside a function, <code>ref var name =
+            target</code> declares a local alias.
+        </p>
+        <Example id="book/14-shared-or-copied/ref-parameters"/>
+        <p>
+            Forgetting <code>ref</code> at the call is an error, not a silent copy:
+        </p>
+        <Example id="book/14-shared-or-copied/ref-missing"/>
+        <p>
+            Ref types are invariant. An <code>Int</code> variable cannot be lent as a <code>ref Float</code>, although
+            an Int widens to a Float as a value, because the function could store a Float in it:
+        </p>
+        <Example id="book/14-shared-or-copied/ref-invariant"/>
+
+        <h2>Why a ref is always safe</h2>
+        <p>
+            Froglet has no lifetime annotations and no garbage collector the language relies on, yet a reference can
+            never point at storage that is gone. The checker enforces four rules, and none needs a check at run time:
+        </p>
+        <ul>
+            <li>
+                <strong>A ref is never kept.</strong> It cannot be returned, stored in a variable, a field, a global or
+                a collection (<code>FLET1211</code>), captured by a closure (<code>FLET1287</code>), or declared
+                outside a function (<code>FLET1228</code>). Reading a ref in any other place reads its value.
+            </li>
+            <li>
+                <strong>No two refs of one call may alias</strong> (<code>FLET1232</code>): not the same variable twice,
+                and not two elements of one collection unless their indexes are distinct
+                constants. <code>swap(ref list[0], ref list[2])</code> is accepted; <code>swap(ref list[i], ref list[j])</code> is
+                not, because <code>i</code> may equal <code>j</code>.
+            </li>
+            <li>
+                <strong>No ref into a container together with the container</strong> (<code>FLET1239</code>): the
+                function could replace the container and leave the element reference dangling.
+            </li>
+            <li>
+                <strong>An alias is not used after its container changes size or is replaced</strong> (<code>FLET1241</code>). The check follows every path through branches and loops.
+            </li>
+        </ul>
+        <Example id="book/14-shared-or-copied/ref-escape"/>
+        <Example id="book/14-shared-or-copied/ref-alias-twice"/>
+        <Example id="book/14-shared-or-copied/ref-stale"/>
+        <Example id="book/14-shared-or-copied/ref-closure"/>
+        <p>
+            Each message comes with a fix: pass by value, copy into a local and write it back after the call, or pass
+            an index instead of an element. What the call site cannot show (a function reaching the same list through a
+            global, say) is handled at run time: a reference to an element is a checked handle, and an index past the
+            end is the error <code>FLET2501</code>, never a stray write. Calls to native host functions are exempt from
+            the alias rule. <Xref page="reference/memory/safety">Reference safety</Xref> has every case.
+        </p>
+
+        <h2>How memory is reclaimed</h2>
+        <p>
+            A Froglet program never frees memory by hand, and the language has no <code>new</code>, no destructor
+            syntax and no weak references. How unused memory goes back depends on the <Term id="tier">tier</Term>:
+        </p>
+        <ul>
+            <li>
+                <strong>The virtual machine and typed IL</strong> run on .NET, and its garbage collector reclaims
+                memory. A host such as a game engine chooses its latency mode.
+            </li>
+            <li>
+                <strong>The native tier</strong> counts references: a value is freed as soon as the last reference to
+                it goes. Cycles are found by a cycle collector (trial deletion), which only has to look at the part of
+                the heap that can form cycles.
+            </li>
+            <li>
+                <strong>The web build</strong> uses the JavaScript engine's collector.
+            </li>
+        </ul>
+        <p>
+            The native tier can rely on so little collection because of a rule of the language: records, enums and
+            persistent collections can never form a cycle. They are immutable and built from values that already
+            exist, and comparing or hashing one never looks inside a list, map or object it holds. Only class fields
+            declared <code>var</code>, mutable collections and the variables closures share can form cycles. The
+            program cannot see this partition and has nothing to annotate.
+        </p>
+        <Code text={"include std.memory as memory;\nmemory.collect();          // collect unreachable cycles now (natively; 0 on the VM)\nmemory.bytes();            // the program's bytes: natively counted, .NET's heap on the VM, -1 on the web\nmemory.underPressure();    // true once each time memory crosses the pressure mark"}/>
+        <Note>
+            In a game, the cost that matters is allocation during a frame. Creating objects, lists and strings
+            allocates; numbers, local variables and loops over ranges do not. Functions marked as real-time (a game's
+            update events) refuse operations that allocate, with <code>FLET5004</code>; the engine's documentation
+            and <Xref page="reference/runtime/realtime">Real-time rules</Xref> list them.
+        </Note>
+        <Warning>
+            The <code>Memory</code> namespace the specification describes (<code>Memory.stats()</code>, <code>Memory.snapshot</code>) is planned; <code>std.memory</code> is its first part today, and its final
+            shape is still open.
+        </Warning>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>Numbers, strings, records and enums are values; structs are copied; class instances and mutable collections are shared objects compared by identity.</li>
+            <li><code>ref</code>, written at the parameter and at the call, lends storage; it is never kept, never aliased, never stale.</li>
+            <li>Memory is reclaimed by .NET's collector on the VM and IL, by reference counting plus a cycle collector natively.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/memory/model">Memory model</Xref>, <Xref page="reference/memory/value-semantics">Value semantics</Xref>, <Xref page="reference/memory/reference-counting">Reference counting</Xref>.
+        </p>
+    </Page>;
+}

@@ -5,7 +5,7 @@
 // covers: docs-tooling.frog-docs.site docs-tooling.frog-docs.theme-tokens docs-tooling.frog-docs.tool-install
 // covers: docs-tooling.frog-docs.validate docs-tooling.frogdoc.api-json
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Planned, Xref};
+import site.{Page, Example, Code, Note, Planned, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/packages/docs"]}>
@@ -254,13 +254,8 @@ export fun App(): Node {
             stacks, sizes from 12 to 40 px, a line height of 1.6, radii, a 150 ms duration, a content width of
             1200 px and a prose width of 75 characters, and two palettes, light and dark, with a green accent
             (<code>#15803d</code>, <code>#22c55e</code> in dark), soft pairs for warnings, dangers, information
-            and violet, and colours for syntax. Dark mode follows the system, or the switch. Tadpole's pages reuse
-            the same colours.
+            and violet, and colours for syntax. Dark mode follows the system, or the switch.
         </p>
-        <Warning>
-            Opened in FrogLight (checked on 2026-12-03), a site shows three gaps: a custom accent stays green, the
-            "On this page" column is empty at 1280 px, and the root page's redirection is not followed.
-        </Warning>
 
         <h2>For AI tools</h2>
         <p>

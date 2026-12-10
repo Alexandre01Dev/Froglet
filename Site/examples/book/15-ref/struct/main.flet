@@ -1,0 +1,18 @@
+struct Point {
+    var x: Int = 0
+    var y: Int = 0
+}
+
+fun nudge(ref p: Point, dx: Int) {
+    p.x += dx;
+}
+
+fun nudgeACopy(p: Point, dx: Int) {
+    p.x += dx;
+}
+
+var spot = Point();
+nudgeACopy(spot, 5);
+print(spot.x);
+nudge(ref spot, 5);
+print(spot.x);

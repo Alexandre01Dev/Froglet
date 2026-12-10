@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Code, Note, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/ch21-final-project"]}>
+    return <Page needs={["notes/web-server"]}>
         <p>
             Froglet has 44 keywords, which can never name anything, and a set of contextual words, which are keywords
             only where their construct starts and ordinary names everywhere else. Each list below was checked by

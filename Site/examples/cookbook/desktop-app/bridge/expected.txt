@@ -1,3 +1,0 @@
-send("settings:save", {"theme":"dark","autoSave":true})
-(host replies on channel "settings:saved")
-Saved to config.json

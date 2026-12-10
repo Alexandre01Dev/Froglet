@@ -1,1 +1,0 @@
-{ "id": "book/ch11-02-events/undeclared", "expectCodes": ["FLET1262"], "expectExit": 1 }

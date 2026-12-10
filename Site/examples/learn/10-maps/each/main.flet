@@ -1,4 +1,0 @@
-Map<String, Int> legs = {"frog": 4, "bird": 2, "snake": 0, "spider": 8}
-for (animal, count in legs) {
-    print("A ${animal} has ${count} legs.")
-}

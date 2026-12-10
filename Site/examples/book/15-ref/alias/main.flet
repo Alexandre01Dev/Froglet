@@ -1,0 +1,8 @@
+fun bumpBest(scores: List<Int>) {
+    ref var best = scores[1];
+    best += 100;
+}
+
+List<Int> scores = [3, 8, 1];
+bumpBest(scores);
+print(scores);

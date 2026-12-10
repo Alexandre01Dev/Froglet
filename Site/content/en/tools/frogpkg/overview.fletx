@@ -72,8 +72,8 @@ export fun App(): Node {
                 by the system's setting). The second adds suggestions under the search boxes as one types
                 (<code>GET /search/suggest?q=</code>, the first 8 hits) and fixes the header's search field; owner
                 avatars, colouring of every language the registry shows, richer pages and tabs per version come
-                after. It is a large real site in <Xref page="ui/fletx">.fletx</Xref> and MOSS, and a reference for
-                one (<Xref page="ui/site-mode">site mode</Xref>).
+                after. It is a large real site in .fletx and MOSS, and a reference for
+                one (site mode).
             </p>
         </Upcoming>
         <Note>

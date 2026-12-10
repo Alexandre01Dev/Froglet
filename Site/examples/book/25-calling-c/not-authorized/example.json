@@ -1,0 +1,1 @@
+{ "id": "book/25-calling-c/not-authorized", "expectCodes": ["FLET1851"], "expectExit": 1 }

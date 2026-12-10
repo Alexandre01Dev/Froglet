@@ -1,6 +1,0 @@
-error FLET1216: Argument for parameter 'n' expects 'Int', but received 'String'.
-  --> main.flet:5:14
-  |
-5 | print(square("7"))
-  |              ^^^
-error: Compilation failed: 1 error

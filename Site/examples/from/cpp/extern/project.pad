@@ -1,4 +1,0 @@
-project calls_c {
-    include std
-    native c
-}

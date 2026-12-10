@@ -1,0 +1,1 @@
+{ "id": "book/20-generics-and-interfaces/named-clash", "expectCodes": ["FLET1402"], "expectExit": 1 }

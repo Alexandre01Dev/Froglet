@@ -1,0 +1,1 @@
+{ "id": "book/01-hello/not-exported", "expectCodes": ["FLET1306"], "expectExit": 1 }

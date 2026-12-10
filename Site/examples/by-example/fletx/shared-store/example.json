@@ -1,1 +1,0 @@
-{"id":"by-example/fletx/shared-store","run":false,"reason":"a page driven by its host: built with frog build --target web and opened in a browser, where froglet.message(channel, payload) played the host; the output shown is each row text:class"}

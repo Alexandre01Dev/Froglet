@@ -1,0 +1,70 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            An interface names a set of methods. A class or a struct that lists it after a colon must have them,
+            and its values can then be used wherever the interface is expected.
+        </p>
+
+        <h2>Implementing an interface</h2>
+        <Example id="notes/interfaces/implement"/>
+        <p>
+            A list of Speaker holds frogs and ducks alike, and each call reaches the method of the object's own
+            class.
+        </p>
+
+        <h2>Structs too</h2>
+        <Example id="notes/interfaces/struct-implements"/>
+        <p>
+            A struct may implement an interface. The list is declared with the interface type, so its literal
+            takes that type.
+        </p>
+        <Example id="notes/interfaces/literal-argument-oops"/>
+        <p>
+            Given directly as an argument, the same literal is a list of Pebble, and a List of Pebble is not a
+            List of Measured: lists are invariant. Declare the list first.
+        </p>
+
+        <h2>A base class and several interfaces</h2>
+        <Example id="notes/interfaces/base-and-interfaces"/>
+        <p>
+            The base class comes after <code>extends</code>, then the interfaces after a colon, separated by
+            commas.
+        </p>
+
+        <h2>An interface extending another</h2>
+        <Example id="notes/interfaces/extending"/>
+        <p>
+            An interface lists the interfaces it extends after a colon; a class implementing it must have the
+            methods of both, and is both.
+        </p>
+
+        <h2>Testing for an interface</h2>
+        <Example id="notes/interfaces/testing-for-an-interface"/>
+        <p>
+            The test <code>is Swimmer swimmer</code> asks whether a value implements the interface and binds it.
+        </p>
+
+        <h2>A call on a value that may be null</h2>
+        <Example id="notes/interfaces/optional-call"/>
+        <p>
+            The operator <code>?.</code> calls the method only when the value is not null, and gives null
+            otherwise.
+        </p>
+
+        <h2>What an interface is not</h2>
+        <Example id="notes/interfaces/no-instance-oops"/>
+        <Example id="notes/interfaces/methods-only-oops"/>
+        <p>
+            An interface cannot be built, and it declares methods only, without bodies: no fields. Shared code
+            goes in an abstract base class.
+        </p>
+
+        <p>
+            More: <Xref page="book/20-generics-and-interfaces">Interfaces</Xref> in the Book; <Xref page="reference/items/interfaces">Interfaces</Xref> in the Reference.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,90 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/json"]}>
+        <p>
+            Recipes for JSON as programs meet it: settings with optional parts, answers too large to declare, batches
+            with bad elements, senders that disagree on a type. Every one uses <code>std.json</code>, brought in
+            with <code>include std.json as json</code>; its members, bounds and codes are
+            in <Xref page="std/json">std.json</Xref>. Inside a Froglet string, each quote of the JSON text is
+            written <code>\"</code>.
+        </p>
+
+        <h2>Read settings with defaults</h2>
+        <Example id="notes/json-tasks/config"/>
+        <p>
+            A member that the text may leave out is a nullable field: <code>{"json.decode<T>"}</code> gives null for
+            it, and <code>??</code> puts the default in where the value is used. A whole object may be optional
+            too (<code>window</code>); one that is missing becomes a record of nulls, so the defaults stay in one
+            place. A field that is not nullable makes its member required, and its absence is <Diag code="FLET2010"/>.
+        </p>
+
+        <h2>Pick a few values out of a large document</h2>
+        <Example id="notes/json-tasks/pick"/>
+        <p>
+            When a program needs three values of a large answer, <code>json.parse</code> and the members
+            of <code>Json</code> save declaring the rest. <code>get</code> answers null for a member that is not
+            there, so <code>?.</code> and <code>??</code> give a fallback for each step; <code>isNumber</code> tells
+            a price from a JSON <code>null</code> or a string. <code>float</code> reads the
+            integer <code>4</code> as 4.0.
+        </p>
+
+        <h2>Keep the good elements of a batch</h2>
+        <Example id="notes/json-tasks/validate"/>
+        <p>
+            Decoding the whole list as <code>{"List<Order>"}</code> would refuse it at the first bad element. Parsing
+            it first and decoding each element apart (<code>decode</code> takes a <code>Json</code> as well as a
+            String) refuses only the bad ones. The message of <Diag code="FLET2010"/> names the path of the
+            member, from the element's root.
+        </p>
+
+        <h2>Accept two shapes of one member</h2>
+        <Example id="notes/json-tasks/shapes"/>
+        <p>
+            A record field has one type, so a member that is sometimes a number and sometimes a string is read
+            from the <code>Json</code> value instead: <code>isNumber</code> and <code>isString</code> say which it
+            is, and the function returns null for anything it cannot read. A JSON <code>null</code> is a value
+            whose <code>isNull</code> is true, not a Froglet null; a missing member is a Froglet null.
+        </p>
+
+        <h2>Decode a record of another module</h2>
+        <Example id="notes/json-tasks/other-file-oops"/>
+        <p>
+            <code>decode</code> reads only the records declared in the file that calls it, and refuses any other
+            type with <Diag code="FLET3306"/>, at compile time. Put the decoding next to the record and export a
+            function that does it:
+        </p>
+        <Example id="notes/json-tasks/decode-in-module"/>
+
+        <h2>Write JSON from records</h2>
+        <Upcoming branch="feat/fletx-moss">
+            <code>{"json.encode<T>(value)"}</code> writes records, lists, maps, optional values and primitives as
+            compact JSON, the mirror of <code>decode</code>; the release
+            has no <code>encode</code> (<Xref page="std/json">std.json</Xref> describes it).
+        </Upcoming>
+        <Example id="notes/json-tasks/encode"/>
+        <p>
+            Fields keep their declared order and maps their insertion order. On the release, a program writes JSON
+            by joining the parts and escaping each string with <code>json.quote</code>,
+            as <Xref page="notes/json">JSON by example</Xref> shows. An HTTP handler sends a record or a
+            map as JSON with <code>response.json</code> (<Xref page="notes/http-server">Serve HTTP</Xref>).
+        </p>
+
+        <h2>Pretty-print a document</h2>
+        <Example id="notes/json-tasks/pretty"/>
+        <p>
+            The function walks the parsed document: <code>keys()</code> gives an object's member names in the
+            text's order, <code>items()</code> an array's elements, and <code>quote</code> writes the names and
+            the strings back with their escapes. A
+            number, <code>true</code>, <code>false</code> and <code>null</code> are written as their <code>text</code>, exactly as the source had them, so no
+            number is rounded on the way.
+        </p>
+
+        <Note>
+            Reading the JSON text from a file is in <Xref page="notes/working-with-files">Read, write and walk files</Xref>,
+            and from a web API in <Xref page="notes/http-client">Call an HTTP API</Xref>.
+        </Note>
+    </Page>;
+}

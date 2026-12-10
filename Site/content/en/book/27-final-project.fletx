@@ -1,0 +1,127 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/18-testing", "book/17-errors"]}>
+        <p>
+            This chapter builds a small command-line tool, <code>seek</code>, which prints the lines of a text that
+            contain a word, as <code>grep</code> does. It puts together what the previous chapters taught: strings,
+            lists, records, <code>Result</code>, modules and tests. It also meets the edge of what Froglet can do
+            today, and shows how to build the tool so that the missing parts plug in later without touching the rest.
+        </p>
+        <Warning>
+            Two inputs a command-line tool usually has are missing from <code>frog run</code> today: the words typed
+            after the command, and the keyboard. Reading files is done on a branch, not released. So this chapter
+            gives the tool its text from a function and its command line through an event that <code>frog
+            run --invoke</code> dispatches, which is the one way to hand values to a program from the command line.
+        </Warning>
+
+        <h2>The project</h2>
+        <Code text={"frog new seek\ncd seek"}/>
+        <p>
+            The tool is split by what each part knows. <code>seek.flet</code> is the logic: it reads the options,
+            searches, and formats the result, and it knows nothing about where the text or the options come
+            from. <code>pond.flet</code> is the one function that knows where the text comes from. The entry files only
+            connect the two. This is the shape that makes the logic testable with plain values, and the input
+            replaceable.
+        </p>
+
+        <h2>Lines</h2>
+        <p>
+            The tool works line by line. Strings have no <code>split</code>, so the first function cuts a text into its
+            lines with <code>indexOf</code> and <code>substring</code> (whose second argument is a length,
+            see <Xref page="book/03-values">Strings and text</Xref>):
+        </p>
+        <Example id="book/27-final-project/lines"/>
+        <p>
+            The last line of the output checks the edges: a text without a line break is one line, an empty text is
+            one empty line, and a text that ends with a line break has an empty last line, as
+            in most tools.
+        </p>
+
+        <h2>A first search</h2>
+        <p>
+            Searching is then a filter over the lines. The first version compares the text exactly as written, so
+            "the" finds the first line and not "The pond":
+        </p>
+        <Example id="book/27-final-project/search"/>
+
+        <h2>Options, and mistakes as values</h2>
+        <p>
+            The real tool takes two options: <code>-i</code> ignores case, <code>-n</code> shows line numbers, and
+            they combine as <code>-in</code>. Reading them can fail (an unknown flag, no word to search for), and a
+            failure here is expected, not exceptional: the user typed something wrong. So <code>parseConfig</code> returns
+            a <code>{"Result<Config, Error>"}</code> instead of throwing, and the caller decides what to do with
+            an <code>Err</code> (<Xref page="book/17-errors">Result and Optional</Xref>). The complete
+            project, with the module, the text, the tests and an entry file that runs five command lines:
+        </p>
+        <Example id="book/27-final-project/seek"/>
+        <ul>
+            <li><code>Config</code> holds what the user asked for and <code>Hit</code> one line found. Both are
+                records: plain data, compared by value, easy to build in a test.</li>
+            <li>Ignoring case lowers both the query and each line before comparing, and keeps the line as it was for
+                printing.</li>
+            <li><code>report</code> returns the lines to print rather than printing them, so a test can check the exact
+                output.</li>
+            <li><code>main.flet</code> prints a mistake as a message and goes on; it never throws, so one bad command
+                line does not stop the others.</li>
+        </ul>
+        <p>The tests check each piece with values, without any input or output:</p>
+        <Code text={"frog test"}/>
+        <Code text={"ok    seek_test.flet › testCaseSensitive (38 ms)\nok    seek_test.flet › testIgnoreCase (1 ms)\nok    seek_test.flet › testLineNumbers (1 ms)\nok    seek_test.flet › testUnknownFlag (1 ms)\nok    seek_test.flet › testEmptyQuery (1 ms)\n5 tests passed\n  1 file · 494 ms"}/>
+
+        <h2>A command line, through an event</h2>
+        <p>
+            <code>frog run --invoke name --arg value …</code> runs a file's top-level code, then dispatches the
+            event <code>name</code> with the values given. Each <code>--arg</code> is read as <code>null</code>, a Bool,
+            a number, or else text, and checked against the handler's parameter types. A second entry
+            file, <code>cli.flet</code>, declares the event and answers it with the same module:
+        </p>
+        <Code text={"// The command-line front of seek: frog run cli.flet --invoke seek --arg <word> --arg <flags>\nimport seek.{parseConfig, search, report};\nimport pond.{pondText};\n\nevent seek(query: String, flags: String)\n\non seek(query: String, flags: String) {\n    match (parseConfig(query, flags)) {\n        Ok(config) => {\n            for (line in report(config, search(config, pondText()))) {\n                print(line)\n            }\n        }\n        Err(error) => {\n            throw error\n        }\n    }\n}"}/>
+        <Code text={"frog run cli.flet --invoke seek --arg frog --arg -in\n2: A frog with nothing to do.\n4: and Frogs are never blue.\n\nfrog run cli.flet --invoke seek --arg pond --arg \"\"\nThe pond is wide and green,"}/>
+        <p>
+            Here a mistake is thrown: the run ends with exit code 2 and the error's message, which is what a script
+            calling the tool checks.
+        </p>
+        <Code text={"frog run cli.flet --invoke seek --arg frog --arg -q\nerror Usage: unknown flag '-q': use -i, -n or both\n   --> seek.flet:27:28\n   …\nerror: Runtime error"}/>
+        <Note>
+            Because each <code>--arg</code> is parsed, <code>--arg 12</code> is the number 12, and a handler that
+            takes a <code>String</code> refuses it (<code>FLET2005</code>). An event also takes a fixed number of
+            arguments (<code>FLET4002</code> otherwise), so <code>seek</code> takes its flags as one word. Both limits go
+            away when programs can read their command line.
+        </Note>
+
+        <h2>Reading a file</h2>
+        <Upcoming branch="feat/caps-grants">
+            The module <code>std.fs</code> reads and writes files (<code>readText</code>, <code>writeText</code>, <code>exists</code> and
+            the function <code>list</code>), and <code>std.env</code> reads environment variables. A program reaches only the folders
+            its project grants: <code>frog run</code> grants nothing that <code>project.pad</code> does not write, and a
+            refused path is the runtime error <code>FLET3006</code>, whose message names the line to add.
+        </Upcoming>
+        <p>
+            With that branch, <code>pond.flet</code> is the only file that changes. The manifest grants the tool a
+            folder to read, and the function reads a file in it:
+        </p>
+        <Code text={"project seek {\n    include std\n    capability fs-read \"texts\"\n}"}/>
+        <Code text={"include std.fs as fs;\n\nexport fun pondText(): String {\n    return fs.readText(\"texts/pond.txt\")\n}"}/>
+        <p>
+            Nothing else moves: <code>seek.flet</code> and its tests never knew where the text came from. Capabilities
+            are <Xref page="book/26-capabilities">chapter 20</Xref>; the recipes for files and for the command line
+            are in the cookbook (<Xref page="notes/working-with-files">files</Xref>, <Xref page="notes/cli-args">command-line
+            arguments</Xref>).
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>Keep the logic in functions of values, the input in one replaceable function, and the entry files thin.</li>
+            <li>Expected failures are <code>Result</code> values; an entry point decides whether to print or throw them.</li>
+            <li><code>frog run --invoke event --arg …</code> passes values to a program from the command line today.</li>
+            <li>Files come with <code>std.fs</code> and a <code>capability</code> line, on a branch for now.</li>
+        </ul>
+        <p>
+            The same tool, built further, is the <Xref page="notes/build-cli-tool">command-line tool project</Xref> of Learn by
+            building.
+        </p>
+    </Page>;
+}

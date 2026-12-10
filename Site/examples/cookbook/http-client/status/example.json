@@ -1,1 +1,0 @@
-{ "id": "cookbook/http-client/status", "run": false, "reason": "starts curl, a program of the machine, against the notes server of Serve HTTP running on the same machine, which a page cannot do; the output shown is a run of frog run" }

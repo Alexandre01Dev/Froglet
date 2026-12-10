@@ -1,0 +1,84 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/primitives"]}>
+        <p>
+            A variable is declared with <code>var</code>, which can be changed, or <code>const</code>, which
+            cannot. Its type may be written or left out.
+        </p>
+
+        <h2>Seven ways to write it</h2>
+        <Example id="notes/variables/forms"/>
+        <p>
+            The type goes after the name and a colon, or before the name, Java style; with the type first,
+            the word <code>var</code> is optional. These forms check the same way. The Reference page
+            on <Xref page="reference/items/variables">variables</Xref> lists every form.
+        </p>
+
+        <h2>Without a type</h2>
+        <Example id="notes/variables/gradual"/>
+        <p>
+            A variable declared without a type is gradual: it may later hold a value of another type.
+        </p>
+        <Example id="notes/variables/typed-refuses"/>
+        <p>
+            A typed variable keeps its type, and the compiler refuses a value that does not fit.
+        </p>
+
+        <h2>Constants</h2>
+        <Example id="notes/variables/const-refuses"/>
+        <p>
+            A constant must be given its value where it is declared, and cannot be assigned again.
+        </p>
+
+        <h2>Default values</h2>
+        <Example id="notes/variables/defaults"/>
+        <p>
+            A typed variable declared without a value starts at a default: 0, false, null for a nullable type, an
+            empty collection.
+        </p>
+        <Example id="notes/variables/no-default-oops"/>
+        <p>
+            A String has no default, and neither has a class without a constructor that takes no argument: give a
+            value, or make the type nullable.
+        </p>
+
+        <h2>Compound assignment</h2>
+        <Example id="notes/variables/compound"/>
+        <p>
+            The operators <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code> and <code>%=</code> apply
+            an operator and assign the result. On strings <code>+=</code> appends.
+        </p>
+
+        <h2>Blocks and shadowing</h2>
+        <Example id="notes/variables/shadowing"/>
+        <p>
+            A block opens a new scope. A variable declared inside it may reuse an outer name; it hides the outer
+            variable until the block ends.
+        </p>
+
+        <h2>Top-level variables</h2>
+        <Example id="notes/variables/globals"/>
+        <p>
+            A variable declared at the top of the file is seen by every function of the file, which can change it.
+        </p>
+
+        <h2>Reference aliases</h2>
+        <Example id="notes/variables/ref-alias"/>
+        <p>
+            The declaration <code>ref alias = first</code> makes a second name for the same storage: writing one
+            writes the other. A ref alias may point at a list element or a field too.
+        </p>
+        <Example id="notes/variables/ref-alias-top-level-oops"/>
+        <p>
+            An alias exists only inside a function or an event handler, so that it never outlives the storage it
+            points at.
+        </p>
+
+        <p>
+            More: <Xref page="book/03-values">Variables</Xref> in the Book; <Xref page="reference/items/variables">Variables</Xref> and <Xref page="reference/names/scopes">Scopes</Xref> in the Reference.
+        </p>
+    </Page>;
+}

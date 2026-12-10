@@ -1,2 +1,0 @@
-[frog, toad, newt] 3
-frog and toad and newt

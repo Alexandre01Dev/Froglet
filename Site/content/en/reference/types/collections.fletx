@@ -15,7 +15,7 @@ export fun App(): Node {
             in <Xref page="reference/expressions/collections">Collection literals and indexing</Xref>; the
             persistent collections in <Xref page="reference/types/persistent">their own page</Xref>; costs and
             memory in <Xref page="perf/memory">Memory in practice</Xref>. An introduction is
-            in <Xref page="book/ch08-01-lists">the Book</Xref>.
+            in <Xref page="book/11-collections">the Book</Xref>.
         </p>
 
         <h2>The types</h2>

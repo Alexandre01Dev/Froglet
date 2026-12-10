@@ -1,5 +1,0 @@
-var name = "Sam"
-var age = 12
-print(name)
-print(name + " is " + str(age) + " years old.")
-print("Next year, ${name} will be ${age + 1}.")

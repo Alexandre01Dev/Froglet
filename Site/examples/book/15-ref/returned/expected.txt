@@ -1,0 +1,8 @@
+error FLET1211: A ref cannot be returned: the reference would outlive the call that lent it.
+  --> main.flet:2:12
+  |
+2 |     return ref value;
+  |            ^^^^^^^^^
+  = help: Return the value of 'value' instead; a caller that passed it by ref already sees every write.
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

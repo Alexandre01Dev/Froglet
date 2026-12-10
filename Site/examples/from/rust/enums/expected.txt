@@ -1,2 +1,0 @@
-Rect(2, 3)
-Empty

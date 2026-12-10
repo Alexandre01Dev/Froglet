@@ -1,8 +1,0 @@
-include std.ui;
-include "app.moss" as s;
-
-// A style named by an "in" term gets marker classes (lfm-…), which its descendants' rules look for.
-print(className(s.pane))
-print(className(s.pane(focused: true)))
-print(className(s.row(sel: true)))
-print(className(s.label))

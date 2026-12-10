@@ -1,3 +1,0 @@
-Frog has 4 legs and says ribbit
-Hello, Frog
-1 true

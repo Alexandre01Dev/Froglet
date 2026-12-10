@@ -1,0 +1,73 @@
+// covers: examples.modules
+include std.dom;
+import site.{Page, Example, Code, Diag, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            A program may be split into several files. Each file is a module named by its path from the entry
+            file: <code>game/math.flet</code> is the module <code>game.math</code>. Only what a module exports
+            can be used from another one.
+        </p>
+
+        <h2>include … as</h2>
+        <Example id="notes/modules/include-as"/>
+        <p>
+            The line <code>include game.math as math</code> makes the module's exports reachable
+            as <code>math.isOdd</code>. Inside the module, the exported function and the private one call each
+            other freely. This is the repository's example <code>modules</code>; its
+            sibling <code>qualified_modules</code> does the same with a one-line <code>isOdd</code>.
+        </p>
+        <Example id="notes/modules/private-oops"/>
+        <p>
+            A function without <code>export</code> stays private to its file.
+        </p>
+
+        <h2>import</h2>
+        <Example id="notes/modules/import-names"/>
+        <p>
+            An <code>import</code> brings exported names in without a prefix: one name, a list in braces kept on
+            one line, or every export with <code>*</code>. The Reference page
+            on <Xref page="reference/names/modules">modules</Xref> lists every form and rule.
+        </p>
+
+        <h2>Types from another module</h2>
+        <Example id="notes/modules/qualified-types"/>
+        <p>
+            Exported classes, structs and interfaces are named through the alias, as
+            in <code>models.Player</code>, for declarations, constructors and static members. The private static
+            field stays inside the class. This is the repository's example <code>type_modules</code>.
+        </p>
+        <Example id="notes/modules/imported-types"/>
+        <p>
+            Enums and records cross modules the same way, and an import list may name types and functions
+            together.
+        </p>
+
+        <h2>Variables in a module</h2>
+        <Upcoming branch="feat/fletx-moss">
+            <Example id="notes/modules/module-variables"/>
+            <p>
+                An imported module may keep variables of its own. They are set before the entry file runs, and
+                they are never exported: other modules reach them through the module's functions. Released
+                Froglet 0.1.0 refuses them with <Diag code="FLET1307"/>, as it refuses any statement in an imported module.
+            </p>
+        </Upcoming>
+
+        <h2>A project's startup function</h2>
+        <Example id="notes/modules/startup"/>
+        <p>
+            In a project, the file <code>project.pad</code> names the modules every file sees (here the standard
+            module std) and may name a startup function. The command <code>frog run</code>, given no file, runs
+            the project: the entry file's statements first, then the startup function, whose result it prints.
+            Given a file, <code>frog run main.flet</code> runs that file alone and ignores the startup line, which
+            is why the site does not run this example. The repository's
+            example <code>project_startup</code> works the same way.
+        </p>
+        <Code text={"frog run"}/>
+
+        <p>
+            More: <Xref page="book/19-modules-and-projects">Modules</Xref> and <Xref page="book/19-modules-and-projects">Projects</Xref> in the Book; <Xref page="reference/names/modules">Modules</Xref> and <Xref page="reference/names/qualified">Qualified names</Xref> in the Reference; <Xref page="tools/manifest/project-pad">project.pad</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,4 +1,0 @@
-Start: 0
-After the first level: 10
-After a bonus: 15
-After the second level: 35

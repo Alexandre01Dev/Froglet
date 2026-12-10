@@ -1,7 +1,0 @@
-error FLET1215: Cannot assign a value of type 'String' to variable 'checked' of type 'Int'.
-  --> main.flet:8:11
-  |
-8 | checked = "forty-two"
-  |           ^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1215 shows why, with an example and its fix.

@@ -1,4 +1,0 @@
-// The data, written in the program: three lines of text.
-const shoppingText: String = "milk\neggs\nbread"
-print(shoppingText)
-print("Characters:", shoppingText.length)

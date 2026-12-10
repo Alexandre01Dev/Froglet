@@ -1,5 +1,0 @@
-{
-  "id": "cookbook/desktop-app/palette",
-  "run": false,
-  "reason": "uses window keydown events and a .fletx store inside a LilyFrame or browser host"
-}
