@@ -164,6 +164,9 @@ export class FletVirtualMachine {
     /// its arguments against a name, and reading the name again (nullable? Result<...>? a record, found by a scan of
     /// the module's records?) was most of the cost of a call with a record argument.
     var assignableKinds: Map<String, Int> = {};
+    /// What numberHash writes after an Int's digits, when it writes the Int's own digits for every whole Float under
+    /// 10^15 (checked once, intHashSuffixOf): an Int key is then hashed without formatting a Float. Null: it does not.
+    var intHashSuffix: String? = null;
     // Pre-computed constant member tags (1="length", 2="add", 3="get", 4="set"), simple type tags, field kind cache, and std.str index.
     var constMemberKind: List<Int> = [];
     var constSimpleType: List<Int> = [];
@@ -370,6 +373,7 @@ export class FletVirtualMachine {
         for (i in 0..256) {
             this.smallIntStrings.add("${i}");
         }
+        this.intHashSuffix = intHashSuffixOf();
         FastProgram fastProg = compileFastProgram(module, this.constKinds, this.constInts, this.constMemberKind, this.constSimpleType, this.strNativeIndex);
         this.fastOp = fastProg.ops;
         this.fastA = fastProg.a;
@@ -4837,6 +4841,10 @@ export class FletVirtualMachine {
             return "b0";
         }
         if (key is Int i) {
+            String? suffix = this.intHashSuffix;
+            if (suffix != null && i != 0 && i < 1000000000000000 && i > -1000000000000000) {
+                return "f${i}${suffix}";
+            }
             return numberHash(Float(i));
         }
         if (key is Float f) {
@@ -6135,6 +6143,28 @@ fun compareFloats(op: Int, left: Float, right: Float): Bool {
         return left > right;
     }
     return left >= right;
+}
+
+/// The text numberHash writes after the digits of a whole Float, when for every power of ten under 10^15 (and its
+/// neighbours, either sign) it writes "f", the Int's own digits, then that text; null when it writes anything else
+/// for one of them (an exponent, a separator), so that hashText keeps formatting the Float.
+fun intHashSuffixOf(): String? {
+    String probe = numberHash(7.0);
+    if (!probe.startsWith("f7")) {
+        return null;
+    }
+    String suffix = probe.substring(2, probe.length - 2);
+    var power = 1;
+    while (power < 1000000000000000) {
+        for (value in [power, power - 1, power + 1, power * 7, -power, -(power * 3) - 1]) {
+            if (value != 0 && value < 1000000000000000 && value > -1000000000000000 &&
+                numberHash(Float(value)) != "f${value}${suffix}") {
+                return null;
+            }
+        }
+        power *= 10;
+    }
+    return suffix;
 }
 
 fun numberHash(value: Float): String {
