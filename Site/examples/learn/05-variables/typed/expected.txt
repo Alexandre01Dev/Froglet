@@ -1,1 +1,0 @@
-Kat has 2 lives left. Ready: true

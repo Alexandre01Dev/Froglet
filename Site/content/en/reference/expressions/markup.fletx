@@ -11,7 +11,7 @@ export fun App(): Node {
         <p>
             In a <code>.fletx</code> file an expression may be markup: HTML elements, components and values, written
             as in JSX. A markup expression builds a <code>Node</code> of <code>std.dom</code>. Components, state
-            and styles are in <Xref page="ui/fletx">fletx: components in markup</Xref>; this page gives the form and
+            and styles are in fletx: components in markup; this page gives the form and
             the rules of the markup itself. This site is written so.
         </p>
         <Code text={"markup    = element ;                                   (* one root *)\nelement   = \"<\" TAG { attribute } ( \"/>\" | \">\" { child } \"</\" TAG \">\" )\n          | \"<\" COMPONENT { argument } ( \"/>\" | \">\" { child } \"</\" COMPONENT \">\" ) ;\nattribute = ATTRNAME [ \"=\" ( STRING | \"{\" expression \"}\" ) ]\n          | 'onEvent' \"(\" STRING \",\" expression \")\" ;\nargument  = IDENT [ \"=\" ( STRING | \"{\" expression \"}\" ) ] ;\nchild     = TEXT | element\n          | \"{\" expression \"}\"\n          | \"{\" \"if\" \"(\" expression \")\" child [ \"else\" child ] \"}\"\n          | \"{\" \"for\" \"(\" IDENT \"in\" expression \")\" [ 'key' \"(\" expression \")\" ] child \"}\"\n          | \"{\" COMMENT \"}\" ;\n(* TAG: an HTML name in lower case, or an SVG name inside <svg>; COMPONENT: a name starting with an upper-case letter, or holding a dot *)"}/>
@@ -44,7 +44,7 @@ export fun App(): Node {
                 a component: a call of the function of that name, its attributes the named arguments (one without a
                 value is <code>true</code>) and its content the <code>children</code>. Below, the Badge tag
                 calls <code>Badge(label: "new", strong: true, children: …)</code>. <code>{"<Div/>"}</code> is therefore a component, not an element.
-                Components and functions passed as attributes are in <Xref page="ui/fletx">fletx</Xref>.</li>
+                Components and functions passed as attributes are in fletx.</li>
         </ul>
         <Code text={"<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n<Badge label=\"new\" strong>\n    <b>!</b>\n</Badge>"}/>
         <Example id="reference/expressions/markup/unknown-element"/>
@@ -118,13 +118,13 @@ export fun App(): Node {
                 optional, and without it the key is the position. Over a state, a keyed <code>for</code> keeps each
                 item's nodes: new items are rendered, an item whose value changed (its <code>str</code>) is rendered
                 again, removed ones are removed, and only those out of order move
-                (<Xref page="ui/signals">Signals and stores</Xref>).</li>
+                (Signals and stores).</li>
             <li>These are the only control forms inside markup. Outside it, any Froglet runs.</li>
         </ul>
         <Code text={"{if (count == 0) <p>Empty</p> else <p>Not empty</p>}\n{if (busy) <p>Busy</p>}\n<ul>{for (t in todos) key(t.id) <li hidden={t.done}>{t.text}</li>}</ul>"}/>
         <Note>
             The snippets on this page come from one component compiled with <code>frog build --target web</code>. A
-            markup expression needs a page to run in, a browser or a LilyFrame host, so only the programs that fail to
+            markup expression needs a page to run in, such as a browser, so only the programs that fail to
             compile run here: <code>frog run</code> stops a component that builds nodes with <Diag code="FLET3301"/>.
         </Note>
 
@@ -132,8 +132,8 @@ export fun App(): Node {
         <p>
             Markup becomes calls to <code>std.ui</code> before the parser runs. Those calls build nodes
             through <code>std.dom</code>, which exists in a page: the web build (<code>frog build --target web</code>)
-            and LilyFrame's native host (<code>frog build --lib</code>). The fixed part of each root element is a <code>{"<template>"}</code> cloned once per use, then only the holes are filled
-            (<Xref page="ui/fletx">fletx</Xref>).
+            and a native library (<code>frog build --lib</code>). The fixed part of each root element is a <code>{"<template>"}</code> cloned once per use, then only the holes are filled
+            (fletx).
         </p>
     </Page>;
 }

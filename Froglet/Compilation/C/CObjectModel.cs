@@ -164,7 +164,11 @@ internal sealed partial class CObjectModel
     // ---------------------------------------------------------------------------------------------------
 
     /// <summary>The class or struct a written type names, ignoring a trailing '?' and erased type arguments.</summary>
-    internal static FletClass? TryResolveClass(BytecodeModule module, string? typeName)
+    internal static FletClass? TryResolveClass(BytecodeModule module, string? typeName) =>
+        string.IsNullOrEmpty(typeName) ? null
+            : CModuleMemo.For(module).Classes.GetOrAdd(typeName, name => TryResolveClassCore(module, name));
+
+    private static FletClass? TryResolveClassCore(BytecodeModule module, string? typeName)
     {
         if (string.IsNullOrEmpty(typeName))
             return null;

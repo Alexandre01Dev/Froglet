@@ -30,7 +30,7 @@ export fun App(): Node {
 
         <h2>A site</h2>
         <p>
-            A site folder holds HTML pages that name their logic with a script tag, as LilyFrame runs it natively:
+            A site folder holds HTML pages that name their logic with a script tag:
         </p>
         <Code text={"<!-- site/index.html -->\n<p id=\"count\">0</p>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
         <p>
@@ -54,7 +54,7 @@ export fun App(): Node {
         </ul>
         <p>
             <Xref page="web/page-logic">Page logic</Xref> explains the script tag and what a page's logic may
-            touch; <Xref page="ui/site-mode">site mode</Xref> is how LilyFrame serves the same folder natively.
+            touch.
         </p>
 
         <h2>Exit codes</h2>
@@ -75,10 +75,9 @@ export fun App(): Node {
             </p>
             <Code text={"frog build --target web counter -o counter-web\nBuilt the site for the web\n  …/counter-web/app.js  20.5 KiB (6.9 KiB gzipped)\n  …/counter-web/froglet-page.js  879 B (534 B gzipped)\n  5 files written to …/counter-web\n  page runtime parts: none (text, attributes and logs only)"}/>
             <p>
-                MOSS styles need a frog built with LilyFrame's MOSS compiler (<code>LILYFRAME_ROOT</code> set when
-                frog is built); without it a <code>.moss</code> include is <code>FLET1280</code>. The native side of
+                MOSS styles need a frog built with the MOSS compiler; without it a <code>.moss</code> include is <code>FLET1280</code>. The native side of
                 the same application is built with <Xref page="tools/frog/build-lib">frog build
-                --lib</Xref>, and <Xref page="ui/fletx">fletx</Xref> describes the language.
+                --lib</Xref>, and fletx describes the language.
             </p>
         </Upcoming>
         <Note>

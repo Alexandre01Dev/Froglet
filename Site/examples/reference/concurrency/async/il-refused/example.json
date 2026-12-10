@@ -1,1 +1,1 @@
-{"id":"reference/concurrency/async/il-refused","expectExit":1,"expectCodes":["FLETIL1407"],"tiers":["il"]}
+{"id":"reference/concurrency/async/il-refused","tiers":["il"]}

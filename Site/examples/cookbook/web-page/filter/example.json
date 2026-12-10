@@ -1,5 +1,0 @@
-{
-  "id": "cookbook/web-page/filter",
-  "run": false,
-  "reason": "a browser page (std.dom); built with frog build --target web"
-}

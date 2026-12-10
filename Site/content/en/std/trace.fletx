@@ -26,8 +26,8 @@ export fun App(): Node {
         </table>
         <Example id="std/trace/mark-measure"/>
         <p>
-            <code>report</code> answered false: <code>frog run</code> installs no black box. In a game on FrogEngine, or
-            in a page of LilyFrame's host, the same calls land in the black box.
+            <code>report</code> answered false: <code>frog run</code> installs no black box. In a host that installs
+            one, the same calls land in the black box.
         </p>
 
         <h2>measure</h2>
@@ -57,7 +57,7 @@ export fun App(): Node {
                 a sink every call does nothing and <code>report</code> answers false. An exception from a sink is
                 dropped.</li>
             <li><strong>A native library</strong> (<code>frog build --lib</code>): the page host's operations 180 to 183,
-                in the category <code>froglet</code>. LilyFrame's host keeps 120 bytes of a name and 1,000 of a detail
+                in the category <code>froglet</code>. The page host keeps 120 bytes of a name and 1,000 of a detail
                 (cut at a character boundary), at most 64 open measures (deeper ones are not sent; those left open end
                 when the call into the logic returns) and 256 trace calls per call into the logic. It writes at most 5
                 page reports per process and one a minute, with the reason <code>page: "…"</code>, ranked below slow

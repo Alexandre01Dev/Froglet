@@ -1,0 +1,79 @@
+// covers: examples.structs-events-memory
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            A struct looks like a class but is a value: assigning it, passing it or storing it makes a copy.
+            Static members belong to a class or a struct rather than to one of its objects.
+        </p>
+
+        <h2>Copies</h2>
+        <Example id="notes/structs/copies"/>
+        <p>
+            The variable <code>b</code> holds its own copy, so changing it leaves <code>a</code> as it was. A
+            struct prints as its name and its field values.
+        </p>
+
+        <h2>Methods change their own copy</h2>
+        <Example id="notes/structs/methods-change-this"/>
+        <p>
+            A method may change the fields of <code>this</code>, which is the struct the method was called on.
+        </p>
+
+        <h2>Copy or ref</h2>
+        <Example id="notes/structs/copy-or-ref"/>
+        <p>
+            A function receives a copy unless its parameter is <code>ref</code>; then it changes the caller's
+            struct.
+        </p>
+
+        <h2>In a list</h2>
+        <Example id="notes/structs/in-a-list"/>
+        <p>
+            The list keeps copies too: the two elements and the variable are three separate cells, and an
+            assignment through an index changes the element in place.
+        </p>
+
+        <h2>Equality and map keys</h2>
+        <Example id="notes/structs/equality-and-keys"/>
+        <p>
+            Structs compare field by field, so two equal structs find the same map entry.
+        </p>
+
+        <h2>Static members</h2>
+        <Example id="notes/structs/statics"/>
+        <p>
+            A static field is one value for the whole class, reached as <code>Ticket.issued</code>; here it is
+            private, so only the class's code sees it. A static method is called on the class. The Reference page
+            on <Xref page="reference/items/classes">classes</Xref> has the rules of static members.
+        </p>
+        <Example id="notes/structs/static-on-struct"/>
+        <p>
+            A struct may have static methods too, for example to build a value in a particular way.
+        </p>
+        <Example id="notes/structs/static-no-this-oops"/>
+        <p>
+            A static method has no <code>this</code>, since no object is involved.
+        </p>
+
+        <h2>The repository's example</h2>
+        <Example id="notes/structs/repository-example"/>
+        <p>
+            This is the program <code>structs_static.flet</code> of Froglet's repository. It writes the
+            type-first field form <code>Float x = 0.0</code>, ends its statements with semicolons, and uses a
+            struct as a map key written <code>{"{"}(first): …{"}"}</code>. In the same folder, the
+            program <code>source_events.flet</code> declares an event with two handlers and calls a method
+            through <code>?.</code> on an object that implements an interface, the
+            program <code>events.flet</code> handles a game engine's events, which only run inside its host
+            (<Xref page="notes/events">Events</Xref>), and the program <code>memory.flet</code> asks the
+            module std.memory to collect a graph of rooms that point at each other
+            (<Xref page="notes/memory">Memory inspection</Xref>).
+        </p>
+
+        <p>
+            More: <Xref page="book/07-structs">Structs</Xref> in the Book; <Xref page="reference/items/structs">Structs</Xref>, <Xref page="reference/items/classes">Classes</Xref> and <Xref page="reference/memory/value-semantics">Value semantics</Xref> in the Reference.
+        </p>
+    </Page>;
+}

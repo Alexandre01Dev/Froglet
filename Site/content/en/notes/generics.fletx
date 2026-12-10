@@ -1,0 +1,80 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/records"]}>
+        <p>
+            Top-level functions, records and enums may take type parameters, written in angle brackets after the
+            name. Classes, methods and anonymous functions cannot, and a type parameter has no constraints: it
+            is a type the code knows nothing about. The Reference page
+            on <Xref page="reference/types/generics">generics</Xref> states these limits in full.
+        </p>
+
+        <h2>A generic function</h2>
+        <Example id="notes/generics/generic-function"/>
+        <p>
+            The type parameter <code>T</code> is inferred from each call: an Int list gives an
+            Int, a String list a String.
+        </p>
+
+        <h2>Two parameters, a generic record</h2>
+        <Example id="notes/generics/two-parameters"/>
+        <p>
+            The record <code>Pair</code> takes two type parameters. Inside the function, a list of
+            pairs is declared with the function's own parameters, and the result keeps the precise types: the
+            second field of each pair is an Int.
+        </p>
+
+        <h2>Passing a function</h2>
+        <Example id="notes/generics/map-with-function"/>
+        <p>
+            A function type may use the type parameters. The type of <code>B</code> comes from the function given.
+        </p>
+
+        <h2>What T allows</h2>
+        <Example id="notes/generics/equality-only"/>
+        <p>
+            A value of type <code>T</code> can be stored, passed, returned, compared with <code>==</code> and
+            turned into text.
+        </p>
+        <Example id="notes/generics/opaque-oops"/>
+        <p>
+            Nothing else: no operator, no member. With no constraints, a generic function cannot ask
+            for <code>T</code> to be ordered; take a comparison function as a parameter instead.
+        </p>
+
+        <h2>Writing the type arguments</h2>
+        <Example id="notes/generics/explicit-arguments"/>
+        <p>
+            From <code>null</code> alone, inference cannot know the field may later hold a String. Writing the
+            type argument says it.
+        </p>
+        <Example id="notes/generics/from-the-context"/>
+        <p>
+            A case without payload takes its type argument from the expected type: the declaration, or the
+            function's result type.
+        </p>
+
+        <h2>Variance</h2>
+        <Example id="notes/generics/covariance"/>
+        <p>
+            Records and enums are immutable, so a box of Int is also a box of Number.
+        </p>
+        <Example id="notes/generics/invariant-list-oops"/>
+        <p>
+            A List can change, so a list of Int is not a list of Number: the next line could add a Float to it.
+        </p>
+
+        <h2>Not a value</h2>
+        <Example id="notes/generics/no-function-value-oops"/>
+        <p>
+            Type arguments do not exist when the program runs, so a generic function cannot be stored as a
+            value: call it, or wrap the call in a function that is not generic.
+        </p>
+
+        <p>
+            More: <Xref page="book/20-generics-and-interfaces">Generics</Xref> in the Book; <Xref page="reference/types/generics">Generics</Xref> in the Reference.
+        </p>
+    </Page>;
+}

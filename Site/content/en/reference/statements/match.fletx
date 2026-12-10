@@ -9,7 +9,7 @@ export fun App(): Node {
             <code>match</code> compares one value with a list of patterns and runs, or gives, the arm of the first
             pattern that matches. It is a statement or an expression. The patterns themselves are
             in <Xref page="reference/patterns">Patterns</Xref>; a tour is
-            in <Xref page="by-example/match">By Example: match</Xref>.
+            in <Xref page="notes/match">By Example: match</Xref>.
         </p>
         <Code text={"matchStatement  = 'match' \"(\" expression \")\" \"{\" { NL } statementArm { armSep statementArm } [ armSep ] \"}\" ;\nmatchExpression = 'match' \"(\" expression \")\" \"{\" { NL } valueArm { armSep valueArm } [ armSep ] \"}\" ;\nstatementArm    = pattern \"=>\" ( block | expression ) ;\nvalueArm        = pattern \"=>\" expression ;\narmSep          = ( \",\" | NL | \";\" ) { NL } ;"}/>
 

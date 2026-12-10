@@ -33,7 +33,7 @@ export fun App(): Node {
             A <Term id="struct">struct</Term> is declared like a class and behaves like a number: each variable,
             parameter, field and collection slot holds its own copy. Structs have fields, constructors, methods and
             static members, implement interfaces, and compare by their fields. An introduction is
-            in <Xref page="book/ch05-03-structs">Structs and value types</Xref>.
+            in <Xref page="book/07-structs">Structs and value types</Xref>.
         </p>
         <Code text={"structDecl = \"struct\" IDENT [ \":\" typeRef { \",\" typeRef } ] \"{\" { classMember SEP } \"}\" ;"}/>
         <p>

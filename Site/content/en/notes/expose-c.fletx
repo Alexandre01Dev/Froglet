@@ -1,0 +1,98 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/call-c"]}>
+        <p>
+            <code>frog build --lib</code> compiles a Froglet module's exports through the native C backend into a
+            static library, a shared library and a C11 header, with the native runtime compiled in so the caller
+            links only libc and libm. Every type mapping and ABI rule is in <Xref page="ffi/c-abi">the C ABI</Xref>,
+            the command's options in <Xref page="tools/frog/build-lib">frog build --lib</Xref>, and the language
+            callers in <Xref page="ffi/c-library">building a C library</Xref>. Each Froglet module below runs in the
+            page through its driver; the C, Python and Rust callers show how a host links and calls the built library.
+        </p>
+
+        <h2>Export functions, scalar records and enums to C</h2>
+        <Example id="notes/expose-c/pricing"/>
+        <p>
+            A record whose fields are all scalars crosses by value as a C struct with the same field names, and an
+            enum without payloads crosses as an <code>int32_t</code> with one constant per variant. Building the
+            module writes <code>build/pricing.h</code>, <code>build/libpricing.a</code> (on Windows, <code>pricing_static.lib</code>),
+            the shared library and <code>build/src/</code>:
+        </p>
+        <Code text={"frog build --lib pricing.flet\ncc -std=c11 -I build main.c build/libpricing.a -lm -o price"}/>
+        <Code text={"/* main.c */\n#include <stdio.h>\n#include \"pricing.h\"\n\nint main(void) {\n    pricing_runtime *rt = NULL;\n    if (pricing_runtime_create(&rt) != PRICING_OK) {\n        fprintf(stderr, \"init failed: %s\\n\", pricing_error_message(rt));\n        pricing_runtime_destroy(rt);\n        return 1;\n    }\n    pricing_LineItem order = { .unitCents = 1200, .qty = 3, .taxable = true };\n    int64_t total = 0;\n    if (pricing_totalCents(rt, order, pricing_Tier_Member, &total) == PRICING_OK) {\n        printf(\"%lld\\n\", (long long)total); /* 3888 */\n    }\n    pricing_runtime_destroy(rt);\n    return 0;\n}"}/>
+        <p>
+            Every exported function takes the runtime first and an optional output pointer last (pass <code>NULL</code> to
+            discard the result). One runtime per library may be alive at a time, and one thread may call into it at a
+            time; destroying it frees every global and handle.
+        </p>
+
+        <h2>Return strings and errors with Result</h2>
+        <Example id="notes/expose-c/validate"/>
+        <p>
+            A <code>String</code> parameter crosses as <code>const char *raw, size_t raw_length</code> (strict UTF-8;
+            bad bytes return <code>VALIDATE_MISUSE</code>). A returned <code>String</code> comes back in
+            a <code>validate_string</code> allocated by the library and freed with <code>validate_string_free</code>,
+            never the caller's <code>free</code>. A <code>{"Result<T, E>"}</code> return maps <code>Ok(v)</code> to <code>VALIDATE_OK</code> and <code>Err(e)</code> to <code>VALIDATE_ERR</code>, while an uncaught <code>throw</code> or
+            runtime error returns <code>VALIDATE_FAILED</code> with the VM's diagnostic code:
+        </p>
+        <Code text={"validate_string tag = {0};\nswitch (validate_normalizeTag(rt, \"  Release-2  \", 13, &tag)) {\ncase VALIDATE_OK:\n    printf(\"ok: %.*s\\n\", (int)tag.length, tag.utf8);\n    validate_string_free(&tag);\n    break;\ncase VALIDATE_ERR:\n    printf(\"rejected (%s): %s\\n\",\n           validate_error_code(rt), validate_error_message(rt));\n    break;\ncase VALIDATE_FAILED:\n    printf(\"runtime error (%s): %s\\n\",\n           validate_error_code(rt), validate_error_message(rt));\n    break;\ncase VALIDATE_MISUSE:\n    printf(\"caller misuse: %s\\n\", validate_error_message(rt));\n    break;\n}"}/>
+
+        <h2>Expose a class as an opaque handle</h2>
+        <Example id="notes/expose-c/meter"/>
+        <p>
+            An exported class becomes an opaque handle type (<code>meter_RateMeter *</code>) with constructors
+            (<code>meter_RateMeter_new</code>), methods taking <code>self</code>, field getters and setters
+            (<code>meter_RateMeter_get_used</code>, <code>meter_RateMeter_set_used</code>), and reference-counting
+            helpers (<code>_retain</code> and <code>_release</code>). <code>@symbol("meter_reset_window")</code> gives
+            a method or overloaded function an exact C symbol instead of the generated one.
+        </p>
+        <Code text={"meter_RateMeter *m = NULL;\nif (meter_RateMeter_new(rt, 100, &m) == METER_OK) {\n    bool ok = false;\n    int64_t used = 0;\n    meter_RateMeter_tryTake(rt, m, 60, &ok);\n    meter_RateMeter_get_used(rt, m, &used);\n    meter_reset_window(rt, m);\n    meter_RateMeter_release(m);\n}"}/>
+        <p>
+            An exported top-level function whose signature cannot cross (a nullable type, <code>Any</code>, a
+            closure, a <code>ref</code> parameter, a generic or <code>async</code> function, or a <code>struct</code>)
+            fails the build with <Diag code="FLETC1515"/>; a bad <code>@symbol</code> or symbol collision fails
+            with <Diag code="FLETC1516"/>. A class member that cannot cross is left out with a <Diag code="FLETC1518"/> warning
+            so the rest of the class still builds.
+        </p>
+
+        <h2>Call the library from Python, Rust, C++, Go or Swift</h2>
+        <p>
+            Because the header is plain C11 with <code>extern "C"</code>, any language with a C FFI can load the
+            shared or static library directly. Python uses <code>ctypes</code> against the shared library:
+        </p>
+        <Code text={"# pricing_client.py\nimport ctypes\n\nclass LineItem(ctypes.Structure):\n    _fields_ = [(\"unitCents\", ctypes.c_int64),\n                (\"qty\", ctypes.c_int64),\n                (\"taxable\", ctypes.c_bool)]\n\nlib = ctypes.CDLL(\"build/libpricing.so\")\nlib.pricing_runtime_create.argtypes = [ctypes.POINTER(ctypes.c_void_p)]\nlib.pricing_totalCents.argtypes = [\n    ctypes.c_void_p, LineItem, ctypes.c_int32, ctypes.POINTER(ctypes.c_int64)\n]\nrt = ctypes.c_void_p()\nassert lib.pricing_runtime_create(ctypes.byref(rt)) == 0\ntotal = ctypes.c_int64()\nlib.pricing_totalCents(rt, LineItem(1200, 3, True), 1, ctypes.byref(total))\nprint(total.value)  # 3888\nlib.pricing_runtime_destroy(rt)"}/>
+        <p>
+            Rust links the static archive from <code>build.rs</code> with <code>#[repr(C)]</code> structs and no
+            external crates:
+        </p>
+        <Code text={"#[repr(C)] struct PricingRuntime { _private: [u8; 0] }\n#[repr(C)] #[derive(Clone, Copy)]\nstruct LineItem { unit_cents: i64, qty: i64, taxable: bool }\n\nextern \"C\" {\n    fn pricing_runtime_create(rt: *mut *mut PricingRuntime) -> i32;\n    fn pricing_totalCents(rt: *mut PricingRuntime, item: LineItem, tier: i32, out: *mut i64) -> i32;\n    fn pricing_runtime_destroy(rt: *mut PricingRuntime);\n}"}/>
+        <p>
+            C++ includes <code>pricing.h</code> directly; Go uses cgo with <code>-Lbuild -lpricing -lm</code>; Swift
+            imports the header through a bridging header or module map with <code>OpaquePointer</code> for the
+            runtime and handles. To cross-compile, compile the C11 sources in <code>build/src/</code> with the target
+            compiler; on Windows, define <code>PRICING_STATIC</code> when linking the static library.
+        </p>
+
+        <h2>Bound memory and cycle collection from the host</h2>
+        <p>
+            Every library exports its runtime's world configuration and memory counters. A host with tight frame
+            times can give cycle collection a nanosecond budget or defer it to idle frames, and use mimalloc
+            with <code>frog build --lib --malloc mimalloc</code> so <code>runtime_destroy</code> returns the entire
+            heap at once:
+        </p>
+        <Code text={"FrogletWorldConfig cfg = { .size = sizeof(cfg), .gc_idle_only = true };\npricing_runtime *rt = NULL;\npricing_runtime_create_with(&rt, &cfg);\n\n/* between frames */\npricing_memory_collect(rt, 200000); /* up to 0.2 ms */\nFrogletMemoryStats stats = { .size = sizeof(stats) };\npricing_memory_stats(rt, &stats);\npricing_memory_trim(rt, 0);"}/>
+
+        <Warning>
+            A native library runs trusted code with no instruction budget. For untrusted plugins or user scripts,
+            package them as mods instead (<Xref page="notes/mods">Load mods safely</Xref>).
+        </Warning>
+        <Note>
+            The reverse direction, calling C from Froglet, is in <Xref page="notes/call-c">Call a C
+            library</Xref>; hosting a Froglet library inside a larger application is
+            in <Xref page="ffi/embedding">embedding</Xref>.
+        </Note>
+    </Page>;
+}

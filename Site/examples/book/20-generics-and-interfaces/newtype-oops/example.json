@@ -1,0 +1,1 @@
+{ "id": "book/20-generics-and-interfaces/newtype-oops", "expectCodes": ["FLET1216", "FLET1215"], "expectExit": 1 }

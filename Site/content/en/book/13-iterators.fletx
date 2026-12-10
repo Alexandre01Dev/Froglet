@@ -1,0 +1,99 @@
+// covers:
+include std.dom;
+import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/12-lambdas"]}>
+        <Lead>
+            You have written this loop a hundred times: walk a list, keep some of the items, turn each one into
+            something else, add them up. Froglet lets you say what you want and writes the loop for you, with the
+            speed of the loop you would have written by hand.
+        </Lead>
+
+        <h2>A loop you already know</h2>
+        <p>
+            Scores above three, multiplied by ten, added together. First as a loop, then described as a chain of
+            words. Read the chain left to right: keep, turn, add.
+        </p>
+        <Example id="book/13-iterators/chain"/>
+        <Margin kind="kotlin">
+            No <code>.iter()</code> or <code>.stream()</code> step: the words live on the collection itself, as in
+            Kotlin. <code>xs.map(f)</code> gives a list, as it does almost everywhere.
+        </Margin>
+        <p>
+            <code>s -&gt; s &gt; 3</code> is a lambda from the <Xref page="book/12-lambdas">previous chapter</Xref>: a small function with one parameter, <code>s</code>, whose value is <code>s &gt; 3</code>. In a chain you never write the parameter's type:
+            it is the type of what flows, here an <code>Int</code>.
+        </p>
+
+        <h2>Nothing runs until the end</h2>
+        <p>
+            <code>filter</code> and <code>map</code> do no work on their own. The chain runs when it reaches a
+            word that wants an answer, such as <code>sum</code>, <code>count</code>, <code>find</code> or <code>collect</code>. Then the compiler turns the whole chain into one plain loop: no list in between,
+            no function call per item. A chain that ends without such a word gives a list.
+        </p>
+        <Example id="book/13-iterators/terminals"/>
+        <Margin kind="hood">
+            A chain is a compile-time form. There is no iterator object at run time: the compiler writes the bytecode
+            of the loop you would have written, so the VM, IL, native C and the web run it unchanged.
+        </Margin>
+
+        <h2>The words</h2>
+        <table>
+            <thead><tr><th>Adapters, lazy</th><th>What flows out</th></tr></thead>
+            <tbody>
+                <tr><td><code>map(f)</code></td><td><code>f(x)</code> for each step</td></tr>
+                <tr><td><code>filter(p)</code></td><td>the steps where <code>p</code> is true</td></tr>
+                <tr><td><code>take(n)</code>, <code>skip(n)</code></td><td>the first <code>n</code> steps; all but them</td></tr>
+                <tr><td><code>takeWhile(p)</code>, <code>skipWhile(p)</code></td><td>up to, or from, the first step where <code>p</code> is false</td></tr>
+                <tr><td><code>enumerate()</code></td><td>two values: the index and the item</td></tr>
+                <tr><td><code>zip(other)</code></td><td>two values, one from each; stops at the shorter</td></tr>
+                <tr><td><code>flatMap(f)</code></td><td>every item of the list <code>f</code> returns</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Terminals, which run the chain</th><th>Result</th></tr></thead>
+            <tbody>
+                <tr><td><code>collect()</code>, <code>toList()</code>, <code>toSet()</code></td><td>a <code>List</code> (a <code>Map</code> for two values), a <code>Set</code></td></tr>
+                <tr><td><code>sum()</code>, <code>count()</code></td><td>a number; <code>0</code> when empty</td></tr>
+                <tr><td><code>min()</code>, <code>max()</code>, <code>reduce(f)</code></td><td><code>T?</code>: null when empty</td></tr>
+                <tr><td><code>fold(init, f)</code></td><td>the type of <code>init</code></td></tr>
+                <tr><td><code>any(p)</code>, <code>all(p)</code>, <code>find(p)</code></td><td><code>Bool</code>, <code>Bool</code>, <code>T?</code>; they stop early</td></tr>
+                <tr><td><code>forEach(f)</code></td><td>nothing: <code>f</code> runs for each step</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A <code>Map</code> flows two values, its key and its value, as <code>for (key, value in map)</code> does. <code>range(start, end)</code> counts without building a list.
+        </p>
+
+        <h2>Changing a list in place</h2>
+        <p>
+            A chain never touches its source. When you do want to change the list itself, say so with a word that
+            changes it: <code>retain</code> keeps the items that pass, <code>replaceAll</code> rewrites each one, and <code>forEach(ref e -&gt; …)</code> changes each struct where it lives. None of them allocates.
+        </p>
+        <Example id="book/13-iterators/in-place"/>
+        <p>
+            The <code>ref</code> in front of <code>e</code> is the <code>ref</code> of <Xref page="book/15-ref">chapter 15</Xref>: it is written where the change happens, so you can see it.
+        </p>
+
+        <h2>Not while you walk it</h2>
+        <p>
+            A lambda that adds to or removes from the list being walked is refused at run time, as the body of a <code>for</code> loop would be: <Diag code="FLET2504"/>.
+        </p>
+        <Example id="book/13-iterators/changed-source"/>
+        <Margin kind="careful">
+            <code>retain</code> and <code>replaceAll</code> work on the list itself, so they come straight after
+            it: <code>xs.filter(p).retain(q)</code> is refused.
+        </Margin>
+
+        <Recap>
+            <ul>
+                <li>A chain says what to keep and what to compute; the compiler writes the loop.</li>
+                <li>Nothing runs before a word that wants an answer: <code>sum</code>, <code>find</code>, <code>collect</code>.</li>
+                <li>No list is built in between, and no iterator object exists at run time.</li>
+                <li>To change the list itself: <code>retain</code>, <code>replaceAll</code>, <code>forEach(ref …)</code>.</li>
+            </ul>
+            <Try>Count the words longer than five letters in a sentence, in one line.</Try>
+        </Recap>
+    </Page>;
+}

@@ -1,4 +1,0 @@
-tea costs 3
-Sorry, no soup today
-cake costs 4
-Soup price, or 0: 0

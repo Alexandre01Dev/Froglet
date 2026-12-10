@@ -1,3 +1,0 @@
-// Nullable reference types are enforced: an error, not a warning.
-String? nickname = null
-print(nickname.length)

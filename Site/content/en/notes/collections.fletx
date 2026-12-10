@@ -1,0 +1,113 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/flow"]}>
+        <p>
+            Lists and maps have literals; the other collections are built by calling their type. All of them are
+            mutable and shared by reference.
+        </p>
+
+        <h2>List methods</h2>
+        <Example id="notes/collections/list-methods"/>
+        <p>
+            The method <code>removeAt</code> returns what it removed. A List is also the stack: the
+            method <code>pop</code> removes the last element and the property <code>last</code> reads it.
+        </p>
+
+        <h2>Slices</h2>
+        <Example id="notes/collections/slices"/>
+        <p>
+            A slice <code>[start:end:step]</code> copies part of a list into a new one, with the end left out.
+            Each bound is optional and may be negative, counting from the end; a negative step walks backward.
+        </p>
+
+        <h2>Resizing</h2>
+        <Example id="notes/collections/resize-truncate"/>
+        <p>
+            The method <code>resize</code> grows or shrinks a list to a length, filling with its second argument;
+            the method <code>truncate</code> only shrinks.
+        </p>
+
+        <h2>Read-only views</h2>
+        <Example id="notes/collections/read-only-view"/>
+        <p>
+            A ReadList is the same list seen through a reference that cannot change it. Changes made through the
+            List still show, and <code>view[:]</code> copies it into a List of one's own.
+        </p>
+        <Example id="notes/collections/read-only-oops"/>
+
+        <h2>Maps</h2>
+        <Example id="notes/collections/maps"/>
+        <p>
+            A key written as a name in a literal is a String; any other key is written as a quoted string or an
+            expression. A map keeps its keys in the order they were added, and removing one keeps the order of
+            the others.
+        </p>
+        <Example id="notes/collections/map-get"/>
+        <p>
+            The method <code>get</code> answers null or the fallback given when the key is absent; on a
+            typed map its type is nullable. A key computed from an expression goes in parentheses.
+        </p>
+        <Example id="notes/collections/missing-key"/>
+        <p>
+            Reading a missing key with brackets stops the program.
+        </p>
+
+        <h2>Sets</h2>
+        <Example id="notes/collections/sets"/>
+        <p>
+            A Set keeps each value once, in the order of arrival. Its method <code>add</code> answers false when
+            the value was already there.
+        </p>
+
+        <h2>Deques</h2>
+        <Example id="notes/collections/deque-queue"/>
+        <p>
+            A Deque adds and removes at both ends; adding at the back and removing at the front makes a queue.
+        </p>
+
+        <h2>Priority queues</h2>
+        <Example id="notes/collections/priority-queue"/>
+        <p>
+            The lowest priority comes out first, and equal priorities come out in the order they went in.
+        </p>
+
+        <h2>Sorted maps</h2>
+        <Example id="notes/collections/sorted-map"/>
+        <p>
+            A SortedMap walks its keys in ascending order. The method <code>floor</code> finds the greatest key
+            not above a value and the method <code>ceiling</code> the least key not below it. The
+            method <code>range</code> answers a persistent list of the keys from the first bound up to the second,
+            left out.
+        </p>
+
+        <h2>Slot maps</h2>
+        <Example id="notes/collections/slot-map"/>
+        <p>
+            A SlotMap gives a handle for each value. Once the value is removed the handle is stale for good, even
+            when a new value reuses the slot.
+        </p>
+
+        <h2>Sorting</h2>
+        <Upcoming branch="feat/fletx-moss">
+            <Example id="notes/collections/sort"/>
+            <p>
+                The method <code>sort</code> orders numbers or strings in place; strings compare by code unit, so
+                capitals come first. It also takes a comparison function, shown on the
+                page <Xref page="notes/closures">Closures</Xref>.
+            </p>
+        </Upcoming>
+
+        <p>
+            The repository's program <code>collections.flet</code> (on the
+            page <Xref page="notes/flow">Flow of control</Xref>) shows lists, slices and maps together, and the
+            Cookbook's <Xref page="notes/data-structures">Pick a data structure</Xref> solves one problem with
+            each collection.
+        </p>
+        <p>
+            More: <Xref page="book/11-collections">Lists</Xref> and <Xref page="book/11-collections">Maps, sets and other collections</Xref> in the Book; <Xref page="reference/types/collections">Collections</Xref> in the Reference; <Xref page="std/collections">std collections</Xref>.
+        </p>
+    </Page>;
+}

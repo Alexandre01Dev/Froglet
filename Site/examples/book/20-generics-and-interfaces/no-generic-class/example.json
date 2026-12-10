@@ -1,0 +1,1 @@
+{ "id": "book/20-generics-and-interfaces/no-generic-class", "expectCodes": ["FLET1277"], "expectExit": 1 }

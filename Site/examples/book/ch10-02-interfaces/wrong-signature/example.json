@@ -1,1 +1,0 @@
-{ "id": "book/ch10-02-interfaces/wrong-signature", "expectCodes": ["FLET1425"], "expectExit": 1 }

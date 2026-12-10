@@ -126,9 +126,10 @@ export fun App(): Node {
         <h2>Tiers</h2>
         <ul>
             <li>VM: everything on this page.</li>
-            <li>typed IL: refuses the Future operations (<Diag code="FLETIL1407"/>); <code>frog run --il</code> stops
-                and offers the VM, and a host keeps such a module on the VM. <code>sleep</code> called from typed IL
-                is <code>FLET2028</code>.</li>
+            <li>typed IL: everything on this page, under the VM's rules: a continuation is always queued, a double
+                completion is <code>FLET2031</code>, a failure nobody awaited is <code>FLET2032</code>. A module that spawns a worker,
+                or awaits a worker's <code>join()</code> or a channel's <code>send</code>, <code>receive</code> or <code>next</code>, stays on the
+                VM (<Diag code="FLETIL1407"/>).</li>
             <li>native C: refused (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
             <li>web: refused, through the same typed lowering (<Diag code="FLETJS010"/>).</li>
         </ul>

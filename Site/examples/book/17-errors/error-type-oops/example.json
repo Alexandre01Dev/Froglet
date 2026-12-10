@@ -1,0 +1,1 @@
+{ "id": "book/17-errors/error-type-oops", "expectCodes": ["FLET1269"], "expectExit": 1 }

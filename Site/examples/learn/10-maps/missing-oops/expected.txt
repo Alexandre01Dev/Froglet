@@ -1,7 +1,0 @@
-3
-error FLET2502: Map does not contain key 'soup'.
-  --> main.flet:3:7
-  |
-3 | print(prices["soup"])
-  |       ^^^^^^^^^^^^^^
-error: Runtime error

@@ -1,7 +1,0 @@
-error FLET1234: variable 'name' of type 'String' requires an initializer or an optional type.
-  --> main.flet:3:8
-  |
-3 | String name
-  |        ^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.

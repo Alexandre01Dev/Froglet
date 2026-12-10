@@ -1,4 +1,0 @@
-A frog has 4 legs.
-A bird has 2 legs.
-A snake has 0 legs.
-A spider has 8 legs.

@@ -63,7 +63,7 @@ public sealed class SiteCoverageTests
                 continue;
             }
             HashSet<string> declared = Covers.Matches(File.ReadAllText(file))
-                .SelectMany(match => match.Groups["ids"].Value.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries))
+                .SelectMany(match => match.Groups["ids"].Value.Split([' ', ',', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries))
                 .ToHashSet(StringComparer.Ordinal);
             foreach (string id in homes.GetValueOrDefault(page, []).Where(id => !declared.Contains(id)))
                 problems.Add($"{page}: does not cover {id}");

@@ -1,0 +1,1 @@
+{ "id": "book/11-collections/modify-while-iterating", "expectCodes": ["FLET2504"], "expectExit": 2 }

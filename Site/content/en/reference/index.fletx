@@ -8,7 +8,12 @@ export fun App(): Node {
             The Reference describes the Froglet language as the compiler accepts it: every form, the rules that make a
             program correct, the diagnostic each broken rule reports, and the limits of each tier. It is precise and
             terse, and it assumes you can read code; to learn the language, start with
-            the <Xref page="book/index">Book</Xref> or <Xref page="learn/index">Learn</Xref>.
+            the <Xref page="book/index">Book</Xref>.
+        </p>
+        <p>
+            Beside the language, the Reference holds the standard library (<Xref page="std/index">std</Xref>), the
+            toolchain (<Xref page="tools/index">frog, frogpkg, project.pad and the editors</Xref>), calling C and .NET
+            (<Xref page="ffi/index">FFI</Xref>), and the <Xref page="glossary">Glossary</Xref>.
         </p>
         <p>
             Each page gives the grammar of its forms in the notation of <Xref page="reference/notation">Notation</Xref>,

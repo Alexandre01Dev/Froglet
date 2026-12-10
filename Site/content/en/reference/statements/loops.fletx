@@ -8,7 +8,7 @@ export fun App(): Node {
         <p>
             <code>while</code> repeats a block while a condition holds; <code>for</code> runs a block for each item
             of a collection or each number of a range. <code>break</code> and <code>continue</code> leave a pass or the
-            loop. A tour is in <Xref page="by-example/flow">By Example: control flow</Xref>.
+            loop. A tour is in <Xref page="notes/flow">By Example: control flow</Xref>.
         </p>
         <Code text={"whileStatement = \"while\" \"(\" expression \")\" block ;\nforStatement   = \"for\" [ 'await' ] \"(\" IDENT \"in\" forValue \")\" block ;\nforValue       = expression [ \"..\" expression [ 'step' expression ] ] ;\nbreak          = \"break\" ;\ncontinue       = \"continue\" ;"}/>
 

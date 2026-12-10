@@ -1,6 +1,0 @@
-error FLET1274: Record field 'age' is immutable; use 'with' to copy-update it.
-  --> main.flet:7:5
-  |
-7 | rex.age = 4
-  |     ^^^
-error: Compilation failed: 1 error

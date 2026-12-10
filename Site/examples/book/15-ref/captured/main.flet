@@ -1,0 +1,6 @@
+fun later(ref count: Int): fun(): Int {
+    return fun(): Int => count + 1;
+}
+
+Int n = 1;
+print(later(ref n)());

@@ -1,7 +1,0 @@
-error FLET1226: List element expects 'Int', but received 'String'.
-  --> main.flet:3:12
-  |
-3 | scores.add("ten")
-  |            ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.

@@ -96,13 +96,6 @@ export fun App(): Node {
         <h2>Other tools</h2>
         <ul>
             <li><Xref page="tools/frog-docs">frog-docs</Xref>: the documentation of packages, and doc packages.</li>
-            <li><Xref page="tools/tadpole">Tadpole</Xref>: your code as a graph, and the graph as code.</li>
-            <li><Xref page="tools/scalpel">Scalpel</Xref>: where a program's memory goes.</li>
-            <li><Xref page="tools/benchmarks">Benchmarks</Xref>: the benchmark suite and how to run it.</li>
-            <li><Xref page="tools/froglight">FrogLight</Xref>: LilyFrame pages in a window, its options, captures and
-                variables.</li>
-            <li><Xref page="tools/inspector">The inspector</Xref> (F12 in FrogLight),
-                and <Xref page="tools/inspector-agents">the inspector for agents</Xref>.</li>
         </ul>
         <Note>
             A command that is not on main yet is marked as upcoming on its page, with the branch that has it.

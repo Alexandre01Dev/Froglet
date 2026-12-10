@@ -54,7 +54,7 @@ export fun App(): Node {
             For binary data or output buffers that C writes into, convert with the UTF-8 helpers in <Xref page="std/utf8">UTF-8 helpers</Xref> (<code>toUtf8</code> and <code>fromUtf8</code>), size the output
             buffer with <code>resize</code> before the call, pass it as <code>{"ref bytes: List<UInt8>"}</code> when the
             function takes a pointer without an implicit count, and trim it with <code>truncate</code> afterwards.
-            Real-world examples using zlib and Rust live in <Xref page="cookbook/call-c">Call a C library</Xref>.
+            Real-world examples using zlib and Rust live in <Xref page="notes/call-c">Call a C library</Xref>.
         </p>
         <Example id="ffi/strings-buffers/utf8-bytes"/>
         <Note>

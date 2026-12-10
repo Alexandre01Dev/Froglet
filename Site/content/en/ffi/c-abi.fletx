@@ -169,7 +169,7 @@ export fun App(): Node {
         <h2>Pages and std.dom (ABI 2)</h2>
         <p>
             A library that includes <code>std.dom</code> (or <code>std.json</code>, or calls <code>std.trace</code>)
-            exports four additional page-host functions and the <code>FROGLET_DOM_TYPES</code>-guarded structs <code>FrogletDomCall</code>, <code>FrogletDomResult</code> and <code>FrogletDomHostFn</code> (<Xref page="internals/16-ui-hosting">How LilyFrame hosts fletx and MOSS</Xref>):
+            exports four additional page-host functions and the <code>FROGLET_DOM_TYPES</code>-guarded structs <code>FrogletDomCall</code>, <code>FrogletDomResult</code> and <code>FrogletDomHostFn</code>:
         </p>
         <Code text={"logic_status logic_dom_attach(logic_runtime *rt, FrogletDomHostFn host, void *ctx);\nlogic_status logic_dom_dispatch(logic_runtime *rt, int64_t listener, int64_t event);\nlogic_status logic_dom_message(logic_runtime *rt, int64_t listener,\n    const char *channel, size_t channel_len, const char *payload, size_t payload_len);\nlogic_status logic_dom_forget(logic_runtime *rt, int64_t listener);"}/>
         <p>

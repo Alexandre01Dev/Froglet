@@ -69,7 +69,7 @@ export fun App(): Node {
             Interface files (<code>.fleti</code>) use the same comments, with <code>Real-time:</code>, <code>Allocation:</code> and <code>Emitter:</code> lines
             that state what a native function or event may do. How documentation comments become a package's
             pages: <Xref page="tools/packages/docs">Documenting a package</Xref>; an introduction with
-            examples: <Xref page="book/ch03-04-comments">Comments and doc comments</Xref>.
+            examples: <Xref page="book/04-functions">Comments and doc comments</Xref>.
         </p>
 
         <h2>Tiers</h2>

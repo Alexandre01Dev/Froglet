@@ -31,16 +31,16 @@ export fun App(): Node {
 
         <Planned>
             <p>
-                The formatter comes with Tadpole's lossless syntax tree. The lexer will keep the trivia, the spaces,
+                The formatter comes with a lossless syntax tree. The lexer will keep the trivia, the spaces,
                 line breaks and comments around each token, so that a file can be parsed and written back byte for
                 byte; the formatter is built on that tree, then served both by the language server and
                 by <code>frog fmt</code>. It is to be idempotent on the corpus (formatting twice changes nothing the
-                second time) and fuzzed. <Xref page="tools/tadpole">Tadpole</Xref> describes the plan.
+                second time) and fuzzed.
             </p>
         </Planned>
         <Note>
-            MOSS, LilyFrame's style language, already has a formatter of its own, used by LilyFrame's tools rather
-            than by <code>frog</code>: <Xref page="internals/16-ui-hosting">UI hosting</Xref> describes it.
+            MOSS, the style language, already has a formatter of its own, used by its own tools rather
+            than by <code>frog</code>.
         </Note>
     </Page>;
 }

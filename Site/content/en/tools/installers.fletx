@@ -6,13 +6,13 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Planned, Xref};
 
 export fun App(): Node {
-    return <Page needs={["learn/02-install"]}>
+    return <Page>
         <p>
             frog is installed by a setup program on Windows, by a one-line script on Windows, macOS and Linux, or by
             Homebrew. Each puts the same file in the same place, and each leaves the rest (the language server, the
-            VS Code extension, FrogLight, the package registry) to <code>frog setup</code>. This page describes
-            every installer, the release they read, and how frog is built; <Xref page="learn/02-install">installing
-            Froglet</Xref> is the short version for a first install, and <Xref page="tools/frog/setup">frog setup,
+            VS Code extension, the package registry) to <code>frog setup</code>. This page describes
+            every installer, the release they read, and how frog is built; installing
+            Froglet is the short version for a first install, and <Xref page="tools/frog/setup">frog setup,
             doctor and update --self</Xref> what comes after.
         </p>
 
@@ -20,7 +20,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>System</th><th>How</th><th>What it installs</th></tr></thead>
             <tbody>
-                <tr><td>Windows</td><td><code>{"frog-setup-<version>-win-x64.exe"}</code></td><td>frog, and the parts ticked: the registry, the language server, the VS Code extension, FrogLight</td></tr>
+                <tr><td>Windows</td><td><code>{"frog-setup-<version>-win-x64.exe"}</code></td><td>frog, and the parts ticked: the registry, the language server, the VS Code extension</td></tr>
                 <tr><td>Windows</td><td><code>{"irm <release>/install.ps1 | iex"}</code></td><td>frog and the registry setting; then offers <code>frog setup</code></td></tr>
                 <tr><td>macOS, Linux</td><td><code>{"curl -fsSL <release>/install.sh | sh"}</code></td><td>frog and the registry setting; then offers <code>frog setup</code></td></tr>
                 <tr><td>macOS, Linux</td><td><code>{"brew install <owner>/frog/frog"}</code></td><td>frog and the language server</td></tr>
@@ -35,7 +35,7 @@ export fun App(): Node {
             Everything goes into one folder, <code>~/.frog</code> (<code>%USERPROFILE%\.frog</code> on Windows),
             or the folder <code>FROG_HOME</code> names:
         </p>
-        <Code text={"~/.frog/\n  bin/frog           frog itself (frog.exe on Windows)\n  bin/froglet-lsp    the language server, when frog setup installed it\n  bin/froglight      FrogLight, when frog setup installed it\n  config             the registry line, among other settings\n  share/             the Windows setup's copy of the release's parts\n  setup.log          what the Windows setup's frog setup printed"}/>
+        <Code text={"~/.frog/\n  bin/frog           frog itself (frog.exe on Windows)\n  bin/froglet-lsp    the language server, when frog setup installed it\n  config             the registry line, among other settings\n  share/             the Windows setup's copy of the release's parts\n  setup.log          what the Windows setup's frog setup printed"}/>
         <p>
             Then <code>frog --version</code> answers:
         </p>
@@ -61,7 +61,6 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>{"frog-<rid>.zip"}</code> or <code>.tar.gz</code></td><td>the standalone frog</td></tr>
                 <tr><td><code>{"froglet-lsp-<rid>.zip"}</code> or <code>.tar.gz</code></td><td>the standalone language server, which needs no .NET either</td></tr>
-                <tr><td><code>{"froglight-<rid>.zip"}</code> or <code>.tar.gz</code></td><td>FrogLight, for the platforms it was built for</td></tr>
             </tbody>
         </table>
         <p>
@@ -77,7 +76,7 @@ export fun App(): Node {
             except itself, the <code>.sha256</code> files and <code>frog.rb</code>. This is the 0.1.0 release's,
             shortened:
         </p>
-        <Code text={"{\n  \"version\": \"0.1.0\",\n  \"tag\": \"frog-v0.1.0\",\n  \"commit\": \"07906f3e432c9fc8bcbff2f16cd07daabd6edff4\",\n  \"files\": {\n    \"frog-linux-arm64.tar.gz\": \"7bbc5076a406001692494e981e70a8471725dffe4280a5b10325a1e0987d7e12\",\n    \"frog-setup-0.1.0-win-x64.exe\": \"c5d7dd88330c259c6d154149edd0701b1b1dd3d06cbb5ebc6fccebcf59242268\",\n    \"frog-win-x64.zip\": \"d44ebf9ae0c64465a3008bcae9bbd7dad0c6e01bf587f4e2a19847be25c3bf25\",\n    \"froglet-language-0.9.0.vsix\": \"600a065db1b91da50c7074a05b78500570911972b4f199283f33e800fd510296\",\n    \"froglight-win-x64.zip\": \"95ec888f42dc12ef1f25ad460a5fc36b83b020827febf17bc8d9d893b4d5e685\",\n    …\n  }\n}"}/>
+        <Code text={"{\n  \"version\": \"0.1.0\",\n  \"tag\": \"frog-v0.1.0\",\n  \"commit\": \"07906f3e432c9fc8bcbff2f16cd07daabd6edff4\",\n  \"files\": {\n    \"frog-linux-arm64.tar.gz\": \"7bbc5076a406001692494e981e70a8471725dffe4280a5b10325a1e0987d7e12\",\n    \"frog-setup-0.1.0-win-x64.exe\": \"c5d7dd88330c259c6d154149edd0701b1b1dd3d06cbb5ebc6fccebcf59242268\",\n    \"frog-win-x64.zip\": \"d44ebf9ae0c64465a3008bcae9bbd7dad0c6e01bf587f4e2a19847be25c3bf25\",\n    \"froglet-language-0.9.0.vsix\": \"600a065db1b91da50c7074a05b78500570911972b4f199283f33e800fd510296\",\n    …\n  }\n}"}/>
         <p>
             <code>frog setup</code> and <code>frog update --self</code> check every file they take against it. The
             one-line scripts check only the <code>.sha256</code> of the archive they download, which comes from the
@@ -130,7 +129,6 @@ export fun App(): Node {
                 <tr><td><code>registry</code></td><td>Use the package registry …</td><td>always; writes the registry line of <code>~/.frog/config</code></td></tr>
                 <tr><td><code>lsp</code></td><td>Language server (froglet-lsp), for every editor</td><td>always</td></tr>
                 <tr><td><code>vscode</code></td><td>VS Code extension</td><td>when VS Code's <code>code.cmd</code> is found and the release has a <code>.vsix</code></td></tr>
-                <tr><td><code>froglight</code></td><td>FrogLight (LilyFrame pages in a window)</td><td>when the release carries FrogLight</td></tr>
             </tbody>
         </table>
         <p>
@@ -144,7 +142,7 @@ export fun App(): Node {
         <ul>
             <li>The Start menu gets <em>frog doctor</em> (it opens PowerShell on <code>frog doctor</code>) and <em>Uninstall Froglet</em>.</li>
             <li>A newer setup upgrades in place: it finds the installed frog by its fixed application id.</li>
-            <li>Settings {">"} Apps uninstalls it: frog, <code>froglet-lsp</code>, <code>froglight</code>,
+            <li>Settings {">"} Apps uninstalls it: frog, <code>froglet-lsp</code>,
                 the <code>.old</code> and <code>.new</code> files of an update, <code>.installed</code>, the log,
                 the VS Code extension, the <code>Path</code> entry and <code>FROG_HOME</code>. It keeps the user's
                 data: <code>~\.frog\cache</code>, <code>~\.frog\registry</code> and <code>~\.frog\config</code>.</li>
@@ -299,9 +297,5 @@ export fun App(): Node {
             notarization. For every system, a detached signature of <code>release.json</code> would let the
             installers check who made a release, not only that it arrived whole.
         </Planned>
-        <Note>
-            FrogLight is built from LilyFrame's repository and joins a release as a ready
-            file; <Xref page="tools/froglight">FrogLight</Xref> says how it is built and deployed.
-        </Note>
     </Page>;
 }

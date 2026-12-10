@@ -1,1 +1,0 @@
-{ "id": "book/ch11-02-events/handler-mismatch", "expectCodes": ["FLET1264", "FLET1263"], "expectExit": 1 }

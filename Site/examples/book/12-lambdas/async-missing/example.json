@@ -1,0 +1,1 @@
+{ "id": "book/12-lambdas/async-missing", "expectCodes": ["FLET1965"], "expectExit": 1 }

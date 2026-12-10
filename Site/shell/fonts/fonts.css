@@ -1,0 +1,210 @@
+/* The site's fonts, served with it (no external request). MOSS has no @font-face, no ::first-letter, no float and no
+   text-decoration: this file says only those, and goes away when MOSS can (Site/WRITING.md, "What MOSS cannot say").
+   JetBrains Mono 5.3, Fraunces 5.3 (titles) and Newsreader 5.3 (text), from @fontsource, latin subset: SIL Open Font
+   License 1.1, the licences beside this file. */
+@font-face {
+    font-family: "JetBrains Mono";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "JetBrains Mono";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("jetbrains-mono-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Fraunces";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("fraunces-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Fraunces";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("fraunces-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Fraunces";
+    font-style: italic;
+    font-weight: 600;
+    font-display: swap;
+    src: url("fraunces-latin-600-italic.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Fraunces";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("fraunces-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("newsreader-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+    src: url("newsreader-latin-400-italic.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url("newsreader-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Newsreader";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("newsreader-latin-600-normal.woff2") format("woff2");
+}
+
+/* Links in the site's chrome (top bar, rail, contents, turn-the-page) carry no underline; links in running text do. */
+header a, nav a, footer a, [data-plain-links] a { text-decoration: none; }
+
+/* The drop cap of a chapter's first paragraph. */
+[data-dropcap]::first-letter {
+    float: left;
+    font-family: Fraunces, Georgia, serif;
+    font-size: 4.1em;
+    line-height: 0.82;
+    padding: 0.1em 0.12em 0 0;
+    color: #2F6F43;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) [data-dropcap]::first-letter { color: #8CCB9B; }
+}
+:root[data-theme="dark"] [data-dropcap]::first-letter { color: #8CCB9B; }
+
+/* Ribbit's <CodeBlock> sets the "doc" colours inline (paper, ink, green); MOSS cannot reach inline custom properties,
+   so the dark theme overrides them here, with the site's dark tints. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) [data-ribbit="codeblock"] {
+    --rb-editor-background: #22342A !important;
+    --rb-editor-foreground: #F4F0E4 !important;
+    --rb-editor-lineHighlightBackground: #283C31 !important;
+    --rb-editor-selectionBackground: #3B5244 !important;
+    --rb-editor-inactiveSelectionBackground: #33483B !important;
+    --rb-editor-findMatchBackground: #7A5A0E !important;
+    --rb-editor-findMatchHighlightBackground: #4D4420 !important;
+    --rb-editor-wordHighlightBackground: #33483B !important;
+    --rb-editorCursor-foreground: #8CCB9B !important;
+    --rb-editorLineNumber-foreground: #AAB4A9 !important;
+    --rb-editorLineNumber-activeForeground: #F4F0E4 !important;
+    --rb-editorIndentGuide-background: #33483B !important;
+    --rb-editorBracketMatch-background: #3B5244 !important;
+    --rb-editorWidget-background: #22342A !important;
+    --rb-editorWidget-border: #7A887D !important;
+    --rb-editorWidget-foreground: #F4F0E4 !important;
+    --rb-list-activeSelectionBackground: #2F4A38 !important;
+    --rb-list-highlightForeground: #8CCB9B !important;
+    --rb-focusBorder: #8CCB9B !important;
+    --rb-statusBar-background: #1C2A22 !important;
+    --rb-statusBar-foreground: #F4F0E4 !important;
+    --rb-sideBar-background: #1C2A22 !important;
+    --rb-tab-activeBackground: #22342A !important;
+    --rb-tab-inactiveBackground: #1C2A22 !important;
+    --rb-panel-border: #33483B !important;
+    --rb-tok-keyword: #8CCB9B !important;
+    --rb-tok-control: #8CCB9B !important;
+    --rb-tok-type: #8FCFD6 !important;
+    --rb-tok-function: #E8C27A !important;
+    --rb-tok-string: #E9B98A !important;
+    --rb-tok-comment: #AAB4A9 !important;
+    --rb-tok-operator: #F4F0E4 !important;
+    --rb-tok-punct: #CBD1C6 !important;
+    --rb-tok-heading: #8CCB9B !important;
+    --rb-tok-link: #8CCB9B !important;
+    --rb-bracket-1: #8CCB9B !important;
+    --rb-bracket-2: #E9B98A !important;
+    --rb-bracket-3: #8FCFD6 !important;
+    --rb-button-background: #8CCB9B !important;
+    --rb-button-foreground: #1C2A22 !important;
+    --rb-button-hoverBackground: #B5E0BF !important;
+    --rb-button-secondaryBackground: #2A3D32 !important;
+    --rb-button-secondaryForeground: #F4F0E4 !important;
+    --rb-input-background: #1C2A22 !important;
+    --rb-input-border: #7A887D !important;
+    color-scheme: dark !important;
+  }
+}
+:root[data-theme="dark"] [data-ribbit="codeblock"] {
+    --rb-editor-background: #22342A !important;
+    --rb-editor-foreground: #F4F0E4 !important;
+    --rb-editor-lineHighlightBackground: #283C31 !important;
+    --rb-editor-selectionBackground: #3B5244 !important;
+    --rb-editor-inactiveSelectionBackground: #33483B !important;
+    --rb-editor-findMatchBackground: #7A5A0E !important;
+    --rb-editor-findMatchHighlightBackground: #4D4420 !important;
+    --rb-editor-wordHighlightBackground: #33483B !important;
+    --rb-editorCursor-foreground: #8CCB9B !important;
+    --rb-editorLineNumber-foreground: #AAB4A9 !important;
+    --rb-editorLineNumber-activeForeground: #F4F0E4 !important;
+    --rb-editorIndentGuide-background: #33483B !important;
+    --rb-editorBracketMatch-background: #3B5244 !important;
+    --rb-editorWidget-background: #22342A !important;
+    --rb-editorWidget-border: #7A887D !important;
+    --rb-editorWidget-foreground: #F4F0E4 !important;
+    --rb-list-activeSelectionBackground: #2F4A38 !important;
+    --rb-list-highlightForeground: #8CCB9B !important;
+    --rb-focusBorder: #8CCB9B !important;
+    --rb-statusBar-background: #1C2A22 !important;
+    --rb-statusBar-foreground: #F4F0E4 !important;
+    --rb-sideBar-background: #1C2A22 !important;
+    --rb-tab-activeBackground: #22342A !important;
+    --rb-tab-inactiveBackground: #1C2A22 !important;
+    --rb-panel-border: #33483B !important;
+    --rb-tok-keyword: #8CCB9B !important;
+    --rb-tok-control: #8CCB9B !important;
+    --rb-tok-type: #8FCFD6 !important;
+    --rb-tok-function: #E8C27A !important;
+    --rb-tok-string: #E9B98A !important;
+    --rb-tok-comment: #AAB4A9 !important;
+    --rb-tok-operator: #F4F0E4 !important;
+    --rb-tok-punct: #CBD1C6 !important;
+    --rb-tok-heading: #8CCB9B !important;
+    --rb-tok-link: #8CCB9B !important;
+    --rb-bracket-1: #8CCB9B !important;
+    --rb-bracket-2: #E9B98A !important;
+    --rb-bracket-3: #8FCFD6 !important;
+    --rb-button-background: #8CCB9B !important;
+    --rb-button-foreground: #1C2A22 !important;
+    --rb-button-hoverBackground: #B5E0BF !important;
+    --rb-button-secondaryBackground: #2A3D32 !important;
+    --rb-button-secondaryForeground: #F4F0E4 !important;
+    --rb-input-background: #1C2A22 !important;
+    --rb-input-border: #7A887D !important;
+    color-scheme: dark !important;
+}
+
+/* The site's rule for inline code (a tinted chip) must not reach the code inside a Ribbit block. */
+[data-ribbit="codeblock"] code { background: none; padding: 0; border-radius: 0; font-size: inherit; color: inherit; }
+
+/* ribbit.css (Ribbit's MOSS, for a LilyFrame page) starts with LilyFrame's page reset: every div, ul and li a flex box,
+   every span and a link a block, no margins, no list bullets. The site is not a LilyFrame page: outside a Ribbit block
+   the reset is undone here, in the same layer and after it (page.html loads ribbit.css, then this file, then docs.css,
+   whose own page rules come last and win). Inside a block, Ribbit keeps the layout it was written for. */
+@layer lf-page {
+  :where(html, body, div, span, h1, h2, h3, h4, h5, h6, p, a, img, ul, ol, li, hr, iframe):not(:where([data-ribbit], [data-ribbit] *)) { all: revert; }
+}
+
+/* A long line of a block scrolls sideways instead of being cut. */
+[data-ribbit="codeblock"] pre { overflow-x: auto; }
+
+/* The menu button of a narrow screen: no disclosure triangle (MOSS has no list-style). */
+summary[class] { list-style: none; }
+summary[class]::-webkit-details-marker { display: none; }

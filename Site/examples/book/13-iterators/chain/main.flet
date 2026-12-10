@@ -1,0 +1,12 @@
+List<Int> scores = [3, 8, 1, 9, 4, 7];
+
+var total = 0;
+for (s in scores) {
+    if (s > 3) {
+        total += s * 10;
+    }
+}
+print(total);
+
+Int described = scores.filter(s -> s > 3).map(s -> s * 10).sum();
+print(described);
