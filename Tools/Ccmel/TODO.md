@@ -3,6 +3,13 @@
 Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate for work in CCMEL's own sources
 (Tools/FletSelfHost and Tools/Ccmel/src), not in the C# compiler, once stage2 = stage3 = stage4 holds.
 
+## Next: UI markup and std.ui
+
+Decided 2026-12-10, after the native FletVm work: CCMEL must compile components, since LilyFrame Studio will be
+written in Froglet. Today a `.fletx` file is FLETSH05 (C#'s Lexer.Markup.cs is not ported) and `std.ui` is FLETSH04
+(its built-in source module is not served). To port: the markup lexer, std.ui's source (StandardUiSource.cs), and
+BytecodeCompiler.Ui.cs's rewrites (fx_c/fx_r, fx_a/fx_b, fx_k/fx_q since main 229181a2), each with a parity test.
+
 ## Language
 
 
