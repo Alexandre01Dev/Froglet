@@ -1560,6 +1560,8 @@ export class Parser {
         if (this.current().kind == SyntaxKind.ThrowKeyword) {
             SyntaxToken throwKeyword = this.nextToken();
             left = ThrowExpressionSyntax(throwKeyword, this.parseBinaryExpression());
+        } else if (this.current().kind == SyntaxKind.RefKeyword && this.isShortLambdaStart()) {
+            left = this.parseShortLambda();
         } else if (this.current().kind == SyntaxKind.RefKeyword) {
             SyntaxToken refKeyword = this.nextToken();
             left = ReferenceExpressionSyntax(refKeyword, this.parseBinaryExpression(7));
@@ -1808,6 +1810,10 @@ export class Parser {
 
         if (this.isMatchStart()) {
             return this.parseMatchExpression();
+        }
+
+        if (this.isShortLambdaStart()) {
+            return this.parseShortLambda();
         }
 
         if (this.current().kind == SyntaxKind.FunKeyword) {
@@ -2426,12 +2432,110 @@ export class Parser {
         TypeReferenceSyntax? returnType = returnClause.returnType;
         if (this.current().kind == SyntaxKind.ArrowToken) {
             SyntaxToken arrow = this.nextToken();
+            if (this.isThinArrowBlock(arrow)) {
+                return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
+                    this.parseLambdaBlockBody(), arrow, null, asyncKeyword);
+            }
             return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
                 null, arrow, this.parseExpression(), asyncKeyword);
         }
         BlockStatementSyntax body = this.parseBlockStatement();
         return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
             body, null, null, asyncKeyword);
+    }
+
+// ==== Froglet/Parsing/Parser.ShortLambdas.cs ====
+// The short lambda (FROGLET_SPEC.md §10): `x -> e`, `ref x -> e`, `(a, b) -> e`, `() -> e`, `(x: Int) -> e`, parsed
+// into the anonymous function node with a `fun` keyword and parentheses of no width where the source has none.
+
+    fun isShortLambdaStart(): Bool {
+        if (this.current().kind == SyntaxKind.IdentifierToken) {
+            return this.peek(1).kind == SyntaxKind.ArrowToken;
+        }
+        if (this.current().kind == SyntaxKind.RefKeyword) {
+            return this.peek(1).kind == SyntaxKind.IdentifierToken && this.peek(2).kind == SyntaxKind.ArrowToken;
+        }
+        if (this.current().kind != SyntaxKind.OpenParenthesisToken) {
+            return false;
+        }
+        Int offset = 1;
+        if (this.peek(offset).kind == SyntaxKind.CloseParenthesisToken) {
+            return this.peek(offset + 1).kind == SyntaxKind.ArrowToken;
+        }
+        while (true) {
+            if (this.peek(offset).kind == SyntaxKind.RefKeyword) {
+                offset += 1;
+            }
+            if (this.peek(offset).kind != SyntaxKind.IdentifierToken) {
+                return false;
+            }
+            offset += 1;
+            if (this.peek(offset).kind == SyntaxKind.ColonToken) {
+                Int typeLength = this.getTypeReferenceTokenLength(offset + 1);
+                if (typeLength == 0) {
+                    return false;
+                }
+                offset += 1 + typeLength;
+            }
+            if (this.peek(offset).kind == SyntaxKind.CommaToken) {
+                offset += 1;
+                continue;
+            }
+            return this.peek(offset).kind == SyntaxKind.CloseParenthesisToken &&
+                this.peek(offset + 1).kind == SyntaxKind.ArrowToken;
+        }
+        return false;
+    }
+
+    fun parseShortLambda(): AnonymousFunctionExpressionSyntax {
+        Int start = this.current().position;
+        SyntaxToken keyword = SyntaxToken(SyntaxKind.FunKeyword, start, "");
+        SyntaxToken open;
+        List<ParameterSyntax> parameters;
+        SyntaxToken close;
+        if (this.current().kind == SyntaxKind.IdentifierToken || this.current().kind == SyntaxKind.RefKeyword) {
+            open = SyntaxToken(SyntaxKind.OpenParenthesisToken, start, "");
+            SyntaxToken? refKeyword = if (this.current().kind == SyntaxKind.RefKeyword) this.nextToken() else null;
+            SyntaxToken name = this.nextToken();
+            parameters = [ParameterSyntax(name, refKeyword: refKeyword)];
+            close = SyntaxToken(SyntaxKind.CloseParenthesisToken, name.span().end, "");
+        } else {
+            open = this.matchToken(SyntaxKind.OpenParenthesisToken);
+            parameters = this.parseParameterList();
+            close = this.matchToken(SyntaxKind.CloseParenthesisToken);
+        }
+        SyntaxToken arrow = this.matchToken(SyntaxKind.ArrowToken);
+        if (this.isThinArrowBlock(arrow)) {
+            return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, null, null,
+                this.parseLambdaBlockBody(), arrow, null);
+        }
+        return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, null, null, null, arrow,
+            this.parseExpression());
+    }
+
+    // `-> {` opens a block, as a statement's `{` does; the `=>` alias keeps its old reading, an expression.
+    fun isThinArrowBlock(arrow: SyntaxToken): Bool {
+        return arrow.text == "->" && this.current().kind == SyntaxKind.OpenBraceToken;
+    }
+
+    // `-> { ... }`: a last expression statement is the lambda's value, read as `return` of it.
+    fun parseLambdaBlockBody(): BlockStatementSyntax {
+        BlockStatementSyntax block = this.parseBlockStatement();
+        Int count = block.statements.length;
+        if (count == 0) {
+            return block;
+        }
+        StatementSyntax lastStatement = block.statements[count - 1];
+        if (lastStatement is ExpressionStatementSyntax last) {
+            List<StatementSyntax> statements = [];
+            for (statement in block.statements) {
+                statements.add(statement);
+            }
+            SyntaxToken returnKeyword = SyntaxToken(SyntaxKind.ReturnKeyword, last.span().start, "");
+            statements[count - 1] = ReturnStatementSyntax(returnKeyword, last.expression);
+            return BlockStatementSyntax(block.openBraceToken, statements, block.closeBraceToken);
+        }
+        return block;
     }
 
 // ==== Froglet/Parsing/Parser.Match.cs ====

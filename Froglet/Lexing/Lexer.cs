@@ -472,6 +472,10 @@ public sealed partial class Lexer
                 kind = SyntaxKind.PlusEqualsToken;
                 _position += 2;
                 break;
+            case '-' when Peek(1) == '>':
+                kind = SyntaxKind.ArrowToken;
+                _position += 2;
+                break;
             case '-' when Peek(1) == '=':
                 kind = SyntaxKind.MinusEqualsToken;
                 _position += 2;

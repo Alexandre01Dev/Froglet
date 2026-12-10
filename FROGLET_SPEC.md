@@ -1022,6 +1022,78 @@ SortedMap yields its entries in key order and a PersistentMap in its own order, 
 evaluated once before iteration, and structural or value mutation during iteration produces `FLET2504`, with one name
 or two.
 
+### 8.1 Iterator chains
+
+A collection that `for` iterates, and a call to the standard `range` (§13.3), take chained adapters and terminals in
+the manner of Rust's iterators and Java's streams, without an `.iter()` or `.stream()` step:
+
+```flet
+Int total = scores.filter(s -> s > 3).map(s -> s * 10).sum();
+List<Int> top = scores.filter(s -> s >= 7).take(2).collect();
+Int dot = xs.zip(ys).map((a, b) -> a * b).sum();
+Int squares = range(0, 1000).map(i -> i * i).sum();              // builds no List
+Map<String, Int> cheap = prices.filter((name, price) -> price < 10);
+```
+
+**Sources.** A List, ReadList, Set, Deque or any other collection a `for` iterates with one name yields one value
+per step; a Map, SortedMap or PersistentMap yields two, its key and value, as `for (key, value in map)` does. A call
+to the standard `range(start, end[, step])` yields the Ints `for (i in start..end step step)` visits, without
+building the List `range` would return, so the List size limit does not apply to it. A receiver of any other type
+(`Any` included) keeps its own members: the names below are chain members only on a source.
+
+**Adapters** pass one value or two from step to step: `map(f)` (one or two in, one out), `filter(p)`, `take(n)`,
+`skip(n)`, `takeWhile(p)`, `skipWhile(p)`, `enumerate()` (one in, `(index, value)` out, counting from 0 the steps
+that reach it), `zip(other)` (one in, `(value, otherValue)` out, ending at the shorter, where `other` is a one-value
+collection or a `range` call) and `flatMap(f)` (`f` returns a one-value collection whose values all flow on).
+
+**Terminals** end a chain: `collect()` (a `List<T>`, or a `Map<K, V>` for two values, the key set as `map.set`
+sets it), `toList()`, `toSet()` (a `Set<T>`), `count()` (`Int`), `sum()` (`Int` for integer values, `Float` for
+floating ones, `0` or `0.0` when empty, overflowing as `+` does; other values are `FLET1351`), `min()` and `max()`
+(`T?`, `null` when empty; ordered as `sort()` orders, `FLET1249` otherwise; `min` keeps the first of equal values
+and `max` the last), `fold(initial, f)` (the type of `initial`; `f(accumulator, value...)`), `reduce(f)` (`T?`),
+`any(p)` and `all(p)` (`Bool`), `find(p)` (`T?`) and `forEach(f)` (`Void`). A chain that ends in an adapter is
+collected as `collect()` collects it, so `xs.map(f)` is a `List`. `toList`, `toSet`, `sum`, `min`, `max`,
+`reduce` and `find` need one value per step (`FLET1350`).
+
+**In place.** Three terminals change the source List instead of reading it, and return `Void`:
+`list.retain(p)` keeps the elements `p` accepts, in order, moving them to the front and truncating the rest (no
+allocation); `list.replaceAll(f)` stores `f(value)` in each element (`f` must return the element type, `FLET1215`);
+and `list.forEach(ref s -> body)` lets the body change each element. `retain` and `replaceAll` are called on the List
+itself; `forEach(ref ...)` may follow `filter`, `take`, `skip`, `takeWhile` and `skipWhile`, whose steps are still
+the List's elements. A read-only view, a Map, a range, or a `ref` after `map`, `enumerate`, `zip` or `flatMap` is
+`FLET1352`; a `ref` parameter anywhere but `forEach` is `FLET1353`, and so is a `ref` lambda that cannot be compiled
+in place. The `ref` parameter is the step's copy of the element, written back after the body as a C# binding's `ref`
+cell is (§6.1): for a `struct` element, `ps.forEach(ref p -> p.x += 1)` moves every `p`, while
+`ps.forEach(p -> p.x += 1)` changes copies only; objects and Lists are shared either way. It follows `ref`'s rules:
+it is never stored, and a closure may not capture it (`FLET1287`). These writes are the only changes the loop allows
+itself: a function that otherwise changes the List is still `FLET2504`, checked before each write.
+
+**Functions.** Each function argument takes as many parameters as the step has values (`fold`'s and `reduce`'s
+take the accumulator first); another count is `FLET1350`. An unannotated parameter of a lambda written in the chain
+takes the type of its value, which is the one place a lambda's parameter is typed from its context; an annotated one
+must accept that type (`FLET1216`). Predicates read their result as `if` reads a condition.
+
+**Evaluation.** The source is evaluated first, then, left to right, every argument that is not a lambda compiled in
+place (a function value, `take`'s and `skip`'s counts, `zip`'s collection, `fold`'s initial value). Then each step
+of the source runs through every stage before the next step is read: `xs.map(f).filter(p)` calls `f` and `p`
+alternately. No stage runs for a step that a `take` would not let through, nor after `takeWhile`'s predicate first
+fails, nor after `any`, `all` or `find` know their answer: `xs.map(f).take(2)` calls `f` twice. `skipWhile` stops
+calling its predicate once it has answered false. The source is iterated as `for` iterates it, so a function that
+changes the collection being iterated is `FLET2504`.
+
+**No iterator value.** A chain is a compile-time form, not a value: storing `xs.map(f)` stores the collected List,
+and a function cannot return a half-built chain. Lazy iterator values need generators or generic classes (§17).
+
+**Lowering.** The compiler fuses a chain into the one loop a person would write: a lambda whose body is an
+expression, or a block whose only `return` is its last statement (and which does not `break`, `continue` or
+`defer`), is compiled in place, its parameters being the loop's locals, so
+it creates no closure and allocates nothing; any other function argument is evaluated once and called per step.
+The result is the bytecode of a `for`, which is why the virtual machine, typed IL, native C, the web build and CCMEL
+(whose compiler ports this lowering) run a chain as they run that loop, at its cost. A chain whose functions are all
+compiled in place and whose terminal is not `collect`, `toList` or `toSet` (nor implicit) is allowed in a real-time
+callback; collecting, `flatMap` and a called function value are `FLET5004` there. Docs/froglet/iterators.md gives the
+design and the lowering of each stage.
+
 ## 9. Control Flow
 
 Froglet supports `if`/`else`, `while`, and `for`/`in`. Parentheses around conditions are required in 0.1. The current
@@ -1326,7 +1398,15 @@ move(player, 10, dy: -5);
 
 A function without explicit `return` returns `null`.
 
-Anonymous functions are values: `fun(x: Int): Int { return x + 1; }` or `fun(x) => x + 1`.
+Anonymous functions are values: `fun(x: Int): Int { return x + 1; }` or `fun(x) -> x + 1`. The short lambda drops
+`fun`: `x -> x + 1`, `(a, b) -> a + b`, `() -> 0` and `(x: Int) -> x * 2`, with `ref` before a parameter where a chain
+allows it (§8.1, `ref s -> s.x += 1`). After `->`, a `{` opens a block whose last expression is the value
+(`s -> { var t = s * 2; t > 3 }`, as `{ ...; return t > 3; }`); an explicit `return` works too, and a Map literal
+there is parenthesised, as in statement position. `->` is the lambda arrow; `=>` is accepted as an alias for code
+written before it, and keeps its earlier reading of a `{` as a Map literal (`fun() => {"a": 1}`); match arms keep
+`=>`, and both arrows are one token. A short lambda is the same node as the `fun` form, so everything below applies
+to it. There is no implicit parameter (`it`) and no brace-only lambda (`{ it > 3 }`): a name is always declared
+before `->`.
 Named functions can also be used as values, and nested named declarations produce closures (including self-recursion).
 A local function is visible after its declaration and in its own body; local forward and mutual recursion are not yet
 supported. Values can be returned, placed in collections, passed to functions, and stored for non-real-time event
@@ -4795,7 +4875,7 @@ scalar.
 - downloadable packages, version resolution, and re-exports;
 - coroutines beyond `async`/`await` (§10.1): `task`, `after`, `every` and `wait` remain reserved, and async code
   runs on the VM only (typed IL `FLETIL1407`, native C `FLETC15xx`);
-- generators and `yield`;
+- generators and `yield` (iterator chains, §8.1, are fused at compile time and need neither);
 - operator overloading;
 - macros and metaprogramming;
 - arbitrary C# reflection access;

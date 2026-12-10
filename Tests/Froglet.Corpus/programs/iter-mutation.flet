@@ -1,0 +1,9 @@
+// A chain iterates its source as `for` does: a function that changes it is FLET2504.
+List<Int> xs = [1, 2, 3];
+print(xs.map(x -> x * 2).sum());
+Int total = xs.map(x -> x + xs.length).sum();
+print(total);
+List<Int> grown = xs.map(x -> x).collect();
+grown.add(4);
+print(xs, grown);
+print(xs.filter(x -> x > 1).forEach(x -> xs.add(x)));
