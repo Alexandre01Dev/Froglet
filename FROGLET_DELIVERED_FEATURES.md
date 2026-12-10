@@ -6,16 +6,51 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 
 ## Status
 
-- [x] Audit baseline: July 18, 2026
-- [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
+- [x] Audit baseline: July 18, 2026; status updated 2026-12-10 against main `63cbbd8b` (see "Delivered Since the
+  July Audit" below)
+- [x] Overall stage: advanced language implementation with a mature VM, typed IL, a native C backend, a web build
+  (Froglet.Js), a self-hosted compiler (CCMEL) on a native VM (FletVm), packages, and a language server
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 861 Froglet tests passing after Result, typed enum/match and standard-interface synchronization, including guide snippet coverage
+- [x] Test count: not re-run on 2026-12-10. Counted by reading only (`[Fact]`/`[Theory]` attribute lines in the `.cs`
+  files under `Tests/`, ripgrep, generated files excluded by `.gitignore`): 2 545 in `Tests/Froglet.Tests`, 3 636
+  under `Tests/` in total. A `[Theory]` counts once whatever its cases; these are test methods, not passing runs. The
+  earlier figure, 861 passing tests, dates from the July audit series and is obsolete
+- [x] Package ecosystem (`frog`, frogpkg), syntax extensions and lowering, shared LSP, and `core.ecs`
 - [ ] Production-complete release
-- [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
+- [ ] Executable runtime/native plugins, primitive static APIs (`Int.parse`…), and 100 % backend parity (see
+  `FROGLET_IMPLEMENTATION_ROADMAP.md`)
 
 An item is checked only when the implementation and its available regression evidence agree. A checked item does
 not imply that every future backend or ecosystem integration is complete.
+
+## Delivered Since the July Audit
+
+Merged on main by 2026-12-10 (`63cbbd8b`); hashes are merge commits. Work still on branches is listed in the roadmap,
+not here.
+
+- [x] Packages: library packages and the `frog` package manager (`3d3978d8`, `fff85eb4`), the frogpkg registry and
+  its UI (`a5b410ba`), folder dependencies read from sources (`e8d03712`); see "JSON Language-Extension Packages"
+- [x] Syntax extensions and lowering: the JSON language-extension framework (`c57f5593`), enums, repetition and
+  computed initializers in JSON lowerings (`ddb2a70b`), lowerings written in the package's own Froglet
+  (`froglet.lowering.froglet`, `2e322f8d`)
+- [x] `core.ecs` in pure Froglet, identical on the VM, typed IL and native C (`728142a1`, `Examples/Froglet/ecs`)
+- [x] Language server (`Tools/FrogletLanguageServer`), with `frog mcp` and AI skills on its engine (`ca7f40db`) and
+  definition/references for natives as the editors give them (`5b927d25`)
+- [x] Native C backend: C emitted and compiled by clang, agreeing with the VM (`cfccaf05`); whole programs
+  (`e4332436`); enums, Result, Optional, match, try/catch/throw (`426710c8`); user error classes and type tests
+  (`9bce11a6`); the Tadpole slice (`3b1bef44`); `std.ui`'s `Style` through newtypes (`4c3a3a1a`); MSVC toolchains
+  (`677ca291`, `f97f979c`, `f314c399`). Futures on C are not delivered
+- [x] Futures and async functions on typed IL (`cd87fffc`)
+- [x] CCMEL and FletVm: Froglet compiling itself to a fixed point (stage2 = stage3 = stage4), run natively by FletVm
+  (`b90ffba6`)
+- [x] Froglet Canon, the bundled standard packages, lots 1 to 5 (`a5668dc5`, `5384e6e8`, `faa9ccb4`, `24e0706a`,
+  `cacddf9f`)
+- [x] Tiered loading v1: VM first, hot functions moved to IL or native C (`1d7f91f8`, `Docs/froglet/tiered-loading.md`;
+  the Linux path is written but has not been run)
+- [x] Web build (Froglet.Js) without classes or structs (`aef682df` and follow-ups through `63cbbd8b`)
+- [x] WebAssembly playground, route 1 (`855c975f`)
+- [x] Studio gaps: `std.fs.createFolder`, `on` as a name (`8df93c2e`)
 
 ## Frontend and Compilation Pipeline
 
