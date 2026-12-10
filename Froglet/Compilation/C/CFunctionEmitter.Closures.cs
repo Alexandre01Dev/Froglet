@@ -138,7 +138,13 @@ internal sealed partial class CFunctionEmitter
         // the root buffer are collected, so a host sees no cell outlive the call. Acyclic code never fills the
         // buffer, and pays this one load.
         if (IsEntryPoint && programGlobals)
+        {
             builder.Append(RuntimeErrorDispatch());
+            // A whole program runs what its Futures queued, and its timers, before it returns; a library's host
+            // runs them from its own loop.
+            if (!PrivateLinkage)
+                builder.AppendLine("    flet_futures_settle(status);");
+        }
         if (IsEntryPoint)
         {
             // Error-class instances kept for the Errors made from them go back first: they may close cycles. The

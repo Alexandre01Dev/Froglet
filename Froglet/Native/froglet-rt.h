@@ -3696,4 +3696,77 @@ static inline FrogletValue froglet_std_range(int64_t start, int64_t end, int64_t
 
 /* ==== end of the standard-library globals ============================================================== */
 
+/* ==== Futures and async functions (FROGLET_SPEC.md §10.2) ===============================================
+ *
+ * The virtual machine's rules (FletVirtualMachine.Futures.cs, .Timers.cs), natively. A Future is a counted cell
+ * of a class the runtime defines, so the counting, the cycle collector and `typeOf` treat it as any object: it
+ * holds its Result once complete, and until then the continuations waiting for it, in the order they were
+ * attached, as a chain of link cells. A continuation is never run inline: completing a Future, or attaching to
+ * one already complete, posts it to the runtime's queue (one per thread, as the cell pool), which the program's
+ * entry point runs to the end before it returns, waiting for sleep's timers, and which a library's host runs
+ * from its own loop (<lib>_futures_run). A continuation that fails ends the run with its error once the queue
+ * is empty; a Future that failed and that nothing ever observed is reported as FLET2032.
+ *
+ * Result values are the unit's own (its boxed Result variants), bound once by the unit (froglet_futures_bind).
+ * ====================================================================================================== */
+
+typedef struct FrogletFutureLink FrogletFutureLink;
+
+typedef struct FrogletFuture {
+    FrogletObject header;
+    /* The Result once complete, null before. */
+    FrogletValue result;
+    /* The first link of the continuations waiting, or null; `last` is the chain's end, not counted. */
+    FrogletValue waiting;
+    FrogletFutureLink *last;
+    int64_t identity;
+    bool completed;
+    /* Whether a continuation was ever attached: a failed Future nothing observed is reported. */
+    bool observed;
+    /* A sleep's Future while its timer waits: cancel() stops it, and it then never completes. */
+    bool timer;
+} FrogletFuture;
+
+struct FrogletFutureLink {
+    FrogletObject header;
+    FrogletValue callback;
+    FrogletValue next;
+};
+
+FROGLET_RT_DATA const FrogletClassDef froglet_future_class;
+FROGLET_RT_DATA const FrogletClassDef froglet_future_link_class;
+
+static inline bool froglet_is_future(FrogletValue value) {
+    return value.kind == FROGLET_OBJECT &&
+        ((const FrogletObject *)value.payload.reference)->klass == &froglet_future_class;
+}
+
+/* The unit's boxed Result variants, by the index of Ok and of Err in the table. */
+FROGLET_RT_API void froglet_futures_bind(const FrogletRecordDef *result_variants, int32_t ok, int32_t err);
+/* CreateFuture: a pending Future. */
+FROGLET_RT_API FrogletValue froglet_future_new(FrogletStatus *status);
+/* CompletedFuture: Future.resolved(payload), or Future.failed(payload) when is_error. The payload is borrowed. */
+FROGLET_RT_API FrogletValue froglet_future_completed(FrogletValue payload, bool is_error, FrogletStatus *status);
+/* CompleteFuture: completes a pending Future with a Result; both borrowed. FLET2031 when it is already complete. */
+FROGLET_RT_API void froglet_future_complete(FrogletValue future, FrogletValue result, FrogletStatus *status);
+/* FutureThen and the native then: posts callback with the Result once the Future completes; both borrowed. */
+FROGLET_RT_API void froglet_future_then(FrogletValue future, FrogletValue callback, FrogletStatus *status);
+/* cancel(): stops a sleep that has not fired, which then never completes; false for any other Future. */
+FROGLET_RT_API bool froglet_future_cancel(FrogletValue future, FrogletStatus *status);
+/* std.sleep(duration): a Future that completes with Ok(null) once `seconds` have passed on the runtime's clock. */
+FROGLET_RT_API FrogletValue froglet_std_sleep(double seconds, FrogletStatus *status);
+/*
+ * Runs the continuations queued now, and those they queue in turn, then the timers that are due and what they
+ * wake, without waiting. Returns the seconds until the next timer is due, 0 when work is runnable again, or -1
+ * when nothing is left at all. A continuation's failure is kept for froglet_futures_take_failure.
+ */
+FROGLET_RT_API double froglet_futures_run(void);
+/* The first asynchronous failure since the last call — a continuation's, else a failed Future nothing observed
+ * (FLET2032) — into `status`; false when there was none. */
+FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status);
+/* A program's entry point as it returns: everything queued, and every timer waited for, then the first failure. */
+FROGLET_RT_API void froglet_futures_settle(FrogletStatus *status);
+/* Drops whatever is still queued or waiting (a run that failed, a library being destroyed). */
+FROGLET_RT_API void froglet_futures_release(void);
+
 #endif /* FROGLET_RT_H */

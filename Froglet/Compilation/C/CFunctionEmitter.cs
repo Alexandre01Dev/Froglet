@@ -524,6 +524,9 @@ internal sealed partial class CFunctionEmitter(
         // The program's entry point is a tick of its own: it starts with the world's whole budget.
         if (IsEntryPoint)
             builder.AppendLine("#ifdef FROGLET_FUEL").AppendLine("    froglet_fuel_begin_tick();").AppendLine("#endif");
+        // Futures: the unit's Result variants, before any Future is made (FletCCompiler.RenderFutureHooks).
+        if (IsEntryPoint && programGlobals)
+            builder.AppendLine("    flet_futures_start();");
         builder.Append("    if (FROGLET_FUEL_SPENT(1) && froglet_fuel_out(status)) goto ").Append(EpilogueLabel).AppendLine(";");
 
 
@@ -707,6 +710,9 @@ internal sealed partial class CFunctionEmitter(
         // Strings, maps and slices: CFunctionEmitter.Strings.cs, .Maps.cs and .Slices.cs.
         if (TryEmitTextOrMapInstruction(index, instruction, state, depth, out reason) is { } textOrMap)
             return textOrMap;
+        // Futures: CFunctionEmitter.Futures.cs.
+        if (TryEmitFutureInstruction(index, instruction, state, depth, out reason) is { } future)
+            return future;
         switch (instruction.OpCode)
         {
             case OpCode.LoadConstant:
@@ -2397,6 +2403,15 @@ internal sealed partial class CFunctionEmitter(
         reason = null;
         string expectedName = module.Constants[instruction.Operand].AsString();
         IlValueType sourceType = Effective(state, depth - 1);
+        if (IsDynamicValue(sourceType) && FletTypeFacts.IsFutureTypeName(expectedName.TrimEnd('?')))
+        {
+            if (!TryDynamicOperand(state, depth - 1, out string? subject, out reason))
+                return false;
+            string test = expectedName.EndsWith('?')
+                ? $"(froglet_is_future({subject}) || {subject}.kind == FROGLET_NULL)"
+                : $"froglet_is_future({subject})";
+            return TryStore(index, depth - 1, test, IlValueType.Boolean, owned: false, out reason);
+        }
         if (!IsDynamicValue(sourceType) || checkTable(expectedName) is not { } table)
         {
             reason = FletCFallbackReason.UnsupportedOpCode(OpCode.TypeIs);
@@ -2434,6 +2449,8 @@ internal sealed partial class CFunctionEmitter(
             reason = FletCFallbackReason.UnsupportedType(expectedName, "type check target");
             return false;
         }
+        if (IsDynamicValue(sourceType) && TryEmitFutureCheck(expectedName, state, depth, out reason) is { } futureCheck)
+            return futureCheck;
 
         // The null constant against a nullable contract passes whatever the contract's type: no table is needed,
         // even for a type the native runtime cannot test (`Map<String, Item>?`, a record field given null). So does a

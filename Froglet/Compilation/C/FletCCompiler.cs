@@ -511,6 +511,7 @@ public sealed class FletCCompiler
         SortedSet<int> usedExterns;
         Dictionary<string, CValueModel.ListElement> usedLists;
         HashSet<string> usedSums;
+        bool usesFutures;
         // String literals, map definitions and case tables: one definition per name for the whole unit.
         SortedDictionary<string, string> unitDefinitions;
         CValueModel.CheckRegistry checks;
@@ -525,6 +526,7 @@ public sealed class FletCCompiler
         checks = new(_module, recordId => recordsOfThisRound.Add(recordId)) { Objects = objects };
         HashSet<(int Function, int Slot)> cellFailures = [];
         usedSums = new(StringComparer.Ordinal);
+        usesFutures = false;
         if (library is not null)
             usedSums.UnionWith(library.SumUses);
         unitDefinitions = new(StringComparer.Ordinal);
@@ -590,6 +592,7 @@ public sealed class FletCCompiler
             usedRecords.UnionWith(emitter.UsedRecords);
             usedExterns.UnionWith(emitter.UsedExterns);
             usedSums.UnionWith(emitter.UsedSumTypes);
+            usesFutures |= emitter.UsesFutures;
             foreach ((string listName, CValueModel.ListElement element) in emitter.UsedLists)
                 usedLists[listName] = element;
             foreach ((string definitionName, string text) in emitter.UnitDefinitions)
@@ -721,6 +724,9 @@ public sealed class FletCCompiler
             source.Append(tables);
         source.Append(checks.Render());
         // Enums and Result as value structs, which signatures and every later definition may name.
+        // Futures: the boxed Result variants the runtime makes a Future's results of (RenderFutureHooks).
+        if (usesFutures && CValueModel.IndexOfEnum(_module, Froglet.Runtime.FletTypeFacts.Result) is int futureResults and >= 0)
+            usedSums.Add(CValueModel.VariantTableUse(futureResults));
         source.Append(CValueModel.RenderSumTypes(_module, usedSums));
 
         // List element definitions come after the record tables: a list of records names its record's
@@ -739,6 +745,8 @@ public sealed class FletCCompiler
         // After the record tables, since a record crossing by value is declared with its value struct.
         source.Append(prototypes);
         if (program)
+            source.Append(FutureHooksDeclarations);
+        if (program)
             source.Append(RenderGlobals());
         foreach (string signature in signatures)
             source.Append(signature).AppendLine(";");
@@ -748,6 +756,8 @@ public sealed class FletCCompiler
             source.AppendLine(definition);
         if (program)
             source.Append(RenderGlobalAccess(library is not null));
+        if (program)
+            source.Append(RenderFutureHooks(usesFutures));
 
         return FletCCompilationResult.Success(
             InstrumentFunctions ? RestoreGeneratedLines(source.ToString()) : source.ToString(), names[rootFunctionId], externs!);
@@ -766,6 +776,47 @@ public sealed class FletCCompiler
                 lines[index] = "#line " + (index + 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + " \"froglet generated C\"";
         }
         return string.Join('\n', lines);
+    }
+
+    private const string FutureHooksDeclarations =
+        "FROGLET_MAYBE_UNUSED static void flet_futures_start(void);\n" +
+        "FROGLET_MAYBE_UNUSED static void flet_futures_settle(FrogletStatus *status);\n\n";
+
+    /// <summary>
+    /// The two hooks the entry point calls (CFunctionEmitter.Futures.cs): on entry, the runtime is given the unit's
+    /// boxed Result variants, which a Future's results are made of; as a whole program returns, its queue and timers
+    /// are run to the end, or dropped when the program failed, as the virtual machine settles only a run that
+    /// succeeded. A library's host runs the queue itself. Both are empty in a unit without Futures.
+    /// </summary>
+    private string RenderFutureHooks(bool usesFutures)
+    {
+        StringBuilder builder = new();
+        int resultId = CValueModel.IndexOfEnum(_module, Froglet.Runtime.FletTypeFacts.Result);
+        builder.AppendLine("FROGLET_MAYBE_UNUSED static void flet_futures_start(void) {");
+        if (usesFutures && resultId >= 0)
+        {
+            IReadOnlyList<FletEnumVariantDefinition> variants = _module.Enums[resultId].Variants;
+            int ok = variants.ToList().FindIndex(variant => variant.Name == "Ok");
+            int err = variants.ToList().FindIndex(variant => variant.Name == "Err");
+            builder.Append("    froglet_futures_bind(").Append(CValueModel.VariantTableUse(resultId)).Append(", ")
+                .Append(ok).Append(", ").Append(err).AppendLine(");");
+        }
+        builder.AppendLine("}");
+        builder.AppendLine();
+        builder.AppendLine("FROGLET_MAYBE_UNUSED static void flet_futures_settle(FrogletStatus *status) {");
+        if (usesFutures)
+        {
+            builder.AppendLine("    if (status->code == NULL)");
+            builder.AppendLine("        froglet_futures_settle(status);");
+            builder.AppendLine("    else");
+            builder.AppendLine("        froglet_futures_release();");
+        }
+        else
+        {
+            builder.AppendLine("    (void)status;");
+        }
+        builder.AppendLine("}");
+        return builder.ToString();
     }
 
     /// <summary>The program's globals: zero-initialised, which for a uniform value is null.</summary>

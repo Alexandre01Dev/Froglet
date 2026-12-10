@@ -219,6 +219,10 @@ internal static partial class CValueModel
         // A page value or a Json value (FletCDom.cs): a handle inside the unit, never at the entry point.
         if (FletCDom.IsHandleTypeName(typeName))
             return !atBoundary;
+        // A Future (CFunctionEmitter.Futures.cs): a cell of the runtime's Future class inside the unit. Never at the
+        // entry point: a C caller cannot await one (FletCLibrary refuses an async export for that reason).
+        if (FletTypeFacts.IsFutureTypeName(typeName.TrimEnd('?')))
+            return !atBoundary;
 
         // A list is representable inside the unit. At the entry point it is not: a host could hand over a
         // list whose elements are not the type the signature names, and nothing native could tell.
