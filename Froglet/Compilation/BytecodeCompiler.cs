@@ -2904,14 +2904,11 @@ internal sealed partial class BytecodeCompiler
             : neverIterated ? FletTypeFacts.Any : InferExpressionType(source);
         if (optionalType is not null && ActiveValidationPolicy.Forbids("nullable-loop"))
             Report("FLINT1005", "Syntax 'nullable-loop' is forbidden by this profile.", forStatement.Collection.Span);
-        // The collection's name, refined to its non-null type inside the loop: `for (x in xs?)`, or
-        // `for (x in xs ?? throw ...)`.
+        // The collection's name, refined to its non-null type inside the loop: `for (x in xs ?? throw ...)`.
         ExpressionSyntax refinementExpression = source;
         while (refinementExpression is ParenthesizedExpressionSyntax parenthesized)
             refinementExpression = parenthesized.Expression;
-        NameExpressionSyntax? refinedCollectionName = optionalType is not null
-            ? source as NameExpressionSyntax
-            : refinementExpression is BinaryExpressionSyntax
+        NameExpressionSyntax? refinedCollectionName = refinementExpression is BinaryExpressionSyntax
             {
                 OperatorToken.Kind: SyntaxKind.QuestionQuestionToken,
                 Left: NameExpressionSyntax coalescedName,
