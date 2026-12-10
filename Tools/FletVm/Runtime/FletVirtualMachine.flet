@@ -1110,45 +1110,11 @@ export class FletVirtualMachine {
 
     /// Compact superinstruction hot loop (mirrors FletVirtualMachine.Fast.cs).
     /// Bails cleanly back to executeInstructions on any unhandled op, precondition miss, or root return.
-    fun executeFast(startIp: Int): Int {
-        List<Any?> moduleConstants = this.module.constants;
-        List<Int> fastOp = this.fastOp;
-        List<Int> fastA = this.fastA;
-        List<Int> fastB = this.fastB;
-        List<Int> fastC = this.fastC;
-        List<Int> fastD = this.fastD;
-        List<Int> fastE = this.fastE;
-        List<Int> fastNext = this.fastNext;
+    /// The tables are parameters, not locals read from `this`: the C backend borrows a parameter, where it retains
+    /// a local list on entry and releases it on exit. With 37 tables that was 74 count updates and 37 cycle
+    /// candidates per entry, and executeInstructions enters here again after every instruction it runs itself.
+    fun executeFast(startIp: Int, moduleConstants: List<Any?>, fastOp: List<Int>, fastA: List<Int>, fastB: List<Int>, fastC: List<Int>, fastD: List<Int>, fastE: List<Int>, fastNext: List<Int>, constKinds: List<Int>, constInts: List<Int>, constFloats: List<Float>, constRefs: List<Any?>, smallIntStrings: List<String>, stackKinds: List<Int>, stackInts: List<Int>, stackFloats: List<Float>, stackRefs: List<Any?>, frameReturnIps: List<Int>, frameBases: List<Int>, frameLocalCounts: List<Int>, frameFuncIds: List<Int>, frameHasCells: List<Int>, funcEntries: List<Int>, funcParamCounts: List<Int>, funcLocalCounts: List<Int>, funcFastFlags: List<Int>, funcParamKind0: List<Int>, funcParamKind1: List<Int>, funcReturnKind: List<Int>, methodCacheClassId: List<Int>, methodCacheFuncId: List<Int>, leafKind: List<Int>, leafSlotA: List<Int>, leafSlotB: List<Int>, leafConstHi: List<Int>, leafConstLo: List<Int>, leafClassId: List<Int>): Int {
         Int count = fastOp.length;
-        List<Int> constKinds = this.constKinds;
-        List<Int> constInts = this.constInts;
-        List<Float> constFloats = this.constFloats;
-        List<Any?> constRefs = this.constRefs;
-        List<String> smallIntStrings = this.smallIntStrings;
-        List<Int> stackKinds = this.stackKinds;
-        List<Int> stackInts = this.stackInts;
-        List<Float> stackFloats = this.stackFloats;
-        List<Any?> stackRefs = this.stackRefs;
-        List<Int> frameReturnIps = this.frameReturnIps;
-        List<Int> frameBases = this.frameBases;
-        List<Int> frameLocalCounts = this.frameLocalCounts;
-        List<Int> frameFuncIds = this.frameFuncIds;
-        List<Int> frameHasCells = this.frameHasCells;
-        List<Int> funcEntries = this.funcEntries;
-        List<Int> funcParamCounts = this.funcParamCounts;
-        List<Int> funcLocalCounts = this.funcLocalCounts;
-        List<Int> funcFastFlags = this.funcFastFlags;
-        List<Int> funcParamKind0 = this.funcParamKind0;
-        List<Int> funcParamKind1 = this.funcParamKind1;
-        List<Int> funcReturnKind = this.funcReturnKind;
-        List<Int> methodCacheClassId = this.methodCacheClassId;
-        List<Int> methodCacheFuncId = this.methodCacheFuncId;
-        List<Int> leafKind = this.leafKind;
-        List<Int> leafSlotA = this.leafSlotA;
-        List<Int> leafSlotB = this.leafSlotB;
-        List<Int> leafConstHi = this.leafConstHi;
-        List<Int> leafConstLo = this.leafConstLo;
-        List<Int> leafClassId = this.leafClassId;
 
         var sp = this.stackPointer;
         var fc = this.frameCount - 1;
@@ -2009,6 +1975,21 @@ export class FletVirtualMachine {
         List<Int> methodCacheClassId = this.methodCacheClassId;
         List<Int> methodCacheFuncId = this.methodCacheFuncId;
         List<Int> opFieldKind = this.opFieldKind;
+        List<Any?> moduleConstants = this.module.constants;
+        List<Int> fastOp = this.fastOp;
+        List<Int> fastA = this.fastA;
+        List<Int> fastB = this.fastB;
+        List<Int> fastC = this.fastC;
+        List<Int> fastD = this.fastD;
+        List<Int> fastE = this.fastE;
+        List<Int> fastNext = this.fastNext;
+        List<String> smallIntStrings = this.smallIntStrings;
+        List<Int> leafKind = this.leafKind;
+        List<Int> leafSlotA = this.leafSlotA;
+        List<Int> leafSlotB = this.leafSlotB;
+        List<Int> leafConstHi = this.leafConstHi;
+        List<Int> leafConstLo = this.leafConstLo;
+        List<Int> leafClassId = this.leafClassId;
 
         Int budget = this.instructionBudget;
         Int strNativeIdx = this.strNativeIndex;
@@ -2042,9 +2023,9 @@ export class FletVirtualMachine {
         FletRuntimeError? error = null;
         var ip = start;
         while (ip < count) {
-            if (budget < 0 && hasCells == 0 && this.frameCount > 0 && this.fastOp[ip] != 0) {
+            if (budget < 0 && hasCells == 0 && this.frameCount > 0 && fastOp[ip] != 0) {
                 this.stackPointer = sp;
-                ip = this.executeFast(ip);
+                ip = this.executeFast(ip, moduleConstants, fastOp, fastA, fastB, fastC, fastD, fastE, fastNext, constKinds, constInts, constFloats, constRefs, smallIntStrings, stackKinds, stackInts, stackFloats, stackRefs, frameReturnIps, frameBases, frameLocalCounts, frameFuncIds, frameHasCells, funcEntries, funcParamCounts, funcLocalCounts, funcFastFlags, funcParamKind0, funcParamKind1, funcReturnKind, methodCacheClassId, methodCacheFuncId, leafKind, leafSlotA, leafSlotB, leafConstHi, leafConstLo, leafClassId);
                 sp = this.stackPointer;
                 if (this.frameCount > 0) {
                     Int topF = this.frameCount - 1;
