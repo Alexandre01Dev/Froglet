@@ -10,6 +10,9 @@ export extern "frogsys" {
     handle Buffer close fsys_buf_free
     handle OpenFile close fsys_file_close
     handle ChildProcess close fsys_child_free
+    handle TcpConnection close fsys_tcp_free
+    handle TcpListener close fsys_listener_free
+    handle UdpSocket close fsys_udp_free
 
     const FSYS_OK: Int32 = 0
     const FSYS_E_NOT_FOUND: Int32 = 1
@@ -107,13 +110,32 @@ export extern "frogsys" {
 
     fun fsys_random_bytes(ref destination: List<UInt8>, capacity: Int): Int32
 
+    fun fsys_resolve(host: String): Buffer?
+    fun fsys_tcp_connect(host: String, port: Int32, timeoutMs: Int): TcpConnection?
+    fun fsys_tcp_read(connection: TcpConnection, ref destination: List<UInt8>, capacity: Int): Int
+    fun fsys_tcp_write(connection: TcpConnection, data: List<UInt8>): Int32
+    fun fsys_tcp_set_timeouts(connection: TcpConnection, readMs: Int, writeMs: Int): Int32
+    fun fsys_tcp_set_nodelay(connection: TcpConnection, enabled: Bool): Int32
+    fun fsys_tcp_shutdown(connection: TcpConnection, how: Int32): Int32
+    fun fsys_tcp_address(connection: TcpConnection, local: Bool): String? free "fsys_string_free"
+    fun fsys_listen(host: String, port: Int32): TcpListener?
+    fun fsys_listener_accept(listener: TcpListener, timeoutMs: Int): TcpConnection?
+    fun fsys_listener_address(listener: TcpListener): String? free "fsys_string_free"
+    fun fsys_udp_bind(host: String, port: Int32): UdpSocket?
+    fun fsys_udp_send_to(socket: UdpSocket, data: List<UInt8>, host: String, port: Int32): Int
+    fun fsys_udp_receive(socket: UdpSocket, ref destination: List<UInt8>, capacity: Int): Int
+    fun fsys_udp_last_peer(socket: UdpSocket): String? free "fsys_string_free"
+    fun fsys_udp_address(socket: UdpSocket): String? free "fsys_string_free"
+    fun fsys_udp_set_timeout(socket: UdpSocket, readMs: Int): Int32
+    fun fsys_udp_set_broadcast(socket: UdpSocket, enabled: Bool): Int32
+
     fun fsys_parse_float(text: List<UInt8>, ref value: Float): Bool
     fun fsys_format_float(value: Float): String? free "fsys_string_free"
     fun fsys_format_float_fixed(value: Float, digits: Int32): String? free "fsys_string_free"
 }
 
 /// The ABI version this module was written against; [`checkAbi`] compares it with the library's.
-export const ABI_VERSION: Int = 2;
+export const ABI_VERSION: Int = 3;
 
 /// A failure frogsys recorded: its kind (one of the `FSYS_E_*` codes) and the operating system's message.
 export record SysFailure {

@@ -1,0 +1,852 @@
+/// canon.net — TCP and UDP sockets, name resolution, and IP addresses.
+///
+/// Sockets block: a read waits for bytes, an accept for a connection, unless a timeout is set (in milliseconds,
+/// 0 for none), after which the call fails with `NetError.TimedOut`. A [`TcpStream`] buffers what it reads, so
+/// [`TcpStream.readLine`] and [`TcpStream.readExact`] can be mixed with [`TcpStream.read`] freely; that is what a
+/// protocol on top (canon.http, canon.ws) is written with. Every socket is `Disposable`: `using` closes it.
+///
+/// ```froglet
+/// import canon.net.{TcpStream, NetError};
+///
+/// fun statusLine(host: String): Result<String, NetError> {
+///     using var stream = TcpStream.connect(host, 80, 5000)? {
+///         stream.writeText("HEAD / HTTP/1.0\r\nHost: ${host}\r\n\r\n")?;
+///         return Ok(stream.readLine()? ?? "");
+///     }
+/// }
+/// ```
+///
+/// IP addresses are parsed and written in Froglet ([`IpAddress.parse`]: dotted IPv4, IPv6 with `::` and an
+/// embedded IPv4 tail, written back in the RFC 5952 form).
+
+import canon.sys.{Buffer, TcpConnection, TcpListener, UdpSocket, SysFailure, lastFailure, takeBytes, splitNul,
+    fsys_resolve, fsys_tcp_connect, fsys_tcp_read, fsys_tcp_write, fsys_tcp_set_timeouts, fsys_tcp_set_nodelay,
+    fsys_tcp_shutdown, fsys_tcp_address, fsys_listen, fsys_listener_accept, fsys_listener_address, fsys_udp_bind,
+    fsys_udp_send_to, fsys_udp_receive, fsys_udp_last_peer, fsys_udp_address, fsys_udp_set_timeout,
+    fsys_udp_set_broadcast, FSYS_E_NOT_FOUND, FSYS_E_DENIED, FSYS_E_TIMED_OUT, FSYS_E_INVALID_INPUT,
+    FSYS_E_BROKEN_PIPE, FSYS_E_CLOSED, FSYS_E_UNEXPECTED_EOF};
+
+/// Why a network operation failed.
+export enum NetError {
+    /// The host name does not resolve, or nothing listens there (connection refused): what was asked.
+    Unreachable(String),
+    /// The operation took longer than its timeout.
+    TimedOut(String),
+    /// The other side closed the connection (or the socket was closed here) before the operation was done.
+    Closed(String),
+    /// An address, a port or an argument is not valid.
+    Invalid(String),
+    /// The system refused (a port below 1024 without the right, a firewall).
+    Denied(String),
+    /// Anything else the system reported: what was asked, and its message.
+    Io(String, String)
+}
+
+export fun describeError(error: NetError): String {
+    return match (error) {
+        NetError.Unreachable(what) => "${what}: unreachable",
+        NetError.TimedOut(what) => "${what}: timed out",
+        NetError.Closed(what) => "${what}: the connection is closed",
+        NetError.Invalid(what) => "${what}: not valid",
+        NetError.Denied(what) => "${what}: denied",
+        NetError.Io(what, message) => "${what}: ${message}"
+    };
+}
+
+fun failure(what: String): NetError {
+    SysFailure found = lastFailure();
+    if (found.code == FSYS_E_TIMED_OUT) {
+        return NetError.TimedOut(what);
+    }
+    if (found.code == FSYS_E_NOT_FOUND) {
+        return NetError.Unreachable(what);
+    }
+    if (found.code == FSYS_E_DENIED) {
+        return NetError.Denied(what);
+    }
+    if (found.code == FSYS_E_INVALID_INPUT) {
+        return NetError.Invalid(what);
+    }
+    if (found.code == FSYS_E_BROKEN_PIPE || found.code == FSYS_E_CLOSED || found.code == FSYS_E_UNEXPECTED_EOF) {
+        return NetError.Closed(what);
+    }
+    // Refused and reset connections have no kind of their own in frogsys: read the message.
+    String message = found.message.toLower();
+    if (message.contains("refused") || message.contains("10061")) {
+        return NetError.Unreachable(what);
+    }
+    if (message.contains("reset") || message.contains("aborted") || message.contains("10054") || message.contains("10053")) {
+        return NetError.Closed(what);
+    }
+    return NetError.Io(what, found.message);
+}
+
+// -------------------------------------------------------------------------------------------- addresses
+
+/// An IPv4 or IPv6 address: its 4 or 16 bytes.
+export class IpAddress {
+    var bytes: List<Int> = [];
+
+    /// Parses `192.168.0.1`, `::1`, `fe80::1:2`, `::ffff:10.0.0.1` (brackets around IPv6 are allowed).
+    static fun parse(text: String): Result<IpAddress, NetError> {
+        String bare = text;
+        if (bare.startsWith("[") && bare.endsWith("]")) {
+            bare = bare.substring(1, bare.length - 2);
+        }
+        List<Int> found = if (bare.contains(":")) parseV6(bare) else parseV4(bare);
+        if (isInvalid(found)) {
+            return Err(NetError.Invalid("the address '${text}'"));
+        }
+        var address = IpAddress();
+        address.bytes = found;
+        return Ok(address);
+    }
+
+    /// The address from its 4 or 16 bytes.
+    static fun ofBytes(bytes: List<Int>): Result<IpAddress, NetError> {
+        if (bytes.length != 4 && bytes.length != 16) {
+            return Err(NetError.Invalid("an address of ${bytes.length} bytes"));
+        }
+        for (b in bytes) {
+            if (b < 0 || b > 255) {
+                return Err(NetError.Invalid("an address byte ${b}"));
+            }
+        }
+        var address = IpAddress();
+        address.bytes = bytes[0:bytes.length];
+        return Ok(address);
+    }
+
+    /// 4 or 6.
+    fun version(): Int {
+        return if (this.bytes.length == 4) 4 else 6;
+    }
+
+    /// `127.0.0.0/8` or `::1`.
+    fun isLoopback(): Bool {
+        if (this.bytes.length == 4) {
+            return this.bytes[0] == 127;
+        }
+        for (i in 0..15) {
+            if (this.bytes[i] != 0) {
+                return false;
+            }
+        }
+        return this.bytes[15] == 1;
+    }
+
+    /// `0.0.0.0` or `::`.
+    fun isUnspecified(): Bool {
+        for (b in this.bytes) {
+            if (b != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The private ranges: `10/8`, `172.16/12`, `192.168/16`, and `fc00::/7` for IPv6.
+    fun isPrivate(): Bool {
+        if (this.bytes.length == 4) {
+            Int a = this.bytes[0];
+            Int b = this.bytes[1];
+            return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+        }
+        return this.bytes[0] == 252 || this.bytes[0] == 253;
+    }
+
+    /// Link-local: `169.254/16`, `fe80::/10`.
+    fun isLinkLocal(): Bool {
+        if (this.bytes.length == 4) {
+            return this.bytes[0] == 169 && this.bytes[1] == 254;
+        }
+        return this.bytes[0] == 254 && this.bytes[1] >= 128 && this.bytes[1] <= 191;
+    }
+
+    fun isEqual(other: IpAddress): Bool {
+        if (this.bytes.length != other.bytes.length) {
+            return false;
+        }
+        for (i in 0..this.bytes.length) {
+            if (this.bytes[i] != other.bytes[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Dotted for IPv4; for IPv6 the RFC 5952 form (lower case, the longest run of zero groups as `::`, an
+    /// IPv4-mapped address with its dotted tail).
+    fun toString(): String {
+        if (this.bytes.length == 4) {
+            return "${this.bytes[0]}.${this.bytes[1]}.${this.bytes[2]}.${this.bytes[3]}";
+        }
+        List<Int> groups = [];
+        for (i in 0..8) {
+            groups.add(this.bytes[i * 2] * 256 + this.bytes[i * 2 + 1]);
+        }
+        // ::ffff:a.b.c.d
+        Bool mapped = groups[5] == 65535;
+        for (i in 0..5) {
+            if (groups[i] != 0) {
+                mapped = false;
+            }
+        }
+        if (mapped) {
+            return "::ffff:${this.bytes[12]}.${this.bytes[13]}.${this.bytes[14]}.${this.bytes[15]}";
+        }
+        // The longest run of two or more zero groups, the first of equal ones.
+        Int bestStart = -1;
+        Int bestLength = 0;
+        Int i = 0;
+        while (i < 8) {
+            if (groups[i] == 0) {
+                Int start = i;
+                while (i < 8 && groups[i] == 0) {
+                    i = i + 1;
+                }
+                if (i - start > bestLength && i - start >= 2) {
+                    bestStart = start;
+                    bestLength = i - start;
+                }
+            } else {
+                i = i + 1;
+            }
+        }
+        String text = "";
+        Int g = 0;
+        while (g < 8) {
+            if (g == bestStart) {
+                text = text + "::";
+                g = g + bestLength;
+                continue;
+            }
+            if (g > 0 && g != bestStart + bestLength) {
+                text = text + ":";
+            }
+            text = text + hexGroup(groups[g]);
+            g = g + 1;
+        }
+        return text;
+    }
+}
+
+fun hexGroup(value: Int): String {
+    String digits = "0123456789abcdef";
+    if (value == 0) {
+        return "0";
+    }
+    String text = "";
+    Int rest = value;
+    while (rest > 0) {
+        Int digit = rest % 16;
+        text = digits.substring(digit, 1) + text;
+        rest = rest / 16;
+    }
+    return text;
+}
+
+/// The parsers' answer for a text that is not an address (a list, not a null: the native tier slices lists).
+fun invalid(): List<Int> {
+    return [-1];
+}
+
+fun isInvalid(bytes: List<Int>): Bool {
+    return bytes.length > 0 && bytes[0] < 0;
+}
+
+fun parseV4(text: String): List<Int> {
+    List<Int> parts = [];
+    Int value = -1;
+    Int digits = 0;
+    for (byte in toUtf8(text)) {
+        if (byte >= 48 && byte <= 57) {
+            // No leading zero (it reads as octal elsewhere), at most three digits.
+            if (digits == 1 && value == 0) {
+                return invalid();
+            }
+            value = (if (value < 0) 0 else value) * 10 + (byte - 48);
+            digits = digits + 1;
+            if (value > 255) {
+                return invalid();
+            }
+        } else if (byte == 46) {
+            if (digits == 0) {
+                return invalid();
+            }
+            parts.add(value);
+            value = -1;
+            digits = 0;
+        } else {
+            return invalid();
+        }
+    }
+    if (digits == 0) {
+        return invalid();
+    }
+    parts.add(value);
+    return if (parts.length == 4) parts else invalid();
+}
+
+fun hexDigit(byte: Int): Int {
+    if (byte >= 48 && byte <= 57) {
+        return byte - 48;
+    }
+    if (byte >= 97 && byte <= 102) {
+        return byte - 87;
+    }
+    if (byte >= 65 && byte <= 70) {
+        return byte - 55;
+    }
+    return -1;
+}
+
+/// The groups of one side of `::` (or of a whole address), with a dotted IPv4 tail allowed at the end: the bytes,
+/// or [`invalid`].
+fun v6Side(text: String, allowTail: Bool): List<Int> {
+    List<Int> bytes = [];
+    if (text == "") {
+        return bytes;
+    }
+    List<String> groups = [];
+    String current = "";
+    for (byte in toUtf8(text)) {
+        if (byte == 58) {
+            groups.add(current);
+            current = "";
+        } else {
+            List<UInt8> one = [];
+            UInt8 b = byte;
+            one.add(b);
+            current = current + fromUtf8(one);
+        }
+    }
+    groups.add(current);
+    for (i in 0..groups.length) {
+        String group = groups[i];
+        if (i == groups.length - 1 && allowTail && group.contains(".")) {
+            List<Int> tail = parseV4(group);
+            if (isInvalid(tail)) {
+                return invalid();
+            }
+            for (b in tail) {
+                bytes.add(b);
+            }
+            continue;
+        }
+        List<UInt8> digits = toUtf8(group);
+        if (digits.length == 0 || digits.length > 4) {
+            return invalid();
+        }
+        Int value = 0;
+        for (d in digits) {
+            Int digit = hexDigit(d);
+            if (digit < 0) {
+                return invalid();
+            }
+            value = value * 16 + digit;
+        }
+        bytes.add(value / 256);
+        bytes.add(value % 256);
+    }
+    return bytes;
+}
+
+fun parseV6(text: String): List<Int> {
+    // A zone (`fe80::1%eth0`) is not kept.
+    String bare = text;
+    Int percent = bare.indexOf("%");
+    if (percent >= 0) {
+        bare = bare.substring(0, percent);
+    }
+    Int gap = bare.indexOf("::");
+    if (gap < 0) {
+        List<Int> whole = v6Side(bare, true);
+        return if (whole.length == 16) whole else invalid();
+    }
+    String left = bare.substring(0, gap);
+    String right = bare.substring(gap + 2, bare.length - gap - 2);
+    if (right.contains("::")) {
+        return invalid();
+    }
+    List<Int> head = v6Side(left, false);
+    List<Int> tail = v6Side(right, true);
+    if (isInvalid(head) || isInvalid(tail)) {
+        return invalid();
+    }
+    if (head.length + tail.length > 14) {
+        return invalid();
+    }
+    List<Int> bytes = head[0:head.length];
+    for (i in 0..(16 - head.length - tail.length)) {
+        bytes.add(0);
+    }
+    for (b in tail) {
+        bytes.add(b);
+    }
+    return bytes;
+}
+
+/// A host and a port, as `host:port` or `[ipv6]:port` writes them.
+export record SocketAddress {
+    host: String,
+    port: Int
+}
+
+/// Reads `host:port`, `1.2.3.4:80` or `[::1]:8080`.
+export fun parseSocketAddress(text: String): Result<SocketAddress, NetError> {
+    Int colon = -1;
+    String host = "";
+    if (text.startsWith("[")) {
+        Int close = text.indexOf("]");
+        if (close < 0 || close + 1 >= text.length || text.substring(close + 1, 1) != ":") {
+            return Err(NetError.Invalid("the address '${text}'"));
+        }
+        host = text.substring(1, close - 1);
+        colon = close + 1;
+    } else {
+        colon = lastColon(text);
+        if (colon <= 0 || text.substring(0, colon).contains(":")) {
+            return Err(NetError.Invalid("the address '${text}'"));
+        }
+        host = text.substring(0, colon);
+    }
+    String digits = text.substring(colon + 1, text.length - colon - 1);
+    Int port = 0;
+    List<UInt8> bytes = toUtf8(digits);
+    if (bytes.length == 0 || bytes.length > 5) {
+        return Err(NetError.Invalid("the port of '${text}'"));
+    }
+    for (b in bytes) {
+        if (b < 48 || b > 57) {
+            return Err(NetError.Invalid("the port of '${text}'"));
+        }
+        port = port * 10 + (b - 48);
+    }
+    if (port > 65535) {
+        return Err(NetError.Invalid("the port of '${text}'"));
+    }
+    return Ok(SocketAddress(host: host, port: port));
+}
+
+fun lastColon(text: String): Int {
+    List<UInt8> bytes = toUtf8(text);
+    Int at = bytes.length - 1;
+    while (at >= 0 && bytes[at] != 58) {
+        at = at - 1;
+    }
+    return at;
+}
+
+/// The text of a socket address: `host:port`, the host in brackets when it is an IPv6 address.
+export fun formatSocketAddress(address: SocketAddress): String {
+    if (address.host.contains(":")) {
+        return "[${address.host}]:${address.port}";
+    }
+    return "${address.host}:${address.port}";
+}
+
+fun addressOf(text: String?, what: String): Result<SocketAddress, NetError> {
+    if (text == null) {
+        return Err(failure(what));
+    }
+    return parseSocketAddress(text);
+}
+
+/// The addresses `host` resolves to, through the system's resolver (an address resolves to itself).
+export fun resolve(host: String): Result<List<IpAddress>, NetError> {
+    Buffer? found = fsys_resolve(host);
+    if (found == null) {
+        return Err(failure("resolving '${host}'"));
+    }
+    List<IpAddress> addresses = [];
+    for (text in splitNul(takeBytes(found))) {
+        IpAddress address = IpAddress.parse(text)?;
+        addresses.add(address);
+    }
+    return Ok(addresses);
+}
+
+// --------------------------------------------------------------------------------------------------- TCP
+
+/// A TCP connection, read through a buffer.
+export class TcpStream : Disposable {
+    var handle: TcpConnection? = null;
+    var what: String = "";
+    /// Bytes read from the socket and not yet handed out: `pending[start:]`.
+    var pending: List<UInt8> = [];
+    var start: Int = 0;
+    var ended: Bool = false;
+
+    /// Connects to `host`:`port`; `timeoutMs` above 0 bounds the attempt.
+    static fun connect(host: String, port: Int, timeoutMs: Int = 0): Result<TcpStream, NetError> {
+        String what = "connecting to ${formatSocketAddress(SocketAddress(host: host, port: port))}";
+        if (port < 0 || port > 65535) {
+            return Err(NetError.Invalid(what));
+        }
+        Int32 p = port;
+        TcpConnection? connection = fsys_tcp_connect(host, p, timeoutMs);
+        if (connection == null) {
+            return Err(failure(what));
+        }
+        return Ok(TcpStream.wrap(connection, "the connection to ${host}:${port}"));
+    }
+
+    static fun wrap(connection: TcpConnection, what: String): TcpStream {
+        var stream = TcpStream();
+        stream.handle = connection;
+        stream.what = what;
+        return stream;
+    }
+
+    fun live(): Result<TcpConnection, NetError> {
+        TcpConnection? connection = this.handle;
+        if (connection == null) {
+            return Err(NetError.Closed(this.what));
+        }
+        return Ok(connection);
+    }
+
+    /// Read and write timeouts in milliseconds (0: none).
+    fun setTimeouts(readMs: Int, writeMs: Int): Result<Void, NetError> {
+        if (fsys_tcp_set_timeouts(this.live()?, readMs, writeMs) != 0) {
+            return Err(failure(this.what));
+        }
+        return Ok(null);
+    }
+
+    /// Sends small writes at once instead of gathering them (Nagle's algorithm off).
+    fun setNoDelay(enabled: Bool): Result<Void, NetError> {
+        if (fsys_tcp_set_nodelay(this.live()?, enabled) != 0) {
+            return Err(failure(this.what));
+        }
+        return Ok(null);
+    }
+
+    /// The address of this end.
+    fun localAddress(): Result<SocketAddress, NetError> {
+        return addressOf(fsys_tcp_address(this.live()?, true), this.what);
+    }
+
+    /// The address of the other end.
+    fun peerAddress(): Result<SocketAddress, NetError> {
+        return addressOf(fsys_tcp_address(this.live()?, false), this.what);
+    }
+
+    /// Reads more bytes from the socket into the buffer: false at the end of the stream.
+    fun fill(max: Int): Result<Bool, NetError> {
+        if (this.ended) {
+            return Ok(false);
+        }
+        TcpConnection connection = this.live()?;
+        if (this.start > 0 && this.start == this.pending.length) {
+            this.pending = this.pending[0:0];
+            this.start = 0;
+        }
+        List<UInt8> chunk = [];
+        chunk.resize(max, 0);
+        Int count = fsys_tcp_read(connection, ref chunk, max);
+        if (count < 0) {
+            return Err(failure(this.what));
+        }
+        if (count == 0) {
+            this.ended = true;
+            return Ok(false);
+        }
+        for (i in 0..count) {
+            this.pending.add(chunk[i]);
+        }
+        return Ok(true);
+    }
+
+    fun buffered(): Int {
+        return this.pending.length - this.start;
+    }
+
+    fun take(count: Int): List<UInt8> {
+        List<UInt8> out = this.pending[this.start:(this.start + count)];
+        this.start = this.start + count;
+        if (this.start == this.pending.length) {
+            this.pending = this.pending[0:0];
+            this.start = 0;
+        }
+        return out;
+    }
+
+    /// Up to `max` bytes, as soon as some are there; null at the end of the stream.
+    fun read(max: Int = 65536): Result<List<UInt8>?, NetError> {
+        if (this.buffered() == 0) {
+            Bool more = this.fill(max)?;
+            if (!more) {
+                return Ok(null);
+            }
+        }
+        Int count = if (this.buffered() < max) this.buffered() else max;
+        return Ok(this.take(count));
+    }
+
+    /// Exactly `count` bytes; `NetError.Closed` when the stream ends first.
+    fun readExact(count: Int): Result<List<UInt8>, NetError> {
+        while (this.buffered() < count) {
+            Bool more = this.fill(65536)?;
+            if (!more) {
+                return Err(NetError.Closed(this.what));
+            }
+        }
+        return Ok(this.take(count));
+    }
+
+    /// The bytes up to `delimiter` (taken, not returned); null at the end of the stream with nothing read, the
+    /// rest when the stream ends without it. `limit` bounds the bytes looked through (an error past it).
+    fun readUntil(delimiter: List<UInt8>, limit: Int = 1048576): Result<List<UInt8>?, NetError> {
+        Int searched = this.start;
+        while (true) {
+            Int end = this.pending.length - delimiter.length;
+            Int at = searched;
+            while (at <= end) {
+                Bool same = true;
+                for (k in 0..delimiter.length) {
+                    if (this.pending[at + k] != delimiter[k]) {
+                        same = false;
+                        break;
+                    }
+                }
+                if (same) {
+                    List<UInt8> line = this.pending[this.start:at];
+                    this.take(at - this.start + delimiter.length);
+                    return Ok(line);
+                }
+                at = at + 1;
+            }
+            searched = if (end + 1 > this.start) end + 1 else this.start;
+            if (this.buffered() > limit) {
+                return Err(NetError.Invalid("${this.what}: more than ${limit} bytes without a delimiter"));
+            }
+            Bool more = this.fill(65536)?;
+            if (!more) {
+                if (this.buffered() == 0) {
+                    return Ok(null);
+                }
+                return Ok(this.take(this.buffered()));
+            }
+        }
+        return Ok(null);
+    }
+
+    /// One line, without its LF or CRLF; null at the end of the stream.
+    fun readLine(limit: Int = 1048576): Result<String?, NetError> {
+        List<UInt8> newline = [];
+        UInt8 lf = 10;
+        newline.add(lf);
+        List<UInt8>? line = this.readUntil(newline, limit)?;
+        if (line == null) {
+            return Ok(null);
+        }
+        List<UInt8> bytes = line;
+        if (bytes.length > 0 && bytes[bytes.length - 1] == 13) {
+            bytes = bytes[0:(bytes.length - 1)];
+        }
+        return Ok(fromUtf8(bytes));
+    }
+
+    /// Everything to the end of the stream.
+    fun readAll(): Result<List<UInt8>, NetError> {
+        while (true) {
+            Bool more = this.fill(65536)?;
+            if (!more) {
+                break;
+            }
+        }
+        return Ok(this.take(this.buffered()));
+    }
+
+    /// Writes every byte.
+    fun write(bytes: List<UInt8>): Result<Void, NetError> {
+        if (fsys_tcp_write(this.live()?, bytes) != 0) {
+            return Err(failure(this.what));
+        }
+        return Ok(null);
+    }
+
+    /// Writes the text in UTF-8.
+    fun writeText(text: String): Result<Void, NetError> {
+        return this.write(toUtf8(text));
+    }
+
+    /// Tells the other side nothing more will be written (it reads the end of the stream); reading goes on.
+    fun shutdownWrite(): Result<Void, NetError> {
+        if (fsys_tcp_shutdown(this.live()?, 1) != 0) {
+            return Err(failure(this.what));
+        }
+        return Ok(null);
+    }
+
+    fun isOpen(): Bool {
+        return this.handle != null;
+    }
+
+    /// Closes the connection.
+    fun dispose() {
+        TcpConnection? connection = this.handle;
+        if (connection != null) {
+            connection.dispose();
+            this.handle = null;
+        }
+    }
+}
+
+/// A socket listening for TCP connections.
+export class TcpServer : Disposable {
+    var handle: TcpListener? = null;
+    var what: String = "";
+
+    /// Listens on `host`:`port` (`"127.0.0.1"` for this machine only, `"0.0.0.0"` or `"::"` for every interface;
+    /// port 0 lets the system choose a free one, [`port`] says which).
+    static fun listen(host: String, port: Int): Result<TcpServer, NetError> {
+        String what = "listening on ${formatSocketAddress(SocketAddress(host: host, port: port))}";
+        if (port < 0 || port > 65535) {
+            return Err(NetError.Invalid(what));
+        }
+        Int32 p = port;
+        TcpListener? listener = fsys_listen(host, p);
+        if (listener == null) {
+            return Err(failure(what));
+        }
+        var server = TcpServer();
+        server.handle = listener;
+        server.what = what;
+        return Ok(server);
+    }
+
+    fun live(): Result<TcpListener, NetError> {
+        TcpListener? listener = this.handle;
+        if (listener == null) {
+            return Err(NetError.Closed(this.what));
+        }
+        return Ok(listener);
+    }
+
+    /// The next connection; `timeoutMs` above 0 gives up after that long (`NetError.TimedOut`).
+    fun accept(timeoutMs: Int = 0): Result<TcpStream, NetError> {
+        TcpConnection? connection = fsys_listener_accept(this.live()?, timeoutMs);
+        if (connection == null) {
+            return Err(failure(this.what));
+        }
+        return Ok(TcpStream.wrap(connection, "a connection accepted ${this.what}"));
+    }
+
+    /// The address it listens on.
+    fun address(): Result<SocketAddress, NetError> {
+        return addressOf(fsys_listener_address(this.live()?), this.what);
+    }
+
+    /// The port it listens on; 0 once closed.
+    fun port(): Int {
+        return match (this.address()) {
+            Ok(address) => address.port,
+            Err(error) => 0
+        };
+    }
+
+    fun dispose() {
+        TcpListener? listener = this.handle;
+        if (listener != null) {
+            listener.dispose();
+            this.handle = null;
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------------------- UDP
+
+/// One datagram received: its bytes and who sent it.
+export record Datagram {
+    data: List<UInt8>,
+    from: SocketAddress
+}
+
+/// A UDP socket: datagrams sent to any address, received from any.
+export class UdpEndpoint : Disposable {
+    var handle: UdpSocket? = null;
+    var what: String = "";
+
+    /// A socket bound to `host`:`port` (port 0: the system chooses).
+    static fun bind(host: String, port: Int): Result<UdpEndpoint, NetError> {
+        String what = "UDP on ${formatSocketAddress(SocketAddress(host: host, port: port))}";
+        if (port < 0 || port > 65535) {
+            return Err(NetError.Invalid(what));
+        }
+        Int32 p = port;
+        UdpSocket? socket = fsys_udp_bind(host, p);
+        if (socket == null) {
+            return Err(failure(what));
+        }
+        var endpoint = UdpEndpoint();
+        endpoint.handle = socket;
+        endpoint.what = what;
+        return Ok(endpoint);
+    }
+
+    fun live(): Result<UdpSocket, NetError> {
+        UdpSocket? socket = this.handle;
+        if (socket == null) {
+            return Err(NetError.Closed(this.what));
+        }
+        return Ok(socket);
+    }
+
+    /// Sends one datagram.
+    fun sendTo(data: List<UInt8>, host: String, port: Int): Result<Void, NetError> {
+        if (port < 0 || port > 65535) {
+            return Err(NetError.Invalid("${this.what}: port ${port}"));
+        }
+        Int32 p = port;
+        Int sent = fsys_udp_send_to(this.live()?, data, host, p);
+        if (sent < 0) {
+            return Err(failure(this.what));
+        }
+        return Ok(null);
+    }
+
+    /// The next datagram (cut to `max` bytes).
+    fun receive(max: Int = 65536): Result<Datagram, NetError> {
+        UdpSocket socket = this.live()?;
+        List<UInt8> bytes = [];
+        bytes.resize(max, 0);
+        Int count = fsys_udp_receive(socket, ref bytes, max);
+        if (count < 0) {
+            return Err(failure(this.what));
+        }
+        bytes.truncate(count);
+        SocketAddress from = addressOf(fsys_udp_last_peer(socket), this.what)?;
+        return Ok(Datagram(data: bytes, from: from));
+    }
+
+    /// A receive timeout in milliseconds (0: none).
+    fun setTimeout(readMs: Int): Result<Void, NetError> {
+        if (fsys_udp_set_timeout(this.live()?, readMs) != 0) {
+            return Err(failure(this.what));
+        }
+        return Ok(null);
+    }
+
+    fun setBroadcast(enabled: Bool): Result<Void, NetError> {
+        if (fsys_udp_set_broadcast(this.live()?, enabled) != 0) {
+            return Err(failure(this.what));
+        }
+        return Ok(null);
+    }
+
+    /// The address it is bound to.
+    fun address(): Result<SocketAddress, NetError> {
+        return addressOf(fsys_udp_address(this.live()?), this.what);
+    }
+
+    fun dispose() {
+        UdpSocket? socket = this.handle;
+        if (socket != null) {
+            socket.dispose();
+            this.handle = null;
+        }
+    }
+}

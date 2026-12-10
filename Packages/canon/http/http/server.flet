@@ -1,0 +1,297 @@
+/// canon.http.server — an HTTP/1.1 server whose routes are Froglet functions.
+///
+/// A route is a method, a pattern and a handler: `/frogs/{name}` takes one path segment as the parameter
+/// `name`, `/files/{*path}` takes the rest of the path. The handler fills the [`Response`] it is given; the
+/// request's `params` hold what the pattern took. A path that no route has answers 404, a path some route has
+/// with another method 405 (with `Allow`), and `HEAD` is answered by the `GET` route without the body.
+///
+/// [`Server.serveConnection`] answers the requests of one connection, keeping it open between them as HTTP/1.1
+/// does; a request it cannot read gets 400 (431 for headers too large, 413 for a body) and the connection is
+/// closed. [`Server.serve`] accepts connections one after the other: one slow client holds the others up, which
+/// suits tools and tests, not a busy site (canon.concurrent will spread connections over workers).
+///
+/// ```froglet
+/// import canon.http.{Request, Response};
+/// import canon.http.server.{Server};
+///
+/// var server = Server();
+/// server.get("/frogs/{name}", fun(request: Request, response: Response): Void {
+///     response.setText("Hello, ${request.params.get("name") ?? "frog"}!");
+/// });
+/// server.listen("127.0.0.1", 8080);
+/// ```
+
+import canon.http.{Request, Response, Fields, Limits, HttpError, describeError, readRequest, writeResponse,
+    fromNetError, percentDecode};
+import canon.net.{TcpServer, TcpStream, NetError};
+
+export class Server {
+    var methods: List<String> = [];
+    var patterns: List<String> = [];
+    var handlers: List<fun(Request, Response): Void> = [];
+    var hasFallback: Bool = false;
+    var fallback: List<fun(Request, Response): Void> = [];
+    var limits: Limits;
+    /// For each read and write on a connection, in milliseconds (0: none).
+    var timeoutMs: Int = 30000;
+    /// Requests answered on one connection before it is closed.
+    var maxRequestsPerConnection: Int = 1000;
+    /// Set by [`stop`]: [`serve`] returns after the connection it is on.
+    var stopped: Bool = false;
+    /// The value of the `Server` header; empty for none.
+    var name: String = "froglet-canon";
+
+    init() {
+        this.limits = Limits();
+    }
+
+    /// Adds a route; the server, to chain.
+    fun route(method: String, pattern: String, handler: fun(Request, Response): Void): Server {
+        this.methods.add(method.toUpper());
+        this.patterns.add(pattern);
+        this.handlers.add(handler);
+        return this;
+    }
+
+    fun get(pattern: String, handler: fun(Request, Response): Void): Server {
+        return this.route("GET", pattern, handler);
+    }
+
+    fun post(pattern: String, handler: fun(Request, Response): Void): Server {
+        return this.route("POST", pattern, handler);
+    }
+
+    fun put(pattern: String, handler: fun(Request, Response): Void): Server {
+        return this.route("PUT", pattern, handler);
+    }
+
+    fun delete(pattern: String, handler: fun(Request, Response): Void): Server {
+        return this.route("DELETE", pattern, handler);
+    }
+
+    /// The handler of a path no route has (404 unless it says otherwise).
+    fun notFound(handler: fun(Request, Response): Void): Server {
+        this.fallback = this.fallback[0:0];
+        this.fallback.add(handler);
+        this.hasFallback = true;
+        return this;
+    }
+
+    /// Asks [`serve`] to return once the current connection is done.
+    fun stop() {
+        this.stopped = true;
+    }
+
+    /// The response to one request, by the routes. No socket involved: a test calls it directly.
+    fun handle(request: Request): Response {
+        Response response = Response.of(200);
+        if (this.name != "") {
+            response.headers.set("Server", this.name);
+        }
+        String path = request.target;
+        Int question = path.indexOf("?");
+        if (question >= 0) {
+            path = path.substring(0, question);
+        }
+        String method = request.method.toUpper();
+        List<String> allowed = [];
+        for (pass in 0..2) {
+            // The routes of the method itself first, then, for HEAD, those of GET.
+            String wanted = if (pass == 0) method else "GET";
+            if (pass == 1 && method != "HEAD") {
+                break;
+            }
+            for (i in 0..this.patterns.length) {
+                Fields params = Fields.parameters();
+                if (!matchPattern(this.patterns[i], path, params)) {
+                    continue;
+                }
+                if (this.methods[i] != wanted) {
+                    if (!allowed.contains(this.methods[i])) {
+                        allowed.add(this.methods[i]);
+                    }
+                    continue;
+                }
+                request.params = params;
+                fun(Request, Response): Void handler = this.handlers[i];
+                handler(request, response);
+                return response;
+            }
+        }
+        if (allowed.length > 0) {
+            if (allowed.contains("GET") && !allowed.contains("HEAD")) {
+                allowed.add("HEAD");
+            }
+            String allow = "";
+            for (i in 0..allowed.length) {
+                allow = allow + (if (i > 0) ", " else "") + allowed[i];
+            }
+            response.withStatus(405).withHeader("Allow", allow).setText("Method Not Allowed\n");
+            return response;
+        }
+        response.withStatus(404).setText("Not Found\n");
+        if (this.hasFallback) {
+            fun(Request, Response): Void handler = this.fallback[0];
+            handler(request, response);
+        }
+        return response;
+    }
+
+    /// Answers the requests of one connection until the client closes it, asks to (`Connection: close`, or
+    /// HTTP/1.0 without `keep-alive`), or sends what cannot be read; the connection is closed then. The number
+    /// of requests answered.
+    fun serveConnection(stream: TcpStream): Result<Int, HttpError> {
+        using var connection = stream {
+            Bool timed = settle(connection.setTimeouts(this.timeoutMs, this.timeoutMs))?;
+            Int answered = 0;
+            while (answered < this.maxRequestsPerConnection) {
+                Result<Request?, HttpError> read = readRequest(connection, this.limits);
+                Request? next = null;
+                match (read) {
+                    Ok(found) => {
+                        next = found;
+                    }
+                    Err(error) => {
+                        this.refuse(connection, error);
+                    }
+                }
+                if (next == null) {
+                    return Ok(answered);
+                }
+                Request request = next;
+                Response response = this.handle(request);
+                Bool keep = keepAlive(request) && answered + 1 < this.maxRequestsPerConnection && !this.stopped;
+                String connectionHeader = if (keep) "keep-alive" else "close";
+                response.headers.set("Connection", connectionHeader);
+                Bool sent = writeResponse(connection, response, request.method)?;
+                answered = answered + 1;
+                if (!keep) {
+                    return Ok(answered);
+                }
+            }
+            return Ok(answered);
+        }
+    }
+
+    /// Writes the error response to a request that could not be read (when the connection still takes it):
+    /// null, so that the connection ends.
+    fun refuse(connection: TcpStream, error: HttpError): Request? {
+        Int status = match (error) {
+            HttpError.TooLarge(what) => if (what.contains("header")) 431 else if (what.contains("line")) 414 else 413,
+            HttpError.Unsupported(what) => if (what.contains("version")) 505 else 501,
+            HttpError.Malformed(what) => 400,
+            _ => 0
+        };
+        if (status > 0) {
+            Response response = Response.of(status).setText(describeError(error) + "\n");
+            response.headers.set("Connection", "close");
+            match (writeResponse(connection, response, "GET")) {
+                Ok(sent) => {}
+                Err(failure) => {}
+            }
+        }
+        return null;
+    }
+
+    /// Accepts connections one after the other and serves each, until [`stop`] or `maxConnections` (-1: no
+    /// end); a failed connection does not end the loop. The number of connections served.
+    fun serve(listener: TcpServer, maxConnections: Int = -1): Result<Int, HttpError> {
+        Int served = 0;
+        while (!this.stopped && (maxConnections < 0 || served < maxConnections)) {
+            TcpStream stream = accepted(listener.accept(0))?;
+            match (this.serveConnection(stream)) {
+                Ok(count) => {}
+                Err(error) => {}
+            }
+            served = served + 1;
+        }
+        return Ok(served);
+    }
+
+    /// Listens on `host`:`port` and serves until [`stop`].
+    fun listen(host: String, port: Int): Result<Int, HttpError> {
+        TcpServer listener = bound(TcpServer.listen(host, port))?;
+        using var listening = listener {
+            return this.serve(listening, -1);
+        }
+    }
+}
+
+fun accepted(result: Result<TcpStream, NetError>): Result<TcpStream, HttpError> {
+    return match (result) {
+        Ok(stream) => Ok(stream),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun bound(result: Result<TcpServer, NetError>): Result<TcpServer, HttpError> {
+    return match (result) {
+        Ok(listener) => Ok(listener),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun settle(result: Result<Void, NetError>): Result<Bool, HttpError> {
+    return match (result) {
+        Ok(nothing) => Ok(true),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+/// Whether the connection stays open after this request.
+fun keepAlive(request: Request): Bool {
+    if (request.headers.hasToken("Connection", "close")) {
+        return false;
+    }
+    if (request.version == "HTTP/1.0") {
+        return request.headers.hasToken("Connection", "keep-alive");
+    }
+    return true;
+}
+
+/// Whether `path` fits `pattern`; the parameters it takes are added to `params`.
+export fun matchPattern(pattern: String, path: String, params: Fields): Bool {
+    List<String> wanted = segments(pattern);
+    List<String> given = segments(path);
+    for (i in 0..wanted.length) {
+        String part = wanted[i];
+        if (part.startsWith("{*") && part.endsWith("}")) {
+            String rest = "";
+            for (j in i..given.length) {
+                rest = rest + (if (j > i) "/" else "") + percentDecode(given[j], false);
+            }
+            params.add(part.substring(2, part.length - 3), rest);
+            return true;
+        }
+        if (i >= given.length) {
+            return false;
+        }
+        if (part.startsWith("{") && part.endsWith("}")) {
+            if (given[i] == "") {
+                return false;
+            }
+            params.add(part.substring(1, part.length - 2), percentDecode(given[i], false));
+        } else if (part != percentDecode(given[i], false)) {
+            return false;
+        }
+    }
+    return wanted.length == given.length;
+}
+
+/// The segments of a path, without the leading slash (`/a/b/` gives `a`, `b`, ``).
+fun segments(path: String): List<String> {
+    List<String> parts = [];
+    List<UInt8> bytes = toUtf8(path);
+    Int start = if (bytes.length > 0 && bytes[0] == 47) 1 else 0;
+    if (start >= bytes.length) {
+        return parts;
+    }
+    for (i in start..bytes.length) {
+        if (bytes[i] == 47) {
+            parts.add(fromUtf8(bytes[start:i]));
+            start = i + 1;
+        }
+    }
+    parts.add(fromUtf8(bytes[start:bytes.length]));
+    return parts;
+}

@@ -1,6 +1,6 @@
 # Froglet Canon — debt
 
-What lot 1 left open, with what would close it.
+What lots 1 to 3 left open, with what would close it.
 
 ## Packaging
 
@@ -39,6 +39,22 @@ Worked around in Canon, and marked "VM and IL only" where there is no way around
 - `List<Map<K, V>>` indexed in a caller is `Any` (FLETC1510): canon.data.csv gives a `Table` class instead;
 - `m[k] = if (c) a else b` is refused ("index reference held across a jump"): written with a local;
 - printing an instance fails (FLET9032, no identity number).
+- a slice of a narrowed nullable list is refused: canon.net's address parsers return a `[-1]` sentinel list
+  instead of `null`;
+- a `List<Class>` bound in a `match` arm is `Any` (canon.net's resolver goes through a helper and `?`);
+- no Futures, async functions or workers (FLETC1503, FLETC1530): canon.concurrent is VM only.
+
+## Networking and concurrency (lot 3)
+
+- **No TLS**: `https://` and `wss://` give `Unsupported` / `Handshake`. Close: a TLS layer in frogsys, over the
+  system's SChannel / Secure Transport / OpenSSL (rustls would be a new dependency, which frogsys has none of),
+  behind a `TlsStream`.
+- **canon.http's server serves one connection at a time** (blocking accept, no workers on IL and C). Close: workers
+  on every tier, then one worker per connection or a pool.
+- **WebSocket extensions** (permessage-deflate) are refused, waiting for canon.compress (lot 4).
+- **Futures and workers run on the VM only**: typed IL refuses async code (FLETIL1407) and `Worker.spawn`
+  (FLET2028 at run time), C refuses both. `Worker.spawn` takes a module-level function or a lambda that captures no
+  function value (FLET1981, FLET1982): a generic `parallelMap(f, items)` cannot be written.
 
 ## The language (all tiers)
 
@@ -57,3 +73,9 @@ Worked around in Canon, and marked "VM and IL only" where there is no way around
   FLETIL1301): the lot-2 modules write their constants as numbers;
 - IL: `?` inside a call's arguments or on the right of a field assignment (FLETIL1604); a `const` whose value is an
   expression (FLETIL1301).
+- `on` is reserved too (a parameter named `on` is refused); `return` is refused inside a `match` arm used as an
+  expression (canon.http converts errors with small functions and `?`); String has no `lastIndexOf`; there is no
+  `is Err` / `is Enum.Variant` test (a `match` instead); `f()?.field` reads as optional chaining;
+- IL: `(f()?) ?? x` and a `match` expression whose arm calls a method inside a `using` + `while` give
+  "incompatible IL stacks" (FLETIL1305): written as separate statements;
+- a `[]` default parameter value is `List<Any>` (FLET1216): canon.ws takes `List<String>? = null`.

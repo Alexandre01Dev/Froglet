@@ -1,0 +1,636 @@
+/// canon.ws — WebSocket connections (RFC 6455), client and server, over canon.net.
+///
+/// [`WebSocket.connect`] opens a `ws://` URL; on a server, [`WebSocket.accept`] answers the upgrade request a
+/// connection sent (or [`WebSocket.acceptConnection`] reads it first). Then both sides [`WebSocket.send`] and
+/// [`WebSocket.receive`] whole messages: fragments are put together, pings answered, and a close returned as a
+/// message of kind `Close` after it has been answered. The rules of the protocol are checked, not assumed:
+/// masking by the side that must mask, control frames short and whole, UTF-8 text, valid close codes, a message
+/// size limit; a peer that breaks one is sent the matching close code (1002, 1007, 1009) and the call fails.
+///
+/// ```froglet
+/// import canon.ws.{WebSocket, Message, WsError};
+///
+/// fun chat(): Result<String, WsError> {
+///     using var socket = WebSocket.connect("ws://127.0.0.1:9000/chat", 5000)? {
+///         socket.send("hello")?;
+///         Message answer = socket.receive()?;
+///         socket.close(1000, "bye")?;
+///         return Ok(answer.text());
+///     }
+/// }
+/// ```
+///
+/// `wss://` needs TLS, which frogsys does not offer yet. Extensions (permessage-deflate) are not negotiated.
+
+import canon.net.{TcpStream, NetError};
+include canon.net as network;
+import canon.http.{Url, Request, Response, Fields, Limits, HttpError, readRequest, readResponse, writeRequest,
+    writeResponse};
+include canon.http as http;
+import canon.crypto.{sha1};
+import canon.math.bits.{Bits};
+import canon.math.random.{Random, randomBytes};
+import canon.text.{base64Encode, base64Decode};
+import canon.sys.{fsys_monotonic_ns};
+
+/// Why a WebSocket operation failed.
+export enum WsError {
+    /// The opening handshake failed: why.
+    Handshake(String),
+    /// The peer broke the protocol: how.
+    Protocol(String),
+    /// The connection is closed: the close code and reason received (1006 when it ended without a close frame).
+    Closed(Int, String),
+    /// A message larger than the limit.
+    TooLarge(String),
+    /// The connection failed (canon.net's description).
+    Network(String),
+    /// A read or a write took longer than the timeout.
+    TimedOut(String)
+}
+
+export fun describeError(error: WsError): String {
+    return match (error) {
+        WsError.Handshake(why) => "WebSocket handshake: ${why}",
+        WsError.Protocol(how) => "WebSocket protocol: ${how}",
+        WsError.Closed(code, reason) => "WebSocket closed (${code}${if (reason == "") "" else ": " + reason})",
+        WsError.TooLarge(what) => "WebSocket message too large: ${what}",
+        WsError.Network(what) => what,
+        WsError.TimedOut(what) => "${what}: timed out"
+    };
+}
+
+fun fromNet(error: NetError): WsError {
+    return match (error) {
+        NetError.TimedOut(what) => WsError.TimedOut(what),
+        NetError.Closed(what) => WsError.Closed(1006, "the connection ended without a close frame"),
+        _ => WsError.Network(network.describeError(error))
+    };
+}
+
+fun fromHttp(error: HttpError): WsError {
+    return match (error) {
+        HttpError.TimedOut(what) => WsError.TimedOut(what),
+        HttpError.Network(what) => WsError.Network(what),
+        _ => WsError.Handshake(http.describeError(error))
+    };
+}
+
+fun netDone(result: Result<Void, NetError>): Result<Bool, WsError> {
+    return match (result) {
+        Ok(nothing) => Ok(true),
+        Err(error) => Err(fromNet(error))
+    };
+}
+
+fun netBytes(result: Result<List<UInt8>, NetError>): Result<List<UInt8>, WsError> {
+    return match (result) {
+        Ok(bytes) => Ok(bytes),
+        Err(error) => Err(fromNet(error))
+    };
+}
+
+fun urlOf(result: Result<Url, HttpError>): Result<Url, WsError> {
+    return match (result) {
+        Ok(url) => Ok(url),
+        Err(error) => Err(WsError.Handshake(http.describeError(error)))
+    };
+}
+
+fun streamOf(result: Result<TcpStream, NetError>): Result<TcpStream, WsError> {
+    return match (result) {
+        Ok(stream) => Ok(stream),
+        Err(error) => Err(fromNet(error))
+    };
+}
+
+fun responseOf(result: Result<Response, HttpError>): Result<Response, WsError> {
+    return match (result) {
+        Ok(response) => Ok(response),
+        Err(error) => Err(fromHttp(error))
+    };
+}
+
+fun requestOf(result: Result<Request?, HttpError>): Result<Request?, WsError> {
+    return match (result) {
+        Ok(request) => Ok(request),
+        Err(error) => Err(fromHttp(error))
+    };
+}
+
+fun httpDone(result: Result<Bool, HttpError>): Result<Bool, WsError> {
+    return match (result) {
+        Ok(value) => Ok(value),
+        Err(error) => Err(fromHttp(error))
+    };
+}
+
+/// The `Sec-WebSocket-Accept` answer to a `Sec-WebSocket-Key`.
+export fun acceptKey(key: String): String {
+    return base64Encode(sha1(toUtf8(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")), false);
+}
+
+/// What a message is.
+export enum MessageKind { Text, Binary, Close }
+
+/// A message received: text, bytes, or the peer's close (its code and reason).
+export class Message {
+    var kind: MessageKind;
+    var data: List<UInt8> = [];
+    /// For a close: the code the peer sent (1005 when it sent none).
+    var code: Int = 0;
+
+    init(kind: MessageKind) {
+        this.kind = kind;
+    }
+
+    /// The data as UTF-8 text (a close's reason).
+    fun text(): String {
+        return fromUtf8(this.data);
+    }
+
+    fun isText(): Bool {
+        return this.kind == MessageKind.Text;
+    }
+
+    fun isClose(): Bool {
+        return this.kind == MessageKind.Close;
+    }
+}
+
+/// One end of a WebSocket connection.
+export class WebSocket : Disposable {
+    var stream: TcpStream;
+    /// A client masks what it sends and expects nothing masked; a server the other way round.
+    var isClient: Bool;
+    var bits: Bits;
+    var random: Random;
+    /// The largest message accepted, in bytes.
+    var maxMessage: Int = 16777216;
+    var closeSent: Bool = false;
+    var closeReceived: Bool = false;
+    /// The subprotocol both sides agreed on, or "".
+    var protocol: String = "";
+
+    init(stream: TcpStream, isClient: Bool) {
+        this.stream = stream;
+        this.isClient = isClient;
+        this.bits = Bits();
+        this.random = match (Random.fromSystem()) {
+            Ok(r) => r,
+            Err(error) => Random.seeded(fsys_monotonic_ns())
+        };
+    }
+
+    /// Opens a `ws://` URL: connects, then [`clientHandshake`] with a fresh key.
+    static fun connect(url: String, timeoutMs: Int = 30000, offered: List<String>? = null): Result<WebSocket, WsError> {
+        List<String> protocols = offered ?? noStrings();
+        Url target = urlOf(Url.parse(url))?;
+        if (target.scheme != "ws") {
+            return Err(WsError.Handshake("the scheme '${target.scheme}' (only ws; wss needs TLS)"));
+        }
+        TcpStream stream = streamOf(TcpStream.connect(target.hostName(), target.effectivePort(), timeoutMs))?;
+        Bool timed = netDone(stream.setTimeouts(timeoutMs, timeoutMs))?;
+        List<UInt8> nonce = match (randomBytes(16)) {
+            Ok(bytes) => bytes,
+            Err(error) => Random.seeded(timeoutMs).nextBytes(16)
+        };
+        return WebSocket.clientHandshake(stream, target, base64Encode(nonce, false), protocols);
+    }
+
+    /// The client's half of the opening handshake on an open connection, with the key given (16 random bytes in
+    /// base64; [`connect`] makes one).
+    static fun clientHandshake(stream: TcpStream, url: Url, key: String, offered: List<String>? = null): Result<WebSocket, WsError> {
+        List<String> protocols = offered ?? noStrings();
+        Request request = Request.of("GET", url.target());
+        request.headers.set("Host", url.authority());
+        request.headers.set("Upgrade", "websocket");
+        request.headers.set("Connection", "Upgrade");
+        request.headers.set("Sec-WebSocket-Key", key);
+        request.headers.set("Sec-WebSocket-Version", "13");
+        if (protocols.length > 0) {
+            String offered = "";
+            for (i in 0..protocols.length) {
+                offered = offered + (if (i > 0) ", " else "") + protocols[i];
+            }
+            request.headers.set("Sec-WebSocket-Protocol", offered);
+        }
+        Bool sent = httpDone(writeRequest(stream, request))?;
+        Response response = responseOf(readResponse(stream, "GET", null))?;
+        if (response.status != 101) {
+            return Err(WsError.Handshake("the server answered ${response.status} ${response.reason} ${response.text()}".trim()));
+        }
+        if (!response.headers.hasToken("Upgrade", "websocket") || !response.headers.hasToken("Connection", "upgrade")) {
+            return Err(WsError.Handshake("the 101 response does not upgrade to websocket"));
+        }
+        if ((response.headers.get("Sec-WebSocket-Accept") ?? "") != acceptKey(key)) {
+            return Err(WsError.Handshake("Sec-WebSocket-Accept does not match the key"));
+        }
+        if (response.headers.has("Sec-WebSocket-Extensions")) {
+            return Err(WsError.Handshake("the server chose an extension that was not offered"));
+        }
+        var socket = WebSocket(stream, true);
+        String chosen = response.headers.get("Sec-WebSocket-Protocol") ?? "";
+        if (chosen != "" && !protocols.contains(chosen)) {
+            return Err(WsError.Handshake("the server chose the subprotocol '${chosen}', which was not offered"));
+        }
+        socket.protocol = chosen;
+        return Ok(socket);
+    }
+
+    /// The server's half: checks an upgrade request already read from `stream` and answers 101. A request that
+    /// is not one is answered 400 (426 for another version) and fails. `protocols` are the subprotocols this
+    /// server speaks, in its order of preference.
+    static fun accept(stream: TcpStream, request: Request, offered: List<String>? = null): Result<WebSocket, WsError> {
+        List<String> protocols = offered ?? noStrings();
+        String key = request.headers.get("Sec-WebSocket-Key") ?? "";
+        String problem = "";
+        Int status = 400;
+        if (request.method != "GET") {
+            problem = "the method is ${request.method}, not GET";
+        } else if (!request.headers.hasToken("Upgrade", "websocket")) {
+            problem = "no 'Upgrade: websocket'";
+        } else if (!request.headers.hasToken("Connection", "upgrade")) {
+            problem = "no 'Connection: Upgrade'";
+        } else if ((request.headers.get("Sec-WebSocket-Version") ?? "") != "13") {
+            problem = "Sec-WebSocket-Version is not 13";
+            status = 426;
+        } else if (!validKey(key)) {
+            problem = "Sec-WebSocket-Key is not 16 bytes in base64";
+        }
+        if (problem != "") {
+            Response refusal = Response.of(status).setText(problem + "\n");
+            refusal.headers.set("Connection", "close");
+            if (status == 426) {
+                refusal.headers.set("Sec-WebSocket-Version", "13");
+            }
+            match (writeResponse(stream, refusal, "GET")) {
+                Ok(written) => {}
+                Err(error) => {}
+            }
+            return Err(WsError.Handshake(problem));
+        }
+        Response answer = Response.of(101);
+        answer.headers.set("Upgrade", "websocket");
+        answer.headers.set("Connection", "Upgrade");
+        answer.headers.set("Sec-WebSocket-Accept", acceptKey(key));
+        String chosen = "";
+        List<String> offered = [];
+        for (value in request.headers.getAll("Sec-WebSocket-Protocol")) {
+            for (part in splitComma(value)) {
+                offered.add(part);
+            }
+        }
+        for (mine in protocols) {
+            if (chosen == "" && offered.contains(mine)) {
+                chosen = mine;
+            }
+        }
+        if (chosen != "") {
+            answer.headers.set("Sec-WebSocket-Protocol", chosen);
+        }
+        Bool sent = httpDone(writeResponse(stream, answer, "GET"))?;
+        var socket = WebSocket(stream, false);
+        socket.protocol = chosen;
+        return Ok(socket);
+    }
+
+    /// Reads the upgrade request on a new connection, then [`accept`].
+    static fun acceptConnection(stream: TcpStream, offered: List<String>? = null): Result<WebSocket, WsError> {
+        List<String> protocols = offered ?? noStrings();
+        Request? request = requestOf(readRequest(stream, null))?;
+        if (request == null) {
+            return Err(WsError.Handshake("no upgrade request could be read"));
+        }
+        return WebSocket.accept(stream, request, protocols);
+    }
+
+    /// Sends a text message.
+    fun send(text: String): Result<Bool, WsError> {
+        return this.sendFrame(1, toUtf8(text));
+    }
+
+    /// Sends a binary message.
+    fun sendBinary(data: List<UInt8>): Result<Bool, WsError> {
+        return this.sendFrame(2, data);
+    }
+
+    /// Sends a ping (its data at most 125 bytes); the peer answers with a pong, which [`receive`] skips.
+    fun ping(data: List<UInt8>): Result<Bool, WsError> {
+        if (data.length > 125) {
+            return Err(WsError.TooLarge("a ping carries at most 125 bytes"));
+        }
+        return this.sendFrame(9, data);
+    }
+
+    /// Starts the closing handshake: sends a close frame (code 1000 by default). [`receive`] then reads to the
+    /// peer's close; or [`dispose`] ends the connection at once.
+    fun close(code: Int = 1000, reason: String = ""): Result<Bool, WsError> {
+        if (this.closeSent) {
+            return Ok(true);
+        }
+        List<UInt8> payload = closePayload(code, reason);
+        if (payload.length > 125) {
+            return Err(WsError.TooLarge("a close reason of more than 123 bytes"));
+        }
+        Bool sent = this.sendFrame(8, payload)?;
+        this.closeSent = true;
+        return Ok(true);
+    }
+
+    fun sendFrame(opcode: Int, payload: List<UInt8>): Result<Bool, WsError> {
+        if (this.closeSent && opcode != 10) {
+            return Err(WsError.Closed(0, "the close frame has been sent"));
+        }
+        List<UInt8> frame = [];
+        UInt8 first = 128 + opcode;
+        frame.add(first);
+        Int maskBit = if (this.isClient) 128 else 0;
+        Int length = payload.length;
+        if (length < 126) {
+            UInt8 second = maskBit + length;
+            frame.add(second);
+        } else if (length < 65536) {
+            UInt8 second = maskBit + 126;
+            frame.add(second);
+            UInt8 high = length / 256;
+            UInt8 low = length % 256;
+            frame.add(high);
+            frame.add(low);
+        } else {
+            UInt8 second = maskBit + 127;
+            frame.add(second);
+            List<Int> digits = [];
+            Int rest = length;
+            for (i in 0..8) {
+                digits.add(rest % 256);
+                rest = rest / 256;
+            }
+            for (i in 0..8) {
+                UInt8 b = digits[7 - i];
+                frame.add(b);
+            }
+        }
+        List<UInt8> body = payload;
+        if (this.isClient) {
+            List<UInt8> key = this.random.nextBytes(4);
+            for (k in key) {
+                frame.add(k);
+            }
+            body = this.bits.xorBytes(payload, key);
+        }
+        for (b in body) {
+            frame.add(b);
+        }
+        return netDone(this.stream.write(frame));
+    }
+
+    /// The next message. Pings are answered and pongs skipped on the way; a close from the peer is answered (when
+    /// this side has not closed first) and returned as a `Close` message; after it, receiving fails with
+    /// `WsError.Closed`.
+    fun receive(): Result<Message, WsError> {
+        if (this.closeReceived) {
+            return Err(WsError.Closed(1005, "the peer has closed"));
+        }
+        Int kind = -1;
+        List<UInt8> data = [];
+        while (true) {
+            List<UInt8> head = netBytes(this.stream.readExact(2))?;
+            Int b0 = head[0];
+            Int b1 = head[1];
+            Bool fin = b0 >= 128;
+            Int reserved = (b0 / 16) % 8;
+            Int opcode = b0 % 16;
+            Bool masked = b1 >= 128;
+            Int length = b1 % 128;
+            if (reserved != 0) {
+                return this.fail(1002, "a reserved bit is set (no extension was agreed)");
+            }
+            if (masked == this.isClient) {
+                return this.fail(1002, if (this.isClient) "the server masked a frame" else "the client sent an unmasked frame");
+            }
+            Bool control = opcode >= 8;
+            if (opcode != 0 && opcode != 1 && opcode != 2 && opcode != 8 && opcode != 9 && opcode != 10) {
+                return this.fail(1002, "the opcode ${opcode}");
+            }
+            if (control && (!fin || length > 125)) {
+                return this.fail(1002, "a control frame fragmented or longer than 125 bytes");
+            }
+            if (length == 126) {
+                List<UInt8> extended = netBytes(this.stream.readExact(2))?;
+                Int high = extended[0];
+                Int low = extended[1];
+                length = high * 256 + low;
+            } else if (length == 127) {
+                List<UInt8> extended = netBytes(this.stream.readExact(8))?;
+                Int top = extended[0];
+                if (top >= 128) {
+                    return this.fail(1002, "a 64-bit length with its high bit set");
+                }
+                length = 0;
+                for (e in extended) {
+                    Int digit = e;
+                    length = length * 256 + digit;
+                }
+            }
+            if (length + data.length > this.maxMessage) {
+                return this.fail(1009, "more than ${this.maxMessage} bytes");
+            }
+            List<UInt8> key = [];
+            if (masked) {
+                key = netBytes(this.stream.readExact(4))?;
+            }
+            List<UInt8> payload = [];
+            if (length > 0) {
+                payload = netBytes(this.stream.readExact(length))?;
+            }
+            if (masked) {
+                payload = this.bits.xorBytes(payload, key);
+            }
+            if (opcode == 9) {
+                Bool ponged = this.sendFrame(10, payload)?;
+                continue;
+            }
+            if (opcode == 10) {
+                continue;
+            }
+            if (opcode == 8) {
+                return this.peerClosed(payload);
+            }
+            if (opcode == 0 && kind < 0) {
+                return this.fail(1002, "a continuation frame with no message to continue");
+            }
+            if (opcode != 0 && kind >= 0) {
+                return this.fail(1002, "a new message inside a fragmented one");
+            }
+            if (opcode != 0) {
+                kind = opcode;
+            }
+            for (b in payload) {
+                data.add(b);
+            }
+            if (fin) {
+                break;
+            }
+        }
+        if (kind == 1) {
+            if (!isValidUtf8(data)) {
+                return this.fail(1007, "a text message that is not UTF-8");
+            }
+            var message = Message(MessageKind.Text);
+            message.data = data;
+            return Ok(message);
+        }
+        var message = Message(MessageKind.Binary);
+        message.data = data;
+        return Ok(message);
+    }
+
+    fun peerClosed(payload: List<UInt8>): Result<Message, WsError> {
+        this.closeReceived = true;
+        Int code = 1005;
+        List<UInt8> reason = [];
+        if (payload.length == 1) {
+            return this.fail(1002, "a close frame of one byte");
+        }
+        if (payload.length >= 2) {
+            Int high = payload[0];
+            Int low = payload[1];
+            code = high * 256 + low;
+            reason = payload[2:payload.length];
+            Bool known = (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1011) || (code >= 3000 && code <= 4999);
+            if (!known) {
+                return this.fail(1002, "the close code ${code}");
+            }
+            if (!isValidUtf8(reason)) {
+                return this.fail(1007, "a close reason that is not UTF-8");
+            }
+        }
+        if (!this.closeSent) {
+            List<UInt8> echo = closePayload(if (code == 1005) 1000 else code, "");
+            match (this.sendFrame(8, echo)) {
+                Ok(sent) => {}
+                Err(error) => {}
+            }
+            this.closeSent = true;
+        }
+        var message = Message(MessageKind.Close);
+        message.code = code;
+        message.data = reason;
+        return Ok(message);
+    }
+
+    /// Sends the close a protocol error calls for, and fails.
+    fun fail(code: Int, why: String): Result<Message, WsError> {
+        if (!this.closeSent) {
+            match (this.sendFrame(8, closePayload(code, ""))) {
+                Ok(sent) => {}
+                Err(error) => {}
+            }
+            this.closeSent = true;
+        }
+        this.closeReceived = true;
+        if (code == 1009) {
+            return Err(WsError.TooLarge(why));
+        }
+        return Err(WsError.Protocol(why));
+    }
+
+    fun isOpen(): Bool {
+        return this.stream.isOpen() && !this.closeReceived;
+    }
+
+    /// Ends the connection (without a closing handshake if none was made).
+    fun dispose() {
+        this.stream.dispose();
+    }
+}
+
+fun noStrings(): List<String> {
+    List<String> none = [];
+    return none;
+}
+
+fun closePayload(code: Int, reason: String): List<UInt8> {
+    List<UInt8> payload = [];
+    UInt8 high = code / 256;
+    UInt8 low = code % 256;
+    payload.add(high);
+    payload.add(low);
+    for (b in toUtf8(reason)) {
+        payload.add(b);
+    }
+    return payload;
+}
+
+fun splitComma(value: String): List<String> {
+    List<String> parts = [];
+    String current = "";
+    for (b in toUtf8(value)) {
+        if (b == 44) {
+            parts.add(current.trim());
+            current = "";
+        } else {
+            List<UInt8> one = [];
+            one.add(b);
+            current = current + fromUtf8(one);
+        }
+    }
+    parts.add(current.trim());
+    return parts;
+}
+
+fun validKey(key: String): Bool {
+    return match (base64Decode(key)) {
+        Ok(bytes) => bytes.length == 16,
+        Err(error) => false
+    };
+}
+
+/// Whether `bytes` are well-formed UTF-8 (no overlong form, no surrogate, nothing above U+10FFFF).
+export fun isValidUtf8(bytes: List<UInt8>): Bool {
+    Int i = 0;
+    while (i < bytes.length) {
+        Int b = bytes[i];
+        Int count = 0;
+        Int low = 128;
+        Int high = 191;
+        if (b < 128) {
+            i = i + 1;
+            continue;
+        } else if (b >= 194 && b <= 223) {
+            count = 1;
+        } else if (b == 224) {
+            count = 2;
+            low = 160;
+        } else if ((b >= 225 && b <= 236) || b == 238 || b == 239) {
+            count = 2;
+        } else if (b == 237) {
+            count = 2;
+            high = 159;
+        } else if (b == 240) {
+            count = 3;
+            low = 144;
+        } else if (b >= 241 && b <= 243) {
+            count = 3;
+        } else if (b == 244) {
+            count = 3;
+            high = 143;
+        } else {
+            return false;
+        }
+        for (k in 1..(count + 1)) {
+            if (i + k >= bytes.length) {
+                return false;
+            }
+            Int c = bytes[i + k];
+            Int floor = if (k == 1) low else 128;
+            Int ceiling = if (k == 1) high else 191;
+            if (c < floor || c > ceiling) {
+                return false;
+            }
+        }
+        i = i + count + 1;
+    }
+    return true;
+}

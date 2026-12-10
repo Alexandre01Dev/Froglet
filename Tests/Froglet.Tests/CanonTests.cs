@@ -1540,6 +1540,932 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             """));
     }
 
+    // --------------------------------------------------------------------------- canon.math.bits and canon.crypto
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void WordOperationsWithoutBitOperatorsAndSha1FollowFips180()
+    {
+        Assert.Equal("""
+            4026593280 65535 65280 4294967295 0 255
+            2147483648 2147483648 15 1 878082066 2014458966 305419896
+            1 32 0 [18, 52, 86, 120]
+            4026593280 65535 1412567294 85 10
+            [127, 159, 77, 81, 88] Hello
+            a9993e364706816aba3e25717850c26c9cd0d89d
+            da39a3ee5e6b4b0d3255bfef95601890afd80709
+            84983e441c3bd26ebaae4aa1f95129e5e54670f1
+            b37a4f2cc0624f1690f64606cf385945b2bec4ea 20
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.math.bits.{and32, or32, xor32, not32, shl32, shr32, rotl32, rotr32, add32, popCount32, Bits, wordToBytes};
+            import canon.crypto.{sha1, sha1Hex};
+
+            fun kernel(n: Int): Int {
+                print(and32(4042322160, 4278255360), or32(61680, 3855), xor32(61680, 4080), not32(0), not32(4294967295), and32(-1, 255));
+                print(shl32(1, 31), shl32(3, 31), shr32(4294967295, 28), rotl32(2147483648, 1), rotl32(305419896, 8), rotr32(305419896, 8), rotl32(305419896, 0));
+                print(add32(4294967295, 2), popCount32(4294967295), popCount32(0), wordToBytes(305419896));
+                var bits = Bits();
+                print(bits.and32(4042322160, 4278255360), bits.or32(61680, 3855), bits.xor32(2882400001, 4294967295), bits.xor8(170, 255), bits.and8(170, 15));
+                List<UInt8> data = toUtf8("Hello");
+                List<UInt8> mask = [55, 250, 33, 61];
+                List<UInt8> masked = bits.xorBytes(data, mask);
+                print(masked, fromUtf8(bits.xorBytes(masked, mask)));
+                print(sha1Hex(toUtf8("abc")));
+                print(sha1Hex(toUtf8("")));
+                print(sha1Hex(toUtf8("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")));
+                print(sha1Hex(toUtf8("dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11")), sha1(toUtf8("x")).length);
+                return 0;
+            }
+            """));
+    }
+
+    // -------------------------------------------------------------------------------------------------- canon.net
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void AddressesParseAndPrintAndTcpAndUdpCarryBytesOnLoopback()
+    {
+        Assert.Equal("""
+            192.168.0.1 ::1 ::1 2001:db8::1:0:0:1 2001:db8::1:0:0:1 ::ffff:10.0.0.1 fe80::1 :: 1:: 2001:db8:0:1:1:1:1:1
+            bad bad bad bad bad bad bad bad bad
+            4L 4P 4P 4 4K 6L 6P 6K 4U
+            localhost 8080 localhost:8080 ::1 443 [::1]:443 1.2.3.4 0 1.2.3.4:0 the port of 'x:65536': not valid the address '::1:80': not valid the address 'x': not valid the address '[::1]': not valid
+            true true false text the address 'x': not valid
+            1 127.0.0.1
+            unresolved
+            true
+            HELLO frog|second line|last without newline|true 1234 5678 127.0.0.1 true
+            TimedOut / TimedOut
+            not connected true
+            listening on 127.0.0.1:0: the connection is closed 0
+            ping true pon
+            listening on 127.0.0.1:70000: not valid unbound
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.net.{IpAddress, SocketAddress, parseSocketAddress, formatSocketAddress, resolve, TcpServer, TcpStream,
+                UdpEndpoint, Datagram, NetError, describeError};
+
+            fun ip(text: String): String {
+                return match (IpAddress.parse(text)) {
+                    Ok(address) => address.toString(),
+                    Err(error) => "bad"
+                };
+            }
+
+            fun flags(text: String): String {
+                return match (IpAddress.parse(text)) {
+                    Ok(a) => "${a.version()}${if (a.isLoopback()) "L" else ""}${if (a.isPrivate()) "P" else ""}${if (a.isLinkLocal()) "K" else ""}${if (a.isUnspecified()) "U" else ""}",
+                    Err(error) => "bad"
+                };
+            }
+
+            fun kind(error: NetError): String {
+                return match (error) {
+                    NetError.Unreachable(what) => "Unreachable",
+                    NetError.TimedOut(what) => "TimedOut",
+                    NetError.Closed(what) => "Closed",
+                    NetError.Invalid(what) => "Invalid",
+                    NetError.Denied(what) => "Denied",
+                    NetError.Io(what, message) => "Io " + message
+                };
+            }
+
+            fun resolved(host: String): Result<String, NetError> {
+                List<IpAddress> found = resolve(host)?;
+                return Ok("${found.length} ${found[0].toString()}");
+            }
+
+            fun same(text: String, bytes: List<Int>): String {
+                return match (IpAddress.parse(text)) {
+                    Ok(a) => match (IpAddress.ofBytes(bytes)) {
+                        Ok(b) => str(a.isEqual(b)),
+                        Err(error) => "bytes " + describeError(error)
+                    },
+                    Err(error) => "text " + describeError(error)
+                };
+            }
+
+            fun sa(text: String): String {
+                return match (parseSocketAddress(text)) {
+                    Ok(address) => address.host + " " + str(address.port) + " " + formatSocketAddress(address),
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun conversation(server: TcpServer): Result<String, NetError> {
+                using var client = TcpStream.connect("127.0.0.1", server.port(), 2000)? {
+                    using var peer = server.accept(2000)? {
+                        client.setNoDelay(true)?;
+                        peer.setTimeouts(2000, 2000)?;
+                        client.writeText("HELLO frog\r\nsecond line\nlast without newline")?;
+                        client.shutdownWrite()?;
+                        String first = peer.readLine()? ?? "-";
+                        String second = peer.readLine()? ?? "-";
+                        String third = peer.readLine()? ?? "-";
+                        String? fourth = peer.readLine()?;
+                        peer.writeText("12345678")?;
+                        peer.dispose();
+                        List<UInt8> four = client.readExact(4)?;
+                        List<UInt8> rest = client.readAll()?;
+                        SocketAddress local = client.localAddress()?;
+                        SocketAddress remote = client.peerAddress()?;
+                        return Ok("${first}|${second}|${third}|${fourth == null} ${fromUtf8(four)} ${fromUtf8(rest)} ${local.host} ${remote.port == server.port()}");
+                    }
+                }
+            }
+
+            fun datagrams(): Result<String, NetError> {
+                using var a = UdpEndpoint.bind("127.0.0.1", 0)? {
+                    using var b = UdpEndpoint.bind("127.0.0.1", 0)? {
+                        b.setTimeout(2000)?;
+                        SocketAddress whereB = b.address()?;
+                        SocketAddress whereA = a.address()?;
+                        a.sendTo(toUtf8("ping"), "127.0.0.1", whereB.port)?;
+                        Datagram got = b.receive(1024)?;
+                        b.sendTo(toUtf8("pong!"), got.from.host, got.from.port)?;
+                        a.setTimeout(2000)?;
+                        Datagram back = a.receive(3)?;
+                        return Ok("${fromUtf8(got.data)} ${got.from.port == whereA.port} ${fromUtf8(back.data)}");
+                    }
+                }
+            }
+
+            fun timeouts(server: TcpServer): Result<String, NetError> {
+                String accept = match (server.accept(50)) {
+                    Ok(stream) => "accepted?",
+                    Err(error) => kind(error)
+                };
+                using var client = TcpStream.connect("127.0.0.1", server.port(), 2000)? {
+                    client.setTimeouts(50, 0)?;
+                    String read = match (client.read(10)) {
+                        Ok(bytes) => "read?",
+                        Err(error) => kind(error)
+                    };
+                    return Ok(accept + " / " + read);
+                }
+            }
+
+            fun kernel(n: Int): Int {
+                print(ip("192.168.0.1"), ip("::1"), ip("0:0:0:0:0:0:0:1"), ip("2001:DB8:0:0:1:0:0:1"), ip("2001:db8::1:0:0:1"), ip("::ffff:10.0.0.1"), ip("fe80::1%eth0"), ip("[::]"), ip("1::"), ip("2001:db8:0:1:1:1:1:1"));
+                print(ip("256.1.1.1"), ip("01.2.3.4"), ip("1.2.3"), ip("1:2:3:4:5:6:7:8:9"), ip("1::2::3"), ip("12345::"), ip("g::"), ip(""), ip("1.2.3.4."));
+                print(flags("127.0.0.1"), flags("10.1.2.3"), flags("172.20.0.1"), flags("172.32.0.1"), flags("169.254.1.1"), flags("::1"), flags("fd00::1"), flags("fe80::1"), flags("0.0.0.0"));
+                print(sa("localhost:8080"), sa("[::1]:443"), sa("1.2.3.4:0"), sa("x:65536"), sa("::1:80"), sa("x"), sa("[::1]"));
+                print(same("1.2.3.4", [1, 2, 3, 4]), same("::1", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), same("1.2.3.5", [1, 2, 3, 4]), same("x", [1, 2, 3]));
+                match (resolved("127.0.0.1")) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                match (resolve("no-such-host.invalid")) {
+                    Ok(found) => print("resolved?"),
+                    Err(error) => print("unresolved")
+                }
+                match (TcpServer.listen("127.0.0.1", 0)) {
+                    Ok(server) => {
+                        print(server.port() > 0);
+                        match (conversation(server)) {
+                            Ok(text) => print(text),
+                            Err(error) => print("tcp", describeError(error))
+                        }
+                        match (timeouts(server)) {
+                            Ok(text) => print(text),
+                            Err(error) => print("timeouts", describeError(error))
+                        }
+                        Int port = server.port();
+                        server.dispose();
+                        match (TcpStream.connect("127.0.0.1", port, 2000)) {
+                            Ok(stream) => print("connected?"),
+                            Err(error) => print("not connected", kind(error) == "Unreachable" || kind(error) == "TimedOut")
+                        }
+                        String closed = match (server.accept(10)) {
+                            Ok(stream) => "accepted?",
+                            Err(error) => describeError(error)
+                        };
+                        print(closed, server.port());
+                    }
+                    Err(error) => print(describeError(error))
+                }
+                match (datagrams()) {
+                    Ok(text) => print(text),
+                    Err(error) => print("udp", describeError(error))
+                }
+                String bad = match (TcpServer.listen("127.0.0.1", 70000)) {
+                    Ok(server) => "listening?",
+                    Err(error) => describeError(error)
+                };
+                String nowhere = match (UdpEndpoint.bind("no-such-host.invalid", 0)) {
+                    Ok(endpoint) => "bound?",
+                    Err(error) => "unbound"
+                };
+                print(bad, nowhere);
+                return 0;
+            }
+            """));
+    }
+
+    // ------------------------------------------------------------------------------------------------- canon.http
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void MessagesUrlsAndTheClientFollowRfc9110And9112()
+    {
+        Assert.Equal("""
+            http||example.com|-1|/|||80|example.com|/
+            http|User:pw|example.com|8080|/a/b|c=d&e|frag|8080|example.com:8080|/a/b?c=d&e
+            https||[::1]|8443|/x|||8443|[::1]:8443|/x ws||h|-1|/|||80|h|/
+            not a URL: 'example.com' has no scheme not a URL: 'http://' has no host not a URL: 'http://h:99999/': the port '99999' not a URL: 'http://h:x/': the port 'x' not a URL: '1http://h': a scheme starts with a letter
+            http://a/b/c/g http://a/b/c/g http://a/g http://g/ http://a/b/c/d;p?y
+            http://a/b/c/d;p?q#s http://a/b/g http://a/g http://a/b/c/g/i https://x/y
+            5 1 [1, é] x y  none a=1&b=x%20y&c=&a=%C3%A9&=v
+            a%20b%2F%C3%A9~ a b/c%zz%4 a b
+            text/plain [a, b] false 3 true
+            Not Found Client Error OK Server Error
+            GET /a b q=frog host=x body= | POST /p q=- host=y body=hello | end
+            POST /c q=- host=z body=Wikipedia  | end
+            malformed HTTP: an HTTP/1.1 request without Host not supported: the version 'HTTP/2' malformed HTTP: the request line 'GET /'
+            malformed HTTP: both Transfer-Encoding and Content-Length malformed HTTP: two different Content-Length values
+            malformed HTTP: a folded header line malformed HTTP: the header name 'Host ' too large: a body of 100 bytes (the limit is 64)
+            too large: more than 5 headers malformed HTTP: the connection ended inside the body
+            malformed HTTP: a Transfer-Encoding that does not end with chunked malformed HTTP: the chunk size 'zz'
+            200 OK [hi] text/plain
+            404 Not Here [until the end] -
+            200 OK [abc] - 200 OK [] - 204 No Content [] -
+            malformed HTTP: the status line 'SPDY 200' malformed HTTP: the status line 'HTTP/1.1 2000 x' malformed HTTP: the connection ended before a response
+            201 {"ok":true} yes / POST /frogs?x=1 12 7 true name=Kassina
+            not supported: the scheme 'https' (only http; https needs TLS)
+            303 See Other true /next false
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.http.{Url, Fields, Request, Response, Limits, Client, HttpError, describeError, readRequest, writeRequest,
+                readResponse, writeResponse, parseQuery, formatQuery, percentEncode, percentDecode, reasonPhrase};
+            import canon.http.{fromNetError};
+            import canon.net.{TcpServer, TcpStream, NetError};
+
+            fun listen(): Result<TcpServer, HttpError> {
+                return match (TcpServer.listen("127.0.0.1", 0)) {
+                    Ok(server) => Ok(server),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            fun connect(port: Int): Result<TcpStream, HttpError> {
+                return match (TcpStream.connect("127.0.0.1", port, 2000)) {
+                    Ok(stream) => Ok(stream),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            fun accept(server: TcpServer): Result<TcpStream, HttpError> {
+                return match (server.accept(2000)) {
+                    Ok(stream) => Ok(stream),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            fun step(result: Result<Void, NetError>): Result<Bool, HttpError> {
+                return match (result) {
+                    Ok(nothing) => Ok(true),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            fun url(text: String): String {
+                return match (Url.parse(text)) {
+                    Ok(u) => "${u.scheme}|${u.user}|${u.host}|${u.port}|${u.path}|${u.query}|${u.fragment}|${u.effectivePort()}|${u.authority()}|${u.target()}",
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun resolved(base: String, reference: String): String {
+                return match (Url.parse(base)) {
+                    Ok(u) => match (u.resolve(reference)) {
+                        Ok(r) => r.toString(),
+                        Err(error) => describeError(error)
+                    },
+                    Err(error) => describeError(error)
+                };
+            }
+
+            /// A raw request through a socket pair, read by readRequest.
+            fun parsed(raw: String): String {
+                return match (roundTrip(raw)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun roundTrip(raw: String): Result<String, HttpError> {
+                TcpServer server = listen()?;
+                using var listening = server {
+                    TcpStream client = connect(listening.port())?;
+                    using var sending = client {
+                        step(sending.writeText(raw))?;
+                        step(sending.shutdownWrite())?;
+                        TcpStream peer = accept(listening)?;
+                        using var receiving = peer {
+                            Limits limits = Limits();
+                            limits.bodyBytes = 64;
+                            limits.headerCount = 5;
+                            limits.lineBytes = 200;
+                            String text = "";
+                            while (true) {
+                                Request? next = readRequest(receiving, limits)?;
+                                if (next == null) {
+                                    return Ok(text + "end");
+                                }
+                                Request request = next;
+                                text = text + "${request.method} ${request.path()} q=${request.query().get("q") ?? "-"} host=${request.headers.get("host") ?? "-"} body=${request.text()} | ";
+                            }
+                        }
+                    }
+                }
+            }
+
+            fun response(raw: String, method: String): String {
+                return match (responseTrip(raw, method)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun responseTrip(raw: String, method: String): Result<String, HttpError> {
+                TcpServer server = listen()?;
+                using var listening = server {
+                    TcpStream client = connect(listening.port())?;
+                    using var reading = client {
+                        TcpStream peer = accept(listening)?;
+                        step(peer.writeText(raw))?;
+                        peer.dispose();
+                        Response r = readResponse(reading, method, Limits())?;
+                        return Ok("${r.status} ${r.reason} [${r.text()}] ${r.headers.get("content-type") ?? "-"}");
+                    }
+                }
+            }
+
+            /// The client against a server that answers before reading: the response is waiting in the socket.
+            fun clientTrip(): Result<String, HttpError> {
+                TcpServer server = listen()?;
+                using var listening = server {
+                    TcpStream client = connect(listening.port())?;
+                    using var stream = client {
+                        TcpStream peer = accept(listening)?;
+                        using var answering = peer {
+                            Response prepared = Response.of(201).setJson("{\"ok\":true}").withHeader("X-Frog", "yes");
+                            writeResponse(answering, prepared, "POST")?;
+                            var http = Client();
+                            http.timeoutMs = 2000;
+                            Url target = Url.parse("http://127.0.0.1:${listening.port()}/frogs?x=1")?;
+                            Request request = http.prepare("POST", target, Fields.headers().set("X-Trace", "7"), toUtf8("name=Kassina"));
+                            Response got = http.exchange(stream, request)?;
+                            Request? maybe = readRequest(answering, Limits())?;
+                            Request seen = maybe ?? Request();
+                            String host = seen.headers.get("host") ?? "-";
+                            return Ok("${got.status} ${got.text()} ${got.headers.get("x-frog") ?? "-"} / ${seen.method} ${seen.target} ${seen.headers.get("content-length") ?? "-"} ${seen.headers.get("x-trace") ?? "-"} ${host == "127.0.0.1:" + str(listening.port())} ${seen.text()}");
+                        }
+                    }
+                }
+            }
+
+            fun kernel(n: Int): Int {
+                print(url("http://example.com"));
+                print(url("HTTP://User:pw@Example.COM:8080/a/b?c=d&e#frag"));
+                print(url("https://[::1]:8443/x"), url("ws://h/"));
+                print(url("example.com"), url("http://"), url("http://h:99999/"), url("http://h:x/"), url("1http://h"));
+                print(resolved("http://a/b/c/d;p?q", "g"), resolved("http://a/b/c/d;p?q", "./g"), resolved("http://a/b/c/d;p?q", "/g"), resolved("http://a/b/c/d;p?q", "//g"), resolved("http://a/b/c/d;p?q", "?y"));
+                print(resolved("http://a/b/c/d;p?q", "#s"), resolved("http://a/b/c/d;p?q", "../g"), resolved("http://a/b/c/d;p?q", "../../../g"), resolved("http://a/b/c/d;p?q", "g/./h/../i"), resolved("http://a/b/c/d;p?q", "https://x/y"));
+                Fields q = parseQuery("a=1&b=x+y&c&a=%C3%A9&=v&");
+                print(q.length(), q.get("a") ?? "-", q.getAll("a"), q.get("b") ?? "-", q.get("c") ?? "-", q.get("A") ?? "none", formatQuery(q));
+                print(percentEncode("a b/é~"), percentDecode("a%20b%2fc%zz%4"), percentDecode("a+b", true));
+                Fields h = Fields.headers().add("Content-Type", "text/html").add("Set-Cookie", "a").add("set-cookie", "b");
+                h.set("CONTENT-TYPE", "text/plain");
+                print(h.get("content-type") ?? "-", h.getAll("Set-Cookie"), h.has("x"), h.length(), Fields.headers().add("Connection", "keep-alive, Upgrade").hasToken("connection", "upgrade"));
+                print(reasonPhrase(404), reasonPhrase(418), reasonPhrase(299), reasonPhrase(599));
+                print(parsed("GET /a%20b?q=frog HTTP/1.1\r\nHost: x\r\n\r\nPOST /p HTTP/1.1\r\nHost: y\r\nContent-Length: 5\r\n\r\nhello"));
+                print(parsed("\r\nPOST /c HTTP/1.1\nHost: z\nTransfer-Encoding: chunked\n\n4;ext=1\r\nWiki\r\n6\r\npedia \r\n0\r\nTrailer: x\r\n\r\n"));
+                print(parsed("GET / HTTP/1.1\r\n\r\n"), parsed("GET / HTTP/2\r\nHost: x\r\n\r\n"), parsed("GET /\r\n\r\n"));
+                print(parsed("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n"), parsed("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\nContent-Length: 4\r\n\r\n"));
+                print(parsed("GET / HTTP/1.1\r\nHost: x\r\n folded\r\n\r\n"), parsed("GET / HTTP/1.1\r\nHost : x\r\n\r\n"), parsed("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n"));
+                print(parsed("GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\nC: 3\r\nD: 4\r\nE: 5\r\nHost: x\r\n\r\n"), parsed("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\nshort"));
+                print(parsed("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\n\r\n"), parsed("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"));
+                print(response("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nhi", "GET"));
+                print(response("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.0 404 Not Here\r\n\r\nuntil the end", "GET"));
+                print(response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n", "GET"), response("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", "HEAD"), response("HTTP/1.1 204 No Content\r\n\r\n", "GET"));
+                print(response("SPDY 200\r\n\r\n", "GET"), response("HTTP/1.1 2000 x\r\n\r\n", "GET"), response("", "GET"));
+                match (clientTrip()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                match (Client().get("https://example.com/")) {
+                    Ok(r) => print("fetched?"),
+                    Err(error) => print(describeError(error))
+                }
+                var redirected = Response.of(200).redirect("/next", 303);
+                print(redirected.status, redirected.reason, redirected.isRedirect(), redirected.headers.get("location") ?? "-", Response.of(302).isRedirect());
+                return 0;
+            }
+            """));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void TheServerRoutesKeepsConnectionsAliveAndRefusesBadRequests()
+    {
+        Assert.Equal("""
+            200 ["Kassina","Pipa"] | 200 Hello, Pipa pipa! | 404 Not Found | 200 Hello, x!
+            405 Method Not Allowed allow=GET, POST, HEAD | 405 Method Not Allowed allow=GET, HEAD | 404 Not Found | 200 file a/b/c.txt q=2 | 200 file  q=-
+            301  | 200 ["Kassina","Pipa"]
+            404 no frog at /a/b
+            true x=b | false x=b | true | false | true all= | true rest=x/y/ | false
+            3: [200 ["Kassina","Pipa"] keep-alive 18] [201 created Hyla box keep-alive 16] [200 Hello, z! close 9]
+            1: [200 ["Kassina","Pipa"] close 18] / 1: [200 ["Kassina","Pipa"] keep-alive 18]
+            0: [400 malformed HTTP: an HTTP/1.1 request without Host close 49] / 0: [505 not supported: the version 'HTTP/3' close 36] / 1:
+            0: [431 too large: more than 3 headers close 31]
+            1: [200 stopping close 8] true
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.http.{Request, Response, Fields, Limits, HttpError, describeError, readResponse, fromNetError};
+            import canon.http.server.{Server, matchPattern};
+            import canon.net.{TcpServer, TcpStream, NetError};
+
+            fun frogs(request: Request, response: Response): Void {
+                response.setJson("[\"Kassina\",\"Pipa\"]");
+            }
+
+            fun app(): Server {
+                var server = Server();
+                server.name = "";
+                server.get("/frogs", frogs);
+                String greeting = "Hello";
+                server.get("/frogs/{name}", fun(request: Request, response: Response): Void {
+                    response.setText("${greeting}, ${request.params.get("name") ?? "?"}!");
+                });
+                server.post("/frogs", fun(request: Request, response: Response): Void {
+                    response.withStatus(201).setText("created " + (request.form().get("name") ?? "?"));
+                });
+                server.get("/files/{*path}", fun(request: Request, response: Response): Void {
+                    response.setText("file " + (request.params.get("path") ?? "-") + " q=" + (request.query().get("v") ?? "-"));
+                });
+                server.get("/old", fun(request: Request, response: Response): Void {
+                    response.redirect("/frogs", 301);
+                });
+                server.get("/stop", fun(request: Request, response: Response): Void {
+                    response.setText("stopping");
+                    server.stop();
+                });
+                return server;
+            }
+
+            fun direct(server: Server, method: String, target: String): String {
+                Request request = Request.of(method, target);
+                Response response = server.handle(request);
+                return "${response.status} ${response.text().trim()}${if (response.headers.has("Allow")) " allow=" + (response.headers.get("Allow") ?? "") else ""}";
+            }
+
+            fun pattern(p: String, path: String): String {
+                Fields params = Fields.parameters();
+                Bool fits = matchPattern(p, path, params);
+                String text = str(fits);
+                for (i in 0..params.names.length) {
+                    text = text + " " + params.names[i] + "=" + params.values[i];
+                }
+                return text;
+            }
+
+            fun lift(result: Result<Void, NetError>): Result<Bool, HttpError> {
+                return match (result) {
+                    Ok(nothing) => Ok(true),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            fun listen(): Result<TcpServer, HttpError> {
+                return match (TcpServer.listen("127.0.0.1", 0)) {
+                    Ok(s) => Ok(s),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            fun connect(port: Int): Result<TcpStream, HttpError> {
+                return match (TcpStream.connect("127.0.0.1", port, 2000)) {
+                    Ok(s) => Ok(s),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            fun accept(server: TcpServer): Result<TcpStream, HttpError> {
+                return match (server.accept(2000)) {
+                    Ok(s) => Ok(s),
+                    Err(error) => Err(fromNetError(error))
+                };
+            }
+
+            /// Sends `raw` on a fresh connection, lets the server answer it, then reads `count` responses.
+            fun conversation(server: Server, raw: String, count: Int, useServe: Bool): Result<String, HttpError> {
+                TcpServer listener = listen()?;
+                using var listening = listener {
+                    TcpStream client = connect(listening.port())?;
+                    using var talking = client {
+                        Bool sent = lift(talking.writeText(raw))?;
+                        Bool closed = lift(talking.shutdownWrite())?;
+                        Int answered = 0;
+                        if (useServe) {
+                            answered = server.serve(listening, 1)?;
+                        } else {
+                            TcpStream peer = accept(listening)?;
+                            answered = server.serveConnection(peer)?;
+                        }
+                        String text = "${answered}:";
+                        for (i in 0..count) {
+                            Response r = readResponse(talking, "GET", null)?;
+                            text = text + " [${r.status} ${r.text().trim()} ${r.headers.get("connection") ?? "-"} ${r.headers.get("content-length") ?? "-"}]";
+                        }
+                        return Ok(text);
+                    }
+                }
+            }
+
+            fun talk(server: Server, raw: String, count: Int, useServe: Bool): String {
+                return match (conversation(server, raw, count, useServe)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun kernel(n: Int): Int {
+                Server server = app();
+                print(direct(server, "GET", "/frogs"), "|", direct(server, "GET", "/frogs/Pipa%20pipa"), "|", direct(server, "GET", "/frogs/"), "|", direct(server, "HEAD", "/frogs/x"));
+                print(direct(server, "DELETE", "/frogs"), "|", direct(server, "PUT", "/old"), "|", direct(server, "GET", "/nope"), "|", direct(server, "GET", "/files/a/b%2Fc.txt?v=2"), "|", direct(server, "GET", "/files"));
+                print(direct(server, "GET", "/old"), "|", direct(server, "GET", "/frogs?x=1"));
+                server.notFound(fun(request: Request, response: Response): Void {
+                    response.setText("no frog at " + request.path());
+                });
+                print(direct(server, "GET", "/a/b"));
+                print(pattern("/a/{x}/c", "/a/b/c"), "|", pattern("/a/{x}", "/a/b/c"), "|", pattern("/", "/"), "|", pattern("/", "/x"), "|", pattern("/{*all}", "/"), "|", pattern("/s/{*rest}", "/s/x/y/"), "|", pattern("/a/", "/a"));
+                print(talk(server, "GET /frogs HTTP/1.1\r\nHost: x\r\n\r\nPOST /frogs HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 13\r\n\r\nname=Hyla+box\r\nGET /frogs/z HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\nGET /never HTTP/1.1\r\nHost: x\r\n\r\n", 3, false));
+                print(talk(server, "GET /frogs HTTP/1.0\r\n\r\n", 1, false), "/", talk(server, "GET /frogs HTTP/1.0\r\nConnection: keep-alive\r\n\r\n", 1, false));
+                print(talk(server, "GET /frogs HTTP/1.1\r\n\r\n", 1, false), "/", talk(server, "BREW / HTTP/3\r\nHost: x\r\n\r\n", 1, false), "/", talk(server, "HEAD /frogs HTTP/1.1\r\nHost: x\r\n\r\n", 0, false));
+                server.limits.headerCount = 3;
+                print(talk(server, "GET / HTTP/1.1\r\nHost: x\r\nA: 1\r\nB: 2\r\nC: 3\r\n\r\n", 1, false));
+                server.limits.headerCount = 100;
+                print(talk(server, "GET /stop HTTP/1.1\r\nHost: x\r\n\r\nGET /frogs HTTP/1.1\r\nHost: x\r\n\r\n", 1, true), server.stopped);
+                return 0;
+            }
+            """));
+    }
+
+    // --------------------------------------------------------------------------------------------------- canon.ws
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void WebSocketsHandshakeFrameAndCloseAsRfc6455Says()
+    {
+        Assert.Equal("""
+            s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
+            true false false false false false true
+            websocket 13 chat chat | text:hello frog | binary:70000 binary:300 | text:é🐸 | text:after pong | close:1000:bye close:1000: WebSocket closed (1005: the peer has closed) | WebSocket closed (0: the close frame has been sent)
+            WebSocket protocol: the client sent an unmasked frame -> 1002
+            WebSocket protocol: a reserved bit is set (no extension was agreed) -> 1002
+            WebSocket protocol: the opcode 3 -> 1002
+            WebSocket protocol: a text message that is not UTF-8 -> 1007
+            WebSocket message too large: more than 5 bytes -> 1009
+            WebSocket protocol: a control frame fragmented or longer than 125 bytes -> 1002
+            WebSocket protocol: a continuation frame with no message to continue -> 1002
+            WebSocket protocol: the close code 999 -> 1002 / WebSocket protocol: the close code 1004 -> 1002 / WebSocket protocol: a close frame of one byte -> 1002 / close:1005: -> 1000
+            text:fragmented -> 1000
+            WebSocket protocol: a new message inside a fragmented one -> 1002
+            WebSocket handshake: Sec-WebSocket-Version is not 13 / WebSocket handshake: Sec-WebSocket-Key is not 16 bytes in base64 / WebSocket handshake: no 'Upgrade: websocket'
+            WebSocket handshake: the scheme 'wss' (only ws; wss needs TLS)
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.ws.{WebSocket, Message, MessageKind, WsError, describeError, acceptKey, isValidUtf8};
+            import canon.http.{Url, Request, Response, Fields, readRequest};
+            import canon.net.{TcpServer, TcpStream, NetError};
+
+            /// A TCP pair: the server's end first.
+            class Pair {
+                var server: TcpStream;
+                var client: TcpStream;
+
+                init(server: TcpStream, client: TcpStream) {
+                    this.server = server;
+                    this.client = client;
+                }
+            }
+
+            fun pairOf(listener: TcpServer): Result<Pair, WsError> {
+                TcpStream client = match (TcpStream.connect("127.0.0.1", listener.port(), 2000)) {
+                    Ok(s) => s,
+                    Err(error) => TcpStream()
+                };
+                TcpStream server = match (listener.accept(2000)) {
+                    Ok(s) => s,
+                    Err(error) => TcpStream()
+                };
+                if (!client.isOpen() || !server.isOpen()) {
+                    return Err(WsError.Network("no pair"));
+                }
+                return Ok(Pair(server, client));
+            }
+
+            fun upgradeRequest(key: String, version: String, protocols: String): Request {
+                Request request = Request.of("GET", "/chat");
+                request.headers.set("Host", "x");
+                request.headers.set("Upgrade", "websocket");
+                request.headers.set("Connection", "keep-alive, Upgrade");
+                request.headers.set("Sec-WebSocket-Key", key);
+                request.headers.set("Sec-WebSocket-Version", version);
+                if (protocols != "") {
+                    request.headers.set("Sec-WebSocket-Protocol", protocols);
+                }
+                return request;
+            }
+
+            fun show(result: Result<Message, WsError>): String {
+                return match (result) {
+                    Ok(m) => match (m.kind) {
+                        MessageKind.Text => "text:" + m.text(),
+                        MessageKind.Binary => "binary:" + str(m.data.length),
+                        MessageKind.Close => "close:" + str(m.code) + ":" + m.text()
+                    },
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun conversation(listener: TcpServer): Result<String, WsError> {
+                Pair pair = pairOf(listener)?;
+                String key = "dGhlIHNhbXBsZSBub25jZQ==";
+                WebSocket server = WebSocket.accept(pair.server, upgradeRequest(key, "13", "mqtt, chat"), ["chat", "mqtt"])?;
+                Url url = match (Url.parse("http://127.0.0.1:${listener.port()}/chat")) {
+                    Ok(u) => u,
+                    Err(error) => Url()
+                };
+                WebSocket client = WebSocket.clientHandshake(pair.client, url, key, ["mqtt", "chat"])?;
+                Request? seen = match (readRequest(pair.server, null)) {
+                    Ok(r) => r,
+                    Err(error) => null
+                };
+                String upgrade = "unread";
+                if (seen != null) {
+                    upgrade = (seen.headers.get("Upgrade") ?? "-") + " " + (seen.headers.get("Sec-WebSocket-Version") ?? "-");
+                }
+                String text = "${upgrade} ${server.protocol} ${client.protocol}";
+                Bool sent = client.send("hello frog")?;
+                text = text + " | " + show(server.receive());
+                List<UInt8> big = [];
+                big.resize(70000, 7);
+                sent = server.sendBinary(big)?;
+                List<UInt8> medium = [];
+                medium.resize(300, 1);
+                sent = server.sendBinary(medium)?;
+                text = text + " | " + show(client.receive()) + " " + show(client.receive());
+                sent = client.ping(toUtf8("are you there"))?;
+                sent = client.send("é🐸")?;
+                text = text + " | " + show(server.receive());
+                sent = server.send("after pong")?;
+                text = text + " | " + show(client.receive());
+                sent = client.close(1000, "bye")?;
+                text = text + " | " + show(server.receive()) + " " + show(client.receive()) + " " + show(server.receive());
+                String afterClose = match (client.send("late")) {
+                    Ok(done) => "sent?",
+                    Err(error) => describeError(error)
+                };
+                client.dispose();
+                server.dispose();
+                return Ok(text + " | " + afterClose);
+            }
+
+            /// A raw frame from a client (masked with a zero key, so the payload reads as written).
+            fun rawFrame(first: Int, payload: List<UInt8>, masked: Bool): List<UInt8> {
+                List<UInt8> frame = [];
+                UInt8 b0 = first;
+                frame.add(b0);
+                UInt8 b1 = (if (masked) 128 else 0) + payload.length;
+                frame.add(b1);
+                if (masked) {
+                    UInt8 zero = 0;
+                    for (i in 0..4) {
+                        frame.add(zero);
+                    }
+                }
+                for (b in payload) {
+                    frame.add(b);
+                }
+                return frame;
+            }
+
+            /// The server's answer to raw frames written by a client, and the close code it sent back.
+            fun violation(listener: TcpServer, frames: List<UInt8>, maxMessage: Int): Result<String, WsError> {
+                Pair pair = pairOf(listener)?;
+                var server = WebSocket(pair.server, false);
+                server.maxMessage = maxMessage;
+                match (pair.client.write(frames)) {
+                    Ok(done) => {}
+                    Err(error) => {}
+                }
+                Result<Message, WsError> got = server.receive();
+                String text = show(got);
+                // A message read without error: close, so that the reader below ends.
+                match (server.close(1000, "")) {
+                    Ok(done) => {}
+                    Err(error) => {}
+                }
+                // What the server sent back: a close frame and its code.
+                var reader = WebSocket(pair.client, true);
+                Message? back = match (reader.receive()) {
+                    Ok(m) => m,
+                    Err(error) => null
+                };
+                String code = "-";
+                if (back != null) {
+                    code = str(back.code);
+                }
+                pair.server.dispose();
+                pair.client.dispose();
+                return Ok(text + " -> " + code);
+            }
+
+            fun violate(listener: TcpServer, frames: List<UInt8>, maxMessage: Int): String {
+                return match (violation(listener, frames, maxMessage)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun refusal(listener: TcpServer, request: Request): String {
+                return match (pairOf(listener)) {
+                    Ok(pair) => match (WebSocket.accept(pair.server, request, null)) {
+                        Ok(socket) => "accepted",
+                        Err(error) => describeError(error)
+                    },
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun bytes(values: List<Int>): List<UInt8> {
+                List<UInt8> out = [];
+                for (v in values) {
+                    UInt8 b = v;
+                    out.add(b);
+                }
+                return out;
+            }
+
+            fun concat(a: List<UInt8>, b: List<UInt8>): List<UInt8> {
+                List<UInt8> out = a[0:a.length];
+                for (x in b) {
+                    out.add(x);
+                }
+                return out;
+            }
+
+            fun kernel(n: Int): Int {
+                print(acceptKey("dGhlIHNhbXBsZSBub25jZQ=="));
+                print(isValidUtf8(toUtf8("aé🐸")), isValidUtf8(bytes([192, 128])), isValidUtf8(bytes([237, 160, 128])), isValidUtf8(bytes([244, 144, 128, 128])), isValidUtf8(bytes([226, 130])), isValidUtf8(bytes([128])), isValidUtf8(bytes([240, 159, 144, 184])));
+                match (TcpServer.listen("127.0.0.1", 0)) {
+                    Ok(listener) => {
+                        match (conversation(listener)) {
+                            Ok(text) => print(text),
+                            Err(error) => print(describeError(error))
+                        }
+                        print(violate(listener, rawFrame(129, toUtf8("hi"), false), 1000));
+                        print(violate(listener, rawFrame(129 + 64, toUtf8("hi"), true), 1000));
+                        print(violate(listener, rawFrame(131, toUtf8("hi"), true), 1000));
+                        print(violate(listener, rawFrame(129, bytes([255, 254]), true), 1000));
+                        print(violate(listener, rawFrame(130, toUtf8("0123456789"), true), 5));
+                        print(violate(listener, rawFrame(9, toUtf8("ping"), true), 1000));
+                        print(violate(listener, rawFrame(128, toUtf8("x"), true), 1000));
+                        print(violate(listener, rawFrame(136, bytes([3, 231, 98, 121, 101]), true), 1000), "/", violate(listener, rawFrame(136, bytes([3, 236]), true), 1000), "/", violate(listener, rawFrame(136, bytes([3]), true), 1000), "/", violate(listener, rawFrame(136, toUtf8(""), true), 1000));
+                        print(violate(listener, concat(concat(rawFrame(1, toUtf8("frag"), true), rawFrame(137, toUtf8("p"), true)), rawFrame(128, toUtf8("mented"), true)), 1000));
+                        print(violate(listener, concat(rawFrame(1, toUtf8("a"), true), rawFrame(129, toUtf8("b"), true)), 1000));
+                        print(refusal(listener, upgradeRequest("dGhlIHNhbXBsZSBub25jZQ==", "8", "")), "/", refusal(listener, upgradeRequest("short", "13", "")), "/", refusal(listener, Request.of("GET", "/")));
+                    }
+                    Err(error) => print("listen failed")
+                }
+                match (WebSocket.connect("wss://example.com/", 1000, null)) {
+                    Ok(socket) => print("connected?"),
+                    Err(error) => print(describeError(error))
+                }
+                return 0;
+            }
+            """));
+    }
+
+    // ------------------------------------------------------------------------------------------- canon.concurrent
+    /// <summary>
+    /// Futures and async functions run on the VM only, so this module is checked there, under a test clock (its
+    /// timeouts and delays in one order, without waiting), and typed IL must refuse it for being async and nothing else.
+    /// </summary>
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void CombinatorsWaitForAllTheFirstWithinATimeAndABoundedNumber()
+    {
+        canon.Harness();
+        AsyncLibraryTestKit.AssertVmPrintsAndIlStaysOnVm("""
+            import canon.concurrent.{withTimeout, all, settleAll, settled, first, Winner, mapLimited, retry, ConcurrentError, describeError, describeDuration};
+
+            class Tally {
+                var running: Int = 0;
+                var peak: Int = 0;
+                var calls: Int = 0;
+            }
+
+            async fun after(ms: Int, value: Int): Int {
+                Any raw = Float(ms) / 1000.0;
+                Duration d = raw;
+                await sleep(d);
+                return value;
+            }
+
+            async fun failing(ms: Int, why: String): Int {
+                await after(ms, 0);
+                throw Error("Frog", why);
+            }
+
+            fun show(r: Result<List<Int>, ConcurrentError>): String {
+                return match (r) {
+                    Ok(values) => str(values),
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun showOne(r: Result<Int, ConcurrentError>): String {
+                return match (r) {
+                    Ok(value) => "ok " + str(value),
+                    Err(error) => describeError(error)
+                };
+            }
+
+            async fun scenario(): Int {
+                print(describeDuration(250ms), describeDuration(2s));
+                print(showOne(await withTimeout(after(5, 42), 500ms)), "|", showOne(await withTimeout(after(400, 1), 20ms)), "|", showOne(await withTimeout(failing(5, "croak"), 500ms)));
+                print(show(await all([after(30, 1), after(5, 2), after(15, 3)])), "|", show(await all([after(5, 1), failing(10, "no fly")])));
+                List<Result<Int, ConcurrentError>> outcomes = await settleAll([after(5, 1), failing(5, "pond dry"), after(1, 3)]);
+                String line = "";
+                for (o in outcomes) {
+                    line = line + showOne(o) + "; ";
+                }
+                print(line);
+                Result<Winner<Int>, ConcurrentError> won = await first([after(200, 1), after(5, 2), after(100, 3)]);
+                String winner = match (won) {
+                    Ok(w) => "index ${w.index} value ${w.value}",
+                    Err(error) => describeError(error)
+                };
+                List<Future<Int>> none = [];
+                String empty = match (await first(none)) {
+                    Ok(w) => "?",
+                    Err(error) => describeError(error)
+                };
+                print(winner, "|", empty);
+                var tally = Tally();
+                Result<List<Int>, ConcurrentError> mapped = await mapLimited([1, 2, 3, 4, 5, 6, 7], 3, fun(x: Int): Future<Int> {
+                    return tracked(tally, x);
+                });
+                print(show(mapped), "peak", tally.peak);
+                var tries = Tally();
+                Result<Int, String> third = await retry(5, 2ms, fun(n: Int): Future<Result<Int, String>> {
+                    return attemptN(tries, n, 3);
+                });
+                Result<Int, String> never = await retry(3, 1ms, fun(n: Int): Future<Result<Int, String>> {
+                    return attemptN(tries, n, 99);
+                });
+                String a = match (third) { Ok(v) => "ok ${v}", Err(e) => e };
+                String b = match (never) { Ok(v) => "ok ${v}", Err(e) => e };
+                print(a, "|", b, "| calls", tries.calls);
+                return 0;
+            }
+
+            async fun tracked(tally: Tally, x: Int): Int {
+                tally.running = tally.running + 1;
+                if (tally.running > tally.peak) {
+                    tally.peak = tally.running;
+                }
+                await after(3, 0);
+                tally.running = tally.running - 1;
+                return x * 10;
+            }
+
+            async fun attemptN(tally: Tally, n: Int, succeedAt: Int): Result<Int, String> {
+                tally.calls = tally.calls + 1;
+                if (n >= succeedAt) {
+                    return Ok(n);
+                }
+                return Err("try ${n} failed");
+            }
+
+            fun kernel(n: Int): Int {
+                scenario().then(fun(r: Result<Int, Error>) {
+                    match (r) {
+                        Ok(v) => print("done", v),
+                        Err(e) => print("error", e.message)
+                    }
+                });
+                return 0;
+            }
+
+            kernel(1);
+            """, """
+            250ms 2s
+            ok 42 | timed out after 20ms | failed: croak
+            [1, 2, 3] | failed: no fly
+            ok 1; failed: pond dry; ok 3; 
+            index 1 value 2 | nothing to wait for
+            [10, 20, 30, 40, 50, 60, 70] peak 3
+            ok 3 | try 3 failed | calls 6
+            done 0
+
+            """, canon.EntryPath);
+    }
+
     /// <summary>frogsys built once, and the packages staged as the modules a program imports.</summary>
     public sealed class Canon : IDisposable
     {
@@ -1590,7 +2516,12 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             IReadOnlyList<string> link = OperatingSystem.IsWindows() && File.Exists(importLibrary)
                 ? [importLibrary]
                 : [staticlib, .. native];
-            return new ForeignLibraryHarness(options => options.Map("frogsys", cdylib), link);
+            // SHA-1 written with arithmetic costs some hundred thousand VM instructions a block (canon.crypto,
+            // the WebSocket handshake): more than the default budget of one call.
+            return new ForeignLibraryHarness(options => options.Map("frogsys", cdylib), link)
+            {
+                VirtualMachineBudget = 20_000_000
+            };
         }
 
         private (string, string, string[]) BuildFrogsys()
