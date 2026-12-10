@@ -904,9 +904,14 @@ internal sealed partial class Cli
             string toolPackage = FletPackageLayout.PackageDirectory(FrogProjectTools.Folder(project.Directory, tool.Name), tool.Name);
             candidates.AddRange(FrogToolInstaller.ReadPackage(toolPackage).Commands.Select(command => (tool.Name, command, true)));
         }
+        // A dependency's folder: its own for a path dependency (dependencies { lily.app { path = "…" } }), else where
+        // frog install put it.
+        string DependencyFolder(string name) => lockFile?.Find(name) is { } locked
+            ? FletPackageLayout.PackageRoot(project.Directory, locked)
+            : FletPackageLayout.PackageDirectory(project.Directory, name);
         foreach (FletProjectDependency dependency in project.Manifest.Dependencies)
         {
-            string folder = FletPackageLayout.PackageDirectory(project.Directory, dependency.Name);
+            string folder = DependencyFolder(dependency.Name);
             if (FletProjectManifest.FindIn(folder) is null)
                 continue;
             foreach (FletPackageCommand command in FrogToolInstaller.ReadPackage(folder).Commands)
@@ -945,7 +950,7 @@ internal sealed partial class Cli
         (string chosen, FletPackageCommand chosenCommand, bool isTool) = matches[0];
         ExpectJsonRefusals(isTool
             ? FletPackageLayout.PackageDirectory(FrogProjectTools.Folder(project.Directory, chosen), chosen)
-            : FletPackageLayout.PackageDirectory(project.Directory, chosen), "frog x " + wanted);
+            : DependencyFolder(chosen), "frog x " + wanted);
 
         if (isTool)
         {
@@ -975,7 +980,7 @@ internal sealed partial class Cli
             throw new FrogPackageException($"The command {chosenCommand.Name} of {chosen} would run with {string.Join(", ", beyond)}.",
                 $"A dependency's command cannot start programs or run native code. Declare it as a tool: tools {{ {chosen} = \"…\" }}, then frog install.");
         }
-        string packageFolder = FletPackageLayout.PackageDirectory(project.Directory, chosen);
+        string packageFolder = DependencyFolder(chosen);
         string entries = Path.Combine(project.Directory, FletPackageLayout.StateDirectory, "x", chosen);
         FrogToolEntry.WriteEntries(entries, packageFolder, chosen, [chosenCommand]);
         FletCommandSandbox sandbox = FrogToolInstaller.ReadPackage(packageFolder).Sandbox;
