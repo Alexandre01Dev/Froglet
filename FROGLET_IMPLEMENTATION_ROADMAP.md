@@ -35,6 +35,13 @@ Two goals frame everything below. Each has an owning thread; work that moves a g
   web build's allocation-free DOM writes (`63cbbd8b`).
 - **No plan existed before this date.** The first step is a reproducible start-up measurement per tier (VM, typed IL,
   native C, web, wasm) recorded next to the benchmarks in `Tools/FrogletBenchmarks`.
+- **Separate workstream (2026-12-10): prune std.ui per file.** Every file built with std.dom carries all of std.ui
+  (`SourceModuleGraph.LoadBuiltInModule`; `BytecodeCompiler.Compile` declares and compiles every function; full builds
+  also embed its source text). The `{if}`/`{for}` among a component's children fix (`fx_q`, fix/if-in-children) adds
+  +2.0 KB per full `.fletbc` and +0.56 KB stripped. Two ways: a pass after compilation keeping the functions reachable
+  from the entry, exports and handlers (renumbering jumps, function indexes and debug spans; VM, verifier, web lowerer
+  and C backend to accept it), or skipping std.ui functions no markup names before compiling (a pre-scan by name, as
+  `UiReactiveFunctions` does); either way, std.ui's source text left out of full builds or cut to what is kept.
 
 ### Goal 2: 100 % parity across all backends
 
