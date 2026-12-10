@@ -58,7 +58,7 @@ public sealed partial class FrogRunTierTests : IDisposable
     {
         _folder.Write("globals.flet", "Int base = 40\nfun main(): Int {\n    return base + Int(2.9)\n}\n");
 
-        (int exitCode, string output, string error) = await RunFrog("run", "--plain", "--native", "globals.flet");
+        (int exitCode, string output, string error) = await RunFrog("run", "--plain", "--native", "--entry", "main", "globals.flet");
         if (exitCode != 0 && error.Contains("No C compiler", StringComparison.OrdinalIgnoreCase))
             return;
         Assert.True(exitCode == 0, output + error);
@@ -81,7 +81,7 @@ public sealed partial class FrogRunTierTests : IDisposable
         Dictionary<string, string> cut = new() { ["FROGLET_NATIVE_JOBS"] = "4", ["FROGLET_NATIVE_PART_KB"] = "1" };
 
         // Cut: every part and the runtime compiled, the VM's answer ((2 + 1) * 2 - 3 + 40).
-        (int exitCode, string output, string error) = await RunFrog(cut, "run", "--plain", "--native", "parts.flet");
+        (int exitCode, string output, string error) = await RunFrog(cut, "run", "--plain", "--native", "--entry", "main", "parts.flet");
         if (exitCode != 0 && error.Contains("No C compiler", StringComparison.OrdinalIgnoreCase))
             return;
         Assert.True(exitCode == 0, output + error);
@@ -95,20 +95,20 @@ public sealed partial class FrogRunTierTests : IDisposable
 
         // Whole (one compiler at a time): one unit compiled, the runtime's object reused.
         _folder.Write("parts.flet", Program(4));
-        (exitCode, output, error) = await RunFrog(whole, "run", "--plain", "--native", "parts.flet");
+        (exitCode, output, error) = await RunFrog(whole, "run", "--plain", "--native", "--entry", "main", "parts.flet");
         Assert.True(exitCode == 0, output + error);
         Assert.Equal("49", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
         Assert.Contains("(release, 1 unit, 1 compiled)", error);
 
         // One function edited: one part compiled again, the others and the runtime reused.
         _folder.Write("parts.flet", Program(3));
-        (exitCode, output, error) = await RunFrog(cut, "run", "--plain", "--native", "parts.flet");
+        (exitCode, output, error) = await RunFrog(cut, "run", "--plain", "--native", "--entry", "main", "parts.flet");
         Assert.True(exitCode == 0, output + error);
         Assert.Equal("46", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
         Assert.Contains($"(release, {units} units, 1 compiled)", error);
 
         // --dev is another set of flags: nothing of the release objects is reused.
-        (exitCode, output, error) = await RunFrog(cut, "run", "--plain", "--native", "--dev", "parts.flet");
+        (exitCode, output, error) = await RunFrog(cut, "run", "--plain", "--native", "--dev", "--entry", "main", "parts.flet");
         Assert.True(exitCode == 0, output + error);
         Assert.Equal("46", output.ReplaceLineEndings("\n").Trim().Split('\n')[^1]);
         Assert.Contains($"(dev, {units} units, {units + 1} compiled)", error);
@@ -119,7 +119,7 @@ public sealed partial class FrogRunTierTests : IDisposable
     {
         // allocator = auto (Docs/froglet/memory.md): a program built for Windows gets mimalloc, faster there; elsewhere
         // the C library's malloc. --malloc and the manifest's allocator line choose otherwise, the command line first.
-        _folder.Write("globals.flet", "Int base = 40\nfun main(): Int {\n    return base + Int(2.9)\n}\n");
+        _folder.Write("globals.flet", "Int base = 40\nfun main(): Int {\n    return base + Int(2.9)\n}\nprint(main())\n");
         bool? auto = await BuildsOnMimalloc("run", "--plain", "--native", "globals.flet");
         if (auto is null)
             return;

@@ -1,0 +1,55 @@
+// clone(), deepClone() and the clone parameter on classes (Docs/froglet/copy-control.md).
+class Arme {
+    var degats: Int = 1;
+    init(d: Int) { this.degats = d; }
+}
+
+class Entite {
+    var nom: String = "";
+    var vie: Int = 10;
+    var armes: List<Arme> = [];
+    var tags: Map<String, Int> = {};
+    var cible: Entite? = null;
+    init(n: String) { this.nom = n; print("init " + n); }
+}
+
+class Boss extends Entite {
+    var rage: Int = 3;
+    init(n: String) { super(n); }
+}
+
+fun simuler(clone e: Entite): Int {
+    e.vie = 0;
+    e.armes.add(Arme(99));
+    return e.armes.length;
+}
+
+var heros = Entite("heros");
+heros.armes.add(Arme(5));
+heros.tags["force"] = 4;
+
+// clone: a new object, no constructor run, nested objects shared
+var copie = heros.clone();
+copie.vie = 1;
+copie.armes.add(Arme(7));
+print(heros.vie, copie.vie, heros.armes.length, copie.armes.length);
+
+// deepClone: nested lists, maps and objects copied too
+var profond = heros.deepClone();
+profond.armes[0].degats = 42;
+profond.tags["vitesse"] = 2;
+print(heros.armes[0].degats, profond.armes[0].degats, heros.tags.length, profond.tags.length);
+
+// the runtime class is kept
+Entite chef = Boss("chef");
+var chef2 = chef.deepClone();
+print(chef2 is Boss, (chef2 as Boss).rage, chef2.nom);
+
+// a nullable field
+heros.cible = chef;
+var avecCible = heros.deepClone();
+print(avecCible.cible?.nom ?? "aucune", avecCible.cible is Boss);
+
+// the clone parameter: the function works on its own shallow copy
+print(simuler(heros));
+print(heros.vie, heros.armes.length);

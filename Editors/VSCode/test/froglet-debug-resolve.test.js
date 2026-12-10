@@ -93,3 +93,12 @@ test("a hover evaluates the dotted name that ends at the hovered word", () => {
   assert.equal(slice(line.indexOf("=")), null);
   assert.equal(hoverExpressionRange("var n = 42;", 9), null);
 });
+
+test("every backend has a launch configuration, the VM first with the debugger", () => {
+  const { backendConfigurations } = require("../src/froglet-debug-resolve");
+  const configurations = backendConfigurations("/w/a.flet");
+  assert.deepEqual(configurations.map((configuration) => configuration.backend ?? "vm"),
+    ["vm", "il", "native", "native", "web"]);
+  assert.deepEqual(configurations.filter((c) => c.backend === "native").map((c) => c.profile), ["release", "dev"]);
+  assert.ok(configurations.every((configuration) => configuration.type === "froglet" && configuration.program === "/w/a.flet"));
+});

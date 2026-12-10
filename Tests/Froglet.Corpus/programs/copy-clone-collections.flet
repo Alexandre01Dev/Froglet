@@ -1,0 +1,44 @@
+// clone() and deepClone() on Lists, Maps, records and nullable values (Docs/froglet/copy-control.md).
+record Stats { niveau: Int, sacs: List<Int> }
+record Carte { nom: String, points: Int }
+
+var grille = [[1, 2], [3]];
+var surface = grille.clone();
+var profonde = grille.deepClone();
+surface.add([7]);
+surface[0].add(8);
+profonde[1].add(9);
+print(grille);
+print(surface);
+print(profonde);
+
+Map<String, List<Int>> stock = {"pommes": [1]};
+var stock2 = stock.deepClone();
+stock2["pommes"].add(2);
+var stock3 = stock.clone();
+stock3["poires"] = [5];
+print(stock, stock2, stock3);
+
+var s = Stats(niveau: 1, sacs: [1, 2]);
+var s2 = s.deepClone();
+s2.sacs.add(3);
+print(s.sacs.length, s2.sacs.length, s.clone() == s);
+
+var carte = Carte(nom: "as", points: 11);
+print(carte.deepClone() == carte);
+
+List<Stats?> peutEtre = [null, s];
+var peutEtre2 = peutEtre.deepClone();
+print(peutEtre2.length, peutEtre2[0] == null);
+
+fun vider(clone l: List<Int>): Int {
+    l.clear();
+    return l.length;
+}
+var garde = [1, 2, 3];
+print(vider(garde), garde.length);
+
+var mots = ["a", "b"];
+var mots2 = mots.clone();
+mots2[0] = "z";
+print(mots, mots2);

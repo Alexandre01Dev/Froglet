@@ -44,10 +44,12 @@ internal sealed partial class BytecodeCompiler
     /// <summary>The declared type with every fact that holds applied in turn, outermost first.</summary>
     private string Narrow(string declared, IReadOnlyList<FletNarrowingFact> facts)
     {
-        string type = declared;
+        // A view stays a view: `e is Boss` through a Read<Entite> proves a Read<Boss>, not a writable Boss.
+        bool view = facts.Count > 0 && IsReadType(declared);
+        string type = view ? StripRead(declared) : declared;
         foreach (FletNarrowingFact fact in facts)
             type = ApplyNarrowing(type, fact.TypeName);
-        return type;
+        return view ? ReadOf(type) : type;
     }
 
     /// <summary>
