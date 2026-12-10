@@ -1,0 +1,6 @@
+// An in-place terminal allows itself its own writes; a function that otherwise changes the List is FLET2504.
+List<Int> xs = [1, 2, 3];
+xs.replaceAll(x -> x + 1);
+print(xs);
+xs.retain(x -> { xs.add(x); true });
+print(xs);

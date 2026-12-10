@@ -73,6 +73,8 @@ export class BytecodeCompiler {
     var currentValidationFunction: FunctionBuilder? = null;
     var catchDepth: Int = 0;
     var temporaryCounter: Int = 0;
+    // The chains compiled so far, for the real-time check (C#'s _compiledChains, searched with `==`, GAPS.md §48).
+    var compiledChains: List<ChainPlan> = [];
     /// Declared in BytecodeCompiler.IfExpressions.cs; the constructor sets it.
     var edition: FletEdition;
 
@@ -3917,6 +3919,9 @@ export class BytecodeCompiler {
 
     fun compileCallExpression(callSyntax: CallExpressionSyntax, expectedType: String? = null) {
         CallExpressionSyntax call = callSyntax;
+        if (this.tryCompileIteratorChain(call)) {
+            return;
+        }
         if (ccmelExtensions() && this.tryCompileSizedConversion(call)) {
             return;
         }
@@ -4972,6 +4977,9 @@ export class BytecodeCompiler {
     }
 
     fun validateRealTimeCall(call: CallExpressionSyntax, visitedFunctions: Set<Int>) {
+        if (this.tryValidateRealTimeChain(call, visitedFunctions)) {
+            return;
+        }
         if (call.target is NameExpressionSyntax collectionName) {
             if (this.tryGetInferredCollectionConstruction(call) != null) {
                 for (argument in call.arguments) {
@@ -5861,6 +5869,10 @@ export class BytecodeCompiler {
     /// The arms of InferExpressionType's switch on a CallExpressionSyntax that come before MemberAccessExpressionSyntax,
     /// in C#'s order; null when none matches (the switch then goes on to its later arms).
     fun inferCallExpressionType(call: CallExpressionSyntax): String? {
+        String? chainType = this.tryInferIteratorChainType(call);
+        if (chainType != null) {
+            return chainType;
+        }
         if (ccmelExtensions()) {
             FletNumericType? sized = this.sizedConversionTarget(call);
             if (sized != null) {
@@ -18336,6 +18348,1639 @@ export class BytecodeCompiler {
         Map<String, ExternConstant>? constants = this.externConstants.get(this.currentModule.source.sourceIndex);
         return constants != null && (constants as Map<String, ExternConstant>).containsKey(identifier) && this.tryLookupVariable(identifier) == null;
     }
+
+// ==== Froglet/Compilation/BytecodeCompiler.IteratorChains.cs ====
+// Iterator chains (FROGLET_SPEC.md §8.1, Docs/froglet/iterators.md): `xs.filter(p).map(f).sum()` fused into the
+// bytecode of the one loop a person would write. The C# `out` results are objects or nullable returns; the
+// ReferenceEqualityComparer dictionary of compiled chains is a List searched with `==` (GAPS.md §48).
+
+    static fun isChainAdapter(name: String): Bool {
+        return name == "map" || name == "filter" || name == "take" || name == "skip" || name == "takeWhile" ||
+            name == "skipWhile" || name == "enumerate" || name == "zip" || name == "flatMap";
+    }
+
+    static fun isChainTerminal(name: String): Bool {
+        return name == "collect" || name == "toList" || name == "toSet" || name == "sum" || name == "count" ||
+            name == "min" || name == "max" || name == "fold" || name == "reduce" || name == "any" || name == "all" ||
+            name == "find" || name == "forEach" || name == "retain" || name == "replaceAll";
+    }
+
+    static fun isChainIdentityAdapter(name: String): Bool {
+        return name == "filter" || name == "take" || name == "skip" || name == "takeWhile" || name == "skipWhile";
+    }
+
+    /// TryGetIteratorChain: the chain, or null where C# returns false.
+    fun tryGetIteratorChain(call: CallExpressionSyntax): IteratorChain? {
+        if (!(call.target is MemberAccessExpressionSyntax)) {
+            return null;
+        }
+        MemberAccessExpressionSyntax outerMember = call.target as MemberAccessExpressionSyntax;
+        if (outerMember.isSafe()) {
+            return null;
+        }
+        String outerName = outerMember.nameToken.text;
+        if (!BytecodeCompiler.isChainAdapter(outerName) && !BytecodeCompiler.isChainTerminal(outerName)) {
+            return null;
+        }
+
+        List<ChainLink> links = [ChainLink(outerName, call, outerMember)];
+        ExpressionSyntax receiver = outerMember.receiver;
+        while (true) {
+            if (!(receiver is CallExpressionSyntax)) {
+                break;
+            }
+            CallExpressionSyntax inner = receiver as CallExpressionSyntax;
+            if (!(inner.target is MemberAccessExpressionSyntax)) {
+                break;
+            }
+            MemberAccessExpressionSyntax member = inner.target as MemberAccessExpressionSyntax;
+            if (member.isSafe() || !BytecodeCompiler.isChainAdapter(member.nameToken.text)) {
+                break;
+            }
+            links.add(ChainLink(member.nameToken.text, inner, member));
+            receiver = member.receiver;
+        }
+        Int innermost = links.length - 1;
+        while (innermost >= 0) {
+            ExpressionSyntax source = links[innermost].member.receiver;
+            ChainSource? found = this.tryGetIteratorSource(source);
+            if (found == null) {
+                innermost -= 1;
+                continue;
+            }
+            ChainSource chainSource = found as ChainSource;
+            List<ChainLink> adapters = [];
+            Int index = innermost;
+            while (index >= 0) {
+                adapters.add(links[index]);
+                index -= 1;
+            }
+            ChainLink? terminal = null;
+            if (BytecodeCompiler.isChainTerminal(outerName)) {
+                terminal = adapters[adapters.length - 1];
+                adapters.removeAt(adapters.length - 1);
+            }
+            return IteratorChain(source, chainSource.range, chainSource.sourceType, chainSource.items, adapters, terminal, call);
+        }
+        return null;
+    }
+
+    /// IsIteratorSource: what the source yields, or null where C# returns false.
+    fun tryGetIteratorSource(source: ExpressionSyntax): ChainSource? {
+        if (this.isStandardRangeCall(source)) {
+            return ChainSource(source as CallExpressionSyntax, FletTypeFacts.makeListType(FletTypeFacts.int), [FletTypeFacts.int]);
+        }
+
+        String sourceType = this.inferExpressionType(source);
+        if (FletTypeFacts.isNullableType(sourceType)) {
+            return null;
+        }
+        String runtime = FletTypeFacts.getRuntimeTypeName(sourceType);
+        if (runtime == FletTypeFacts.any) {
+            return null;
+        }
+        List<String>? mapTypes = FletTypeFacts.tryGetMapTypes(sourceType);
+        if (mapTypes != null) {
+            List<String> pair = mapTypes as List<String>;
+            return ChainSource(null, sourceType, [pair[0], pair[1]]);
+        }
+        List<String>? keyed = FletTypeFacts.tryGetKeyedCollectionType(sourceType);
+        if (keyed != null) {
+            List<String> parts = keyed as List<String>;
+            return ChainSource(null, sourceType, [parts[1], parts[2]]);
+        }
+        if (runtime == FletTypeFacts.map) {
+            return ChainSource(null, sourceType, [FletTypeFacts.any, FletTypeFacts.any]);
+        }
+        String? element = FletTypeFacts.tryGetListElementType(sourceType);
+        if (element != null) {
+            return ChainSource(null, sourceType, [element as String]);
+        }
+        if (runtime == FletTypeFacts.list) {
+            return ChainSource(null, sourceType, [FletTypeFacts.any]);
+        }
+        String? item = BytecodeCompiler.isIterableElementCollection(sourceType);
+        if (item != null) {
+            return ChainSource(null, sourceType, [item as String]);
+        }
+        return null;
+    }
+
+    fun isStandardRangeCall(expression: ExpressionSyntax): Bool {
+        if (!(expression is CallExpressionSyntax)) {
+            return false;
+        }
+        CallExpressionSyntax call = expression as CallExpressionSyntax;
+        if (!(call.target is NameExpressionSyntax)) {
+            return false;
+        }
+        if ((call.target as NameExpressionSyntax).identifierToken.text != "range") {
+            return false;
+        }
+        if (call.arguments.length != 2 && call.arguments.length != 3) {
+            return false;
+        }
+        for (argument in call.arguments) {
+            if (argument is NamedArgumentSyntax) {
+                return false;
+            }
+        }
+        if (this.tryLookupVariable("range") != null || this.tryResolveFunction("range") != null) {
+            return false;
+        }
+        NativeFunctionDescriptor? native = this.tryResolveNativeFunction("range");
+        return native != null && (native as NativeFunctionDescriptor).moduleName == "std";
+    }
+
+    // ───────────── Typing ─────────────
+
+    /// TryInferIteratorChainType: the chain's type, or null where C# returns false.
+    fun tryInferIteratorChainType(call: CallExpressionSyntax): String? {
+        IteratorChain? chain = this.tryGetIteratorChain(call);
+        if (chain == null) {
+            return null;
+        }
+        ChainPlan? plan = this.planIteratorChain(chain as IteratorChain, false);
+        if (plan == null) {
+            return FletTypeFacts.any;
+        }
+        return (plan as ChainPlan).resultType;
+    }
+
+    fun planIteratorChain(chain: IteratorChain, report: Bool): ChainPlan? {
+        List<ChainStage> stages = [];
+        List<String> current = chain.itemTypes;
+        Bool ok = true;
+        for (link in chain.adapters) {
+            ChainStage stage = ChainStage(link, current);
+            Bool planned = this.planAdapter(stage, report);
+            ok = ok && planned;
+            stages.add(stage);
+            current = stage.output;
+        }
+
+        ChainStage? terminal = null;
+        String resultType = FletTypeFacts.any;
+        String collectionType = FletTypeFacts.any;
+        ChainLink? terminalLink = chain.terminal;
+        if (terminalLink == null) {
+            collectionType = BytecodeCompiler.makeCollectedType(current, false);
+            resultType = collectionType;
+        } else {
+            ChainStage terminalStage = ChainStage(terminalLink as ChainLink, current);
+            terminal = terminalStage;
+            Bool planned = this.planTerminal(terminalStage, report);
+            resultType = terminalStage.resultType;
+            collectionType = terminalStage.collectionType;
+            Bool valid = this.validateInPlaceChain(chain, terminalStage, report);
+            ok = ok && planned && valid;
+        }
+        if (!ok) {
+            return null;
+        }
+        ChainPlan plan = ChainPlan(chain, stages, terminal, resultType);
+        plan.collectionType = collectionType;
+        return plan;
+    }
+
+    fun validateInPlaceChain(chain: IteratorChain, terminal: ChainStage, report: Bool): Bool {
+        String name = terminal.link.name;
+        ChainFunction? function = terminal.function;
+        Bool reference = name == "forEach" && function != null && (function as ChainFunction).isReference();
+        if (name != "retain" && name != "replaceAll" && !reference) {
+            return true;
+        }
+        String sourceType = FletTypeFacts.getNonNullableTypeName(chain.sourceType);
+        String? problem = null;
+        if (FletTypeFacts.isReadOnlyListType(sourceType)) {
+            problem = "'${sourceType}' is a read-only view, so '${name}' cannot change it; mutate the List it views.";
+        } else if (chain.range != null) {
+            problem = "'${name}' changes a List in place, and this chain's source is a range.";
+        } else if (!FletTypeFacts.isListType(sourceType) && FletTypeFacts.getRuntimeTypeName(sourceType) != FletTypeFacts.list) {
+            problem = "'${name}' changes a List in place, and this chain's source is '${sourceType}'.";
+        } else if (!reference && chain.adapters.length > 0) {
+            problem = "'${name}' changes the List it is called on, so it cannot follow '${chain.adapters[chain.adapters.length - 1].name}'.";
+        } else if (reference) {
+            for (adapter in chain.adapters) {
+                if (!BytecodeCompiler.isChainIdentityAdapter(adapter.name)) {
+                    problem = "A 'ref' parameter aliases the source List's element, which '${adapter.name}' no longer gives.";
+                    break;
+                }
+            }
+            AnonymousFunctionExpressionSyntax? inline = (function as ChainFunction).inline;
+            if (problem == null && inline != null) {
+                AnonymousFunctionExpressionSyntax lambda = inline as AnonymousFunctionExpressionSyntax;
+                if (BytecodeCompiler.isCapturedByNestedFunction(lambda)) {
+                    if (report) {
+                        this.report("FLET1287", "A closure may not capture the ref parameter '${lambda.parameters[0].identifier.text}'.",
+                            lambda.span());
+                    }
+                    return false;
+                }
+            }
+        }
+        if (problem == null) {
+            return true;
+        }
+        if (report) {
+            this.report("FLET1352", problem as String, terminal.link.member.nameToken.span());
+        }
+        return false;
+    }
+
+    static fun isCapturedByNestedFunction(lambda: AnonymousFunctionExpressionSyntax): Bool {
+        String name = lambda.parameters[0].identifier.text;
+        List<SyntaxNode> nodes = [];
+        ExpressionSyntax? expressionBody = lambda.expressionBody;
+        BlockStatementSyntax? block = lambda.body;
+        if (expressionBody != null) {
+            nodes = expressionBody.descendantsAndSelf();
+        } else if (block != null) {
+            nodes = block.descendantsAndSelf();
+        }
+        for (node in nodes) {
+            if (node is AnonymousFunctionExpressionSyntax nested) {
+                for (descendant in nested.descendantsAndSelf()) {
+                    if (descendant is NameExpressionSyntax nameUse) {
+                        if (nameUse.identifierToken.text == name) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    static fun makeCollectedType(values: List<String>, toSet: Bool): String {
+        if (values.length == 2) {
+            return FletTypeFacts.makeMapType(values[0], values[1]);
+        }
+        if (toSet) {
+            return "${FletTypeFacts.set}<${values[0]}>";
+        }
+        return FletTypeFacts.makeListType(values[0]);
+    }
+
+    fun expectArguments(stage: ChainStage, count: Int, report: Bool): Bool {
+        if (stage.link.call.arguments.length == count) {
+            return true;
+        }
+        if (report) {
+            this.report("FLET1205",
+                "'${stage.link.name}' expects ${count} argument(s), but received ${stage.link.call.arguments.length}.",
+                stage.link.call.span());
+        }
+        return false;
+    }
+
+    fun expectOneValue(stage: ChainStage, report: Bool): Bool {
+        if (stage.input.length == 1) {
+            return true;
+        }
+        if (report) {
+            this.report("FLET1350",
+                "'${stage.link.name}' takes a chain of one value per step, but this chain yields two " +
+                "(${stage.input[0]}, ${stage.input[1]}): map them to one value first.",
+                stage.link.member.nameToken.span());
+        }
+        return false;
+    }
+
+    fun planAdapter(stage: ChainStage, report: Bool): Bool {
+        CallExpressionSyntax call = stage.link.call;
+        String name = stage.link.name;
+        if (name == "map") {
+            if (!this.expectArguments(stage, 1, report)) {
+                return false;
+            }
+            ChainFunction function = this.readChainFunction(call.arguments[0], stage.input.length, stage, report);
+            stage.function = function;
+            stage.output = [this.inferChainFunctionResult(function, stage.input, report)];
+            return true;
+        }
+        if (name == "filter" || name == "takeWhile" || name == "skipWhile") {
+            if (!this.expectArguments(stage, 1, report)) {
+                return false;
+            }
+            ChainFunction function = this.readChainFunction(call.arguments[0], stage.input.length, stage, report);
+            stage.function = function;
+            this.inferChainFunctionResult(function, stage.input, report);
+            return true;
+        }
+        if (name == "take" || name == "skip") {
+            if (!this.expectArguments(stage, 1, report)) {
+                return false;
+            }
+            if (report) {
+                this.validateTypeCompatibility(this.inferExpressionType(call.arguments[0]), FletTypeFacts.int, "parameter",
+                    "count", call.arguments[0].span());
+            }
+            return true;
+        }
+        if (name == "enumerate") {
+            if (!this.expectArguments(stage, 0, report) || !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            stage.output = [FletTypeFacts.int, stage.input[0]];
+            return true;
+        }
+        if (name == "zip") {
+            if (!this.expectArguments(stage, 1, report) || !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            ExpressionSyntax other = call.arguments[0];
+            OneValueIterable? iterable = this.tryGetOneValueIterable(other);
+            if (iterable == null) {
+                if (report) {
+                    this.report("FLET1350",
+                        "zip takes a List, Set, Deque or range(...) to walk beside this chain, but received " +
+                        "'${this.inferExpressionType(other)}'.", other.span());
+                }
+                return false;
+            }
+            OneValueIterable found = iterable as OneValueIterable;
+            stage.innerType = found.item;
+            stage.innerRange = found.range;
+            stage.output = [stage.input[0], found.item];
+            return true;
+        }
+        if (name == "flatMap") {
+            if (!this.expectArguments(stage, 1, report)) {
+                return false;
+            }
+            ChainFunction function = this.readChainFunction(call.arguments[0], stage.input.length, stage, report);
+            stage.function = function;
+            String inner = this.inferChainFunctionResult(function, stage.input, report);
+            String innerItem = FletTypeFacts.any;
+            if (inner != FletTypeFacts.any) {
+                String? item = this.tryGetOneValueCollectionItem(inner);
+                if (item == null) {
+                    if (report) {
+                        this.report("FLET1350",
+                            "flatMap's function returns a List, Set or Deque whose values flow on, but this one " +
+                            "returns '${inner}'.", call.arguments[0].span());
+                    }
+                    return false;
+                }
+                innerItem = item as String;
+            }
+            stage.innerType = innerItem;
+            stage.output = [innerItem];
+            return true;
+        }
+        return false;
+    }
+
+    /// PlanTerminal: the result and collected types go to the stage's resultType and collectionType.
+    fun planTerminal(stage: ChainStage, report: Bool): Bool {
+        CallExpressionSyntax call = stage.link.call;
+        List<String> input = stage.input;
+        String name = stage.link.name;
+        stage.collectionType = FletTypeFacts.any;
+        stage.resultType = FletTypeFacts.any;
+        if (name == "collect" || name == "toList") {
+            if (!this.expectArguments(stage, 0, report)) {
+                return false;
+            }
+            if (name == "toList" && !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            stage.collectionType = BytecodeCompiler.makeCollectedType(input, false);
+            stage.resultType = stage.collectionType;
+            return true;
+        }
+        if (name == "toSet") {
+            if (!this.expectArguments(stage, 0, report) || !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            stage.collectionType = BytecodeCompiler.makeCollectedType(input, true);
+            stage.resultType = stage.collectionType;
+            return true;
+        }
+        if (name == "count") {
+            stage.resultType = FletTypeFacts.int;
+            return this.expectArguments(stage, 0, report);
+        }
+        if (name == "sum") {
+            stage.resultType = FletTypeFacts.int;
+            if (!this.expectArguments(stage, 0, report) || !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            String element = FletTypeFacts.getNonNullableTypeName(input[0]);
+            if (FletTypeFacts.isIntegerType(element)) {
+                return true;
+            }
+            if (FletTypeFacts.tryGetNumericType(element) != null && !FletTypeFacts.isIntegerType(element)) {
+                stage.resultType = FletTypeFacts.float;
+                return true;
+            }
+            if (element == FletTypeFacts.number || element == FletTypeFacts.any || this.isTypeParameterInScope(element)) {
+                stage.resultType = if (element == FletTypeFacts.number) FletTypeFacts.number else FletTypeFacts.any;
+                return true;
+            }
+            if (report) {
+                this.report("FLET1351", "sum() adds numbers, but this chain yields '${input[0]}' values; map them to " +
+                    "numbers first, or fold them.", stage.link.member.nameToken.span());
+            }
+            return false;
+        }
+        if (name == "min" || name == "max") {
+            if (!this.expectArguments(stage, 0, report) || !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            String element = FletTypeFacts.getNonNullableTypeName(input[0]);
+            stage.resultType = BytecodeCompiler.makeNullable(input[0]);
+            if (element == FletTypeFacts.any || this.isTypeParameterInScope(element) ||
+                this.currentModule.newtypes.containsKey(element) || FletTypeFacts.isOrderableKeyType(element) ||
+                element == FletTypeFacts.duration || element == FletTypeFacts.angle) {
+                return true;
+            }
+            if (report) {
+                this.report("FLET1249", "${name}() orders numbers or Strings, so it cannot order the " +
+                    "'${element}' values of this chain; map them to a key first, or fold them.",
+                    stage.link.member.nameToken.span());
+            }
+            return false;
+        }
+        if (name == "fold") {
+            if (!this.expectArguments(stage, 2, report)) {
+                return false;
+            }
+            String accumulator = this.inferExpressionType(call.arguments[0]);
+            if (accumulator == FletTypeFacts.nullType) {
+                accumulator = FletTypeFacts.any;
+            }
+            stage.resultType = accumulator;
+            List<String> parameters = [accumulator];
+            for (type in input) {
+                parameters.add(type);
+            }
+            ChainFunction function = this.readChainFunction(call.arguments[1], parameters.length, stage, report);
+            stage.function = function;
+            String body = this.inferChainFunctionResult(function, parameters, report);
+            if (report) {
+                this.validateTypeCompatibility(body, accumulator, "accumulator", "fold", call.arguments[1].span());
+            }
+            return true;
+        }
+        if (name == "reduce") {
+            if (!this.expectArguments(stage, 1, report) || !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            stage.resultType = BytecodeCompiler.makeNullable(input[0]);
+            ChainFunction function = this.readChainFunction(call.arguments[0], 2, stage, report);
+            stage.function = function;
+            String body = this.inferChainFunctionResult(function, [input[0], input[0]], report);
+            if (report) {
+                this.validateTypeCompatibility(body, input[0], "accumulator", "reduce", call.arguments[0].span());
+            }
+            return true;
+        }
+        if (name == "any" || name == "all") {
+            stage.resultType = FletTypeFacts.bool;
+            if (!this.expectArguments(stage, 1, report)) {
+                return false;
+            }
+            ChainFunction function = this.readChainFunction(call.arguments[0], input.length, stage, report);
+            stage.function = function;
+            this.inferChainFunctionResult(function, input, report);
+            return true;
+        }
+        if (name == "find") {
+            if (!this.expectArguments(stage, 1, report) || !this.expectOneValue(stage, report)) {
+                return false;
+            }
+            stage.resultType = BytecodeCompiler.makeNullable(input[0]);
+            ChainFunction function = this.readChainFunction(call.arguments[0], 1, stage, report);
+            stage.function = function;
+            this.inferChainFunctionResult(function, input, report);
+            return true;
+        }
+        if (name == "retain" || name == "replaceAll") {
+            stage.resultType = FletTypeFacts.void;
+            if (!this.expectArguments(stage, 1, report)) {
+                return false;
+            }
+            ChainFunction function = this.readChainFunction(call.arguments[0], input.length, stage, report);
+            stage.function = function;
+            String result = this.inferChainFunctionResult(function, input, report);
+            if (report && name == "replaceAll" && input.length == 1) {
+                this.validateTypeCompatibility(result, input[0], "element", "replaceAll", call.arguments[0].span());
+            }
+            return true;
+        }
+        if (name == "forEach") {
+            stage.resultType = FletTypeFacts.void;
+            if (!this.expectArguments(stage, 1, report)) {
+                return false;
+            }
+            ChainFunction function = this.readChainFunction(call.arguments[0], input.length, stage, report);
+            stage.function = function;
+            this.inferChainFunctionResult(function, input, report);
+            return true;
+        }
+        return false;
+    }
+
+    static fun makeNullable(type: String): String {
+        if (type == FletTypeFacts.any || type == FletTypeFacts.nullType || FletTypeFacts.isNullableType(type)) {
+            return type;
+        }
+        return type + "?";
+    }
+
+    /// TryGetOneValueIterable: the item and the range, or null where C# returns false.
+    fun tryGetOneValueIterable(expression: ExpressionSyntax): OneValueIterable? {
+        if (this.isStandardRangeCall(expression)) {
+            return OneValueIterable(FletTypeFacts.int, expression as CallExpressionSyntax);
+        }
+        String type = this.inferExpressionType(expression);
+        if (type == FletTypeFacts.any) {
+            return OneValueIterable(FletTypeFacts.any, null);
+        }
+        String? item = this.tryGetOneValueCollectionItem(type);
+        if (item == null) {
+            return null;
+        }
+        return OneValueIterable(item as String, null);
+    }
+
+    /// TryGetOneValueCollectionItem: the item, or null where C# returns false.
+    fun tryGetOneValueCollectionItem(type: String): String? {
+        if (FletTypeFacts.isNullableType(type)) {
+            return null;
+        }
+        String? element = FletTypeFacts.tryGetListElementType(type);
+        if (element != null) {
+            return element;
+        }
+        if (FletTypeFacts.getRuntimeTypeName(type) == FletTypeFacts.list) {
+            return FletTypeFacts.any;
+        }
+        if (FletTypeFacts.tryGetMapTypes(type) != null || FletTypeFacts.tryGetKeyedCollectionType(type) != null) {
+            return null;
+        }
+        return BytecodeCompiler.isIterableElementCollection(type);
+    }
+
+    fun readChainFunction(argument: ExpressionSyntax, arity: Int, stage: ChainStage, report: Bool): ChainFunction {
+        if (argument is AnonymousFunctionExpressionSyntax lambda) {
+            if (lambda.parameters.length != arity) {
+                if (report) {
+                    this.report("FLET1350",
+                        "The function given to '${stage.link.name}' takes ${arity} parameter(s) here " +
+                        "(${BytecodeCompiler.describeChainShape(stage, arity)}), but this one takes ${lambda.parameters.length}.",
+                        argument.span());
+                }
+                return ChainFunction(argument, null, null, BytecodeCompiler.noStatements());
+            }
+            Bool allowsReference = stage.link.name == "forEach" && arity == 1;
+            ParameterSyntax? referenceParameter = null;
+            Bool hasDefault = false;
+            for (parameter in lambda.parameters) {
+                if (parameter.isReference() && referenceParameter == null) {
+                    referenceParameter = parameter;
+                }
+                if (parameter.defaultValue != null) {
+                    hasDefault = true;
+                }
+            }
+            if (report && !allowsReference && referenceParameter != null) {
+                this.report("FLET1353",
+                    "A chain lambda's parameter can be 'ref' only in 'forEach', where it aliases the List's element; " +
+                    "'${stage.link.name}' gives it a value.", (referenceParameter as ParameterSyntax).span());
+            }
+            if (!lambda.isAsync() && !hasDefault) {
+                InlineBody? split = BytecodeCompiler.trySplitInlineBody(lambda);
+                if (split != null) {
+                    InlineBody inlineBody = split as InlineBody;
+                    return ChainFunction(argument, lambda, inlineBody.body, inlineBody.prefix);
+                }
+            }
+            if (report && referenceParameter != null) {
+                this.report("FLET1353",
+                    "A 'ref' chain lambda is compiled in place, so its body cannot return early, break, continue or " +
+                    "defer.", lambda.span());
+            }
+            return ChainFunction(argument, null, null, BytecodeCompiler.noStatements());
+        }
+
+        if (report) {
+            List<String>? functionType = FletTypeFacts.tryGetFunctionType(this.inferExpressionType(argument));
+            if (functionType != null && (functionType as List<String>).length - 1 != arity) {
+                this.report("FLET1350",
+                    "The function given to '${stage.link.name}' takes ${arity} parameter(s) here " +
+                    "(${BytecodeCompiler.describeChainShape(stage, arity)}), but this one takes ${(functionType as List<String>).length - 1}.",
+                    argument.span());
+            }
+        }
+        return ChainFunction(argument, null, null, BytecodeCompiler.noStatements());
+    }
+
+    static fun noStatements(): List<StatementSyntax> {
+        List<StatementSyntax> none = [];
+        return none;
+    }
+
+    /// TrySplitInlineBody: the prefix and the body, or null where C# returns false.
+    static fun trySplitInlineBody(lambda: AnonymousFunctionExpressionSyntax): InlineBody? {
+        ExpressionSyntax? expressionBody = lambda.expressionBody;
+        if (expressionBody != null) {
+            return InlineBody(BytecodeCompiler.noStatements(), expressionBody);
+        }
+        BlockStatementSyntax? block = lambda.body;
+        if (block == null) {
+            return null;
+        }
+        List<StatementSyntax> statements = (block as BlockStatementSyntax).statements;
+        Int count = statements.length;
+        ExpressionSyntax? body = null;
+        if (count > 0) {
+            StatementSyntax last = statements[count - 1];
+            if (last is ReturnStatementSyntax returned) {
+                body = returned.expression;
+                count -= 1;
+            }
+        }
+        List<StatementSyntax> before = [];
+        Int index = 0;
+        while (index < count) {
+            StatementSyntax statement = statements[index];
+            for (node in statement.descendantsAndSelf()) {
+                if (node is ReturnStatementSyntax || node is BreakStatementSyntax || node is ContinueStatementSyntax ||
+                    node is DeferStatementSyntax) {
+                    return null;
+                }
+            }
+            before.add(statement);
+            index += 1;
+        }
+        return InlineBody(before, body);
+    }
+
+    static fun describeChainShape(stage: ChainStage, arity: Int): String {
+        if (arity == stage.input.length) {
+            return if (stage.input.length == 1) "one value per step" else "two values per step";
+        }
+        return if (stage.link.name == "fold") "the accumulator, then the step's values" else "the accumulator and a value";
+    }
+
+    fun inferChainFunctionResult(function: ChainFunction, input: List<String>, report: Bool): String {
+        AnonymousFunctionExpressionSyntax? inline = function.inline;
+        if (inline != null) {
+            AnonymousFunctionExpressionSyntax lambda = inline as AnonymousFunctionExpressionSyntax;
+            Map<String, VariableSymbol> scope = {};
+            Int index = 0;
+            while (index < lambda.parameters.length && index < input.length) {
+                ParameterSyntax parameter = lambda.parameters[index];
+                TypeReferenceSyntax? annotation = parameter.type;
+                String type = if (annotation == null) input[index] else this.resolveVisibleTypeName(this.currentModule, (annotation as TypeReferenceSyntax).name());
+                if (report && annotation != null && !this.isTypeAssignableTo(input[index], type)) {
+                    this.report("FLET1216",
+                        "Parameter '${parameter.identifier.text}' expects '${type}', but this chain gives it " +
+                        "'${input[index]}'.", parameter.span());
+                }
+                scope.set(parameter.identifier.text, VariableSymbol(-1, true, VariableStorage.Local, type, type));
+                index += 1;
+            }
+            this.scopes.add(scope);
+            String result = FletTypeFacts.void;
+            for (statement in function.prefix) {
+                if (statement is VariableDeclarationSyntax declaration) {
+                    ExpressionSyntax? initializer = declaration.initializer;
+                    if (initializer != null) {
+                        TypeReferenceSyntax? declaredType = declaration.type;
+                        String localType = if (declaredType == null) this.inferExpressionType(initializer as ExpressionSyntax) else this.resolveVisibleTypeName(this.currentModule, (declaredType as TypeReferenceSyntax).name());
+                        scope.set(declaration.identifier.text, VariableSymbol(-1, false, VariableStorage.Local, localType, localType));
+                    }
+                }
+            }
+            ExpressionSyntax? inlineBody = function.inlineBody;
+            if (inlineBody != null) {
+                String bodyType = this.inferExpressionType(inlineBody as ExpressionSyntax);
+                TypeReferenceSyntax? returnType = lambda.returnType;
+                result = if (returnType == null) bodyType else this.resolveVisibleTypeName(this.currentModule, (returnType as TypeReferenceSyntax).name());
+            }
+            this.scopes.removeAt(this.scopes.length - 1);
+            return result;
+        }
+
+        if (function.argument is AnonymousFunctionExpressionSyntax block) {
+            TypeReferenceSyntax? blockReturn = block.returnType;
+            return if (blockReturn == null) FletTypeFacts.any else this.resolveVisibleTypeName(this.currentModule, (blockReturn as TypeReferenceSyntax).name());
+        }
+        String valueType = this.inferExpressionType(function.argument);
+        List<String>? functionType = FletTypeFacts.tryGetFunctionType(valueType);
+        if (functionType != null) {
+            return (functionType as List<String>)[0];
+        }
+        if (report && valueType != FletTypeFacts.any) {
+            this.report("FLET1216", "A chain's function argument must be a function, but this is '${valueType}'.",
+                function.argument.span());
+        }
+        return FletTypeFacts.any;
+    }
+
+    // ───────────── Emission ─────────────
+
+    fun tryCompileIteratorChain(call: CallExpressionSyntax): Bool {
+        IteratorChain? chain = this.tryGetIteratorChain(call);
+        if (chain == null) {
+            return false;
+        }
+        ChainPlan? plan = this.planIteratorChain(chain as IteratorChain, true);
+        if (plan == null) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+            return true;
+        }
+        this.compiledChains.add(plan as ChainPlan);
+        this.compileIteratorChain(plan as ChainPlan);
+        return true;
+    }
+
+    fun tryValidateRealTimeChain(call: CallExpressionSyntax, visitedFunctions: Set<Int>): Bool {
+        ChainPlan? found = null;
+        for (compiled in this.compiledChains) {
+            if (compiled.chain.outer == call) {
+                found = compiled;
+                break;
+            }
+        }
+        // The callbacks are checked before the functions' bodies are compiled, so a chain in one is planned here,
+        // silently: its errors are reported when it is compiled.
+        if (found == null) {
+            IteratorChain? written = this.tryGetIteratorChain(call);
+            if (written == null) {
+                return false;
+            }
+            found = this.planIteratorChain(written as IteratorChain, false);
+            if (found == null) {
+                return false;
+            }
+        }
+        ChainPlan plan = found as ChainPlan;
+        IteratorChain chain = plan.chain;
+        CallExpressionSyntax? range = chain.range;
+        if (range != null) {
+            for (argument in (range as CallExpressionSyntax).arguments) {
+                this.validateRealTimeExpression(argument, visitedFunctions);
+            }
+        } else {
+            this.validateRealTimeExpression(chain.source, visitedFunctions);
+        }
+        List<ChainStage> stages = [];
+        for (stage in plan.stages) {
+            stages.add(stage);
+        }
+        ChainStage? terminal = plan.terminal;
+        if (terminal != null) {
+            stages.add(terminal as ChainStage);
+        }
+        for (stage in stages) {
+            for (argument in stage.link.call.arguments) {
+                ChainFunction? function = stage.function;
+                if (function != null && (function as ChainFunction).argument == argument) {
+                    ChainFunction applied = function as ChainFunction;
+                    if (applied.inline != null) {
+                        for (statement in applied.prefix) {
+                            this.validateRealTimeStatement(statement, visitedFunctions);
+                        }
+                        ExpressionSyntax? inlineBody = applied.inlineBody;
+                        if (inlineBody != null) {
+                            this.validateRealTimeExpression(inlineBody as ExpressionSyntax, visitedFunctions);
+                        }
+                    } else {
+                        this.report("FLET5004",
+                            "'${stage.link.name}' calls this function value dynamically, which is not allowed in a " +
+                            "real-time callback; write the lambda in the chain, with an expression body.",
+                            argument.span());
+                    }
+                    continue;
+                }
+                CallExpressionSyntax? innerRange = stage.innerRange;
+                if (innerRange != null && innerRange == argument) {
+                    for (rangeArgument in (innerRange as CallExpressionSyntax).arguments) {
+                        this.validateRealTimeExpression(rangeArgument, visitedFunctions);
+                    }
+                    continue;
+                }
+                this.validateRealTimeExpression(argument, visitedFunctions);
+            }
+            if (stage.link.name == "flatMap") {
+                this.report("FLET5004", "flatMap iterates the collections its function returns, which allocate; it is " +
+                    "not allowed in a real-time callback.", stage.link.member.nameToken.span());
+            }
+        }
+        if (terminal == null) {
+            this.report("FLET5004", "Collecting a chain allocates a collection and is not allowed in a real-time " +
+                "callback; end it with sum, count, fold, min, max, any, all, find or forEach.", call.span());
+        } else {
+            String terminalName = (terminal as ChainStage).link.name;
+            if (terminalName == "collect" || terminalName == "toList" || terminalName == "toSet") {
+                this.report("FLET5004", "Collecting a chain allocates a collection and is not allowed in a real-time " +
+                    "callback; end it with sum, count, fold, min, max, any, all, find or forEach.",
+                    (terminal as ChainStage).link.member.nameToken.span());
+            }
+        }
+        return true;
+    }
+
+    fun compileIteratorChain(plan: ChainPlan) {
+        IteratorChain chain = plan.chain;
+        TextSpan span = chain.outer.span();
+        TextSpan sourceSpan = chain.source.span();
+        List<Int> exitPatches = [];
+
+        // 1. The source, evaluated first.
+        VariableSymbol? collection = null;
+        VariableSymbol? version = null;
+        VariableSymbol? counterIndex = null;
+        VariableSymbol? end = null;
+        VariableSymbol? step = null;
+        CallExpressionSyntax? range = chain.range;
+        if (range != null) {
+            List<VariableSymbol> counter = this.emitRangeCounter(range as CallExpressionSyntax);
+            counterIndex = counter[0];
+            end = counter[1];
+            step = counter[2];
+        } else {
+            VariableSymbol source = this.allocateTemporary("chain-source", chain.sourceType);
+            VariableSymbol sourceVersion = this.allocateTemporary("chain-version", FletTypeFacts.int);
+            counterIndex = this.allocateTemporary("chain-index", FletTypeFacts.int);
+            this.compileExpression(chain.source);
+            this.emitStore(source, sourceSpan);
+            this.emitLoad(source, sourceSpan);
+            this.emitOp(OpCode.GetIterationVersion, sourceSpan);
+            this.emitStore(sourceVersion, sourceSpan);
+            this.emitInt(0, sourceSpan);
+            this.emitStore(counterIndex as VariableSymbol, sourceSpan);
+            collection = source;
+            version = sourceVersion;
+        }
+
+        VariableSymbol index = counterIndex as VariableSymbol;
+        plan.source = collection;
+        plan.index = index;
+        plan.version = version;
+
+        // 2. Every argument that is not an inline lambda, left to right.
+        for (stage in plan.stages) {
+            this.prepareChainStage(stage);
+        }
+        ChainStage? terminalStage = plan.terminal;
+        if (terminalStage != null) {
+            this.prepareChainStage(terminalStage as ChainStage);
+        }
+
+        // 3. The terminal's state.
+        VariableSymbol? accumulator = null;
+        VariableSymbol? has = null;
+        String terminalName = if (terminalStage == null) "collect" else (terminalStage as ChainStage).link.name;
+        if (terminalName == "collect" || terminalName == "toList" || terminalName == "toSet") {
+            VariableSymbol collected = this.allocateTemporary("chain-collected", plan.collectionType);
+            this.emitEmptyCollected(plan.collectionType, span);
+            // Checked as `List<T> collected = []` is, which is what tells the typed tiers the element type.
+            this.emitTypeCheck(plan.collectionType, span);
+            this.emitStore(collected, span);
+            accumulator = collected;
+        } else if (terminalName == "count") {
+            VariableSymbol counted = this.allocateTemporary("chain-count", FletTypeFacts.int);
+            this.emitInt(0, span);
+            this.emitStore(counted, span);
+            accumulator = counted;
+        } else if (terminalName == "sum") {
+            VariableSymbol sum = this.allocateTemporary("chain-sum", plan.resultType);
+            FletValue zero = if (plan.resultType == FletTypeFacts.float) FletValue.fromFloat(0.0) else FletValue.fromInteger(0);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(zero), span);
+            this.emitStore(sum, span);
+            accumulator = sum;
+        } else if (terminalName == "min" || terminalName == "max" || terminalName == "reduce" || terminalName == "find") {
+            VariableSymbol result = this.allocateTemporary("chain-result", plan.resultType);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
+            // Typed as the declaration `T? result = null` is, so the typed tiers hold a T?, not an Any.
+            this.emitTypeCheck(plan.resultType, span);
+            this.emitStore(result, span);
+            accumulator = result;
+            if (terminalName != "find") {
+                VariableSymbol seen = this.allocateTemporary("chain-has", FletTypeFacts.bool);
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.falseValue()), span);
+                this.emitStore(seen, span);
+                has = seen;
+            }
+        } else if (terminalName == "fold") {
+            ExpressionSyntax initial = (terminalStage as ChainStage).link.call.arguments[0];
+            VariableSymbol folded = this.allocateTemporary("chain-fold", plan.resultType);
+            this.compileExpression(initial);
+            this.emitStore(folded, initial.span());
+            accumulator = folded;
+        } else if (terminalName == "retain") {
+            VariableSymbol kept = this.allocateTemporary("chain-kept", FletTypeFacts.int);
+            this.emitInt(0, span);
+            this.emitStore(kept, span);
+            accumulator = kept;
+        } else if (terminalName == "any" || terminalName == "all") {
+            VariableSymbol answer = this.allocateTemporary("chain-result", FletTypeFacts.bool);
+            FletValue initialAnswer = if (terminalName == "all") FletValue.trueValue() else FletValue.falseValue();
+            this.emitOp(OpCode.LoadConstant, this.addConstant(initialAnswer), span);
+            this.emitStore(answer, span);
+            accumulator = answer;
+        }
+
+        // 4. The loop over the source.
+        ChainLoop loop = ChainLoop();
+        Int header = this.instructions.length;
+        if (range != null) {
+            this.emitRangeCondition(index, end as VariableSymbol, step as VariableSymbol, (range as CallExpressionSyntax).span());
+        } else {
+            this.emitLoad(index, span);
+            this.emitLoad(collection as VariableSymbol, span);
+            this.emitLoad(version as VariableSymbol, span);
+            this.emitOp(OpCode.GetIterationCount, sourceSpan);
+            this.emitOp(OpCode.Less, span);
+        }
+        exitPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+        this.emitTakeChecks(plan, 0, exitPatches);
+
+        List<VariableSymbol> values = [];
+        if (range != null) {
+            TextSpan rangeSpan = (range as CallExpressionSyntax).span();
+            VariableSymbol item = this.allocateTemporary("chain-item", FletTypeFacts.int);
+            this.emitLoad(index, rangeSpan);
+            this.reserveFreshLoopCell(item, rangeSpan, includeGlobal: true);
+            this.emitStore(item, rangeSpan);
+            values = [item];
+        } else {
+            VariableSymbol item = this.allocateTemporary("chain-item", chain.itemTypes[0]);
+            this.emitLoad(collection as VariableSymbol, sourceSpan);
+            this.emitLoad(index, sourceSpan);
+            this.emitLoad(version as VariableSymbol, sourceSpan);
+            this.emitOp(OpCode.GetIterationItem, sourceSpan);
+            this.emitCopyIfStruct(chain.itemTypes[0], sourceSpan);
+            this.reserveFreshLoopCell(item, sourceSpan, includeGlobal: true);
+            this.emitStore(item, sourceSpan);
+            if (chain.itemTypes.length == 2) {
+                VariableSymbol value = this.allocateTemporary("chain-value", chain.itemTypes[1]);
+                this.emitLoad(collection as VariableSymbol, sourceSpan);
+                this.emitLoad(index, sourceSpan);
+                this.emitLoad(version as VariableSymbol, sourceSpan);
+                this.emitOp(OpCode.GetIterationValue, sourceSpan);
+                this.emitCopyIfStruct(chain.itemTypes[1], sourceSpan);
+                this.reserveFreshLoopCell(value, sourceSpan, includeGlobal: true);
+                this.emitStore(value, sourceSpan);
+                values = [item, value];
+            } else {
+                values = [item];
+            }
+        }
+
+        this.emitChainStages(plan, 0, values, loop, exitPatches, accumulator, has);
+
+        // The source's next step.
+        for (patch in loop.nextPatches) {
+            this.patchJump(patch, this.instructions.length);
+        }
+        this.emitLoad(index, span);
+        if (range != null) {
+            this.emitLoad(step as VariableSymbol, span);
+        } else {
+            this.emitInt(1, span);
+        }
+        this.emitOp(OpCode.Add, span);
+        this.emitStore(index, span);
+        this.emitOp(OpCode.Jump, header, span);
+
+        // 5. The result.
+        for (patch in exitPatches) {
+            this.patchJump(patch, this.instructions.length);
+        }
+        if (terminalName == "retain") {
+            // The kept elements were moved to the front; what is past them goes.
+            this.emitLoad(collection as VariableSymbol, span);
+            this.emitLoad(accumulator as VariableSymbol, span);
+            this.emitListMethod("truncate", 1, span);
+            this.emitOp(OpCode.Pop, span);
+            accumulator = null;
+        }
+        if (accumulator == null) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), span);
+        } else {
+            this.emitLoad(accumulator as VariableSymbol, span);
+        }
+    }
+
+    fun emitInt(value: Int, span: TextSpan) {
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.fromInteger(value)), span);
+    }
+
+    /// EmitRangeCounter: [index, end, step], a range's counter as `for (i in a..b step s)` keeps it.
+    fun emitRangeCounter(range: CallExpressionSyntax): List<VariableSymbol> {
+        VariableSymbol index = this.allocateTemporary("chain-range-index", FletTypeFacts.int);
+        VariableSymbol end = this.allocateTemporary("chain-range-end", FletTypeFacts.int);
+        VariableSymbol step = this.allocateTemporary("chain-range-step", FletTypeFacts.int);
+        ExpressionSyntax start = range.arguments[0];
+        ExpressionSyntax stop = range.arguments[1];
+        this.validateTypeCompatibility(this.inferExpressionType(start), FletTypeFacts.int, "parameter", "start", start.span());
+        this.validateTypeCompatibility(this.inferExpressionType(stop), FletTypeFacts.int, "parameter", "end", stop.span());
+        this.compileExpression(start);
+        this.emitTypeCheck(FletTypeFacts.int, start.span());
+        this.emitStore(index, start.span());
+        this.compileExpression(stop);
+        this.emitTypeCheck(FletTypeFacts.int, stop.span());
+        this.emitStore(end, stop.span());
+        if (range.arguments.length == 3) {
+            ExpressionSyntax stepExpression = range.arguments[2];
+            this.validateTypeCompatibility(this.inferExpressionType(stepExpression), FletTypeFacts.int, "parameter", "step",
+                stepExpression.span());
+            if (stepExpression is LiteralExpressionSyntax literal) {
+                if (literal.value() is Int zero) {
+                    if (zero == 0) {
+                        this.report("FLET1221", "A range step cannot be zero.", stepExpression.span());
+                    }
+                }
+            }
+            this.compileExpression(stepExpression);
+            this.emitTypeCheck(FletTypeFacts.int, stepExpression.span());
+        } else {
+            this.emitInt(1, range.span());
+        }
+        this.emitOp(OpCode.CheckRangeStep, range.span());
+        this.emitStore(step, range.span());
+        return [index, end, step];
+    }
+
+    fun emitRangeCondition(index: VariableSymbol, end: VariableSymbol, step: VariableSymbol, span: TextSpan) {
+        this.emitLoad(step, span);
+        this.emitInt(0, span);
+        this.emitOp(OpCode.Greater, span);
+        Int descending = this.emitJump(OpCode.JumpIfFalse, span);
+        this.emitLoad(index, span);
+        this.emitLoad(end, span);
+        this.emitOp(OpCode.Less, span);
+        Int past = this.emitJump(OpCode.Jump, span);
+        this.patchJump(descending, this.instructions.length);
+        this.emitLoad(index, span);
+        this.emitLoad(end, span);
+        this.emitOp(OpCode.Greater, span);
+        this.patchJump(past, this.instructions.length);
+    }
+
+    fun prepareChainStage(stage: ChainStage) {
+        CallExpressionSyntax call = stage.link.call;
+        ChainFunction? maybeFunction = stage.function;
+        if (maybeFunction != null) {
+            ChainFunction function = maybeFunction as ChainFunction;
+            if (function.inline == null) {
+                VariableSymbol value = this.allocateTemporary("chain-function", this.inferExpressionType(function.argument));
+                if (function.argument is AnonymousFunctionExpressionSyntax lambda) {
+                    List<String?> types = [];
+                    if (stage.link.name == "fold") {
+                        types.add(this.inferExpressionType(call.arguments[0]));
+                        for (input in stage.input) {
+                            types.add(input);
+                        }
+                    } else if (stage.link.name == "reduce") {
+                        types.add(stage.input[0]);
+                        types.add(stage.input[0]);
+                    } else {
+                        for (input in stage.input) {
+                            types.add(input);
+                        }
+                    }
+                    this.compileAnonymousFunction(lambda, types);
+                } else {
+                    this.compileExpression(function.argument);
+                }
+                this.emitStore(value, function.argument.span());
+                function.value = value;
+            }
+        }
+
+        String name = stage.link.name;
+        if (name == "take" || name == "skip") {
+            ExpressionSyntax count = call.arguments[0];
+            VariableSymbol limit = this.allocateTemporary("chain-limit", FletTypeFacts.int);
+            VariableSymbol counted = this.allocateTemporary("chain-counted", FletTypeFacts.int);
+            this.compileExpression(count);
+            this.emitTypeCheck(FletTypeFacts.int, count.span());
+            this.emitStore(limit, count.span());
+            this.emitInt(0, count.span());
+            this.emitStore(counted, count.span());
+            stage.limit = limit;
+            stage.count = counted;
+        } else if (name == "skipWhile") {
+            VariableSymbol flag = this.allocateTemporary("chain-skipping", FletTypeFacts.bool);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.trueValue()), call.span());
+            this.emitStore(flag, call.span());
+            stage.flag = flag;
+        } else if (name == "enumerate") {
+            VariableSymbol position = this.allocateTemporary("chain-position", FletTypeFacts.int);
+            this.emitInt(0, call.span());
+            this.emitStore(position, call.span());
+            stage.count = position;
+        } else if (name == "zip") {
+            ExpressionSyntax other = call.arguments[0];
+            CallExpressionSyntax? innerRange = stage.innerRange;
+            if (innerRange != null) {
+                List<VariableSymbol> counter = this.emitRangeCounter(innerRange as CallExpressionSyntax);
+                stage.otherIndex = counter[0];
+                stage.otherEnd = counter[1];
+                stage.otherStep = counter[2];
+                return;
+            }
+            VariableSymbol otherValue = this.allocateTemporary("chain-other", this.inferExpressionType(other));
+            VariableSymbol otherVersion = this.allocateTemporary("chain-other-version", FletTypeFacts.int);
+            VariableSymbol otherIndex = this.allocateTemporary("chain-other-index", FletTypeFacts.int);
+            this.compileExpression(other);
+            this.emitStore(otherValue, other.span());
+            this.emitLoad(otherValue, other.span());
+            this.emitOp(OpCode.GetIterationVersion, other.span());
+            this.emitStore(otherVersion, other.span());
+            this.emitInt(0, other.span());
+            this.emitStore(otherIndex, other.span());
+            stage.other = otherValue;
+            stage.otherVersion = otherVersion;
+            stage.otherIndex = otherIndex;
+        }
+    }
+
+    fun emitTakeChecks(plan: ChainPlan, fromStage: Int, exitPatches: List<Int>) {
+        Int index = fromStage;
+        while (index < plan.stages.length) {
+            ChainStage stage = plan.stages[index];
+            index += 1;
+            if (stage.link.name != "take") {
+                continue;
+            }
+            TextSpan span = stage.link.call.span();
+            this.emitLoad(stage.count as VariableSymbol, span);
+            this.emitLoad(stage.limit as VariableSymbol, span);
+            this.emitOp(OpCode.Less, span);
+            exitPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+        }
+    }
+
+    fun emitChainStages(plan: ChainPlan, first: Int, initialValues: List<VariableSymbol>, loop: ChainLoop, exitPatches: List<Int>, accumulator: VariableSymbol?, has: VariableSymbol?) {
+        List<VariableSymbol> values = initialValues;
+        Int stageIndex = first;
+        while (stageIndex < plan.stages.length) {
+            ChainStage stage = plan.stages[stageIndex];
+            TextSpan span = stage.link.call.span();
+            String name = stage.link.name;
+            if (name == "map") {
+                VariableSymbol mapped = this.allocateTemporary("chain-mapped", stage.output[0]);
+                this.emitApplyChainFunction(stage.function as ChainFunction, values, stage.input, stage.output[0], null);
+                this.reserveFreshLoopCell(mapped, span, includeGlobal: true);
+                this.emitStore(mapped, span);
+                values = [mapped];
+            } else if (name == "filter") {
+                this.emitApplyChainFunction(stage.function as ChainFunction, values, stage.input, null, null);
+                loop.nextPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+            } else if (name == "take") {
+                this.emitLoad(stage.count as VariableSymbol, span);
+                this.emitInt(1, span);
+                this.emitOp(OpCode.Add, span);
+                this.emitStore(stage.count as VariableSymbol, span);
+            } else if (name == "skip") {
+                this.emitLoad(stage.count as VariableSymbol, span);
+                this.emitLoad(stage.limit as VariableSymbol, span);
+                this.emitOp(OpCode.Less, span);
+                Int past = this.emitJump(OpCode.JumpIfFalse, span);
+                this.emitLoad(stage.count as VariableSymbol, span);
+                this.emitInt(1, span);
+                this.emitOp(OpCode.Add, span);
+                this.emitStore(stage.count as VariableSymbol, span);
+                loop.nextPatches.add(this.emitJump(OpCode.Jump, span));
+                this.patchJump(past, this.instructions.length);
+            } else if (name == "takeWhile") {
+                this.emitApplyChainFunction(stage.function as ChainFunction, values, stage.input, null, null);
+                exitPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+            } else if (name == "skipWhile") {
+                this.emitLoad(stage.flag as VariableSymbol, span);
+                Int past = this.emitJump(OpCode.JumpIfFalse, span);
+                this.emitApplyChainFunction(stage.function as ChainFunction, values, stage.input, null, null);
+                Int stop = this.emitJump(OpCode.JumpIfFalse, span);
+                loop.nextPatches.add(this.emitJump(OpCode.Jump, span));
+                this.patchJump(stop, this.instructions.length);
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.falseValue()), span);
+                this.emitStore(stage.flag as VariableSymbol, span);
+                this.patchJump(past, this.instructions.length);
+            } else if (name == "enumerate") {
+                VariableSymbol position = this.allocateTemporary("chain-index-value", FletTypeFacts.int);
+                this.emitLoad(stage.count as VariableSymbol, span);
+                this.reserveFreshLoopCell(position, span, includeGlobal: true);
+                this.emitStore(position, span);
+                this.emitLoad(stage.count as VariableSymbol, span);
+                this.emitInt(1, span);
+                this.emitOp(OpCode.Add, span);
+                this.emitStore(stage.count as VariableSymbol, span);
+                values = [position, values[0]];
+            } else if (name == "zip") {
+                VariableSymbol other = this.allocateTemporary("chain-zipped", stage.innerType);
+                if (stage.innerRange != null) {
+                    this.emitRangeCondition(stage.otherIndex as VariableSymbol, stage.otherEnd as VariableSymbol, stage.otherStep as VariableSymbol, span);
+                    exitPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+                    this.emitLoad(stage.otherIndex as VariableSymbol, span);
+                    this.reserveFreshLoopCell(other, span, includeGlobal: true);
+                    this.emitStore(other, span);
+                    this.emitLoad(stage.otherIndex as VariableSymbol, span);
+                    this.emitLoad(stage.otherStep as VariableSymbol, span);
+                } else {
+                    this.emitLoad(stage.otherIndex as VariableSymbol, span);
+                    this.emitLoad(stage.other as VariableSymbol, span);
+                    this.emitLoad(stage.otherVersion as VariableSymbol, span);
+                    this.emitOp(OpCode.GetIterationCount, span);
+                    this.emitOp(OpCode.Less, span);
+                    exitPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+                    this.emitLoad(stage.other as VariableSymbol, span);
+                    this.emitLoad(stage.otherIndex as VariableSymbol, span);
+                    this.emitLoad(stage.otherVersion as VariableSymbol, span);
+                    this.emitOp(OpCode.GetIterationItem, span);
+                    this.emitCopyIfStruct(stage.innerType, span);
+                    this.reserveFreshLoopCell(other, span, includeGlobal: true);
+                    this.emitStore(other, span);
+                    this.emitLoad(stage.otherIndex as VariableSymbol, span);
+                    this.emitInt(1, span);
+                }
+                this.emitOp(OpCode.Add, span);
+                this.emitStore(stage.otherIndex as VariableSymbol, span);
+                values = [values[0], other];
+            } else if (name == "flatMap") {
+                VariableSymbol inner = this.allocateTemporary("chain-inner", this.inferChainInnerType(stage));
+                VariableSymbol innerVersion = this.allocateTemporary("chain-inner-version", FletTypeFacts.int);
+                VariableSymbol innerIndex = this.allocateTemporary("chain-inner-index", FletTypeFacts.int);
+                this.emitApplyChainFunction(stage.function as ChainFunction, values, stage.input, inner.inferredTypeName, null);
+                this.emitStore(inner, span);
+                this.emitLoad(inner, span);
+                this.emitOp(OpCode.GetIterationVersion, span);
+                this.emitStore(innerVersion, span);
+                this.emitInt(0, span);
+                this.emitStore(innerIndex, span);
+
+                ChainLoop innerLoop = ChainLoop();
+                Int innerHeader = this.instructions.length;
+                this.emitLoad(innerIndex, span);
+                this.emitLoad(inner, span);
+                this.emitLoad(innerVersion, span);
+                this.emitOp(OpCode.GetIterationCount, span);
+                this.emitOp(OpCode.Less, span);
+                Int innerEnd = this.emitJump(OpCode.JumpIfFalse, span);
+                this.emitTakeChecks(plan, stageIndex + 1, exitPatches);
+                VariableSymbol item = this.allocateTemporary("chain-inner-item", stage.innerType);
+                this.emitLoad(inner, span);
+                this.emitLoad(innerIndex, span);
+                this.emitLoad(innerVersion, span);
+                this.emitOp(OpCode.GetIterationItem, span);
+                this.emitCopyIfStruct(stage.innerType, span);
+                this.reserveFreshLoopCell(item, span, includeGlobal: true);
+                this.emitStore(item, span);
+
+                this.emitChainStages(plan, stageIndex + 1, [item], innerLoop, exitPatches, accumulator, has);
+
+                for (patch in innerLoop.nextPatches) {
+                    this.patchJump(patch, this.instructions.length);
+                }
+                this.emitLoad(innerIndex, span);
+                this.emitInt(1, span);
+                this.emitOp(OpCode.Add, span);
+                this.emitStore(innerIndex, span);
+                this.emitOp(OpCode.Jump, innerHeader, span);
+                this.patchJump(innerEnd, this.instructions.length);
+                return;
+            }
+            stageIndex += 1;
+        }
+
+        this.emitChainTerminalStep(plan, values, loop, exitPatches, accumulator, has);
+    }
+
+    fun inferChainInnerType(stage: ChainStage): String {
+        return this.inferChainFunctionResult(stage.function as ChainFunction, stage.input, false);
+    }
+
+    fun emitChainTerminalStep(plan: ChainPlan, values: List<VariableSymbol>, loop: ChainLoop, exitPatches: List<Int>, accumulator: VariableSymbol?, has: VariableSymbol?) {
+        ChainStage? maybeTerminal = plan.terminal;
+        TextSpan span = if (maybeTerminal == null) plan.chain.outer.span() else (maybeTerminal as ChainStage).link.call.span();
+        String name = if (maybeTerminal == null) "collect" else (maybeTerminal as ChainStage).link.name;
+        if (name == "collect" || name == "toList" || name == "toSet") {
+            this.emitLoad(accumulator as VariableSymbol, span);
+            for (value in values) {
+                this.emitLoad(value, span);
+            }
+            this.emitCollectedAdd(plan.collectionType, values.length, span);
+            this.emitOp(OpCode.Pop, span);
+            return;
+        }
+        if (this.emitChainEffectStep(plan, values, loop, accumulator)) {
+            return;
+        }
+        ChainStage terminal = maybeTerminal as ChainStage;
+        VariableSymbol total = accumulator as VariableSymbol;
+        if (name == "count") {
+            this.emitLoad(total, span);
+            this.emitInt(1, span);
+            this.emitOp(OpCode.Add, span);
+            this.emitStore(total, span);
+            return;
+        }
+        if (name == "sum") {
+            this.emitLoad(total, span);
+            this.emitLoad(values[0], span);
+            this.emitOp(OpCode.Add, span);
+            this.emitStore(total, span);
+            return;
+        }
+        if (name == "min" || name == "max") {
+            // min keeps the first of equal values, max the last, as Rust's do.
+            this.emitLoad(has as VariableSymbol, span);
+            Int first = this.emitJump(OpCode.JumpIfFalse, span);
+            this.emitLoad(values[0], span);
+            this.emitLoad(total, span);
+            this.emitOp(if (name == "min") OpCode.Less else OpCode.GreaterOrEqual, span);
+            loop.nextPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+            this.patchJump(first, this.instructions.length);
+            this.emitLoad(values[0], span);
+            this.emitStore(total, span);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.trueValue()), span);
+            this.emitStore(has as VariableSymbol, span);
+            return;
+        }
+        if (name == "fold") {
+            List<VariableSymbol> arguments = [total];
+            List<String> types = [plan.resultType];
+            for (value in values) {
+                arguments.add(value);
+            }
+            for (input in terminal.input) {
+                types.add(input);
+            }
+            this.emitApplyChainFunction(terminal.function as ChainFunction, arguments, types, plan.resultType, null);
+            this.emitStore(total, span);
+            return;
+        }
+        if (name == "reduce") {
+            this.emitLoad(has as VariableSymbol, span);
+            Int first = this.emitJump(OpCode.JumpIfFalse, span);
+            this.emitApplyChainFunction(terminal.function as ChainFunction, [total, values[0]],
+                [FletTypeFacts.getNonNullableTypeName(plan.resultType), terminal.input[0]], terminal.input[0], null);
+            this.emitStore(total, span);
+            loop.nextPatches.add(this.emitJump(OpCode.Jump, span));
+            this.patchJump(first, this.instructions.length);
+            this.emitLoad(values[0], span);
+            this.emitStore(total, span);
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.trueValue()), span);
+            this.emitStore(has as VariableSymbol, span);
+            return;
+        }
+        if (name == "any" || name == "all") {
+            this.emitApplyChainFunction(terminal.function as ChainFunction, values, terminal.input, null, null);
+            if (name == "all") {
+                this.emitOp(OpCode.Not, span);
+            }
+            loop.nextPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+            FletValue answer = if (name == "any") FletValue.trueValue() else FletValue.falseValue();
+            this.emitOp(OpCode.LoadConstant, this.addConstant(answer), span);
+            this.emitStore(total, span);
+            exitPatches.add(this.emitJump(OpCode.Jump, span));
+            return;
+        }
+        if (name == "find") {
+            this.emitApplyChainFunction(terminal.function as ChainFunction, values, terminal.input, null, null);
+            loop.nextPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+            this.emitLoad(values[0], span);
+            this.emitStore(total, span);
+            exitPatches.add(this.emitJump(OpCode.Jump, span));
+            return;
+        }
+    }
+
+    // The terminals whose loop state is not an accumulator: forEach, retain (whose count is one) and replaceAll.
+    fun emitChainEffectStep(plan: ChainPlan, values: List<VariableSymbol>, loop: ChainLoop, accumulator: VariableSymbol?): Bool {
+        ChainStage? maybeTerminal = plan.terminal;
+        if (maybeTerminal == null) {
+            return false;
+        }
+        ChainStage terminal = maybeTerminal as ChainStage;
+        TextSpan span = terminal.link.call.span();
+        String name = terminal.link.name;
+        if (name != "forEach" && name != "retain" && name != "replaceAll") {
+            return false;
+        }
+        ChainFunction function = terminal.function as ChainFunction;
+        if (name == "forEach") {
+            VariableSymbol? source = plan.source;
+            if (function.isReference() && source != null) {
+                // The body changes the step's copy; then source[index] = copy, the one write the loop allows
+                // itself. A body that changed the List some other way fails the check first (FLET2504).
+                this.emitApplyChainFunction(function, values, terminal.input, null, plan);
+                this.emitOp(OpCode.Pop, span);
+                this.emitCheckIterationVersion(plan, span);
+                this.emitLoad(source as VariableSymbol, span);
+                this.emitLoad(plan.index as VariableSymbol, span);
+                this.emitOp(OpCode.CreateIndexReference, span);
+                this.emitLoad(values[0], span);
+                this.emitOp(OpCode.StoreReferenceDiscard, span);
+                this.emitTakeIterationVersion(plan, span);
+                return true;
+            }
+            this.emitApplyChainFunction(function, values, terminal.input, null, null);
+            this.emitOp(OpCode.Pop, span);
+            return true;
+        }
+        if (name == "retain") {
+            // if (f(item)) { source[kept] = item; kept += 1; }
+            VariableSymbol kept = accumulator as VariableSymbol;
+            this.emitApplyChainFunction(function, values, terminal.input, null, null);
+            loop.nextPatches.add(this.emitJump(OpCode.JumpIfFalse, span));
+            this.emitCheckIterationVersion(plan, span);
+            this.emitLoad(plan.source as VariableSymbol, span);
+            this.emitLoad(kept, span);
+            this.emitOp(OpCode.CreateIndexReference, span);
+            this.emitLoad(values[0], span);
+            this.emitOp(OpCode.StoreReferenceDiscard, span);
+            this.emitLoad(kept, span);
+            this.emitInt(1, span);
+            this.emitOp(OpCode.Add, span);
+            this.emitStore(kept, span);
+            this.emitTakeIterationVersion(plan, span);
+            return true;
+        }
+        if (name == "replaceAll") {
+            // source[index] = f(item), checked against changes f made to the List first.
+            String element = terminal.input[0];
+            String result = this.inferChainFunctionResult(function, terminal.input, false);
+            VariableSymbol replacement = this.allocateTemporary("chain-replacement", element);
+            this.emitApplyChainFunction(function, values, terminal.input, element, null);
+            if (TypeAnalysisFacts.requiresNumericRuntimeTypeCheck(result, element)) {
+                this.emitTypeCheck(element, span);
+            }
+            this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(element, result), span);
+            this.emitStore(replacement, span);
+            this.emitCheckIterationVersion(plan, span);
+            this.emitLoad(plan.source as VariableSymbol, span);
+            this.emitLoad(plan.index as VariableSymbol, span);
+            this.emitOp(OpCode.CreateIndexReference, span);
+            this.emitLoad(replacement, span);
+            this.emitOp(OpCode.StoreReferenceDiscard, span);
+            this.emitTakeIterationVersion(plan, span);
+            return true;
+        }
+        return false;
+    }
+
+    fun emitCheckIterationVersion(plan: ChainPlan, span: TextSpan) {
+        this.emitLoad(plan.source as VariableSymbol, span);
+        this.emitLoad(plan.version as VariableSymbol, span);
+        this.emitOp(OpCode.GetIterationCount, span);
+        this.emitOp(OpCode.Pop, span);
+    }
+
+    fun emitTakeIterationVersion(plan: ChainPlan, span: TextSpan) {
+        this.emitLoad(plan.source as VariableSymbol, span);
+        this.emitOp(OpCode.GetIterationVersion, span);
+        this.emitStore(plan.version as VariableSymbol, span);
+    }
+
+    fun emitApplyChainFunction(function: ChainFunction, arguments: List<VariableSymbol>, types: List<String>, resultType: String?, referencePlan: ChainPlan?) {
+        AnonymousFunctionExpressionSyntax? inline = function.inline;
+        if (inline == null) {
+            TextSpan argumentSpan = function.argument.span();
+            this.emitLoad(function.value as VariableSymbol, argumentSpan);
+            for (argument in arguments) {
+                this.emitLoad(argument, argumentSpan);
+            }
+            this.instructions.add(Instruction(OpCode.CallValue, 0, arguments.length, argumentSpan,
+                this.currentModule.source.sourceIndex));
+            // A called value answers Any to the typed tiers; its declared result is checked as `T r = f(x)` checks it.
+            if (resultType != null && resultType != FletTypeFacts.any) {
+                this.emitTypeCheck(resultType as String, argumentSpan);
+            }
+            return;
+        }
+
+        AnonymousFunctionExpressionSyntax lambda = inline as AnonymousFunctionExpressionSyntax;
+        ExpressionSyntax? body = function.inlineBody;
+        Map<String, VariableSymbol> scope = {};
+        Int index = 0;
+        while (index < lambda.parameters.length) {
+            ParameterSyntax parameter = lambda.parameters[index];
+            String name = parameter.identifier.text;
+            if (parameter.isReference() && referencePlan != null) {
+                // `ref s ->`: s is the step's own copy of the element, written back once the body is done, as a C#
+                // binding's ref cell is; the body therefore never holds a reference into the List.
+                VariableSymbol bound = arguments[index].copy();
+                bound.typeName = types[index];
+                bound.inferredTypeName = types[index];
+                scope.set(name, bound);
+                index += 1;
+                continue;
+            }
+            TypeReferenceSyntax? annotation = parameter.type;
+            String type = if (annotation == null) types[index] else this.resolveVisibleTypeName(this.currentModule, (annotation as TypeReferenceSyntax).name());
+            Bool needsCheck = annotation != null && type != types[index] && type != FletTypeFacts.any;
+            Bool assigned = body != null && BytecodeCompiler.isAssignedIn(body as SyntaxNode, name);
+            for (statement in function.prefix) {
+                if (BytecodeCompiler.isAssignedIn(statement, name)) {
+                    assigned = true;
+                }
+            }
+            if (!needsCheck && !assigned) {
+                VariableSymbol bound = arguments[index].copy();
+                bound.typeName = type;
+                bound.inferredTypeName = type;
+                scope.set(name, bound);
+                index += 1;
+                continue;
+            }
+            VariableSymbol copy = this.allocateTemporary("chain-parameter", type);
+            this.emitLoad(arguments[index], parameter.span());
+            if (needsCheck) {
+                this.emitTypeCheck(type, parameter.span());
+            }
+            this.reserveFreshLoopCell(copy, parameter.span(), includeGlobal: true);
+            this.emitStore(copy, parameter.span());
+            VariableSymbol bound = copy.copy();
+            bound.typeName = type;
+            scope.set(name, bound);
+            index += 1;
+        }
+
+        this.scopes.add(scope);
+        List<ExpressionSyntax> deferred = [];
+        this.deferredScopes.add(deferred);
+        TypeReferenceSyntax? returnType = lambda.returnType;
+        String? declared = if (returnType == null) null else this.resolveVisibleTypeName(this.currentModule, (returnType as TypeReferenceSyntax).name());
+        for (statement in function.prefix) {
+            this.compileStatement(statement);
+        }
+        if (body == null) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), lambda.span());
+        } else {
+            this.compileExpression(body as ExpressionSyntax, declared);
+        }
+        if (declared != null && body != null) {
+            ExpressionSyntax returned = body as ExpressionSyntax;
+            this.validateTypeCompatibility(this.inferExpressionType(returned), declared, "return value", "lambda", returned.span());
+            this.emitTypeCheck(declared as String, returned.span());
+        }
+        this.popScope();
+        this.deferredScopes.removeAt(this.deferredScopes.length - 1);
+    }
+
+    static fun isAssignedIn(body: SyntaxNode, name: String): Bool {
+        for (node in body.descendantsAndSelf()) {
+            if (node is AssignmentExpressionSyntax assignment) {
+                if (assignment.identifierToken.text == name) {
+                    return true;
+                }
+            }
+            if (node is ReferenceExpressionSyntax reference) {
+                if (reference.target is NameExpressionSyntax target) {
+                    if (target.identifierToken.text == name) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    fun emitEmptyCollected(collectionType: String, span: TextSpan) {
+        if (FletTypeFacts.isMapType(collectionType)) {
+            this.emitOp(OpCode.CreateMap, 0, span);
+            return;
+        }
+        if (FletTypeFacts.isListType(collectionType)) {
+            this.emitOp(OpCode.CreateList, 0, span);
+            this.tagCreatedListForm(this.encodeRuntimeTypeName(this.currentModule, collectionType));
+            return;
+        }
+        this.tryEmitEmptyElementCollection(collectionType, span);
+    }
+
+    fun emitCollectedAdd(collectionType: String, values: Int, span: TextSpan) {
+        this.emitCollectionMethod(collectionType, if (values == 2) "set" else "add", values, span);
+    }
+
+    fun emitListMethod(member: String, arguments: Int, span: TextSpan) {
+        this.emitCollectionMethod(FletTypeFacts.list, member, arguments, span);
+    }
+
+    fun emitCollectionMethod(collectionType: String, member: String, values: Int, span: TextSpan) {
+        String receiverType = FletTypeFacts.getRuntimeTypeName(collectionType);
+        NativeMemberDescriptor? descriptor = this.host.tryResolveMember(receiverType, member);
+        if (descriptor != null) {
+            NativeFunctionDescriptor? flat = this.host.tryResolveFunction("${(descriptor as NativeMemberDescriptor).moduleName}.\$${receiverType}.${member}");
+            if (flat != null && values + 1 >= (flat as NativeFunctionDescriptor).minimumArguments &&
+                values + 1 <= (flat as NativeFunctionDescriptor).maximumArguments) {
+                this.instructions.add(Instruction(OpCode.CallNative, (flat as NativeFunctionDescriptor).id, values + 1, span,
+                    this.currentModule.source.sourceIndex));
+                return;
+            }
+        }
+        this.instructions.add(Instruction(OpCode.CallNativeMethod, this.addConstant(FletValue.fromString(member)), values,
+            span, this.currentModule.source.sourceIndex));
+    }
 }
 
 // ==== Froglet/Compilation/BytecodeCompiler.cs (nested types) ====
@@ -21696,4 +23341,149 @@ export class ExternLiteral {
         literal.real = value;
         return literal;
     }
+}
+
+// ==== Froglet/Compilation/BytecodeCompiler.IteratorChains.cs (nested types) ====
+
+/// One `.name(arguments)` of a chain.
+class ChainLink {
+    var name: String;
+    var call: CallExpressionSyntax;
+    var member: MemberAccessExpressionSyntax;
+
+    init(name: String, call: CallExpressionSyntax, member: MemberAccessExpressionSyntax) {
+        this.name = name;
+        this.call = call;
+        this.member = member;
+    }
+}
+
+/// IsIteratorSource's out values.
+class ChainSource {
+    var range: CallExpressionSyntax?;
+    var sourceType: String;
+    var items: List<String>;
+
+    init(range: CallExpressionSyntax?, sourceType: String, items: List<String>) {
+        this.range = range;
+        this.sourceType = sourceType;
+        this.items = items;
+    }
+}
+
+/// TryGetOneValueIterable's out values.
+class OneValueIterable {
+    var item: String;
+    var range: CallExpressionSyntax?;
+
+    init(item: String, range: CallExpressionSyntax?) {
+        this.item = item;
+        this.range = range;
+    }
+}
+
+/// TrySplitInlineBody's out values.
+class InlineBody {
+    var prefix: List<StatementSyntax>;
+    var body: ExpressionSyntax?;
+
+    init(prefix: List<StatementSyntax>, body: ExpressionSyntax?) {
+        this.prefix = prefix;
+        this.body = body;
+    }
+}
+
+/// A chain as written: its source, its adapters in order, its terminal when it has one.
+class IteratorChain {
+    var source: ExpressionSyntax;
+    var range: CallExpressionSyntax?;
+    var sourceType: String;
+    var itemTypes: List<String>;
+    var adapters: List<ChainLink>;
+    var terminal: ChainLink?;
+    var outer: CallExpressionSyntax;
+
+    init(source: ExpressionSyntax, range: CallExpressionSyntax?, sourceType: String, itemTypes: List<String>, adapters: List<ChainLink>, terminal: ChainLink?, outer: CallExpressionSyntax) {
+        this.source = source;
+        this.range = range;
+        this.sourceType = sourceType;
+        this.itemTypes = itemTypes;
+        this.adapters = adapters;
+        this.terminal = terminal;
+        this.outer = outer;
+    }
+}
+
+/// How one function argument of a chain is applied to a step.
+class ChainFunction {
+    var argument: ExpressionSyntax;
+    var inline: AnonymousFunctionExpressionSyntax?;
+    var inlineBody: ExpressionSyntax?;
+    var prefix: List<StatementSyntax>;
+    var value: VariableSymbol? = null;
+
+    init(argument: ExpressionSyntax, inline: AnonymousFunctionExpressionSyntax?, inlineBody: ExpressionSyntax?, prefix: List<StatementSyntax>) {
+        this.argument = argument;
+        this.inline = inline;
+        this.inlineBody = inlineBody;
+        this.prefix = prefix;
+    }
+
+    fun isReference(): Bool {
+        AnonymousFunctionExpressionSyntax? lambda = this.inline;
+        if (lambda == null) {
+            return false;
+        }
+        List<ParameterSyntax> parameters = (lambda as AnonymousFunctionExpressionSyntax).parameters;
+        return parameters.length == 1 && parameters[0].isReference();
+    }
+}
+
+/// The checker's view of one stage: what flows in, what flows out. A terminal's result and collected types are
+/// kept here (C#'s PlanTerminal out parameters).
+class ChainStage {
+    var link: ChainLink;
+    var input: List<String>;
+    var output: List<String>;
+    var function: ChainFunction? = null;
+    var innerType: String = "Any";
+    var innerRange: CallExpressionSyntax? = null;
+    var resultType: String = "Any";
+    var collectionType: String = "Any";
+    var count: VariableSymbol? = null;
+    var limit: VariableSymbol? = null;
+    var flag: VariableSymbol? = null;
+    var other: VariableSymbol? = null;
+    var otherVersion: VariableSymbol? = null;
+    var otherIndex: VariableSymbol? = null;
+    var otherEnd: VariableSymbol? = null;
+    var otherStep: VariableSymbol? = null;
+
+    init(link: ChainLink, input: List<String>) {
+        this.link = link;
+        this.input = input;
+        this.output = input;
+    }
+}
+
+class ChainPlan {
+    var chain: IteratorChain;
+    var stages: List<ChainStage>;
+    var terminal: ChainStage?;
+    var resultType: String;
+    var collectionType: String = "Any";
+    var source: VariableSymbol? = null;
+    var index: VariableSymbol? = null;
+    var version: VariableSymbol? = null;
+
+    init(chain: IteratorChain, stages: List<ChainStage>, terminal: ChainStage?, resultType: String) {
+        this.chain = chain;
+        this.stages = stages;
+        this.terminal = terminal;
+        this.resultType = resultType;
+    }
+}
+
+class ChainLoop {
+    var nextPatches: List<Int> = [];
 }

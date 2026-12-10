@@ -160,9 +160,14 @@ internal sealed partial class CFunctionEmitter
     {
         reason = null;
         string kind = ((FletValueKind)instruction.Operand).ToString();
-        if (index + 1 >= typed.EndPoint || _labels.Contains(index + 1) ||
-            module.Instructions[index + 1] is not { OpCode: OpCode.CheckType } check ||
-            CValueModel.TryGetCollectionLayout(module, MemberName(check)) is not { } layout)
+        // The gradual form (`Deque()`, as std.sync's Channel makes its queues) has no check after it: its
+        // elements are any value.
+        bool fusedCheck = index + 1 < typed.EndPoint && !_labels.Contains(index + 1) &&
+            module.Instructions[index + 1] is { OpCode: OpCode.CheckType };
+        CValueModel.CollectionLayout? found = fusedCheck
+            ? CValueModel.TryGetCollectionLayout(module, MemberName(module.Instructions[index + 1]))
+            : instruction.Operand2 == 0 ? CValueModel.TryGetCollectionLayout(module, kind) : null;
+        if (found is not { } layout)
         {
             reason = UnsupportedCollection($"a {kind} whose element type is not known statically, or not held by type");
             return false;
@@ -182,8 +187,10 @@ internal sealed partial class CFunctionEmitter
         // A collection whose type can reach itself carries the mark the cycle collector traces by.
         if (objects?.IsCyclicType(layout.TypeName) == true)
             _body.Append("    ").Append(scratch).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
-        _fused.Add(index + 1);
         ForgetSlot(depth);
+        if (!fusedCheck)
+            return TryStoreOwnedFromScratch(index, depth, scratch, out reason);
+        _fused.Add(index + 1);
         return TryStoreOwnedFromScratch(index + 1, depth, scratch, out reason);
     }
 

@@ -95,6 +95,17 @@ internal sealed partial class CFunctionEmitter
                     .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
                 continue;
             }
+            // An Error parameter is boxed the same way: the cell holds the boxed Error, or the instance it is.
+            if (cellType is null && CValueModel.TryGetCType(module, typed.ParameterTypes[slot]) == CValueModel.ErrorCType)
+            {
+                builder.AppendLine("    {").Append("        FrogletValue boxed = froglet_error_box(").Append(parameter)
+                    .AppendLine(", status);")
+                    .Append("        froglet_cell_assign(").Append(cell).AppendLine(", boxed);")
+                    .AppendLine("        froglet_release(&boxed);")
+                    .AppendLine("    }")
+                    .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+                continue;
+            }
             builder.Append(cellType switch
             {
                 "int64_t" => $"    {cell}->as.i64 = {parameter};\n",
@@ -138,7 +149,13 @@ internal sealed partial class CFunctionEmitter
         // the root buffer are collected, so a host sees no cell outlive the call. Acyclic code never fills the
         // buffer, and pays this one load.
         if (IsEntryPoint && programGlobals)
+        {
             builder.Append(RuntimeErrorDispatch());
+            // A whole program runs what its Futures queued, and its timers, before it returns; a library's host
+            // runs them from its own loop.
+            if (!PrivateLinkage)
+                builder.AppendLine("    flet_futures_settle(status);");
+        }
         if (IsEntryPoint)
         {
             // Error-class instances kept for the Errors made from them go back first: they may close cycles. The
@@ -329,11 +346,13 @@ internal sealed partial class CFunctionEmitter
             {
                 FletCaptureSource.Local when IsCapturedSlot(source.Slot) => CellExpression(source.Slot),
                 FletCaptureSource.Upvalue when source.Slot < _function.Captures.Count => CObjectModel.UpvalueName(source.Slot),
+                FletCaptureSource.Global when programGlobals && (uint)source.Slot < (uint)module.GlobalNames.Count =>
+                    $"froglet_global_cell(&{CTypeNames.GlobalCellName(source.Slot)}, status)",
                 _ => string.Empty
             };
             if (cell.Length == 0)
             {
-                reason = ObjectsUnsupported("a closure capturing a global");
+                reason = ObjectsUnsupported("a closure capturing a global outside a whole program");
                 return false;
             }
             _body.Append("    froglet_closure_capture(").Append(scratch).Append(", ").Append(capture).Append(", ")

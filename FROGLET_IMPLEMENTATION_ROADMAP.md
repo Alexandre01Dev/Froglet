@@ -69,6 +69,7 @@ Two goals frame everything below. Each has an owning thread; work that moves a g
 | Native AOT of the `frog` tool | in progress | `origin/feat/frog-nativeaot` |
 | Packages (`frog`, frogpkg) | done | `3d3978d8`, `fff85eb4`, `a5b410ba`, `e8d03712` |
 | Syntax extensions and lowering | done; package-metadata editing to do | `c57f5593`, `ddb2a70b`, `2e322f8d` |
+| Iterator chains and `->` lambdas | done on VM, IL, C, CCMEL; web except `toSet` (no Set there); flint rule for `=>` waits for flint | `feat/iterator-chains`, `Docs/froglet/iterators.md` |
 | `core.ecs` | done | `728142a1` |
 | Language server | done | `Tools/FrogletLanguageServer`, `ca7f40db`, `5b927d25` |
 | CCMEL / FletVm self-hosting | fixed point done; extensions in progress | `b90ffba6`; `feat/ccmel-next` |
@@ -157,6 +158,10 @@ their number so older references stay readable.
 - done: `core.ecs` as an ordinary package (`728142a1`), identical on the VM, typed IL and native C.
 - to do: shared editing of package metadata (the editors and the language server reading and editing the same
   package manifests the compiler resolves).
+- done (2026-12-10): iterator chains (`map`, `filter`, `take`, `skip`, `takeWhile`, `skipWhile`, `enumerate`, `zip`,
+  `flatMap` and their terminals, plus `retain`, `replaceAll`, `forEach(ref ...)` in place), fused at compile time into
+  one loop with no closure and no allocation; `->` short lambdas with block bodies, `=>` kept as an alias
+  (`Docs/froglet/iterators.md`, SPEC §8.1 and §10). To do: the flint rule that can forbid `=>` once flint is on main.
 
 ### Phase 6: Diagnostics pass — to do
 

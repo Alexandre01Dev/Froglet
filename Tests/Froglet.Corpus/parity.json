@@ -1,0 +1,751 @@
+{
+  "class-value-method-l14": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027PlayerKey.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "collection-l336": {
+    "il": "ok",
+    "c": "refused FLETC1510: The C backend does not emit iterating over \u0027Any\u0027 yet: its lists hold Bool, numbers of any width or a record of them, stored by type. at \u0027sum\u0027, instruction 87 (G\u2026",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l123": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l18": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l187": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l220": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l249": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l299": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l345": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027value\u0027: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l381": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l416": {
+    "il": "ok",
+    "c": "refused FLETC1511: The C backend does not emit the exception region at instruction 41 of \u0027countCleanups\u0027: a jump leaves a try body without LeaveTry, so the interpreter keeps its h\u2026",
+    "web": "refused FLETJS002: Function \u0027countCleanups\u0027: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l446": {
+    "il": "differs at line 1: expected \u0060FLET4000 missing player\u0060, got \u0060status FletIlThrownException\u0060",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027run\u0027: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l477": {
+    "il": "differs at line 1: expected \u0060global FLET4000 window unavailable\u0060, got \u0060status FletIlThrownException\u0060",
+    "c": "ok",
+    "web": "differs at line 1: expected \u0060global FLET4000 window unavailable\u0060, got \u0060status FLET2005\u0060",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l500": {
+    "il": "differs at line 1: expected \u0060true SaveError saves/slot-3.json\u0060, got \u0060status FletIlThrownException\u0060",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l527": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027run\u0027: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l555": {
+    "il": "differs at line 1: expected \u0060FLET4000 connection lost\u0060, got \u0060status FletIlThrownException\u0060",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l581": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l602": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l631": {
+    "il": "differs at line 2: expected \u0060true SaveError saves/slot-2.json\u0060, got \u0060status FLET3004\u0060",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l665": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l695": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS006: A run-time check of the type \u0027SaveError\u0027 is not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l723": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Player.label\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l759": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027run\u0027: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "compilation-l805": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Any\u0027 (stack slot 0); scalars only for now. at \u0027moveRef\u0027, instruction 192 (LoadReference)",
+    "web": "refused FLETJS002: Function \u0027Point.move\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-classes": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Counter.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-collections": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: list slices are not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-control-flow": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-error-handling": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027saveGame\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-functions": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-hello": {
+    "il": "ok",
+    "c": "refused FLETC1511: The C backend does not emit a ref to a global passed as a value or to a function yet. at \u0027$module\u0027, instruction 70 (CallFlet)",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-modules": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-nullability-defaults": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Profile.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-optional-collections": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027loadValue\u0027: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-qualified-modules": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-resource-cleanup": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027loadLevel\u0027: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-source-events": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-structs-static": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Any\u0027 (stack slot 0); scalars only for now. at \u0027translateOriginal\u0027, instruction 112 (LoadReference)",
+    "web": "refused FLETJS002: Function \u0027Vec2.translate\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-type-modules": {
+    "il": "ok",
+    "c": "refused FLETC1511: The C backend does not emit a field write into a struct that is not a variable yet. at \u0027$module\u0027, instruction 13 (CreateObjectFieldReference)",
+    "web": "refused FLETJS002: Function \u0027Player.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "fixture-inheritance": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Entity.describe\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "function-l100": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "function-l125": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "function-l157": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "function-l183": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "function-l211": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "function-l70": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l1025": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Counter.reset\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l1054": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Entity.describe\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l1093": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS006: A run-time check of the type \u0027Entity\u0027 is not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l116": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l1352": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l1382": {
+    "il": "ok",
+    "c": "refused FLETC1510: The C backend does not emit an index reference held across a jump yet: its lists hold Bool, numbers of any width or a record of them, stored by type. at \u0027$modul\u2026",
+    "web": "refused FLETJS006: A run-time check of the type \u0027Optional\u003CInt\u003E\u0027 is not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l1406": {
+    "il": "ok",
+    "c": "refused FLETC1511: The C backend does not emit a struct method called on a struct that is not a variable yet. at \u0027$module\u0027, instruction 9 (CallObjectMethod)",
+    "web": "refused FLETJS002: Function \u0027Point.add\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l1453": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l265": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l631": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Inventory.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l676": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l701": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l735": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l736": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: list slices are not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l737": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l738": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l739": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l911": {
+    "il": "ok",
+    "c": "refused FLETC1511: The C backend does not emit a ref to a global passed as a value or to a function yet. at \u0027$module\u0027, instruction 11 (CallFlet)",
+    "web": "refused FLETJS002: The module\u0027s top-level code: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l963": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Key.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-compilation-l994": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Counter.add\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "il-fallback-classification-l166": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "module-l462": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "project-manifest-l193": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "range-l29": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "type-annotation-l80": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: Function \u0027Profile.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "value-realtime-policy-l49": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: classes and structs are not in the web build yet: use records.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "units-arithmetic": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Length\u0027 (constant of kind Length); scalars only for now. at \u0027$module\u0027, instruction 0 (LoadConstant)",
+    "web": "refused FLETJS002: The module\u0027s top-level code: a constant of kind Length is not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "string-interpolation": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "function-values": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "closures-capture": {
+    "il": "ok",
+    "c": "refused FLETC1511: The C backend does not emit a capture whose variable is not in a frame the unit emits yet. at \u0027$lambda:1\u0027, instruction 83 (LoadUpvalue)",
+    "web": "refused FLETJS002: The module\u0027s top-level code: a closure made in a loop of the module\u0027s top-level code is not in the web build yet: make it in a function.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "named-arguments": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "if-expression": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "child-blocks": {
+    "il": "ok",
+    "c": "refused FLETC1502: The C backend does not emit \u0027AppendChildren\u0027 yet. at \u0027$module\u0027, instruction 4 (AppendChildren)",
+    "web": "refused FLETJS002: The module\u0027s top-level code: the bytecode operation AppendChildren is not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "enums-match": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "result-propagation": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS006: A run-time check of the type \u0027Result\u003CInt, String\u003E\u0027 is not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "records-with": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "collections-stack-set-deque": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "collections-priority-queue": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "collections-persistent": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "collections-sorted": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "for-key-value": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "collections-slot-map": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "stdlib-conversions": {
+    "il": "ok",
+    "c": "differs at line 8: expected \u0060FLET2009 Cannot convert 9.223372036854776E\u002B18 to Int: it is outside the Int range -9223372036854775808..9223372036854775807.\u0060, got \u2026",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "stdlib-collections": {
+    "il": "ok",
+    "c": "refused FLETC1513: The C backend does not emit a Set whose element type is not known statically, or not held by type yet: its collections hold their elements by type, as its lists\u2026",
+    "web": "refused FLETJS001: The module\u0027s top-level code: the native function std.min(1 argument) has no JavaScript implementation in the web build.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "stdlib-assert-panic": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: try and catch are not in the web build yet (an uncaught throw, panic and assert are).",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "stdlib-int-nan": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-ds-list-undo-redo": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-ds-deque-maze-bfs": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-ds-map-set-words": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-ds-priority-queue-routes": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-ds-sorted-map-race": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-ds-slot-map-entities": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-ds-persistent-history": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS002: The module\u0027s top-level code: Set, Deque, PriorityQueue and the sorted and persistent collections are not in the web build yet: use List and Map.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "for-optional-source": {
+    "il": "ok",
+    "c": "ok",
+    "web": "refused FLETJS006: A run-time check of the type \u0027Set\u003CInt\u003E\u0027 is not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "example-workers-move": {
+    "il": "refused FLETIL1407: [FLETIL1407] Called function \u0027main\u0027 is not IL-compatible: Worker.spawn runs on the virtual machine\u0027s worker scheduler, in function \u0027main\u0027.",
+    "c": "refused FLETC1530: The C backend does not run std.workers yet (Worker.spawn in main): its runtime keeps one cell pool, collector and set of counters per thread (FROGLET_RT_WORKERS\u2026",
+    "web": "refused FLETJS002: Function \u0027main\u0027: async functions are not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "refused FLETVM02: Native function \u0027std.Worker\u0027 is not available in this virtual machine. "
+  },
+  "async-await": {
+    "il": "ok",
+    "c": "refused FLETC1510: The C backend does not emit iterating over \u0027Any\u0027 yet: its lists hold Bool, numbers of any width or a record of them, stored by type. at \u0027sum\u0027, instruction 101 (\u2026",
+    "web": "refused FLETJS002: Function \u0027addOne\u0027: async functions are not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "async-ordering": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Result\u003CInt, Error\u003E\u0027 (a parameter of the function value \u0027$lambda:3\u0027); scalars only for now.",
+    "web": "refused FLETJS002: Function \u0027step\u0027: async functions are not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
+  "async-sleep-timers": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Result\u003CVoid, Error\u003E\u0027 (a parameter of the function value \u0027$lambda:2\u0027); scalars only for now.",
+    "web": "refused FLETJS002: Function \u0027tick\u0027: async functions are not in the web build yet.",
+    "ccmel": "ok",
+    "fletvm": "refused FLETVM02: Native function \u0027std.sleep\u0027 is not available in this virtual machine. "
+  },
+  "sync-semaphore-channel": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Deque\u0027 (the field \u0027Semaphore.waiters\u0027); scalars only for now. at \u0027Permit.release\u0027, instruction 31 (CallObjectMethod)",
+    "web": "refused FLETJS002: Function \u0027Permit.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "refused FLETSH04 Error 53 56 2:1 \u0022C:\\\\lf-build\\\\froglet-parity\\\\Tests\\\\Froglet.Corpus\\\\programs\\\\sync-semaphore-channel.flet\u0022 \u0022The host registers 10 generated module pr\u2026",
+    "fletvm": "refused FLETVM02: Native function \u0027std.sleep\u0027 is not available in this virtual machine. "
+  },
+  "actors-supervisor": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Deque\u0027 (the field \u0027Channel.items\u0027); scalars only for now. at \u0027Channel.init\u0027, instruction 162 (CreateObjectFieldReferenc\u2026",
+    "web": "refused FLETJS002: Function \u0027Channel.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "refused FLETSH04 Error 85 126 2:1 \u0022C:\\\\lf-build\\\\froglet-parity\\\\Tests\\\\Froglet.Corpus\\\\programs\\\\actors-supervisor.flet\u0022 \u0022The host registers 10 generated module provid\u2026",
+    "fletvm": "differs at line 1: expected \u0060total 7\u0060, got \u0060#fletvm-error FLET6001: a span (13518, 2) past the end of source 0. (at byte 48218)\u0060"
+  },
+  "streams-pipeline": {
+    "il": "ok",
+    "c": "refused FLETC1501: The C backend has no representation for \u0027Deque\u0027 (the field \u0027Channel.items\u0027); scalars only for now. at \u0027Channel.init\u0027, instruction 156 (CreateObjectFieldReferenc\u2026",
+    "web": "refused FLETJS002: Function \u0027Channel.init\u0027: classes and structs are not in the web build yet: use records.",
+    "ccmel": "refused FLETSH04 Error 66 28 2:1 \u0022C:\\\\lf-build\\\\froglet-parity\\\\Tests\\\\Froglet.Corpus\\\\programs\\\\streams-pipeline.flet\u0022 \u0022The host registers 10 generated module provider\u2026",
+    "fletvm": "differs at line 1: expected \u0060[#2, #4, #6]\u0060, got \u0060#fletvm-error FLET6001: a span (3820, 2) past the end of source 0. (at byte 44290)\u0060"
+  },
+  "workers-channels": {
+    "il": "refused FLETIL1407: [FLETIL1407] Called function \u0027main\u0027 is not IL-compatible: Worker.spawn runs on the virtual machine\u0027s worker scheduler, in function \u0027main\u0027.",
+    "c": "refused FLETC1530: The C backend does not run std.workers yet (Worker.spawn in main): its runtime keeps one cell pool, collector and set of counters per thread (FROGLET_RT_WORKERS\u2026",
+    "web": "refused FLETJS007: Function \u0027producer\u0027: the member \u0027sendBlocking\u0027 of a value whose type is not known when it is compiled is not in the web build yet (give the value a type).",
+    "ccmel": "ok",
+    "fletvm": "refused FLETVM02: Native function \u0027std.Worker\u0027 is not available in this virtual machine. "
+  }
+}

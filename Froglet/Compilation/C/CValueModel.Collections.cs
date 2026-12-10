@@ -103,10 +103,17 @@ internal static partial class CValueModel
                 _ => null
             };
         }
-        if (!FletTypeFacts.TryGetElementCollectionType(typeName, out string collection, out string element) ||
-            typeName == collection)
-        {
+        if (!FletTypeFacts.TryGetElementCollectionType(typeName, out string collection, out string element))
             return null;
+        if (typeName == collection)
+        {
+            // The gradual form (`Deque`, as std.sync's Channel holds its items): its elements are any value,
+            // held as the gradual List holds them. A Set or a SortedSet of any value has no hashing or order
+            // natively yet.
+            if (collection is not (FletTypeFacts.Deque or FletTypeFacts.PriorityQueue or FletTypeFacts.PersistentList
+                    or FletTypeFacts.SlotMap))
+                return null;
+            element = FletTypeFacts.Any + "?";
         }
 
         switch (collection)
