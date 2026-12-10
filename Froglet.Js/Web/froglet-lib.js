@@ -177,6 +177,10 @@ class $R{constructor(d,v){this.d=d;this.v=v}}
 // m its methods by name), f its fields, i its identity. It is compared by identity, as the virtual machine compares it.
 //# O
 class $O{constructor(c){this.c=c;this.f=c.f();this.i=$O.n=($O.n||0)+1}}
+// A struct is a value: copied where the virtual machine's CopyValue copies it, its struct fields with it, under a new
+// identity; any other value is itself.
+//# sv O
+const $sv=x=>{if(!(x instanceof $O)||!x.c.s)return x;const o=Object.create($O.prototype);o.c=x.c;o.f=x.f.map($sv);o.i=$O.n=($O.n||0)+1;return o};
 // A method call through the receiver's class (the method is overridden below the receiver's static type).
 // A list slice l[a:b:s] (a, b, s null when left out), as the virtual machine's SliceList.
 //# ls E tn

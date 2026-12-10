@@ -49,7 +49,7 @@ internal sealed partial class CFunctionEmitter
     {
         StringBuilder builder = new();
         for (int capture = 0; capture < _function.Captures.Count; capture++)
-            builder.Append("FrogletCell *").Append(CObjectModel.UpvalueName(capture)).Append(", ");
+            builder.Append("FROGLET_MAYBE_UNUSED FrogletCell *").Append(CObjectModel.UpvalueName(capture)).Append(", ");
         return builder.ToString();
     }
 

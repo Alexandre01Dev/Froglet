@@ -126,11 +126,19 @@
           "type": "string",
           "enum": [
             "vm",
-            "il"
+            "il",
+            "native",
+            "web"
           ],
           "default": "vm",
           "scope": "resource",
-          "description": "Initially selected mode in the Froglet run action."
+          "description": "Initially selected mode in the Froglet run action.",
+          "enumDescriptions": [
+            "Bytecode VM",
+            "Typed .NET IL",
+            "C backend (frog run --native)",
+            "Web build (frog build --target web)"
+          ]
         },
         "froglet.runner.function": {
           "type": "string",
@@ -437,6 +445,44 @@
                 "minimum": 0,
                 "description": "Instruction budget per execution; 0 means no limit (pause stops a runaway loop).",
                 "default": 0
+              },
+              "backend": {
+                "type": "string",
+                "enum": [
+                  "vm",
+                  "il",
+                  "native",
+                  "web"
+                ],
+                "default": "vm",
+                "enumDescriptions": [
+                  "Bytecode VM, with the debugger (breakpoints, stepping, variables).",
+                  "Typed .NET IL (frog run --il): runs without the debugger.",
+                  "C backend (frog run --native, clang/gcc/cc): runs without the debugger; the build's progress shows while it compiles.",
+                  "Web build (frog build --target web): writes the JavaScript module and runs nothing."
+                ],
+                "description": "Where the program runs. Breakpoints stop the VM only; the other backends run the program through frog."
+              },
+              "profile": {
+                "type": "string",
+                "enum": [
+                  "release",
+                  "dev"
+                ],
+                "default": "release",
+                "description": "Native backend only: release builds at -O2, dev at -O1 (a faster build of slower code)."
+              },
+              "entry": {
+                "type": "string",
+                "description": "IL and native backends: a parameterless function to call after the top-level code (frog run --entry)."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "IL and native backends: the program's own arguments (after --)."
               }
             }
           }
@@ -448,6 +494,14 @@
             "name": "Debug Froglet file",
             "program": "${file}",
             "stopOnEntry": false
+          },
+          {
+            "type": "froglet",
+            "request": "launch",
+            "name": "Run Froglet file (native)",
+            "program": "${file}",
+            "backend": "native",
+            "profile": "release"
           }
         ],
         "configurationSnippets": [
@@ -470,6 +524,52 @@
               "request": "launch",
               "name": "Debug Froglet project",
               "program": "^\"\\${workspaceFolder}/project.pad\""
+            }
+          },
+          {
+            "label": "Froglet: Run the current file on IL",
+            "description": "Run the .flet file in the active editor on the typed .NET IL tier (no breakpoints).",
+            "body": {
+              "type": "froglet",
+              "request": "launch",
+              "name": "Run Froglet file (IL)",
+              "backend": "il",
+              "program": "^\"${file}\""
+            }
+          },
+          {
+            "label": "Froglet: Run the current file natively",
+            "description": "Build the .flet file with the C backend (-O2) and run it (no breakpoints).",
+            "body": {
+              "type": "froglet",
+              "request": "launch",
+              "name": "Run Froglet file (native)",
+              "backend": "native",
+              "profile": "release",
+              "program": "^\"${file}\""
+            }
+          },
+          {
+            "label": "Froglet: Run the current file natively (dev build)",
+            "description": "Build at -O1, faster to compile, and run it (no breakpoints).",
+            "body": {
+              "type": "froglet",
+              "request": "launch",
+              "name": "Run Froglet file (native, dev)",
+              "backend": "native",
+              "profile": "dev",
+              "program": "^\"${file}\""
+            }
+          },
+          {
+            "label": "Froglet: Build the current file for the web",
+            "description": "frog build --target web: the file as a JavaScript module.",
+            "body": {
+              "type": "froglet",
+              "request": "launch",
+              "name": "Build Froglet file (web)",
+              "backend": "web",
+              "program": "^\"${file}\""
             }
           }
         ]

@@ -20,7 +20,7 @@ public sealed record FletWebEvalStep(string? Answer, string? PagePayload);
 
 /// <summary>
 /// The evaluation console of a web app in dev mode (Docs/froglet/web.md, "Dev eval"). The host (the Studio) keeps
-/// one session per running dev build (<c>frog build --target web --dev</c>, <see cref="FletWebCompiler.CompileFile(string, FletHost?, bool)"/>):
+/// one session per running dev build (<c>frog build --target web --dev</c>, <see cref="FletWebCompiler.CompileFile"/>):
 /// <see cref="Prepare"/> compiles a request <c>{id, expr, scope?}</c> in the context of the entry module (or of the
 /// screen or store <c>scope</c> names) with the real compiler, and gives the JavaScript to post to the page on
 /// <see cref="Channel"/>; the page's agent runs it and sends its value back on that channel; <see cref="Complete"/>

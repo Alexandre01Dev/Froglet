@@ -526,7 +526,11 @@ internal sealed class JsFunctionEmitter
             case OpCode.StoreLocal:
                 Statement(Local(instruction.Operand) + "=" + Adjust(Pop(), StorageOf(instruction.Operand)).Code);
                 break;
+            // A struct is copied, as the virtual machine copies it; nothing else is, so a module without structs
+            // emits nothing.
             case OpCode.CopyValue:
+                if (_module.Classes.Any(definition => definition.IsStruct))
+                    Push(Call(_context.Use("sv") + "(" + Pop().Code + ")"));
                 break;
             case OpCode.Duplicate:
             {
@@ -714,7 +718,11 @@ internal sealed class JsFunctionEmitter
                 EmitMakeRecord(pc, instruction);
                 break;
             case OpCode.GetRecordField:
-                Push(new Val(Pop().Operand + ".v[" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + "]", true, false));
+                // A record's struct field is read as a copy (the virtual machine's GetRecordField copies it).
+                if (_module.Classes.Any(definition => definition.IsStruct))
+                    Push(Call(_context.Use("sv") + "(" + Pop().Operand + ".v[" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + "])"));
+                else
+                    Push(new Val(Pop().Operand + ".v[" + instruction.Operand.ToString(CultureInfo.InvariantCulture) + "]", true, false));
                 break;
             case OpCode.UpdateRecordField:
             {

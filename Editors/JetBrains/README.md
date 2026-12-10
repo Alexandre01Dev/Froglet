@@ -161,6 +161,16 @@ that you can answer; the plugin never answers for you and never passes `--allow-
 - An IDE whose runtime has no JCEF shows a message instead of the graph. pond's log is in the IDE log
   (`pond:` lines).
 
+## Run natively, or build for the web
+
+**Run Froglet File** offers VM, IL, Native (C, release), Native (C, dev build, -O1) and Web build. VM and IL run in the
+engine's Core where a `Core/Core.csproj` is above the file; everything else, and VM/IL without Core, runs through the
+Froglet CLI: `frog run <file> --vm|--il|--native [--dev]` or `frog build --target web <file>`. The CLI is the build of
+`Tools/FrogCli` in the froglet checkout holding the file, else `frog` on the PATH, else `~/.frog/bin/frog`. A native
+build (clang at -O2 can take a minute) shows as a background task in the status bar while the program's output goes to
+the Run tool window; cancelling the task stops the build. A project manifest runs from its folder, so frog runs its
+startup entry.
+
 ## Debug a Froglet file
 
 The plugin ships no debug run configuration. Froglet's debugger is a Debug Adapter Protocol server

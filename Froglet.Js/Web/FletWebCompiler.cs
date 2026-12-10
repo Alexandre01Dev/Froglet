@@ -59,27 +59,26 @@ public static partial class FletWebCompiler
     }
 
     /// <summary>
-    /// Compiles the file at <paramref name="path"/>, or its <c>.web.flet</c> variant when there is one beside it.
+    /// Compiles the file at <paramref name="path"/>, or its <c>.web.flet</c> variant when there is one beside it. With
+    /// <paramref name="dev"/>, a dev build: every function, record and enum of the program and the whole runtime are
+    /// kept, and the evaluation console's agent is added (froglet-dev.js, <see cref="FletWebEvalSession"/>). A
+    /// production build has none of it.
     /// </summary>
-    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null) => CompileFile(path, host, dev: false);
-
-    /// <summary>
-    /// <see cref="CompileFile(string, FletHost?)"/>; with <paramref name="dev"/>, a dev build: every function, record
-    /// and enum of the program and the whole runtime are kept, and the evaluation console's agent is added
-    /// (froglet-dev.js, <see cref="FletWebEvalSession"/>). A production build has none of it.
-    /// </summary>
-    public static FletWebCompilationResult CompileFile(string path, FletHost? host, bool dev)
+    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null, string? entryFunction = null,
+        bool dev = false)
     {
         string resolved = FletBuildTargets.ResolveSourceFile(Path.GetFullPath(path), FletBuildTarget.Web);
-        return CompileSource(File.ReadAllText(resolved), resolved, host, dev);
+        return CompileSource(File.ReadAllText(resolved), resolved, host, entryFunction, dev);
     }
 
-    /// <summary>Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from.</summary>
-    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null) =>
-        CompileSource(source, filePath, host, dev: false);
-
-    /// <summary>Compiles Froglet source, as a dev build when <paramref name="dev"/> (see <see cref="CompileFile(string, FletHost?, bool)"/>).</summary>
-    public static FletWebCompilationResult CompileSource(string source, string filePath, FletHost? host, bool dev)
+    /// <summary>
+    /// Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from. The module's top-level
+    /// code runs when it loads, then <paramref name="entryFunction"/> when one is named, as frog run --entry does on
+    /// the virtual machine, IL and native: a function called main is not called otherwise. <paramref name="dev"/>: see
+    /// <see cref="CompileFile"/>.
+    /// </summary>
+    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null,
+        string? entryFunction = null, bool dev = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         host ??= CreateHost();
@@ -87,7 +86,8 @@ public static partial class FletWebCompiler
         FletCompilationResult compiled = compilation.Compile(host);
         if (!compiled.IsSuccess)
             return new FletWebCompilationResult(null, compiled.Diagnostics, [], filePath);
-        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree) { Dev = dev }.Emit(compiled.Diagnostics);
+        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree, entryFunction)
+            { Dev = dev }.Emit(compiled.Diagnostics);
         return new FletWebCompilationResult(emitted.JavaScript, emitted.Diagnostics, emitted.Exports, emitted.SourcePath)
         {
             StringConstants = emitted.StringConstants,
@@ -98,11 +98,11 @@ public static partial class FletWebCompiler
         };
     }
 
-    private sealed partial class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree)
+    private sealed partial class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree, string? entryFunction = null)
     {
         private readonly List<Diagnostic> _diagnostics = [];
 
-        /// <summary>A dev build: see <see cref="CompileFile(string, FletHost?, bool)"/>.</summary>
+        /// <summary>A dev build: see <see cref="CompileFile"/>.</summary>
         public bool Dev { get; init; }
 
         public FletWebCompilationResult Emit(IReadOnlyList<Diagnostic> compilerDiagnostics)
@@ -250,6 +250,18 @@ public static partial class FletWebCompiler
                 output.Append(DevAgent(usesDom));
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
+            if (entryFunction is not null)
+            {
+                int entry = module.Functions.ToList().FindIndex(function => function.Name == entryFunction);
+                if (entry < 0 || !typed.ContainsKey(entry) || module.Functions[entry].ParameterCount != 0 ||
+                    module.Functions[entry].Captures.Count != 0)
+                {
+                    Report("FLETJS002", $"--entry names '{entryFunction}', which is not a function of this module " +
+                        "that takes no parameters.", 0, 0);
+                    return Failed();
+                }
+                output.Append(JsFunctionEmitter.FunctionName(entry)).Append("();\n");
+            }
             // A page's script (std.dom) hands the page runtime its table of listeners: the host's messages reach the
             // script's onMessage listener through it (froglet-page.js).
             if (usesDom)
@@ -306,6 +318,7 @@ public static partial class FletWebCompiler
                     .Append("={n:").Append(JsText.Quote(module.GetDisplayTypeName(definition.Name)))
                     .Append(",a:new Set([").Append(string.Join(',', names.Select(JsText.Quote))).Append("])")
                     .Append(",f:()=>[").Append(string.Join(',', defaults)).Append(']')
+                    .Append(definition.IsStruct ? ",s:true" : "")
                     .Append(",m:{").Append(string.Join(',', methods)).Append('}')
                     .Append(Dev ? DevFieldNames(definition.Fields.Select(field => field.Name)) : "").Append("};\n");
             }
