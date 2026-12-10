@@ -1,135 +1,129 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref};
+import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/17-errors"]}>
-        <p>
-            A test is code that runs other code and fails when it does not do what it should. Froglet has no test
-            framework to install: <code>frog test</code> finds the tests of a project, runs each one alone, and says
-            which failed. This chapter writes tests for a small module, shows what a failure looks like, and then
-            what <code>frog test</code> does exactly, so that nothing about it is magic.
-        </p>
+        <Lead>
+            You run your program, read what it prints, and decide that it works. A test does that reading for you,
+            every time you ask. Froglet has no framework to install: <code>frog test</code> finds the tests of a
+            project, runs each one alone, and says which failed.
+        </Lead>
 
-        <h2>A module and its test file</h2>
+        <h2>A test is a function that does not throw</h2>
         <p>
-            The module below counts the words of a text. The program uses it, and a second file, whose name ends
-            in <code>_test.flet</code>, checks it:
+            The module below counts the words of a text. The program uses it, and a second file, whose name ends in <code>_test.flet</code>, checks it.
         </p>
         <Example id="book/18-testing/words"/>
         <p>
-            <code>frog run</code> runs <code>main.flet</code> only; the test file is not part of the program. To run
-            the tests, put the three files in a project (a folder with a <code>project.pad</code>,
-            see <Xref page="book/01-hello">Hello, project</Xref>) and run:
+            <code>frog run</code> runs <code>main.flet</code> only: the test file is not part of the program. Put the
+            three files in a project (a folder with a <code>project.pad</code>, as in <Xref page="book/01-hello">chapter 1</Xref>) and run the tests.
         </p>
         <Code text={"frog test"}/>
         <Code text={"ok    words_test.flet › testEmpty (40 ms)\nok    words_test.flet › testTwoWords (1 ms)\nok    words_test.flet › testExtraSpaces (1 ms)\n3 tests passed\n  1 file · 493 ms"}/>
-        <p>The rules are short:</p>
-        <ul>
-            <li>A <Term id="test">test</Term> file is any file of the project whose name ends in <code>_test.flet</code>, in any folder.</li>
-            <li>In a test file, every top-level function whose name starts with <code>test</code> and that takes no
-                parameter is a test: <code>test</code>, <code>testEmpty</code> and <code>test_empty</code> all are.</li>
-            <li>A test passes when it returns, and fails when it throws. Nothing else counts: there is no result to
-                return and no special assertion type.</li>
-            <li>A test file imports the module it tests like any other file, so it sees only what the module
-                exports. Test a module through its exported functions.</li>
-        </ul>
-
-        <h2>assert and panic</h2>
         <p>
-            Two standard functions make a test fail. <code>assert(condition, message)</code> does nothing when the
-            condition is true, and throws the runtime error <code>FLET2011</code> with the message when it is false; the
-            message is optional ("Assertion failed") and is computed only when the assertion fails, so an
-            interpolated message costs nothing while it holds. <code>panic(message)</code> always throws, with the
-            code <code>FLET2010</code>. Both work in any program, not only in tests: an assertion states something the
-            code relies on, and stops the program when it is false.
+            A <Term id="test">test</Term> file is any file of the project whose name ends in <code>_test.flet</code>, in
+            any folder. In it, every top-level function that takes no parameter and whose name starts with <code>test</code> is a test: <code>test</code>, <code>testEmpty</code> and <code>test_empty</code> all are.
+        </p>
+        <p>
+            A test passes when it returns, and fails when it throws. Nothing else counts: there is no result to return
+            and no special assertion type. A test file imports the module it tests like any other file, so it sees only
+            what the module exports.
+        </p>
+        <Margin kind="rust">
+            <code>cargo test</code> is <code>frog test</code>. The tests live in their own <code>_test.flet</code> files, not in a module inside the code they test, so they go through its exported functions.
+        </Margin>
+
+        <h2>assert says what must be true</h2>
+        <p>
+            <code>assert(condition, message)</code> does nothing when the condition is true, and throws the runtime
+            error <code>FLET2011</code> with the message when it is false. <code>panic(message)</code> always throws,
+            with the code <code>FLET2010</code>. Both work in any program, not only in tests.
         </p>
         <Example id="book/18-testing/assert"/>
         <p>
-            The condition must be a <code>Bool</code>: <code>assert(list.length)</code> is refused, because Froglet has
-            no truthiness here. Assertions are always checked; no build mode removes them.
+            The message is optional ("Assertion failed"), and computed only when the assertion fails, so an
+            interpolated message costs nothing while it holds. The condition must be a <code>Bool</code>: <code>assert(list.length)</code> is refused, as Froglet has no truthiness here. No build mode removes
+            an assertion.
         </p>
-        <Note>
-            The test files that <code>frog new</code> writes define a small helper of their own, <code>expect(actual,
-            expected)</code>, which throws a string when the two values differ. Throwing anything fails a test, so
-            either style works; <code>assert</code> needs no helper and reports a code.
-        </Note>
+        <Margin kind="style">
+            The test files that <code>frog new</code> writes define a small helper, <code>expect(actual, expected)</code>, which throws a string when the two differ. Throwing anything fails a test, so either style
+            works; <code>assert</code> needs no helper and reports a code.
+        </Margin>
 
-        <h2>A failing test</h2>
+        <h2>A failure says where</h2>
         <p>
             Change the last test to expect 3 words instead of 2, and run <code>frog test</code> again. The failing test
-            shows the error, where it was thrown, and the end of the run says how many failed. The command ends with
-            exit code 1, which is what a continuous integration server looks at:
+            shows the error and where it was thrown, and the run ends with exit code 1, which is what a continuous
+            integration server looks at.
         </p>
         <Code text={"ok    words_test.flet › testEmpty (33 ms)\nok    words_test.flet › testTwoWords (1 ms)\nFAIL  words_test.flet › testExtraSpaces\n      error FLET2011: got 2\n         --> words_test.flet:12:5\n         |\n      12 |     assert(countWords(\"  a  b \") == 3, \"got \${countWords(\"  a  b \")}\")\n         |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nerror: 1 of 3 tests failed"}/>
         <p>
-            What a test prints is shown only when it fails, under <code>printed:</code>, so a passing run stays quiet
-            and a failing one comes with its traces:
+            What a test prints is shown only when it fails, under <code>printed:</code>. A passing run stays quiet, and
+            a failing one comes with its traces.
         </p>
         <Code text={"FAIL  words_test.flet › testSpaces\n      error FLET2011: got 2\n      …\n      printed:\n        checking leading spaces"}/>
 
         <h2>Testing that something fails</h2>
         <p>
-            A test of an error calls the code inside <code>try</code> and checks the code of what it caught. A function
-            value (<Xref page="book/12-lambdas">Closures and function values</Xref>) lets one helper serve every
-            such test. The program below is also what <code>frog test</code> does, written by hand: call each test,
-            catch what it throws, count the failures.
+            A test of an error calls the code inside a <code>try</code> and checks the code of what it caught. A
+            function value (<Xref page="book/12-lambdas">chapter 12</Xref>) lets one helper serve every such test.
         </p>
         <Example id="book/18-testing/runner"/>
-        <ul>
-            <li><code>expectError</code> returns as soon as the right error is caught. If <code>action</code> returns
-                normally, the <code>panic</code> after the <code>try</code> fails the test.</li>
-            <li>A caught error has a <code>code</code> and a <code>message</code> (<Xref page="book/17-errors">Errors,
-                try and catch</Xref>), which is what a test compares.</li>
-        </ul>
-
-        <h2>What frog test does</h2>
-        <ul>
-            <li>Without arguments it finds every <code>*_test.flet</code> of the project, sorted by path. It skips hidden
-                folders (<code>.frog</code>, <code>.git</code>), <code>bin</code>, <code>obj</code> and <code>node_modules</code>. With
-                arguments, it runs the files and folders named, as
-                in <code>frog test words_test.flet</code>.</li>
-            <li>Each test runs on a fresh virtual machine, after the top-level code of its file. Tests share nothing,
-                so their order does not matter and one test cannot break another.</li>
-            <li>A test file without any <code>test…</code> function is one test, named <code>(top-level code)</code>:
-                it passes if its top-level code runs to the end.</li>
-            <li>A function named <code>test…</code> that takes parameters is not run, with a
-                warning: <code>testWith takes parameters: a test takes none, so it was not run.</code></li>
-            <li>Each test has an instruction budget of 1,000,000,000 (<code>--max-instructions</code> changes it), so a
-                loop that never ends fails with <code>FLET5001</code> instead of hanging the run.</li>
-            <li>A test that starts an HTTP server gets a free port, and the server is stopped after the test.</li>
-            <li>The exit code is 0 when every test passed, 1 when one failed or a test file does not compile.</li>
-        </ul>
-        <Warning>
-            A test file that does not compile fails the whole run before any test starts
-            (<code>FAIL words_test.flet does not compile</code>), even if the error is in the module it imports. The
-            command <code>frog check</code> compiles the test files too, so it finds these first.
-        </Warning>
         <p>
-            In VS Code, a test file is run and debugged like any program: breakpoints, stepping and the variables
-            of each frame (<Xref page="tools/editors/debugger">the debugger</Xref>).
+            Notice two things. <code>expectError</code> returns as soon as the right error is caught; if the action
+            returns normally, the <code>panic</code> after the <code>try</code> fails the test. And the loop at the end
+            is what <code>frog test</code> does, written by hand: call each test, catch what it throws, count the
+            failures.
+        </p>
+
+        <h2>Each test runs alone</h2>
+        <p>
+            Each test runs on a fresh virtual machine, after the top-level code of its file. Tests share nothing, so
+            their order does not matter and one test cannot break another.
+        </p>
+        <Margin kind="hood">
+            Each test has an instruction budget of 1,000,000,000 (<code>--max-instructions</code> changes it), so a
+            loop that never ends fails with <code>FLET5001</code> instead of hanging the run. A test that starts an
+            HTTP server gets a free port, and the server is stopped after the test.
+        </Margin>
+        <p>
+            Without arguments, <code>frog test</code> finds every <code>*_test.flet</code> of the project, sorted by
+            path, skipping hidden folders (<code>.frog</code>, <code>.git</code>), <code>bin</code>, <code>obj</code> and <code>node_modules</code>. With arguments, it runs the files and folders named, as in <code>frog test words_test.flet</code>.
+        </p>
+        <p>
+            A test file without any <code>test…</code> function is one test, named <code>(top-level code)</code>, which
+            passes if its top-level code runs to the end. A <code>test…</code> function that takes parameters is not
+            run, with a warning: <code>testWith takes parameters: a test takes none, so it was not run.</code>
+        </p>
+        <p>
+            The exit code is 0 when every test passed, and 1 when one failed or a test file does not compile. A test
+            file that does not compile fails the whole run before any test starts (<code>FAIL words_test.flet does not compile</code>), even if the error is in the module it imports. The command <code>frog check</code> compiles
+            the test files too, so it finds these first.
+        </p>
+        <p>
+            In VS Code, a test file is run and debugged like any program, with breakpoints, stepping and the variables
+            of each frame (<Xref page="tools/editors/debugger">the debugger</Xref>). Every option is in <Xref page="tools/frog/test">frog test</Xref>, and more examples in <Xref page="notes/testing">By Example: testing</Xref>.
         </p>
 
         <h2>Where tests go</h2>
         <p>
-            A small project keeps each test file beside its module, as <code>frog new</code> does
-            (<code>greeting.flet</code> and <code>greeting_test.flet</code>). A larger one puts them in
-            a <code>tests</code> folder and sets <code>sources</code> in its manifest, so that tests import modules by
-            the same paths as the program (<Xref page="book/19-modules-and-projects">Projects, packages and visibility</Xref>).
-            Keep the logic in functions that take values and return values; such functions are tested with one call
-            each, which is how the next chapter builds its tool.
+            A small project keeps each test file beside its module, as <code>frog new</code> does: <code>greeting.flet</code> and <code>greeting_test.flet</code>. A larger one puts them in a <code>tests</code> folder and sets <code>sources</code> in its manifest, so that tests import modules by the same paths as the program (<Xref page="book/19-modules-and-projects">chapter 19</Xref>).
+        </p>
+        <p>
+            Keep the logic in functions that take values and return values. Such a function is tested with one call.
         </p>
 
-        <h2>What you learned</h2>
-        <ul>
-            <li><code>frog test</code> runs the functions named <code>test…</code> of every <code>*_test.flet</code>; a test fails when it throws.</li>
-            <li><code>assert(condition, message)</code> throws <code>FLET2011</code>, <code>panic(message)</code> throws <code>FLET2010</code>.</li>
-            <li>Each test runs alone, on a fresh VM, under a budget; what it printed is shown when it fails.</li>
-            <li>An expected error is tested with <code>try</code> and its <code>code</code>.</li>
-        </ul>
-        <p>
-            Reference: <Xref page="tools/frog/test">frog test</Xref>, which lists every option. More examples
-            in <Xref page="notes/testing">By Example: testing</Xref>.
-        </p>
+        <Recap>
+            <ul>
+                <li><code>frog test</code> runs the <code>test…</code> functions of every <code>*_test.flet</code> file; a test fails when it throws.</li>
+                <li><code>assert(condition, message)</code> throws <code>FLET2011</code>, and <code>panic(message)</code> throws <code>FLET2010</code>.</li>
+                <li>Each test runs alone, on a fresh virtual machine, under a budget.</li>
+                <li>What a test printed is shown only when it fails.</li>
+                <li>An expected error is tested with a <code>try</code> and its <code>code</code>.</li>
+            </ul>
+            <Try>Add a test to <code>words_test.flet</code> that checks a text of one word with no spaces around it.</Try>
+        </Recap>
     </Page>;
 }
