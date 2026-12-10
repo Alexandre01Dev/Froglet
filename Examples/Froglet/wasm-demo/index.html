@@ -16,8 +16,21 @@
   td, th { padding: 4px 14px; text-align: left; border-bottom: 1px solid #262b36; }
   td.t { font-variant-numeric: tabular-nums; font-weight: 600; }
   canvas { background: #151820; border-radius: 8px; display: block; }
+  .page { display: flex; gap: 24px; align-items: flex-start; }
+  .left { flex: 0 0 auto; }
+  .right { flex: 1 1 auto; min-width: 420px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 0; }
+  .tabs button { border-radius: 6px 6px 0 0; padding: 6px 14px; border-bottom: none; color: #9aa0a6; }
+  .tabs button.on { background: #151820; color: #e6e6e6; border-color: #5b8def; }
+  .info { color: #9aa0a6; font-size: 13px; padding: 8px 12px; background: #151820; border-left: 1px solid #3a3f4b; border-right: 1px solid #3a3f4b; }
+  pre.code { margin: 0; background: #151820; border: 1px solid #3a3f4b; border-top: none; border-radius: 0 0 8px 8px; padding: 12px 14px;
+    font: 12.5px/1.45 ui-monospace, Consolas, monospace; height: calc(100vh - 150px); min-height: 500px; overflow: auto; white-space: pre; color: #cfd3da; }
+  .kw { color: #c792ea; } .cm { color: #6a737d; font-style: italic; } .nb { color: #f78c6c; } .ty { color: #82aaff; }
+  .compute { color: #0f1115; background: #ffcb6b; border-radius: 3px; padding: 0 3px; font-weight: 700; }
+  .op { color: #89ddff; } .ctl { color: #c792ea; font-weight: 600; } .fn { color: #ffcb6b; font-weight: 700; } .off { color: #6a737d; }
   #status { color: #9aa0a6; }
 </style>
+<div class="page"><div class="left">
 <h1>Froglet&nbsp;: <code>compute fun</code> compilé en WebAssembly</h1>
 <p>Layout par forces d'un graphe de <b id="n">2000</b> nœuds (répulsion O(n²) + ressorts). Le même code Froglet
 tourne soit en JS (<code>layoutJs</code>), soit en WebAssembly (<code>compute fun layout</code>). Chaque bouton
@@ -36,6 +49,18 @@ repart du même graphe, lance les rounds et mesure le temps.</p>
   <tr><td>gain</td><td class="t" id="gain">–</td><td id="same">–</td></tr>
 </table>
 <canvas id="c" width="760" height="560"></canvas>
+</div>
+<div class="right">
+  <div class="tabs">
+    <button id="t-wat" class="on">WebAssembly (WAT)</button>
+    <button id="t-hex">Octets .wasm</button>
+    <button id="t-flet">Source Froglet</button>
+    <button id="t-js">JS généré</button>
+  </div>
+  <div class="info" id="info"></div>
+  <pre class="code" id="code"></pre>
+</div>
+</div>
 <script type="module">
 import * as g from './graph.js';
 const $ = id => document.getElementById(id);
@@ -80,5 +105,6 @@ function run(kind) {
 $('js').onclick = () => run('js');
 $('wasm').onclick = () => run('wasm');
 g.reset(+$('nodes').value); draw('#888');
+import('./panel.mjs');
 </script>
 </html>
