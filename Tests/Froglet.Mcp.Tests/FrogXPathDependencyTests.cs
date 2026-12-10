@@ -14,6 +14,9 @@ public sealed class FrogXPathDependencyTests : IDisposable
 
     private readonly TestFolder _folder = new();
 
+    /// <summary>The folder registry every frog run of the test uses, when one is set.</summary>
+    private string? _registry;
+
     public void Dispose() => _folder.Dispose();
 
     [Fact(Timeout = Timeout)]
@@ -127,6 +130,45 @@ public sealed class FrogXPathDependencyTests : IDisposable
         Assert.Contains("0.0.0-path", publish.Output + publish.Error);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task APackageWithASourcesFolderIsPackedFromItAndInstallsFromTheRegistry()
+    {
+        _registry = _folder.Full("registry");
+        Directory.CreateDirectory(_registry);
+        _folder.Write("greet/project.pad", """
+            project frogs.greet {
+                version = "0.1.0"
+                froglet = "0.1"
+                description = "Greets"
+                license = "MIT"
+                include std
+                sources = "src"
+            }
+            """);
+        _folder.Write("greet/LICENSE", "MIT");
+        _folder.Write("greet/src/greet.flet", "import frogs.greet.words.{word};\nexport fun hello(name: String): String {\n    return word() + \" \" + name;\n}\n");
+        _folder.Write("greet/src/greet/words.flet", "export fun word(): String {\n    return \"hello\";\n}\n");
+
+        FrogRun dry = await Frog("greet", "publish", "--dry-run");
+        ExpectExit(0, dry);
+        Assert.Contains("src/greet.flet", dry.Output);
+        ExpectExit(0, await Frog("greet", "publish", "--registry", _registry, "--no-sign"));
+
+        _folder.Write("app/project.pad", """
+            project {
+                include std
+                dependencies {
+                    frogs.greet = "^0.1.0"
+                }
+            }
+            """);
+        _folder.Write("app/main.flet", "import frogs.greet.{hello};\nprint(hello(\"frog\"));\n");
+        ExpectExit(0, await Frog("app", "install"));
+        FrogRun run = await Frog("app", "run", "main.flet");
+        ExpectExit(0, run);
+        Assert.Contains("hello frog", run.Output);
+    }
+
     private static void ExpectExit(int expected, FrogRun run) =>
         Assert.True(run.ExitCode == expected,
             $"frog {run.Arguments} exited with {run.ExitCode}, expected {expected}.\n" +
@@ -153,6 +195,8 @@ public sealed class FrogXPathDependencyTests : IDisposable
             start.ArgumentList.Add(argument);
         start.ArgumentList.Add("--plain");
         start.Environment["FROG_HOME"] = _folder.Full("frog-home");
+        if (_registry is not null)
+            start.Environment["FROG_REGISTRY"] = _registry;
 
         using Process frog = Process.Start(start)!;
         frog.StandardInput.Close();

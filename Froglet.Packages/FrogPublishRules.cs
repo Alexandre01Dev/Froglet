@@ -28,7 +28,7 @@ public static class FrogPublishRules
     /// arguments and returning <c>Int</c> or nothing: read with the parser, so a broken command is refused at
     /// publish rather than at someone's install.
     /// </summary>
-    public static void ValidateCommands(FletPackageMetadata package, byte[] archive)
+    public static void ValidateCommands(FletPackageMetadata package, byte[] archive, string sourcesPrefix = "")
     {
         string name = package.Name ?? "the package";
         if (package.Commands.Count == 0)
@@ -36,9 +36,9 @@ public static class FrogPublishRules
         string shortName = FletPackageNaming.ShortName(name);
         foreach (FletPackageCommand command in package.Commands)
         {
-            string path = command.ModulePath.Length == 0
+            string path = sourcesPrefix + (command.ModulePath.Length == 0
                 ? shortName + ".flet"
-                : shortName + "/" + command.ModulePath.Replace('.', '/') + ".flet";
+                : shortName + "/" + command.ModulePath.Replace('.', '/') + ".flet");
             string? source = FrogArchive.TryReadEntryText(archive, path, 4 << 20);
             if (source is null)
             {
