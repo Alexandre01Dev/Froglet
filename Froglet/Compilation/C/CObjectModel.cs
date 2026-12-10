@@ -1368,7 +1368,28 @@ internal sealed partial class CObjectModel
             box = $"{returnCType}_box(result, status)";
         if (box == "?" && returnCType == CValueModel.ErrorCType)
             box = "froglet_error_box(result, status)";
-        if (box == "?" || CValueModel.TryGetByValueRecord(_module, typed.ReturnType) >= 0)
+        // A record of scalars comes back by value: a new cell holding its fields, as the virtual machine's record.
+        int returnRecord = CValueModel.TryGetByValueRecord(_module, typed.ReturnType);
+        if (returnRecord >= 0)
+        {
+            string cellType = CValueModel.RecordCellName(returnRecord);
+            body.Append("    ").Append(CValueModel.RecordValueName(returnRecord)).Append(" result = ").Append(call).AppendLine(";");
+            body.AppendLine("    if (status->code != NULL)");
+            body.AppendLine("        return froglet_null();");
+            body.Append("    FrogletValue boxed = froglet_record_new_bare(&")
+                .Append(CValueModel.RecordDefinitionName(returnRecord)).AppendLine(", status);");
+            body.AppendLine("    if (status->code != NULL)");
+            body.AppendLine("        return froglet_null();");
+            for (int field = 0; field < _module.Records[returnRecord].Fields.Count; field++)
+                body.Append("    ((").Append(cellType).Append(" *)froglet_as_record(boxed))->")
+                    .Append(CValueModel.RecordFieldName(field)).Append(" = result.")
+                    .Append(CValueModel.RecordFieldName(field)).AppendLine(";");
+            body.AppendLine("    return boxed;");
+            body.AppendLine("}");
+            builder.Append(body);
+            goto afterInvoke;
+        }
+        if (box == "?" || returnRecord >= 0)
         {
             reason = FletCFallbackReason.UnsupportedType(typed.ReturnType.DisplayName,
                 $"the result of the function value '{function.Name}'");
@@ -1387,6 +1408,7 @@ internal sealed partial class CObjectModel
         body.AppendLine("}");
         builder.Append(body);
 
+        afterInvoke:
         // The typed entry, where the function's own signature has one: the body with its cells.
         string typedEntry = "NULL";
         if (TryGetTypedSignature(_module, SignatureText(function)) is { } signature &&

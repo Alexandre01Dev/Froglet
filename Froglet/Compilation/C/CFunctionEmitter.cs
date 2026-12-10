@@ -2553,6 +2553,23 @@ internal sealed partial class CFunctionEmitter(
         _body.AppendLine("    }");
     }
 
+    /// <summary>
+    /// Whether two spellings name one type: records written by their display name on one side and by their runtime
+    /// key (`record:23:41Doc.in.engine`, between the control characters U+001F and U+001E) or through a module
+    /// alias (`nm.NodeCall`) on the other. Every name that resolves to a record is replaced by that record's index,
+    /// so two records of one name in two modules stay two types.
+    /// </summary>
+    private bool SameTypeIgnoringRecordKeys(string left, string right)
+    {
+        string Normalize(string name) =>
+            System.Text.RegularExpressions.Regex.Replace(name.Replace(" ", "", StringComparison.Ordinal),
+                @"\x1F?record:\d+:\d+\x1E?[A-Za-z_][A-Za-z0-9_.]*|[A-Za-z_][A-Za-z0-9_.]*",
+                match => CValueModel.TryResolveRecordId(module, match.Value, out int record)
+                    ? $"#record{record}"
+                    : match.Value);
+        return string.Equals(Normalize(left), Normalize(right), StringComparison.Ordinal);
+    }
+
     private bool TryEmitTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2577,7 +2594,12 @@ internal sealed partial class CFunctionEmitter(
              sourceType.DynamicTypeName is { } staticName && !staticName.EndsWith('?') &&
              (CValueModel.TryGetListElement(module, staticName) is not null ||
               CValueModel.TryGetMapLayout(module, staticName) is not null) &&
-             module.GetDisplayTypeName(staticName) == module.GetDisplayTypeName(expectedName[..^1])))
+             module.GetDisplayTypeName(staticName) == module.GetDisplayTypeName(expectedName[..^1]) ||
+             // The same nullable collection type under its two spellings (`Map<String, Doc>?`, read from a field,
+             // against the contract `Map<String, record:23:41Doc.in.engine>?`): null or the same collection.
+             sourceType.DynamicTypeName is { Length: > 1 } nullableName && nullableName.EndsWith('?') &&
+             (FletTypeFacts.IsListType(nullableName[..^1]) || FletTypeFacts.IsMapType(nullableName[..^1])) &&
+             SameTypeIgnoringRecordKeys(nullableName, expectedName)))
         {
             if (!TryPeek(state, depth - 1, out string? nullValue, out reason))
                 return false;
@@ -2605,7 +2627,8 @@ internal sealed partial class CFunctionEmitter(
                 CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList) &&
                 // The same list type, whichever spelling of its element each side carries (`Diag`, the runtime key
                 // `record:2:2Diag`): a list of references is one C type for every element type.
-                (!nullableSource || module.GetDisplayTypeName(sourceName![..^1]) == module.GetDisplayTypeName(expectedName)))
+                (!nullableSource || module.GetDisplayTypeName(sourceName![..^1]) == module.GetDisplayTypeName(expectedName) ||
+                 SameTypeIgnoringRecordKeys(sourceName![..^1], expectedName)))
             {
                 if (nullableSource)
                 {
@@ -2617,7 +2640,7 @@ internal sealed partial class CFunctionEmitter(
             }
             if (sourceList is not null || !IsDynamicValue(sourceType))
             {
-                reason = UnsupportedList($"a runtime check against '{expectedName}'");
+                reason = UnsupportedList($"a runtime check against '{expectedName}' of a '{sourceType.DisplayName}'");
                 return false;
             }
         }
@@ -2658,7 +2681,8 @@ internal sealed partial class CFunctionEmitter(
         {
             if (checkTable(expectedName) is not { } table)
             {
-                reason = FletCFallbackReason.UnsupportedType(expectedName, "runtime type check");
+                reason = FletCFallbackReason.UnsupportedType(expectedName,
+                    $"runtime type check of a '{sourceType.DisplayName}'");
                 return false;
             }
 

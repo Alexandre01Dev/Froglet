@@ -372,6 +372,7 @@ internal sealed class CLibraryWriter
             return FletCLibrary.Failed(_name, compiled.FailureReason! with
             {
                 Message = compiled.FailureReason!.Message +
+                    (compiled.FailureReason!.Where is { } stoppedAt ? $" At {stoppedAt}." : "") +
                     $" (while compiling the library's functions {names} natively; frog run --native refuses the same)"
             });
         }
