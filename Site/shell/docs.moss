@@ -172,8 +172,8 @@ style topbarInner {
     wrap: wrap
     align: center
     gap: 24px
-    @xs { padding: 12px 18px; gap: 14px }
-    @md { padding: 14px 32px; gap: 24px }
+    @xs { padding: 10px 16px; gap: 10px; wrap: nowrap }
+    @md { padding: 14px 32px; gap: 24px; wrap: wrap }
 }
 
 style brand {
@@ -184,7 +184,10 @@ style brand {
     font-family: displayFont
     font-size: 22px
     font-weight: 600
+    flex: none
     :hover { color: ink }
+    @xs { font-size: 20px }
+    @md { font-size: 22px }
 }
 
 style brandMark {
@@ -210,8 +213,8 @@ style doors {
     wrap: wrap
     gap: 20px
     font-size: 17px
-    @xs { gap: 14px; font-size: 16px }
-    @md { gap: 20px; font-size: 17px }
+    @xs { display: none }
+    @md { display: flex; gap: 20px; font-size: 17px }
 }
 
 style door {
@@ -240,8 +243,8 @@ style search {
     min-width: 220px
     color: muted2
     font-size: 15px
-    @xs { min-width: 0; width: 100% }
-    @md { min-width: 220px; width: auto }
+    @xs { min-width: 0; width: auto; flex: 1 1 auto; padding: 4px 12px }
+    @md { min-width: 220px; width: auto; flex: none; padding: 6px 16px }
 }
 
 style searchInput {
@@ -258,6 +261,52 @@ style searchInput {
 style version {
     font: 13px 1.4 monoFont
     color: muted
+    @xs { display: none }
+    @md { display: inline }
+}
+
+// The menu of a narrow screen: a <details> (it opens without a script); its list drops under the bar.
+style menu {
+    position: relative
+    flex: none
+    display: none
+    @xs { display: block }
+}
+
+style menuButton {
+    display: block
+    padding: 6px 12px
+    border: 1px solid ruleStrong
+    radius: 999px
+    background: paperLight
+    color: ink
+    font-size: 15px
+    cursor: pointer
+}
+
+style menuList {
+    position: absolute
+    right: 0
+    top: 46px
+    z-index: 20
+    display: grid
+    gap: 4px
+    min-width: 220px
+    padding: 10px
+    background: paperLight
+    border: 1px solid rule
+    radius: 12px
+    shadow: 0 24px 48px -28px rgba(28, 42, 34, 0.35)
+}
+
+style menuLink {
+    display: block
+    padding: 10px 12px
+    radius: 8px
+    color: ink
+    font-size: 17px
+    :hover { background: paperDeep; color: ink }
+    variant current { color: green; font-weight: 600 }
 }
 
 // ---- the reading layout

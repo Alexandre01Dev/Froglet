@@ -73,6 +73,16 @@ export fun TopBar(): Node {
             <form class={s.search} role="search" action={href("search")} method="get">
                 <input class={s.searchInput} type="search" name="q" placeholder="Search the book, std, error codes" aria-label="Search"/>
             </form>
+            <details class={s.menu}>
+                <summary class={s.menuButton}>Menu</summary>
+                <nav class={s.menuList} aria-label="Main">
+                    <a class={s.menuLink(current: section() == "book")} href={href("book/index")}>The Book</a>
+                    <a class={s.menuLink(current: section() == "notes")} href={href("notes/index")}>Field Notes</a>
+                    <a class={s.menuLink(current: section() == "reference")} href={href("reference/index")}>Reference</a>
+                    <a class={s.menuLink(current: section() == "std")} href={href("std/index")}>std</a>
+                    <a class={s.menuLink(current: section() == "tools")} href={href("tools/index")}>The frog tool</a>
+                </nav>
+            </details>
             <span class={s.version}>v0.1 · main</span>
         </div>
     </header>;

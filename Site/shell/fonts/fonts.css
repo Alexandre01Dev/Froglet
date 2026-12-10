@@ -155,3 +155,7 @@ header a, nav a, footer a, [data-plain-links] a { text-decoration: none; }
 
 /* A long line of a block scrolls sideways instead of being cut. */
 [data-ribbit="codeblock"] pre { overflow-x: auto; }
+
+/* The menu button of a narrow screen: no disclosure triangle (MOSS has no list-style). */
+summary[class] { list-style: none; }
+summary[class]::-webkit-details-marker { display: none; }
