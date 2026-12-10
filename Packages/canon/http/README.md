@@ -23,6 +23,7 @@ server.listen("127.0.0.1", 8080);
 - `Fields`: case-insensitive headers, `hasToken`. `Request`, `Response` with text, HTML, JSON and byte bodies.
 - The wire: chunked bodies, Content-Length checked (no request smuggling: TE plus CL, or two different CLs, are
   refused), limits on line length, header count and body size.
-- `Client`: timeouts, redirects (credentials dropped across hosts), user agent. `https` gives `Unsupported` until TLS.
+- `Client`: timeouts, redirects (credentials dropped across hosts), user agent. `https` over TLS, checked against the Mozilla roots or `rootsPem`;
+  `Server.useTls(chainPem, keyPem)` serves HTTPS.
 - `canon.http.server`: routes with `{name}` and `{*rest}`, 404, 405 with Allow, HEAD from GET, keep-alive, 400, 413,
   414, 431, 505 and 501 answers to bad requests.

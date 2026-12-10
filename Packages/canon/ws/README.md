@@ -19,4 +19,4 @@ fun chat(): Result<String, WsError> {
 - The rules are checked, not assumed: masking by the client only, reserved bits, opcodes, control frames whole and
   short, UTF-8 text, close codes, a message size limit. A peer that breaks one gets close 1002, 1007 or 1009.
 - Subprotocols are negotiated; extensions are not (permessage-deflate is refused).
-- `wss://` waits for TLS.
+- `wss://` over TLS (`WebSocket.connect(url, timeoutMs, protocols, rootsPem)`).

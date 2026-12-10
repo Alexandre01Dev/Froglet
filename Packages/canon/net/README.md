@@ -20,4 +20,5 @@ fun hello(): Result<String, NetError> {
 - `TcpStream`: `connect` with a timeout, `read`, `readExact`, `readLine`, `readUntil`, `readAll`, `write`,
   `setTimeouts`, `setNoDelay`, `shutdownWrite`; buffered, so line and exact reads cost no extra system calls.
 - `TcpServer.listen` and `accept(timeoutMs)`; `UdpEndpoint.bind`, `sendTo`, `receive`, `setBroadcast`.
-- No TLS yet.
+- TLS 1.2 and 1.3 (rustls): `stream.startTls(serverName, rootsPem, alpn)` as a client, `stream.acceptTls(chainPem,
+  keyPem, alpn)` as a server, `handshake(false)` to drive it step by step; failures are `NetError.Tls`.

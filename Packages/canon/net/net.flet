@@ -23,7 +23,7 @@ import canon.sys.{Buffer, TcpConnection, TcpListener, UdpSocket, SysFailure, las
     fsys_resolve, fsys_tcp_connect, fsys_tcp_read, fsys_tcp_write, fsys_tcp_set_timeouts, fsys_tcp_set_nodelay,
     fsys_tcp_shutdown, fsys_tcp_address, fsys_listen, fsys_listener_accept, fsys_listener_address, fsys_udp_bind,
     fsys_udp_send_to, fsys_udp_receive, fsys_udp_last_peer, fsys_udp_address, fsys_udp_set_timeout,
-    fsys_udp_set_broadcast, FSYS_E_NOT_FOUND, FSYS_E_DENIED, FSYS_E_TIMED_OUT, FSYS_E_INVALID_INPUT,
+    fsys_udp_set_broadcast, fsys_tls_client, fsys_tls_server, fsys_tls_handshake, fsys_tls_session, FSYS_E_NOT_FOUND, FSYS_E_DENIED, FSYS_E_TIMED_OUT, FSYS_E_INVALID_INPUT,
     FSYS_E_BROKEN_PIPE, FSYS_E_CLOSED, FSYS_E_UNEXPECTED_EOF};
 
 /// Why a network operation failed.
@@ -38,6 +38,9 @@ export enum NetError {
     Invalid(String),
     /// The system refused (a port below 1024 without the right, a firewall).
     Denied(String),
+    /// TLS failed: a certificate refused (unknown issuer, wrong name, expired), an alert from the other side, a
+    /// chain or key that does not parse. What was asked, and why.
+    Tls(String, String),
     /// Anything else the system reported: what was asked, and its message.
     Io(String, String)
 }
@@ -49,6 +52,7 @@ export fun describeError(error: NetError): String {
         NetError.Closed(what) => "${what}: the connection is closed",
         NetError.Invalid(what) => "${what}: not valid",
         NetError.Denied(what) => "${what}: denied",
+        NetError.Tls(what, why) => "${what}: TLS: ${why}",
         NetError.Io(what, message) => "${what}: ${message}"
     };
 }
@@ -467,6 +471,31 @@ export fun resolve(host: String): Result<List<IpAddress>, NetError> {
     return Ok(addresses);
 }
 
+/// A TLS failure: the network kinds keep their NetError, the rest is `Tls`.
+fun tlsFailure(what: String): NetError {
+    SysFailure found = lastFailure();
+    if (found.code == FSYS_E_TIMED_OUT || found.code == FSYS_E_BROKEN_PIPE || found.code == FSYS_E_CLOSED) {
+        return failure(what);
+    }
+    return NetError.Tls(what, found.message);
+}
+
+/// Protocol names as frogsys takes them: each followed by a NUL.
+fun protocolList(names: List<String>?): List<UInt8> {
+    List<UInt8> out = [];
+    if (names == null) {
+        return out;
+    }
+    UInt8 nul = 0;
+    for (name in names) {
+        for (b in toUtf8(name)) {
+            out.add(b);
+        }
+        out.add(nul);
+    }
+    return out;
+}
+
 // --------------------------------------------------------------------------------------------------- TCP
 
 /// A TCP connection, read through a buffer.
@@ -683,6 +712,59 @@ export class TcpStream : Disposable {
 
     fun isOpen(): Bool {
         return this.handle != null;
+    }
+
+    /// Turns the connection into a TLS client of `serverName` (the name its certificate must carry: a host name
+    /// or an IP address). `rootsPem` are the certificates to trust instead of the Mozilla roots (a private CA);
+    /// `alpn` the protocols to offer ("h2", "http/1.1"). With `wait` the handshake runs to its end here; without,
+    /// call [`handshake`] until it says true (one thread holding both ends, an event loop). Reads and writes go
+    /// through TLS from then on. Nothing may be buffered yet: bytes read before TLS starts are refused.
+    fun startTls(serverName: String, rootsPem: String = "", alpn: List<String>? = null, wait: Bool = true): Result<Bool, NetError> {
+        TcpConnection connection = this.live()?;
+        String what = "TLS with ${serverName}";
+        if (this.buffered() > 0) {
+            return Err(NetError.Invalid("${what}: ${this.buffered()} bytes were read before TLS started"));
+        }
+        if (fsys_tls_client(connection, serverName, toUtf8(rootsPem), protocolList(alpn)) != 0) {
+            return Err(tlsFailure(what));
+        }
+        this.what = "the TLS connection to ${serverName}";
+        return this.handshake(wait);
+    }
+
+    /// Turns the accepted connection into a TLS server presenting `chainPem` (its certificate first, then the
+    /// intermediates) and `keyPem` (PKCS #8, PKCS #1 or SEC1). `alpn` the protocols it accepts, preferred first.
+    /// `wait` as in [`startTls`].
+    fun acceptTls(chainPem: String, keyPem: String, alpn: List<String>? = null, wait: Bool = true): Result<Bool, NetError> {
+        TcpConnection connection = this.live()?;
+        String what = "TLS for ${this.what}";
+        if (this.buffered() > 0) {
+            return Err(NetError.Invalid("${what}: ${this.buffered()} bytes were read before TLS started"));
+        }
+        if (fsys_tls_server(connection, toUtf8(chainPem), toUtf8(keyPem), protocolList(alpn)) != 0) {
+            return Err(tlsFailure(what));
+        }
+        this.what = "the TLS " + this.what.replace("the ", "");
+        return this.handshake(wait);
+    }
+
+    /// Drives the TLS handshake: true when it is done; false, without `wait`, when the other side has not
+    /// answered yet (call again).
+    fun handshake(wait: Bool = true): Result<Bool, NetError> {
+        Int32 status = fsys_tls_handshake(this.live()?, wait);
+        if (status < 0) {
+            return Err(tlsFailure(this.what));
+        }
+        return Ok(status == 1);
+    }
+
+    /// What the handshake agreed: the version and the ALPN protocol, as "TLSv1_3 h2"; "" without TLS.
+    fun tlsSession(): String {
+        TcpConnection? connection = this.handle;
+        if (connection == null) {
+            return "";
+        }
+        return fsys_tls_session(connection) ?? "";
     }
 
     /// Closes the connection.
