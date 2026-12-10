@@ -54,7 +54,7 @@ internal sealed partial class Parser
         {
             offset += 2;
         }
-        else if (Peek(offset).Kind == SyntaxKind.IdentifierToken)
+        else if (Peek(offset).Kind is SyntaxKind.IdentifierToken or SyntaxKind.OnKeyword)
         {
             offset++;
             if (Peek(offset).Kind == SyntaxKind.DotToken)
@@ -133,7 +133,7 @@ internal sealed partial class Parser
             else if (IsRecordPatternStart())
                 variantPattern = ParseRecordPattern();
             else if (Current.Kind == SyntaxKind.DotToken ||
-                     Current.Kind == SyntaxKind.IdentifierToken &&
+                     Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.OnKeyword &&
                      (Peek(1).Kind is SyntaxKind.DotToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.ArrowToken))
                 variantPattern = ParseEnumVariantPattern(topLevel: true);
             else if (Current.Kind is SyntaxKind.NumberToken or SyntaxKind.StringToken or
@@ -179,7 +179,7 @@ internal sealed partial class Parser
         }
         else
         {
-            SyntaxToken firstName = MatchToken(SyntaxKind.IdentifierToken);
+            SyntaxToken firstName = MatchNameToken();
             if (Current.Kind == SyntaxKind.DotToken)
             {
                 enumName = firstName;
@@ -196,7 +196,7 @@ internal sealed partial class Parser
             }
         }
 
-        SyntaxToken variantName = unqualifiedVariantName ?? MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken variantName = unqualifiedVariantName ?? MatchNameToken();
         List<MatchPatternSyntax> payload = [];
         int end = variantName.Span.End;
         if (Current.Kind == SyntaxKind.OpenParenthesisToken)

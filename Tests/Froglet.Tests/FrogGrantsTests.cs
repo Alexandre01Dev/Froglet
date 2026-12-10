@@ -608,6 +608,15 @@ public sealed class FrogGrantsTests : IDisposable
         Assert.Contains("'saves/a.txt' cannot be listed", Execute(app, grants, il: false).Error);
         File.WriteAllText(Path.Combine(app, "main.flet"), "include std.fs as fs;\nfs.writeText(\"saves/none/a.txt\", \"x\");\n");
         Assert.Contains("'saves/none/a.txt' cannot be written", Execute(app, grants, il: false).Error);
+        File.WriteAllText(Path.Combine(app, "main.flet"),
+            "include std.fs as fs;\nfs.createFolder(\"saves/gen/deep\");\nfs.createFolder(\"saves/gen/deep\");\n" +
+            "fs.writeText(\"saves/gen/deep/a.txt\", \"x\");\nprint(fs.list(\"saves/gen\"));\n");
+        Assert.Equal(("[deep]\n", (string?)null), Execute(app, grants, il: false));
+        Assert.Equal(("[deep]\n", (string?)null), Execute(app, grants, il: true));
+        File.WriteAllText(Path.Combine(app, "main.flet"), "include std.fs as fs;\nfs.createFolder(\"saves/a.txt\");\n");
+        Assert.Contains("'saves/a.txt' cannot be created", Execute(app, grants, il: false).Error);
+        File.WriteAllText(Path.Combine(app, "main.flet"), "include std.fs as fs;\nfs.createFolder(\"elsewhere\");\n");
+        Assert.NotNull(Execute(app, grants, il: false).Error);
         File.WriteAllText(Path.Combine(app, "main.flet"), "include std.env as env;\nprint(env.get(\"A=B\") ?? \"unset\");\n");
         (_, string? badName) = Execute(app, FletRuntimeGrants.Create(app, env: ["A*"]), il: false);
         Assert.Contains("FLET3002", badName);
