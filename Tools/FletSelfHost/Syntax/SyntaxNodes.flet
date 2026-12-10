@@ -918,12 +918,12 @@ export class ParameterSyntax extends SyntaxNode {
 
     fun firstStart(): Int {
         Int start = this.identifier.span().start;
-        Int? r = tokenStart(this.refKeyword);
-        if (r != null && r! < start) { start = r!; }
-        Int? c = tokenStart(this.cloneKeyword);
-        if (c != null && c! < start) { start = c!; }
-        Int? o = tokenStart(this.readonlyKeyword);
-        if (o != null && o! < start) { start = o!; }
+        Int r = tokenStart(this.refKeyword) ?? start;
+        if (r < start) { start = r; }
+        Int c = tokenStart(this.cloneKeyword) ?? start;
+        if (c < start) { start = c; }
+        Int o = tokenStart(this.readonlyKeyword) ?? start;
+        if (o < start) { start = o; }
         return start;
     }
 

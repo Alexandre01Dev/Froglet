@@ -1464,10 +1464,7 @@ export class Parser {
         TypeReferenceSyntax? type = null;
         if (this.current().kind == SyntaxKind.ColonToken) {
             colonToken = this.nextToken();
-            type = this.parseTypeReference();
-            if (readonlyKeyword != null) {
-                type = wrapInRead(readonlyKeyword!, type!);
-            }
+            type = this.wrapInRead(readonlyKeyword, this.parseTypeReference());
         }
 
         SyntaxToken? countKeyword = null;
@@ -1489,15 +1486,21 @@ export class Parser {
     }
 
     /// `readonly e: T` is `e: Read<T>`: the type the rest of the compiler sees.
-    fun wrapInRead(readonlyKeyword: SyntaxToken, type: TypeReferenceSyntax): TypeReferenceSyntax {
-        SyntaxToken name = SyntaxToken(SyntaxKind.IdentifierToken, readonlyKeyword.position, "Read");
+    fun wrapInRead(readonlyKeyword: SyntaxToken?, type: TypeReferenceSyntax): TypeReferenceSyntax {
+        if (readonlyKeyword == null) {
+            return type;
+        }
+        Int at = readonlyKeyword.span().start;
+        SyntaxToken name = SyntaxToken(SyntaxKind.IdentifierToken, at, "Read");
         SyntaxToken less = SyntaxToken(SyntaxKind.LessToken, type.span().start, "<");
         Int greaterAt = type.span().end() - 1;
         if (greaterAt < type.span().start) {
             greaterAt = type.span().start;
         }
         SyntaxToken greater = SyntaxToken(SyntaxKind.GreaterToken, greaterAt, ">");
-        return TypeReferenceSyntax(name, less, [type], [], greater);
+        List<TypeReferenceSyntax> typeArguments = [type];
+        List<SyntaxToken> commaTokens = [];
+        return TypeReferenceSyntax(name, less, typeArguments, commaTokens, greater);
     }
 
     fun parseTypeReference(): TypeReferenceSyntax {
