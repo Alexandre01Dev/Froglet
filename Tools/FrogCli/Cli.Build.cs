@@ -343,6 +343,22 @@ internal sealed partial class Cli
                 .Where(file => file.Name.EndsWith(".c", StringComparison.Ordinal))
                 .Select(file => $"\n#include \"{file.Name}\"\n"));
             await File.WriteAllTextAsync(Path.Combine(sources, library.SourceFileName), source);
+            // A big unit is cut into translation units compiled at the same time (FletCUnitSplitter, tested in
+            // FletCUnitSplitterTests): gcc spends its time on function bodies one after another, so sixteen parts
+            // built side by side take a fraction of the one unit's time. A small unit stays whole.
+            FletCSplitUnit? split = FletCUnitSplitter.TrySplit(source, CBuildJobs());
+            List<string> units = [library.SourceFileName];
+            if (split is not null)
+            {
+                string stem = Path.GetFileNameWithoutExtension(library.SourceFileName);
+                units = [];
+                for (int i = 0; i < split.Parts.Count; i++)
+                {
+                    string part = stem + ".part" + i + ".c";
+                    await File.WriteAllTextAsync(Path.Combine(sources, part), split.Parts[i]);
+                    units.Add(part);
+                }
+            }
             foreach ((string file, string text) in FletCLibraryResult.SupportFiles)
                 await File.WriteAllTextAsync(Path.Combine(sources, file), text);
             foreach (Froglet.Compilation.Foreign.FletForeignFile file in foreign)
@@ -352,38 +368,55 @@ internal sealed partial class Cli
                 await File.WriteAllTextAsync(Path.Combine(staging, "bindings", file.Name), file.Content);
             }
 
-            string[] flags = [.. LibraryCompilerFlags(sources, windows), .. allocatorFlags];
+            string[] flags = [.. LibraryCompilerFlags(sources, windows, compiler), .. allocatorFlags];
             List<string> produced = [library.HeaderFileName];
+            // Each translation unit to its own object, all at the same time.
+            async Task<(List<string> Objects, string? Error)> CompileUnits()
+            {
+                List<string> objects = new(units.Count);
+                Task<(int Code, string Error, string Object)>[] tasks = new Task<(int, string, string)>[units.Count];
+                for (int i = 0; i < units.Count; i++)
+                {
+                    string objectFile = Path.Combine(staging, library.Name + ".part" + i + ".o");
+                    string unit = units[i];
+                    tasks[i] = Execute(compiler, [.. flags, "-c", unit, "-o", objectFile], sources, null)
+                        .ContinueWith(t => (t.Result.Code, t.Result.Error, objectFile), TaskContinuationOptions.ExecuteSynchronously);
+                }
+                foreach ((int code, string error, string objectFile) in await Task.WhenAll(tasks))
+                {
+                    if (code != 0)
+                        return ([], error);
+                    objects.Add(objectFile);
+                }
+                return (objects, null);
+            }
             if (wantStatic)
             {
-                string objectFile = Path.Combine(staging, library.Name + ".o");
-                (int code, string error) = await Execute(compiler,
-                    [.. flags, "-c", library.SourceFileName, "-o", objectFile], sources, null);
-                if (code != 0)
+                (List<string> objects, string? error) = await CompileUnits();
+                if (error is not null)
                     return new LibraryBuild([], error);
-                List<string> objects = [objectFile];
                 if (allocatorSource is not null)
                 {
                     // Its own object in the archive: a program linking two Froglet libraries pulls it once.
                     string allocatorObject = Path.Combine(staging, library.Name + "-mimalloc.o");
-                    (code, error) = await Execute(compiler, [.. flags, "-c", allocatorSource, "-o", allocatorObject], sources, null);
-                    if (code != 0)
-                        return new LibraryBuild([], error);
+                    (int acode, string aerror) = await Execute(compiler, [.. flags, "-c", allocatorSource, "-o", allocatorObject], sources, null);
+                    if (acode != 0)
+                        return new LibraryBuild([], aerror);
                     objects.Add(allocatorObject);
                 }
                 string archive = windows ? library.Name + "_static.lib" : "lib" + library.Name + ".a";
-                (code, error) = await Archive(compiler, Path.Combine(staging, archive), objects, sources);
+                (int acode2, string aerror2) = await Archive(compiler, Path.Combine(staging, archive), objects, sources);
                 foreach (string file in objects)
                     File.Delete(file);
-                if (code != 0)
-                    return new LibraryBuild([], error);
+                if (acode2 != 0)
+                    return new LibraryBuild([], aerror2);
                 produced.Add(archive);
             }
             if (wantShared)
             {
                 string shared = windows ? library.Name + ".dll"
                     : apple ? "lib" + library.Name + ".dylib" : "lib" + library.Name + ".so";
-                List<string> arguments = [.. flags, "-shared", library.SourceFileName, .. allocatorSource is null ? [] : new[] { allocatorSource },
+                (List<string> sharedObjects, string? sharedError) = await CompileUnits(); if (sharedError is not null) return new LibraryBuild([], sharedError); List<string> arguments = [.. flags, "-shared", .. sharedObjects, .. allocatorSource is null ? [] : new[] { allocatorSource },
                     "-o", Path.Combine(staging, shared)];
                 if (apple)
                     arguments.AddRange(["-Wl,-install_name,@rpath/" + shared, "-Wl,-x"]);
@@ -438,13 +471,27 @@ internal sealed partial class Cli
     /// The flags a library is compiled with: optimised, position independent, every symbol hidden but the exports,
     /// and the build folder mapped away so no absolute path reaches the output.
     /// </summary>
-    internal static string[] LibraryCompilerFlags(string sources, bool windows)
+    internal static string[] LibraryCompilerFlags(string sources, bool windows, string? compiler = null)
     {
-        List<string> flags = ["-std=c11", "-O2", "-fvisibility=hidden", "-ffile-prefix-map=" + sources + "=."];
-        if (!windows)
+        // FROGLET_C_OPT: the optimisation level ("0" for a fast debug build of a big page, the default "2").
+        string opt = Environment.GetEnvironmentVariable("FROGLET_C_OPT") is { Length: > 0 } o && o.All(char.IsDigit) ? o : "2";
+        List<string> flags = ["-std=c11", "-O" + opt, "-fvisibility=hidden", "-ffile-prefix-map=" + sources + "=."];
+        // clang.exe from an LLVM for Windows defaults to the MSVC target and refuses -fPIC; give it the MinGW
+        // target so the same flags work (gcc/clang in a GNU toolchain already report a GNU target).
+        if (windows && compiler is not null && Path.GetFileName(compiler).StartsWith("clang", StringComparison.OrdinalIgnoreCase))
+            flags.Add("--target=x86_64-w64-windows-gnu");
+        if (!windows || (compiler is not null && Path.GetFileName(compiler).StartsWith("clang", StringComparison.OrdinalIgnoreCase)))
             flags.Add("-fPIC");
         return [.. flags];
     }
+
+    /// <summary>How many translation units a library's C is split into and compiled at the same time:
+    /// <c>FROGLET_C_JOBS</c> (1: one unit, as before), else the machine's core count. The splitter itself only cuts
+    /// when the parts are worth their own compiler process.</summary>
+    internal static int CBuildJobs() =>
+        Environment.GetEnvironmentVariable("FROGLET_C_JOBS") is { } j && int.TryParse(j, out int n) && n > 0
+            ? n
+            : Environment.ProcessorCount;
 
     /// <summary>
     /// The static archive, deterministic: GNU and LLVM ar take the D modifier (no timestamps, uids or modes); Apple's

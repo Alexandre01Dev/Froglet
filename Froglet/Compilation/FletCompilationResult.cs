@@ -13,13 +13,15 @@ public sealed class FletCompilationResult
         IReadOnlyList<Diagnostic> diagnostics,
         FletFeatureRegistry? features = null,
         IReadOnlyList<FletExtensionMetadataRecord>? extensionMetadata = null,
-        IReadOnlyList<FletAppliedSuppression>? appliedSuppressions = null)
+        IReadOnlyList<FletAppliedSuppression>? appliedSuppressions = null,
+        FletValidationPolicy? validationPolicy = null)
     {
         Module = module;
         Diagnostics = diagnostics;
         Features = features ?? FletFeatureRegistry.Empty;
         ExtensionMetadata = extensionMetadata ?? Array.Empty<FletExtensionMetadataRecord>();
         AppliedSuppressions = appliedSuppressions ?? Array.Empty<FletAppliedSuppression>();
+        ValidationPolicy = validationPolicy ?? FletValidationPolicy.Empty;
     }
 
     public BytecodeModule? Module { get; }
@@ -27,6 +29,7 @@ public sealed class FletCompilationResult
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
     public FletFeatureRegistry Features { get; }
+    public FletValidationPolicy ValidationPolicy { get; }
 
     /// <summary>Normalized metadata records produced by extension syntaxes and annotations.</summary>
     public IReadOnlyList<FletExtensionMetadataRecord> ExtensionMetadata { get; }
@@ -64,16 +67,19 @@ public sealed class FletCompilationResult
 
     /// <summary>The same result with <paramref name="leading"/> (the manifest's warnings) before its own diagnostics.</summary>
     internal FletCompilationResult WithLeadingDiagnostics(IReadOnlyList<Diagnostic> leading) =>
-        new(Module, [.. leading, .. Diagnostics], Features, ExtensionMetadata, AppliedSuppressions);
+        new(Module, [.. leading, .. Diagnostics], Features, ExtensionMetadata, AppliedSuppressions, ValidationPolicy);
 
     internal FletCompilationResult WithAnalyzerDiagnostics(FletAnalyzerRunResult analysis) =>
-        new(Module, [.. Diagnostics, .. analysis.Diagnostics], Features, ExtensionMetadata, analysis.AppliedSuppressions);
+        new(Module, [.. Diagnostics, .. analysis.Diagnostics], Features, ExtensionMetadata, analysis.AppliedSuppressions, ValidationPolicy);
+
+    internal FletCompilationResult WithValidationPolicy(FletValidationPolicy policy) =>
+        new(Module, Diagnostics, Features, ExtensionMetadata, AppliedSuppressions, policy);
 
     internal FletCompilationResult WithProject(
         FletProjectManifest? manifest,
         bool isStrictSource,
         IReadOnlyList<FletProviderModuleInfo>? providerModules) =>
-        new(Module, Diagnostics, Features, ExtensionMetadata, AppliedSuppressions)
+        new(Module, Diagnostics, Features, ExtensionMetadata, AppliedSuppressions, ValidationPolicy)
         {
             Manifest = manifest,
             IsStrictSource = isStrictSource,

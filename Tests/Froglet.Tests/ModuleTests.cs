@@ -1326,9 +1326,13 @@ public sealed class ModuleTests
 
         public string RootPath { get; }
 
+        /// <summary>
+        /// Writes <paramref name="relativePath"/> (with <c>/</c> separators) and returns its full path with the
+        /// platform's separators, as the compiler reports it (<c>game\failure.flet</c> on Windows).
+        /// </summary>
         public string Write(string relativePath, string source)
         {
-            string filePath = Path.Combine(RootPath, relativePath);
+            string filePath = Path.GetFullPath(Path.Combine(RootPath, relativePath));
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
             File.WriteAllText(filePath, source);
             return filePath;

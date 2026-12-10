@@ -202,7 +202,7 @@ public sealed class DiagnosticsPublisher : IAsyncDisposable
 
     private TextCoordinates? CoordinatesFor(string filePath, TextDocumentState document)
     {
-        if (string.Equals(filePath, document.FilePath, StringComparison.Ordinal))
+        if (SameFilePath(filePath, document.FilePath))
             return document.Coordinates;
 
         TextDocumentState? open = _documents.TryGetByPath(filePath);
@@ -213,6 +213,24 @@ public sealed class DiagnosticsPublisher : IAsyncDisposable
         return text is null
             ? null
             : new TextCoordinates(SourceText.From(text, filePath), _documents.Encoding);
+    }
+
+    private static bool SameFilePath(string left, string right)
+    {
+        if (string.Equals(left, right, StringComparison.Ordinal))
+            return true;
+
+        try
+        {
+            StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), comparison);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
     }
 
     private static string ToUri(string filePath) => DocumentUri.FromFileSystemPath(filePath).ToString();

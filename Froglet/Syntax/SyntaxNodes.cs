@@ -1192,6 +1192,8 @@ public sealed class IndexExpressionSyntax(
 
     public SyntaxToken OpenBracketToken { get; } = openBracketToken;
 
+    public bool IsSafe => OpenBracketToken.Kind == SyntaxKind.QuestionOpenBracketToken;
+
     public ExpressionSyntax Index { get; } = index;
 
     public SyntaxToken CloseBracketToken { get; } = closeBracketToken;

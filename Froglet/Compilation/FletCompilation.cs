@@ -119,11 +119,16 @@ public sealed class FletCompilation
             packageSpan);
         if (packageDiagnostics.Count > 0)
             return new FletCompilationResult(null, packageDiagnostics.ToArray());
+        FletValidationPolicy validationPolicy = FletValidationPolicy.Resolve(
+            packageSet, projectSettings, packageDiagnostics);
+        if (packageDiagnostics.Count > 0)
+            return new FletCompilationResult(null, packageDiagnostics.ToArray());
 
         if (SyntaxTree.Diagnostics.Count > 0 && packageSet.Features.Count == 0)
             return new FletCompilationResult(null, SyntaxTree.Diagnostics);
 
-        return CompilePlatforms(host, manifest, projectSettings, packageSet, ref providerModules);
+        return CompilePlatforms(host, manifest, projectSettings, packageSet, validationPolicy, ref providerModules)
+            .WithValidationPolicy(validationPolicy);
     }
 
     /// <summary>
@@ -136,6 +141,7 @@ public sealed class FletCompilation
         FletProjectManifest? manifest,
         FletProjectSettings projectSettings,
         FletPackageSet packageSet,
+        FletValidationPolicy validationPolicy,
         ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
     {
         FletProjectPlatforms platforms = manifest?.Platforms ?? FletProjectPlatforms.None(SyntaxTree.Text.FilePath);
@@ -166,7 +172,7 @@ public sealed class FletCompilation
             selection.BeginPass(platform);
             IReadOnlyList<FletProviderModuleInfo>? passProviders = null;
             FletCompilationResult pass = CompilePlatform(
-                host, manifest, projectSettings, packageSet, selection, passes, ref passProviders);
+                host, manifest, projectSettings, packageSet, validationPolicy, selection, passes, ref passProviders);
             passes.Add(platform, selection.MapUses(pass.Diagnostics, TextOf));
             if (primary is null)
             {
@@ -199,6 +205,7 @@ public sealed class FletCompilation
         FletProjectManifest? manifest,
         FletProjectSettings projectSettings,
         FletPackageSet packageSet,
+        FletValidationPolicy validationPolicy,
         FletPlatformSelection selection,
         FletPlatformPassResults passes,
         ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
@@ -238,19 +245,22 @@ public sealed class FletCompilation
         if (entryTree.Diagnostics.Count > 0)
             return new FletCompilationResult(null, entryTree.Diagnostics);
 
+        SyntaxTree validationEntryTree = validationPolicy.IsEmpty ? entryTree : pipeline.ParseWithSyntaxes(selectedEntry);
         SourceModuleGraphResult graphResult = SourceModuleGraphBuilder.Build(
             entryTree,
             host,
             projectSettings,
             pipeline,
-            selection);
+            selection,
+            validationEntryTree: validationPolicy.IsEmpty ? null : validationEntryTree);
         providerModules = graphResult.Graph?.ProviderModules ?? graphResult.ProviderModules;
         if (!graphResult.IsSuccess)
         {
             // A module a language workbench lowered reports in the file the user wrote (FletSourceMap).
             FletCompilationResult failed = new(
                 null,
-                [.. FletSourceMap.RemapAll(graphResult.Diagnostics, graphResult.SourceMaps), .. pipeline.AllowDiagnostics],
+                [.. FletSourceMap.RemapAll(graphResult.Diagnostics, graphResult.SourceMaps), .. pipeline.AllowDiagnostics,
+                    .. validationPolicy.CheckSyntax(validationEntryTree)],
                 graphResult.Graph?.Features,
                 pipeline.Metadata);
             FletAnalyzerRunResult availableAnalysis = FletAnalyzerRunner.Run(
@@ -262,13 +272,14 @@ public sealed class FletCompilation
                     .ToArray(),
                 tree => pipeline.CreateAnalyzerSnapshot(tree.Text),
                 isLinkedSyntax: false);
-            return failed.WithAnalyzerDiagnostics(availableAnalysis);
+            return failed.WithAnalyzerDiagnostics(availableAnalysis).WithValidationPolicy(validationPolicy);
         }
 
         passes.RecordUses(selection.Platform, graphResult.Graph!, host);
         BytecodeCompiler compiler = new(graphResult.Graph!, host, manifest?.Edition ?? FletEdition.Gradual)
         {
             TypeProbes = FletPlatformPassResults.ArmProbes(selection),
+            ValidationPolicy = validationPolicy,
             SelectedPlatform = selection.Platform,
             ReportHints = ReportHints
         };
@@ -285,7 +296,7 @@ public sealed class FletCompilation
             pipeline.Suppressions,
             tree => pipeline.CreateAnalyzerSnapshot(tree.Text),
             isLinkedSyntax: true);
-        return result.WithAnalyzerDiagnostics(analysis);
+        return result.WithAnalyzerDiagnostics(analysis).WithValidationPolicy(validationPolicy);
     }
 
     /// <summary>The text of a file a diagnostic points into, for reading the name it names.</summary>

@@ -101,7 +101,7 @@ public sealed class EcsPackageTests
             }
             """, 12);
 
-        Assert.Equal("""
+        AssertPrinted("""
             driver Mass, Tag, Mass
             count 3 12 4
             both 3 30
@@ -164,7 +164,7 @@ public sealed class EcsPackageTests
             }
             """, 6);
 
-        Assert.Equal("""
+        AssertPrinted("""
             for visited 6 of 12
             next visited 12 of 14
             then 14
@@ -232,7 +232,7 @@ public sealed class EcsPackageTests
             }
             """, 6);
 
-        Assert.Equal("""
+        AssertPrinted("""
             for: visited 6, 3 left, 3 match
             live: [5, 1, -1]
             reborn in slot 0 (was 0), generation 3
@@ -274,7 +274,7 @@ public sealed class EcsPackageTests
             }
             """, 6);
 
-        Assert.Equal("""
+        AssertPrinted("""
             alive true true population 2
             despawn true again false alive false
             stale attach false detach false has false
@@ -346,7 +346,7 @@ public sealed class EcsPackageTests
             }
             """, 3);
 
-        Assert.Equal("""
+        AssertPrinted("""
             input
             count 0
             render
@@ -563,6 +563,13 @@ public sealed class EcsPackageTests
 
     private static string Shape(StringWriter output, string ending) =>
         (output.ToString().ReplaceLineEndings("\n") + ending).Trim();
+
+    /// <summary>
+    /// Compares with what <see cref="Shape"/> returned. The expected text is a raw string literal, which takes the
+    /// line endings of the checkout (CRLF on Windows under <c>core.autocrlf</c>), so it is brought to LF as well.
+    /// </summary>
+    private static void AssertPrinted(string expected, string actual) =>
+        Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
 
     private static (FletCompilationResult Result, FletHost Host) Compile(string entry, TextWriter output)
     {

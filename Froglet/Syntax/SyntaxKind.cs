@@ -21,6 +21,7 @@ public enum SyntaxKind
     BangToken,
     QuestionToken,
     QuestionDotToken,
+    QuestionOpenBracketToken,
     QuestionQuestionToken,
     QuestionQuestionEqualsToken,
     EqualsToken,

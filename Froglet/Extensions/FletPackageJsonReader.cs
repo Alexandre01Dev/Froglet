@@ -298,6 +298,16 @@ public static class FletPackageJsonReader
         {
             errors.Add($"{path} lowers a syntax with 'froglet' declarations: list \"lowering-code\" in its 'permissions'");
         }
+        List<string> validationRules = ReadNameArray(element, "validationRules", errors, path,
+            FletValidationPolicy.IsRule, "a supported validation rule");
+        List<string> forbiddenSyntax = ReadNameArray(element, "forbiddenSyntax", errors, path,
+            FletValidationPolicy.IsSyntax, "a supported syntax restriction");
+        if (validationRules.Count != validationRules.Distinct(StringComparer.Ordinal).Count() ||
+            forbiddenSyntax.Count != forbiddenSyntax.Distinct(StringComparer.Ordinal).Count())
+            errors.Add($"{path}: validation rules and syntax restrictions must not contain duplicates");
+        if ((validationRules.Count > 0 || forbiddenSyntax.Count > 0) &&
+            (syntaxes.Count > 0 || annotations.Count > 0))
+            errors.Add($"{path}: validation features must be separate from syntax and annotation features");
 
         return new FletPackageFeature(
             name,
@@ -306,7 +316,11 @@ public static class FletPackageJsonReader
             incompatible,
             syntaxes,
             annotations,
-            documentation);
+            documentation)
+        {
+            ValidationRules = validationRules,
+            ForbiddenSyntax = forbiddenSyntax,
+        };
     }
 
     private static FletFeaturePermission ReadPermissions(JsonElement element, Issues errors, string path)

@@ -1443,13 +1443,28 @@ export class Parser {
     }
 
     fun parseParameter(externParameter: Bool = false): ParameterSyntax {
-        SyntaxToken? refKeyword = if (this.current().kind == SyntaxKind.RefKeyword) this.nextToken() else null;
+        // ref, clone and readonly, in any order; the compiler refuses more than one (FLET1622).
+        SyntaxToken? refKeyword = null;
+        SyntaxToken? cloneKeyword = null;
+        SyntaxToken? readonlyKeyword = null;
+        while (true) {
+            if (this.current().kind == SyntaxKind.RefKeyword && refKeyword == null) {
+                refKeyword = this.nextToken();
+            } else if (this.current().kind == SyntaxKind.ReadonlyKeyword && readonlyKeyword == null) {
+                readonlyKeyword = this.nextToken();
+            } else if (cloneKeyword == null && this.current().kind == SyntaxKind.IdentifierToken && this.current().text == "clone" &&
+                       this.peek(1).kind == SyntaxKind.IdentifierToken) {
+                cloneKeyword = this.nextToken();
+            } else {
+                break;
+            }
+        }
         SyntaxToken identifier = this.matchToken(SyntaxKind.IdentifierToken);
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
         if (this.current().kind == SyntaxKind.ColonToken) {
             colonToken = this.nextToken();
-            type = this.parseTypeReference();
+            type = this.wrapInRead(readonlyKeyword, this.parseTypeReference());
         }
 
         SyntaxToken? countKeyword = null;
@@ -1467,7 +1482,25 @@ export class Parser {
             defaultValue = this.parseBinaryExpression();
         }
 
-        return ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword, countType);
+        return ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue, countKeyword, countType, cloneKeyword, readonlyKeyword);
+    }
+
+    /// `readonly e: T` is `e: Read<T>`: the type the rest of the compiler sees.
+    fun wrapInRead(readonlyKeyword: SyntaxToken?, type: TypeReferenceSyntax): TypeReferenceSyntax {
+        if (readonlyKeyword == null) {
+            return type;
+        }
+        Int at = readonlyKeyword.span().start;
+        SyntaxToken name = SyntaxToken(SyntaxKind.IdentifierToken, at, "Read");
+        SyntaxToken less = SyntaxToken(SyntaxKind.LessToken, type.span().start, "<");
+        Int greaterAt = type.span().end() - 1;
+        if (greaterAt < type.span().start) {
+            greaterAt = type.span().start;
+        }
+        SyntaxToken greater = SyntaxToken(SyntaxKind.GreaterToken, greaterAt, ">");
+        List<TypeReferenceSyntax> typeArguments = [type];
+        List<SyntaxToken> commaTokens = [];
+        return TypeReferenceSyntax(name, less, typeArguments, commaTokens, greater);
     }
 
     fun parseTypeReference(): TypeReferenceSyntax {
@@ -1719,6 +1752,7 @@ export class Parser {
         ExpressionSyntax expression = start;
         while (this.current().kind == SyntaxKind.DotToken || this.current().kind == SyntaxKind.QuestionDotToken ||
                this.current().kind == SyntaxKind.OpenParenthesisToken || this.current().kind == SyntaxKind.OpenBracketToken ||
+               this.current().kind == SyntaxKind.QuestionOpenBracketToken ||
                (this.current().kind == SyntaxKind.QuestionToken && !stopBeforePropagation) ||
                this.isRecordWithStart()) {
             if (this.isRecordWithStart()) {
@@ -1759,10 +1793,14 @@ export class Parser {
                 continue;
             }
 
-            if (this.current().kind == SyntaxKind.OpenBracketToken) {
+            if (this.current().kind == SyntaxKind.OpenBracketToken || this.current().kind == SyntaxKind.QuestionOpenBracketToken) {
                 SyntaxToken openBracket = this.nextToken();
                 ExpressionSyntax? first = if (this.current().kind == SyntaxKind.ColonToken) null else this.parseExpression();
                 if (this.current().kind == SyntaxKind.ColonToken) {
+                    if (openBracket.kind == SyntaxKind.QuestionOpenBracketToken) {
+                        this.diagnostics.report("FLET1101", "Optional indexing '?[' cannot be used with a slice.",
+                            this.source, openBracket.span());
+                    }
                     SyntaxToken firstColon = this.nextToken();
                     Bool noEnd = this.current().kind == SyntaxKind.ColonToken || this.current().kind == SyntaxKind.CloseBracketToken;
                     ExpressionSyntax? end = if (noEnd) null else this.parseExpression();

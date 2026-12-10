@@ -899,13 +899,13 @@ public sealed partial class Lexer
 
         // A plain expression: the first token, then the rest up to the closing brace.
         List<SyntaxToken> expression = [first];
-        int depth = first.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken ? 1 : 0;
+        int depth = first.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken ? 1 : 0;
         while (true)
         {
             SyntaxToken token = lexer.Lex();
             if (token.Kind == SyntaxKind.EndOfFileToken)
                 return HoleError(lexer, holeStart, "This hole is not closed: expected '}'.");
-            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken)
                 depth++;
             else if (token.Kind is SyntaxKind.CloseParenthesisToken or SyntaxKind.CloseBracketToken)
                 depth--;
@@ -947,7 +947,7 @@ public sealed partial class Lexer
                 Drain(lexer);
                 return tokens;
             }
-            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken)
             {
                 depth++;
             }
@@ -977,7 +977,7 @@ public sealed partial class Lexer
                 end = SyntaxKind.EndOfFileToken;
                 break;
             }
-            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken)
             {
                 depth++;
             }
@@ -1104,7 +1104,7 @@ public sealed partial class Lexer
             SyntaxToken token = lexer.Lex();
             if (token.Kind == SyntaxKind.EndOfFileToken)
                 break;
-            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+            if (token.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken)
             {
                 depth++;
             }
@@ -1210,7 +1210,7 @@ public sealed partial class Lexer
                 SyntaxToken part = lexer.Lex();
                 if (part.Kind == SyntaxKind.EndOfFileToken)
                     break;
-                if (part.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+                if (part.Kind is SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken or SyntaxKind.QuestionOpenBracketToken)
                 {
                     depth++;
                 }
