@@ -1,6 +1,0 @@
-// Int and Float are two types: dividing Ints gives an Int.
-print(7 / 2, 7 / 2.0, 7 % 2)
-// Integers are 64-bit, exact beyond 2^53, and checked for overflow.
-print(9007199254740993)
-// A Float prints in its shortest exact form.
-print(1.0 / 3)

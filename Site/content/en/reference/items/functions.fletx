@@ -35,7 +35,7 @@ export fun App(): Node {
             declared at the top of a file are known in the whole file; functions declared inside another function are
             local closures. Methods follow the same rules inside a class or a struct
             (<Xref page="reference/items/classes">Classes</Xref>). An introduction is
-            in <Xref page="book/ch03-03-functions">Functions</Xref>.
+            in <Xref page="book/04-functions">Functions</Xref>.
         </p>
         <Code text={"functionDecl   = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\ntypeParameters = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters     = parameter { \",\" parameter } ;\nparameter      = [ \"ref\" ] IDENT [ \":\" typeRef ] [ \"=\" constant ] ;\nconstant       = literal | \"null\" | \"[\" constants \"]\" | \"{\" entries \"}\" ;   (* of literals only *)"}/>
 
@@ -163,7 +163,7 @@ export fun App(): Node {
             The C backend names each <code>flet_describe_&lt;id&gt;</code>; the web build and <code>frog build --lib</code> give
             readable names built from the types (<code>geo_area_circle</code>). An overload has no way yet to choose
             its exported name, and a native C# module cannot declare overload sets.
-            See <Xref page="book/ch10-03-overloads">Overloads and named constructors</Xref> for a tour.
+            See <Xref page="book/20-generics-and-interfaces">Overloads and named constructors</Xref> for a tour.
         </p>
 
         <h2>Local functions</h2>

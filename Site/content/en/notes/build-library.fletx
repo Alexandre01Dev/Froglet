@@ -1,0 +1,132 @@
+// covers: examples.frogpackages.lib.text examples.frogpackages.lib.json examples.frogpackages.sample examples.frogpackages.weather-report
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["book/21-frog-and-frogpkg", "book/18-testing"]}>
+        <p>
+            This project builds a three-package graph end to end, tests it with <code>frog test</code>, generates its
+            documentation package with <code>frog doc</code>, publishes it to a local <Term id="registry">registry</Term> with <code>frog registry serve</code>,
+            and consumes it from two applications.
+        </p>
+        <ul>
+            <li><code>text</code> (<code>0.1.0</code>): a leaf library exporting <code>bracket</code> and <code>repeat</code>.</li>
+            <li><code>json</code> (<code>1.0.0</code>): a library depending on <code>text ^0.1.0</code>, with a root
+                module (<code>json.flet</code>), a sub-module (<code>json/format.flet</code>), <code>///</code> doc
+                comments, intra-doc links, a runnable <code>README.md</code> and <code>docs/guide.md</code>.</li>
+            <li><code>weather</code> and <code>report</code>: two applications consuming <code>json</code> (and,
+                transitively, <code>text</code>) from the registry.</li>
+        </ul>
+
+        <h2>Step 1: The leaf library (<code>text</code>)</h2>
+        <p>
+            Create a folder <code>text</code> with its <Term id="manifest">manifest</Term> (<code>project.pad</code>)
+            and root module (<code>text.flet</code>). A library manifest declares its name, <Term id="semver">SemVer</Term> version,
+            compatible Froglet version, description, licence identifier (required by <code>frog publish</code>) and
+            keywords, and omits <code>startup</code>:
+        </p>
+        <Code text={"project text {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = \"Small text helpers: bracket, repeat\"\n    license     = \"MIT\"\n    keywords    = [\"text\", \"strings\"]\n\n    include std\n}"}/>
+        <p>
+            The module exports two functions with <code>///</code> doc comments:
+        </p>
+        <Example id="notes/build-library/text"/>
+        <p>
+            Add a test file, <code>text_test.flet</code>, beside <code>text.flet</code> and run <code>frog test</code>:
+        </p>
+        <Code text={"import text.{bracket, repeat};\n\nfun testBracket() {\n    if (bracket(\"sunny\") != \"[sunny]\") { throw Error(\"bad bracket\"); }\n}\n\nfun testRepeat() {\n    if (repeat(\"ab\", 2) != \"abab\") { throw Error(\"bad repeat\"); }\n}"}/>
+        <Code text={"frog test\nok    text_test.flet › testBracket (28 ms)\nok    text_test.flet › testRepeat (2 ms)\n2 tests passed\n  1 file · 366 ms"}/>
+
+        <h2>Step 2: A second library with sub-modules and docs (<code>json</code>)</h2>
+        <p>
+            Create a folder <code>json</code> that depends on <code>text ^0.1.0</code>:
+        </p>
+        <Code text={"project json {\n    version     = \"1.0.0\"\n    froglet     = \"0.1\"\n    description = \"Write simple JSON objects from Froglet\"\n    license     = \"MIT\"\n    keywords    = [\"json\", \"format\"]\n\n    include std\n\n    dependencies { text = \"^0.1.0\" }\n}"}/>
+        <p>
+            The root module <code>json.flet</code> imports <code>text.{"{bracket}"}</code> and
+            exports <code>quote</code>, <code>field</code> and <code>decoratedField</code>. A sub-module lives in a
+            subfolder named after the package: <code>json/format.flet</code> is imported
+            as <code>json.format.{"{object}"}</code>. Every public symbol carries <code>///</code> doc comments with
+            bracketed intra-doc links such as <code>{"[`json.field`]"}</code> and <code>{"[`json.quote`]"}</code> that
+            both <code>frog doc</code> and frogpkg resolve:
+        </p>
+        <Example id="notes/build-library/json"/>
+        <p>
+            Beside the code, add a <code>README.md</code> and <code>docs/guide.md</code> (and optional
+            runnable examples under <code>docs/examples/report.flet</code>). Code fences marked <code>```froglet run</code> followed
+            by a <code>```output</code> fence are executed by <code>frog publish</code> and compared against their
+            expected output; plain <code>```froglet</code> fences (as in <code>text/README.md</code>) are shown without
+            running. See <Xref page="tools/packages/docs">package documentation conventions</Xref> for the full layout.
+        </p>
+        <Code text={"# json\n\nWrite simple JSON objects from Froglet.\n\n```froglet run\nimport json.{field, decoratedField};\nimport json.format.{object};\n\nvar report = object(field(\"city\", \"Lyon\"), decoratedField(\"sky\", \"sunny\"));\nprint(report);\n```\n\n```output\n{ \"city\": \"Lyon\", \"sky\": \"[sunny]\" }\n```"}/>
+
+        <h2>Step 3: Start a local registry and publish</h2>
+        <p>
+            Without a server, dropping <code>FROG_REGISTRY</code> lets <code>frog publish</code> and <code>frog add</code> use
+            the local folder registry at <code>~/.frog/registry</code>. To test the full HTTP workflow on your own
+            machine, start a temporary frogpkg server on localhost in one terminal (pointing <code>--root</code> at a
+            scratch folder):
+        </p>
+        <Code text={"frog registry serve --port 4873 --host localhost --root ./regdata\nFroglet registry running on http://localhost:4873/\n  Storage     ./regdata · 0 packages\n  Publishing  open to anyone (no --token, no tokens.json)\n  To use it   frog add <package> --registry http://localhost:4873\n  Ctrl+C to stop."}/>
+        <p>
+            In another terminal, point <code>FROG_REGISTRY</code> at your registry's address (or pass <code>--registry</code> on
+            each command, or set <code>registry</code> in <code>project.pad</code>) and publish <code>text</code> first:
+        </p>
+        <Code text={"cd text\nfrog publish\nPublished text 0.1.0\n  to http://localhost:4873\n  6 files · 1.9 KiB · sha256:7040d9c80ec7…\n  unsigned (frog key generate)\n  no runnable example\n  To use it: frog add text"}/>
+        <p>
+            Now move to <code>json</code>. Because <code>json</code> declares a dependency on <code>text</code>,
+            running <code>frog publish</code> before installing fails with <Diag code="FLET1730"/> (a
+            missing <code>frog.lock</code>). Install first, inspect the generated documentation package with <code>frog doc</code>,
+            preview the archive with <code>frog publish --dry-run</code>, and publish:
+        </p>
+        <Code text={"cd ../json\nfrog install --allow-new\nInstalled\n  + text 0.1.0\n\nfrog doc\nDocumentation package of json 1.0.0\n  in .frog/doc\n  2 pages · 2 modules · 4 symbols · 1 example\n    index.md  json\n    guide.md  Guide\n  frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.\n\nfrog publish --dry-run\nReady to publish json 1.0.0 (dry run)\n  9 files · 3.7 KiB · sha256:a0d905ebaa7e…\n  3 runnable examples checked\n\nfrog publish\nPublished json 1.0.0\n  to http://localhost:4873\n  9 files · 3.7 KiB · sha256:a0d905ebaa7e…\n  unsigned (frog key generate)\n  3 runnable examples checked"}/>
+        <Note>
+            Why <code>--allow-new</code>? On an HTTP registry, frog enforces a 24-hour <Term id="cooldown">cooldown</Term> before
+            a version range picks a newly published release, so a compromised upload can be yanked first. The
+            flag <code>--allow-new</code> (or pinning an exact version such as <code>frog add json@1.0.0</code>) opts in
+            immediately while developing locally.
+        </Note>
+        <p>
+            Confirm the package is indexed with <code>frog search</code>:
+        </p>
+        <Code text={"frog search json\n  json  1.0.0  Write simple JSON objects from Froglet"}/>
+
+        <h2>Step 4: Consume the library from applications</h2>
+        <p>
+            The <code>weather</code> application declares <code>startup = "main.flet"</code> and depends
+            on <code>json = "^1.0.0"</code> (without needing a <code>license</code> field):
+        </p>
+        <Code text={"project weather {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = \"A weather report in JSON\"\n\n    include std\n    startup = \"main.flet\"\n\n    dependencies { json = \"^1.0.0\" }\n}"}/>
+        <p>
+            Installing fetches both <code>json 1.0.0</code> and its transitive dependency <code>text 0.1.0</code>,
+            writes <Term id="lock-file">frog.lock</Term>, and runs <code>main.flet</code>:
+        </p>
+        <Code text={"cd ../weather\nfrog install --allow-new\nInstalled\n  + json 1.0.0\n  + text 0.1.0\n  2 packages in 221 ms · 1 downloaded (3.7 KiB)\n\nfrog run\n{ \"city\": \"Lyon\", \"sky\": \"[sunny]\" }"}/>
+        <p>
+            A second application, <code>report</code>, imports <code>json</code> and <code>json.format</code> before
+            listing any dependency in its manifest:
+        </p>
+        <Example id="notes/build-library/report"/>
+        <p>
+            Running <code>frog add json --allow-new</code> adds <code>json = "^1.0.0"</code> to <code>project.pad</code>,
+            updates <code>frog.lock</code>, and installs both packages in one step:
+        </p>
+        <Code text={"cd ../report\nfrog add json --allow-new\nAdded json ^1.0.0\n  + json 1.0.0\n  + text 0.1.0\n  2 packages in 90 ms\n\nfrog run\n{ \"city\": \"Lyon\", \"wind\": \"12 km/h\" }"}/>
+
+        <h2>Step 5: Patch releases and lock-file updates</h2>
+        <p>
+            Published versions are immutable. To ship a patch release of <code>text</code>, bump <code>version</code> in
+            its manifest to <code>"0.1.1"</code> and run <code>frog publish</code> again. Existing projects keep
+            using <code>text 0.1.0</code> from <code>frog.lock</code> until you explicitly run <code>frog update</code>:
+        </p>
+        <Code text={"cd ../text\n# bump version = \"0.1.1\" in project.pad\nfrog publish\nPublished text 0.1.1\n\ncd ../weather\nfrog update --allow-new\nUpdated\n  ~ text 0.1.0 → 0.1.1\n  2 packages in 209 ms · 1 downloaded (1.9 KiB)"}/>
+
+        <h2>Going further</h2>
+        <ul>
+            <li>Sign releases with an Ed25519 <Term id="signing-key">signing key</Term> (<code>frog key generate</code>)
+                before publishing to a shared registry.</li>
+            <li>Read <Xref page="notes/publish">publishing a package</Xref>, <Xref page="tools/packages/lock">lock files</Xref>,
+                and <Xref page="tools/packages/docs">package documentation</Xref> for yanking, frozen installs and
+                registry tokens.</li>
+        </ul>
+    </Page>;
+}

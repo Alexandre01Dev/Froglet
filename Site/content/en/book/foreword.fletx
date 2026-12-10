@@ -5,7 +5,7 @@ import site.{Page, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            Froglet began as the scripting language of a game engine, FrogEngine, and the demands of that job still
+            Froglet began as the scripting language of a game engine, and the demands of that job still
             shape it. A game script runs sixty times a second next to code that must not stall; it is changed while the
             game runs; it is written by people who want to try an idea in a minute, and read by people who must keep
             that idea working for years. A language for that job cannot ask for a type on every line, and it cannot let
@@ -39,6 +39,5 @@ export fun App(): Node {
             and it tries never to hide a rule or a limit: where a feature works on one tier and not yet on another, or
             where the compiler behaves differently from what the specification says, the page tells you.
         </p>
-        <p>Next: <Xref page="book/introduction">Introduction: who Froglet is for</Xref>.</p>
-    </Page>;
+            </Page>;
 }

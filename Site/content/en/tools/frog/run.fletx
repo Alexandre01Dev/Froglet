@@ -7,7 +7,7 @@ export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
         <p>
             <code>frog run</code> compiles a Froglet program and runs it, in a project or as a loose file. It is the
-            command the book's first chapter uses (<Xref page="book/ch01-02-hello-world">Hello, world</Xref>).
+            command the book's first chapter uses (<Xref page="book/01-hello">Hello, world</Xref>).
         </p>
 
         <h2>Synopsis</h2>

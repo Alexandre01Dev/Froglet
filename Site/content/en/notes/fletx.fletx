@@ -1,0 +1,82 @@
+// covers: examples.fletx.examples
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Warning, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/dom"]}>
+        <Upcoming branch="feat/fletx-moss">
+            <code>.fletx</code> files, <code>state</code>, <code>derived</code>, <code>effect</code> and <code>store</code> are on that branch; the release builds pages from HTML and <Xref page="notes/dom">std.dom</Xref> only.
+        </Upcoming>
+        <p>
+            A <code>.fletx</code> file holds components: functions that return markup, written in the file like
+            HTML. An application made of them has no HTML file: <code>frog build --target web</code> writes the
+            page, its templates and its JavaScript from the component <code>App</code>. This site is written
+            that way.
+        </p>
+        <Code text={"frog build --target web . -o out"}/>
+        <Note>
+            Each example is a folder: the app in <code>app.fletx</code>, and a <code>main.flet</code> that imports
+            it, so that <code>frog run</code> checks it compiles. The app itself needs a page: it was built with
+            the command above and opened in a browser, and its output is what the console and the page then
+            showed. The first three are the repository's <code>Examples/Froglet/fletx</code>.
+        </Note>
+
+        <h2>State, derived values and effects</h2>
+        <Example id="notes/fletx/counter"/>
+        <p>
+            The variable declared with <code>state</code> belongs to the component, and assigning it updates the
+            page. A <code>derived</code> value is computed again when what it reads has changed, and
+            an <code>effect</code> runs once at the start, then after each change of what it reads. The
+            hole <code>{"{if (count >= 2) <p…>}"}</code> shows its element only while the condition holds.
+            Changes are applied together at the next turn of the page, so a click and its update are not the
+            same instant.
+        </p>
+
+        <h2>Components and their attributes</h2>
+        <Example id="notes/fletx/props"/>
+        <p>
+            The attributes of <code>{"<Stat …/>"}</code> are the function's parameters, by name; a parameter
+            with a default may be left out. A value in braces is any expression, and a hole with <code>for</code> makes one element per item. A click assigns a new list to the state, and
+            the count and the list follow.
+        </p>
+        <Example id="notes/fletx/wrong-prop-oops"/>
+        <p>
+            Attributes are checked like arguments: a String where the parameter is an Int
+            is <Diag code="FLET1216"/>. This program fails when compiled, so it runs in the page.
+        </p>
+
+        <h2>A store and a keyed list</h2>
+        <Example id="notes/fletx/shared-store"/>
+        <p>
+            The block <code>store</code> of <code>board.fletx</code> holds state that other files read
+            with <code>board.rows()</code> and write with <code>board.setRows(…)</code>. The host sends the rows as
+            text through <code>onMessage</code>; in the browser, the host's part was played
+            by <code>froglet.message("rows", "a,b,c")</code>. The hole <code>{"for (row in …) key(row.id)"}</code> keeps one element per key: when the rows become c, a, d, the element of row a is moved, not made
+            again, and only its class follows the selection.
+        </p>
+
+        <h2>A variant for phones</h2>
+        <Example id="notes/fletx/form-variants"/>
+        <p>
+            The file <code>Badge.mobile.fletx</code> replaces <code>Badge.fletx</code> on a phone. One build holds
+            both, and the page picks by the form of the device, which it writes on its root
+            as <code>data-form-factor</code>. The variant must take the same parameters and return the same type,
+            or it does not compile.
+        </p>
+
+        <Warning>
+            The web build does not take everything the virtual machine runs yet: list slices
+            and <code>try</code> are refused with <code>FLETJS002</code>. The click above copies the list with a loop
+            for that reason.
+        </Warning>
+        <p>
+            The fourth repository example, <code>styles</code>, gives its elements MOSS styles; it is on the
+            page MOSS styles. The rules of components, holes and events are
+            in fletx; state, derived values, effects and stores
+            in State, derived values, effects and stores.
+        </p>
+        <p>
+            More: Building a user interface with fletx and MOSS in the Book; fletx, State, derived values, effects and stores and Keyed lists and forms; <Xref page="reference/expressions/markup">Markup expressions</Xref> in the Reference; <Xref page="std/ui">std.ui</Xref>.
+        </p>
+    </Page>;
+}

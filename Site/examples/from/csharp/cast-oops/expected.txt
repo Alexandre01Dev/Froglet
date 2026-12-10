@@ -1,6 +1,0 @@
-error FLET2012: Cannot cast a 'String' to 'Int'.
-  --> main.flet:3:9
-  |
-3 | Int n = value as Int
-  |         ^^^^^^^^^^^^
-error: Runtime error

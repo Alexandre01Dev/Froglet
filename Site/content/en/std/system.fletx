@@ -10,16 +10,13 @@ export fun App(): Node {
         <p>
             <code>std.system</code> reads the machine a program runs on: its processes, what memory each holds, their
             counters, the machine itself. It never changes them: no function starts, stops or signals a process, and
-            the only thing it writes is the program's own settings. Scalpel, an inspector of trees of processes, is
-            built on it (<Xref page="ui/scalpel-case-study">the Scalpel case study</Xref>; its driver reads
-            the processes through this module when FrogLight grants it, see <Xref page="tools/scalpel">Scalpel</Xref>).
+            the only thing it writes is the program's own settings.
         </p>
         <Code text={"include std.system as system;"}/>
 
         <h2>Who answers</h2>
         <p>
-            The module runs only where its host grants it. Natively, a library built with <code>frog build --lib</code> asks the page host it is attached to (operation 190), and LilyFrame's host answers only an application
-            started by FrogLight with <code>--grant system</code>, never on a manifest's request alone. On the
+            The module runs only where its host grants it. Natively, a library built with <code>frog build --lib</code> asks the page host it is attached to (operation 190). On the
             virtual machine and typed IL, the <code>IFletSystemHost</code> the host installs answers; <code>std</code> registers one that refuses, and <code>frog run</code> installs no other. A web build has nothing to ask.
             Where nothing answers, every call fails with <code>FLET3006</code>: <code>available()</code> says so
             beforehand. How the grant is given is in <Xref page="security/grants">run-time grants</Xref>.
@@ -29,7 +26,7 @@ export fun App(): Node {
             The module stands for the capability <code>system</code>: an application requests it
             with <code>{"capability system \"why\""}</code> (<code>FLET4202</code> without the line), a package whose code
             reaches it declares it and is granted it in <code>frog.lock</code> (<code>FLET1736</code>). Code at the top
-            level of a page's logic runs before FrogLight grants <code>system</code>: call the module
+            level of a page's logic runs before the host grants <code>system</code>: call the module
             from <code>start</code> or a handler.
         </p>
 

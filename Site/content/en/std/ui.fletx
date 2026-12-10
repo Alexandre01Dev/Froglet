@@ -11,7 +11,7 @@ export fun App(): Node {
         <p>
             <code>std.ui</code> is the module a <code>.fletx</code> file's markup compiles to, and the home of the <code>Style</code> type that MOSS styles are. It is ordinary Froglet written over <Xref page="std/dom">std.dom</Xref>, carried by the compiler, so the web build and the native C backend run the
             same code. A program rarely calls more of it than the four functions below: components, state and styles
-            are written in markup and the compiler writes the calls. How to write them is <Xref page="ui/fletx">fletx</Xref>, <Xref page="ui/signals">state and effects</Xref> and <Xref page="ui/moss">MOSS</Xref>.
+            are written in markup and the compiler writes the calls. How to write them is fletx, state and effects and MOSS.
         </p>
         <Code text={"include std.ui;"}/>
 
@@ -41,7 +41,7 @@ export fun App(): Node {
             0 ms the first write sets, so several writes in one listener rewrite the page once. <code>flush()</code> runs
             them at once, for a listener that must read the page as changed. Effects that keep writing a state they read
             are stopped after 1,000 rounds of one flush with <code>FLET3308</code>, and the queue is emptied. How
-            state, derived values and effects decide what to run is in <Xref page="ui/signals">state and effects</Xref>.
+            state, derived values and effects decide what to run is in state and effects.
         </p>
         <Code text={"include std.ui;\ninclude std.dom;\n\nexport fun Counter(): Node {\n    state count = 0;\n    return <button onClick={fun(e: Event) {\n        count += 1;\n        flush();                // the button's text is rewritten now\n        console.log(document.activeElement?.textContent ?? \"\");\n    }}>Clicks: {count}</button>;\n}"}/>
         <p>
@@ -51,7 +51,7 @@ export fun App(): Node {
         <h2>Where it runs</h2>
         <p>
             Since std.ui is std.dom underneath, it runs where a page is: a browser (<code>--target web</code>) and
-            LilyFrame's native host (<code>frog build --lib</code>). On the virtual machine an effect runs once, and the
+            a native library (<code>frog build --lib</code>). On the virtual machine an effect runs once, and the
             first write of a state fails with <code>FLET3301</code>, because the flush it schedules is a page timer.
             The failure is reported inside the module (<code>{"<std.ui>"}</code>), not at the line that wrote:
         </p>
@@ -66,8 +66,7 @@ export fun App(): Node {
             a <code>String?</code>), because Froglet's overloads are disjoint and the C backend takes no generic function.
             The fixed part of each element is a <code>{"<template>"}</code> of the page, cloned once and filled; a
             template missing at run time fails with <code>FLET3307</code>, as does an empty one: build the page with
-            its <code>.fletx</code> files. How markup is lowered and how LilyFrame hosts the result
-            is <Xref page="internals/16-ui-hosting">how LilyFrame hosts fletx and MOSS</Xref>.
+            its <code>.fletx</code> files.
         </p>
         <p>
             Two items of a keyed <code>for</code> with the same key fail with <code>FLET3305</code>, as <Xref page="std/dom">std.dom</Xref>'s <code>list</code> does.

@@ -1,0 +1,9 @@
+numeral	title	blurb	chapters
+I	First hops	Install, run, and write small programs.	book/01-hello book/02-guessing-game book/03-values book/04-functions book/05-deciding-and-repeating
+II	Shapes of data	Give your values a name and a form.	book/06-records book/07-structs book/08-classes book/09-enums-and-match book/10-null-and-optional
+III	Many things at once	Lists, maps, sets, and how to walk them.	book/11-collections book/12-lambdas book/13-iterators
+IV	Sharing and changing	Who owns a value, and who may change it.	book/14-shared-or-copied book/15-ref book/16-clone-and-readonly@feat/copy-control
+V	When things go wrong	Errors you can see coming.	book/17-errors book/18-testing
+VI	Bigger programs	Files, modules, and other people’s code.	book/19-modules-and-projects book/20-generics-and-interfaces book/21-frog-and-frogpkg
+VII	At the same time	Waiting without blocking, working in parallel.	book/22-async book/23-workers-and-actors
+VIII	Out of the pond	The web, C, and the final project.	book/24-web-and-compute book/25-calling-c book/26-capabilities book/27-final-project

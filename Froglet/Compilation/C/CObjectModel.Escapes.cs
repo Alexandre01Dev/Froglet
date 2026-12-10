@@ -167,17 +167,19 @@ internal sealed partial class CObjectModel
                 flow.Escaped.Add(ParameterSite(slot));
         }
 
-        Queue<int> pending = new();
+        // In the order of the instructions, each once while it waits: a loop's body is visited again once its
+        // whole state grew, not once per edge that reached it.
+        SortedSet<int> pending = [function.EntryPoint];
         flow.LocalsBefore[function.EntryPoint] = entryLocals;
         flow.StackBefore[function.EntryPoint] = [];
-        pending.Enqueue(function.EntryPoint);
         while (pending.Count > 0)
         {
-            int index = pending.Dequeue();
+            int index = pending.Min;
+            pending.Remove(index);
             if (index >= typed.EndPoint || typed.States[index - function.EntryPoint] is null)
                 continue;
             // The sets are shared with the instruction's own state, not copied: Transfer replaces a set it changes
-            // rather than changing it, and Merge copies a set before keeping it, so each state owns its sets.
+            // rather than changing it, and Merge replaces a set it grows (see Merge).
             HashSet<int>[] state = [.. flow.LocalsBefore[index]];
             List<HashSet<int>> stack = [.. flow.StackBefore[index]];
             Instruction instruction = _module.Instructions[index];
@@ -191,7 +193,7 @@ internal sealed partial class CObjectModel
                 if (successor >= typed.EndPoint || typed.States[successor - function.EntryPoint] is null)
                     continue;
                 if (Merge(flow, successor, state, stack))
-                    pending.Enqueue(successor);
+                    pending.Add(successor);
             }
         }
         return flow;
@@ -219,25 +221,33 @@ internal sealed partial class CObjectModel
 
     private static bool Merge(FunctionFlow flow, int target, HashSet<int>[] locals, List<HashSet<int>> stack)
     {
+        // No set is ever changed once a state holds it: Transfer replaces a set rather than changing it, and a merge
+        // that grows a set replaces it with a grown copy. States therefore share their sets, and a first visit copies
+        // only the arrays. Copying every local's set at every instruction's first visit was most of the analysis's
+        // time on a large function (Tadpole's layout: 2 s of the 9 its 3 405 functions took).
         if (!flow.LocalsBefore.TryGetValue(target, out HashSet<int>[]? existing))
         {
-            flow.LocalsBefore[target] = locals.Select(set => new HashSet<int>(set)).ToArray();
-            flow.StackBefore[target] = stack.Select(set => new HashSet<int>(set)).ToList();
+            flow.LocalsBefore[target] = [.. locals];
+            flow.StackBefore[target] = [.. stack];
             return true;
         }
         bool changed = false;
         for (int local = 0; local < existing.Length; local++)
         {
-            int before = existing[local].Count;
-            existing[local].UnionWith(locals[local]);
-            changed |= existing[local].Count != before;
+            if (!ReferenceEquals(existing[local], locals[local]) && !existing[local].IsSupersetOf(locals[local]))
+            {
+                existing[local] = [.. existing[local], .. locals[local]];
+                changed = true;
+            }
         }
         List<HashSet<int>> existingStack = flow.StackBefore[target];
         for (int depth = 0; depth < Math.Min(existingStack.Count, stack.Count); depth++)
         {
-            int before = existingStack[depth].Count;
-            existingStack[depth].UnionWith(stack[depth]);
-            changed |= existingStack[depth].Count != before;
+            if (!ReferenceEquals(existingStack[depth], stack[depth]) && !existingStack[depth].IsSupersetOf(stack[depth]))
+            {
+                existingStack[depth] = [.. existingStack[depth], .. stack[depth]];
+                changed = true;
+            }
         }
         return changed;
     }

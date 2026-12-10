@@ -1,0 +1,1 @@
+{ "id": "book/04-functions/named-mistakes", "expectCodes": ["FLET1290", "FLET1292", "FLET1293"], "expectExit": 1 }

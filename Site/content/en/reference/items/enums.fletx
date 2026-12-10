@@ -33,7 +33,7 @@ export fun App(): Node {
         <p>
             An enum is a closed set of variants. A variant is a name alone, or a name with positional values, its
             payload. An enum value is one variant with its payload; it is immutable, compares by value, and is taken
-            apart by <code>match</code>. An introduction is in <Xref page="book/ch06-01-enums">Enums</Xref>.
+            apart by <code>match</code>. An introduction is in <Xref page="book/09-enums-and-match">Enums</Xref>.
         </p>
         <Code text={"enumDecl    = \"enum\" IDENT [ typeParameters ] \"{\" enumVariant { FIELDSEP enumVariant } \"}\" ;\nenumVariant = IDENT [ \"(\" [ typeRef { \",\" typeRef } ] \")\" ] ;\nvariantExpr = IDENT [ typeArguments ] \".\" IDENT [ \"(\" [ expression { \",\" expression } ] \")\" ]\n            | \".\" IDENT [ \"(\" [ expression { \",\" expression } ] \")\" ] ;"}/>
 

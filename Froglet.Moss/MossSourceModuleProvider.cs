@@ -37,6 +37,12 @@ namespace Froglet.Moss;
 /// </remarks>
 public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
 {
+    /// <summary>
+    /// Where the page base applies in a sheet without a <c>page { }</c> section: as the sheet says (<c>page scoped</c>),
+    /// or scoped or global whatever it says (frog's <c>--page-reset</c>).
+    /// </summary>
+    public MossPageReset PageReset { get; init; } = MossPageReset.AsTheSheetSays;
+
     /// <inheritdoc />
     public IReadOnlyList<string> Extensions { get; } = [".moss"];
 
@@ -63,8 +69,12 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
         string source = Generate(description, problems);
         return problems.Count > 0
             ? FletSourceModuleResult.Failure(problems)
-            : FletSourceModuleResult.SuccessSource(source, HasPageSection(request.Text) ? description.Css : description.FullCss,
-                isStyleModule: true);
+            : FletSourceModuleResult.SuccessSource(source, HasPageSection(request.Text) ? description.Css : PageReset switch
+                {
+                    MossPageReset.Scoped => description.ScopedFullCss,
+                    MossPageReset.Global => description.GlobalFullCss,
+                    _ => description.FullCss,
+                }, isStyleModule: true);
     }
 
     /// <summary>The Froglet module a described MOSS file is; a name that cannot be a Froglet name is a problem.</summary>
@@ -249,4 +259,17 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
         }
         return quoted.Append('"').ToString();
     }
+}
+
+/// <summary>Where a MOSS sheet's page base (LilyFrame's PageBaseStylesheet) applies.</summary>
+public enum MossPageReset
+{
+    /// <summary>As the sheet says: the whole page, or inside <c>[data-lf-root]</c> after <c>page scoped</c>.</summary>
+    AsTheSheetSays,
+
+    /// <summary>Only inside <c>[data-lf-root]</c>: a site that embeds a component keeps its own elements.</summary>
+    Scoped,
+
+    /// <summary>The whole page.</summary>
+    Global,
 }

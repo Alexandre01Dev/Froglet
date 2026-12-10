@@ -1,3 +1,0 @@
-Map<String, Int> prices = {"tea": 3, "cake": 4}
-print(prices["tea"])
-print(prices["soup"])

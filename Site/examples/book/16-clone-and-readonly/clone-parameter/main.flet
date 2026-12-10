@@ -1,0 +1,16 @@
+class Frog {
+    var name: String
+    var hp: Int = 10
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+fun simulate(clone f: Frog): Int {
+    f.hp = 0;
+    return f.hp;
+}
+
+var hero = Frog("Kero");
+print(simulate(hero));
+print(hero.hp);

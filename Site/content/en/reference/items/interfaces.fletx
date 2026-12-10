@@ -32,7 +32,7 @@ export fun App(): Node {
         <p>
             An <Term id="interface">interface</Term> names a set of method signatures. A class or a struct that lists
             it after <code>:</code> must provide each of them, and its values can then be held, passed and tested
-            through the interface type. An introduction is in <Xref page="book/ch10-02-interfaces">Interfaces</Xref>.
+            through the interface type. An introduction is in <Xref page="book/20-generics-and-interfaces">Interfaces</Xref>.
         </p>
         <Code text={"interfaceDecl   = \"interface\" IDENT [ \":\" typeRef { \",\" typeRef } ] \"{\" { interfaceMethod SEP } \"}\" ;\ninterfaceMethod = \"fun\" IDENT \"(\" [ parameters ] \")\" [ \":\" typeRef ] ;"}/>
 

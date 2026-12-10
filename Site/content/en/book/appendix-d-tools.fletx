@@ -72,13 +72,8 @@ export fun App(): Node {
 
         <h2>Other tools</h2>
         <ul>
-            <li><Xref page="tools/tadpole">Tadpole</Xref> shows a project as a graph of its modules and functions, to
-                see its structure, and to guide an AI agent through it.</li>
             <li><Xref page="tools/frog-docs">frog-docs</Xref> builds the documentation sites of libraries, in Froglet,
                 C, Rust and C#.</li>
-            <li><Xref page="tools/froglight">FrogLight</Xref> runs <code>.fletx</code> interfaces natively, outside a
-                browser.</li>
-            <li><Xref page="tools/benchmarks">The benchmarks</Xref> are the programs that measure each tier, and how to run them.</li>
             <li><Xref page="tools/installers">The installers</Xref> put frog and its parts on a machine.</li>
         </ul>
         <p>The tools part starts at <Xref page="tools/index">Tools</Xref>.</p>

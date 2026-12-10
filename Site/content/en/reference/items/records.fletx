@@ -33,7 +33,7 @@ export fun App(): Node {
             A <Term id="record">record</Term> is an immutable value made of named fields. Records compare by their
             fields, can be map keys, and are copied with changes by <code>with</code>. They have no methods and no
             inheritance: for state that changes, use a class or a struct. An introduction is
-            in <Xref page="book/ch05-01-records">Records</Xref>.
+            in <Xref page="book/06-records">Records</Xref>.
         </p>
         <Code text={"recordDecl  = 'record' IDENT [ typeParameters ] \"{\" [ recordField { FIELDSEP recordField } ] \"}\" ;\nrecordField = IDENT \":\" typeRef ;\nconstruction = IDENT [ typeArguments ] \"(\" [ IDENT \":\" expression { \",\" IDENT \":\" expression } ] \")\" ;"}/>
 

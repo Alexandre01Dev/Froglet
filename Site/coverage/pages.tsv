@@ -1,141 +1,103 @@
 page	level	title
-index	all	Froglet documentation
-learn/index	beginner	Learn Froglet: programming from zero
-learn/01-what-is-a-program	beginner	What a program is
-learn/02-install	beginner	Installing Froglet
-learn/03-first-program	beginner	Your first program
-learn/04-values	beginner	Values: numbers, text, true and false
-learn/05-variables	beginner	Naming things: variables
-learn/06-decisions	beginner	Making decisions: if and else
-learn/07-repeating	beginner	Repeating: loops
-learn/08-lists	beginner	Lists of things
-learn/09-functions	beginner	Functions: naming a piece of work
-learn/10-maps	beginner	Looking things up: maps
-learn/11-mistakes	beginner	When things go wrong: reading errors
-learn/12-records	beginner	Grouping data: records
-learn/13-files-and-input	beginner	Reading input and files
-learn/14-small-game	beginner	Project: a guessing game
-learn/15-next-steps	beginner	Where to go next
-from/index	intermediate	Coming from another language
-from/python	intermediate	Froglet for Python programmers
-from/javascript	intermediate	Froglet for JavaScript and TypeScript programmers
-from/csharp	intermediate	Froglet for C# programmers
-from/rust	intermediate	Froglet for Rust programmers
-from/cpp	intermediate	Froglet for C and C++ programmers
+index	all	Froglet
 book/index	intermediate	The Froglet Book
 book/foreword	intermediate	Foreword
 book/introduction	intermediate	Introduction: who Froglet is for
-book/ch01-01-installation	beginner	Installation
-book/ch01-02-hello-world	beginner	Hello, world
-book/ch01-03-hello-project	beginner	Hello, project: frog new and project.pad
-book/ch02-guessing-game	beginner	Programming a guessing game
-book/ch03-01-variables	beginner	Variables, constants and scope
-book/ch03-02-types	beginner	Data types
-book/ch03-03-functions	beginner	Functions
-book/ch03-04-comments	beginner	Comments and doc comments
-book/ch03-05-control-flow	beginner	Control flow
-book/ch04-01-values-and-references	intermediate	Values, references and memory
-book/ch04-02-nullability	intermediate	Nullability: T? and safe access
-book/ch04-03-strings	intermediate	Strings and text
-book/ch05-01-records	intermediate	Records
-book/ch05-02-classes	intermediate	Classes, constructors and methods
-book/ch05-03-structs	intermediate	Structs and value types
-book/ch06-01-enums	intermediate	Enums
-book/ch06-02-match	intermediate	Pattern matching with match
-book/ch07-01-modules	intermediate	Modules, import and include
-book/ch07-02-projects	intermediate	Projects, packages and visibility
-book/ch08-01-lists	intermediate	Lists
-book/ch08-02-maps-and-sets	intermediate	Maps, sets and other collections
-book/ch09-01-errors	intermediate	Errors, try and catch
-book/ch09-02-result-optional	intermediate	Result and Optional
-book/ch10-01-generics	intermediate	Generic types and functions
-book/ch10-02-interfaces	intermediate	Interfaces
-book/ch10-03-overloads	intermediate	Overloads and named constructors
-book/ch11-01-closures	intermediate	Closures and function values
-book/ch11-02-events	intermediate	Events and handlers
-book/ch12-testing	intermediate	Writing tests with frog test
-book/ch13-cli-project	intermediate	An I/O project: a command-line tool
-book/ch14-frog-and-frogpkg	intermediate	More about frog and frogpkg
-book/ch15-01-async	advanced	async and await
-book/ch15-02-workers-actors	advanced	Workers, actors and threads
-book/ch16-ui	intermediate	Building a user interface with fletx and MOSS
-book/ch17-web	intermediate	Froglet on the web
-book/ch18-platforms	advanced	Writing for several platforms
-book/ch19-ffi	advanced	Calling C
-book/ch20-capabilities	intermediate	Capabilities: what a program may do
-book/ch21-final-project	advanced	Final project: a multi-threaded web server
+book/01-hello	beginner	Installing Froglet and saying hello
+book/02-guessing-game	beginner	A guessing game
+book/03-values	beginner	Values, var and const
+book/04-functions	beginner	Functions
+book/05-deciding-and-repeating	beginner	Deciding and repeating
+book/06-records	intermediate	Records: values that never change
+book/07-structs	intermediate	Structs: small values that copy
+book/08-classes	intermediate	Classes and objects
+book/09-enums-and-match	intermediate	Enums and match
+book/10-null-and-optional	intermediate	Null, Optional and the ? that saves you
+book/11-collections	intermediate	Lists, maps and sets
+book/12-lambdas	intermediate	Lambdas: s -> s * 2
+book/13-iterators	intermediate	Iterators: describing a loop instead of writing it
+book/14-shared-or-copied	intermediate	Shared or copied?
+book/15-ref	intermediate	ref: changing in place
+book/16-clone-and-readonly	intermediate	clone, deepClone and readonly
+book/17-errors	intermediate	Errors, Result and ?
+book/18-testing	intermediate	Testing
+book/19-modules-and-projects	intermediate	Modules and projects
+book/20-generics-and-interfaces	intermediate	Generics and interfaces
+book/21-frog-and-frogpkg	intermediate	frog and frogpkg
+book/22-async	advanced	async and await
+book/23-workers-and-actors	advanced	Workers and actors
+book/24-web-and-compute	intermediate	The web, and compute fun in WebAssembly
+book/25-calling-c	advanced	Calling C
+book/26-capabilities	intermediate	Capabilities: what a program may do
+book/27-final-project	intermediate	Final project: a command-line tool
 book/appendix-a-keywords	reference	Appendix A: keywords
 book/appendix-b-operators	reference	Appendix B: operators and symbols
 book/appendix-c-tiers	reference	Appendix C: the five ways to run Froglet
 book/appendix-d-tools	reference	Appendix D: useful tools
 book/appendix-e-versions	reference	Appendix E: versions and editions
-by-example/index	intermediate	Froglet by Example
-by-example/hello	beginner	Hello world and printing
-by-example/primitives	beginner	Primitive types and literals
-by-example/strings	beginner	Strings, interpolation and formatting
-by-example/casts	intermediate	Casts and conversions
-by-example/variables	beginner	Variable bindings
-by-example/expressions	beginner	Expressions and operators
-by-example/flow	beginner	Flow of control
-by-example/functions	beginner	Functions
-by-example/closures	intermediate	Closures
-by-example/records	intermediate	Records and with
-by-example/classes	intermediate	Classes
-by-example/structs	intermediate	Structs and statics
-by-example/enums	intermediate	Enums
-by-example/match	intermediate	match and patterns
-by-example/generics	intermediate	Generics
-by-example/interfaces	intermediate	Interfaces
-by-example/collections	intermediate	Collections
-by-example/persistent-collections	advanced	Persistent collections
-by-example/nullability	intermediate	Nullability and defaults
-by-example/errors	intermediate	Error handling
-by-example/resources	intermediate	Resource cleanup with using
-by-example/events	intermediate	Events
-by-example/modules	intermediate	Modules
-by-example/async	advanced	async and await
-by-example/workers	advanced	Workers
-by-example/actors	advanced	Actors
-by-example/json	intermediate	JSON
-by-example/files	intermediate	Files and the environment
-by-example/process	intermediate	Running processes
-by-example/http	intermediate	HTTP client and server
-by-example/time	intermediate	Clocks and timers
-by-example/memory	advanced	Memory inspection
-by-example/trace	advanced	Tracing and the black box
-by-example/testing	intermediate	Tests
-by-example/ffi	advanced	extern blocks
-by-example/dom	intermediate	The DOM
-by-example/fletx	intermediate	fletx components
-by-example/moss	intermediate	MOSS styles
-by-example/gpu	advanced	@gpu functions
-by-example/platforms	advanced	when platform
-cookbook/index	intermediate	Froglet Cookbook
-cookbook/files	intermediate	Read, write and walk files
-cookbook/json	intermediate	Parse and produce JSON
-cookbook/text	intermediate	Work with text and UTF-8
-cookbook/cli-args	intermediate	Read command-line arguments
-cookbook/http-server	intermediate	Serve HTTP
-cookbook/http-client	intermediate	Call an HTTP API
-cookbook/processes	intermediate	Run another program
-cookbook/concurrency	advanced	Do work in parallel
-cookbook/time	intermediate	Measure time
-cookbook/data-structures	intermediate	Pick a data structure
-cookbook/paged-data	advanced	Keep large data on disk: paged collections
-cookbook/caching	intermediate	Bounded caches and append logs
-cookbook/call-c	advanced	Call a C library
-cookbook/expose-c	advanced	Expose Froglet to C
-cookbook/desktop-app	intermediate	Make a desktop window
-cookbook/web-page	intermediate	Script a web page
-cookbook/publish	intermediate	Publish a package
-cookbook/private-package	intermediate	Share a package privately
-cookbook/mods	advanced	Load mods safely
-cookbook/profile	advanced	Find what is slow
-build/index	intermediate	Learn by building
-build/game	intermediate	Build a small game on FrogEngine
-build/desktop-app	intermediate	Build a desktop app with fletx and MOSS
-build/cli-tool	intermediate	Build a command-line tool
-build/library	intermediate	Build and publish a library on frogpkg
+notes/index	all	Field Notes
+notes/several-platforms	advanced	Writing for several platforms
+notes/web-server	advanced	A multi-threaded web server
+notes/hello	beginner	Hello world and printing
+notes/primitives	beginner	Primitive types and literals
+notes/strings	beginner	Strings, interpolation and formatting
+notes/casts	intermediate	Casts and conversions
+notes/variables	beginner	Variable bindings
+notes/expressions	beginner	Expressions and operators
+notes/flow	beginner	Flow of control
+notes/functions	beginner	Functions
+notes/closures	intermediate	Closures
+notes/records	intermediate	Records and with
+notes/classes	intermediate	Classes
+notes/structs	intermediate	Structs and statics
+notes/enums	intermediate	Enums
+notes/match	intermediate	match and patterns
+notes/generics	intermediate	Generics
+notes/interfaces	intermediate	Interfaces
+notes/collections	intermediate	Collections
+notes/persistent-collections	advanced	Persistent collections
+notes/nullability	intermediate	Nullability and defaults
+notes/errors	intermediate	Error handling
+notes/resources	intermediate	Resource cleanup with using
+notes/events	intermediate	Events
+notes/modules	intermediate	Modules
+notes/async	advanced	async and await
+notes/workers	advanced	Workers
+notes/actors	advanced	Actors
+notes/json	intermediate	JSON
+notes/files	intermediate	Files and the environment
+notes/process	intermediate	Running processes
+notes/http	intermediate	HTTP client and server
+notes/time	intermediate	Clocks and timers
+notes/memory	advanced	Memory inspection
+notes/trace	advanced	Tracing and the black box
+notes/testing	intermediate	Tests
+notes/ffi	advanced	extern blocks
+notes/dom	intermediate	The DOM
+notes/fletx	intermediate	fletx components
+notes/gpu	advanced	@gpu functions
+notes/platforms	advanced	when platform
+notes/working-with-files	intermediate	Working with files
+notes/json-tasks	intermediate	JSON tasks
+notes/text	intermediate	Work with text and UTF-8
+notes/cli-args	intermediate	Read command-line arguments
+notes/http-server	intermediate	Serve HTTP
+notes/http-client	intermediate	Call an HTTP API
+notes/processes	intermediate	Run another program
+notes/concurrency	advanced	Do work in parallel
+notes/measuring-time	intermediate	Measuring time
+notes/data-structures	intermediate	Pick a data structure
+notes/paged-data	advanced	Keep large data on disk: paged collections
+notes/caching	intermediate	Bounded caches and append logs
+notes/call-c	advanced	Call a C library
+notes/expose-c	advanced	Expose Froglet to C
+notes/web-page	intermediate	Script a web page
+notes/publish	intermediate	Publish a package
+notes/private-package	intermediate	Share a package privately
+notes/mods	advanced	Load mods safely
+notes/profile	advanced	Find what is slow
+notes/build-cli-tool	intermediate	Build a command-line tool, end to end
+notes/build-library	intermediate	Build and publish a library
 reference/index	reference	The Froglet Reference
 reference/notation	reference	Notation
 reference/lexical/source-files	reference	Source files and encoding
@@ -304,13 +266,7 @@ tools/editors/lsp	reference	The language server
 tools/editors/debugger	reference	The debugger
 tools/installers	reference	Installing and updating
 tools/frog-docs	reference	frog-docs and doc packages
-tools/tadpole	reference	Tadpole: your code as a graph
-tools/scalpel	reference	Scalpel
-tools/benchmarks	reference	Benchmarks
 tools/frogpkg/operating	reference	Operating frogpkg: deployment, storage and administration
-tools/froglight	reference	froglight: options, captures and environment variables
-tools/inspector	reference	The inspector: F12 in FrogLight, panels, embedding
-tools/inspector-agents	reference	The inspector for agents: endpoint, protocol and MCP tools
 ffi/index	advanced	FFI and embedding
 ffi/extern-blocks	advanced	extern blocks
 ffi/types	advanced	Type mapping across the boundary
@@ -334,17 +290,6 @@ backends/js	advanced	JavaScript
 backends/wasm	advanced	WebAssembly
 backends/matrix	reference	Support matrix
 backends/c-compilers	advanced	C compilers and the native cache
-ui/index	intermediate	User interfaces
-ui/fletx	intermediate	fletx: components in markup
-ui/signals	intermediate	State, derived values, effects and stores
-ui/lists-forms	intermediate	Keyed lists and forms
-ui/moss	intermediate	MOSS: typed styles
-ui/moss-reference	reference	MOSS reference
-ui/lilyframe	intermediate	LilyFrame and FrogLight
-ui/site-mode	intermediate	One source, an app and a site
-ui/lilyframe-packages	reference	The lilyframe.* packages
-ui/scalpel-case-study	advanced	Case study: Scalpel v4
-ui/engine	intermediate	Games with FrogEngine
 web/index	intermediate	The web
 web/dom	intermediate	The DOM API
 web/build	intermediate	Building for the web
@@ -367,7 +312,6 @@ platforms/manifest	intermediate	The platforms line and platform settings
 platforms/expect-actual	advanced	expect, actual and @platform
 platforms/when-platform	intermediate	when platform
 platforms/components	intermediate	Device components
-platforms/packs	intermediate	Platform packs: lily-mp-*
 platforms/mobile	advanced	Android and iOS
 workbench/index	advanced	The language workbench
 workbench/grammars	advanced	Grammars in .fgram
@@ -388,21 +332,6 @@ perf/gpu	advanced	GPU computing with @gpu
 perf/benchmarks	advanced	Benchmark results
 perf/frog-gpu	advanced	frog-gpu: the fgpu compute library
 perf/paged-collections	advanced	Paged collections and their storage packages
-lilyframe/index	advanced	LilyFrame, the engine under Froglet's UI
-lilyframe/architecture	internals	Architecture: compiler, bundle, UI core, host, bridge, renderer
-lilyframe/c-apis	reference	LilyFrame's C APIs and their lilyframe.* packages (webview, lfnet, compiler)
-lilyframe/c-api-host	reference	lilyframe.host: the page host C API (lilyframe_host.h)
-lilyframe/c-api-ui	reference	lilyframe.ui: the UI core document C API (lilyframe_ui.h)
-lilyframe/c-api-jsbridge	reference	lilyframe.jsbridge: the JS bridge C API (lilyframe_jsbridge.h)
-lilyframe/layout-core	internals	The Rust UI core: layout, text, focus and the display list
-lilyframe/page-compiler	internals	The page compiler: HTML and CSS to page bundles
-lilyframe/web-platform	reference	Web APIs for page scripts: the JS bridge's emulated DOM
-lilyframe/rendering	internals	How FrogLight draws and behaves: paint, text, scrolling, input, media
-lilyframe/node-electron	internals	Node programs and unbound-electron
-lilyframe/security	internals	LilyFrame security: limits, isolation and audits
-lilyframe/performance	internals	LilyFrame memory and speed work
-lilyframe/testing	internals	How LilyFrame is tested: fidelity bench, WPT, oracles, dashboard
-lilyframe/history	all	LilyFrame's history and plans: the 0.1 spec, the C# stack, the Studio
 internals/index	internals	How Froglet works
 internals/01-overview	internals	Overview and tiers
 internals/02-loading	internals	Loading: manifest, packages, module graph
@@ -419,7 +348,6 @@ internals/12-packages	internals	Projects, packages and the registry
 internals/13-tooling	internals	Language server, debugger and editors
 internals/14-workbench	internals	The language workbench
 internals/15-ffi	internals	FFI glue
-internals/16-ui-hosting	internals	How LilyFrame hosts fletx and MOSS
 internals/17-selfhost	internals	Self-hosting
 internals/18-testing	internals	Testing Froglet
 selfhost/index	internals	Froglet written in Froglet

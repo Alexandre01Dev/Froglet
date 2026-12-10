@@ -210,7 +210,12 @@ internal static partial class CValueModel
     /// gap shows up as a function that falls back and not as a value the runtime cannot hold.
     /// </para>
     /// </remarks>
-    private static bool IsRepresentableDynamic(BytecodeModule module, string? typeName, bool atBoundary)
+    private static bool IsRepresentableDynamic(BytecodeModule module, string? typeName, bool atBoundary) =>
+        !string.IsNullOrEmpty(typeName) &&
+            (atBoundary ? CModuleMemo.For(module).RepresentableAtBoundary : CModuleMemo.For(module).Representable)
+                .GetOrAdd(typeName, name => IsRepresentableDynamicCore(module, name, atBoundary));
+
+    private static bool IsRepresentableDynamicCore(BytecodeModule module, string? typeName, bool atBoundary)
     {
         if (string.IsNullOrEmpty(typeName))
             return false;

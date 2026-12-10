@@ -1,0 +1,1 @@
+{"id":"notes/persistent-collections/no-index-write-oops","expectExit":1,"expectCodes":["FLET1259"]}

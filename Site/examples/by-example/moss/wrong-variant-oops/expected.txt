@@ -1,7 +1,0 @@
-error FLET1290: Function 's.item' has no parameter named 'active'.
-  --> main.flet:4:24
-  |
-4 | print(className(s.item(active: true)))
-  |                        ^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.

@@ -1,2 +1,0 @@
-var empty = 0
-print(10 / empty)

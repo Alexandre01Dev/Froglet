@@ -1,0 +1,1 @@
+{ "id": "notes/caching/applog", "run": false, "reason": "needs the packages block_storage, append_log from a registry, which frog install fetches before frog run; the output shown is a run of frog run with them installed" }

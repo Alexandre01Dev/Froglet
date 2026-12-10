@@ -982,13 +982,17 @@ internal static class FletCDom
         #define FROGLET_JSON_MAX_HELD_BYTES (256u * 1024u * 1024u)
         #define FROGLET_JSON_MAX_HELD_VALUES 4000000u
         FROGLET_MAYBE_UNUSED static FrogletJsonNode *froglet_json_nodes;
-        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_node_count, froglet_json_node_capacity;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_node_count;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_node_capacity;
         FROGLET_MAYBE_UNUSED static uint32_t *froglet_json_kids;
-        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_kid_count, froglet_json_kid_capacity;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_kid_count;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_kid_capacity;
         FROGLET_MAYBE_UNUSED static uint32_t *froglet_json_scratch;
-        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_scratch_count, froglet_json_scratch_capacity;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_scratch_count;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_scratch_capacity;
         FROGLET_MAYBE_UNUSED static uint8_t *froglet_json_bytes;
-        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_byte_count, froglet_json_byte_capacity;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_byte_count;
+        FROGLET_MAYBE_UNUSED static uint32_t froglet_json_byte_capacity;
         FROGLET_MAYBE_UNUSED static uint32_t froglet_json_generation = 1;
         FROGLET_MAYBE_UNUSED static const FrogletListDef froglet_json_value_list =
             { "List<Json>", FROGLET_NULL, (uint16_t)sizeof(FrogletValue), NULL, true, false };

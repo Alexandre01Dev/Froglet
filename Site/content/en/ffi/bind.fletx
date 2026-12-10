@@ -1,6 +1,6 @@
 // covers: ffi.frog-bind ffi.frog-bind~f
 include std.dom;
-import site.{Page, Code, Note, Upcoming, Warning, Xref};
+import site.{Page, Code, Upcoming, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["ffi/extern-blocks", "ffi/handles", "ffi/ownership"]}>
@@ -72,8 +72,5 @@ export fun App(): Node {
                     an absolute header path in <code>bind.rules</code> when passed a path, and does not yet link <code>static inline</code> shims automatically.</li>
             </ul>
         </Upcoming>
-        <Note>
-            LilyFrame's own C APIs (<Xref page="lilyframe/c-apis">LilyFrame C APIs</Xref>, <Xref page="lilyframe/c-api-host">host</Xref>, <Xref page="lilyframe/c-api-ui">UI core</Xref> and <Xref page="lilyframe/c-api-jsbridge">JS bridge</Xref>) follow the same thin-raw-layer plus facade pattern.
-        </Note>
     </Page>;
 }

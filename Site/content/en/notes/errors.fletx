@@ -1,0 +1,116 @@
+// covers: examples.errors-cleanup
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes", "notes/enums"]}>
+        <p>
+            Froglet has two ways to fail. A thrown Error unwinds the calls until a <code>catch</code> takes it. A
+            Result is an ordinary value, Ok or Err, that the caller must look at.
+        </p>
+
+        <h2>throw and catch</h2>
+        <Example id="notes/errors/throw-and-catch"/>
+        <p>
+            The constructor <code>Error(code, message)</code> makes an error with a code and a message. The rest
+            of the <code>try</code> block is skipped. The Reference page
+            on <Xref page="reference/statements/try">try</Xref> has the whole statement.
+        </p>
+
+        <h2>Error classes</h2>
+        <Example id="notes/errors/custom-errors"/>
+        <p>
+            A class extending Error gets a constructor that takes its fields in order, and its code is the class
+            name. Catches are tried in order, so the specific classes come before Error.
+        </p>
+        <Example id="notes/errors/subclass-constructor-oops"/>
+        <p>
+            That constructor takes the class's own fields only: a subclass of an error class with no fields of
+            its own takes no argument.
+        </p>
+
+        <h2>finally</h2>
+        <Example id="notes/errors/finally-on-return"/>
+        <p>
+            A <code>finally</code> block runs however the <code>try</code> ends, a <code>return</code> included.
+        </p>
+
+        <h2>Runtime errors are Errors</h2>
+        <Example id="notes/errors/runtime-errors-are-errors"/>
+        <p>
+            An index out of range or a missing map key throws an Error whose code is the diagnostic,
+            here <Diag code="FLET2501"/> and <Diag code="FLET2502"/>, and it can be caught like any other.
+        </p>
+
+        <h2>Rethrowing</h2>
+        <Example id="notes/errors/rethrow"/>
+        <p>
+            A bare <code>throw</code> in a catch throws the caught error again, to an outer <code>try</code>.
+        </p>
+
+        <h2>throw in an expression</h2>
+        <Example id="notes/errors/throw-as-expression"/>
+        <p>
+            A <code>throw</code> is also an expression, which fits any type: after <code>??</code> it turns a
+            missing value into an error.
+        </p>
+
+        <h2>Variables declared in try</h2>
+        <Example id="notes/errors/try-scope"/>
+        <p>
+            A variable declared in a <code>try</code> block is visible after it when every catch leaves the
+            function, since then the code after the statement runs only when the block went through.
+        </p>
+
+        <h2>Result</h2>
+        <Example id="notes/errors/result"/>
+        <p>
+            A function returning <code>Result{"<"}Int, String{">"}</code> answers <code>Ok(value)</code> or the
+            error <code>Err(error)</code>, and the caller takes it apart with a match.
+        </p>
+        <Example id="notes/errors/question-mark"/>
+        <p>
+            The postfix operator <code>?</code> unwraps an Ok, or returns the Err from the current function at
+            once. The third call stops at its first Err. The Reference page
+            on <Xref page="reference/types/optional-result">Optional and Result</Xref> gives its rules.
+        </p>
+        <Example id="notes/errors/question-mark-oops"/>
+        <p>
+            The operator <code>?</code> works only in a function whose result type is a Result.
+        </p>
+
+        <h2>Uncaught errors</h2>
+        <Example id="notes/errors/uncaught"/>
+        <p>
+            An error nobody catches ends the program with exit code 2 and the place it was thrown.
+        </p>
+        <Example id="notes/errors/observer"/>
+        <p>
+            A handler <code>on runtime.error</code> is told of an uncaught error before the program stops. It
+            observes; it does not recover.
+        </p>
+
+        <h2>Endless loops</h2>
+        <Example id="notes/errors/budget"/>
+        <p>
+            Run with an instruction budget, as <code>frog run --max-instructions</code> and this site do, an
+            endless loop stops with <Diag code="FLET5001"/>. Without the option, <code>frog run</code> sets no
+            limit. This is the program <code>errors/instruction_budget.flet</code> of the repository's examples.
+        </p>
+
+        <h2>The repository's example</h2>
+        <Example id="notes/errors/repository-example"/>
+        <p>
+            The program <code>error_handling.flet</code> puts together an error class with a field, ordered
+            catches, <code>finally</code>, the observer, <code>??</code> with <code>throw</code>, and a
+            test <code>is SaveError saveError</code> that binds the narrowed error. The cleanup
+            statements <code>defer</code> and <code>using</code> are on the
+            page <Xref page="notes/resources">Resource cleanup</Xref>; Optional, the nullable result of a map's <code>get</code> and the safe defaults
+            with <code>??=</code> are on the page <Xref page="notes/nullability">Nullability</Xref>.
+        </p>
+
+        <p>
+            More: <Xref page="book/17-errors">Errors</Xref> and <Xref page="book/17-errors">Result and Optional</Xref> in the Book; <Xref page="reference/statements/try">try</Xref>, <Xref page="reference/types/optional-result">Optional and Result</Xref> and <Xref page="reference/runtime/errors">Runtime errors</Xref> in the Reference.
+        </p>
+    </Page>;
+}

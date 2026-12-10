@@ -1,0 +1,1 @@
+{ "id": "book/07-structs/no-field-arguments", "expectCodes": ["FLET1290"], "expectExit": 1 }

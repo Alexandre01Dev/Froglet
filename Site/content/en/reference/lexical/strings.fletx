@@ -103,7 +103,7 @@ export fun App(): Node {
         </ul>
         <p>
             String operations and members are in <Xref page="reference/types/text">String and Char</Xref> and the
-            standard library; an introduction is in <Xref page="book/ch04-03-strings">Strings and text</Xref>.
+            standard library; an introduction is in <Xref page="book/03-values">Strings and text</Xref>.
         </p>
     </Page>;
 }

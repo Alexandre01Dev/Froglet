@@ -1,1 +1,0 @@
-{ "id": "book/ch10-03-overloads/named-clash", "expectCodes": ["FLET1402"], "expectExit": 1 }

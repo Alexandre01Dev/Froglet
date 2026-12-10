@@ -1,2 +1,0 @@
-var digits: String = "42"
-var n: Int = Int(digits)

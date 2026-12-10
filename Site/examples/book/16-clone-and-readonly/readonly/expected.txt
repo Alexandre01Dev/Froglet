@@ -1,0 +1,7 @@
+error FLET1289: 'Read<Frog>' is a read-only view, so its field 'hp' cannot be assigned through it; copy it with deepClone() to get one of your own.
+   --> main.flet:11:5
+   |
+11 |     f.hp = 0;
+   |     ^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

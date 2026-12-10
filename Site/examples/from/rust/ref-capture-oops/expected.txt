@@ -1,7 +1,0 @@
-error FLET1287: A ref alias or ref parameter cannot be captured by a closure.
-  --> main.flet:3:18
-  |
-3 |     return fun() { count += 1 }
-  |                  ^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.

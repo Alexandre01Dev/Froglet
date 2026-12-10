@@ -1,0 +1,108 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions", "notes/collections", "notes/errors"]}>
+        <p>
+            With <code>use frog.gpu</code>, a function annotated <code>@gpu</code> runs its loop over a range in
+            parallel: on the GPU when there is one and the data is large enough, otherwise on every CPU core.
+            The call is an ordinary call, and the function keeps the meaning of the sequential program its body
+            reads as.
+        </p>
+        <Note>
+            <code>frog.gpu</code> is a package that a host installs; <code>frog</code> installs it nowhere, and
+            refuses <code>@gpu</code> with <code>FLET1712</code>. None of the programs below runs on this page. Their
+            output is that of a host that installs the package, the one its tests use, on a machine with a GPU;
+            each failure is what that host's compiler reported.
+        </Note>
+
+        <h2>A first kernel</h2>
+        <Example id="notes/gpu/celsius"/>
+        <p>
+            Each index of the range is one iteration, and the iterations run at the same time. The
+            mode <code>"gpu"</code> takes the GPU whatever the size, and <code>gpuLastTier()</code> says where the
+            last call ran: <code>gpu</code>, <code>cpu</code> or <code>vm</code>. The variable <code>FROG_GPU_MODE</code> overrides every annotation, and the result is the same on the three tiers:
+        </p>
+        <Code text={"FROG_GPU_MODE=vm   →  [-40, 32, 99.5, 212]  vm\nFROG_GPU_MODE=cpu  →  [-40, 32, 99.5, 212]  cpu\nFROG_GPU_MODE=gpu  →  [-40, 32, 99.5, 212]  gpu"}/>
+
+        <h2>Small inputs stay on the CPU</h2>
+        <Example id="notes/gpu/auto-threshold"/>
+        <p>
+            Without options the mode is <code>"auto"</code>: below <code>minItems</code> elements, 65,536 unless the
+            annotation says otherwise, copying the data to the GPU costs more than the work, and the call runs on the
+            CPU cores. Above it, the times measured on each tier decide the next calls.
+        </p>
+
+        <h2>One writer per element</h2>
+        <Example id="notes/gpu/histogram"/>
+        <p>
+            A histogram that adds one to the bin of each value would have many iterations write one bin at the
+            same time. Here each iteration is a bin, counts its own values with an inner loop, which is ordinary
+            and sequential, and writes its own element. Locals declared inside the iteration belong to it.
+        </p>
+        <Example id="notes/gpu/shared-sum-oops"/>
+        <p>
+            A sum is the opposite case: every iteration would write <code>sum</code>, <Diag code="FLET1929"/>,
+            and nothing may follow the parallel loop, <Diag code="FLET1920"/>. The body of a kernel is locals,
+            then the loop, and nothing after it. A total is computed per row or per block into a list, then
+            added up outside the kernel.
+        </p>
+
+        <h2>What a kernel may call</h2>
+        <Example id="notes/gpu/helper-call-oops"/>
+        <p>
+            A kernel calls the built-in math functions and the conversions only: a function of the program,
+            however small, is <Diag code="FLET1925"/>. Its body is written inline in the loop instead.
+        </p>
+        <Example id="notes/gpu/list-float-oops"/>
+        <p>
+            The GPU computes floats in 32 bits, so a list of floats enters a kernel
+            as <code>{"List<Float32>"}</code>, never <code>{"List<Float>"}</code>: <Diag code="FLET1921"/>. The
+            parameter refused, its indexes are refused too, with <Diag code="FLET1930"/>. A literal
+            like <code>[1.0, 2.0]</code> is a <code>{"List<Float>"}</code>: give the variable its type.
+        </p>
+
+        <h2>Failures</h2>
+        <Example id="notes/gpu/out-of-range"/>
+        <p>
+            The last iteration reads <code>xs[4]</code>. An index outside a list fails on every tier
+            with <Diag code="FLET2031"/>, as it would on the virtual machine, since the generated shader checks
+            each access, and a <code>try</code> catches it.
+        </p>
+        <Example id="notes/gpu/required-mode"/>
+        <p>
+            The mode <code>"required"</code> refuses the CPU: this run had no GPU library, so the call failed
+            with <Diag code="FLET2030"/>. On the machine with a GPU, the same program printed <code>true</code>,
+            then <code>[-1, 2] gpu</code>.
+        </p>
+
+        <h2>Data that stays on the GPU</h2>
+        <Example id="notes/gpu/ping-pong"/>
+        <p>
+            A <code>GpuArray</code> copies its list once: <code>rod</code> does not change. Passed from
+            one <code>@gpu</code> call to the next, it stays in GPU memory, and <code>toList</code> or <code>get</code> reads it back. The two arrays swap roles at each step, since an iteration must not read what another
+            writes. After <code>release</code>, the values are still readable; a later call would upload them
+            again.
+        </p>
+
+        <h2>Integers</h2>
+        <Example id="notes/gpu/square-wrap"/>
+        <Warning>
+            Integers have 32 bits on the GPU. An input that does not fit sends the call to the CPU, but a result
+            that does not fit wraps: 50,000 squared is -1,794,967,296 here. The same program in
+            mode <code>"cpu"</code>, or with <code>FROG_GPU_MODE=vm</code>,
+            prints <code>[9, 2147395600, 2500000000]</code>. Keep integer results within 32 bits, or compute them in <code>Float32</code>.
+        </Warning>
+
+        <p>
+            Every option of the annotation, the subset a kernel may use and each diagnostic are
+            in <Xref page="reference/gpu">@gpu functions</Xref> of the Reference and in <Xref page="std/gpu">frog.gpu</Xref>;
+            what makes a kernel fast is in <Xref page="perf/gpu">GPU computing with @gpu</Xref>. The
+            repository's <code>Examples/Froglet/gpu</code> holds a blur of a 512 by 512 image and more kernels.
+        </p>
+        <p>
+            More: <Xref page="std/gpu">frog.gpu</Xref>; <Xref page="reference/gpu">@gpu functions</Xref> and <Xref page="reference/diagnostics/markup">FLET19xx</Xref> in the Reference; <Xref page="perf/gpu">GPU computing with @gpu</Xref> and <Xref page="perf/frog-gpu">frog-gpu: the fgpu compute library</Xref>.
+        </p>
+    </Page>;
+}

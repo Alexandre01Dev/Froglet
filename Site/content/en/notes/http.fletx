@@ -1,0 +1,77 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/closures", "notes/json"]}>
+        <p>
+            The module <code>http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it
+            in with <code>include http</code>, without <code>std.</code>, and its names are then unqualified. The
+            standard library has no HTTP client: a program calls an HTTP API through a program such as curl, or
+            through a C library.
+        </p>
+        <Note>
+            A server listens on a port until it is stopped, which a page cannot do. Each server below was run
+            with <code>frog run</code> and asked with curl; its output is what it printed, and the curl session
+            under it is what it answered. While it runs, <code>frog run</code> also writes one line per request,
+            such as <code>{"POST /votes/lily -> 201 (0.3 ms)"}</code>.
+        </Note>
+
+        <h2>State, methods and JSON</h2>
+        <Example id="notes/http/vote-api"/>
+        <Code text={"\$ curl -X POST http://127.0.0.1:8085/votes/lily\n{\"name\":\"lily\",\"votes\":1}\n\$ curl -X POST http://127.0.0.1:8085/votes/lily\n{\"name\":\"lily\",\"votes\":2}\n\$ curl -X POST http://127.0.0.1:8085/votes/max\n{\"name\":\"max\",\"votes\":1}                         (status 201 Created)\n\$ curl http://127.0.0.1:8085/votes\n{\"lily\":2,\"max\":1}\n\$ curl -X DELETE http://127.0.0.1:8085/votes\ncleared\n\$ curl http://127.0.0.1:8085/votes\n{}\n\$ curl -X PUT http://127.0.0.1:8085/votes\nMethod not allowed for this address.              (status 405)"}/>
+        <p>
+            The map <code>votes</code> is an ordinary variable of the program. Every handler runs on the program's
+            one thread, one request at a time, so the handlers share it without a lock. The
+            method <code>json</code> writes a record as an object and a Map as an object. The
+            method <code>route</code> takes any method, here DELETE; a method the path has no route for
+            gets 405.
+        </p>
+
+        <h2>Headers</h2>
+        <Example id="notes/http/headers"/>
+        <Code text={"\$ curl -i -A curl/8 -H \"Accept-Language: fr\" http://127.0.0.1:8086/whoami\nHTTP/1.1 200 OK\nX-Pond: north\nContent-Type: text/plain; charset=utf-8\nServer: Froglet\nX-Content-Type-Options: nosniff\nContent-Length: 25\nConnection: keep-alive\n\nagent curl/8, language fr"}/>
+        <p>
+            The method <code>header</code> of a request finds a header whatever the case of its name, and
+            answers null when it is absent. The methods <code>status</code> and <code>header</code> of a response
+            return the response, so the calls chain up to the one that sends the body.
+        </p>
+
+        <h2>Stopping from a handler</h2>
+        <Example id="notes/http/stop-on-request"/>
+        <Code text={"\$ curl http://127.0.0.1:8087/\nrequest 1\n\$ curl http://127.0.0.1:8087/\nrequest 2"}/>
+        <p>
+            The second request stops the server. Its answer still goes out, then nothing is left to run,
+            and <code>frog run</code> ends with exit code 0.
+        </p>
+
+        <h2>Calling an API</h2>
+        <Example id="notes/http/client-with-curl"/>
+        <p>
+            This client ran while the server <code>vote-api</code> above was listening. It
+            starts <code>curl</code> through <Xref page="notes/process">std.process</Xref>, which needs
+            the capability line of its <code>project.pad</code>, and decodes the answer
+            with <code>json.decode</code>. With <code>-f</code>, curl fails on the 404, and so
+            does <code>process.output</code>. The repository's <code>interop/curl</code> calls libcurl itself
+            through an <Xref page="notes/ffi">extern block</Xref>.
+        </p>
+
+        <h2>Mistakes</h2>
+        <Example id="notes/http/route-not-slash-oops"/>
+        <p>
+            A route's path starts with a slash. The error, <Diag code="FLET3002"/>, comes when the route is added,
+            before anything listens, so this program runs in the page.
+        </p>
+
+        <Upcoming branch="feat/caps-grants">
+            <code>listen</code> checks the address against a line such as <code>capability net localhost:8085</code> of <code>project.pad</code>, and fails with <Diag code="FLET3006"/> outside it.
+        </Upcoming>
+        <p>
+            Every member of HttpServer, HttpRequest and HttpResponse, and the requests the server refuses on its
+            own, are in <Xref page="std/http">std.http</Xref>.
+        </p>
+        <p>
+            More: <Xref page="notes/web-server">Final project: a multi-threaded web server</Xref> in the Book; <Xref page="std/http">std.http</Xref>; <Xref page="notes/http-server">Serve HTTP</Xref> and <Xref page="notes/http-client">Call an HTTP API</Xref> in the Cookbook; <Xref page="tools/frog/run">frog run</Xref>.
+        </p>
+    </Page>;
+}

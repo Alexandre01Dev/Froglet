@@ -6,8 +6,9 @@ what a writer needs; `SITEMAP.md` says what each part is for, `coverage/README.m
 ## Build and check
 
 ```bash
-# frog built with LilyFrame's MOSS compiler (LILYFRAME_ROOT set when frog was built), else includes of .moss fail (FLET1280)
-node Site/tools/build.mjs --frog <frog> --out <folder> --check learn/03-first-program   # one page
+# frog built with LilyFrame's MOSS compiler (LILYFRAME_ROOT set when frog was built), else includes of .moss fail (FLET1280);
+# a LilyFrame from ca9c76a0 on, whose MOSS knows text-decoration, which Ribbit's styles use (LF1101 otherwise)
+node Site/tools/build.mjs --frog <frog> --out <folder> --check book/15-ref             # one page
 node Site/tools/build.mjs --frog <frog> --out <folder> --check                          # every written page
 dotnet test Tests/Froglet.Tests -c Release --filter "FullyQualifiedName~SiteCoverageTests" -p:SkipNativeEngineBuild=true
 ```
@@ -18,6 +19,16 @@ missing or wrong, and the lost spaces described below. `--check` also runs every
 its exit code and its diagnostic codes with what its folder expects. Serve the folder over HTTP to look at it (the
 pages are ES modules, which browsers do not load from `file://`). Examples run under the code runner's default budget
 (10 million VM instructions, `budget` in `example.json` to change it) and a one-minute bound.
+
+**Run in the page.** `--runner <folder>` (or `FROGLET_RUNNER`) copies the browser playground's published `wwwroot`
+(`froglet-*.js` and `_framework`, from `dotnet publish Web/Froglet.Playground.Wasm -c Release`) into
+`<folder>/en/runner/`, and `shell/web/coderun.js` beside the pages. That script answers Ribbit's `coderun` channel: it
+loads the runner at a block's warm-up message (editing, or pointing at Run) or at the first Run, then runs the files and
+stdin of the block. Without `--runner`, Run says after 15 s that no runner answered. The build decides which examples
+the page cannot run and shows their checked output with the reason instead of Run (`browserReason` in
+`tools/build.mjs`): modules in folders, capabilities, packages, `std.json` (a bundled package the runner does not carry
+yet), workers, C. The build itself still runs all of them with frog. The site is served compressed by its host; the
+runner's `.wasm` needs the `application/wasm` type.
 
 **Generated pages.** The diagnostics reference (`reference/diagnostics/*`, except `reading`, `web`, `workbench`, `docs`
 and `mods`) is generated from the compiler's catalogue, never written by hand:
@@ -42,9 +53,9 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Upcoming, Planned, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["learn/02-install"]}>
+    return <Page needs={["book/01-hello"]}>
         <p>Text of the page.</p>
-        <Example id="learn/03-first-program/hello"/>
+        <Example id="book/01-hello/hello"/>
     </Page>;
 }
 ```
@@ -61,13 +72,19 @@ export fun App(): Node {
 | Component | Use |
 |---|---|
 | `<Page needs={[…]}>…</Page>` | the whole page (`<Page>` without prerequisites) |
-| `<Example id="part/page/name"/>` | a runnable example, from `examples/part/page/name/` (below) |
-| `<Code text={"frog run main.flet"}/>` | code that is shown and not run: a command, a manifest, a fragment |
+| `<Page upcoming="feat/x">…</Page>` | a chapter about a branch not in `main`: the badge under the title names it |
+| `<Lead>…</Lead>` | the opening paragraph of a chapter, set larger with a drop cap |
+| `<Margin kind="rust">…</Margin>` | a margin note beside the text on a wide screen, under it on a narrow one; `kind` is `rust`, `python`, `js`, `csharp`, `cpp`, `kotlin` (Coming from…), `hood` (Under the hood), `careful`, `style`, `new` |
+| `<Recap>…</Recap>` | the closing box "What you now know", one `<li>` per point; put a `<Try>` inside it |
+| `<Try>…</Try>` | the "Try it" exercise at the end of a chapter |
+| `<Cover …/>`, `<BookContents/>` | the home page and the book's contents (used once each) |
+| `<Example id="part/page/name"/>` | a runnable example, from `examples/part/page/name/` (below), shown as Ribbit's `<CodeBlock>`: read-only and coloured, edited on a click, reset, run through the page's code runner |
+| `<Code text={"frog run main.flet"}/>` | code that is shown and not run: a command, a manifest, a fragment (a `<CodeBlock>` without Run; a text that starts with `frog `, `$ `, `> `, `dotnet ` or `git ` is plain text, anything else is coloured as Froglet) |
 | `<Note>…</Note>`, `<Warning>…</Warning>` | an aside; a trap |
 | `<Upcoming branch="feat/x">…</Upcoming>` | a feature whose status is `branch:feat/x` |
 | `<Planned>…</Planned>` | a feature whose status is `planned` |
 | `<Term id="string">string</Term>` | a word defined in the glossary (`glossary#string`): its id must be in `coverage/glossary.tsv`, which `node Site/tools/glossary.mjs --add <file of "id — definition" lines>` extends; that command also writes the glossary page |
-| `<Xref page="learn/11-mistakes">text</Xref>` | a link to another page, checked by the build |
+| `<Xref page="book/17-errors">text</Xref>` | a link to another page, checked by the build |
 | `<Diag code="FLET1216"/>` | a diagnostic code, linked to its entry in the diagnostics reference; the build fails on a code the index does not have |
 
 A feature whose status is `partial:<what>` is documented as available, with its limit written in the text.
@@ -92,6 +109,29 @@ A feature whose status is `partial:<what>` is documented as available, with its 
   interpolates).
 - **Elements** are closed (`<br/>`); there are no fragments; attributes are lower case (`class`, not `className`).
 - **An `import` list** stays on one line: split a long one into two imports.
+
+### A chapter of the book
+
+Parts and chapters are in `coverage/parts.tsv` (numeral, title, blurb, chapter ids, `@branch` after a chapter that is
+not in `main`); the rail, "Chapter 12", the reading time, previous and next come from it and from `pages.tsv`. A
+chapter opens with `<Lead>`, names its sections with `<h2>` (the build gives them ids; "On this page" lists them), puts
+"Coming from…", "Under the hood", "Careful" and style advice in `<Margin>` notes, and ends with `<Recap>` and its
+`<Try>`. Never write "Next: …": the shell turns the page.
+
+### What MOSS cannot say (2026-12-10)
+
+The code blocks are Ribbit's (`frogengine.ribbit` in `project.pad`, a Git dependency pinned to one commit in
+`frog.lock`; `docs/INTEGRATION.md` § 11 of the ribbit repository). frog writes `ribbit.css` beside each page.
+
+`shell/docs.moss` holds the whole theme. Three things are outside MOSS today and live in `shell/fonts/fonts.css`, the
+only hand-written CSS: `@font-face`, the drop cap (`::first-letter` with `float`), `text-decoration` (links of the top
+bar, the rail and the footer are not underlined). `fonts.css` also holds two rules for Ribbit's blocks: the dark colours (the block sets the "doc" colours inline,
+which MOSS cannot reach) and the undoing of LilyFrame's page reset that `ribbit.css` starts with, outside the blocks
+(hence the order of the style sheets in `page.html`: `ribbit.css`, `fonts.css`, `docs.css`). List bullets are removed with `display: block` on
+`li` under `when in`. Each one belongs in MOSS; when MOSS gains it, move the rule and delete it from `fonts.css`.
+
+The fonts are files of `shell/fonts/` with their OFL licences beside them, the latin subset of @fontsource 5.3:
+Newsreader (text), Fraunces (titles) and JetBrains Mono (code). A page makes no request outside the site.
 
 ## An example
 

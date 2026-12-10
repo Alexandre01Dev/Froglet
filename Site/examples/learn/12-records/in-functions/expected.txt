@@ -1,4 +1,0 @@
-The frog starts at (0, 2)
-After jump 1: (3, 2)
-After jump 2: (6, 2)
-After jump 3: (9, 2)

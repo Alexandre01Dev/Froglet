@@ -1,0 +1,1 @@
+{ "id": "notes/http-server/notes", "run": false, "reason": "listens on a TCP port until stopped, which a page cannot do; the output shown is what frog run printed, and the curl session on the page what the server answered" }

@@ -1,4 +1,0 @@
-Jump number 1
-Jump number 2
-Jump number 3
-Jump number 4

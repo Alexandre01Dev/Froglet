@@ -1,0 +1,353 @@
+// covers: examples.catalogue examples.misc-hosted
+include std.dom;
+import site.{Page, Example, Code, Xref, Note};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet by Example shows the language and its standard library as short programs. Each page takes one
+            topic and goes from the simplest use to the corner cases, one feature per program. Under each program
+            is what it prints; the site runs every one of them each time it is built, so the output is what
+            Froglet does today.
+        </p>
+        <p>
+            Some programs are wrong on purpose. Their names end in <code>oops</code>, and under them is the
+            compiler's message, or the error that stopped the run. Each page ends with links to the Book chapter
+            that teaches the topic and to the Reference pages that define it.
+        </p>
+        <p>
+            To run a program yourself, save it as <code>main.flet</code> and run:
+        </p>
+        <Code text={"frog run main.flet"}/>
+
+        <h2>The language</h2>
+        <ul>
+            <li><Xref page="notes/hello">Hello world and printing</Xref>: print, statements, comments.</li>
+            <li><Xref page="notes/primitives">Primitive types and literals</Xref>: Int, Float, exact widths, Bool, units.</li>
+            <li><Xref page="notes/strings">Strings, interpolation and formatting</Xref>: escapes, methods, lengths.</li>
+            <li><Xref page="notes/casts">Casts and conversions</Xref>: Int(x), as, as?, is, type patterns.</li>
+            <li><Xref page="notes/variables">Variable bindings</Xref>: var, const, defaults, scopes, ref aliases.</li>
+            <li><Xref page="notes/expressions">Expressions and operators</Xref>: precedence, logic, if and match as values.</li>
+            <li><Xref page="notes/flow">Flow of control</Xref>: if, while, for, break, continue.</li>
+            <li><Xref page="notes/functions">Functions</Xref>: parameters, defaults, named arguments, ref, recursion.</li>
+            <li><Xref page="notes/closures">Closures</Xref>: anonymous functions, captures, function types.</li>
+            <li><Xref page="notes/records">Records and with</Xref>: immutable values and their copies.</li>
+            <li><Xref page="notes/classes">Classes</Xref>: fields, constructors, inheritance, toString.</li>
+            <li><Xref page="notes/structs">Structs and statics</Xref>: value copies and static members.</li>
+            <li><Xref page="notes/enums">Enums</Xref>: cases, payloads, generic and recursive enums.</li>
+            <li><Xref page="notes/match">match and patterns</Xref>: literals, nested, record and null patterns.</li>
+            <li><Xref page="notes/generics">Generics</Xref>: type parameters on functions, records and enums.</li>
+            <li><Xref page="notes/interfaces">Interfaces</Xref>: implementing, extending, testing.</li>
+            <li><Xref page="notes/collections">Collections</Xref>: List, Map, Set, Deque, PriorityQueue, SortedMap, SlotMap.</li>
+            <li><Xref page="notes/persistent-collections">Persistent collections</Xref>: immutable lists and maps that share their parts.</li>
+            <li><Xref page="notes/nullability">Nullability and defaults</Xref>: T?, ??, ?., narrowing, Optional.</li>
+            <li><Xref page="notes/errors">Error handling</Xref>: throw, catch, finally, Result and ?.</li>
+            <li><Xref page="notes/resources">Resource cleanup with using</Xref>: defer and using.</li>
+            <li><Xref page="notes/events">Events</Xref>: event, on, emit, and the engine's events.</li>
+            <li><Xref page="notes/modules">Modules</Xref>: include, import, export, a project's startup.</li>
+        </ul>
+
+        <h2>Concurrency</h2>
+        <ul>
+            <li><Xref page="notes/async">async and await</Xref></li>
+            <li><Xref page="notes/workers">Workers</Xref></li>
+            <li><Xref page="notes/actors">Actors</Xref></li>
+        </ul>
+
+        <h2>The standard library and tools</h2>
+        <ul>
+            <li><Xref page="notes/json">JSON</Xref></li>
+            <li><Xref page="notes/files">Files and the environment</Xref></li>
+            <li><Xref page="notes/process">Running processes</Xref></li>
+            <li><Xref page="notes/http">HTTP client and server</Xref></li>
+            <li><Xref page="notes/time">Clocks and timers</Xref></li>
+            <li><Xref page="notes/memory">Memory inspection</Xref></li>
+            <li><Xref page="notes/trace">Tracing and the black box</Xref></li>
+            <li><Xref page="notes/testing">Tests</Xref></li>
+        </ul>
+
+        <h2>Beyond the virtual machine</h2>
+        <ul>
+            <li><Xref page="notes/ffi">extern blocks</Xref></li>
+            <li><Xref page="notes/dom">The DOM</Xref></li>
+            <li><Xref page="notes/fletx">fletx components</Xref></li>
+            <li><Xref page="notes/gpu">@gpu functions</Xref></li>
+            <li><Xref page="notes/platforms">when platform</Xref></li>
+        </ul>
+
+        <h2>The repository's examples</h2>
+        <p>
+            Froglet's repository has a folder <code>Examples</code> of larger programs. The small programs
+            of <code>Examples/Froglet</code> (hello, control flow, functions, classes, collections, casts,
+            constructors, errors, cleanup, nullability, structs, events, modules) are shown on the pages above.
+            The others are:
+        </p>
+        <ul>
+            <li><code>data_structures</code>: one program per collection, from an undo stack on a List to a
+                history kept in persistent lists, used by the Cookbook's
+                page <Xref page="notes/data-structures">Pick a data structure</Xref>.</li>
+            <li><code>actors</code> and <code>workers</code>: game rooms run as actors, and work moved to workers,
+                such as a noise generator.</li>
+            <li><code>c_library</code>, <code>interop</code>, <code>FrogForeignLibraries</code> and
+                the folder <code>FrogletForeignGlue</code>: Froglet calling C libraries through extern blocks, and being
+                called from C, Python, Rust and the mobile platforms.</li>
+            <li><code>FrogletPlatforms</code>: one code base for desktop and mobile systems, with per-platform
+                declarations and <code>when platform</code>.</li>
+            <li><code>gpu</code>: functions marked <code>@gpu</code>, such as a blur and a saxpy kernel.</li>
+            <li><code>web_server</code>: an HTTP server whose routes are Froglet functions.</li>
+            <li><code>ecs</code>: an entity-component-system written in Froglet, with the
+                syntax <code>component</code>, <code>system</code> and <code>query</code> added by a package; the
+                same output on the virtual machine, typed IL and native C.</li>
+            <li><code>packages</code> and <code>FrogPackages</code>: keywords defined by packages
+                (<code>component</code>, <code>shared</code>, <code>singleton class</code>), and walkthroughs of
+                adding, locking and publishing packages.</li>
+            <li><code>fory</code>: binary messages.</li>
+        </ul>
+        <p>
+            The example <code>dialogue</code> includes a file written in another language, a dialogue
+            language defined for the language workbench, as a typed Froglet module: the
+            line <code>include "tavern.dlg" as tavern</code> gives the program a class Tavern and an enum
+            TavernScene built from the dialogue's scenes.
+        </p>
+        <Example id="notes/index/dialogue"/>
+        <h2>Froglet Cookbook</h2>
+        <p>
+            Task-focused recipes for everyday programming in Froglet. Each page gathers short, complete programs
+            solving one kind of task, with their outputs and links to the standard library, reference and toolchain
+            pages that define the pieces.
+        </p>
+
+        <h2>Files, text and structured data</h2>
+        <h3><Xref page="notes/working-with-files">Read, write and walk files</Xref></h3>
+        <ul>
+            <li>Today: read a file with the C library</li>
+            <li>Today: write a file with the C library</li>
+            <li>Read a text file line by line</li>
+            <li>Keep data between runs</li>
+            <li>Add a line to a log</li>
+            <li>Walk a folder tree</li>
+        </ul>
+
+        <h3><Xref page="notes/json-tasks">Parse and produce JSON</Xref></h3>
+        <ul>
+            <li>Read settings with defaults</li>
+            <li>Pick a few values out of a large document</li>
+            <li>Keep the good elements of a batch</li>
+            <li>Accept two shapes of one member</li>
+            <li>Decode a record of another module</li>
+            <li>Write JSON from records</li>
+            <li>Pretty-print a document</li>
+        </ul>
+
+        <h3><Xref page="notes/text">Work with text and UTF-8</Xref></h3>
+        <ul>
+            <li>Split a line into fields</li>
+            <li>Count the words of a text</li>
+            <li>Read a whole number from text</li>
+            <li>Line up columns</li>
+            <li>Count characters, not UTF-16 units</li>
+            <li>Fill a template</li>
+            <li>Find every occurrence, whatever the case</li>
+        </ul>
+
+        <h3><Xref page="notes/cli-args">Read command-line arguments</Xref></h3>
+        <ul>
+            <li>Pass values with an event</li>
+            <li>Parse options from one argument</li>
+            <li>Run several commands in one call</li>
+            <li>Read an environment variable</li>
+        </ul>
+
+        <h2>Networking, processes and concurrency</h2>
+        <h3><Xref page="notes/http-server">Serve HTTP</Xref></h3>
+        <ul>
+            <li>A JSON API over data in memory</li>
+            <li>A form, and what the visitor typed</li>
+            <li>Wrap every handler</li>
+            <li>Let the system choose the port</li>
+        </ul>
+
+        <h3><Xref page="notes/http-client">Call an HTTP API</Xref></h3>
+        <ul>
+            <li>GET JSON into records</li>
+            <li>POST a JSON body</li>
+            <li>Get the status as well as the body</li>
+            <li>Try again after a pause</li>
+            <li>Build a query string</li>
+        </ul>
+
+        <h3><Xref page="notes/processes">Run another program</Xref></h3>
+        <ul>
+            <li>Read a repository's history into records</li>
+            <li>Find out whether a tool is installed</li>
+            <li>Run steps and stop at the first failure</li>
+            <li>Check a tool's version</li>
+        </ul>
+
+        <h3><Xref page="notes/concurrency">Do work in parallel</Xref></h3>
+        <ul>
+            <li>Split a computation across the cores</li>
+            <li>A pool of workers fed by a channel</li>
+            <li>Start several async jobs, then wait for all</li>
+            <li>At most N at a time</li>
+            <li>Give shared state one owner: an actor</li>
+        </ul>
+
+        <h3><Xref page="notes/measuring-time">Measure time</Xref></h3>
+        <ul>
+            <li>Measure how long code takes</li>
+            <li>Show a duration to a person</li>
+            <li>Do something at a fixed interval</li>
+            <li>Limit how often something runs</li>
+            <li>Read the date and the time of day</li>
+        </ul>
+
+        <h2>Data structures, storage and caching</h2>
+        <h3><Xref page="notes/data-structures">Pick a data structure</Xref></h3>
+        <ul>
+            <li>Which one</li>
+            <li>Undo and redo: two stacks</li>
+            <li>The shortest path on a grid: a queue</li>
+            <li>The earliest event first: a priority queue</li>
+            <li>The nearest key: a sorted map</li>
+            <li>Handles that notice a removal: a slot map</li>
+            <li>Every version kept: a persistent map</li>
+        </ul>
+
+        <h3><Xref page="notes/paged-data">Keep large data on disk: paged collections</Xref></h3>
+        <ul>
+            <li>A rolling history under two ceilings</li>
+            <li>A backlog of records that survives a restart</li>
+            <li>A map too large for memory</li>
+            <li>On real files</li>
+        </ul>
+
+        <h3><Xref page="notes/caching">Bounded caches and append logs</Xref></h3>
+        <ul>
+            <li>Keep the most recently used entries</li>
+            <li>Remember a function's answers</li>
+            <li>Entries that expire</li>
+            <li>A folder bounded in size and age</li>
+            <li>An append-only log, read back by time</li>
+        </ul>
+
+        <h2>C interoperability</h2>
+        <h3><Xref page="notes/call-c">Call a C library</Xref></h3>
+        <ul>
+            <li>Read a number, and get a value through an out-parameter</li>
+            <li>Let C fill a buffer</li>
+            <li>Wrap a library behind a safe class</li>
+            <li>Ship a C library as a package</li>
+        </ul>
+
+        <h3><Xref page="notes/expose-c">Expose Froglet to C</Xref></h3>
+        <ul>
+            <li>Export functions, scalar records and enums to C</li>
+            <li>Return strings and errors with Result</li>
+            <li>Expose a class as an opaque handle</li>
+            <li>Call the library from Python, Rust, C++, Go or Swift</li>
+            <li>Bound memory and cycle collection from the host</li>
+        </ul>
+
+        <h2>User interfaces and the web</h2>
+        <h3>Make a desktop window</h3>
+        <ul>
+            <li>Build a styled window with state and a timer</li>
+            <li>Exchange JSON messages with the native host</li>
+            <li>Share state and bind a global keyboard shortcut</li>
+            <li>Adapt to desktop, tablet and phone</li>
+        </ul>
+
+        <h3><Xref page="notes/web-page">Script a web page</Xref></h3>
+        <ul>
+            <li>Filter a list from a search input</li>
+            <li>Validate a form and show field errors</li>
+            <li>Talk to a backend or parent frame with data-channel</li>
+            <li>Export a Froglet module for JavaScript</li>
+        </ul>
+
+        <h2>Packages, mods and profiling</h2>
+        <h3><Xref page="notes/publish">Publish a package</Xref></h3>
+        <ul>
+            <li>Prepare a library and run a dry run</li>
+            <li>Generate a signing key and publish a signed version</li>
+            <li>Yank a broken version without breaking locked builds</li>
+            <li>Test the full lifecycle on a local frogpkg instance</li>
+        </ul>
+
+        <h3><Xref page="notes/private-package">Share a package privately</Xref></h3>
+        <ul>
+            <li>Share packages through a folder registry</li>
+            <li>Run a team HTTP registry with per-owner tokens</li>
+            <li>Depend on a private Git repository</li>
+            <li>Mix public and private registries with read tokens</li>
+        </ul>
+
+        <h3><Xref page="notes/mods">Load mods safely</Xref></h3>
+        <ul>
+            <li>Package a mod with frog build --mod</li>
+            <li>Configure a game's mod policy in project.pad</li>
+            <li>Choose between VM and confined native execution</li>
+            <li>Verify signatures and handle rejected mods</li>
+        </ul>
+
+        <h3><Xref page="notes/profile">Find what is slow</Xref></h3>
+        <ul>
+            <li>Name phases, counters and frames with std.trace</li>
+            <li>Capture a native CPU and allocation profile with frog diagnose</li>
+            <li>Compare two algorithms with now()</li>
+            <li>Watch memory and bound cycle-collector pauses</li>
+            <li>Inspect black-box reports after a hitch or crash</li>
+        </ul>
+
+        <Note>
+            Looking for guided explanations from first principles? Start with <Xref page="book/index">The Froglet
+            Book</Xref> or <Xref page="notes/index">Froglet by Example</Xref>. Looking for full end-to-end
+            projects? See <Xref page="notes/index">Learn by building</Xref>.
+        </Note>
+        <h2>Learn by building</h2>
+        <p>
+            These four tutorials each build a complete, multi-module Froglet project from start to finish. Every step
+            is a working program that you can run and test before moving to the next. They pick up right where
+            the guide in <Xref page="book/index">the Book</Xref> leaves off: <Xref page="book/27-final-project">chapter 13</Xref>,
+            the UI tour in chapter 16 and <Xref page="notes/web-server">chapter 21</Xref> introduce
+            small single-feature projects, while the pages here build fuller applications with clean boundaries between
+            pure logic and the host environment.
+        </p>
+
+        <h2>Choose a project</h2>
+        <ul>
+            <li>
+                Build an app with fletx and MOSS: builds <em>Field Notes</em>,
+                a multi-pane note application with a shared reactive store, tag filtering, live search, pinned
+                notes, typed MOSS style variants and a live word count, built for the web target.
+            </li>
+            <li>
+                <Xref page="notes/build-cli-tool">Build a command-line tool</Xref>: builds <code>logstat</code>, a structured
+                log analyser with subcommands, typed options, <code>Result</code> error handling, latency aggregation,
+                text/CSV/JSON formatters, a <code>frog run --invoke</code> entry point and a replaceable file boundary
+                ready for <code>std.fs</code>.
+            </li>
+            <li>
+                <Xref page="notes/build-library">Build and publish a library on frogpkg</Xref>: builds a three-package graph
+                (<code>text</code>, <code>json</code> with sub-modules and doc comments, and the two sample apps <code>weather</code> and <code>report</code>),
+                tests it with <code>frog test</code>, builds docs with <code>frog doc</code>, publishes to a local
+                server with <code>frog registry serve</code> and walks through <code>frog add</code> and <code>frog update</code>.
+            </li>
+        </ul>
+
+        <Note>
+            Every project keeps its core rules in plain <code>.flet</code> modules that run under <code>frog run</code> and
+            test under <code>frog test</code>. Parts that need a display, a browser, a local registry server or an
+            upcoming branch are clearly marked and isolated in a thin outer layer.
+        </Note>
+
+        <h2>Where to go alongside these projects</h2>
+        <p>
+            Keep <Xref page="notes/index">By Example</Xref> open for short syntax reminders,
+            check <Xref page="notes/index">the Cookbook</Xref> for focused recipes, and open
+            the <Xref page="reference/diagnostics/index">diagnostics index</Xref> whenever the compiler reports a code
+            you have not seen before.
+        </p>
+    </Page>;
+}
