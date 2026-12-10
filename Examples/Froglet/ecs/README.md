@@ -178,9 +178,12 @@ more:
    `class Swarm extends World`.
 4. **Expression templates are tiny**: `call` takes a literal name (no `{capture}`), and there is no member access,
    index, assignment, lambda or named-argument construction, so `swarm.query([swarm.placed, swarm.moving])` cannot
-   be built; and generated field defaults must be literals or empty collections anyway (`FLET1405`).
-5. **A repeated capture interpolates only its first value**, so `query moving: Position, Velocity` cannot carry its
-   component list; metadata values are static strings.
+   be built; and generated instance field defaults must be literals or empty collections anyway (`FLET1405`; a
+   static field's may now be any expression, assigned when the module starts).
+5. **A repeated capture interpolates only its first value** in one template; since 2026-12-10 `forEach` repeats a
+   field or a declaration once per value and `enum` takes one variant per value, but a single expression still
+   cannot list them all, so `query moving: Position, Velocity` cannot become one call; metadata values are static
+   strings.
 6. A `passthrough` records the syntax id, not the declared name, as metadata target for a record.
 
 Any one of these would make the sugar real: a lowering template that splices manifest-provided Froglet source with

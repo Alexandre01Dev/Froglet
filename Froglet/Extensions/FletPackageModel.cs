@@ -82,15 +82,24 @@ public sealed record FletExpressionTemplate(
     FletExpressionTemplate? Left = null,
     FletExpressionTemplate? Right = null);
 
-/// <summary>One generated field inside a lowered declaration.</summary>
+/// <summary>
+/// One generated field inside a lowered declaration. <see cref="ForEach"/> names a capture of a repeated pattern element:
+/// the field is generated once per occurrence, each seeing that occurrence under the capture's name. A static field
+/// whose <see cref="Default"/> is not a literal is declared without one and assigned when the module starts.
+/// </summary>
 public sealed record FletFieldTemplate(
     FletTemplateValue Type,
     FletTemplateValue Name,
     bool IsStatic = false,
     bool IsPrivate = false,
-    FletExpressionTemplate? Default = null);
+    FletExpressionTemplate? Default = null,
+    string? ForEach = null);
 
-/// <summary>One declaration produced by a declarative lowering.</summary>
+/// <summary>
+/// One declaration produced by a declarative lowering. <see cref="ForEach"/> repeats it once per occurrence of a
+/// capture; <see cref="Cases"/> gives an <c>enum</c> one variant per occurrence of a capture; <see cref="Value"/> is a
+/// <c>global</c>'s initializer built from an expression template rather than captured.
+/// </summary>
 public sealed record FletDeclarationTemplate(
     string Kind,
     FletTemplateValue? Name = null,
@@ -103,7 +112,10 @@ public sealed record FletDeclarationTemplate(
     IReadOnlyList<FletHandlerReference>? Handlers = null,
     FletExpressionTemplate? Expression = null,
     string? PassthroughCapture = null,
-    IReadOnlyDictionary<string, string>? Metadata = null);
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    string? ForEach = null,
+    FletTemplateValue? Cases = null,
+    FletExpressionTemplate? Value = null);
 
 /// <summary>The complete declarative lowering of one syntax extension.</summary>
 public sealed record FletLoweringTemplate(IReadOnlyList<FletDeclarationTemplate> Declarations);
