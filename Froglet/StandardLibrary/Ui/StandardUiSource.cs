@@ -557,6 +557,100 @@ public static class StandardUiSource
             return h;
         }
 
+        // ---- Holes among a component's children that follow the states they read: the list the component receives
+        // holds a text it rewrites, or a placeholder its nodes stay before. ----
+
+        export fun fx_qS(o: List<Node>, f: fun(): String): List<Node> {
+            const text = document.createTextNode("");
+            o.add(text);
+            sg_effect(fun(): Void {
+                const v: String = f();
+                text.data = v;
+            });
+            return o;
+        }
+        export fun fx_qI(o: List<Node>, f: fun(): Int): List<Node> {
+            const text = document.createTextNode("");
+            o.add(text);
+            sg_effect(fun(): Void {
+                const v: Int = f();
+                text.data = str(v);
+            });
+            return o;
+        }
+        export fun fx_qF(o: List<Node>, f: fun(): Float): List<Node> {
+            const text = document.createTextNode("");
+            o.add(text);
+            sg_effect(fun(): Void {
+                const v: Float = f();
+                text.data = str(v);
+            });
+            return o;
+        }
+        export fun fx_qOS(o: List<Node>, f: fun(): String?): List<Node> {
+            const text = document.createTextNode("");
+            o.add(text);
+            sg_effect(fun(): Void {
+                const v: String? = f();
+                text.data = v ?? "";
+            });
+            return o;
+        }
+        export fun fx_qOI(o: List<Node>, f: fun(): Int?): List<Node> {
+            const text = document.createTextNode("");
+            o.add(text);
+            sg_effect(fun(): Void {
+                const v: Int? = f();
+                if (v == null) { text.data = ""; } else { text.data = str(v); }
+            });
+            return o;
+        }
+        export fun fx_qOF(o: List<Node>, f: fun(): Float?): List<Node> {
+            const text = document.createTextNode("");
+            o.add(text);
+            sg_effect(fun(): Void {
+                const v: Float? = f();
+                if (v == null) { text.data = ""; } else { text.data = str(v); }
+            });
+            return o;
+        }
+
+        /// The nodes a hole among a component's children shows: the first time in the list, before the placeholder
+        /// that follows them there; then, the list's nodes placed by the component, replaced before the placeholder.
+        fun fx_qRegion(o: List<Node>, make: fun(List<Node>): Void): List<Node> {
+            const at = document.createElement("template");
+            at.setAttribute("data-fx", "");
+            var shown: List<Node> = [];
+            var first: List<Bool> = [true];
+            sg_effect(fun(): Void {
+                var next: List<Node> = [];
+                make(next);
+                for (node in shown) { node.remove(); }
+                shown.clear();
+                for (node in next) {
+                    if (first.length > 0) { o.add(node); } else { at.before(node); }
+                    shown.add(node);
+                }
+                first.clear();
+            });
+            o.add(at);
+            return o;
+        }
+        export fun fx_qN(o: List<Node>, f: fun(): Node): List<Node> {
+            return fx_qRegion(o, fun(out: List<Node>): Void {
+                const v: Node = f();
+                out.add(v);
+            });
+        }
+        export fun fx_qON(o: List<Node>, f: fun(): Node?): List<Node> {
+            return fx_qRegion(o, fun(out: List<Node>): Void {
+                const v: Node? = f();
+                fx_kON(out, v);
+            });
+        }
+        export fun fx_qL(o: List<Node>, f: fun(List<Node>): Void): List<Node> { return fx_qRegion(o, f); }
+        export fun fx_qE(o: List<Node>, f: fun(List<Node>): Void): List<Node> { return fx_qRegion(o, f); }
+
         /// What a list hole that follows a state shows, put in the list its region gives (a function value's result in the
         /// C backend has no type a list could be read as: the list is filled instead).
         export fun fx_fillL(out: List<Node>, v: List<Node>) { for (node in v) { out.add(node); } }

@@ -77,11 +77,15 @@ internal sealed partial class BytecodeCompiler
         ["sg_on"] = (1, "N E", "what a component returns")
     };
 
-    /// <summary>The functions whose value follows the states it reads, when it reads any: child holes and attributes.</summary>
+    /// <summary>
+    /// The functions whose value follows the states it reads, when it reads any: child holes, attributes, and holes
+    /// among a component's children (the list the component receives keeps their place).
+    /// </summary>
     private static readonly Dictionary<string, string> UiReactive = new(StringComparer.Ordinal)
     {
         ["fx_c"] = "fx_r",
-        ["fx_a"] = "fx_b"
+        ["fx_a"] = "fx_b",
+        ["fx_k"] = "fx_q"
     };
 
     private static bool IsUiDispatchCall(CallExpressionSyntax call, out string name)
