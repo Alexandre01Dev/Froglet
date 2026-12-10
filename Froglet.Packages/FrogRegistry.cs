@@ -391,7 +391,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             throw new FrogPackageException($"A published package must declare 'name' and 'version' in {FletProjectManifest.DefaultFileName}.");
         name = package.Name;
         FrogPublishRules.Validate(package, entries);
-        FrogPublishRules.ValidateCommands(package, archive);
+        FrogPublishRules.ValidateCommands(package, archive, FrogPackageSources.Prefix(result.Manifest));
         IReadOnlyList<FrogAiReviewedSkill> skills = FrogAiSkills.Review(archive, package, registryUrls);
         return new FrogPublishedVersion(
             package.Version.ToString(),

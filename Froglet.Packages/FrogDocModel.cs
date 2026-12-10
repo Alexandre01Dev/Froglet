@@ -105,11 +105,14 @@ public sealed record FrogDocModel(
             throw new FrogPackageException("The package manifest is invalid or has no name and version.");
         FletPackageMetadata package = manifest.Manifest.Package;
         string name = package.Name!;
+        string sourcesPrefix = FrogPackageSources.Prefix(manifest.Manifest);
 
         List<FrogDocModule> modules = [];
         foreach ((string path, string source) in files.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            string? module = ModuleName(name, path);
+            string? module = path.StartsWith(sourcesPrefix, StringComparison.Ordinal)
+                ? ModuleName(name, path[sourcesPrefix.Length..])
+                : null;
             if (module is null)
                 continue;
             if (modules.Count >= MaxModules)

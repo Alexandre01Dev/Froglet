@@ -832,6 +832,23 @@ public static class FrogPublisher
         public IReadOnlyList<FrogAiReviewedSkill> AiSkills { get; init; } = [];
     }
 
+    /// <summary>The folder dependencies of <paramref name="package"/> whose own manifest declares no version.</summary>
+    private static IReadOnlySet<string> VersionlessFolders(FrogProject project, FletPackageMetadata package)
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (FletProjectDependency dependency in package.Dependencies.Where(dependency => dependency.Path is not null))
+        {
+            string folder = Path.GetFullPath(Path.Combine(project.Directory, dependency.Path!));
+            if (!FletProjectManifest.ExistsIn(folder))
+                continue;
+            string manifestPath = FletProjectManifest.PathIn(folder);
+            FletProjectManifestResult read = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifestPath), manifestPath);
+            if (read.IsSuccess && read.Manifest!.Package.Version is null)
+                names.Add(dependency.Name);
+        }
+        return names;
+    }
+
     /// <summary>Validates the project as a library and packs it, without publishing.</summary>
     public static FrogPackPreview Pack(FrogProject project)
     {
@@ -845,14 +862,18 @@ public static class FrogPublisher
 
         // A package's files sit under its short name, whatever its owner: frogengine.paged_map has paged_map.flet.
         string shortName = FletPackageNaming.ShortName(package.Name);
-        bool rootModule = File.Exists(Path.Combine(project.Directory, shortName + ".flet"));
-        bool rootFolder = Directory.Exists(Path.Combine(project.Directory, shortName));
+        // Under the sources folder when the manifest names one (sources = "src"): the archive keeps it, and the
+        // compiler reads an installed package from there (FrogPackageSources).
+        string sourcesPrefix = FrogPackageSources.Prefix(project.Manifest);
+        string modulesFolder = Path.Combine(project.Directory, sourcesPrefix);
+        bool rootModule = File.Exists(Path.Combine(modulesFolder, shortName + ".flet"));
+        bool rootFolder = Directory.Exists(Path.Combine(modulesFolder, shortName));
         // A pack has no code, so no namespace of its own (Docs/DESIGN-PACKS.md §1).
         if (!package.IsPack && !rootModule && !rootFolder)
         {
             throw new FrogPackageException(
                 $"A package named '{package.Name}' exposes its modules under its name: it needs {shortName}.flet " +
-                $"or a {shortName}/ folder at the project root.",
+                (sourcesPrefix.Length == 0 ? $"or a {shortName}/ folder at the project root." : $"or a {shortName}/ folder in {sourcesPrefix}."),
                 $"Users will write 'import {package.Name}.{{…}}': create {shortName}.flet with your exports.");
         }
 
@@ -896,9 +917,11 @@ public static class FrogPublisher
         if (docs is { Pages.Count: 0 })
             warnings.Add("No documentation page: add a README.md or docs/*.md; the registry shows the API reference alone.");
         IReadOnlyList<string> files = FrogArchive.ListEntries(archive);
-        // The registry applies the same rules to what it receives; checking here first means nothing is sent.
-        FrogPublishRules.Validate(package, files);
-        FrogPublishRules.ValidateCommands(package, archive);
+        // The registry applies the same rules to what it receives; checking here first means nothing is sent. A folder
+        // dependency is refused there; one that declares no version (read as 0.0.0-path) is only named here, where the
+        // package leaves its folder: resolution never complains about it.
+        FrogPublishRules.Validate(package, files, VersionlessFolders(project, package));
+        FrogPublishRules.ValidateCommands(package, archive, sourcesPrefix);
         if (!FrogPublishRules.HasLicenseFile(files))
             warnings.Add($"No LICENSE file: license = \"{package.License}\" is required, the full text is recommended.");
         return new FrogPackPreview(package.Name, package.Version.ToString(), archive, FrogArchive.Integrity(archive),

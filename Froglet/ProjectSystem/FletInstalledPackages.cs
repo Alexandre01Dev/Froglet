@@ -31,8 +31,15 @@ public sealed class FletInstalledPackage
 
     public string Version { get; }
 
-    /// <summary>The absolute package folder; its modules resolve relative to it.</summary>
+    /// <summary>The absolute package folder.</summary>
     public string RootDirectory { get; }
+
+    /// <summary>
+    /// The folder its modules resolve from: the manifest's <c>sources</c> folder when it names one (as for the
+    /// project itself, FROGLET_SPEC.md §15.1.3), else <see cref="RootDirectory"/>.
+    /// </summary>
+    public string SourceDirectory =>
+        Manifest.SourcesFolder is { } sources ? Path.GetFullPath(Path.Combine(RootDirectory, sources)) : RootDirectory;
 
     /// <summary>The packages this one may import: exactly the ones its manifest declares.</summary>
     public IReadOnlyList<string> Dependencies { get; }
@@ -242,8 +249,11 @@ public sealed class FletInstalledPackageSet
             }
 
             FletPackageMetadata metadata = result.Manifest!.Package;
+            // A folder package that declares no version is locked as FletPathDependencies.ImplicitVersion.
+            string? installedVersion = metadata.Version?.ToString() ??
+                (locked.Path is not null ? FletPathDependencies.ImplicitVersion : null);
             if (!string.Equals(metadata.Name, locked.Name, StringComparison.Ordinal) ||
-                metadata.Version?.ToString() != locked.Version)
+                installedVersion != locked.Version)
             {
                 diagnostics.Report("FLET1733",
                     $"The installed '{locked.Name}' is {metadata.Name ?? "?"} {metadata.Version?.ToString() ?? "?"}, " +
