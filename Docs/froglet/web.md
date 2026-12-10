@@ -282,6 +282,8 @@ The run-time errors are the VM's, with their codes:
 | `FLETJS008` | an export a page cannot call: generic, async, overloaded, or taking a `ref` parameter |
 | `FLETJS009`, `FLETJS010` | control flow or types the emitter could not rebuild (a compiler bug: please report it) |
 | `FLETJS011` | a site error: a Froglet script that names no `.flet` beside the page, a missing file, two scripts in a page |
+| `FLETJS020`, `FLETJS021` | an `@compute` function outside the compute subset, or an `@compute` misplaced ([compute.md](compute.md)) |
+| `FLETJS022` (warning), `FLETJS023` | no clang for wasm32: the `@compute` functions stay JavaScript; clang failed on their C |
 
 `frog build --lib` and `--target web` cannot be combined.
 

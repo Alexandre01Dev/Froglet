@@ -1,3 +1,5 @@
+> **Note (2026-12-10):** the state and plans of CCMEL (the self-hosted compiler and FletVm), the `.fletbc` bytecode file and the native C backend are tracked in `FROGLET_IMPLEMENTATION_ROADMAP.md`; this specification has not been reconciled with them yet.
+
 # Froglet Language Specification
 
 > Document stage: implementation-aligned draft for Froglet 0.1
