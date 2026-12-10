@@ -534,7 +534,7 @@ internal sealed partial class Cli
             "Ctrl+C or SIGTERM. --port <n> imposes the port of every server it starts",
             "(0 picks a free one), whatever the program asks for.",
         ]),
-        ["build"] = ("build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>] | build --mod [--strip] | build --target web [site | file.flet] [-o <folder>]",
+        ["build"] = ("build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>] [--dev] | build --mod [--strip] | build --target web [site | file.flet] [-o <folder>]",
         [
             "Compiles a module's exported functions (export fun) through the native C backend",
             "into a C library that Rust, C, C++, Go, Python or Swift can call: lib<name>.a,",
@@ -548,6 +548,7 @@ internal sealed partial class Cli
             "--name <name>            the C prefix of every symbol (default: the project's or",
             "                         the file's name, as a C identifier).",
             "--cc <compiler>          the C compiler (default: $FROGLET_CC, $CC, clang, gcc, cc).",
+            "--dev                    -O1 instead of -O2: builds faster, runs a little slower.",
             "",
             "Int is int64_t, Float double, Bool bool, a String a UTF-8 pointer and length, a",
             "record of scalars a struct, anything else an opaque handle; every function returns",

@@ -76,6 +76,11 @@ public static class FletCUnitSplitter
         public string? Head;
         public int Part;
         public HashSet<string>? Mentions;
+        /// <summary>
+        /// For a function: the conditional directives (<c>#if…</c>) around it in the unit, outermost first, which its
+        /// part repeats around its body. An include guard (<c>#ifndef X</c> then <c>#define X</c>) is not one of them.
+        /// </summary>
+        public List<string>? Conditions;
     }
 
     /// <summary>
@@ -103,6 +108,8 @@ public static class FletCUnitSplitter
         }
         if (!Assign(functions, jobs, minimumPartBytes, maximumPartBytes, out int partCount))
             return null;
+        if (!ReadConditions(items))
+            return null;
 
         // Who names whom: a function another part names, or a datum names, is shared through the program.
         Dictionary<string, Item> byName = functions.ToDictionary(function => function.Name!, StringComparer.Ordinal);
@@ -123,6 +130,14 @@ public static class FletCUnitSplitter
         {
             if (!HasWord(function.Head!, "static"))
                 shared.Add(function.Name!);
+        }
+        // A macro may expand in any part: the functions it names are shared (FLET_LIB_PAGE_ENTER names
+        // froglet_json_reset, which the exported functions' part does not define).
+        foreach (Item directive in items.Where(item => item.Kind == ItemKind.Directive))
+        {
+            string text = directive.Text[directive.Start..];
+            if (text.TrimStart('#', ' ', '\t').StartsWith("define", StringComparison.Ordinal))
+                shared.UnionWith(Identifiers(directive.Text, directive.Start, functionNames));
         }
 
         StringBuilder[] parts = new StringBuilder[partCount];
@@ -204,6 +219,8 @@ public static class FletCUnitSplitter
         {
             StringBuilder part = parts[function.Part];
             functionsPerPart[function.Part]++;
+            foreach (string condition in function.Conditions ?? [])
+                part.Append('\n').Append(condition).Append('\n');
             if (shared.Contains(function.Name!))
             {
                 part.Append(function.Text, 0, function.Start)
@@ -214,8 +231,76 @@ public static class FletCUnitSplitter
             {
                 part.Append(function.Text);
             }
+            foreach (string _ in function.Conditions ?? [])
+                part.Append("\n#endif");
         }
         return new FletCSplitUnit(parts.Select(part => part.Append('\n').ToString()).ToArray(), functionsPerPart);
+    }
+
+    /// <summary>
+    /// Notes on each function the conditional directives around it, since its body moves to the end of its part,
+    /// out of the unit's <c>#ifdef</c>: a function the unit defines only <c>#ifdef FROGLET_TRACK_ALLOCATIONS</c> was
+    /// compiled without it. False for a function in an <c>#else</c> or <c>#elif</c> branch, which this does not repeat.
+    /// </summary>
+    private static bool ReadConditions(List<Item> items)
+    {
+        // Each open conditional: its text, or null for an include guard; Else once an #else or #elif was seen.
+        List<(string? Text, bool Else)> open = [];
+        for (int index = 0; index < items.Count; index++)
+        {
+            Item item = items[index];
+            if (item.Kind == ItemKind.Function)
+            {
+                if (open.Any(condition => condition.Else && condition.Text is not null))
+                    return false;
+                item.Conditions = open.Where(condition => condition.Text is not null).Select(condition => condition.Text!).ToList();
+                continue;
+            }
+            if (item.Kind != ItemKind.Directive)
+                continue;
+            string text = item.Text[item.Start..].Trim();
+            string keyword = DirectiveKeyword(text);
+            switch (keyword)
+            {
+                case "if" or "ifdef" or "ifndef":
+                {
+                    bool guard = false;
+                    if (keyword == "ifndef" && index + 1 < items.Count && items[index + 1].Kind == ItemKind.Directive)
+                    {
+                        string next = items[index + 1].Text[items[index + 1].Start..].Trim();
+                        string name = text[(text.IndexOf("ifndef", StringComparison.Ordinal) + 6)..].Trim();
+                        guard = DirectiveKeyword(next) == "define" &&
+                                next[(next.IndexOf("define", StringComparison.Ordinal) + 6)..].TrimStart().Split(' ', '\t')[0] == name;
+                    }
+                    if (text.Contains('\n'))
+                        return false; // a condition continued over lines
+                    open.Add((guard ? null : text, false));
+                    break;
+                }
+                case "else" or "elif" or "elifdef" or "elifndef":
+                    if (open.Count == 0)
+                        return false;
+                    open[^1] = (open[^1].Text, true);
+                    break;
+                case "endif":
+                    if (open.Count == 0)
+                        return false;
+                    open.RemoveAt(open.Count - 1);
+                    break;
+            }
+        }
+        return open.Count == 0;
+    }
+
+    private static string DirectiveKeyword(string directive)
+    {
+        int at = 1;
+        while (at < directive.Length && directive[at] is ' ' or '\t')
+            at++;
+        int end = at;
+        while (end < directive.Length && char.IsAsciiLetter(directive[end]))
+            end++;
+        return directive[at..end];
     }
 
     /// <summary>

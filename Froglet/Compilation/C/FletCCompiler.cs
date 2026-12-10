@@ -173,8 +173,49 @@ public sealed class FletCCompiler
     /// </summary>
     public static string RuntimeSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.c");
 
+    private static readonly bool ProfileEmission = Environment.GetEnvironmentVariable("FROGLET_PHASE_TIMES") == "1";
+
     /// <summary>froglet-rt-mem.h alone: what a world is, which a library's public header partly repeats.</summary>
     internal static string RuntimeMemorySource { get; } = ReadEmbedded("Froglet.Native.froglet-rt-mem.h");
+
+    /// <summary>
+    /// A unit definition without the guarded blocks (<c>#ifndef X</c> then <c>#define X</c>, to its <c>#endif</c>) an
+    /// earlier definition already wrote. Every page function carries the whole page runtime so that any one of them
+    /// brings it; written once per function, the guards made the copies no-ops for the compiler, but Tadpole's unit
+    /// held eighteen of them, which the preprocessor still read and FletCUnitSplitter refused (one name, many
+    /// definitions), leaving a 19 MB unit to one compiler process.
+    /// </summary>
+    internal static string WithoutRepeatedGuards(string definition, HashSet<string> guards)
+    {
+        if (!definition.Contains("#ifndef ", StringComparison.Ordinal))
+            return definition;
+        string[] lines = definition.Split('\n');
+        StringBuilder kept = new(definition.Length);
+        for (int index = 0; index < lines.Length; index++)
+        {
+            string line = lines[index].TrimEnd('\r');
+            if (line.StartsWith("#ifndef ", StringComparison.Ordinal) && index + 1 < lines.Length &&
+                lines[index + 1].TrimEnd('\r').StartsWith("#define " + line[8..].Trim(), StringComparison.Ordinal) &&
+                !guards.Add(line[8..].Trim()))
+            {
+                // Already written: skip to the #endif that closes this #ifndef.
+                int depth = 0;
+                for (; index < lines.Length; index++)
+                {
+                    string inner = lines[index].TrimStart();
+                    if (inner.StartsWith("#if", StringComparison.Ordinal))
+                        depth++;
+                    else if (inner.StartsWith("#endif", StringComparison.Ordinal) && --depth == 0)
+                        break;
+                }
+                continue;
+            }
+            kept.Append(lines[index]);
+            if (index + 1 < lines.Length)
+                kept.Append('\n');
+        }
+        return kept.ToString();
+    }
 
     /// <summary>
     /// The boundary of a library built by <c>frog build --lib</c>: its runtime handle, errors, opaque handles and
@@ -363,6 +404,7 @@ public sealed class FletCCompiler
     /// <summary>The top-level code, the runtime.error handlers, <paramref name="roots"/>, and all they reach.</summary>
     private FletCCompilationResult CompileWhole(IEnumerable<int> roots, CLibraryUnit? library)
     {
+        long profileLowering = System.Diagnostics.Stopwatch.GetTimestamp();
         FletFunction initializer = new("$module", 0, Array.Empty<FletParameterInfo>(), 0, Froglet.Runtime.FletTypeFacts.Void);
         TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, typedMaps: true, typedCells: true);
         if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer,
@@ -410,6 +452,8 @@ public sealed class FletCCompiler
             typedFunctions.Add(functionId, typed!);
         }
 
+        if (ProfileEmission)
+            Console.Error.WriteLine($"phase C lowering: {System.Diagnostics.Stopwatch.GetElapsedTime(profileLowering).TotalMilliseconds:F0} ms");
         return EmitUnit(typedFunctions, initializerId, program: true, library);
     }
 
@@ -504,7 +548,10 @@ public sealed class FletCCompiler
         // native-objects: classes, structs and closures are module-wide facts the functions share. A captured
         // variable's cell is guessed to hold one scalar type; a store of another proves the guess wrong, and
         // the whole unit is emitted again with that cell holding any value. Each round only drops guesses.
+        long profileObjects = System.Diagnostics.Stopwatch.GetTimestamp();
         CObjectModel objects = new(_module, _loweredModule, typedFunctions);
+        if (ProfileEmission)
+            Console.Error.WriteLine($"phase C object model: {System.Diagnostics.Stopwatch.GetElapsedTime(profileObjects).TotalMilliseconds:F0} ms");
         List<string> signatures;
         List<string> definitions;
         HashSet<int> usedRecords;
@@ -515,8 +562,12 @@ public sealed class FletCCompiler
         // String literals, map definitions and case tables: one definition per name for the whole unit.
         SortedDictionary<string, string> unitDefinitions;
         CValueModel.CheckRegistry checks;
+        long profileStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        int profileRounds = 0, profileEmitters = 0;
+        Dictionary<string, double> profileSlowest = new(StringComparer.Ordinal);
         while (true)
         {
+        profileRounds++;
         signatures = [];
         definitions = [];
         usedRecords = [];
@@ -544,6 +595,7 @@ public sealed class FletCCompiler
             string? definition;
             while (true)
             {
+                profileEmitters++;
                 emitter = new CFunctionEmitter(
                     _module, typed, functionId,
                     callee => names.TryGetValue(callee, out string? calleeName) ? calleeName : null,
@@ -610,7 +662,15 @@ public sealed class FletCCompiler
         List<(int, FletCFallbackReason)> roundRefusals = [];
         foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
         {
-            if (EmitOne(functionId, typed, null, null) is { } failure)
+            long profileOne = System.Diagnostics.Stopwatch.GetTimestamp();
+            FletCFallbackReason? emitted = EmitOne(functionId, typed, null, null);
+            if (ProfileEmission)
+            {
+                string profileName = typed.Function.Name;
+                profileSlowest[profileName] = profileSlowest.GetValueOrDefault(profileName) +
+                    System.Diagnostics.Stopwatch.GetElapsedTime(profileOne).TotalMilliseconds;
+            }
+            if (emitted is { } failure)
             {
                 if (_census is null)
                     return FletCCompilationResult.Unsupported(failure);
@@ -640,6 +700,14 @@ public sealed class FletCCompiler
             break;
         }
 
+        if (ProfileEmission)
+        {
+            Console.Error.WriteLine($"phase C functions: {System.Diagnostics.Stopwatch.GetElapsedTime(profileStart).TotalMilliseconds:F0} ms, " +
+                $"{profileRounds} rounds, {profileEmitters} function emissions for {typedFunctions.Count} functions");
+            foreach ((string slowName, double slowMs) in profileSlowest.OrderByDescending(pair => pair.Value).Take(12))
+                Console.Error.WriteLine($"  {slowMs,8:F0} ms  {slowName}");
+            profileStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
         // Every function has emitted by now, so the set of records the unit mentions is complete — but a
         // record typed by another one brings that one in, so the closure is taken before anything renders.
         CValueModel.ExpandRecordClosure(_module, usedRecords);
@@ -738,8 +806,9 @@ public sealed class FletCCompiler
             }));
         if (usedLists.Count > 0)
             source.AppendLine();
+        HashSet<string> guards = new(StringComparer.Ordinal);
         foreach (string definition in unitDefinitions.Values)
-            source.AppendLine(definition);
+            source.AppendLine(WithoutRepeatedGuards(definition, guards));
         if (unitDefinitions.Count > 0)
             source.AppendLine();
         // After the record tables, since a record crossing by value is declared with its value struct.
@@ -759,6 +828,8 @@ public sealed class FletCCompiler
         if (program)
             source.Append(RenderFutureHooks(usesFutures));
 
+        if (ProfileEmission)
+            Console.Error.WriteLine($"phase C assembly: {System.Diagnostics.Stopwatch.GetElapsedTime(profileStart).TotalMilliseconds:F0} ms");
         return FletCCompilationResult.Success(
             InstrumentFunctions ? RestoreGeneratedLines(source.ToString()) : source.ToString(), names[rootFunctionId], externs!);
     }

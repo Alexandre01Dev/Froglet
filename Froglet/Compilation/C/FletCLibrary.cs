@@ -149,8 +149,10 @@ public static class FletCLibrary
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(host);
+        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         FletCompilation plain = FletCompilation.Create(source, filePath);
         compilation = plain.Compile(host);
+        PhaseTime("Froglet front end", ref phase);
         if (!compilation.IsSuccess)
             return Failed(name);
         FletCLibraryExports exports = FletCLibraryExports.FromSyntax(plain.SyntaxTree);
@@ -171,8 +173,19 @@ public static class FletCLibrary
                     "build --lib: " + string.Join("; ", glued.Diagnostics.Select(diagnostic => diagnostic.ToString()))));
             }
             compilation = glued;
+            PhaseTime("Froglet front end again, with the exports' glue", ref phase);
         }
-        return Compile(compilation.Module!, exports, name, host, sourceName ?? Path.GetFileName(filePath));
+        FletCLibraryResult result = Compile(compilation.Module!, exports, name, host, sourceName ?? Path.GetFileName(filePath));
+        PhaseTime("C emission", ref phase);
+        return result;
+    }
+
+    /// <summary>FROGLET_PHASE_TIMES=1: how long each phase of a library's compilation took, on stderr.</summary>
+    internal static void PhaseTime(string phase, ref long start)
+    {
+        if (Environment.GetEnvironmentVariable("FROGLET_PHASE_TIMES") == "1")
+            Console.Error.WriteLine($"phase {phase}: {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
+        start = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
     /// <summary>Compiles the given exports of <paramref name="module"/> as a C library.</summary>
@@ -365,7 +378,11 @@ internal sealed class CLibraryWriter
         foreach ((_, int id) in exported)
             NoteSumUses(_module.Functions[id].ReturnTypeName);
         unit.SumUses.UnionWith(_sumUses);
-        FletCCompilationResult compiled = new FletCCompiler(_module, _host).CompileLibrary(unit);
+        long profile = System.Diagnostics.Stopwatch.GetTimestamp();
+        FletCCompiler compiler = new(_module, _host);
+        FletCLibrary.PhaseTime("C lowered module", ref profile);
+        FletCCompilationResult compiled = compiler.CompileLibrary(unit);
+        FletCLibrary.PhaseTime("C unit", ref profile);
         if (!compiled.IsSuccess)
         {
             string names = string.Join(", ", exported.Select(entry => entry.Export.Name));

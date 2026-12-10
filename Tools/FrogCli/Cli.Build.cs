@@ -82,8 +82,10 @@ internal sealed partial class Cli
         using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
         FletHost host = CreateHost(TextWriter.Null, InstalledNativeLibraries(project), http, platform, project?.Directory);
         // The module, compiled with the glue its exported classes' members are called through (FletCLibrary.CompileSource).
+        long compileStart = Stopwatch.GetTimestamp();
         FletCLibraryResult library = FletCLibrary.CompileSource(await File.ReadAllTextAsync(entry, Encoding.UTF8), entry, name, host,
             out FletCompilationResult compiled, Path.GetFileName(entry));
+        ReportPhase("Froglet and C emission", compileStart);
         if (!compiled.IsSuccess)
         {
             int errors = PrintDiagnostics(compiled.Diagnostics);
@@ -126,9 +128,11 @@ internal sealed partial class Cli
             // static one names them itself (the report lists them).
             IReadOnlyList<string> linker = host.NativeLibraries?.GetLinkerArguments(
                 library.NativeLibraries, Path.GetDirectoryName(entry)) ?? [];
-            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign, platform, mimalloc);
+            build = await BuildLibrary(compiler, library, output, wantStatic, wantShared, linker, foreign, platform, mimalloc,
+                _args.Flag("dev"));
             loader.Complete(success: build.Error is null);
         }
+        ReportPhase("C compiler", Stopwatch.GetTimestamp() - (long)(clock.Elapsed.TotalSeconds * Stopwatch.Frequency));
         if (build.Error is not null)
         {
             Fail("The C compiler rejected the library", Terminal.Truncate(build.Error.Trim(), 4000),
@@ -148,11 +152,16 @@ internal sealed partial class Cli
             details.Add($"{FrogFormat.Count(library.Warnings.Count, "export", "exports")} left out (FLETC1518), listed above and in the header");
         if (library.NativeLibraries.Count > 0)
             details.Add("A program linking the static library also links: " + string.Join(", ", library.NativeLibraries));
-        details.Add($"built with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
+        details.Add($"built with {Path.GetFileName(compiler)} ({(_args.Flag("dev") ? "dev, -O1" : "release, -O2")}" +
+            (build.Parts is { } parts ? $", {parts.Describe()}" : "") +
+            $") in {FrogFormat.Duration(clock.Elapsed)}; the C sources are in " +
             DisplayPath(Path.Combine(output, "src")));
         if (site is not null && manifest!.FullPathOf(manifest.PublicFolder) is { } publicFolder)
             details.Add(CopyPublic(publicFolder, site));
-        if (WritePage(entry, compiled, manifest, site) is { } pageNote)
+        long pageStart = Stopwatch.GetTimestamp();
+        string? pageNote = WritePage(entry, compiled, manifest, site);
+        ReportPhase("page", pageStart);
+        if (pageNote is not null)
             details.Add(pageNote);
         Succeed($"Built the C library {name}", details);
         return 0;
@@ -304,7 +313,7 @@ internal sealed partial class Cli
         return (library, project);
     }
 
-    private sealed record LibraryBuild(IReadOnlyList<string> Files, string? Error);
+    private sealed record LibraryBuild(IReadOnlyList<string> Files, string? Error, NativeBuildReport? Parts = null);
 
     /// <summary>
     /// Writes the sources to <c>output/src</c>, compiles the one translation unit, and makes the static archive and
@@ -313,7 +322,8 @@ internal sealed partial class Cli
     /// </summary>
     private static async Task<LibraryBuild> BuildLibrary(string compiler, FletCLibraryResult library, string output,
         bool wantStatic, bool wantShared, IReadOnlyList<string> linker,
-        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null, string? platform = null, bool mimalloc = false)
+        IReadOnlyList<Froglet.Compilation.Foreign.FletForeignFile>? foreign = null, string? platform = null, bool mimalloc = false,
+        bool dev = false)
     {
         foreign ??= [];
         // The library's format: android is ELF whatever machine builds it (the NDK's clang runs on macOS and Windows
@@ -352,7 +362,8 @@ internal sealed partial class Cli
                 await File.WriteAllTextAsync(Path.Combine(staging, "bindings", file.Name), file.Content);
             }
 
-            string[] flags = [.. LibraryCompilerFlags(sources, windows), .. allocatorFlags];
+            string[] flags = [.. LibraryCompilerFlags(sources, windows, dev), .. allocatorFlags];
+            NativeBuildReport? partsReport = null;
             List<string> produced = [library.HeaderFileName];
             if (wantStatic)
             {
@@ -383,8 +394,7 @@ internal sealed partial class Cli
             {
                 string shared = windows ? library.Name + ".dll"
                     : apple ? "lib" + library.Name + ".dylib" : "lib" + library.Name + ".so";
-                List<string> arguments = [.. flags, "-shared", library.SourceFileName, .. allocatorSource is null ? [] : new[] { allocatorSource },
-                    "-o", Path.Combine(staging, shared)];
+                List<string> arguments = ["-shared"];
                 if (apple)
                     arguments.AddRange(["-Wl,-install_name,@rpath/" + shared, "-Wl,-x"]);
                 else if (!windows)
@@ -396,11 +406,35 @@ internal sealed partial class Cli
                     arguments.Add("-Wl,-z,max-page-size=16384");
                 // A MinGW toolchain's runtime is linked in, so the DLL needs only the system's (FrogNativeTools.LinkArguments).
                 arguments.AddRange(FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linker));
-                if (!windows)
-                    arguments.Add("-lm");
-                (int code, string error) = await Execute(compiler, arguments, sources, null);
-                if (code != 0)
-                    return new LibraryBuild([], error);
+                // In parts compiled side by side and cached, as frog run --native builds a program, when the unit can be
+                // cut: one compiler process on Tadpole's unit took 14 minutes at -O2.
+                if (foreign.Any(file => file.Name.EndsWith(".c", StringComparison.Ordinal)) || NativeProgramBuild.Jobs() < 2 ||
+                    SplittableLibrarySource(library.Source ?? "") is not { } splittable)
+                {
+                    arguments = [.. flags, library.SourceFileName, .. allocatorSource is null ? [] : new[] { allocatorSource },
+                        "-o", Path.Combine(staging, shared), .. arguments];
+                    if (!windows)
+                        arguments.Add("-lm");
+                    (int code, string error) = await Execute(compiler, arguments, sources, null);
+                    if (code != 0)
+                        return new LibraryBuild([], error);
+                }
+                else
+                {
+                    string partsFolder = Path.Combine(staging, "parts");
+                    Dictionary<string, string> beside = FletCLibraryResult.SupportFiles
+                        .Where(file => file.Key != "froglet-rt.c")
+                        .ToDictionary(file => file.Key, file => file.Value, StringComparer.Ordinal);
+                    beside[library.HeaderFileName] = library.Header ?? "";
+                    // The prefix map names the sources folder, whose path differs at every build: the parts' keys would
+                    // never match. Nothing the parts compile names its own path (no __FILE__, no debug information).
+                    string[] partFlags = [.. flags.Where(flag => !flag.StartsWith("-ffile-prefix-map=", StringComparison.Ordinal))];
+                    partsReport = await NativeProgramBuild.BuildAsync(compiler, partFlags, arguments, partsFolder, shared,
+                        splittable, NativeProgramBuild.Jobs(), allocatorSource is null ? null : [allocatorSource], beside);
+                    if (partsReport.ExitCode != 0)
+                        return new LibraryBuild([], partsReport.Error);
+                    File.Move(Path.Combine(partsFolder, shared), Path.Combine(staging, shared));
+                }
                 produced.Add(shared);
             }
 
@@ -425,7 +459,7 @@ internal sealed partial class Cli
                 File.Move(Path.Combine(staging, file), destination, overwrite: true);
                 files.Add(destination);
             }
-            return new LibraryBuild(files, null);
+            return new LibraryBuild(files, null, partsReport);
         }
         finally
         {
@@ -438,12 +472,28 @@ internal sealed partial class Cli
     /// The flags a library is compiled with: optimised, position independent, every symbol hidden but the exports,
     /// and the build folder mapped away so no absolute path reaches the output.
     /// </summary>
-    internal static string[] LibraryCompilerFlags(string sources, bool windows)
+    internal static string[] LibraryCompilerFlags(string sources, bool windows, bool dev = false)
     {
-        List<string> flags = ["-std=c11", "-O2", "-fvisibility=hidden", "-ffile-prefix-map=" + sources + "=."];
+        List<string> flags = ["-std=c11", dev ? "-O1" : "-O2", "-fvisibility=hidden", "-ffile-prefix-map=" + sources + "=."];
         if (!windows)
             flags.Add("-fPIC");
         return [.. flags];
+    }
+
+    /// <summary>
+    /// The library's unit made ready to cut into parts: the runtime (froglet-rt.c) leaves it for a unit of its own,
+    /// compiled once and cached, and is no longer private (static) to the unit, which the parts could not share. Its
+    /// symbols stay inside the shared library all the same: -fvisibility=hidden, and a DLL exports only what is marked.
+    /// Null when the unit is not laid out as FletCLibrary writes it.
+    /// </summary>
+    internal static string? SplittableLibrarySource(string source)
+    {
+        const string privateRuntime = "#define FROGLET_RT_PRIVATE 1\n";
+        const string runtimeUnit = "#include \"froglet-rt.c\"";
+        string text = source.Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (!text.Contains(privateRuntime, StringComparison.Ordinal) || !text.Contains(runtimeUnit, StringComparison.Ordinal))
+            return null;
+        return text.Replace(privateRuntime, "", StringComparison.Ordinal).Replace(runtimeUnit, "", StringComparison.Ordinal);
     }
 
     /// <summary>
