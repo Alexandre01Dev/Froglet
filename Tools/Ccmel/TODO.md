@@ -10,6 +10,7 @@ Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate fo
 - No `1e3` float literal (exponent).
 - No `<` / `>` on String.
 - No `import x as y`.
+- No bitwise operators; no `match` on a nullable; no `UInt8(x)` conversion (Canon lot 2).
 
 ## Native backend (C)
 
@@ -19,12 +20,16 @@ Gaps found by other work (the Canon lot, 2026-12-10). Each one is a candidate fo
 - No local of type `Error?`.
 - A runtime error (index out of bounds) cannot be caught by `catch`.
 - The program's `print` and frogsys use different C runtimes: text printed before `exit()` is lost (use writeOut).
+- A recursive enum overflows the C compiler's stack; a user class named `Node` breaks the return-type check; a
+  `List<Map>` indexed in the caller becomes `Any`; `m[k] = if ... else ...` is refused (Canon lot 2,
+  Packages/canon/TODO.md).
 - Three native Windows/MSVC fixes to frog are in dc5299c8 (feat/froglet-canon), to take when that branch lands.
 
 ## IL backend
 
 - FLETIL1604 as soon as a `?` appears in a call argument or on the right of a field assignment.
 - FLETIL1301 for a `const` whose value is an expression.
+- An imported module's `const` cannot be read on the harness path (Canon lot 2).
 
 ## FletVm
 
