@@ -204,6 +204,9 @@ internal static class WasmComputeBuild
         js.Append("const $wi={m:{").Append(string.Join(',', MathImports.Select(entry => entry.Key + ":" + entry.Value.Js)))
             .Append("}};\n");
         js.Append("let $wh=0;\n");
+        // The page's switch: globalThis.frogletCompute.wasm = false sends every compute function to its JavaScript
+        // version, the same code, without a second copy in the source (to compare both, or to rule wasm out).
+        js.Append("const $wc=globalThis.frogletCompute||(globalThis.frogletCompute={wasm:true});\n");
         // $wg grows the memory to hold o bytes; $wp copies a list in (false: an element the export cannot take, a
         // BigInt or a non-number); $wb copies it back when the function set its flag, bumping its version as $si does.
         js.Append("const $wg=o=>{const m=$W.memory,n=o-m.buffer.byteLength;if(n>0)m.grow(Math.ceil(n/65536))};\n");
@@ -220,7 +223,7 @@ internal static class WasmComputeBuild
             string export = "x" + site.FunctionId.ToString(CultureInfo.InvariantCulture);
             string parameters = string.Join(',', Enumerable.Range(0, count).Select(index => "l" + index.ToString(CultureInfo.InvariantCulture)));
             string fallback = "return j(" + parameters + ")";
-            List<string> guards = [];
+            List<string> guards = ["$wc.wasm===false"];
             List<int> lists = [];
             for (int index = 0; index < count; index++)
             {
@@ -240,8 +243,7 @@ internal static class WasmComputeBuild
             }
             js.Append("{const w=e.").Append(export).Append(",j=").Append(name).Append(';').Append(name)
                 .Append("=function(").Append(parameters).Append("){");
-            if (guards.Count > 0)
-                js.Append("if(").Append(string.Join("||", guards)).Append(')').Append(fallback).Append(';');
+            js.Append("if(").Append(string.Join("||", guards)).Append(')').Append(fallback).Append(';');
             List<string> arguments = [];
             if (lists.Count > 0)
             {

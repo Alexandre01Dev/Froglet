@@ -1950,6 +1950,19 @@ program that spawns a worker or makes a channel is refused whole with `FLETC1530
 networking DSL's); `own` on fields and parameters (LILYFRAME_PLAN.md Part F1 says what it would add); cancelling a
 worker; moving a class instance built by typed IL.
 
+### 10.7 `compute fun`: WebAssembly in the web build
+
+`compute fun f(...)` (or `@compute` on the line above) marks a numeric function that the web build compiles to
+WebAssembly; the generated JavaScript calls it there, with the same results and the same failures, and keeps the
+function's JavaScript version as the fallback. `compute` is a contextual word, valid only before `fun` at the top of a
+module. The compiler drops it before writing bytecode: the same module compiles to the same bytecode and native ids
+with or without it, and on every target other than the web it changes nothing. The subset (Int, Float, Bool,
+`List<Float>`, `List<Int>`, loops, `std.math`, calls to other functions of the subset) and the errors `FLETJS020`
+to `FLETJS023` are in Docs/froglet/compute.md.
+
+On a page, `globalThis.frogletCompute.wasm = false` sends every compute function to its JavaScript version (`true`,
+the default, back to WebAssembly). Comparing the two takes one function and the switch, not two copies.
+
 ## 11. Modern Error Handling
 
 Froglet currently implements structured `Error` values, `throw`, ordered `catch` clauses, and `finally`:
