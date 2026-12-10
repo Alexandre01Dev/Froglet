@@ -68,7 +68,7 @@ export fun App(): Node {
         <h2>Tiers</h2>
         <ul>
             <li>VM: everything on this page.</li>
-            <li>typed IL: a module that uses std.actors stays on the VM (<Diag code="FLETIL1407"/>).</li>
+            <li>typed IL: as on the VM. A module that also spawns a worker stays on the VM (<Diag code="FLETIL1407"/>).</li>
             <li>native C: refused, with async code (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
             <li>web: refused, with async code (<Diag code="FLETJS010"/>).</li>
         </ul>

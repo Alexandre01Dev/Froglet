@@ -27,8 +27,7 @@ export fun App(): Node {
         <p>
             <code>const</code> does not change that. It says the name will always refer to the same list, not that
             the list cannot change: <code>fixed.add(8)</code> is accepted. To promise that a function only reads a
-            list, give it a <code>ReadList</code>, or wait for <code>readonly</code> in
-            <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
+            list, give it a <code>ReadList</code>, or wait for <code>readonly</code> in <Xref page="book/16-clone-and-readonly">chapter 16</Xref>.
         </p>
 
         <h2>Structs are copied, records never change</h2>

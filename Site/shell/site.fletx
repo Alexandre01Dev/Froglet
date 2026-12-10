@@ -6,6 +6,7 @@ include std.dom;
 include "docs.moss" as s;
 import gen.current.{pageId, pageTitle, pageLevel, titleOf, diagPage};
 import gen.current.{exampleFiles, exampleText, exampleExpected, exampleRunsOff, exampleReason};
+import gen.current.{exampleBrowserReason, exampleStdin};
 import frogengine.ribbit.ui.codeblock.{CodeBlockOptions, CodeBlockView};
 import frogengine.ribbit.core.coderun.{CodeFile};
 import gen.current.{section, railKicker, railPages, railLabel, headings, headingId};
@@ -228,7 +229,8 @@ fun options(id: String, files: List<CodeFile>, expected: String): CodeBlockOptio
     o.expected = expected;
     o.locale = "en";
     o.theme = "doc";
-    o.timeoutMs = 4000;   // no runner answers yet on a static copy of the site: say so after 4 s, not 20
+    // The first Run downloads and starts the runner (web/coderun.js, about 3 MB), which a block's warm-up starts early.
+    o.runTimeoutMs = 15000;
     return o;
 }
 
@@ -239,9 +241,14 @@ export fun Example(id: String): Node {
         files.add(CodeFile(name: file, text: exampleText(id, file)));
     }
     const o = options(id, files, exampleExpected(id));
+    o.stdin = exampleStdin(id);
     if (exampleRunsOff(id) != null) {
         o.run = false;
         o.reason = exampleReason(id) ?? "";
+    } else if (exampleBrowserReason(id) != null) {
+        // The build ran it with frog; the runner in the page cannot (std.json, a capability, a worker, C...).
+        o.run = false;
+        o.reason = exampleBrowserReason(id) ?? "";
     }
     return CodeBlockView(o).root;
 }

@@ -115,8 +115,9 @@ export fun App(): Node {
         <ul>
             <li>The virtual machine runs workers, channels and actors. A host may run a worker's function on typed IL when
                 it is typed and captures nothing; <code>worker.tier()</code> says where it ran.</li>
-            <li>A program that awaits stays on the VM (<code>FLETIL1407</code>), and so does every module that uses
-                std.actors or std.sync.</li>
+            <li>Async code, std.actors and std.sync run on typed IL as well. A module that spawns a worker, or awaits a
+                worker's <code>join()</code> or a channel's <code>send</code>, <code>receive</code> or <code>next</code>, stays on the VM
+                (<code>FLETIL1407</code>).</li>
             <li>The native C backend refuses a program that spawns a worker or makes a channel
                 (<code>FLETC1530</code>), and the web build refuses async code (<code>FLETJS002</code>).</li>
         </ul>

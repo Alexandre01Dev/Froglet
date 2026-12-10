@@ -27,8 +27,7 @@ export fun App(): Node {
             <li>An accepted program gives the same output and the same run-time codes on every tier that compiles it.
                 The messages may differ: typed IL writes <code>error: Runtime error</code>, then <code>{"<generated-il>:1:1 CODE: message"}</code>.
                 The exceptions are listed below.</li>
-            <li>The VM compares two Ints beyond 2<sup>53</sup> with <code>&lt;</code> and <code>&gt;</code> as doubles; typed
-                IL, native C and the web build compare them exactly. Equality is exact everywhere.</li>
+            <li>Every tier compares two Ints exactly, beyond 2<sup>53</sup> too.</li>
             <li>The VM charges an instruction budget when one is given; the other tiers have their own (<Xref page="reference/runtime/budgets">Budgets</Xref>).</li>
         </ul>
         <Note>

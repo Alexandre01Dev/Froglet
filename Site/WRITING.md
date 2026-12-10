@@ -20,6 +20,16 @@ its exit code and its diagnostic codes with what its folder expects. Serve the f
 pages are ES modules, which browsers do not load from `file://`). Examples run under the code runner's default budget
 (10 million VM instructions, `budget` in `example.json` to change it) and a one-minute bound.
 
+**Run in the page.** `--runner <folder>` (or `FROGLET_RUNNER`) copies the browser playground's published `wwwroot`
+(`froglet-*.js` and `_framework`, from `dotnet publish Web/Froglet.Playground.Wasm -c Release`) into
+`<folder>/en/runner/`, and `shell/web/coderun.js` beside the pages. That script answers Ribbit's `coderun` channel: it
+loads the runner at a block's warm-up message (editing, or pointing at Run) or at the first Run, then runs the files and
+stdin of the block. Without `--runner`, Run says after 15 s that no runner answered. The build decides which examples
+the page cannot run and shows their checked output with the reason instead of Run (`browserReason` in
+`tools/build.mjs`): modules in folders, capabilities, packages, `std.json` (a bundled package the runner does not carry
+yet), workers, C. The build itself still runs all of them with frog. The site is served compressed by its host; the
+runner's `.wasm` needs the `application/wasm` type.
+
 **Generated pages.** The diagnostics reference (`reference/diagnostics/*`, except `reading`, `web`, `workbench`, `docs`
 and `mods`) is generated from the compiler's catalogue, never written by hand:
 

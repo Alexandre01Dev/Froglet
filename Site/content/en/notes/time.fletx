@@ -55,8 +55,8 @@ export fun App(): Node {
         </p>
         <Example id="notes/time/sleep-on-il-oops"/>
         <p>
-            A <code>sleep</code> needs the virtual machine's scheduler, and typed IL refuses the module that uses
-            it, with <code>FLETIL1407</code>. Without <code>--il</code>, the same program runs.
+            A <code>sleep</code> runs on typed IL as on the virtual machine: the program prints
+            <code>armed</code>, and its timer fires once the main code is done.
         </p>
 
         <p>

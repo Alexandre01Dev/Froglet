@@ -29,8 +29,8 @@ export fun App(): Node {
             <tbody>
                 <tr><td>Typed and untyped code, classes, records, enums, try/catch</td><td>yes</td><td>yes</td><td>yes, but some untyped collections need a type (<code>FLETC1513</code>)</td><td>no classes, structs or try (<code>FLETJS002</code>)</td><td>yes</td></tr>
                 <tr><td>Sized numbers (<code>Int32</code>, <code>Float32</code>…)</td><td>yes</td><td>yes</td><td>yes</td><td>no (<code>FLETJS003</code>)</td><td>yes</td></tr>
-                <tr><td>Async functions and futures</td><td>yes</td><td>no (<code>FLETIL1407</code>)</td><td>no (<code>FLETC1502</code>, <code>FLETC1503</code>)</td><td>no (<code>FLETJS002</code>)</td><td>yes</td></tr>
-                <tr><td>Workers and channels</td><td>yes</td><td>a worker's typed function may run on IL</td><td>no (<code>FLETC1530</code>)</td><td>no (<code>FLETJS001</code>)</td><td>one thread: the runtime in the page is single-threaded</td></tr>
+                <tr><td>Async functions and futures</td><td>yes</td><td>yes</td><td>no (<code>FLETC1502</code>, <code>FLETC1503</code>)</td><td>no (<code>FLETJS002</code>)</td><td>yes</td></tr>
+                <tr><td>Workers and channels</td><td>yes</td><td>no: a module that spawns a worker stays on the VM (<code>FLETIL1407</code>); a worker's typed function may run on IL</td><td>no (<code>FLETC1530</code>)</td><td>no (<code>FLETJS001</code>)</td><td>one thread: the runtime in the page is single-threaded</td></tr>
                 <tr><td><code>extern</code> (C libraries)</td><td>yes</td><td>yes</td><td>yes, linked</td><td>no (<code>FLETJS002</code>)</td><td>no</td></tr>
                 <tr><td>Instruction budget</td><td><code>--max-instructions</code></td><td>no</td><td>no</td><td>no</td><td>yes, and a time limit</td></tr>
                 <tr><td>Debugger (<code>frog debug</code>)</td><td>yes</td><td>no</td><td>no</td><td>no</td><td>no</td></tr>

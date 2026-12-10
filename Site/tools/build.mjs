@@ -32,6 +32,10 @@ const frog = option("--frog", process.env.FROG ?? "frog");
 const out = path.resolve(option("--out", path.join(site, "..", "site-out")));
 const lang = option("--lang", "en");
 const check = flag("--check");
+// --runner <folder>: the published playground runtime (dotnet publish Web/Froglet.Playground.Wasm -c Release; its
+// wwwroot), copied to <out>/<lang>/runner/ so that "Run" works in the page (shell/web/coderun.js). Without it the
+// pages still build; a block's Run then says that no runner answered.
+const runner = option("--runner", process.env.FROGLET_RUNNER ?? "");
 
 const problems = [];
 const pages = fs.readFileSync(path.join(site, "coverage", "pages.tsv"), "utf8").split(/\r?\n/).slice(1)
@@ -88,11 +92,12 @@ function neighbours(id) {
 // The sections of a page: its <h2> headings as plain text, and the id each gets in the staged copy.
 const headingText = (inner) => inner.replace(/\{"([^"]*)"\}/g, "$1").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "section";
+// A heading of the page starts its line: an <h2> inside a string (a <Code> sample) is text, not a section.
 function sections(source) {
-    return [...source.matchAll(/<h2>([\s\S]*?)<\/h2>/g)].map((match) => headingText(match[1])).filter(Boolean);
+    return [...source.matchAll(/^(\s*)<h2>([\s\S]*?)<\/h2>/gm)].map((match) => headingText(match[2])).filter(Boolean);
 }
 function withHeadingIds(source) {
-    return source.replace(/<h2>([\s\S]*?)<\/h2>/g, (all, inner) => `<h2 id="${slug(headingText(inner))}">${inner}</h2>`);
+    return source.replace(/^(\s*)<h2>([\s\S]*?)<\/h2>/gm, (all, indent, inner) => `${indent}<h2 id="${slug(headingText(inner))}">${inner}</h2>`);
 }
 // About how long the page takes to read: its words at 230 a minute, half a minute an example.
 function readTime(source, examples) {
@@ -135,6 +140,20 @@ function readExample(id, page) {
     const expected = meta.expected ?? (fs.existsSync(expectedFile) ? fs.readFileSync(expectedFile, "utf8") : "");
     const files = names.map((name) => ({ name, text: fs.readFileSync(path.join(folder, name), "utf8") }));
     return { id, folder, meta, files, expected: expected.replace(/\r\n?/g, "\n") };
+}
+
+// Why the runner in the page (the playground runtime) cannot run an example, or null when it can. The build still
+// runs every example with frog; the page shows the expected output with this reason instead of a Run that would fail.
+function browserReason(example) {
+    const meta = example.meta;
+    const code = example.files.filter((file) => file.name.endsWith(".flet")).map((file) => file.text).join("\n");
+    if (example.files.some((file) => file.name.includes("/"))) return "It has modules in folders, which the runner in this page does not take: run it with frog run.";
+    if ((meta.caps ?? []).length > 0) return `It needs the capability ${meta.caps.join(", ")}, which a page does not grant: run it with frog run.`;
+    if ((meta.packages ?? []).length > 0) return "It uses packages, which the runner in this page does not install: run it with frog run.";
+    if (/\b(?:include|import)\s+std\.json\b/.test(code)) return "It uses std.json, which the runner in this page does not have yet: run it with frog run.";
+    if (/\bWorker\s*\./.test(code)) return "It starts workers, which the runner in this page cannot: run it with frog run.";
+    if (/\bextern\b|\bnative\s+c\b/.test(code)) return "It calls C, which a page cannot: run it with frog run.";
+    return null;
 }
 
 function moduleFor(page, examples, linked, diags, source) {
@@ -203,6 +222,15 @@ function moduleFor(page, examples, linked, diags, source) {
         "export fun exampleRunsOff(id: String): String? {",
         ...examples.filter((example) => example.meta.run === false).map((example) => `    if (id == ${literal(example.id)}) { return "off"; }`),
         "    return null;",
+        "}",
+        "export fun exampleBrowserReason(id: String): String? {",
+        ...examples.map((example) => [example, browserReason(example)]).filter(([, reason]) => reason)
+            .map(([example, reason]) => `    if (id == ${literal(example.id)}) { return ${literal(reason)}; }`),
+        "    return null;",
+        "}",
+        "export fun exampleStdin(id: String): String {",
+        ...examples.filter((example) => typeof example.meta.stdin === "string").map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.meta.stdin)}; }`),
+        '    return "";',
         "}",
         "export fun exampleReason(id: String): String? {",
         ...examples.filter((example) => example.meta.reason).map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.meta.reason)}; }`),
@@ -328,6 +356,18 @@ fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, lang, "fonts"), { recursive: true });
 for (const name of fs.readdirSync(path.join(site, "shell", "fonts"))) {
     fs.copyFileSync(path.join(site, "shell", "fonts", name), path.join(out, lang, "fonts", name));
+}
+// The page script that answers "Run" (shell/web/), and the runner it loads.
+for (const name of fs.readdirSync(path.join(site, "shell", "web"))) {
+    fs.copyFileSync(path.join(site, "shell", "web", name), path.join(out, lang, name));
+}
+if (runner) {
+    const target = path.join(out, lang, "runner");
+    fs.mkdirSync(target, { recursive: true });
+    for (const name of fs.readdirSync(runner).filter((name) => /^froglet-.*\.js$/.test(name))) {
+        fs.copyFileSync(path.join(runner, name), path.join(target, name));
+    }
+    fs.cpSync(path.join(runner, "_framework"), path.join(target, "_framework"), { recursive: true });
 }
 try { fs.rmdirSync(path.join(site, ".stage")); } catch { /* another build is still using it */ }
 fs.mkdirSync(out, { recursive: true });

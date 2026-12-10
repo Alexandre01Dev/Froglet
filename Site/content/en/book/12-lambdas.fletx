@@ -326,8 +326,8 @@ export fun App(): Node {
         <h2>On each tier</h2>
         <p>
             The virtual machine and typed IL dispatch events alike: the same order, the same synchronous nesting,
-            the same errors. An <code>async</code> handler runs on the virtual machine only
-            (<code>FLETIL1407</code>: futures belong to the virtual machine), and the program's other code stays on IL.
+            the same errors. An <code>async</code> handler runs on typed IL too, its continuations
+            queued in the virtual machine's order.
             The native C backend compiles each handler as a function and calls them in declaration order.
         </p>
 

@@ -52,8 +52,8 @@ export fun App(): Node {
                 checked when it is returned (<Diag code="FLET2005"/>).</li>
             <li>The operand is evaluated once. The early return is an ordinary return: <code>defer</code> actions run, last first,
                 and enclosing <code>finally</code> blocks run before the function returns.</li>
-            <li><code>?</code> is not null-coalescing: on a <code>T?</code> it is <Diag code="FLET1268"/>. Write <code>?? fallback</code> or a test. The one place a <code>T?</code>
-                takes a <code>?</code> is the source of a <code>for</code>, where it skips the loop when the value is null
+            <li><code>?</code> is not null-coalescing: on a <code>T?</code> it is <Diag code="FLET1268"/>. Write <code>?? fallback</code> or a test. The one place
+                a <code>T?</code> takes a <code>?</code> is the source of a <code>for</code>, where it skips the loop when the value is null
                 (<Xref page="reference/statements/loops">Loops</Xref>).</li>
             <li>With <code>await</code>, <code>await load()?</code> applies <code>?</code> to the awaited Result
                 (<Xref page="reference/expressions/await">await</Xref>).</li>
