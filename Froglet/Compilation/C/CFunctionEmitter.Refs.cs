@@ -28,6 +28,11 @@ internal sealed partial class CFunctionEmitter
     {
         if (!TryAcceptGlobal(global, out reason))
             return false;
+        if (IsCapturedGlobal(global))
+        {
+            reason = ObjectsUnsupported("a ref to a global a closure captures");
+            return false;
+        }
         ForgetSlot(depth);
         ForgetObjectSlot(depth);
         _globalReferences[depth] = global;

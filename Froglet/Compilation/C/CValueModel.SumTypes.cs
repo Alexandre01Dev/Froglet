@@ -81,6 +81,9 @@ internal static partial class CValueModel
             return null;
         if (name == FletTypeFacts.Error)
             return ErrorCType;
+        // An Error? is null or a boxed Error (or an object of a class that extends Error), as the VM holds it.
+        if (name == FletTypeFacts.Error + "?")
+            return "FrogletValue";
         if (TryGetSumLayout(module, name)?.CName is { } layout)
             return layout;
         // Every other enum the runtime can check the payloads of is a boxed cell, a dynamic value like a record.

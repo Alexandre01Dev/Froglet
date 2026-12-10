@@ -1,0 +1,5 @@
+[#2, #4, #6]
+squares [0, 1, 4, 9, 16]
+mapAsync [300, 100, 200]
+merged 3 6
+for await 60

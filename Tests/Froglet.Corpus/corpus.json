@@ -805,6 +805,78 @@
       "expected": "expected/example-workers-move.out",
       "source": "Examples/Froglet/workers/move.flet",
       "il": "fallback:FLETIL1407"
+    },
+    {
+      "id": "async-await",
+      "path": "programs/async-await.flet",
+      "entry": "script",
+      "expected": "expected/async-await.out",
+      "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "async-ordering",
+      "path": "programs/async-ordering.flet",
+      "entry": "script",
+      "expected": "expected/async-ordering.out",
+      "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "async-sleep-timers",
+      "path": "programs/async-sleep-timers.flet",
+      "entry": "script",
+      "expected": "expected/async-sleep-timers.out",
+      "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "sync-semaphore-channel",
+      "path": "programs/sync-semaphore-channel.flet",
+      "entry": "script",
+      "expected": "expected/sync-semaphore-channel.out",
+      "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "actors-supervisor",
+      "path": "programs/actors-supervisor.flet",
+      "entry": "script",
+      "expected": "expected/actors-supervisor.out",
+      "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "streams-pipeline",
+      "path": "programs/streams-pipeline.flet",
+      "entry": "script",
+      "expected": "expected/streams-pipeline.out",
+      "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "workers-channels",
+      "path": "programs/workers-channels.flet",
+      "entry": "script",
+      "expected": "expected/workers-channels.out",
+      "source": "FROGLET_SPEC.md \u00A710 (backend parity)",
+      "il": "fallback:FLETIL1407"
+    },
+    {
+      "id": "map-nullable-records",
+      "path": "programs/map-nullable-records.flet",
+      "entry": "script",
+      "expected": "expected/map-nullable-records.out",
+      "source": "pond tadpole/app/src/model/engine.flet (backend parity)",
+      "il": "match"
+    },
+    {
+      "id": "function-values-kinds",
+      "path": "programs/function-values-kinds.flet",
+      "entry": "script",
+      "expected": "expected/function-values-kinds.out",
+      "source": "FROGLET_SPEC.md (backend parity)",
+      "il": "match"
     }
   ]
 }

@@ -1,0 +1,46 @@
+// A nullable Map of records, read after a null test (pond's tadpole engine: titleOf, textOfDocs).
+record Doc { title: String?, text: String? }
+record Sym { id: String, name: String, docs: Map<String, Doc>? }
+
+fun text(value: String?): String {
+    if (value == null) { return ""; }
+    return value;
+}
+
+fun titleOf(docs: Map<String, Doc>?, name: String, lang: String): String {
+    if (lang == "code" || docs == null) { return name; }
+    const d: Map<String, Doc> = docs;
+    if (d.containsKey(lang)) {
+        const t = text(d[lang].title);
+        if (t != "") { return t; }
+    }
+    if (d.containsKey("")) {
+        const t = text(d[""].title);
+        if (t != "") { return t; }
+    }
+    return name;
+}
+
+fun textOfDocs(docs: Map<String, Doc>?, fallback: String, lang: String): String {
+    if (docs == null) { return fallback; }
+    const d: Map<String, Doc> = docs;
+    if (lang != "code" && d.containsKey(lang)) {
+        const own = d[lang];
+        if (text(own.text) != "") { return text(own.text); }
+        if (text(own.title) != "") { return fallback; }
+    }
+    if (d.containsKey("") && text(d[""].text) != "") { return text(d[""].text); }
+    return fallback;
+}
+
+var docs: Map<String, Doc> = {};
+docs["fr"] = Doc(title: "Ouvrir", text: null);
+docs[""] = Doc(title: "Open", text: "Opens a file.");
+const symbols = [
+    Sym(id: "a", name: "open", docs: docs),
+    Sym(id: "b", name: "close", docs: null)
+];
+for (s in symbols) {
+    print(titleOf(s.docs, s.name, "fr"), titleOf(s.docs, s.name, "en"), titleOf(s.docs, s.name, "code"));
+    print(textOfDocs(s.docs, "-", "fr"), textOfDocs(s.docs, "-", "en"));
+}

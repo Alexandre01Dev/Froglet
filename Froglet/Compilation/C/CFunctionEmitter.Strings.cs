@@ -280,6 +280,23 @@ internal sealed partial class CFunctionEmitter
             // check it: the C implementation reads its items as that layout, and only that list may reach it.
             bool uncheckedList = CValueModel.TryGetListElement(module, target.DynamicTypeName) is not null &&
                                  source.DynamicTypeName != target.DynamicTypeName;
+            // A page function given a dynamic value where it takes a String (`el.setAttribute(name, attrs[name])`):
+            // the virtual machine hands the value to the page as it is, and a page reads it as text; natively anything
+            // but a String fails first, with the contract failure FLET2005, rather than reach the page as another kind.
+            if (!uncheckedList && ConversionCanFail(source, target) && target.IsString &&
+                native.CFunction.StartsWith("froglet_dom_", StringComparison.Ordinal) &&
+                CValueModel.TryGetCType(module, source) == "FrogletValue")
+            {
+                if (!TryPeek(state, first + argument, out string? dynamicText, out reason))
+                    return false;
+                _body.Append("    if (").Append(dynamicText).AppendLine(".kind != FROGLET_STRING) {");
+                _body.Append("        froglet_fail(status, \"FLET2005\", ")
+                    .Append(CStringLiteral($"Argument {argument + 1} of a page function expects 'String'.")).AppendLine(");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                values.Add(dynamicText!);
+                continue;
+            }
             if (uncheckedList || ConversionCanFail(source, target))
             {
                 reason = UnsupportedText($"'{native.CFunction}' given a '{source.DisplayName}' it would have to check");
@@ -699,6 +716,15 @@ internal sealed partial class CFunctionEmitter
         }
         if (CValueModel.IsBareList(from) && to is null)
             return null;
+        // A list of references (List<StreamCell>, List<Future<Int>>) seen as the gradual List: both hold their
+        // elements as dynamic values, one FrogletValue each, so the same cell reads the same through either, and
+        // the cell keeps its own definition for whatever reads it dynamically. The gradual view is what the
+        // standard library takes its lists of streams and waiters as.
+        if (CValueModel.IsBareList(to) && from is { HoldsReferences: true, IsRecord: false })
+        {
+            UseList(CValueModel.BareListElement);
+            return true;
+        }
         reason = UnsupportedList($"a conversion from '{source.DisplayName}' to '{target.DisplayName}', which would " +
             "read one list as two layouts");
         return false;
