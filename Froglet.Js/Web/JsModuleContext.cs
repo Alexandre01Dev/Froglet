@@ -119,6 +119,16 @@ internal sealed class JsModuleContext(BytecodeModule module, FletHost host, IRea
         return "R" + id.ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <summary>The classes whose instances the code makes, by id: each gets its definition O&lt;id&gt;.</summary>
+    public SortedSet<int> Classes { get; } = [];
+
+    public string Class(int id)
+    {
+        Classes.Add(id);
+        Needs.Add("O");
+        return "O" + id.ToString(CultureInfo.InvariantCulture);
+    }
+
     public string Enum(int id)
     {
         Enums.Add(id);
