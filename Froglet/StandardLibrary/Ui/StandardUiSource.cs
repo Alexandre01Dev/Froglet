@@ -557,6 +557,22 @@ public static class StandardUiSource
             return h;
         }
 
+        /// A component's child that follows a state: its nodes (`make` is an fx_kX) go in the list, then before `at`.
+        export fun fx_q(o: List<Node>, make: fun(List<Node>): Void): List<Node> {
+            const at = document.createElement("template");
+            var shown: List<Node> = [];
+            var placed: List<Bool> = [];
+            sg_effect(fun(): Void {
+                for (node in shown) { node.remove(); }
+                shown.clear();
+                make(shown);
+                for (node in shown) { if (placed.length == 0) { o.add(node); } else { at.before(node); } }
+                if (placed.length == 0) { placed.add(true); }
+            });
+            o.add(at);
+            return o;
+        }
+
         /// What a list hole that follows a state shows, put in the list its region gives (a function value's result in the
         /// C backend has no type a list could be read as: the list is filled instead).
         export fun fx_fillL(out: List<Node>, v: List<Node>) { for (node in v) { out.add(node); } }
