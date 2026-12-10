@@ -130,7 +130,7 @@ export fun App(): Node {
         </table>
         <Code text={"frog publish --dry-run\nerror: Failed\n  words.flet does not compile; nothing was published:\n    …/project.pad:12:1 FLET1730: The project declares 1 dependency but has no frog.lock; run 'frog install'.\n  → Fix these errors, then run frog publish again."}/>
         <p>
-            A project without dependencies and without a lock compiles as if packages did not exist. <Xref page="book/ch14-frog-and-frogpkg">The book's chapter on frog</Xref> walks
+            A project without dependencies and without a lock compiles as if packages did not exist. <Xref page="book/21-frog-and-frogpkg">The book's chapter on frog</Xref> walks
             through a lock, <code>--frozen</code> and <code>frog update</code>.
         </p>
     </Page>;

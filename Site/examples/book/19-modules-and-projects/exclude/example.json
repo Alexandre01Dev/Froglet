@@ -1,0 +1,1 @@
+{ "id": "book/19-modules-and-projects/exclude", "expectCodes": ["FLET1204"], "expectExit": 1 }

@@ -34,7 +34,7 @@ public sealed class DocumentStore
     {
         TextDocumentState state = new(uri, filePath, languageId, version, content, Encoding);
         _byUri[uri] = state;
-        _uriByPath[filePath] = uri;
+        _uriByPath[NormalizePathKey(filePath)] = uri;
         return state;
     }
 
@@ -63,7 +63,7 @@ public sealed class DocumentStore
         if (!_byUri.TryRemove(uri, out TextDocumentState? removed))
             return null;
 
-        _uriByPath.TryRemove(removed.FilePath, out _);
+        _uriByPath.TryRemove(NormalizePathKey(removed.FilePath), out _);
         return removed;
     }
 
@@ -74,8 +74,20 @@ public sealed class DocumentStore
     /// <summary>Gets the snapshot for a file system path, if that file is open.</summary>
     public TextDocumentState? TryGetByPath(string filePath)
     {
-        string full = Path.GetFullPath(filePath);
+        string full = NormalizePathKey(filePath);
         return _uriByPath.TryGetValue(full, out string? uri) ? TryGet(uri) : null;
+    }
+
+    private static string NormalizePathKey(string filePath)
+    {
+        try
+        {
+            return Path.GetFullPath(filePath);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return filePath;
+        }
     }
 
     /// <summary>

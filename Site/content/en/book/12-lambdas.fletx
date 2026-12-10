@@ -1,0 +1,354 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Warning, Term, Xref, Code};
+import site.{Lead, Margin};
+
+export fun App(): Node {
+    return <Page needs={["book/11-collections"]}>
+        <Lead>
+            A lambda is a small function written where it is used, without a name: <code>s -&gt; s * 2</code> takes <code>s</code> and gives back <code>s * 2</code>. You hand it to another function, keep it in a variable
+            or a list, and call it later. This chapter shows how to write one, then what it remembers of the place it
+            was written: its closure.
+        </Lead>
+
+        <h2>Four ways to write a lambda</h2>
+        <p>
+            Parameters go before the arrow, the value after it. One parameter needs no parentheses; several do; a
+            type goes after a colon, as everywhere in Froglet. When the value takes more than one line, write a
+            block: its last expression is the lambda's value.
+        </p>
+        <Example id="book/12-lambdas/forms"/>
+        <table>
+            <thead><tr><th>Form</th><th>Reads as</th></tr></thead>
+            <tbody>
+                <tr><td><code>s -&gt; s * 2</code></td><td>one parameter, one expression</td></tr>
+                <tr><td><code>(a, b) -&gt; a + b</code></td><td>several parameters</td></tr>
+                <tr><td><code>(s: Int) -&gt; s * 2</code></td><td>with a type</td></tr>
+                <tr><td><code>{"s -> { var t = s * 2; t > 3 }"}</code></td><td>a block: its last expression is the value</td></tr>
+                <tr><td><code>() -&gt; 42</code></td><td>no parameter</td></tr>
+            </tbody>
+        </table>
+        <Margin kind="style">
+            <code>=&gt;</code> works too, as an alias of <code>-&gt;</code> for older code. A flint rule can turn it
+            off for your project.
+        </Margin>
+        <p>
+            A parameter without a type takes its type from where the lambda is used: passed to <code>filter</code> on a <code>List{"<"}Int{">"}</code>, <code>s</code> is an <code>Int</code>. Stored
+            in a variable, a lambda has nothing to learn its types from, so write them.
+        </p>
+        <p>
+            The longer form, <code>fun(s: Int): Int {"{"} return s * 2; {"}"}</code>, is still valid, and <code>fun(s) -&gt; s * 2</code> as well. Use it when a lambda needs <code>return</code> in several places.
+        </p>
+        <Margin kind="kotlin">
+            No implicit <code>it</code> and no brace-only lambda: <code>{"{ it > 3 }"}</code> reads like a block or a
+            map, and an undeclared name could clash with a variable in scope. A name is always declared before <code>-&gt;</code>.
+        </Margin>
+
+        <h2>Closures: what a lambda remembers</h2>
+        <p>
+            Chapter 3 showed function values, anonymous functions and a counter that keeps its count between calls.
+            This chapter is about what makes the counter work, the <Term id="closure">closure</Term>: how variables
+            are captured, when two closures share one, what happens in loops, and the patterns built on them:
+            factories, callbacks and listeners. It ends with the mistakes the checker catches and the ones it
+            does not.
+        </p>
+
+        <h2>Captured variables are shared</h2>
+        <p>
+            A function written inside another function may use the variables around it. It does not copy them: it
+            captures the variable itself, in a <Term id="capture-cell">capture cell</Term> that the enclosing
+            function and every closure using the variable share. The cell lives as long as something refers to
+            it, so a closure returned from a function keeps working after the call has ended.
+        </p>
+        <Example id="book/12-lambdas/shared-cells"/>
+        <p>
+            <code>deposit</code> and <code>withdraw</code> share <code>balance</code>: what one writes, the other
+            reads. Each call of <code>makeAccount</code> makes a new <code>balance</code>, so <code>mine</code> and <code>yours</code> are
+            separate accounts. The cell is private to the closures; nothing else in the program can reach it.
+        </p>
+        <p>
+            Variables that no closure captures stay ordinary slots of the function's frame, so capturing costs
+            nothing where it is not used.
+        </p>
+
+        <h2>Closures made in a loop</h2>
+        <p>
+            Each pass of a <code>for</code> loop gets a fresh loop variable, so each closure created in the body
+            captures its own. A <code>while</code> loop has no loop variable of its own: a closure that captures
+            the counter declared before the loop shares that one variable, and sees its last value. Declare a
+            variable inside the body to give each pass its own cell:
+        </p>
+        <Example id="book/12-lambdas/loop-cells"/>
+        <p>
+            The rule is the same everywhere: a declaration reached again makes a new variable. <code>var current
+            = j</code> runs on every pass, so each closure gets its own <code>current</code>.
+        </p>
+
+        <h2>Functions that make functions</h2>
+        <p>
+            A function returning a closure is a factory: its parameters configure the function it builds. Since
+            function values can be stored in lists, maps, records and fields, a pipeline of steps is a list of
+            them:
+        </p>
+        <Example id="book/12-lambdas/factories"/>
+
+        <h2>Callbacks and listeners</h2>
+        <p>
+            Code that must be told when something happens takes a function and calls it later. A class keeps the
+            functions in a list, a record keeps one in a field; the closures carry whatever they captured with
+            them. A function type without a result is written in full, with <code>Void</code>: <code>{"fun(Int): Void"}</code>.
+        </p>
+        <Example id="book/12-lambdas/callbacks"/>
+        <p>
+            A field holding a function is called like a method, <code>ok.onClick()</code>. Inside a method,
+            a closure may use <code>this</code>: it captures the object, and every call reaches its current fields.
+        </p>
+        <Example id="book/12-lambdas/capture-this"/>
+        <p>
+            A method itself is not a value: <code>counter.increment</code> without a call
+            is <code>FLET1403</code>. Wrap the call in a lambda:
+        </p>
+        <Example id="book/12-lambdas/method-value-oops"/>
+        <Example id="book/12-lambdas/method-value-fixed"/>
+        <p>
+            Static methods are not values either (<code>FLET1438</code>). Named constructors are (<code>Point.onAxis</code> in
+            the <Xref page="book/20-generics-and-interfaces">previous chapter</Xref>), and so are module-level functions
+            that are not generic.
+        </p>
+        <Note>
+            Events (<Xref page="book/12-lambdas">next chapter</Xref>) are the language's own form of
+            listeners: <code>on</code> declares the handler, <code>emit</code> calls them all. Use them for
+            program-wide notifications, and function values when one object hands a callback to another.
+        </Note>
+
+        <h2>Function types are exact</h2>
+        <p>
+            A function type matches only a function with the same parameter and result types: function types are
+            invariant. A <code>{"fun(Int): Int"}</code> is not a <code>{"fun(Number): Number"}</code>, although
+            an <code>Int</code> is a <code>Number</code>; the parameter could be given a <code>Float</code> the function
+            does not take:
+        </p>
+        <Example id="book/12-lambdas/invariant"/>
+        <p>
+            Write the lambda with the types the parameter asks for. A lambda's parameter types are not inferred
+            from the expected function type (chapter 3), so the types are always written in typed code.
+        </p>
+
+        <h2>What cannot be captured</h2>
+        <p>
+            A <code>ref</code> parameter or a <code>ref</code> alias points into another function's frame, which may
+            be gone when the closure runs; capturing one is <code>FLET1287</code>. Copy the value into a local
+            variable first, and return the new value instead of writing through the reference.
+        </p>
+        <Example id="book/12-lambdas/ref-capture"/>
+        <p>
+            Real-time callbacks (a frame update that must not allocate) refuse closure creation and calls through
+            function values (<code>FLET5004</code>); create the closures beforehand, outside the callback.
+        </p>
+
+        <h2>Calls through gradual values</h2>
+        <p>
+            A function value held as <code>Any</code> is checked when it is called. Calling something that is not a
+            function is <code>FLET2028</code>, calling with the wrong number of arguments <code>FLET2029</code>,
+            both at run time:
+        </p>
+        <Example id="book/12-lambdas/not-a-function"/>
+        <Example id="book/12-lambdas/arity"/>
+
+        <h2>Equality</h2>
+        <p>
+            Function values compare by identity: the same value is equal to itself, and two lambdas with the same
+            code are different values. Each use of a named function's name as a value makes a new value too, so
+            two of them are not equal. To remove a listener later, keep the value you added.
+        </p>
+        <Example id="book/12-lambdas/identity"/>
+
+        <h2>Narrowing and closures</h2>
+        <p>
+            A closure may run long after it was made, when a variable it captured has changed. The specification
+            says a narrowing (<code>name != null</code>, <code>x is T</code>) reaches into a lambda only when the
+            function never assigns the variable afterwards. The checker does not enforce that today, and the
+            program below compiles and fails when it runs:
+        </p>
+        <Example id="book/12-lambdas/narrowing-trap"/>
+        <Warning>
+            Until the checker catches it, copy a narrowed value into a new local before a lambda
+            captures it: after <code>String safe = name</code>, the lambda uses <code>safe</code>, which nothing
+            reassigns.
+        </Warning>
+
+        <h2>On each tier</h2>
+        <p>
+            The virtual machine and typed IL share the same capture cells, so a closure and the code around it see
+            one variable on both. Typed IL builds and calls function values itself, but a function that captures
+            variables cannot be an IL entry point or the target of a direct call; it falls back to the virtual
+            machine with <code>FLETIL1405</code>, and the rest of the program stays on IL. A function value built by
+            typed IL is refused by the virtual machine, and the reverse (<code>FLET2028</code>). The IL messages
+            of the run-time errors above have the same codes and a slightly different place.
+        </p>
+        <p>
+            The native C backend keeps captured variables in frame cells. It refuses today a capture of a variable
+            it does not emit in the same unit, such as a module-level loop's (<code>FLETC1511</code>), and a list of
+            closures built from a literal and read as a typed list of functions (<code>FLETC1510</code>).
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>Closures capture variables, not values; closures from one call share them.</li>
+            <li><code>for</code> gives each pass a new variable; a <code>while</code> counter is one variable.</li>
+            <li>Function values go in lists, maps, records and fields: factories, pipelines, callbacks.</li>
+            <li>Methods are not values (wrap them in a lambda); <code>ref</code> cannot be captured; function types
+                are invariant; function values compare by identity.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>, <Xref page="reference/types/functions">Function
+            types</Xref>, <Xref page="reference/names/scopes">Scopes</Xref>.
+        </p>
+        <h2>Events and handlers</h2>
+        <p>
+            Events are Froglet's built-in form of the observer pattern. An <Term id="event">event</Term> is a typed
+            contract declared once; any number of <code>on</code> handlers react to it; <code>emit</code> calls them
+            all. The language checks every handler and every emit against the contract, and the host (a game engine,
+            an editor, an application) uses the same mechanism for the events it sends: a frame update, a key
+            press, a failure. <Xref page="book/19-modules-and-projects">Chapter 7</Xref> showed an event crossing modules;
+            this chapter covers the rules.
+        </p>
+
+        <h2>event, on and emit</h2>
+        <p>
+            <code>event scored(player: String, points: Int)</code> declares the contract: a name and typed
+            parameters. <code>on scored(player, points) {"{ … }"}</code> declares a handler. <code>emit
+            scored("Kat", 3)</code> calls every handler of the event with those arguments. Handlers are ordinary code:
+            they read and write the program's variables, call functions and may emit other events.
+        </p>
+        <Example id="book/12-lambdas/declare-emit"/>
+        <p>
+            Several handlers of one event run in the order they are declared in the source. Handlers are part of
+            the program, not statements executed in turn: they are all in place before the top level runs, so an
+            emit at the first line of the file already reaches a handler written at the end.
+        </p>
+        <Example id="book/12-lambdas/registration"/>
+        <p>
+            An event without parameters is declared and handled with empty parentheses: <code>event ready()</code>, <code>on
+            ready() {"{ … }"}</code>, <code>emit ready()</code>.
+        </p>
+        <Example id="book/12-lambdas/no-parameters"/>
+
+        <h2>Handler parameters</h2>
+        <p>
+            A handler's parameters take their types from the contract, so they are usually written without types.
+            When they are written, they must be exactly the contract's types (<code>FLET1264</code>); the names
+            are the handler's own. A handler declares all the contract's parameters (<code>FLET1263</code>), in
+            order, and none can be <code>ref</code> (<code>FLET1229</code>) or have a default (<code>FLET1298</code>).
+        </p>
+        <Example id="book/12-lambdas/handler-types"/>
+        <Example id="book/12-lambdas/handler-mismatch"/>
+        <p>
+            For an event with many values, pass one record: the contract stays short, and a field added later does
+            not change every handler.
+        </p>
+
+        <h2>Emitting</h2>
+        <p>
+            <code>emit</code> checks its arguments against the contract like a call, and takes them by position
+            only: named arguments are <code>FLET1297</code>. It is a statement, not an expression: handlers return
+            nothing to the emitter.
+        </p>
+        <Example id="book/12-lambdas/emit-mistakes"/>
+        <p>
+            Emitting is synchronous. <code>emit</code> runs every handler, to the end, before the next statement;
+            a handler that emits another event runs that event's handlers in the middle of its own body. There is no
+            queue and no later delivery.
+        </p>
+        <Example id="book/12-lambdas/synchronous"/>
+        <p>
+            The arguments are evaluated once, before the first handler, and every handler receives the same values:
+        </p>
+        <Example id="book/12-lambdas/arguments-once"/>
+
+        <h2>When a handler fails</h2>
+        <p>
+            An error thrown in a handler leaves the handler and the whole emit: the handlers after it do not run
+            for that emit, and the error reaches the code that emitted, where a <code>try</code> can catch it. Uncaught,
+            it stops the program like any other error. A handler can still <code>return</code> early, which only
+            ends that handler.
+        </p>
+        <Example id="book/12-lambdas/handler-error"/>
+
+        <h2>Asynchronous handlers</h2>
+        <p>
+            A handler that awaits declares <code>async</code> before its body (<code>FLET1965</code> otherwise). The
+            emit runs it up to its first <code>await</code>, then goes on; the rest of the handler runs when the awaited
+            value is ready (<Xref page="book/22-async">async and await</Xref>).
+        </p>
+        <Example id="book/12-lambdas/async-handler"/>
+        <Example id="book/12-lambdas/async-missing"/>
+
+        <h2>Where events live</h2>
+        <p>
+            <code>event</code> and <code>on</code> are declarations of the module, never inside a function or a
+            class (<code>FLET1212</code>). Event contracts can be exported and imported like functions; handlers belong
+            to the entry file, since an imported module holds no executable code (chapter 7). A handler for an event
+            that no source declares and no enabled module provides is <code>FLET1262</code>.
+        </p>
+        <Example id="book/12-lambdas/module-scope"/>
+        <Example id="book/12-lambdas/undeclared"/>
+        <p>
+            Handlers are fixed when the program is compiled: there is no statement to add or remove one at run
+            time. For listeners that come and go, keep function values in a list, as
+            the <Xref page="book/12-lambdas">previous chapter</Xref> did, and remove the one you added.
+        </p>
+
+        <h2>Events from the host</h2>
+        <p>
+            A host declares events of its own, with a dotted name, and Froglet code handles them with the
+            same <code>on</code>. Only the host emits them (<code>FLET1265</code>). The standard library has
+            one: <code>on runtime.error(error: Error)</code> observes an error that escapes everything, just before the program
+            stops (<Xref page="book/17-errors">chapter 9</Xref>).
+        </p>
+        <Example id="book/12-lambdas/host-events"/>
+        <p>
+            FrogEngine's core module owns the game's lifecycle events: <code>on game.start()</code> runs
+            once, <code>on game.update(dt)</code> every frame with the elapsed seconds, <code>on game.fixedUpdate(dt)</code> at
+            the physics rate. A plain <code>frog run</code> has no engine and refuses them (<code>FLET1262</code>);
+            standalone Froglet has no implicit lifecycle. Each host event's contract also says whether it is
+            real-time. A real-time handler (a frame update) must not allocate or block: it cannot
+            be <code>async</code> (<code>FLET1967</code>), and creating closures or calling function values in it
+            is <code>FLET5004</code>. An emit inside real-time code makes the handlers of that event real-time too,
+            and they are checked as such.
+        </p>
+        <p>
+            <code>frog run</code> can also deliver an event itself after the top level, with arguments read as null,
+            a Boolean, a number or text, and a project's manifest can name an event as its <code>startup</code>:
+        </p>
+        <Code text={"frog run main.flet --invoke ready\nfrog run main.flet --invoke saved --arg notes.txt"}/>
+
+        <h2>On each tier</h2>
+        <p>
+            The virtual machine and typed IL dispatch events alike: the same order, the same synchronous nesting,
+            the same errors. An <code>async</code> handler runs on typed IL too, its continuations
+            queued in the virtual machine's order.
+            The native C backend compiles each handler as a function and calls them in declaration order.
+        </p>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>event name(params)</code> declares a contract; <code>on name(…)</code> handles
+                it; <code>emit name(…)</code> calls every handler, in source order, before going on.</li>
+            <li>Handler parameters come from the contract; written types must match it exactly.</li>
+            <li>Arguments are evaluated once; an error in a handler stops the emit and reaches the emitter.</li>
+            <li>A handler that awaits is <code>async</code>; real-time handlers cannot be.</li>
+            <li>Host events, such as <code>runtime.error</code> and the engine's <code>game.update</code>, are handled the
+                same way and emitted only by the host.</li>
+        </ul>
+        <Note>
+            Two forms found in older examples are not accepted by the compiler today: a guard after the
+            parameters (<code>on hit(other) when other.tag == "Enemy"</code>) and a parameterless handler without
+            parentheses (<code>on ready {"{ … }"}</code>). Test the condition at the top of the handler and
+            write the parentheses.
+        </Note>
+        <p>
+            Reference: <Xref page="reference/items/events">Events</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,7 +1,0 @@
-// Adds up the numbers from 1 to 10.
-var total: Int = 0
-for (n in 1..11) {
-    print("adding", n)
-    total += n
-}
-print(total)

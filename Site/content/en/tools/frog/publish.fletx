@@ -8,7 +8,7 @@ export fun App(): Node {
             Four commands serve whoever publishes a library: <code>frog publish</code> sends a version to a
             registry, <code>frog doc</code> shows the documentation that goes with it, <code>frog key</code> manages
             the key that signs it, and <code>frog yank</code> withdraws a version that should no longer be
-            picked. <Xref page="cookbook/publish">Publishing a package</Xref> walks through them in
+            picked. <Xref page="notes/publish">Publishing a package</Xref> walks through them in
             order; <Xref page="tools/frogpkg/publishing">publishing on frogpkg</Xref> is the registry's side.
         </p>
 

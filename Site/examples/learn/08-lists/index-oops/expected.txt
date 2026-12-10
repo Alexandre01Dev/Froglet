@@ -1,7 +1,0 @@
-frog
-error FLET2501: List index must be an Int within bounds.
-  --> main.flet:3:7
-  |
-3 | print(pets[3])
-  |       ^^^^^^^
-error: Runtime error

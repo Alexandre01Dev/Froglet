@@ -1,0 +1,1 @@
+{ "id": "book/25-calling-c/missing-symbol", "expectCodes": ["FLET3103"], "expectExit": 2 }

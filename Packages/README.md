@@ -19,6 +19,7 @@ Also here, apart from the paged family:
 
 | Package | What it is | Depends on |
 |---|---|---|
+| [`flint`](flint/README.md) | opt-in strict project validation and declarative syntax restrictions, shared by compiler and LSP | |
 | [`frog_memory`](frog_memory/README.md) | a soft memory budget for a program: a tree of nodes and accounts, releasers and stops run on their own thread (frog-memory's C library, built at install; capability `ffi`) | |
 | [`lilyframe.*`](lilyframe/README.md) | LilyFrame's six native libraries (JavaScript worlds, the site compiler, SVG, web views' life cycle, the page host, Chromium's network stack), bound by `frog bind`, and the pack `lilyframe.all` (prebuilt libraries; capability `ffi`) | |
 

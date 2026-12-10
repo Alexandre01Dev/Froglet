@@ -1,6 +1,0 @@
-// Int is 64 bits, as C#'s long; Int32 is C#'s int.
-Int32 small = 2147483647
-// Arithmetic promotes, so this is 2147483648.
-print(small + 1)
-// Storing it back in an Int32 is checked. C# would wrap to -2147483648 outside a checked block.
-small = small + 1

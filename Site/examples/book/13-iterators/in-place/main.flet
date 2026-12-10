@@ -1,0 +1,13 @@
+struct Enemy {
+    var hp: Int = 30
+}
+
+List<Int> scores = [3, 8, 1, 9, 4, 7];
+scores.retain(s -> s > 3);
+print(scores);
+scores.replaceAll(s -> s * 2);
+print(scores);
+
+List<Enemy> enemies = [Enemy(), Enemy(), Enemy()];
+enemies.forEach(ref e -> e.hp -= 10);
+print(enemies.map(e -> e.hp));

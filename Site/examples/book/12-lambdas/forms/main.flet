@@ -1,0 +1,13 @@
+var double = (s: Int) -> s * 2;
+var add = (a: Int, b: Int) -> a + b;
+var describe = (s: Int) -> {
+    var half = s / 2;
+    "half of ${s} is ${half}"
+};
+
+print(double(21));
+print(add(2, 3));
+print(describe(10));
+
+List<Int> scores = [3, 8, 1, 9];
+print(scores.filter(s -> s > 3));

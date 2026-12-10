@@ -140,6 +140,20 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map(), p
         index = parsed.nextIndex;
         continue;
       }
+      if (tokens[index + 1]?.text === "enum") {
+        const parsed = parseEnum(tokens, index + 1, true);
+        if (parsed.value) classes.push(parsed.value);
+        syntaxIssues.push(...parsed.issues);
+        index = parsed.nextIndex;
+        continue;
+      }
+      if (tokens[index + 1]?.text === "record") {
+        const parsed = parseRecord(tokens, index + 1, true);
+        if (parsed.value) classes.push(parsed.value);
+        syntaxIssues.push(...parsed.issues);
+        index = parsed.nextIndex;
+        continue;
+      }
       if (["class", "struct", "interface"].includes(tokens[index + 1]?.text) ||
           tokens[index + 1]?.text === "abstract" && ["class", "struct"].includes(tokens[index + 2]?.text)) {
         if (tokens[index + 1].text === "interface") {
@@ -202,6 +216,20 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map(), p
       if (parsed.value) {
         classes.push(parsed.value);
       }
+      syntaxIssues.push(...parsed.issues);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "enum") {
+      const parsed = parseEnum(tokens, index, false);
+      if (parsed.value) classes.push(parsed.value);
+      syntaxIssues.push(...parsed.issues);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "record") {
+      const parsed = parseRecord(tokens, index, false);
+      if (parsed.value) classes.push(parsed.value);
       syntaxIssues.push(...parsed.issues);
       index = parsed.nextIndex;
       continue;
@@ -1171,6 +1199,103 @@ function parseInterface(tokens, interfaceIndex, exported = false) {
       fields: [],
       methods,
       constructors,
+      constructor: undefined,
+      exported,
+      generatedMethodsRealTimeCertified: false
+    },
+    issues,
+    nextIndex: closeBraceIndex >= 0 ? closeBraceIndex + 1 : tokens.length
+  };
+}
+
+function parseEnum(tokens, enumIndex, exported = false) {
+  const issues = [];
+  const keyword = tokens[enumIndex];
+  const nameToken = tokens[enumIndex + 1];
+  const openBraceIndex = enumIndex + 2;
+  if (nameToken?.kind !== "identifier" || tokens[openBraceIndex]?.text !== "{") {
+    return {
+      value: undefined,
+      issues: [issue("FLET1401", keyword, "Invalid enum declaration.")],
+      nextIndex: skipTopLevelStatement(tokens, enumIndex + 1)
+    };
+  }
+  const closeBraceIndex = matchingCloseBrace(tokens, openBraceIndex);
+  const endIndex = closeBraceIndex >= 0 ? closeBraceIndex : tokens.length;
+  const fields = [];
+  let cursor = openBraceIndex + 1;
+  while (cursor < endIndex) {
+    const token = tokens[cursor];
+    if (token.kind === "identifier") {
+      fields.push({ name: token.text, nameStart: token.start, nameEnd: token.end, typeName: nameToken.text });
+      cursor++;
+      if (tokens[cursor]?.text === "(") {
+        const closeParen = matchingCloseParenthesis(tokens, cursor);
+        cursor = closeParen >= 0 ? Math.min(closeParen + 1, endIndex) : cursor + 1;
+      }
+      if (tokens[cursor]?.text === "," || tokens[cursor]?.text === ";") cursor++;
+      continue;
+    }
+    cursor++;
+  }
+  return {
+    value: {
+      name: nameToken.text,
+      nameStart: nameToken.start,
+      nameEnd: nameToken.end,
+      kind: "enum",
+      isInterface: false,
+      isAbstract: false,
+      baseType: undefined,
+      interfaceTypes: [],
+      interfaceTypeTokens: [],
+      start: keyword.start,
+      end: closeBraceIndex >= 0 ? tokens[closeBraceIndex].end : nameToken.end,
+      bodyStart: tokens[openBraceIndex].end,
+      bodyEnd: closeBraceIndex >= 0 ? tokens[closeBraceIndex].start : nameToken.end,
+      fields,
+      methods: [],
+      constructors: [],
+      constructor: undefined,
+      exported,
+      generatedMethodsRealTimeCertified: false
+    },
+    issues,
+    nextIndex: closeBraceIndex >= 0 ? closeBraceIndex + 1 : tokens.length
+  };
+}
+
+function parseRecord(tokens, recordIndex, exported = false) {
+  const issues = [];
+  const keyword = tokens[recordIndex];
+  const nameToken = tokens[recordIndex + 1];
+  const openBraceIndex = recordIndex + 2;
+  if (nameToken?.kind !== "identifier" || tokens[openBraceIndex]?.text !== "{") {
+    return {
+      value: undefined,
+      issues: [issue("FLET1401", keyword, "Invalid record declaration.")],
+      nextIndex: skipTopLevelStatement(tokens, recordIndex + 1)
+    };
+  }
+  const closeBraceIndex = matchingCloseBrace(tokens, openBraceIndex);
+  return {
+    value: {
+      name: nameToken.text,
+      nameStart: nameToken.start,
+      nameEnd: nameToken.end,
+      kind: "record",
+      isInterface: false,
+      isAbstract: false,
+      baseType: undefined,
+      interfaceTypes: [],
+      interfaceTypeTokens: [],
+      start: keyword.start,
+      end: closeBraceIndex >= 0 ? tokens[closeBraceIndex].end : nameToken.end,
+      bodyStart: tokens[openBraceIndex].end,
+      bodyEnd: closeBraceIndex >= 0 ? tokens[closeBraceIndex].start : nameToken.end,
+      fields: [],
+      methods: [],
+      constructors: [],
       constructor: undefined,
       exported,
       generatedMethodsRealTimeCertified: false
@@ -2676,6 +2801,8 @@ function getAutoImportCandidates(index, modulePath) {
   }
   const visibleNames = new Set([
     ...module.functions.map((fn) => fn.name),
+    ...(module.classes ?? []).map((type) => type.name),
+    ...(module.globals ?? []).map((globalDecl) => globalDecl.name),
     ...getImportedSymbols(index, modulePath).keys()
   ]);
   const candidates = [];
@@ -2705,6 +2832,16 @@ function getAutoImportCandidates(index, modulePath) {
           module: sourceModule.moduleName,
           qualifiedName: `${sourceModule.moduleName}.${event.name}`,
           kind: "source-event"
+        });
+      }
+    }
+    for (const type of (sourceModule.classes ?? []).filter((candidate) => candidate.exported)) {
+      if (!visibleNames.has(type.name)) {
+        candidates.push({
+          ...type,
+          module: sourceModule.moduleName,
+          qualifiedName: `${sourceModule.moduleName}.${type.name}`,
+          kind: type.kind ?? "source-type"
         });
       }
     }

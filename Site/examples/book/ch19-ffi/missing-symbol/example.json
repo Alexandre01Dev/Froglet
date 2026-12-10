@@ -1,1 +1,0 @@
-{ "id": "book/ch19-ffi/missing-symbol", "expectCodes": ["FLET3103"], "expectExit": 2 }

@@ -95,7 +95,7 @@ export fun App(): Node {
         </p>
         <Note>
             A registry for private packages, reached with its own token, is
-            in <Xref page="tools/frogpkg/private">private registries</Xref> and <Xref page="cookbook/private-package">the cookbook</Xref>.
+            in <Xref page="tools/frogpkg/private">private registries</Xref> and <Xref page="notes/private-package">the cookbook</Xref>.
         </Note>
     </Page>;
 }

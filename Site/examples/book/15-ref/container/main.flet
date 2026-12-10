@@ -1,0 +1,6 @@
+fun reset(ref items: List<Int>, ref first: Int) {
+    first = 0;
+}
+
+List<Int> items = [5, 6];
+reset(ref items, ref items[0]);

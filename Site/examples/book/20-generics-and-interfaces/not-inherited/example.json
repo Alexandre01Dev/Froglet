@@ -1,0 +1,1 @@
+{ "id": "book/20-generics-and-interfaces/not-inherited", "expectCodes": ["FLET1438"], "expectExit": 1 }

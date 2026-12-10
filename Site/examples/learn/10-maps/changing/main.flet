@@ -1,8 +1,0 @@
-Map<String, Int> stock = {"apples": 12, "pears": 4}
-stock["plums"] = 9
-stock["pears"] = 10
-print(stock)
-stock.remove("apples")
-print(stock)
-print("Any plums?", stock.containsKey("plums"))
-print("Any apples?", stock.containsKey("apples"))

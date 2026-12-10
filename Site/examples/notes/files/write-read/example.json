@@ -1,0 +1,1 @@
+{"id":"notes/files/write-read","run":false,"reason":"std.fs and std.env exist only on the branch feat/caps-grants, and need the grants of project.pad; the output shown is a run of that branch's frog run"}

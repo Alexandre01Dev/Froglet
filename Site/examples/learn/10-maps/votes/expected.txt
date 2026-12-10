@@ -1,4 +1,0 @@
-red 3
-blue 2
-green 1
-The winner is red with 3 votes.

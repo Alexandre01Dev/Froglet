@@ -20,6 +20,7 @@ public sealed class FletHost
     private readonly IReadOnlyDictionary<string, NativeEventDescriptor> _eventsByName;
     private readonly IReadOnlyDictionary<string, FletFeatureManifest> _features;
     private readonly IReadOnlyDictionary<string, string> _moduleAliases;
+    private readonly IReadOnlySet<string> _globalModules;
 
     internal FletHost(
         IReadOnlyDictionary<string, NativeFunctionDescriptor> functionsByName,
@@ -30,7 +31,8 @@ public sealed class FletHost
         IReadOnlyDictionary<string, NativeEventDescriptor> eventsByName,
         IReadOnlyList<FletModuleInfo> modules,
         IReadOnlyDictionary<string, FletFeatureManifest> features,
-        IReadOnlyDictionary<string, string> moduleAliases)
+        IReadOnlyDictionary<string, string> moduleAliases,
+        IReadOnlySet<string>? globalModules = null)
     {
         _functionsByName = functionsByName;
         _functionsById = functionsById;
@@ -41,7 +43,11 @@ public sealed class FletHost
         _modules = modules.ToDictionary(module => module.Name, StringComparer.Ordinal);
         _features = features;
         _moduleAliases = moduleAliases;
+        _globalModules = globalModules ?? new HashSet<string>(StringComparer.Ordinal);
     }
+
+    /// <summary>Modules registered with <c>exposeGlobally: true</c> on this host (such as <c>std</c>).</summary>
+    public IReadOnlySet<string> GlobalModules => _globalModules;
 
     /// <summary>
     /// The host a worker's runtime runs on (FROGLET_SPEC.md §10.6): the same natives, modules and libraries, but no
@@ -58,7 +64,8 @@ public sealed class FletHost
         _eventsByName,
         _modules.Values.ToArray(),
         _features,
-        _moduleAliases)
+        _moduleAliases,
+        _globalModules)
     {
         Packages = Packages,
         LoweringHandlers = LoweringHandlers,

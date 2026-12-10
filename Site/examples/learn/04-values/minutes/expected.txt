@@ -1,2 +1,0 @@
-Minutes in a week: 10080
-Is that more than 10000? true

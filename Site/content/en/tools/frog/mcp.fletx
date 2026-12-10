@@ -1,6 +1,6 @@
 // covers: toolchain-cli.mcp toolchain-cli.ai-skills toolchain-cli.frog-mcp-ai tools.frog-mcp-server
 include std.dom;
-import site.{Page, Code, Note, Warning, Upcoming, Xref};
+import site.{Page, Code, Warning, Upcoming, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/check"]}>
@@ -122,8 +122,5 @@ export fun App(): Node {
             list</code>, <code>show</code>, <code>enable</code>, <code>disable</code> and <code>export</code> manage
             them. <Xref page="tools/packages/overview">Packages</Xref> describes the protections.
         </Upcoming>
-        <Note>
-            Scalpel has its own agent skill, for memory measurements (<Xref page="tools/scalpel">Scalpel</Xref>).
-        </Note>
     </Page>;
 }

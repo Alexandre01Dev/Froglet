@@ -1,0 +1,1 @@
+{"id":"notes/workers/unjoined-failure","expectExit":2,"expectCodes":["FLET2041"],"run":false,"reason":"starts operating-system threads, which the page's runner does not offer; the output shown is a run of frog run"}

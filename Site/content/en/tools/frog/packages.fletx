@@ -11,7 +11,7 @@ export fun App(): Node {
             dependencies: <code>add</code>, <code>remove</code>, <code>install</code>, <code>update</code>, <code>list</code> and <code>search</code>. They
             edit <code>project.pad</code>, write <code>frog.lock</code> and unpack packages
             into <code>.frog/packages</code>. <Xref page="tools/packages/overview">Packages</Xref> explains the
-            model; <Xref page="book/ch14-frog-and-frogpkg">the book's chapter</Xref> walks through it.
+            model; <Xref page="book/21-frog-and-frogpkg">the book's chapter</Xref> walks through it.
         </p>
 
         <h2>Synopsis</h2>

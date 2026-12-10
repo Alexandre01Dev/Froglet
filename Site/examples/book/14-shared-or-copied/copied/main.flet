@@ -1,0 +1,15 @@
+struct Vec2 {
+    var x: Float = 0.0
+    var y: Float = 0.0
+}
+
+var a = Vec2();
+var b = a;
+b.x = 10.0;
+print(a.x, b.x);
+
+record Frog { name: String, jump: Int }
+
+var lily = Frog(name: "Lily", jump: 31);
+var stronger = lily with { jump: 40 };
+print(lily.jump, stronger.jump);

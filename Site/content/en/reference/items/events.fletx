@@ -33,7 +33,7 @@ export fun App(): Node {
         <p>
             An event is a typed contract: <code>event</code> declares its name and parameters, <code>on</code> declares a
             handler for it, and <code>emit</code> calls every handler. Events come from Froglet source or from the
-            host, such as the engine's game loop. An introduction is in <Xref page="book/ch11-02-events">Events</Xref>.
+            host, such as the engine's game loop. An introduction is in <Xref page="book/12-lambdas">Events</Xref>.
         </p>
         <Code text={"eventDecl    = [ \"export\" ] \"event\" IDENT \"(\" [ eventParam { \",\" eventParam } ] \")\" ;\neventParam   = IDENT \":\" typeRef ;\nhandler      = \"on\" eventPath \"(\" [ handlerParam { \",\" handlerParam } ] \")\" [ 'async' ] block ;\nhandlerParam = IDENT [ \":\" typeRef ] ;\neventPath    = IDENT { \".\" IDENT } ;\nemitStmt     = \"emit\" eventPath \"(\" [ expression { \",\" expression } ] \")\" ;"}/>
 
@@ -109,9 +109,8 @@ export fun App(): Node {
         <h2>Native events</h2>
         <p>
             A host declares native events in its interface files (<code>native event game.update(dt: Float)</code>),
-            with their delivery phase and whether they run in real time. FrogEngine's core module declares <code>game.start</code>, <code>game.update(dt)</code> and <code>game.fixedUpdate(step)</code>;
-            standalone Froglet has no lifecycle events of its own, so the same handler is {diag("FLET1262")} there
-            (<Xref page="ui/engine">FrogEngine</Xref>).
+            with their delivery phase and whether they run in real time. A game engine's host may declare <code>game.start</code>, <code>game.update(dt)</code> and <code>game.fixedUpdate(step)</code>;
+            standalone Froglet has no lifecycle events of its own, so the same handler is {diag("FLET1262")} there.
         </p>
         <Example id="reference/items/events/native-event"/>
 

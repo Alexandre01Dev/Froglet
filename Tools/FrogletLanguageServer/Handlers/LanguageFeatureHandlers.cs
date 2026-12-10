@@ -138,6 +138,10 @@ public sealed class RequestContext
     /// <summary>The host a file is analysed with — what a contract no file declares is rendered from.</summary>
     public Froglet.Hosting.FletHost HostFor(string filePath) => _analyzer.HostFor(filePath);
 
+    public Froglet.Extensions.FletValidationPolicy ValidationPolicyFor(
+        TextDocumentState document, CancellationToken cancellationToken) =>
+        _analyzer.Analyze(document, cancellationToken).ValidationPolicy;
+
     /// <summary>A file's text, its open buffer first.</summary>
     public string? ReadText(string filePath) => _documents.ReadText(filePath);
 
@@ -165,7 +169,7 @@ public sealed class RequestContext
 
 /// <summary>Answers <c>textDocument/completion</c>.</summary>
 public sealed class CompletionRequestHandler(
-    RequestContext context, LanguageFeatures features, EngineAwareness engine)
+    RequestContext context, LanguageFeatures features, EngineAwareness engine, WorkspaceIndex workspace)
     : ICompletionHandler
 {
     public CompletionRegistrationOptions GetRegistrationOptions(
@@ -214,7 +218,7 @@ public sealed class CompletionRequestHandler(
         // useful answer — keywords and locals there would be noise.
         EngineSlot? slot = engine.SlotAt(tree, offset);
         IReadOnlyList<CompletionEntry> entries = slot is null
-            ? features.Complete(tree, offset, context.LibraryFor(document))
+            ? features.Complete(tree, offset, context.LibraryFor(document), workspace, document.FilePath)
             : engine.Complete(slot, engine.ProjectFor(document.FilePath));
 
         List<CompletionItem> items = entries
@@ -233,6 +237,36 @@ public sealed class CompletionRequestHandler(
                     }),
             })
             .ToList();
+
+        if (slot is null)
+        {
+            CompletionPosition position = Language.CompletionContext.Classify(tree, offset);
+            if (position is CompletionPosition.Expression or CompletionPosition.StatementStart or CompletionPosition.Type)
+            {
+                HashSet<string> existingLabels = new(items.Select(item => item.Label), StringComparer.Ordinal);
+                IReadOnlyList<AutoImportCandidate> candidates = AutoImportHelper.FindCandidates(
+                    workspace, document.FilePath, tree, typesOnly: position == CompletionPosition.Type);
+                HashSet<string> offeredImports = new(StringComparer.Ordinal);
+                foreach (AutoImportCandidate candidate in candidates)
+                {
+                    if (existingLabels.Contains(candidate.Name) || !offeredImports.Add(candidate.QualifiedName))
+                        continue;
+
+                    items.Add(new CompletionItem
+                    {
+                        Label = candidate.Name,
+                        LabelDetails = new CompletionItemLabelDetails { Description = candidate.ModuleName },
+                        Kind = ToProtocolKind(LanguageFeatures.ToCompletionKind(candidate.Kind)),
+                        Detail = candidate.Detail is null
+                            ? $"import {candidate.ModuleName}"
+                            : $"{candidate.Detail} (import {candidate.ModuleName})",
+                        SortText = $"5{candidate.Name}",
+                        AdditionalTextEdits = new TextEditContainer(
+                            AutoImportHelper.CreateImportEdit(document, tree, candidate.ModuleName, candidate.Name)),
+                    });
+                }
+            }
+        }
 
         return Task.FromResult(new CompletionList(items));
     }

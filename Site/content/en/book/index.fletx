@@ -1,132 +1,29 @@
 // covers:
 include std.dom;
-import site.{Page, Note, Xref};
+import site.{Page, BookContents, Margin, Xref};
 
 export fun App(): Node {
     return <Page>
         <p>
-            This book teaches Froglet to someone who already programs. It starts from an empty folder and ends with a
-            multi-threaded web server: install the tools, write a first program and a first project, then the language
-            chapter by chapter, two complete projects, and appendices to come back to. Read it in order; each page says
-            which pages it builds on.
+            This book teaches Froglet from your first program to calling C. It has twenty-seven chapters in eight
+            parts; read them in order, since each one builds on the ones before it, and each one says which chapters
+            it needs. A chapter ends with what you now know and one exercise.
+        </p>
+        <Margin kind="new">
+            Never programmed before? Start at chapter 1 all the same. The notes in this margin explain the words a
+            programmer takes for granted.
+        </Margin>
+        <p>
+            Every program in the book runs. The site runs each one when it is built and checks that it prints what
+            the page shows, so an example never drifts from the compiler. Where the site is served with its code
+            runner, the <strong>Run</strong> button runs it in the page. A chapter marked <strong>Upcoming</strong> describes work that is on a branch, not yet in a release: it names the
+            branch, and its examples were checked with that branch's compiler.
         </p>
         <p>
-            Every program in the book is runnable. The site runs each one when it is built and checks that it prints
-            what the page shows, so an example never drifts from the compiler. Where the site is served with its code
-            runner, a <strong>Run</strong> button runs it in the page.
+            The book explains; the <Xref page="reference/index">Reference</Xref> is complete and terse, and <Xref page="notes/index">Field Notes</Xref> are short programs to copy. Before chapter 1: the <Xref page="book/foreword">Foreword</Xref> and <Xref page="book/introduction">who Froglet is for</Xref>.
         </p>
-        <Note>
-            The book explains; the <Xref page="reference/index">Language Reference</Xref> is complete and terse. Each
-            chapter links to the reference pages that hold every rule and every limit of what it teaches. Readers who
-            have never programmed start with <Xref page="learn/index">Learn Froglet</Xref> instead.
-        </Note>
 
         <h2>Contents</h2>
-        <ul>
-            <li><Xref page="book/foreword">Foreword</Xref></li>
-            <li><Xref page="book/introduction">Introduction: who Froglet is for</Xref></li>
-        </ul>
-        <ol>
-            <li>Getting started
-                <ol>
-                    <li><Xref page="book/ch01-01-installation">Installation</Xref></li>
-                    <li><Xref page="book/ch01-02-hello-world">Hello, world</Xref></li>
-                    <li><Xref page="book/ch01-03-hello-project">Hello, project: frog new and project.pad</Xref></li>
-                </ol>
-            </li>
-            <li><Xref page="book/ch02-guessing-game">Programming a guessing game</Xref></li>
-            <li>Common programming concepts
-                <ol>
-                    <li><Xref page="book/ch03-01-variables">Variables, constants and scope</Xref></li>
-                    <li><Xref page="book/ch03-02-types">Data types</Xref></li>
-                    <li><Xref page="book/ch03-03-functions">Functions</Xref></li>
-                    <li><Xref page="book/ch03-04-comments">Comments and doc comments</Xref></li>
-                    <li><Xref page="book/ch03-05-control-flow">Control flow</Xref></li>
-                </ol>
-            </li>
-            <li>Values and memory
-                <ol>
-                    <li><Xref page="book/ch04-01-values-and-references">Values, references and memory</Xref></li>
-                    <li><Xref page="book/ch04-02-nullability">Nullability: T? and safe access</Xref></li>
-                    <li><Xref page="book/ch04-03-strings">Strings and text</Xref></li>
-                </ol>
-            </li>
-            <li>Structuring data
-                <ol>
-                    <li><Xref page="book/ch05-01-records">Records</Xref></li>
-                    <li><Xref page="book/ch05-02-classes">Classes, constructors and methods</Xref></li>
-                    <li><Xref page="book/ch05-03-structs">Structs and value types</Xref></li>
-                </ol>
-            </li>
-            <li>Enums and pattern matching
-                <ol>
-                    <li><Xref page="book/ch06-01-enums">Enums</Xref></li>
-                    <li><Xref page="book/ch06-02-match">Pattern matching with match</Xref></li>
-                </ol>
-            </li>
-            <li>Organizing code
-                <ol>
-                    <li><Xref page="book/ch07-01-modules">Modules, import and include</Xref></li>
-                    <li><Xref page="book/ch07-02-projects">Projects, packages and visibility</Xref></li>
-                </ol>
-            </li>
-            <li>Collections
-                <ol>
-                    <li><Xref page="book/ch08-01-lists">Lists</Xref></li>
-                    <li><Xref page="book/ch08-02-maps-and-sets">Maps, sets and other collections</Xref></li>
-                </ol>
-            </li>
-            <li>Error handling
-                <ol>
-                    <li><Xref page="book/ch09-01-errors">Errors, try and catch</Xref></li>
-                    <li><Xref page="book/ch09-02-result-optional">Result and Optional</Xref></li>
-                </ol>
-            </li>
-            <li>Abstraction
-                <ol>
-                    <li><Xref page="book/ch10-01-generics">Generic types and functions</Xref></li>
-                    <li><Xref page="book/ch10-02-interfaces">Interfaces</Xref></li>
-                    <li><Xref page="book/ch10-03-overloads">Overloads and named constructors</Xref></li>
-                </ol>
-            </li>
-            <li>Functions as values
-                <ol>
-                    <li><Xref page="book/ch11-01-closures">Closures and function values</Xref></li>
-                    <li><Xref page="book/ch11-02-events">Events and handlers</Xref></li>
-                </ol>
-            </li>
-            <li><Xref page="book/ch12-testing">Writing tests with frog test</Xref></li>
-            <li><Xref page="book/ch13-cli-project">An I/O project: a command-line tool</Xref></li>
-            <li><Xref page="book/ch14-frog-and-frogpkg">More about frog and frogpkg</Xref></li>
-            <li>Concurrency
-                <ol>
-                    <li><Xref page="book/ch15-01-async">async and await</Xref></li>
-                    <li><Xref page="book/ch15-02-workers-actors">Workers, actors and threads</Xref></li>
-                </ol>
-            </li>
-            <li><Xref page="book/ch16-ui">Building a user interface with fletx and MOSS</Xref></li>
-            <li><Xref page="book/ch17-web">Froglet on the web</Xref></li>
-            <li><Xref page="book/ch18-platforms">Writing for several platforms</Xref></li>
-            <li><Xref page="book/ch19-ffi">Calling C</Xref></li>
-            <li><Xref page="book/ch20-capabilities">Capabilities: what a program may do</Xref></li>
-            <li><Xref page="book/ch21-final-project">Final project: a multi-threaded web server</Xref></li>
-        </ol>
-        <h3>Appendices</h3>
-        <ul>
-            <li><Xref page="book/appendix-a-keywords">Appendix A: keywords</Xref></li>
-            <li><Xref page="book/appendix-b-operators">Appendix B: operators and symbols</Xref></li>
-            <li><Xref page="book/appendix-c-tiers">Appendix C: the five ways to run Froglet</Xref></li>
-            <li><Xref page="book/appendix-d-tools">Appendix D: useful tools</Xref></li>
-            <li><Xref page="book/appendix-e-versions">Appendix E: versions and editions</Xref></li>
-        </ul>
-
-        <h2>How to read the examples</h2>
-        <p>
-            An example shows one or more files, then what running <code>main.flet</code> prints. An example that is
-            meant to fail shows the compiler's or the runtime's message instead: a program with a mistake in it never
-            starts, and its message names a code (such as <code>FLET1202</code>) that <code>frog explain</code> expands.
-            Compile errors end <code>frog run</code> with exit code 1, runtime errors with exit code 2.
-        </p>
-        <p>Start with the <Xref page="book/foreword">Foreword</Xref>.</p>
+        <BookContents/>
     </Page>;
 }

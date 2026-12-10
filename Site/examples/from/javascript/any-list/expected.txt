@@ -1,4 +1,0 @@
-Int 1
-text: two
-Float 3
-Bool true

@@ -525,6 +525,9 @@ export class Lexer {
         } else if (c == 63 && next == 46) {                         // '?' '.'
             kind = SyntaxKind.QuestionDotToken;
             this.position += 2;
+        } else if (c == 63 && next == 91) {                         // '?' '['
+            kind = SyntaxKind.QuestionOpenBracketToken;
+            this.position += 2;
         } else if (c == 43 && next == 61) {                         // '+' '='
             kind = SyntaxKind.PlusEqualsToken;
             this.position += 2;

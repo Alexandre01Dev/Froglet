@@ -1,6 +1,0 @@
-// from words import split, join
-import words.{split, join};
-
-var parts = split("frog,toad,newt", ",")
-print(parts, parts.length)
-print(join(parts, " and "))

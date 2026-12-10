@@ -1,0 +1,14 @@
+class Frog {
+    var name: String
+    var hp: Int = 10
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+fun show(readonly f: Frog) {
+    print(f.name, f.hp);
+    f.hp = 0;
+}
+
+show(Frog("Kero"));

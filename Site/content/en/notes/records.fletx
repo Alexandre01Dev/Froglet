@@ -1,0 +1,74 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            A record is an immutable value with named, typed fields. Two records with the same fields are equal,
+            and a changed copy is made with <code>with</code>.
+        </p>
+
+        <h2>Declaring and building</h2>
+        <Example id="notes/records/declare"/>
+        <p>
+            A record is built by naming every field, in any order. It prints as its name followed by its field
+            values in the order of the declaration.
+        </p>
+
+        <h2>with</h2>
+        <Example id="notes/records/with"/>
+        <p>
+            The expression <code>kat with {"{"} wet: false {"}"}</code> is a new record whose other fields are
+            copied from <code>kat</code>. The record <code>kat</code> itself does not change. The Reference page
+            on <Xref page="reference/items/records">records</Xref> gives every rule.
+        </p>
+        <Example id="notes/records/empty-with"/>
+        <p>
+            An empty update is allowed and makes a copy equal to the original.
+        </p>
+
+        <h2>Equality and map keys</h2>
+        <Example id="notes/records/equality"/>
+        <p>
+            Records compare field by field, so a record built twice with the same values finds the same map entry.
+        </p>
+
+        <h2>Records inside records</h2>
+        <Example id="notes/records/nested"/>
+        <p>
+            To change a field of an inner record, build the inner copy with <code>with</code> and put it into
+            the outer copy.
+        </p>
+
+        <h2>Passing and returning</h2>
+        <Example id="notes/records/as-parameters"/>
+        <p>
+            A function can neither change a record it receives nor need to copy it: it returns a new one.
+        </p>
+
+        <h2>Enum fields</h2>
+        <Example id="notes/records/with-enum-field"/>
+        <p>
+            Where the field's type is known, an enum case may be written with only a dot, as
+            in <code>.Calm</code>.
+        </p>
+
+        <h2>Records are nominal</h2>
+        <Example id="notes/records/nominal"/>
+        <p>
+            Two record types with the same fields are still two types: a Size is never a Point.
+        </p>
+
+        <h2>Fields only</h2>
+        <Example id="notes/records/no-methods-oops"/>
+        <p>
+            A record body holds fields and nothing else: no methods, no constructor, no default values. Write
+            functions that take the record, or use a class or a struct.
+        </p>
+
+        <p>
+            More: <Xref page="book/06-records">Records</Xref> in the Book; <Xref page="reference/items/records">Records</Xref> and <Xref page="reference/expressions/with">with</Xref> in the Reference.
+        </p>
+    </Page>;
+}

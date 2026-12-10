@@ -108,12 +108,14 @@ public sealed class GeneratedNativeBindingTests
         byte[] bytes = File.ReadAllBytes(interfacePath);
         Assert.False(bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble));
         string actual = Encoding.UTF8.GetString(bytes);
+        // The snapshot takes the line endings of the checkout (CRLF on Windows under core.autocrlf); the generated
+        // file's own bytes are pinned below (no '\r', and its SHA-256).
         string snapshot = File.ReadAllText(Path.Combine(
             FindRepositoryRoot(),
             "Tests",
             "Froglet.GeneratorIntegration",
             "Snapshots",
-            "generated.math.fleti"));
+            "generated.math.fleti")).ReplaceLineEndings("\n");
         Assert.Equal(expected, actual);
         Assert.Equal(snapshot, actual);
         Assert.DoesNotContain('\r', actual);

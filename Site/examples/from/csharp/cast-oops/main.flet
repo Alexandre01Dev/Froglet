@@ -1,4 +1,0 @@
-Any value = "ribbit"
-// In C#, `value as int?` gives null. Here `as` checks, and fails when it does not hold.
-Int n = value as Int
-print(n)

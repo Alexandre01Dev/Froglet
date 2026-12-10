@@ -1,7 +1,0 @@
-record Pet {
-    name: String,
-    age: Int
-}
-
-var rex: Pet = Pet(name: "Rex", age: 3)
-rex.age = 4

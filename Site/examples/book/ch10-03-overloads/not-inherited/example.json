@@ -1,1 +1,0 @@
-{ "id": "book/ch10-03-overloads/not-inherited", "expectCodes": ["FLET1438"], "expectExit": 1 }

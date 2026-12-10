@@ -1,0 +1,1 @@
+{ "id": "book/04-functions/untyped-lambda", "expectCodes": ["FLET2005"], "expectExit": 2 }

@@ -113,7 +113,7 @@ export fun App(): Node {
         </p>
         <Note>
             The benchmark suite, a separate tool, has its own code 4 for a failed column
-            (<Xref page="tools/benchmarks">benchmarks</Xref>).
+            (benchmarks).
         </Note>
     </Page>;
 }

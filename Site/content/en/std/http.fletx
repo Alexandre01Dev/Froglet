@@ -9,7 +9,7 @@ export fun App(): Node {
             no <code>std.</code> prefix: a file brings it in with <code>include http;</code>, and its names are then
             unqualified. It runs on the virtual machine and on typed IL (<code>frog run --il</code>); the native C
             backend and the web build do not have it. A step-by-step server is
-            in <Xref page="cookbook/http-server">the cookbook</Xref>, and how <code>frog run</code> keeps a server
+            in <Xref page="notes/http-server">the cookbook</Xref>, and how <code>frog run</code> keeps a server
             running in <Xref page="tools/frog/run">frog run</Xref>.
         </p>
         <Code text={"include http;"}/>

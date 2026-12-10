@@ -1,0 +1,75 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Upcoming, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            An anonymous function is written <code>fun(…)</code> where a value is expected. It can use the
+            variables around it, and it keeps them alive after the function that made it returns.
+        </p>
+
+        <h2>Two forms</h2>
+        <Example id="notes/closures/two-forms"/>
+        <p>
+            The block form has a body and <code>return</code>; the arrow form gives the value of one expression.
+            Parameters may be typed or not. The Reference page
+            on <Xref page="reference/expressions/lambdas">anonymous functions</Xref> has the whole syntax.
+        </p>
+
+        <h2>Function types</h2>
+        <Example id="notes/closures/function-types"/>
+        <p>
+            The type <code>fun(Int, Int): Int</code> describes a function of two Ints that returns an Int. A
+            parameter of that type accepts any function with exactly that signature.
+        </p>
+
+        <h2>Captured by reference</h2>
+        <Example id="notes/closures/capture-by-reference"/>
+        <p>
+            A closure does not copy the variables it uses: it shares them. A change made by the closure is seen
+            outside, and a change made outside is seen by the closure.
+        </p>
+
+        <h2>State that outlives the call</h2>
+        <Example id="notes/closures/independent-counters"/>
+        <p>
+            Each call of <code>counter</code> creates a new variable <code>count</code>, and the closure it
+            returns keeps that variable. The two counters do not share anything.
+        </p>
+
+        <h2>Functions that make functions</h2>
+        <Example id="notes/closures/returning-functions"/>
+        <p>
+            The parameter <code>factor</code> lives on in each returned function. A call can be applied straight
+            to the result of another call.
+        </p>
+
+        <h2>Functions in a map</h2>
+        <Example id="notes/closures/dispatch-table"/>
+        <p>
+            Functions are values like any other and can be kept in a map to choose an action by name.
+        </p>
+
+        <h2>A comparator</h2>
+        <Upcoming branch="feat/fletx-moss">
+            <Example id="notes/closures/sort-with-comparator"/>
+            <p>
+                The method <code>sort</code> of a List takes a function that compares two elements and answers a
+                negative number, zero or a positive number. Released Froglet 0.1.0 has no <code>sort</code>.
+            </p>
+        </Upcoming>
+
+        <h2>No defaults</h2>
+        <Example id="notes/closures/no-default-oops"/>
+        <p>
+            An anonymous function cannot give its parameters default values; a named function can. The message
+            still speaks of event handlers, the other place where defaults are refused. An anonymous function
+            cannot declare type parameters either: only a top-level function can be generic.
+        </p>
+
+        <p>
+            More: <Xref page="book/12-lambdas">Closures</Xref> in the Book; <Xref page="reference/expressions/lambdas">Anonymous functions</Xref> and <Xref page="reference/types/functions">Function types</Xref> in the Reference.
+        </p>
+    </Page>;
+}

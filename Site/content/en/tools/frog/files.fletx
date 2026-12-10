@@ -18,7 +18,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Path</th><th>What it holds</th><th>Written by</th></tr></thead>
             <tbody>
-                <tr><td><code>bin/</code></td><td>frog, <code>froglet-lsp</code>, <code>froglight</code></td><td>the installers, <code>frog setup</code>, <code>frog update --self</code></td></tr>
+                <tr><td><code>bin/</code></td><td>frog, <code>froglet-lsp</code></td><td>the installers, <code>frog setup</code>, <code>frog update --self</code></td></tr>
                 <tr><td><code>bin/.installed</code></td><td>the version of each program <code>frog setup</code> installed, so that <code>update --self</code> updates only those</td><td><code>frog setup</code></td></tr>
                 <tr><td><code>share/</code></td><td>the Windows setup's copy of a release: <code>release.json</code> and its archives</td><td>the Windows setup</td></tr>
                 <tr><td><code>config</code></td><td>the user's settings (below)</td><td>the installers, <code>frog setup</code></td></tr>

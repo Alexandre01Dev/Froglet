@@ -247,7 +247,7 @@ public static partial class FletWebCompiler
             output.Append(classes);
             output.Append(wrappers);
             if (Dev)
-                output.Append(DevAgent(usesDom));
+                output.Append(DevAgent(context, usesDom));
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
             if (entryFunction is not null)
@@ -266,6 +266,9 @@ public static partial class FletWebCompiler
             // script's onMessage listener through it (froglet-page.js).
             if (usesDom)
                 exportList.Add("$fl as __froglet");
+            // A dev build hands the module that replaces it on a hot reload its way in (froglet-dev.js).
+            if (Dev)
+                exportList.Add("$dhot as __froglet_dev");
             output.Append("export{").Append(string.Join(',', exportList)).Append("};\n");
 
             string[] strings = module.Constants.Where(constant => constant.Kind == FletValueKind.String)

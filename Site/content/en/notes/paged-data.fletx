@@ -1,0 +1,66 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/data-structures", "tools/frog/packages"]}>
+        <p>
+            A history, a backlog or an index can grow past what memory should hold. The paged collections keep their
+            newest or most used part in memory, under a ceiling in bytes, and the rest in a storage: a folder of
+            files, or memory in tests and in the browser. They are packages of the Froglet repository, written in
+            plain Froglet: <code>paged_list</code>, <code>paged_queue</code> and <code>paged_map</code>, on
+            top of <code>append_log</code> and <code>block_storage</code>. <Xref page="perf/paged-collections">Paged
+            collections</Xref> describes the family, which one to choose, how the bytes are laid out and what each
+            guarantees.
+        </p>
+        <Note>
+            The programs below need the packages installed from a registry, which a page cannot do; each was run
+            with <code>frog run</code> after <code>frog install</code>, with the <code>project.pad</code> shown. They
+            use <code>MemoryStorage</code>, which needs no capability; <code>FileStorage</code>, the same storage on
+            real files, is at the end.
+        </Note>
+
+        <h2>A rolling history under two ceilings</h2>
+        <Example id="notes/paged-data/rolling"/>
+        <p>
+            A <code>PagedList</code> is appended to and read by position, never changed. <code>maxMemoryBytes</code> bounds
+            the pages kept in memory: older ones are written to the storage and read back when asked
+            for. <code>maxStoredBytes</code> bounds the storage too: past it, the oldest segment of the log is
+            dropped, and <code>firstAvailable()</code> says where the readings now start. Reading a dropped
+            position with <code>tryGet</code> gives an <code>Err</code> rather than a wrong value; <code>get</code> would throw it. A negative start of <code>slice</code> counts from the end. <code>floatCodec</code> writes
+            each page of Floats as bytes; the pages are LZ4-compressed.
+        </p>
+
+        <h2>A backlog of records that survives a restart</h2>
+        <Example id="notes/paged-data/queue"/>
+        <p>
+            A <code>PagedQueue</code> takes jobs at the back and gives them from the front, with its backlog in
+            the storage. A <code>PageCodec</code> is two functions, from a list of elements to bytes and back; this
+            one writes each page as JSON text, readable and easy to check, with <code>json.quote</code> for the
+            strings and <code>json.decode</code> to read a page back. Records decode only in the file that declares
+            them (<Xref page="notes/json-tasks">JSON recipes</Xref>), so the codec sits next to <code>Job</code>. <code>close</code> saves the position of the front, and a queue opened again on the same storage goes on
+            from there.
+        </p>
+
+        <h2>A map too large for memory</h2>
+        <Example id="notes/paged-data/map"/>
+        <p>
+            A <code>PagedMap</code> keeps every key in memory and pages the values, so a lookup costs at most one
+            page read. It needs a codec for the keys and one for the values; Strings have none in the package,
+            so the program writes one. <code>at</code> throws for a missing key where <code>get</code> answers null.
+            Opened again, the map reads its log back: the last value of each key wins, and removed keys stay removed.
+        </p>
+
+        <h2>On real files</h2>
+        <p>
+            <code>file_storage</code> gives the same storage on a folder of real files. It is a small C library
+            that <code>frog install</code> compiles, so it needs a C compiler and the capability <code>ffi</code>, which
+            the project grants when it installs it. Only the line that makes the storage changes:
+        </p>
+        <Code text={"// project.pad: dependencies { file_storage = \"^0.1.0\" … }\nimport file_storage.{FileStorage};\n\nvar storage = FileStorage(\"data/temperature\")   // the folder is created with its parents\nvar readings = PagedList(storage, floatCodec(), options)"}/>
+        <p>
+            Bounded caches of files and the append-only log under these collections have their own recipes
+            in <Xref page="notes/caching">Bounded caches and append logs</Xref>.
+        </p>
+    </Page>;
+}

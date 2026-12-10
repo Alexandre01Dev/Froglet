@@ -29,8 +29,8 @@ export fun App(): Node {
             <tbody>
                 <tr><td>Typed and untyped code, classes, records, enums, try/catch</td><td>yes</td><td>yes</td><td>yes, but some untyped collections need a type (<code>FLETC1513</code>)</td><td>no classes, structs or try (<code>FLETJS002</code>)</td><td>yes</td></tr>
                 <tr><td>Sized numbers (<code>Int32</code>, <code>Float32</code>…)</td><td>yes</td><td>yes</td><td>yes</td><td>no (<code>FLETJS003</code>)</td><td>yes</td></tr>
-                <tr><td>Async functions and futures</td><td>yes</td><td>no (<code>FLETIL1407</code>)</td><td>no (<code>FLETC1502</code>, <code>FLETC1503</code>)</td><td>no (<code>FLETJS002</code>)</td><td>yes</td></tr>
-                <tr><td>Workers and channels</td><td>yes</td><td>a worker's typed function may run on IL</td><td>no (<code>FLETC1530</code>)</td><td>no (<code>FLETJS001</code>)</td><td>one thread: the runtime in the page is single-threaded</td></tr>
+                <tr><td>Async functions and futures</td><td>yes</td><td>yes</td><td>no (<code>FLETC1502</code>, <code>FLETC1503</code>)</td><td>no (<code>FLETJS002</code>)</td><td>yes</td></tr>
+                <tr><td>Workers and channels</td><td>yes</td><td>no: a module that spawns a worker stays on the VM (<code>FLETIL1407</code>); a worker's typed function may run on IL</td><td>no (<code>FLETC1530</code>)</td><td>no (<code>FLETJS001</code>)</td><td>one thread: the runtime in the page is single-threaded</td></tr>
                 <tr><td><code>extern</code> (C libraries)</td><td>yes</td><td>yes</td><td>yes, linked</td><td>no (<code>FLETJS002</code>)</td><td>no</td></tr>
                 <tr><td>Instruction budget</td><td><code>--max-instructions</code></td><td>no</td><td>no</td><td>no</td><td>yes, and a time limit</td></tr>
                 <tr><td>Debugger (<code>frog debug</code>)</td><td>yes</td><td>no</td><td>no</td><td>no</td><td>no</td></tr>
@@ -58,9 +58,9 @@ export fun App(): Node {
             <li><strong>Native C.</strong> Compiles the whole program to C with its runtime, CCMEL, builds it (cached),
                 runs the top-level code, then <code>main</code> or the <code>--entry</code> function, and prints that
                 function's result. <code>frog build --lib</code> makes a static and a shared library with a header
-                (<Xref page="book/ch19-ffi">chapter 19</Xref>).</li>
+                (<Xref page="book/25-calling-c">chapter 19</Xref>).</li>
             <li><strong>JavaScript.</strong> Compiles to structured JavaScript, not to an interpreter; an <code>Int</code> beyond
-                2^53 becomes a BigInt, so arithmetic stays exact (<Xref page="book/ch17-web">chapter 17</Xref>).</li>
+                2^53 becomes a BigInt, so arithmetic stays exact (<Xref page="book/24-web-and-compute">chapter 17</Xref>).</li>
             <li><strong>WebAssembly.</strong> The compiler, the VM, the standard library and the language server, built
                 for .NET's <code>browser-wasm</code> and run in a Web Worker; an endless loop never freezes the
                 page. <code>readLine()</code> reads the run's input there and only there.</li>

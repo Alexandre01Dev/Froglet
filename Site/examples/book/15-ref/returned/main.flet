@@ -1,0 +1,6 @@
+fun keep(ref value: Int): Int {
+    return ref value;
+}
+
+Int n = 1;
+print(keep(ref n));

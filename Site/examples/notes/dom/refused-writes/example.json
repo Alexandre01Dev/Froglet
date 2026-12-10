@@ -1,0 +1,1 @@
+{"id":"notes/dom/refused-writes","run":false,"reason":"needs a page: built with frog build --target web and opened in a browser; the output shown is the console, errors included"}

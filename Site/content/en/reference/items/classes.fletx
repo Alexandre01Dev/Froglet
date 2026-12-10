@@ -36,7 +36,7 @@ export fun App(): Node {
             A <Term id="class">class</Term> describes objects: values with an identity and fields that can change.
             Variables, arguments and collections share an object rather than copy it. A class has fields,
             constructors, methods and static members, extends at most one class and implements any number of
-            interfaces. An introduction is in <Xref page="book/ch05-02-classes">Classes, constructors and methods</Xref>.
+            interfaces. An introduction is in <Xref page="book/08-classes">Classes, constructors and methods</Xref>.
         </p>
         <Code text={"classDecl       = [ \"abstract\" ] \"class\" IDENT [ \"extends\" typeRef ] [ \":\" typeRef { \",\" typeRef } ]\n                  \"{\" { classMember SEP } \"}\" ;\nclassMember     = fieldDecl | constructorDecl | methodDecl | annotation ;\nfieldDecl       = { \"private\" | \"readonly\" | \"static\" } variableDecl\n                | { \"private\" | \"static\" } \"readonly\" IDENT \":\" typeRef [ \"=\" expression ] ;\nconstructorDecl = \"init\" [ IDENT ] \"(\" [ parameters ] \")\" block ;\nmethodDecl      = [ \"static\" | \"override\" ] functionDecl\n                | \"abstract\" \"fun\" IDENT \"(\" [ parameters ] \")\" [ \":\" typeRef ] ;"}/>
         <p>

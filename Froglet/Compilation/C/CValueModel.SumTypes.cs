@@ -292,7 +292,11 @@ internal static partial class CValueModel
     }
 
     /// <summary>The value-struct layout of a written type, or null when it has none.</summary>
-    internal static SumLayout? TryGetSumLayout(BytecodeModule module, string? typeName)
+    internal static SumLayout? TryGetSumLayout(BytecodeModule module, string? typeName) =>
+        string.IsNullOrEmpty(typeName) ? null
+            : CModuleMemo.For(module).Sums.GetOrAdd(typeName, name => TryGetSumLayoutCore(module, name));
+
+    private static SumLayout? TryGetSumLayoutCore(BytecodeModule module, string? typeName)
     {
         if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?'))
             return null;

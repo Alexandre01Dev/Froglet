@@ -1,0 +1,8 @@
+project flint {
+    version = "0.1.0"
+    froglet = "0.1"
+    description = "Declarative strict project validation shared by the Froglet compiler and language server"
+    license = "MIT OR Apache-2.0"
+    keywords = ["lint", "strict", "validation"]
+    include std
+}

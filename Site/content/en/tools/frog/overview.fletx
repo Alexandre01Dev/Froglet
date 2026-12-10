@@ -5,7 +5,7 @@ include std.dom;
 import site.{Page, Code, Note, Warning, Upcoming, Term, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/ch01-01-installation"]}>
+    return <Page needs={["book/01-hello"]}>
         <p>
             <code>frog</code> is Froglet's one command-line tool. The same program creates projects, runs and checks
             code, builds libraries and web pages, manages packages, talks to registries, serves the compiler to

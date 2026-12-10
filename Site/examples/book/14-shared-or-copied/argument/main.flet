@@ -1,0 +1,11 @@
+fun addBonus(scores: List<Int>) {
+    scores.add(100);
+}
+
+List<Int> mine = [1, 2];
+addBonus(mine);
+print(mine);
+
+const List<Int> fixed = [7];
+fixed.add(8);
+print(fixed);

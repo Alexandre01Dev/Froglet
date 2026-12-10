@@ -213,7 +213,7 @@ export fun App(): Node {
         <h2>Conventions of the repository's packages</h2>
         <p>
             Froglet's own packages document themselves the same way, and are a model for a library
-            (<Xref page="build/library">writing a library</Xref>):
+            (<Xref page="notes/build-library">writing a library</Xref>):
         </p>
         <table>
             <thead><tr><th>Page</th><th>Says</th></tr></thead>

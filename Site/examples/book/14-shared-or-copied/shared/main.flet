@@ -1,0 +1,17 @@
+List<String> pond = ["Kero", "Lily"];
+var same = pond;
+same.add("Moss");
+print(pond);
+
+class Frog {
+    var name: String
+    var jumps: Int = 0
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+var kero = Frog("Kero");
+var alsoKero = kero;
+alsoKero.jumps += 3;
+print(kero.jumps);

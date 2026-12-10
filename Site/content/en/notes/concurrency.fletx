@@ -1,0 +1,83 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/workers", "notes/async"]}>
+        <p>
+            Froglet has two kinds of concurrency. Async functions run on one thread and take turns at
+            each <code>await</code>: many waits at once (timers, requests, other programs) with no lock and no data
+            race (<Xref page="reference/concurrency/async">async</Xref>). Workers are operating-system threads, each
+            with a runtime of its own, that share no memory and pass values: several cores computing at once
+            (<Xref page="std/workers">std.workers</Xref>). Choose async to wait for many things, workers to compute
+            on many cores, and an actor to give one piece of state a single owner.
+        </p>
+        <Note>
+            The page's runner starts no thread: the first two recipes are shown with the output
+            of <code>frog run</code>. The others run in the page.
+        </Note>
+
+        <h2>Split a computation across the cores</h2>
+        <Example id="notes/concurrency/split"/>
+        <p>
+            <code>bands(count, parts)</code> cuts the range 0 to <em>count</em> into near-equal parts, one per
+            core that <code>cpuCount()</code> reports. Each <code>Worker.spawn</code> starts a thread running a
+            function declared at module scope with its arguments, and <code>join</code> gives back its result. The
+            workers share nothing, so each part must be computable alone; here, counting primes in a range. The
+            last line checks the answer against one thread doing it all.
+        </p>
+
+        <h2>A pool of workers fed by a channel</h2>
+        <Example id="notes/concurrency/pool"/>
+        <p>
+            One <code>WorkerChannel</code> holds the jobs and another the results; both are passed to every worker.
+            A worker takes the next job whichever is free, so a long job does not hold up the others. The jobs
+            channel holds at most four, so the sender waits when the workers fall behind. Closing it lets each
+            worker finish: once it is closed and empty, <code>receive</code> throws an error whose code
+            is <code>ChannelClosed</code>. Results arrive in the order they are finished, and their ids put them
+            back in order. Records cross the channel by copy.
+        </p>
+        <Warning>
+            Reading a field of a record that <code>for await</code> took from a <code>WorkerChannel</code> fails
+            today with <Diag code="FLET3004"/> (the value prints as the record, but <code>job.id</code> is refused at
+            run time), and the worker's failure then shows as a deadlock, <Diag code="FLET2042"/>, in the thread
+            that waits for it. Take the values with <code>receive</code> in a loop, as above. A channel of Ints or
+            Strings reads well with <code>for await</code>.
+        </Warning>
+
+        <h2>Start several async jobs, then wait for all</h2>
+        <Example id="notes/concurrency/all"/>
+        <p>
+            Calling an async function starts it and returns a Future at once. Keeping the Futures in a list and
+            awaiting them afterwards lets the three waits overlap: the whole takes about the longest delay, 300 ms,
+            not the sum. The answers come in the order they finish, while the loop that awaits gives the results in
+            the order of the jobs.
+        </p>
+
+        <h2>At most N at a time</h2>
+        <Example id="notes/concurrency/limit"/>
+        <p>
+            A <code>Semaphore</code> of <Xref page="std/sync">std.sync</Xref> holds two permits. Each upload
+            awaits one before it starts, and <code>using</code> gives it back when the block ends, even after an
+            error. The third upload waits until one of the first two is done. Everything runs on one thread, so
+            the counters <code>running</code> and <code>most</code> need no lock.
+        </p>
+
+        <h2>Give shared state one owner: an actor</h2>
+        <Example id="notes/concurrency/actor"/>
+        <p>
+            An actor of <Xref page="std/actors">std.actors</Xref> owns its state and handles one message at a time,
+            so two customers asking for flies at once cannot both take the last ones. <code>send</code> delivers a
+            message; <code>call</code> sends one carrying a <code>Reply</code> and waits for
+            the <code>answer</code>, here for at most one second. The handler returns the new state, which the actor
+            keeps for the next message.
+        </p>
+
+        <Note>
+            What crosses between workers, <code>move</code>, and the failures of workers nobody joins are
+            in <Xref page="notes/workers">Workers by example</Xref>; supervisors that restart failed actors
+            in <Xref page="notes/actors">Actors by example</Xref>. The native C backend refuses a program that
+            spawns a worker (<Diag code="FLETC1530"/>).
+        </Note>
+    </Page>;
+}

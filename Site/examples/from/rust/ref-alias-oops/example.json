@@ -1,1 +1,0 @@
-{"id":"from/rust/ref-alias-oops","expectExit":1,"expectCodes":["FLET1232"]}

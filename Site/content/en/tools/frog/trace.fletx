@@ -1,6 +1,6 @@
 // covers: toolchain-cli.trace tracing.frog-trace tracing.frog-trace-cli
 include std.dom;
-import site.{Page, Code, Note, Warning, Xref};
+import site.{Page, Code, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/run"]}>
@@ -27,7 +27,7 @@ export fun App(): Node {
         <Code text={"frog trace --list\neditor-20261206-111000  2026-12-06 11:10:00\ngame-20261206-101500  2026-12-06 10:15:00"}/>
         <p>
             Only folders that hold a <code>.frog-trace-report</code> marker count as reports. A report also
-            holds <code>trace.json</code> (every thread's events, for Scalpel or Perfetto)
+            holds <code>trace.json</code> (every thread's events, for Perfetto)
             and <code>logs.txt</code>; when its <code>resume.md</code> cannot be read, the error points to them:
         </p>
         <Code text={"frog trace editor\nerror: The report editor-20261206-111000 has no readable resume.md\n  Could not find file '…\\traces\\editor-20261206-111000\\resume.md'.\n  → Its logs.txt and trace.json are in …\\traces\\editor-20261206-111000."}/>
@@ -64,7 +64,7 @@ export fun App(): Node {
             <thead><tr><th>File</th><th>What it is</th></tr></thead>
             <tbody>
                 <tr><td><code>capture.tracy</code></td><td>the whole run, for Tracy's viewer (release 0.14.1): zones with Froglet's names, files and lines, plots, messages, memory events</td></tr>
-                <tr><td><code>trace.json</code></td><td>the same run in the black box's format, for Scalpel and Perfetto</td></tr>
+                <tr><td><code>trace.json</code></td><td>the same run in the black box's format, for Perfetto</td></tr>
                 <tr><td><code>resume.md</code></td><td>where the time and the memory went, to read first</td></tr>
                 <tr><td><code>logs.txt</code></td><td>what the program wrote</td></tr>
             </tbody>
@@ -90,7 +90,7 @@ export fun App(): Node {
             as <code>TRACY_PORT</code>; the program also gets <code>TRACY_NO_EXIT=1</code>, so that it stays alive at
             its end until the capture has everything. At the end, on standard error:
         </p>
-        <Code text={"Diagnosis written …/traces/game-20261206-153000\n  capture.tracy  open it in Tracy's viewer (0.14.1)\n  trace.json     for Scalpel and ui.perfetto.dev\n  resume.md      read it first: frog trace game"}/>
+        <Code text={"Diagnosis written …/traces/game-20261206-153000\n  capture.tracy  open it in Tracy's viewer (0.14.1)\n  trace.json     for ui.perfetto.dev\n  resume.md      read it first: frog trace game"}/>
         <p>
             The first use fetches Tracy 0.14.1 from its official repository, checks the commit, and builds its capture
             tool and frog's export tool, which needs git, cmake and a C++ compiler and takes a few minutes; both are
@@ -130,8 +130,5 @@ export fun App(): Node {
                 <tr><td></td><td>64</td><td><code>--vm</code> or <code>--il</code>, a stack depth out of range, <code>--seconds</code> not a positive number</td></tr>
             </tbody>
         </table>
-        <Note>
-            Scalpel reads <code>trace.json</code> as a timeline (<Xref page="tools/scalpel">Scalpel</Xref>).
-        </Note>
     </Page>;
 }

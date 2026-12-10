@@ -1,0 +1,1 @@
+{ "id": "book/03-values/out-of-scope", "expectCodes": ["FLET1202"], "expectExit": 1 }
