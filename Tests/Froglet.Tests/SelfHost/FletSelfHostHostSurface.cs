@@ -164,6 +164,9 @@ internal static class FletSelfHostHostSurface
         // file says how many the host has, and the parity corpus uses none.
         Line(text, ["sourceModuleProviders", Int(host.SourceModuleProviders.Count)]);
         Line(text, ["generatedModuleProviders", Int(host.GeneratedModuleProviders.Count)]);
+        // Their names, so that the port reports FLETSH04 for those modules only and resolves any other as a file.
+        foreach (string name in host.GeneratedModuleProviders.Keys.Order(StringComparer.Ordinal))
+            Line(text, ["generatedModule", name]);
         return text.ToString();
     }
 

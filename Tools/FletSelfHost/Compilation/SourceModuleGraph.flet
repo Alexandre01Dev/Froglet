@@ -371,7 +371,41 @@ export class DefaultPlatformSelection {
         if (tree.diagnostics.length > 0) {
             return text;
         }
+        // A file whose words only look like constructs (in comments, strings, an abstract class) has none for
+        // FletPlatformFile.Analyze to collect: SelectFor then blanks nothing and the text stays as it is.
+        if (!DefaultPlatformSelection.hasConstructs(tree)) {
+            return text;
+        }
         return null;
+    }
+
+    /// Whether `tree` holds what FletPlatformFile collects: a @platform annotation (CollectModuleScope's and
+    /// CollectNested's), an abstract function at module scope (CollectModuleScope), a when platform statement or
+    /// expression (CollectNested).
+    static fun hasConstructs(tree: SyntaxTree): Bool {
+        for (statement in tree.root.statements) {
+            StatementSyntax declaration = statement;
+            if (statement is ExportDeclarationSyntax exported) {
+                declaration = exported.declaration;
+            }
+            if (declaration is FunctionDeclarationSyntax function) {
+                if (function.abstractKeyword != null) {
+                    return true;
+                }
+            }
+        }
+        for (node in tree.root.descendantsAndSelf()) {
+            SyntaxKind kind = node.kind();
+            if (kind == SyntaxKind.WhenPlatformStatement || kind == SyntaxKind.WhenPlatformExpression) {
+                return true;
+            }
+            if (node is AnnotationStatementSyntax annotation) {
+                if (annotation.qualifiedName() == "platform") {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// ResolveModuleFile: `basePath` when the module has no per-platform file; null when it has one (choosing among
@@ -705,7 +739,7 @@ export class SourceModuleGraphBuilder {
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
         SourceModule? target = null;
-        if (this.host.generatedModuleProviderCount > 0) {
+        if (this.mayBeGeneratedModule(moduleName)) {
             // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
             this.reportGeneratedProviders(module, moduleName, importValue.span());
             return;
@@ -792,7 +826,7 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule? target = null;
-        if (this.host.generatedModuleProviderCount > 0) {
+        if (this.mayBeGeneratedModule(moduleName)) {
             // C#: _host.GeneratedModuleProviders.TryGetValue(moduleName, out generator) -> LoadGeneratedModule.
             this.reportGeneratedProviders(module, moduleName, includeValue.span());
             return;
@@ -1001,6 +1035,22 @@ export class SourceModuleGraphBuilder {
             this.validateConstantExports(exportValue.members, source, visiting);
             visiting.removeAt(visiting.indexOf(exportValue));
         }
+    }
+
+    /// Whether `moduleName` may be one C# serves from a generated module provider, or its built-in std.ui source
+    /// (IsBuiltInSourceModule, when the host has std.dom): neither is ported, so the caller reports FLETSH04. When the
+    /// surface lists the providers' names, only those are; when it gives only their count, any name may be one.
+    fun mayBeGeneratedModule(moduleName: String): Bool {
+        if (moduleName == "std.ui" && this.host.modules.containsKey("std.dom")) {
+            return true;
+        }
+        if (this.host.generatedModuleProviderCount == 0) {
+            return false;
+        }
+        if (!this.host.knowsGeneratedModuleNames) {
+            return true;
+        }
+        return this.host.generatedModuleNames.containsKey(moduleName);
     }
 
     /// The FLETSH04 report that stands for C#'s lookup of a generated module provider.

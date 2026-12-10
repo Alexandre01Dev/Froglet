@@ -250,6 +250,11 @@ export class FletHost {
     var moduleAliases: Map<String, String> = {};
     var sourceModuleProviderCount: Int = 0;
     var generatedModuleProviderCount: Int = 0;
+    /// The module names of GeneratedModuleProviders, when the surface lists them (generatedModule lines): an import
+    /// of another name is a file, as in C#, and only these stay FLETSH04 (Compilation/SourceModuleGraph.flet).
+    var generatedModuleNames: Map<String, Bool> = {};
+    /// Whether the surface lists generatedModule lines; an older surface gives only the count.
+    var knowsGeneratedModuleNames: Bool = false;
 
     init() {
         this.buildTarget = FletBuildTarget.Native;
@@ -438,6 +443,9 @@ export class FletHost {
                 host.sourceModuleProviderCount = reader.integer();
             } else if (kind == "generatedModuleProviders") {
                 host.generatedModuleProviderCount = reader.integer();
+            } else if (kind == "generatedModule") {
+                host.generatedModuleNames[reader.text()] = true;
+                host.knowsGeneratedModuleNames = true;
             }
         }
         return host;

@@ -63,6 +63,65 @@ public sealed class StandardFsModule : IFletModule
         module.NativeFunction("list", 1, 1, List, realTimeSafe: false, mayAllocate: true,
             new FletNativeFunctionInterface("The names in a folder, sorted; fails with FLET3006 outside the granted folders.",
                 "List<String>", [new FletNativeParameterInfo("folder", FletTypeFacts.String, Description: "The folder.")]));
+        // Bytes as a List<UInt8>, as toUtf8 and fromUtf8 take them: what a compiler written in Froglet needs to write a
+        // .fletbc file (Tools/Ccmel), and the smallest fix GAPS.md §2 of Tools/FletSelfHost names.
+        module.NativeFunction("readBytes", 1, 1, ReadBytes, realTimeSafe: false, mayAllocate: true,
+            new FletNativeFunctionInterface("Reads a whole file as bytes; fails with FLET3006 outside the granted folders.",
+                FletTypeFacts.MakeListType(FletTypeFacts.UInt8), [path]));
+        module.NativeFunction("writeBytes", 2, 2, WriteBytes, realTimeSafe: false, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Writes bytes to a file, replacing it; fails with FLET3006 outside the folders granted to write.",
+                "Void", [path, new FletNativeParameterInfo("bytes", FletTypeFacts.MakeListType(FletTypeFacts.UInt8),
+                    Description: "The file's new contents, each from 0 to 255.")]));
+    }
+
+    private static FletCallResult ReadBytes(ref FletCallContext context, ReadOnlySpan<FletValue> values)
+    {
+        if (!TryPath(ref context, values[0], write: false, out string full, out FletCallResult failure))
+            return failure;
+        if (context.Runtime is not { } runtime)
+            return FletCallResult.Failure(FletStandardFunctions.MissingRuntimeCode, "readBytes was called without a runtime to own its List.");
+        try
+        {
+            FileInfo file = new(full);
+            if (file.Exists && file.Length > MaxReadBytes)
+                return FletCallResult.Failure(FailureCode, $"'{values[0].AsString()}' is larger than {MaxReadBytes} bytes.");
+            byte[] bytes = File.ReadAllBytes(full);
+            long[] items = new long[bytes.Length];
+            for (int index = 0; index < bytes.Length; index++)
+                items[index] = bytes[index];
+            return FletCallResult.Success(runtime.AdoptIntegerList(items));
+        }
+        catch (Exception exception) when (IsFileError(exception))
+        {
+            return FletCallResult.Failure(FailureCode, $"'{values[0].AsString()}' cannot be read: {exception.Message}");
+        }
+    }
+
+    private static FletCallResult WriteBytes(ref FletCallContext context, ReadOnlySpan<FletValue> values)
+    {
+        if (values[1].Kind != FletValueKind.List)
+            return FletCallResult.Failure("FLET3002", "writeBytes's bytes must be a List<UInt8>.");
+        FletList list = values[1].AsList();
+        byte[] bytes = new byte[list.Count];
+        for (int index = 0; index < bytes.Length; index++)
+        {
+            FletValue element = list.GetUnchecked(index);
+            if (element.Kind != FletValueKind.Integer || element.AsInteger() is < 0 or > 255)
+                return FletCallResult.Failure("FLET3002", $"writeBytes expects bytes from 0 to 255; element {index} is not one.");
+            bytes[index] = (byte)element.AsInteger();
+        }
+        if (!TryPath(ref context, values[0], write: true, out string full, out FletCallResult failure))
+            return failure;
+        try
+        {
+            File.WriteAllBytes(full, bytes);
+            return FletCallResult.Success(FletValue.Null);
+        }
+        catch (Exception exception) when (IsFileError(exception))
+        {
+            return FletCallResult.Failure(FailureCode, $"'{values[0].AsString()}' cannot be written: {exception.Message}");
+        }
     }
 
     private static FletCallResult ReadText(ref FletCallContext context, ReadOnlySpan<FletValue> values)
