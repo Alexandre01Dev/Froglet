@@ -1,0 +1,1186 @@
+/// canon.http — HTTP/1.1 messages, URLs, and a client, over canon.net.
+///
+/// A [`Request`] and a [`Response`] are plain objects (a start line, [`Fields`] of headers, a body of bytes);
+/// [`readRequest`], [`writeRequest`], [`readResponse`] and [`writeResponse`] put them on a [`TcpStream`] and take
+/// them off, by the rules of RFC 9112: `Content-Length` or `chunked` bodies, a response read to the end of the
+/// connection when it has neither, no body for `HEAD`, 1xx, 204 and 304. What is ambiguous is refused, not
+/// guessed (both `Content-Length` and `chunked`, two different lengths, a space before a colon, a folded line):
+/// that is what request smuggling feeds on. The server is `canon.http.server`.
+///
+/// ```froglet
+/// import canon.http.{Client, Response, describeError};
+///
+/// match (Client().get("http://127.0.0.1:8080/frogs")) {
+///     Ok(response) => print(response.status, response.text()),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// `http` and `https` URLs are fetched; https checks the server's certificate against the Mozilla roots, or against
+/// [`Client.rootsPem`] (a private CA). [`Server.useTls`](canon.http.server) serves HTTPS.
+
+import canon.net.{TcpStream, NetError};
+include canon.net as network;
+import canon.text.{parseIntBytes, StringBuilder};
+
+/// Why an HTTP exchange failed.
+export enum HttpError {
+    /// The connection failed: what was asked and the reason (canon.net's description).
+    Network(String),
+    /// The other side took longer than the timeout.
+    TimedOut(String),
+    /// The message does not follow HTTP/1.1: what is wrong.
+    Malformed(String),
+    /// A line, the headers or the body is larger than the limit.
+    TooLarge(String),
+    /// Something this library does not do (a scheme other than http and https, an upgrade).
+    Unsupported(String),
+    /// More redirects than allowed, or a redirect loop.
+    TooManyRedirects(String),
+    /// A URL that cannot be read.
+    BadUrl(String)
+}
+
+export fun describeError(error: HttpError): String {
+    return match (error) {
+        HttpError.Network(what) => what,
+        HttpError.TimedOut(what) => "${what}: timed out",
+        HttpError.Malformed(what) => "malformed HTTP: ${what}",
+        HttpError.TooLarge(what) => "too large: ${what}",
+        HttpError.Unsupported(what) => "not supported: ${what}",
+        HttpError.TooManyRedirects(what) => "too many redirects: ${what}",
+        HttpError.BadUrl(what) => "not a URL: ${what}"
+    };
+}
+
+/// The HttpError of a network failure.
+export fun fromNetError(error: NetError): HttpError {
+    return match (error) {
+        NetError.TimedOut(what) => HttpError.TimedOut(what),
+        _ => HttpError.Network(network.describeError(error))
+    };
+}
+
+// canon.net's results as HttpError ones (a match arm cannot `return`, and `?` does not convert).
+
+fun secure(result: Result<Bool, NetError>): Result<Bool, HttpError> {
+    return match (result) {
+        Ok(finished) => Ok(finished),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun httpOnly(): List<String> {
+    List<String> names = [];
+    names.add("http/1.1");
+    return names;
+}
+
+fun done(result: Result<Void, NetError>): Result<Bool, HttpError> {
+    return match (result) {
+        Ok(nothing) => Ok(true),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun bytesOf(result: Result<List<UInt8>, NetError>): Result<List<UInt8>, HttpError> {
+    return match (result) {
+        Ok(bytes) => Ok(bytes),
+        Err(error) => match (error) {
+            NetError.Closed(what) => Err(HttpError.Malformed("the connection ended inside the body")),
+            _ => Err(fromNetError(error))
+        }
+    };
+}
+
+fun streamOf(result: Result<TcpStream, NetError>): Result<TcpStream, HttpError> {
+    return match (result) {
+        Ok(stream) => Ok(stream),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun lineOf(result: Result<List<UInt8>?, NetError>, limit: Int): Result<List<UInt8>?, HttpError> {
+    return match (result) {
+        Ok(line) => Ok(line),
+        Err(error) => match (error) {
+            NetError.Invalid(what) => Err(HttpError.TooLarge("a line longer than ${limit} bytes")),
+            _ => Err(fromNetError(error))
+        }
+    };
+}
+
+// ------------------------------------------------------------------------------------------------ fields
+
+/// Ordered name and value pairs: the headers of a message (names compared without case) or the parameters of a
+/// query string or a route (names compared exactly). A name may come several times.
+export class Fields {
+    var names: List<String> = [];
+    var values: List<String> = [];
+    var ignoreCase: Bool = true;
+
+    /// Empty headers: names compared without case.
+    static fun headers(): Fields {
+        return Fields();
+    }
+
+    /// Empty parameters: names compared exactly.
+    static fun parameters(): Fields {
+        var fields = Fields();
+        fields.ignoreCase = false;
+        return fields;
+    }
+
+    fun same(a: String, b: String): Bool {
+        return if (this.ignoreCase) a.toLower() == b.toLower() else a == b;
+    }
+
+    fun length(): Int {
+        return this.names.length;
+    }
+
+    /// The first value of `name`, or null.
+    fun get(name: String): String? {
+        for (i in 0..this.names.length) {
+            if (this.same(this.names[i], name)) {
+                return this.values[i];
+            }
+        }
+        return null;
+    }
+
+    /// Every value of `name`, in order.
+    fun getAll(name: String): List<String> {
+        List<String> found = [];
+        for (i in 0..this.names.length) {
+            if (this.same(this.names[i], name)) {
+                found.add(this.values[i]);
+            }
+        }
+        return found;
+    }
+
+    fun has(name: String): Bool {
+        return this.get(name) != null;
+    }
+
+    /// Adds a pair, after those of the same name; the fields, to chain.
+    fun add(name: String, value: String): Fields {
+        this.names.add(name);
+        this.values.add(value);
+        return this;
+    }
+
+    /// Replaces every value of `name` by this one (added when absent); the fields, to chain.
+    fun set(name: String, value: String): Fields {
+        this.remove(name);
+        return this.add(name, value);
+    }
+
+    /// Removes every pair of `name`.
+    fun remove(name: String) {
+        List<String> names = [];
+        List<String> values = [];
+        for (i in 0..this.names.length) {
+            if (!this.same(this.names[i], name)) {
+                names.add(this.names[i]);
+                values.add(this.values[i]);
+            }
+        }
+        this.names = names;
+        this.values = values;
+    }
+
+    /// Whether a comma-separated header holds `token` (`Connection: keep-alive, Upgrade` holds `upgrade`).
+    fun hasToken(name: String, token: String): Bool {
+        for (value in this.getAll(name)) {
+            for (part in splitOn(value, 44)) {
+                if (part.trim().toLower() == token.toLower()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    fun toString(): String {
+        String text = "";
+        for (i in 0..this.names.length) {
+            text = text + this.names[i] + ": " + this.values[i] + "\n";
+        }
+        return text;
+    }
+}
+
+fun splitOn(text: String, separator: Int): List<String> {
+    List<String> parts = [];
+    List<UInt8> bytes = toUtf8(text);
+    Int start = 0;
+    for (i in 0..bytes.length) {
+        if (bytes[i] == separator) {
+            parts.add(fromUtf8(bytes[start:i]));
+            start = i + 1;
+        }
+    }
+    parts.add(fromUtf8(bytes[start:bytes.length]));
+    return parts;
+}
+
+// --------------------------------------------------------------------------------------------------- URLs
+
+/// A URL: `scheme://user@host:port/path?query#fragment`, its parts as written (the path and query still
+/// percent-encoded).
+export class Url {
+    var scheme: String = "";
+    var user: String = "";
+    var host: String = "";
+    /// The port written, or -1 (see [`effectivePort`]).
+    var port: Int;
+    var path: String = "/";
+    var query: String = "";
+    var fragment: String = "";
+    var hasQuery: Bool = false;
+    var hasFragment: Bool = false;
+
+    init() {
+        this.port = -1;
+    }
+
+    /// Reads an absolute URL (`http://…`, `https://…`, any scheme with an authority).
+    static fun parse(text: String): Result<Url, HttpError> {
+        String rest = text.trim();
+        Int colon = rest.indexOf("://");
+        if (colon <= 0) {
+            return Err(HttpError.BadUrl("'${text}' has no scheme"));
+        }
+        var url = Url();
+        url.scheme = rest.substring(0, colon).toLower();
+        Int initial = toUtf8(url.scheme)[0];
+        if (initial < 97 || initial > 122) {
+            return Err(HttpError.BadUrl("'${text}': a scheme starts with a letter"));
+        }
+        for (byte in toUtf8(url.scheme)) {
+            Bool ok = (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || byte == 43 || byte == 45 || byte == 46;
+            if (!ok) {
+                return Err(HttpError.BadUrl("'${text}': the scheme '${url.scheme}'"));
+            }
+        }
+        rest = rest.substring(colon + 3, rest.length - colon - 3);
+        Int hash = rest.indexOf("#");
+        if (hash >= 0) {
+            url.fragment = rest.substring(hash + 1, rest.length - hash - 1);
+            url.hasFragment = true;
+            rest = rest.substring(0, hash);
+        }
+        Int question = rest.indexOf("?");
+        if (question >= 0) {
+            url.query = rest.substring(question + 1, rest.length - question - 1);
+            url.hasQuery = true;
+            rest = rest.substring(0, question);
+        }
+        Int slash = rest.indexOf("/");
+        String authority = rest;
+        if (slash >= 0) {
+            authority = rest.substring(0, slash);
+            url.path = rest.substring(slash, rest.length - slash);
+        }
+        Int at = authority.indexOf("@");
+        if (at >= 0) {
+            url.user = authority.substring(0, at);
+            authority = authority.substring(at + 1, authority.length - at - 1);
+        }
+        String portText = "";
+        if (authority.startsWith("[")) {
+            Int close = authority.indexOf("]");
+            if (close < 0) {
+                return Err(HttpError.BadUrl("'${text}': an unclosed '['"));
+            }
+            url.host = authority.substring(0, close + 1);
+            String after = authority.substring(close + 1, authority.length - close - 1);
+            if (after != "") {
+                if (!after.startsWith(":")) {
+                    return Err(HttpError.BadUrl("'${text}': text after the host"));
+                }
+                portText = after.substring(1, after.length - 1);
+            }
+        } else {
+            Int portColon = authority.indexOf(":");
+            if (portColon >= 0) {
+                url.host = authority.substring(0, portColon);
+                portText = authority.substring(portColon + 1, authority.length - portColon - 1);
+            } else {
+                url.host = authority;
+            }
+        }
+        url.host = url.host.toLower();
+        if (url.host == "") {
+            return Err(HttpError.BadUrl("'${text}' has no host"));
+        }
+        if (portText != "") {
+            List<UInt8> digits = toUtf8(portText);
+            Int port = 0;
+            for (d in digits) {
+                if (d < 48 || d > 57 || port > 65535) {
+                    return Err(HttpError.BadUrl("'${text}': the port '${portText}'"));
+                }
+                port = port * 10 + (d - 48);
+            }
+            if (port > 65535) {
+                return Err(HttpError.BadUrl("'${text}': the port '${portText}'"));
+            }
+            url.port = port;
+        }
+        return Ok(url);
+    }
+
+    /// The port written, else the scheme's (80 for http, 443 for https, -1 for others).
+    fun effectivePort(): Int {
+        if (this.port >= 0) {
+            return this.port;
+        }
+        if (this.scheme == "http" || this.scheme == "ws") {
+            return 80;
+        }
+        if (this.scheme == "https" || this.scheme == "wss") {
+            return 443;
+        }
+        return -1;
+    }
+
+    /// The host without the brackets of an IPv6 address, for connecting.
+    fun hostName(): String {
+        if (this.host.startsWith("[") && this.host.endsWith("]")) {
+            return this.host.substring(1, this.host.length - 2);
+        }
+        return this.host;
+    }
+
+    /// `host` or `host:port` when the port is not the scheme's: the `Host` header.
+    fun authority(): String {
+        Int scheme = if (this.scheme == "https" || this.scheme == "wss") 443 else 80;
+        if (this.port >= 0 && this.port != scheme) {
+            return "${this.host}:${this.port}";
+        }
+        return this.host;
+    }
+
+    /// The path and the query: what a request line asks for.
+    fun target(): String {
+        String path = if (this.path == "") "/" else this.path;
+        return if (this.hasQuery) path + "?" + this.query else path;
+    }
+
+    /// The query's parameters, decoded.
+    fun queryParameters(): Fields {
+        return parseQuery(this.query);
+    }
+
+    /// The URL `reference` points to from this one (RFC 3986 §5.2): an absolute URL, `//host/…`, `/path`, a
+    /// relative path (dot segments resolved), `?query` or `#fragment`.
+    fun resolve(reference: String): Result<Url, HttpError> {
+        if (reference.contains("://")) {
+            return Url.parse(reference);
+        }
+        if (reference.startsWith("//")) {
+            return Url.parse(this.scheme + ":" + reference);
+        }
+        var url = Url();
+        url.scheme = this.scheme;
+        url.user = this.user;
+        url.host = this.host;
+        url.port = this.port;
+        String rest = reference;
+        Int hash = rest.indexOf("#");
+        if (hash >= 0) {
+            url.fragment = rest.substring(hash + 1, rest.length - hash - 1);
+            url.hasFragment = true;
+            rest = rest.substring(0, hash);
+        }
+        Int question = rest.indexOf("?");
+        String path = rest;
+        if (question >= 0) {
+            url.query = rest.substring(question + 1, rest.length - question - 1);
+            url.hasQuery = true;
+            path = rest.substring(0, question);
+        }
+        if (path == "") {
+            url.path = this.path;
+            if (question < 0) {
+                url.query = this.query;
+                url.hasQuery = this.hasQuery;
+            }
+        } else if (path.startsWith("/")) {
+            url.path = removeDotSegments(path);
+        } else {
+            Int last = lastSlash(this.path);
+            String base = if (last >= 0) this.path.substring(0, last + 1) else "/";
+            url.path = removeDotSegments(base + path);
+        }
+        return Ok(url);
+    }
+
+    fun toString(): String {
+        String text = this.scheme + "://";
+        if (this.user != "") {
+            text = text + this.user + "@";
+        }
+        text = text + this.host;
+        if (this.port >= 0) {
+            text = text + ":" + str(this.port);
+        }
+        text = text + this.target();
+        if (this.hasFragment) {
+            text = text + "#" + this.fragment;
+        }
+        return text;
+    }
+}
+
+fun lastSlash(text: String): Int {
+    List<UInt8> bytes = toUtf8(text);
+    Int at = bytes.length - 1;
+    while (at >= 0 && bytes[at] != 47) {
+        at = at - 1;
+    }
+    return at;
+}
+
+/// `/a/b/../c/./d` → `/a/c/d`.
+fun removeDotSegments(path: String): String {
+    List<String> out = [];
+    List<String> segments = splitOn(path, 47);
+    for (i in 0..segments.length) {
+        String segment = segments[i];
+        Bool last = i == segments.length - 1;
+        if (segment == "..") {
+            if (out.length > 1) {
+                out.pop();
+            }
+            if (last) {
+                out.add("");
+            }
+        } else if (segment == ".") {
+            if (last) {
+                out.add("");
+            }
+        } else {
+            out.add(segment);
+        }
+    }
+    String text = "";
+    for (i in 0..out.length) {
+        if (i > 0) {
+            text = text + "/";
+        }
+        text = text + out[i];
+    }
+    return if (text.startsWith("/")) text else "/" + text;
+}
+
+/// The text with every byte outside `A-Z a-z 0-9 - . _ ~` written `%XX` (in a query value, a space is `%20`).
+export fun percentEncode(text: String): String {
+    String digits = "0123456789ABCDEF";
+    List<UInt8> out = [];
+    for (byte in toUtf8(text)) {
+        Bool plain = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) ||
+            byte == 45 || byte == 46 || byte == 95 || byte == 126;
+        if (plain) {
+            out.add(byte);
+        } else {
+            for (b in toUtf8("%" + digits.substring(byte / 16, 1) + digits.substring(byte % 16, 1))) {
+                out.add(b);
+            }
+        }
+    }
+    return fromUtf8(out);
+}
+
+/// `%XX` sequences decoded (and `+` as a space when `plusIsSpace`, as in a form); a `%` not followed by two hex
+/// digits is kept.
+export fun percentDecode(text: String, plusIsSpace: Bool = false): String {
+    List<UInt8> bytes = toUtf8(text);
+    List<UInt8> out = [];
+    Int i = 0;
+    while (i < bytes.length) {
+        Int byte = bytes[i];
+        if (byte == 37 && i + 2 < bytes.length && hexValue(bytes[i + 1]) >= 0 && hexValue(bytes[i + 2]) >= 0) {
+            UInt8 decoded = hexValue(bytes[i + 1]) * 16 + hexValue(bytes[i + 2]);
+            out.add(decoded);
+            i = i + 3;
+        } else {
+            if (byte == 43 && plusIsSpace) {
+                UInt8 space = 32;
+                out.add(space);
+            } else {
+                out.add(bytes[i]);
+            }
+            i = i + 1;
+        }
+    }
+    return fromUtf8(out);
+}
+
+fun hexValue(byte: Int): Int {
+    if (byte >= 48 && byte <= 57) {
+        return byte - 48;
+    }
+    if (byte >= 97 && byte <= 102) {
+        return byte - 87;
+    }
+    if (byte >= 65 && byte <= 70) {
+        return byte - 55;
+    }
+    return -1;
+}
+
+/// The parameters of a query string or a form body (`a=1&b=x+y&c`), decoded.
+export fun parseQuery(query: String): Fields {
+    Fields fields = Fields.parameters();
+    if (query == "") {
+        return fields;
+    }
+    for (pair in splitOn(query, 38)) {
+        if (pair == "") {
+            continue;
+        }
+        Int equals = pair.indexOf("=");
+        if (equals < 0) {
+            fields.add(percentDecode(pair, true), "");
+        } else {
+            fields.add(percentDecode(pair.substring(0, equals), true),
+                percentDecode(pair.substring(equals + 1, pair.length - equals - 1), true));
+        }
+    }
+    return fields;
+}
+
+/// A query string from parameters, each name and value encoded.
+export fun formatQuery(parameters: Fields): String {
+    String text = "";
+    for (i in 0..parameters.names.length) {
+        if (i > 0) {
+            text = text + "&";
+        }
+        text = text + percentEncode(parameters.names[i]) + "=" + percentEncode(parameters.values[i]);
+    }
+    return text;
+}
+
+// ----------------------------------------------------------------------------------------------- messages
+
+/// An HTTP request.
+export class Request {
+    var method: String = "GET";
+    /// What the request line asks for: a path and a query (`/frogs?color=green`).
+    var target: String = "/";
+    var version: String = "HTTP/1.1";
+    var headers: Fields;
+    var body: List<UInt8> = [];
+    /// Set by a router: the values of the pattern's `{names}`.
+    var params: Fields;
+
+    init() {
+        this.headers = Fields.headers();
+        this.params = Fields.parameters();
+    }
+
+    /// A request for `target` (a path and a query).
+    static fun of(method: String, target: String): Request {
+        var request = Request();
+        request.method = method.toUpper();
+        request.target = target;
+        return request;
+    }
+
+    /// The path of the target, without its query, percent-decoded.
+    fun path(): String {
+        Int question = this.target.indexOf("?");
+        String raw = if (question >= 0) this.target.substring(0, question) else this.target;
+        return percentDecode(raw, false);
+    }
+
+    /// The query's parameters, decoded.
+    fun query(): Fields {
+        Int question = this.target.indexOf("?");
+        if (question < 0) {
+            return Fields.parameters();
+        }
+        return parseQuery(this.target.substring(question + 1, this.target.length - question - 1));
+    }
+
+    /// The body as UTF-8 text.
+    fun text(): String {
+        return fromUtf8(this.body);
+    }
+
+    /// The fields of a form body (`application/x-www-form-urlencoded`).
+    fun form(): Fields {
+        return parseQuery(this.text());
+    }
+
+    /// Sets a text body and its `Content-Type`; the request, to chain.
+    fun withText(text: String, contentType: String = "text/plain; charset=utf-8"): Request {
+        this.body = toUtf8(text);
+        this.headers.set("Content-Type", contentType);
+        return this;
+    }
+
+    /// Sets a header; the request, to chain.
+    fun withHeader(name: String, value: String): Request {
+        this.headers.set(name, value);
+        return this;
+    }
+}
+
+/// An HTTP response.
+export class Response {
+    var status: Int = 200;
+    var reason: String = "OK";
+    var version: String = "HTTP/1.1";
+    var headers: Fields;
+    var body: List<UInt8> = [];
+    /// For a client: the URL it came from, after redirects.
+    var url: String = "";
+
+    init() {
+        this.headers = Fields.headers();
+    }
+
+    /// A response with this status and its usual reason.
+    static fun of(status: Int): Response {
+        var response = Response();
+        response.status = status;
+        response.reason = reasonPhrase(status);
+        return response;
+    }
+
+    /// Sets the status (and its usual reason); the response, to chain.
+    fun withStatus(status: Int): Response {
+        this.status = status;
+        this.reason = reasonPhrase(status);
+        return this;
+    }
+
+    /// Sets a header; the response, to chain.
+    fun withHeader(name: String, value: String): Response {
+        this.headers.set(name, value);
+        return this;
+    }
+
+    /// A text body, `text/plain; charset=utf-8`.
+    fun setText(text: String): Response {
+        return this.setBytes(toUtf8(text), "text/plain; charset=utf-8");
+    }
+
+    /// An HTML body.
+    fun setHtml(html: String): Response {
+        return this.setBytes(toUtf8(html), "text/html; charset=utf-8");
+    }
+
+    /// A JSON body, given as its text (canon.data.json writes it).
+    fun setJson(json: String): Response {
+        return this.setBytes(toUtf8(json), "application/json");
+    }
+
+    fun setBytes(bytes: List<UInt8>, contentType: String): Response {
+        this.body = bytes;
+        this.headers.set("Content-Type", contentType);
+        return this;
+    }
+
+    /// A redirect to `location` (302 unless told).
+    fun redirect(location: String, status: Int = 302): Response {
+        this.withStatus(status);
+        this.headers.set("Location", location);
+        return this;
+    }
+
+    /// The body as UTF-8 text.
+    fun text(): String {
+        return fromUtf8(this.body);
+    }
+
+    /// 200 to 299.
+    fun isSuccess(): Bool {
+        return this.status >= 200 && this.status < 300;
+    }
+
+    fun isRedirect(): Bool {
+        return (this.status == 301 || this.status == 302 || this.status == 303 || this.status == 307 ||
+            this.status == 308) && this.headers.has("Location");
+    }
+}
+
+/// The usual reason phrase of a status code.
+export fun reasonPhrase(status: Int): String {
+    return match (status) {
+        100 => "Continue",
+        101 => "Switching Protocols",
+        200 => "OK",
+        201 => "Created",
+        202 => "Accepted",
+        204 => "No Content",
+        206 => "Partial Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        303 => "See Other",
+        304 => "Not Modified",
+        307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        408 => "Request Timeout",
+        409 => "Conflict",
+        411 => "Length Required",
+        413 => "Content Too Large",
+        414 => "URI Too Long",
+        415 => "Unsupported Media Type",
+        426 => "Upgrade Required",
+        429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
+        501 => "Not Implemented",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        505 => "HTTP Version Not Supported",
+        _ => if (status >= 200 && status < 300) "OK" else if (status >= 400 && status < 500) "Client Error" else if (status >= 500) "Server Error" else ""
+    };
+}
+
+// ------------------------------------------------------------------------------------------ on the wire
+
+/// The bounds a reader keeps to: a line, the number of headers, and a body.
+export class Limits {
+    var lineBytes: Int = 8192;
+    var headerCount: Int = 100;
+    var bodyBytes: Int = 10485760;
+}
+
+fun crlf(): List<UInt8> {
+    List<UInt8> bytes = [];
+    UInt8 lf = 10;
+    bytes.add(lf);
+    return bytes;
+}
+
+/// One line of the head: without its CRLF (a lone LF is accepted, as RFC 9112 allows).
+fun headLine(stream: TcpStream, limits: Limits): Result<String?, HttpError> {
+    List<UInt8>? line = lineOf(stream.readUntil(crlf(), limits.lineBytes), limits.lineBytes)?;
+    if (line == null) {
+        return Ok(null);
+    }
+    List<UInt8> bytes = line;
+    if (bytes.length > 0 && bytes[bytes.length - 1] == 13) {
+        bytes = bytes[0:(bytes.length - 1)];
+    }
+    return Ok(fromUtf8(bytes));
+}
+
+/// The header lines up to the empty one.
+fun readFields(stream: TcpStream, limits: Limits, fields: Fields): Result<Bool, HttpError> {
+    while (true) {
+        String? next = headLine(stream, limits)?;
+        if (next == null) {
+            return Err(HttpError.Malformed("the connection ended inside the headers"));
+        }
+        String line = next;
+        if (line == "") {
+            return Ok(true);
+        }
+        if (line.startsWith(" ") || line.startsWith("\t")) {
+            return Err(HttpError.Malformed("a folded header line"));
+        }
+        Int colon = line.indexOf(":");
+        if (colon <= 0) {
+            return Err(HttpError.Malformed("a header line without a name and ':'"));
+        }
+        String name = line.substring(0, colon);
+        if (!isToken(name)) {
+            return Err(HttpError.Malformed("the header name '${name}'"));
+        }
+        if (fields.length() >= limits.headerCount) {
+            return Err(HttpError.TooLarge("more than ${limits.headerCount} headers"));
+        }
+        fields.add(name, line.substring(colon + 1, line.length - colon - 1).trim());
+    }
+    return Ok(true);
+}
+
+/// A token of RFC 9110: letters, digits and ``!#$%&'*+-.^_`|~``, at least one.
+fun isToken(text: String): Bool {
+    List<UInt8> bytes = toUtf8(text);
+    if (bytes.length == 0) {
+        return false;
+    }
+    for (b in bytes) {
+        Bool ok = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 33 ||
+            (b >= 35 && b <= 39) || b == 42 || b == 43 || b == 45 || b == 46 || b == 94 || b == 95 || b == 96 ||
+            b == 124 || b == 126;
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// How a body is framed: -2 chunked, -1 to the end of the connection, else its length.
+fun framing(headers: Fields, isRequest: Bool, limits: Limits): Result<Int, HttpError> {
+    List<String> encodings = headers.getAll("Transfer-Encoding");
+    List<String> lengths = headers.getAll("Content-Length");
+    if (encodings.length > 0) {
+        if (lengths.length > 0) {
+            return Err(HttpError.Malformed("both Transfer-Encoding and Content-Length"));
+        }
+        // chunked must be the last coding; no other is decoded here.
+        String last = "";
+        Int count = 0;
+        for (value in encodings) {
+            for (part in splitOn(value, 44)) {
+                String coding = part.trim().toLower();
+                if (coding != "") {
+                    last = coding;
+                    count = count + 1;
+                }
+            }
+        }
+        if (last != "chunked") {
+            return Err(HttpError.Malformed("a Transfer-Encoding that does not end with chunked"));
+        }
+        if (count > 1) {
+            return Err(HttpError.Unsupported("a transfer coding other than chunked"));
+        }
+        return Ok(-2);
+    }
+    if (lengths.length > 0) {
+        Int length = -1;
+        for (value in lengths) {
+            for (part in splitOn(value, 44)) {
+                Int parsed = decimal(part.trim());
+                if (parsed < 0) {
+                    return Err(HttpError.Malformed("the Content-Length '${value}'"));
+                }
+                if (length >= 0 && parsed != length) {
+                    return Err(HttpError.Malformed("two different Content-Length values"));
+                }
+                length = parsed;
+            }
+        }
+        if (length > limits.bodyBytes) {
+            return Err(HttpError.TooLarge("a body of ${length} bytes (the limit is ${limits.bodyBytes})"));
+        }
+        return Ok(length);
+    }
+    return Ok(if (isRequest) 0 else -1);
+}
+
+/// A decimal number of at most 18 digits, or -1.
+fun decimal(text: String): Int {
+    List<UInt8> bytes = toUtf8(text);
+    if (bytes.length == 0 || bytes.length > 18) {
+        return -1;
+    }
+    Int value = 0;
+    for (b in bytes) {
+        if (b < 48 || b > 57) {
+            return -1;
+        }
+        value = value * 10 + (b - 48);
+    }
+    return value;
+}
+
+fun readBody(stream: TcpStream, length: Int, limits: Limits): Result<List<UInt8>, HttpError> {
+    if (length == -2) {
+        return readChunked(stream, limits);
+    }
+    if (length == -1) {
+        List<UInt8> rest = bytesOf(stream.readAll())?;
+        if (rest.length > limits.bodyBytes) {
+            return Err(HttpError.TooLarge("a body over ${limits.bodyBytes} bytes"));
+        }
+        return Ok(rest);
+    }
+    if (length == 0) {
+        List<UInt8> none = [];
+        return Ok(none);
+    }
+    return bytesOf(stream.readExact(length));
+}
+
+fun readChunked(stream: TcpStream, limits: Limits): Result<List<UInt8>, HttpError> {
+    List<UInt8> body = [];
+    while (true) {
+        String? sizeLine = headLine(stream, limits)?;
+        if (sizeLine == null) {
+            return Err(HttpError.Malformed("the connection ended inside a chunked body"));
+        }
+        String line = sizeLine;
+        Int semicolon = line.indexOf(";");
+        String digits = (if (semicolon >= 0) line.substring(0, semicolon) else line).trim();
+        List<UInt8> hex = toUtf8(digits);
+        if (hex.length == 0 || hex.length > 15) {
+            return Err(HttpError.Malformed("the chunk size '${line}'"));
+        }
+        Int size = 0;
+        for (h in hex) {
+            Int digit = hexValue(h);
+            if (digit < 0) {
+                return Err(HttpError.Malformed("the chunk size '${line}'"));
+            }
+            size = size * 16 + digit;
+        }
+        if (size == 0) {
+            // Trailers, up to the empty line; they are not kept.
+            Fields trailers = Fields.headers();
+            Bool step1 = readFields(stream, limits, trailers)?;
+            return Ok(body);
+        }
+        if (body.length + size > limits.bodyBytes) {
+            return Err(HttpError.TooLarge("a body over ${limits.bodyBytes} bytes"));
+        }
+        List<UInt8> chunk = bytesOf(stream.readExact(size))?;
+        for (b in chunk) {
+            body.add(b);
+        }
+        String? end = headLine(stream, limits)?;
+        if (end == null || end != "") {
+            return Err(HttpError.Malformed("a chunk not followed by CRLF"));
+        }
+    }
+    return Ok(body);
+}
+
+/// The next request on a connection; null when the client closed it before sending one.
+export fun readRequest(stream: TcpStream, bounds: Limits? = null): Result<Request?, HttpError> {
+    Limits limits = bounds ?? Limits();
+    String? first = headLine(stream, limits)?;
+    // A client may send empty lines before a request (RFC 9112 §2.2).
+    while (first != null && first == "") {
+        first = headLine(stream, limits)?;
+    }
+    if (first == null) {
+        return Ok(null);
+    }
+    List<String> parts = splitOn(first ?? "", 32);
+    if (parts.length != 3 || !isToken(parts[0]) || parts[1] == "") {
+        return Err(HttpError.Malformed("the request line '${first ?? ""}'"));
+    }
+    if (parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0") {
+        return Err(HttpError.Unsupported("the version '${parts[2]}'"));
+    }
+    var request = Request();
+    request.method = parts[0];
+    request.target = parts[1];
+    request.version = parts[2];
+    Bool step2 = readFields(stream, limits, request.headers)?;
+    if (request.version == "HTTP/1.1" && !request.headers.has("Host")) {
+        return Err(HttpError.Malformed("an HTTP/1.1 request without Host"));
+    }
+    Int length = framing(request.headers, true, limits)?;
+    List<UInt8> body = readBody(stream, length, limits)?;
+    request.body = body;
+    return Ok(request);
+}
+
+/// The response to a request with `method` (a `HEAD` response has no body).
+export fun readResponse(stream: TcpStream, method: String = "GET", bounds: Limits? = null): Result<Response, HttpError> {
+    Limits limits = bounds ?? Limits();
+    String? first = headLine(stream, limits)?;
+    if (first == null) {
+        return Err(HttpError.Malformed("the connection ended before a response"));
+    }
+    String line = first;
+    if (!line.startsWith("HTTP/1.")) {
+        return Err(HttpError.Malformed("the status line '${line}'"));
+    }
+    List<String> parts = splitOn(line, 32);
+    Int status = if (parts.length >= 2 && toUtf8(parts[1]).length == 3) decimal(parts[1]) else -1;
+    if (status < 100 || status > 999) {
+        return Err(HttpError.Malformed("the status line '${line}'"));
+    }
+    var response = Response();
+    response.version = parts[0];
+    response.status = status;
+    Int reasonStart = parts[0].length + parts[1].length + 2;
+    response.reason = if (reasonStart < line.length) line.substring(reasonStart, line.length - reasonStart) else "";
+    Bool read = readFields(stream, limits, response.headers)?;
+    // An interim response (100 Continue, 103 Early Hints) is skipped; 101 ends the HTTP exchange.
+    if (status >= 100 && status < 200 && status != 101) {
+        return readResponse(stream, method, limits);
+    }
+    if (method.toUpper() == "HEAD" || status == 101 || status == 204 || status == 304) {
+        return Ok(response);
+    }
+    Int length = framing(response.headers, false, limits)?;
+    List<UInt8> body = readBody(stream, length, limits)?;
+    response.body = body;
+    return Ok(response);
+}
+
+fun headText(first: String, headers: Fields): String {
+    var text = StringBuilder();
+    text.append(first).append("\r\n");
+    for (i in 0..headers.names.length) {
+        text.append(headers.names[i]).append(": ").append(headers.values[i]).append("\r\n");
+    }
+    text.append("\r\n");
+    return text.toString();
+}
+
+fun checkFields(headers: Fields): Result<Bool, HttpError> {
+    for (i in 0..headers.names.length) {
+        if (!isToken(headers.names[i])) {
+            return Err(HttpError.Malformed("the header name '${headers.names[i]}'"));
+        }
+        if (headers.values[i].contains("\n") || headers.values[i].contains("\r")) {
+            return Err(HttpError.Malformed("a line break in the value of '${headers.names[i]}'"));
+        }
+    }
+    return Ok(true);
+}
+
+fun send(stream: TcpStream, head: String, body: List<UInt8>): Result<Bool, HttpError> {
+    List<UInt8> bytes = toUtf8(head);
+    for (b in body) {
+        bytes.add(b);
+    }
+    return done(stream.write(bytes));
+}
+
+/// Writes a request, with a `Content-Length` for its body (any `Transfer-Encoding` given is removed: the body
+/// is whole).
+export fun writeRequest(stream: TcpStream, request: Request): Result<Bool, HttpError> {
+    if (!isToken(request.method) || request.target == "" || request.target.contains(" ")) {
+        return Err(HttpError.Malformed("the request line '${request.method} ${request.target}'"));
+    }
+    request.headers.remove("Transfer-Encoding");
+    if (request.body.length > 0 || request.method == "POST" || request.method == "PUT" || request.method == "PATCH") {
+        request.headers.set("Content-Length", str(request.body.length));
+    } else {
+        request.headers.remove("Content-Length");
+    }
+    Bool step4 = checkFields(request.headers)?;
+    return send(stream, headText("${request.method} ${request.target} ${request.version}", request.headers), request.body);
+}
+
+/// Writes a response, with a `Content-Length` (none for 1xx, 204 and 304; for `HEAD`, the length without the
+/// body).
+export fun writeResponse(stream: TcpStream, response: Response, method: String = "GET"): Result<Bool, HttpError> {
+    response.headers.remove("Transfer-Encoding");
+    Bool bodiless = (response.status >= 100 && response.status < 200) || response.status == 204 || response.status == 304;
+    if (bodiless) {
+        response.headers.remove("Content-Length");
+    } else {
+        response.headers.set("Content-Length", str(response.body.length));
+    }
+    Bool step5 = checkFields(response.headers)?;
+    String reason = if (response.reason == "") reasonPhrase(response.status) else response.reason;
+    List<UInt8> body = if (bodiless || method.toUpper() == "HEAD") toUtf8("") else response.body;
+    return send(stream, headText("${response.version} ${response.status} ${reason}", response.headers), body);
+}
+
+// ------------------------------------------------------------------------------------------------- client
+
+/// An HTTP client: one connection per request (`Connection: close`), redirects followed.
+export class Client {
+    /// For connecting, then for each read and write, in milliseconds (0: none).
+    var timeoutMs: Int = 30000;
+    /// Redirects followed before [`HttpError.TooManyRedirects`]; 0 hands the redirect back.
+    var maxRedirects: Int = 10;
+    var userAgent: String = "froglet-canon-http/0.1";
+    var limits: Limits;
+    /// For `https`: PEM certificates to trust instead of the Mozilla roots (a private CA); empty for those.
+    var rootsPem: String = "";
+
+    init() {
+        this.limits = Limits();
+    }
+
+    /// `GET url`.
+    fun get(url: String): Result<Response, HttpError> {
+        return this.send("GET", url, Fields.headers(), toUtf8(""));
+    }
+
+    /// `POST url` with a body and its type.
+    fun post(url: String, body: String, contentType: String = "text/plain; charset=utf-8"): Result<Response, HttpError> {
+        Fields headers = Fields.headers();
+        headers.set("Content-Type", contentType);
+        return this.send("POST", url, headers, toUtf8(body));
+    }
+
+    /// Any request: the method, the URL, headers to add and the body.
+    fun send(method: String, url: String, headers: Fields, body: List<UInt8>): Result<Response, HttpError> {
+        Url current = Url.parse(url)?;
+        String verb = method.toUpper();
+        List<UInt8> payload = body;
+        List<String> seen = [];
+        for (hop in 0..(this.maxRedirects + 1)) {
+            if (current.scheme != "http" && current.scheme != "https") {
+                return Err(HttpError.Unsupported("the scheme '${current.scheme}' (http and https only)"));
+            }
+            seen.add(current.toString());
+            Request request = this.prepare(verb, current, headers, payload);
+            Response response = this.fetch(current, request)?;
+            response.url = current.toString();
+            if (!response.isRedirect() || this.maxRedirects == 0) {
+                return Ok(response);
+            }
+            if (hop == this.maxRedirects) {
+                return Err(HttpError.TooManyRedirects("more than ${this.maxRedirects} from ${url}"));
+            }
+            Url next = current.resolve(response.headers.get("Location") ?? "")?;
+            if (seen.contains(next.toString())) {
+                return Err(HttpError.TooManyRedirects("a loop back to ${next.toString()}"));
+            }
+            // 303 always, and 301 and 302 after a POST, go on with a GET (as browsers do); 307 and 308 keep it.
+            if (response.status == 303 || ((response.status == 301 || response.status == 302) && verb == "POST")) {
+                verb = if (verb == "HEAD") "HEAD" else "GET";
+                payload = toUtf8("");
+                headers.remove("Content-Type");
+            }
+            // Credentials do not follow a redirect to another host, nor from https down to http.
+            if (next.authority() != current.authority() || next.scheme != current.scheme) {
+                headers.remove("Authorization");
+                headers.remove("Cookie");
+            }
+            current = next;
+        }
+        return Err(HttpError.TooManyRedirects(url));
+    }
+
+    fun prepare(method: String, url: Url, headers: Fields, body: List<UInt8>): Request {
+        Request request = Request.of(method, url.target());
+        request.headers.set("Host", url.authority());
+        request.headers.set("User-Agent", this.userAgent);
+        request.headers.set("Accept", "*/*");
+        request.headers.set("Connection", "close");
+        for (i in 0..headers.names.length) {
+            request.headers.set(headers.names[i], headers.values[i]);
+        }
+        request.body = body;
+        return request;
+    }
+
+    /// One exchange on a new connection.
+    fun fetch(url: Url, request: Request): Result<Response, HttpError> {
+        TcpStream stream = streamOf(TcpStream.connect(url.hostName(), url.effectivePort(), this.timeoutMs))?;
+        using var connection = stream {
+            if (url.scheme == "https") {
+                Bool timed = done(connection.setTimeouts(this.timeoutMs, this.timeoutMs))?;
+                Bool secured = secure(connection.startTls(url.hostName(), this.rootsPem, httpOnly(), true))?;
+            }
+            return this.exchange(connection, request);
+        }
+    }
+
+    /// Sends `request` on an open connection and reads the response.
+    fun exchange(stream: TcpStream, request: Request): Result<Response, HttpError> {
+        Bool step6 = done(stream.setTimeouts(this.timeoutMs, this.timeoutMs))?;
+        writeRequest(stream, request)?;
+        return readResponse(stream, request.method, this.limits);
+    }
+}

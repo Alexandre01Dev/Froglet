@@ -1,0 +1,199 @@
+/// canon.math.bits — bitwise operations on unsigned 32-bit words and on bytes, written with arithmetic.
+///
+/// Froglet has no `& | ^ << >>` operators yet; these functions stand in for them. A word is an Int from 0 to
+/// 2^32 - 1 (results are always in that range; arguments outside it are taken modulo 2^32). The free functions
+/// go bit by bit; a [`Bits`] object builds 16 × 16 tables once and works four bits at a time, about six times
+/// faster: hash functions and masks use one.
+///
+/// ```froglet
+/// import canon.math.bits.{xor32, rotl32, Bits};
+///
+/// print(xor32(61680, 4080), rotl32(2147483648, 1));   // 65280 1
+/// var bits = Bits();
+/// print(bits.and32(4294967295, 255), bits.xor8(170, 255));   // 255 85
+/// ```
+
+/// 2^32.
+fun word(): Int {
+    return 4294967296;
+}
+
+fun wrap(value: Int): Int {
+    Int m = value % 4294967296;
+    return if (m < 0) m + 4294967296 else m;
+}
+
+/// The bits set in both.
+export fun and32(a: Int, b: Int): Int {
+    return combine(wrap(a), wrap(b), 0);
+}
+
+/// The bits set in either.
+export fun or32(a: Int, b: Int): Int {
+    return combine(wrap(a), wrap(b), 1);
+}
+
+/// The bits set in one only.
+export fun xor32(a: Int, b: Int): Int {
+    return combine(wrap(a), wrap(b), 2);
+}
+
+/// Every bit flipped.
+export fun not32(a: Int): Int {
+    return 4294967295 - wrap(a);
+}
+
+/// Shifted left by `count` (0 to 31), the bits past 32 dropped.
+export fun shl32(a: Int, count: Int): Int {
+    return wrap(wrap(a) * powerOfTwo(count % 32));
+}
+
+/// Shifted right by `count` (0 to 31), zeros coming in.
+export fun shr32(a: Int, count: Int): Int {
+    return wrap(a) / powerOfTwo(count % 32);
+}
+
+/// Rotated left by `count` bits.
+export fun rotl32(a: Int, count: Int): Int {
+    Int n = count % 32;
+    Int value = wrap(a);
+    Int p = powerOfTwo(n);
+    Int high = value / powerOfTwo(32 - n);
+    return wrap(value * p) + high;
+}
+
+/// Rotated right by `count` bits.
+export fun rotr32(a: Int, count: Int): Int {
+    return rotl32(a, 32 - count % 32);
+}
+
+/// The sum modulo 2^32.
+export fun add32(a: Int, b: Int): Int {
+    return wrap(a + b);
+}
+
+/// The number of bits set.
+export fun popCount32(a: Int): Int {
+    Int value = wrap(a);
+    Int count = 0;
+    while (value > 0) {
+        count = count + value % 2;
+        value = value / 2;
+    }
+    return count;
+}
+
+/// 2^n for n from 0 to 62.
+export fun powerOfTwo(n: Int): Int {
+    Int value = 1;
+    for (i in 0..n) {
+        value = value * 2;
+    }
+    return value;
+}
+
+/// Bit by bit: 0 and, 1 or, 2 xor.
+fun combine(a: Int, b: Int, operation: Int): Int {
+    Int result = 0;
+    Int place = 1;
+    Int x = a;
+    Int y = b;
+    while (x > 0 || y > 0) {
+        Int p = x % 2;
+        Int q = y % 2;
+        Bool set = if (operation == 0) p == 1 && q == 1 else if (operation == 1) p == 1 || q == 1 else p != q;
+        if (set) {
+            result = result + place;
+        }
+        x = x / 2;
+        y = y / 2;
+        place = place * 2;
+    }
+    return result;
+}
+
+/// The bytes of a word, most significant first.
+export fun wordToBytes(value: Int): List<Int> {
+    Int v = wrap(value);
+    return [v / 16777216, (v / 65536) % 256, (v / 256) % 256, v % 256];
+}
+
+/// The word of four bytes, most significant first, from `bytes[at]`.
+export fun bytesToWord(bytes: List<UInt8>, at: Int): Int {
+    Int a = bytes[at];
+    Int b = bytes[at + 1];
+    Int c = bytes[at + 2];
+    Int d = bytes[at + 3];
+    return ((a * 256 + b) * 256 + c) * 256 + d;
+}
+
+/// Bitwise operations through 16 × 16 tables, built once per object.
+export class Bits {
+    var andTable: List<Int> = [];
+    var orTable: List<Int> = [];
+    var xorTable: List<Int> = [];
+
+    init() {
+        for (a in 0..16) {
+            for (b in 0..16) {
+                this.andTable.add(combine(a, b, 0));
+                this.orTable.add(combine(a, b, 1));
+                this.xorTable.add(combine(a, b, 2));
+            }
+        }
+    }
+
+    /// Nibble by nibble through `table`.
+    fun apply(table: List<Int>, a: Int, b: Int): Int {
+        Int x = wrap(a);
+        Int y = wrap(b);
+        Int result = 0;
+        Int place = 1;
+        for (i in 0..8) {
+            result = result + table[(x % 16) * 16 + y % 16] * place;
+            x = x / 16;
+            y = y / 16;
+            place = place * 16;
+        }
+        return result;
+    }
+
+    fun and32(a: Int, b: Int): Int {
+        return this.apply(this.andTable, a, b);
+    }
+
+    fun or32(a: Int, b: Int): Int {
+        return this.apply(this.orTable, a, b);
+    }
+
+    fun xor32(a: Int, b: Int): Int {
+        return this.apply(this.xorTable, a, b);
+    }
+
+    fun not32(a: Int): Int {
+        return 4294967295 - wrap(a);
+    }
+
+    /// The xor of two bytes.
+    fun xor8(a: Int, b: Int): Int {
+        return this.xorTable[(a / 16) * 16 + b / 16] * 16 + this.xorTable[(a % 16) * 16 + b % 16];
+    }
+
+    /// The and of two bytes.
+    fun and8(a: Int, b: Int): Int {
+        return this.andTable[(a / 16) * 16 + b / 16] * 16 + this.andTable[(a % 16) * 16 + b % 16];
+    }
+
+    /// `data` xored with `key`, repeated (a WebSocket mask, a stream cipher's key stream).
+    fun xorBytes(data: List<UInt8>, key: List<UInt8>): List<UInt8> {
+        List<UInt8> out = [];
+        if (key.length == 0) {
+            return data[0:data.length];
+        }
+        for (i in 0..data.length) {
+            UInt8 byte = this.xor8(data[i], key[i % key.length]);
+            out.add(byte);
+        }
+        return out;
+    }
+}

@@ -1,0 +1,363 @@
+/// canon.compress.zip — zip archives (PKWARE APPNOTE 6.3), read and written in Froglet, entries stored or
+/// DEFLATE-compressed.
+///
+/// [`ZipArchive.read`] takes the bytes of an archive and lists its entries from the central directory; [`ZipArchive.extract`]
+/// gives one entry's data, its size bounded and its CRC-32 checked. [`ZipWriter`] builds an archive in memory,
+/// compressing each entry only when that makes it smaller.
+///
+/// ```froglet
+/// import canon.compress.{CompressError};
+/// import canon.compress.zip.{ZipWriter, ZipArchive};
+///
+/// fun pack(): Result<List<String>, CompressError> {
+///     var writer = ZipWriter();
+///     writer.add("notes/frog.txt", toUtf8("ribbit"))?;
+///     ZipArchive archive = ZipArchive.read(writer.finish())?;
+///     return Ok(archive.names());
+/// }
+/// ```
+///
+/// An entry's name is the archive's word, not a safe path: [`safePath`] says whether it stays inside the folder it
+/// is extracted to (no `..`, no absolute path, no drive). Not read: zip64 (archives or entries over 4 GiB or with
+/// more than 65 535 entries), encryption, methods other than stored and DEFLATE, archives split over several files.
+
+import canon.compress.{CompressError, inflate, deflate, Crc32};
+
+/// One entry of an archive, as its central directory describes it.
+export class ZipEntry {
+    var name: String = "";
+    /// 0 stored, 8 DEFLATE.
+    var method: Int = 0;
+    var crc: Int = 0;
+    var compressedSize: Int = 0;
+    var size: Int = 0;
+    /// Where its local header starts.
+    var offset: Int = 0;
+    /// The MS-DOS time and date fields, as stored.
+    var dosTime: Int = 0;
+    var dosDate: Int = 0;
+    var comment: String = "";
+
+    /// Whether it is a folder (its name ends with "/").
+    fun isDirectory(): Bool {
+        return this.name.endsWith("/");
+    }
+
+    /// Its modification time as "YYYY-MM-DDTHH:MM:SS" (local time, as MS-DOS kept it, to two seconds).
+    fun modified(): String {
+        Int year = 1980 + this.dosDate / 512;
+        Int month = (this.dosDate / 32) % 16;
+        Int day = this.dosDate % 32;
+        Int hour = this.dosTime / 2048;
+        Int minute = (this.dosTime / 32) % 64;
+        Int second = (this.dosTime % 32) * 2;
+        return "${year}-${two(month)}-${two(day)}T${two(hour)}:${two(minute)}:${two(second)}";
+    }
+}
+
+fun two(value: Int): String {
+    return if (value < 10) "0${value}" else "${value}";
+}
+
+fun little16(data: List<UInt8>, at: Int): Int {
+    Int b0 = data[at];
+    Int b1 = data[at + 1];
+    return b1 * 256 + b0;
+}
+
+fun little32(data: List<UInt8>, at: Int): Int {
+    return little16(data, at + 2) * 65536 + little16(data, at);
+}
+
+/// The text of a name or comment: UTF-8 (the archive may say so with flag bit 11, and most do without it).
+fun text(data: List<UInt8>, at: Int, length: Int): String {
+    return fromUtf8(data[at:at + length]);
+}
+
+/// The entries of an archive, and its bytes.
+export class ZipArchive {
+    var data: List<UInt8>;
+    var entries: List<ZipEntry> = [];
+    var comment: String = "";
+
+    init(data: List<UInt8>) {
+        this.data = data;
+    }
+
+    /// Reads the end record and the central directory of `data`.
+    static fun read(data: List<UInt8>): Result<ZipArchive, CompressError> {
+        var archive = ZipArchive(data);
+        // The end record is 22 bytes and a comment of up to 65 535: look for its signature from the end.
+        Int end = -1;
+        Int at = data.length - 22;
+        Int stop = if (data.length - 22 - 65535 < 0) 0 else data.length - 22 - 65535;
+        while (at >= stop && end < 0) {
+            if (little32(data, at) == 101010256 && at + 22 + little16(data, at + 20) == data.length) {
+                end = at;
+            }
+            at = at - 1;
+        }
+        if (end < 0) {
+            return Err(CompressError.Corrupt("no end of central directory record: not a zip archive"));
+        }
+        Int disk = little16(data, end + 4);
+        Int count = little16(data, end + 10);
+        Int directorySize = little32(data, end + 12);
+        Int directoryOffset = little32(data, end + 16);
+        if (count == 65535 || directorySize == 4294967295 || directoryOffset == 4294967295) {
+            return Err(CompressError.Unsupported("zip64"));
+        }
+        if (disk != 0 || little16(data, end + 6) != 0 || little16(data, end + 8) != count) {
+            return Err(CompressError.Unsupported("an archive split over several files"));
+        }
+        if (directoryOffset + directorySize > end) {
+            return Err(CompressError.Corrupt("the central directory lies outside the archive"));
+        }
+        archive.comment = text(data, end + 22, little16(data, end + 20));
+        Int cursor = directoryOffset;
+        for (i in 0..count) {
+            if (cursor + 46 > end || little32(data, cursor) != 33639248) {
+                return Err(CompressError.Corrupt("central directory entry ${i + 1} is not where the directory says"));
+            }
+            var entry = ZipEntry();
+            Int flags = little16(data, cursor + 8);
+            entry.method = little16(data, cursor + 10);
+            entry.dosTime = little16(data, cursor + 12);
+            entry.dosDate = little16(data, cursor + 14);
+            entry.crc = little32(data, cursor + 16);
+            entry.compressedSize = little32(data, cursor + 20);
+            entry.size = little32(data, cursor + 24);
+            Int nameLength = little16(data, cursor + 28);
+            Int extraLength = little16(data, cursor + 30);
+            Int commentLength = little16(data, cursor + 32);
+            entry.offset = little32(data, cursor + 42);
+            if (cursor + 46 + nameLength + extraLength + commentLength > end) {
+                return Err(CompressError.Corrupt("central directory entry ${i + 1} runs past the directory"));
+            }
+            entry.name = text(data, cursor + 46, nameLength);
+            entry.comment = text(data, cursor + 46 + nameLength + extraLength, commentLength);
+            if (flags % 2 == 1) {
+                return Err(CompressError.Unsupported("'${entry.name}' is encrypted"));
+            }
+            if (entry.size == 4294967295 || entry.compressedSize == 4294967295 || entry.offset == 4294967295) {
+                return Err(CompressError.Unsupported("zip64 ('${entry.name}')"));
+            }
+            archive.entries.add(entry);
+            cursor = cursor + 46 + nameLength + extraLength + commentLength;
+        }
+        return Ok(archive);
+    }
+
+    /// The names of the entries, in the archive's order.
+    fun names(): List<String> {
+        List<String> found = [];
+        for (entry in this.entries) {
+            found.add(entry.name);
+        }
+        return found;
+    }
+
+    /// The index of the entry named `name`, or -1.
+    fun find(name: String): Int {
+        for (i in 0..this.entries.length) {
+            if (this.entries[i].name == name) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// The data of entry `index`, its size and CRC-32 checked.
+    fun extract(index: Int): Result<List<UInt8>, CompressError> {
+        if (index < 0 || index >= this.entries.length) {
+            return Err(CompressError.Invalid("no entry ${index}"));
+        }
+        ZipEntry entry = this.entries[index];
+        Int at = entry.offset;
+        if (at + 30 > this.data.length || little32(this.data, at) != 67324752) {
+            return Err(CompressError.Corrupt("the local header of '${entry.name}' is not where the directory says"));
+        }
+        Int start = at + 30 + little16(this.data, at + 26) + little16(this.data, at + 28);
+        if (start + entry.compressedSize > this.data.length) {
+            return Err(CompressError.Corrupt("the data of '${entry.name}' runs past the archive"));
+        }
+        List<UInt8> packed = this.data[start:start + entry.compressedSize];
+        List<UInt8> out = [];
+        if (entry.method == 0) {
+            out = packed;
+        } else if (entry.method == 8) {
+            out = inflate(packed, entry.size)?;
+        } else {
+            return Err(CompressError.Unsupported("the compression method ${entry.method} of '${entry.name}'"));
+        }
+        if (out.length != entry.size) {
+            return Err(CompressError.Corrupt("'${entry.name}' is ${out.length} bytes, the directory says ${entry.size}"));
+        }
+        if (Crc32().update(out).value() != entry.crc) {
+            return Err(CompressError.Corrupt("the CRC-32 of '${entry.name}' does not match its data"));
+        }
+        return Ok(out);
+    }
+
+    /// The data of the entry named `name`.
+    fun extractNamed(name: String): Result<List<UInt8>, CompressError> {
+        Int index = this.find(name);
+        if (index < 0) {
+            return Err(CompressError.Invalid("no entry named '${name}'"));
+        }
+        return this.extract(index);
+    }
+}
+
+/// Whether an entry name stays inside the folder it is extracted to: relative, with no `..` part, no drive letter
+/// and no backslash (which Windows would read as a separator).
+export fun safePath(name: String): Bool {
+    if (name == "" || name.startsWith("/") || name.contains("\\") || name.contains(":")) {
+        return false;
+    }
+    String part = "";
+    for (b in toUtf8(name + "/")) {
+        if (b == 47) {
+            if (part == "..") {
+                return false;
+            }
+            part = "";
+        } else {
+            List<UInt8> one = [];
+            one.add(b);
+            part = part + fromUtf8(one);
+        }
+    }
+    return true;
+}
+
+/// Builds an archive in memory: [`add`] entries, then [`finish`].
+export class ZipWriter {
+    var out: List<UInt8> = [];
+    var directory: List<UInt8> = [];
+    var count: Int = 0;
+    var names: List<String> = [];
+    /// The DEFLATE level (0 stores everything).
+    var level: Int = 6;
+    /// The MS-DOS time and date given to every entry: 1980-01-01 00:00 unless set, so that the same entries give
+    /// the same bytes.
+    var dosTime: Int = 0;
+    var dosDate: Int = 33;
+    var finished: Bool = false;
+
+    fun put16(target: List<UInt8>, value: Int) {
+        UInt8 low = value % 256;
+        UInt8 high = (value / 256) % 256;
+        target.add(low);
+        target.add(high);
+    }
+
+    fun put32(target: List<UInt8>, value: Int) {
+        this.put16(target, value % 65536);
+        this.put16(target, (value / 65536) % 65536);
+    }
+
+    /// Sets the time of the entries added next, from its parts (local time; seconds are rounded down to even).
+    fun setTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) {
+        this.dosDate = (year - 1980) * 512 + month * 32 + day;
+        this.dosTime = hour * 2048 + minute * 32 + second / 2;
+    }
+
+    /// Adds a file. Refused: a second entry of the same name, an unsafe name (see [`safePath`]), more than 65 534
+    /// entries, an entry or archive past 4 GiB.
+    fun add(name: String, data: List<UInt8>): Result<Bool, CompressError> {
+        if (this.finished) {
+            return Err(CompressError.Invalid("the archive is finished"));
+        }
+        if (!safePath(name)) {
+            return Err(CompressError.Invalid("'${name}' is not a safe relative path"));
+        }
+        if (this.names.contains(name)) {
+            return Err(CompressError.Invalid("'${name}' is already in the archive"));
+        }
+        if (this.count >= 65534 || data.length >= 4294967295 || this.out.length + data.length >= 4294967295) {
+            return Err(CompressError.Unsupported("zip64"));
+        }
+        Int crc = Crc32().update(data).value();
+        Int method = 0;
+        List<UInt8> stored = data;
+        if (this.level > 0 && data.length > 0) {
+            List<UInt8> packed = deflate(data, this.level);
+            if (packed.length < data.length) {
+                stored = packed;
+                method = 8;
+            }
+        }
+        List<UInt8> nameBytes = toUtf8(name);
+        Int offset = this.out.length;
+        // Local header: version 2.0, flag bit 11 (UTF-8 names).
+        this.put32(this.out, 67324752);
+        this.put16(this.out, 20);
+        this.put16(this.out, 2048);
+        this.put16(this.out, method);
+        this.put16(this.out, this.dosTime);
+        this.put16(this.out, this.dosDate);
+        this.put32(this.out, crc);
+        this.put32(this.out, stored.length);
+        this.put32(this.out, data.length);
+        this.put16(this.out, nameBytes.length);
+        this.put16(this.out, 0);
+        for (b in nameBytes) {
+            this.out.add(b);
+        }
+        for (b in stored) {
+            this.out.add(b);
+        }
+        // Its central directory entry: made by version 2.0 on MS-DOS, no attributes.
+        this.put32(this.directory, 33639248);
+        this.put16(this.directory, 20);
+        this.put16(this.directory, 20);
+        this.put16(this.directory, 2048);
+        this.put16(this.directory, method);
+        this.put16(this.directory, this.dosTime);
+        this.put16(this.directory, this.dosDate);
+        this.put32(this.directory, crc);
+        this.put32(this.directory, stored.length);
+        this.put32(this.directory, data.length);
+        this.put16(this.directory, nameBytes.length);
+        this.put16(this.directory, 0);
+        this.put16(this.directory, 0);
+        this.put16(this.directory, 0);
+        this.put16(this.directory, 0);
+        this.put32(this.directory, if (name.endsWith("/")) 16 else 0);
+        this.put32(this.directory, offset);
+        for (b in nameBytes) {
+            this.directory.add(b);
+        }
+        this.names.add(name);
+        this.count = this.count + 1;
+        return Ok(true);
+    }
+
+    /// Adds a folder entry (its name gets a final "/").
+    fun addDirectory(name: String): Result<Bool, CompressError> {
+        String folder = if (name.endsWith("/")) name else name + "/";
+        List<UInt8> none = [];
+        return this.add(folder, none);
+    }
+
+    /// The archive's bytes: the entries, the central directory and the end record. Nothing can be added after.
+    fun finish(): List<UInt8> {
+        if (!this.finished) {
+            Int directoryOffset = this.out.length;
+            for (b in this.directory) {
+                this.out.add(b);
+            }
+            this.put32(this.out, 101010256);
+            this.put16(this.out, 0);
+            this.put16(this.out, 0);
+            this.put16(this.out, this.count);
+            this.put16(this.out, this.count);
+            this.put32(this.out, this.directory.length);
+            this.put32(this.out, directoryOffset);
+            this.put16(this.out, 0);
+            this.finished = true;
+        }
+        return this.out;
+    }
+}

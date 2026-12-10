@@ -10,6 +10,13 @@ export extern "frogsys" {
     handle Buffer close fsys_buf_free
     handle OpenFile close fsys_file_close
     handle ChildProcess close fsys_child_free
+    handle TcpConnection close fsys_tcp_free
+    handle TcpListener close fsys_listener_free
+    handle UdpSocket close fsys_udp_free
+    handle Hasher close fsys_hasher_free
+    handle KeyAgreement close fsys_x25519_free
+    handle DbConnection close fsys_db_free
+    handle DbStatement close fsys_stmt_free
 
     const FSYS_OK: Int32 = 0
     const FSYS_E_NOT_FOUND: Int32 = 1
@@ -47,6 +54,20 @@ export extern "frogsys" {
     const FSYS_STDIO_INHERIT: Int32 = 0
     const FSYS_STDIO_PIPE: Int32 = 1
     const FSYS_STDIO_NULL: Int32 = 2
+
+    const FSYS_HASH_SHA1: Int32 = 1
+    const FSYS_HASH_SHA256: Int32 = 2
+    const FSYS_HASH_SHA384: Int32 = 3
+    const FSYS_HASH_SHA512: Int32 = 4
+
+    const FSYS_AEAD_AES128_GCM: Int32 = 1
+    const FSYS_AEAD_AES256_GCM: Int32 = 2
+    const FSYS_AEAD_CHACHA20_POLY1305: Int32 = 3
+
+    const FSYS_DB_READ_ONLY: Int32 = 1
+    const FSYS_DB_CREATE: Int32 = 2
+    const FSYS_STEP_ROW: Int32 = 1
+    const FSYS_STEP_DONE: Int32 = 0
 
     fun fsys_abi_version(): Int
     fun fsys_error_code(): Int32
@@ -107,13 +128,84 @@ export extern "frogsys" {
 
     fun fsys_random_bytes(ref destination: List<UInt8>, capacity: Int): Int32
 
+    fun fsys_resolve(host: String): Buffer?
+    fun fsys_tcp_connect(host: String, port: Int32, timeoutMs: Int): TcpConnection?
+    fun fsys_tcp_read(connection: TcpConnection, ref destination: List<UInt8>, capacity: Int): Int
+    fun fsys_tcp_write(connection: TcpConnection, data: List<UInt8>): Int32
+    fun fsys_tcp_set_timeouts(connection: TcpConnection, readMs: Int, writeMs: Int): Int32
+    fun fsys_tcp_set_nodelay(connection: TcpConnection, enabled: Bool): Int32
+    fun fsys_tcp_shutdown(connection: TcpConnection, how: Int32): Int32
+    fun fsys_tcp_address(connection: TcpConnection, local: Bool): String? free "fsys_string_free"
+    fun fsys_listen(host: String, port: Int32): TcpListener?
+    fun fsys_listener_accept(listener: TcpListener, timeoutMs: Int): TcpConnection?
+    fun fsys_listener_address(listener: TcpListener): String? free "fsys_string_free"
+    fun fsys_udp_bind(host: String, port: Int32): UdpSocket?
+    fun fsys_udp_send_to(socket: UdpSocket, data: List<UInt8>, host: String, port: Int32): Int
+    fun fsys_udp_receive(socket: UdpSocket, ref destination: List<UInt8>, capacity: Int): Int
+    fun fsys_udp_last_peer(socket: UdpSocket): String? free "fsys_string_free"
+    fun fsys_udp_address(socket: UdpSocket): String? free "fsys_string_free"
+    fun fsys_udp_set_timeout(socket: UdpSocket, readMs: Int): Int32
+    fun fsys_udp_set_broadcast(socket: UdpSocket, enabled: Bool): Int32
+
     fun fsys_parse_float(text: List<UInt8>, ref value: Float): Bool
     fun fsys_format_float(value: Float): String? free "fsys_string_free"
     fun fsys_format_float_fixed(value: Float, digits: Int32): String? free "fsys_string_free"
+
+    fun fsys_tls_client(connection: TcpConnection, serverName: String, roots: List<UInt8>, alpn: List<UInt8>): Int32
+    fun fsys_tls_server(connection: TcpConnection, chain: List<UInt8>, key: List<UInt8>, alpn: List<UInt8>): Int32
+    fun fsys_tls_handshake(connection: TcpConnection, wait: Bool): Int32
+    fun fsys_tls_session(connection: TcpConnection): String? free "fsys_string_free"
+
+    fun fsys_digest(algorithm: Int32, data: List<UInt8>): Buffer?
+    fun fsys_hasher_new(algorithm: Int32): Hasher?
+    fun fsys_hasher_update(hasher: Hasher, data: List<UInt8>): Int32
+    fun fsys_hasher_finish(hasher: Hasher): Buffer?
+    fun fsys_hmac(algorithm: Int32, key: List<UInt8>, data: List<UInt8>): Buffer?
+    fun fsys_hmac_verify(algorithm: Int32, key: List<UInt8>, data: List<UInt8>, tag: List<UInt8>): Bool
+    fun fsys_equal_constant_time(a: List<UInt8>, b: List<UInt8>): Bool
+    fun fsys_hkdf(algorithm: Int32, secret: List<UInt8>, salt: List<UInt8>, info: List<UInt8>, length: Int): Buffer?
+    fun fsys_pbkdf2(algorithm: Int32, iterations: Int, salt: List<UInt8>, password: List<UInt8>, length: Int): Buffer?
+    fun fsys_aead_seal(algorithm: Int32, key: List<UInt8>, nonce: List<UInt8>, aad: List<UInt8>, plaintext: List<UInt8>): Buffer?
+    fun fsys_aead_open(algorithm: Int32, key: List<UInt8>, nonce: List<UInt8>, aad: List<UInt8>, sealed: List<UInt8>): Buffer?
+    fun fsys_ed25519_public(seed: List<UInt8>): Buffer?
+    fun fsys_ed25519_sign(seed: List<UInt8>, message: List<UInt8>): Buffer?
+    fun fsys_ed25519_verify(publicKey: List<UInt8>, message: List<UInt8>, signature: List<UInt8>): Bool
+    fun fsys_x25519_new(): KeyAgreement?
+    fun fsys_x25519_public(key: KeyAgreement): Buffer?
+    fun fsys_x25519_agree(key: KeyAgreement, peer: List<UInt8>): Buffer?
+
+    fun fsys_zstd_compress(data: List<UInt8>, level: Int32): Buffer?
+    fun fsys_zstd_decompress(data: List<UInt8>, limit: Int): Buffer?
+
+    fun fsys_db_last_code(): Int32
+    fun fsys_db_version(): String free "fsys_string_free"
+    fun fsys_db_open(path: String, flags: Int32): DbConnection?
+    fun fsys_db_exec(database: DbConnection, sql: String): Int32
+    fun fsys_db_busy_timeout(database: DbConnection, milliseconds: Int32): Int32
+    fun fsys_db_changes(database: DbConnection): Int
+    fun fsys_db_last_insert_rowid(database: DbConnection): Int
+    fun fsys_db_autocommit(database: DbConnection): Bool
+    fun fsys_db_prepare(database: DbConnection, sql: String, ref rest: Int): DbStatement?
+    fun fsys_stmt_parameter_count(statement: DbStatement): Int32
+    fun fsys_stmt_parameter_index(statement: DbStatement, name: String): Int32
+    fun fsys_stmt_bind_null(statement: DbStatement, index: Int32): Int32
+    fun fsys_stmt_bind_int(statement: DbStatement, index: Int32, value: Int): Int32
+    fun fsys_stmt_bind_float(statement: DbStatement, index: Int32, value: Float): Int32
+    fun fsys_stmt_bind_text(statement: DbStatement, index: Int32, data: List<UInt8>): Int32
+    fun fsys_stmt_bind_blob(statement: DbStatement, index: Int32, data: List<UInt8>): Int32
+    fun fsys_stmt_step(statement: DbStatement): Int32
+    fun fsys_stmt_reset(statement: DbStatement, clear: Bool): Int32
+    fun fsys_stmt_column_count(statement: DbStatement): Int32
+    fun fsys_stmt_column_name(statement: DbStatement, index: Int32): String? free "fsys_string_free"
+    fun fsys_stmt_column_type(statement: DbStatement, index: Int32): Int32
+    fun fsys_stmt_column_int(statement: DbStatement, index: Int32): Int
+    fun fsys_stmt_column_float(statement: DbStatement, index: Int32): Float
+    fun fsys_stmt_column_bytes(statement: DbStatement, index: Int32): Buffer?
+    fun fsys_stmt_expanded_sql(statement: DbStatement): String? free "fsys_string_free"
 }
 
 /// The ABI version this module was written against; [`checkAbi`] compares it with the library's.
-export const ABI_VERSION: Int = 2;
+export const ABI_VERSION: Int = 4;
 
 /// A failure frogsys recorded: its kind (one of the `FSYS_E_*` codes) and the operating system's message.
 export record SysFailure {

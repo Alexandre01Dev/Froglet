@@ -47,6 +47,12 @@ internal sealed class ForeignLibraryHarness
 
     public IReadOnlyList<string>? NativeLinkArguments { get; }
 
+    /// <summary>
+    /// The VM's instruction budget for one <c>kernel</c> call (the IL and C tiers have none); the default unless a
+    /// library's own tests do more work in one call, such as hashing.
+    /// </summary>
+    public long VirtualMachineBudget { get; init; } = FletExecutionOptions.DefaultInstructionBudget;
+
     public FletHost CreateHost() => new FletHostBuilder()
         .AddModule(new StandardFletModule(_output), exposeGlobally: true)
         .AllowNativeLibraries(_configure)
@@ -81,10 +87,11 @@ internal sealed class ForeignLibraryHarness
     {
         _output.GetStringBuilder().Clear();
         using FletVirtualMachine machine = new(module, Host);
-        FletExecutionResult initialization = machine.Execute();
+        FletExecutionOptions options = new() { InstructionBudget = VirtualMachineBudget };
+        FletExecutionResult initialization = machine.Execute(options);
         if (!initialization.IsSuccess)
             return Transcript($"error {initialization.Error?.Code}");
-        FletExecutionResult call = machine.InvokeFunction("kernel", [FletValue.FromInteger(argument)]);
+        FletExecutionResult call = machine.InvokeFunction("kernel", [FletValue.FromInteger(argument)], options);
         return Transcript(call.IsSuccess ? Format(call.Value) : $"error {call.Error?.Code}");
     }
 

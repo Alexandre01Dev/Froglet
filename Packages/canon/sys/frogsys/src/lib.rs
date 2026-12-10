@@ -15,6 +15,11 @@
 //!   releases with `fsys_string_free`.
 //! - Nothing here branches on the operating system that Rust's standard library does not already cover.
 
+mod crypto;
+mod db;
+mod tls;
+mod zstd_codec;
+
 use std::cell::RefCell;
 use std::ffi::{c_char, CStr, CString};
 use std::fs;
@@ -46,7 +51,7 @@ pub const FSYS_E_PANIC: i32 = 15;
 pub const FSYS_E_CLOSED: i32 = 16;
 
 /// The version of this ABI. `canon.sys` checks it once, so a stale library is a clear error, not a crash.
-pub const FSYS_ABI_VERSION: i64 = 2;
+pub const FSYS_ABI_VERSION: i64 = 4;
 
 thread_local! {
     static LAST_ERROR: RefCell<(i32, String)> = const { RefCell::new((0, String::new())) };
@@ -1186,4 +1191,414 @@ pub extern "C" fn fsys_local_offset(epoch_seconds: i64) -> i64 {
         };
         if local == -1 { 0 } else { local - epoch_seconds }
     })
+}
+
+// ------------------------------------------------------------------------------------------------------ network
+
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::time::Duration;
+
+/// A connected TCP stream, and the TLS session over it once `fsys_tls_client` or `fsys_tls_server` started one:
+/// reads and writes then go through it.
+pub struct TcpHandle {
+    stream: TcpStream,
+    tls: Option<rustls::Connection>,
+}
+
+/// A TCP socket listening for connections.
+pub struct ListenerHandle {
+    listener: TcpListener,
+}
+
+/// A UDP socket, and the sender of the last datagram it received.
+pub struct UdpHandle {
+    socket: UdpSocket,
+    last_peer: Option<SocketAddr>,
+}
+
+fn millis(milliseconds: i64) -> Option<Duration> {
+    if milliseconds > 0 {
+        Some(Duration::from_millis(milliseconds as u64))
+    } else {
+        None
+    }
+}
+
+fn addresses(host: &str, port: i32) -> io::Result<Vec<SocketAddr>> {
+    if !(0..=65535).contains(&port) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("port {port} is not in 0..65535")));
+    }
+    // A bare IPv6 address may come in brackets, as a URL writes it.
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    let found: Vec<SocketAddr> = (bare, port as u16).to_socket_addrs()?.collect();
+    if found.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("no address for '{host}'")));
+    }
+    Ok(found)
+}
+
+/// The addresses a host name resolves to (or the address it is), NUL-separated, without ports.
+#[no_mangle]
+pub extern "C" fn fsys_resolve(host: *const c_char) -> *mut Buffer {
+    guard(std::ptr::null_mut(), || match addresses(text_arg(host), 0) {
+        Ok(found) => {
+            let mut seen: Vec<String> = Vec::new();
+            for address in found {
+                let text = address.ip().to_string();
+                if !seen.contains(&text) {
+                    seen.push(text);
+                }
+            }
+            buffer(joined(seen.into_iter().map(String::into_bytes)))
+        }
+        Err(error) => {
+            io_error(error);
+            std::ptr::null_mut()
+        }
+    })
+}
+
+/// Connects to `host`:`port`, trying each address the name resolves to; `timeout_ms` above 0 bounds each try.
+#[no_mangle]
+pub extern "C" fn fsys_tcp_connect(host: *const c_char, port: i32, timeout_ms: i64) -> *mut TcpHandle {
+    guard(std::ptr::null_mut(), || {
+        let candidates = match addresses(text_arg(host), port) {
+            Ok(found) => found,
+            Err(error) => {
+                io_error(error);
+                return std::ptr::null_mut();
+            }
+        };
+        let mut last = io::Error::new(io::ErrorKind::NotFound, "no address to connect to");
+        for address in candidates {
+            let attempt = match millis(timeout_ms) {
+                Some(limit) => TcpStream::connect_timeout(&address, limit),
+                None => TcpStream::connect(address),
+            };
+            match attempt {
+                Ok(stream) => return Box::into_raw(Box::new(TcpHandle { stream, tls: None })),
+                Err(error) => last = error,
+            }
+        }
+        io_error(last);
+        std::ptr::null_mut()
+    })
+}
+
+fn tcp<'a>(handle: *mut TcpHandle) -> &'a mut TcpHandle {
+    // SAFETY: a TcpHandle this library returned and fsys_tcp_free has not taken back.
+    unsafe { &mut *handle }
+}
+
+/// Reads at most `capacity` bytes: the count, 0 when the peer closed its side, -1 on failure (a read timeout is
+/// FSYS_E_TIMED_OUT).
+#[no_mangle]
+pub extern "C" fn fsys_tcp_read(handle: *mut TcpHandle, destination: *mut u8, capacity: i64) -> i64 {
+    guard(-1, || {
+        if capacity <= 0 {
+            return 0;
+        }
+        // SAFETY: a List<UInt8> at least `capacity` long, valid for the call.
+        let target = unsafe { std::slice::from_raw_parts_mut(destination, capacity as usize) };
+        loop {
+            let connection = tcp(handle);
+            let read = match connection.tls.as_mut() {
+                Some(session) => match tls::tls_read(session, &mut connection.stream, target) {
+                    // A peer that closes without close_notify: an end, as a plain socket gives (HTTP and the
+                    // WebSocket framing say themselves where a message ends).
+                    Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(0),
+                    other => other,
+                },
+                None => connection.stream.read(target),
+            };
+            match read {
+                Ok(count) => return count as i64,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    set_error(FSYS_E_TIMED_OUT, "the read timed out");
+                    return -1;
+                }
+                Err(error) => {
+                    io_error(error);
+                    return -1;
+                }
+            }
+        }
+    })
+}
+
+/// Writes every byte.
+#[no_mangle]
+pub extern "C" fn fsys_tcp_write(handle: *mut TcpHandle, data: *const u8, length: usize) -> i32 {
+    guard(FSYS_E_PANIC, || {
+        let connection = tcp(handle);
+        let written = match connection.tls.as_mut() {
+            Some(session) => tls::tls_write(session, &mut connection.stream, bytes_arg(data, length)),
+            None => connection.stream.write_all(bytes_arg(data, length)).and_then(|_| connection.stream.flush()),
+        };
+        match written {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                set_error(FSYS_E_TIMED_OUT, "the write timed out");
+                FSYS_E_TIMED_OUT
+            }
+            other => status(other),
+        }
+    })
+}
+
+/// Read and write timeouts in milliseconds; 0 or less waits for ever.
+#[no_mangle]
+pub extern "C" fn fsys_tcp_set_timeouts(handle: *mut TcpHandle, read_ms: i64, write_ms: i64) -> i32 {
+    guard(FSYS_E_PANIC, || {
+        let stream = &tcp(handle).stream;
+        status(stream.set_read_timeout(millis(read_ms)).and_then(|_| stream.set_write_timeout(millis(write_ms))))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn fsys_tcp_set_nodelay(handle: *mut TcpHandle, on: bool) -> i32 {
+    guard(FSYS_E_PANIC, || status(tcp(handle).stream.set_nodelay(on)))
+}
+
+/// Shuts down reading (0), writing (1) or both (2).
+#[no_mangle]
+pub extern "C" fn fsys_tcp_shutdown(handle: *mut TcpHandle, how: i32) -> i32 {
+    guard(FSYS_E_PANIC, || {
+        let side = match how {
+            0 => Shutdown::Read,
+            1 => Shutdown::Write,
+            _ => Shutdown::Both,
+        };
+        let connection = tcp(handle);
+        if side != Shutdown::Read {
+            // TLS ends its half with a close_notify alert before the socket's.
+            if let Some(session) = connection.tls.as_mut() {
+                session.send_close_notify();
+                let _ = session.complete_io(&mut connection.stream);
+            }
+        }
+        match connection.stream.shutdown(side) {
+            // Already closed by the peer: nothing left to shut.
+            Err(error) if error.kind() == io::ErrorKind::NotConnected => FSYS_OK,
+            other => status(other),
+        }
+    })
+}
+
+/// The address of this end (`local` true) or of the peer, as `ip:port` (`[ip]:port` for IPv6).
+#[no_mangle]
+pub extern "C" fn fsys_tcp_address(handle: *mut TcpHandle, local: bool) -> *mut c_char {
+    guard(std::ptr::null_mut(), || {
+        let stream = &tcp(handle).stream;
+        match if local { stream.local_addr() } else { stream.peer_addr() } {
+            Ok(address) => owned_string(&address.to_string()),
+            Err(error) => {
+                io_error(error);
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn fsys_tcp_free(handle: *mut TcpHandle) {
+    if !handle.is_null() {
+        // SAFETY: only pointers fsys_tcp_connect or fsys_listener_accept returned, each freed once.
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}
+
+/// Listens on `host`:`port` (port 0 lets the system choose; `fsys_listener_address` says which).
+#[no_mangle]
+pub extern "C" fn fsys_listen(host: *const c_char, port: i32) -> *mut ListenerHandle {
+    guard(std::ptr::null_mut(), || {
+        let bound = addresses(text_arg(host), port).and_then(|found| TcpListener::bind(&found[..]));
+        match bound {
+            Ok(listener) => Box::into_raw(Box::new(ListenerHandle { listener })),
+            Err(error) => {
+                io_error(error);
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+fn listener<'a>(handle: *mut ListenerHandle) -> &'a mut ListenerHandle {
+    // SAFETY: a ListenerHandle fsys_listen returned and fsys_listener_free has not taken back.
+    unsafe { &mut *handle }
+}
+
+/// The next connection; `timeout_ms` above 0 gives up after that long with FSYS_E_TIMED_OUT.
+#[no_mangle]
+pub extern "C" fn fsys_listener_accept(handle: *mut ListenerHandle, timeout_ms: i64) -> *mut TcpHandle {
+    guard(std::ptr::null_mut(), || {
+        let socket = &listener(handle).listener;
+        let accepted = match millis(timeout_ms) {
+            None => socket.accept(),
+            Some(limit) => {
+                // std has no accept timeout: poll a non-blocking socket until the deadline.
+                if let Err(error) = socket.set_nonblocking(true) {
+                    io_error(error);
+                    return std::ptr::null_mut();
+                }
+                let deadline = Instant::now() + limit;
+                let result = loop {
+                    match socket.accept() {
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            if Instant::now() >= deadline {
+                                break Err(io::Error::new(io::ErrorKind::TimedOut, "no connection came in time"));
+                            }
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        other => break other,
+                    }
+                };
+                let _ = socket.set_nonblocking(false);
+                result
+            }
+        };
+        match accepted {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                Box::into_raw(Box::new(TcpHandle { stream, tls: None }))
+            }
+            Err(error) => {
+                io_error(error);
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+/// The address the listener is bound to, as `ip:port`.
+#[no_mangle]
+pub extern "C" fn fsys_listener_address(handle: *mut ListenerHandle) -> *mut c_char {
+    guard(std::ptr::null_mut(), || match listener(handle).listener.local_addr() {
+        Ok(address) => owned_string(&address.to_string()),
+        Err(error) => {
+            io_error(error);
+            std::ptr::null_mut()
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn fsys_listener_free(handle: *mut ListenerHandle) {
+    if !handle.is_null() {
+        // SAFETY: only pointers fsys_listen returned, each freed once.
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}
+
+/// A UDP socket bound to `host`:`port` (port 0: the system chooses).
+#[no_mangle]
+pub extern "C" fn fsys_udp_bind(host: *const c_char, port: i32) -> *mut UdpHandle {
+    guard(std::ptr::null_mut(), || {
+        match addresses(text_arg(host), port).and_then(|found| UdpSocket::bind(&found[..])) {
+            Ok(socket) => Box::into_raw(Box::new(UdpHandle { socket, last_peer: None })),
+            Err(error) => {
+                io_error(error);
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+fn udp<'a>(handle: *mut UdpHandle) -> &'a mut UdpHandle {
+    // SAFETY: a UdpHandle fsys_udp_bind returned and fsys_udp_free has not taken back.
+    unsafe { &mut *handle }
+}
+
+/// Sends one datagram to `host`:`port`: the count sent, or -1.
+#[no_mangle]
+pub extern "C" fn fsys_udp_send_to(handle: *mut UdpHandle, data: *const u8, length: usize, host: *const c_char, port: i32) -> i64 {
+    guard(-1, || {
+        let target = match addresses(text_arg(host), port) {
+            Ok(found) => found[0],
+            Err(error) => {
+                io_error(error);
+                return -1;
+            }
+        };
+        match udp(handle).socket.send_to(bytes_arg(data, length), target) {
+            Ok(count) => count as i64,
+            Err(error) => {
+                io_error(error);
+                -1
+            }
+        }
+    })
+}
+
+/// Receives one datagram, cut to `capacity` on every system: the length kept, or -1 (a timeout is FSYS_E_TIMED_OUT). Its sender is
+/// kept for `fsys_udp_last_peer`.
+#[no_mangle]
+pub extern "C" fn fsys_udp_receive(handle: *mut UdpHandle, destination: *mut u8, capacity: i64) -> i64 {
+    guard(-1, || {
+        if capacity <= 0 {
+            return 0;
+        }
+        // SAFETY: a List<UInt8> at least `capacity` long, valid for the call.
+        let target = unsafe { std::slice::from_raw_parts_mut(destination, capacity as usize) };
+        let socket = udp(handle);
+        // Into a buffer as large as a datagram can be, then cut: Windows fails a receive into a smaller buffer
+        // (WSAEMSGSIZE) where Unix truncates; this truncates everywhere.
+        let mut whole = vec![0u8; 65536];
+        match socket.socket.recv_from(&mut whole) {
+            Ok((count, peer)) => {
+                socket.last_peer = Some(peer);
+                let kept = count.min(target.len());
+                target[..kept].copy_from_slice(&whole[..kept]);
+                kept as i64
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                set_error(FSYS_E_TIMED_OUT, "the receive timed out");
+                -1
+            }
+            Err(error) => {
+                io_error(error);
+                -1
+            }
+        }
+    })
+}
+
+/// The sender of the last datagram received, as `ip:port`; null before the first.
+#[no_mangle]
+pub extern "C" fn fsys_udp_last_peer(handle: *mut UdpHandle) -> *mut c_char {
+    guard(std::ptr::null_mut(), || match udp(handle).last_peer {
+        Some(peer) => owned_string(&peer.to_string()),
+        None => std::ptr::null_mut(),
+    })
+}
+
+/// The address the socket is bound to, as `ip:port`.
+#[no_mangle]
+pub extern "C" fn fsys_udp_address(handle: *mut UdpHandle) -> *mut c_char {
+    guard(std::ptr::null_mut(), || match udp(handle).socket.local_addr() {
+        Ok(address) => owned_string(&address.to_string()),
+        Err(error) => {
+            io_error(error);
+            std::ptr::null_mut()
+        }
+    })
+}
+
+/// A receive timeout in milliseconds; 0 or less waits for ever.
+#[no_mangle]
+pub extern "C" fn fsys_udp_set_timeout(handle: *mut UdpHandle, read_ms: i64) -> i32 {
+    guard(FSYS_E_PANIC, || status(udp(handle).socket.set_read_timeout(millis(read_ms))))
+}
+
+#[no_mangle]
+pub extern "C" fn fsys_udp_set_broadcast(handle: *mut UdpHandle, on: bool) -> i32 {
+    guard(FSYS_E_PANIC, || status(udp(handle).socket.set_broadcast(on)))
+}
+
+#[no_mangle]
+pub extern "C" fn fsys_udp_free(handle: *mut UdpHandle) {
+    if !handle.is_null() {
+        // SAFETY: only pointers fsys_udp_bind returned, each freed once.
+        drop(unsafe { Box::from_raw(handle) });
+    }
 }
