@@ -1,0 +1,373 @@
+/// canon.path — paths as text: joining, normalizing, the parent, the file name, the extension, a path relative to
+/// another. Pure Froglet: nothing here looks at the disk (`canon.fs` does).
+///
+/// Two styles of path exist. **POSIX** (Linux, macOS, Android, iOS): `/` separates, `/` alone is the root.
+/// **Windows**: `\` and `/` both separate, `\` is written; a path may start with a drive (`C:`), a root (`\`), both
+/// (`C:\`), or a share (`\\server\share\`). Every function takes the style last, as `null` for the style of the
+/// system the program runs on ([`nativeStyle`]), so a tool written once handles its own system's paths, and a
+/// program can still read a path of the other style.
+///
+/// Paths are Strings rather than a record: a Froglet record has no methods, so `path.parent(p)` reads better than
+/// a wrapper would.
+
+/// The two ways of writing a path.
+export enum PathStyle { Posix, Windows }
+
+/// The style of the system the program runs on, decided when the program is compiled for it.
+///
+/// ```froglet
+/// print(nativeStyle() == PathStyle.Windows || nativeStyle() == PathStyle.Posix);   // true
+/// ```
+export fun nativeStyle(): PathStyle {
+    return when platform {
+        windows => PathStyle.Windows
+        macos, linux, android, ios => PathStyle.Posix
+    };
+}
+
+fun styleOf(style: PathStyle?): PathStyle {
+    return style ?? nativeStyle();
+}
+
+/// The separator a style writes: `/` or `\`.
+export fun separator(style: PathStyle? = null): String {
+    return if (styleOf(style) == PathStyle.Windows) "\\" else "/";
+}
+
+/// Whether the byte separates path segments in the style.
+fun isSeparator(byte: Int, style: PathStyle): Bool {
+    return byte == 47 || (byte == 92 && style == PathStyle.Windows);
+}
+
+/// How long the root of `bytes` is: `/`, `C:`, `C:\`, `\`, `\\server\share\`; 0 for a relative path.
+fun rootLength(bytes: List<UInt8>, style: PathStyle): Int {
+    Int length = bytes.length;
+    if (length == 0) {
+        return 0;
+    }
+    if (style == PathStyle.Posix) {
+        return if (bytes[0] == 47) 1 else 0;
+    }
+    if (length >= 2 && isSeparator(bytes[0], style) && isSeparator(bytes[1], style)) {
+        // \\server\share\ : the root runs to the separator after the share's name, or the end.
+        Int index = 2;
+        Int parts = 0;
+        while (index < length && parts < 2) {
+            if (isSeparator(bytes[index], style)) {
+                parts = parts + 1;
+            }
+            index = index + 1;
+        }
+        return index;
+    }
+    Bool letter = (bytes[0] >= 65 && bytes[0] <= 90) || (bytes[0] >= 97 && bytes[0] <= 122);
+    if (length >= 2 && letter && bytes[1] == 58) {
+        if (length >= 3 && isSeparator(bytes[2], style)) {
+            return 3;
+        }
+        return 2;
+    }
+    if (isSeparator(bytes[0], style)) {
+        return 1;
+    }
+    return 0;
+}
+
+/// The root of `path` as written, its separators made the style's own; `""` for a relative path.
+///
+/// ```froglet
+/// print(root("/usr/bin", PathStyle.Posix), root("C:/x", PathStyle.Windows), root("a/b", PathStyle.Posix) == "");   // / C:\ true
+/// ```
+export fun root(path: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = toUtf8(path);
+    return withSeparators(fromUtf8(bytes[0:rootLength(bytes, chosen)]), chosen);
+}
+
+/// `text` with every separator of the style written as the style's own.
+fun withSeparators(text: String, style: PathStyle): String {
+    if (style == PathStyle.Windows) {
+        return text.replace("/", "\\");
+    }
+    return text;
+}
+
+/// Whether `path` does not depend on the current folder. On Windows a drive without a separator (`C:x`) and a
+/// root without a drive (`\x`) are relative to something, so they are not absolute.
+///
+/// ```froglet
+/// print(isAbsolute("/a", PathStyle.Posix), isAbsolute("C:\\a", PathStyle.Windows), isAbsolute("\\a", PathStyle.Windows));   // true true false
+/// ```
+export fun isAbsolute(path: String, style: PathStyle? = null): Bool {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = toUtf8(path);
+    Int length = rootLength(bytes, chosen);
+    if (chosen == PathStyle.Posix) {
+        return length == 1;
+    }
+    if (length >= 2 && isSeparator(bytes[0], chosen) && isSeparator(bytes[1], chosen)) {
+        return true;
+    }
+    return length == 3;
+}
+
+/// The segments after the root: `a/./b//c` gives `[a, ., b, c]` (no empty segment).
+export fun segments(path: String, style: PathStyle? = null): List<String> {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = toUtf8(path);
+    List<String> parts = [];
+    Int index = rootLength(bytes, chosen);
+    Int start = index;
+    while (index <= bytes.length) {
+        if (index == bytes.length || isSeparator(bytes[index], chosen)) {
+            if (index > start) {
+                parts.add(fromUtf8(bytes[start:index]));
+            }
+            start = index + 1;
+        }
+        index = index + 1;
+    }
+    return parts;
+}
+
+/// `path` with `.` segments removed, each `..` taking away the segment before it (a `..` at the start of a
+/// relative path stays, one at the root is dropped), repeated separators made one, the style's separator
+/// written, and no trailing separator. An empty result is `.`.
+///
+/// ```froglet
+/// print(normalize("a/./b/../c//d/", PathStyle.Posix), normalize("../x/..", PathStyle.Posix), normalize("/..", PathStyle.Posix));   // a/c/d .. /
+/// print(normalize("C:/a/../b", PathStyle.Windows));   // C:\b
+/// ```
+export fun normalize(path: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    String start = root(path, chosen);
+    List<String> kept = [];
+    for (segment in segments(path, chosen)) {
+        if (segment == ".") {
+            continue;
+        }
+        if (segment == "..") {
+            if (kept.length > 0 && kept.last != "..") {
+                kept.pop();
+                continue;
+            }
+            // Above a root there is nothing: the `..` goes. A drive alone (`C:`) is a folder, whose parent exists.
+            if (start.length > 0 && start.endsWith(separator(chosen))) {
+                continue;
+            }
+        }
+        kept.add(segment);
+    }
+    String joined = kept.join(separator(chosen));
+    if (start.length == 0 && joined.length == 0) {
+        return ".";
+    }
+    if (start.length > 0 && !start.endsWith(separator(chosen)) && start.length > 2 && joined.length > 0) {
+        return start + separator(chosen) + joined;
+    }
+    return start + joined;
+}
+
+/// `base` then `part`, with one separator between; a `part` with a root (absolute, or with a drive on Windows)
+/// replaces `base`. Nothing is normalized: [`normalize`] does that.
+///
+/// ```froglet
+/// print(join("a/b", "c.txt", PathStyle.Posix), join("a/", "/etc", PathStyle.Posix), join("C:\\x", "y", PathStyle.Windows));   // a/b/c.txt /etc C:\x\y
+/// ```
+export fun join(base: String, part: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    if (base.length == 0) {
+        return part;
+    }
+    if (part.length == 0) {
+        return base;
+    }
+    if (rootLength(toUtf8(part), chosen) > 0) {
+        return part;
+    }
+    List<UInt8> bytes = toUtf8(base);
+    if (isSeparator(bytes[bytes.length - 1], chosen)) {
+        return base + part;
+    }
+    if (chosen == PathStyle.Windows && rootLength(bytes, chosen) == bytes.length && bytes.length == 2 && bytes[1] == 58) {
+        return base + part;
+    }
+    return base + separator(chosen) + part;
+}
+
+/// Every part joined in turn with [`join`].
+///
+/// ```froglet
+/// print(joinAll(["a", "b", "c"], PathStyle.Posix));   // a/b/c
+/// ```
+export fun joinAll(parts: List<String>, style: PathStyle? = null): String {
+    String result = "";
+    for (part in parts) {
+        result = join(result, part, style);
+    }
+    return result;
+}
+
+/// The position just after the last separator outside the root, or the root's length.
+fun nameStart(bytes: List<UInt8>, style: PathStyle): Int {
+    Int rootEnd = rootLength(bytes, style);
+    Int index = bytes.length - 1;
+    while (index >= rootEnd) {
+        if (isSeparator(bytes[index], style)) {
+            return index + 1;
+        }
+        index = index - 1;
+    }
+    return rootEnd;
+}
+
+/// `path` without trailing separators (a root keeps its own).
+fun trimTrailing(bytes: List<UInt8>, style: PathStyle): List<UInt8> {
+    Int rootEnd = rootLength(bytes, style);
+    Int end = bytes.length;
+    while (end > rootEnd && isSeparator(bytes[end - 1], style)) {
+        end = end - 1;
+    }
+    return bytes[0:end];
+}
+
+/// The last segment: the file's or folder's own name; `""` for a root or an empty path.
+///
+/// ```froglet
+/// print(fileName("a/b/c.txt", PathStyle.Posix), fileName("a/b/", PathStyle.Posix), fileName("C:\\x\\y.flet", PathStyle.Windows));   // c.txt b y.flet
+/// ```
+export fun fileName(path: String, style: PathStyle? = null): String {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = trimTrailing(toUtf8(path), chosen);
+    return fromUtf8(bytes[nameStart(bytes, chosen):bytes.length]);
+}
+
+/// The path without its last segment, or `null` when there is none (a root, a single name, an empty path).
+///
+/// ```froglet
+/// print(parent("a/b/c", PathStyle.Posix), parent("/a", PathStyle.Posix), parent("a", PathStyle.Posix) ?? "none");   // a/b / none
+/// ```
+export fun parent(path: String, style: PathStyle? = null): String? {
+    PathStyle chosen = styleOf(style);
+    List<UInt8> bytes = trimTrailing(toUtf8(path), chosen);
+    Int rootEnd = rootLength(bytes, chosen);
+    Int start = nameStart(bytes, chosen);
+    if (start == bytes.length || (start == rootEnd && rootEnd == 0)) {
+        return null;
+    }
+    if (start == rootEnd) {
+        return fromUtf8(bytes[0:rootEnd]);
+    }
+    Int end = start - 1;
+    while (end > rootEnd && isSeparator(bytes[end - 1], chosen)) {
+        end = end - 1;
+    }
+    return fromUtf8(bytes[0:end]);
+}
+
+/// The extension of the file name, without its dot: `""` when it has none, and for a name that only starts with
+/// a dot (`.gitignore`).
+///
+/// ```froglet
+/// print(extension("a/b.tar.gz", PathStyle.Posix), extension(".gitignore", PathStyle.Posix) == "", extension("Makefile", PathStyle.Posix) == "");   // gz true true
+/// ```
+export fun extension(path: String, style: PathStyle? = null): String {
+    List<UInt8> name = toUtf8(fileName(path, style));
+    Int index = name.length - 1;
+    while (index > 0) {
+        if (name[index] == 46) {
+            return fromUtf8(name[index + 1:name.length]);
+        }
+        index = index - 1;
+    }
+    return "";
+}
+
+/// The file name without its extension.
+///
+/// ```froglet
+/// print(stem("a/b.tar.gz", PathStyle.Posix), stem(".gitignore", PathStyle.Posix));   // b.tar .gitignore
+/// ```
+export fun stem(path: String, style: PathStyle? = null): String {
+    String name = fileName(path, style);
+    String ext = extension(path, style);
+    if (ext.length == 0) {
+        return if (name.endsWith(".")) name.substring(0, name.length - 1) else name;
+    }
+    return name.substring(0, name.length - ext.length - 1);
+}
+
+/// `path` with its extension replaced by `ext` (given without its dot; `""` removes it).
+///
+/// ```froglet
+/// print(withExtension("a/b.txt", "md", PathStyle.Posix), withExtension("a/b", "flet", PathStyle.Posix));   // a/b.md a/b.flet
+/// ```
+export fun withExtension(path: String, ext: String, style: PathStyle? = null): String {
+    String current = extension(path, style);
+    String bare = if (current.length == 0) path else path.substring(0, path.length - current.length - 1);
+    if (ext.length == 0) {
+        return bare;
+    }
+    return bare + "." + ext;
+}
+
+/// Whether two segments name the same thing: exactly on POSIX, ASCII case aside on Windows.
+fun sameSegment(left: String, right: String, style: PathStyle): Bool {
+    if (style == PathStyle.Windows) {
+        return left.toLower() == right.toLower();
+    }
+    return left == right;
+}
+
+/// How to reach `path` from the folder `base`, both normalized first: `..` segments, then the rest. `null` when
+/// no relative path exists (one is absolute and not the other, different drives). Both relative paths are taken
+/// from the same folder.
+///
+/// ```froglet
+/// print(relativeTo("/a/b/c/d", "/a/b", PathStyle.Posix), relativeTo("/a/x", "/a/b/c", PathStyle.Posix), relativeTo("/a", "/a", PathStyle.Posix));   // c/d ../../x .
+/// ```
+export fun relativeTo(path: String, base: String, style: PathStyle? = null): String? {
+    PathStyle chosen = styleOf(style);
+    String target = normalize(path, chosen);
+    String from = normalize(base, chosen);
+    if (!sameSegment(root(target, chosen), root(from, chosen), chosen)) {
+        return null;
+    }
+    List<String> targetParts = segments(target, chosen);
+    List<String> fromParts = segments(from, chosen);
+    Int common = 0;
+    while (common < targetParts.length && common < fromParts.length && sameSegment(targetParts[common], fromParts[common], chosen)) {
+        common = common + 1;
+    }
+    List<String> result = [];
+    Int index = common;
+    while (index < fromParts.length) {
+        if (fromParts[index] == "..") {
+            return null;
+        }
+        result.add("..");
+        index = index + 1;
+    }
+    index = common;
+    while (index < targetParts.length) {
+        result.add(targetParts[index]);
+        index = index + 1;
+    }
+    if (result.length == 0) {
+        return ".";
+    }
+    return result.join(separator(chosen));
+}
+
+/// `path` with POSIX separators, as a URL, a glob or a portable manifest writes it: `\` becomes `/` for a Windows
+/// path, nothing changes for a POSIX one.
+///
+/// ```froglet
+/// print(toPortable("a\\b\\c", PathStyle.Windows));   // a/b/c
+/// ```
+export fun toPortable(path: String, style: PathStyle? = null): String {
+    if (styleOf(style) == PathStyle.Windows) {
+        return path.replace("\\", "/");
+    }
+    return path;
+}

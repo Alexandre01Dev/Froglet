@@ -1,0 +1,533 @@
+/// canon.process — the running program and the programs it starts: its arguments, `exit`, its environment and
+/// current folder, its standard streams (`writeOut`, `writeErr`, `readLine`), the clocks, and child processes
+/// ([`run`], [`Command`], [`Child`]).
+///
+/// No shell is ever involved: a program is started directly and each argument reaches it as one argument, so
+/// text from data cannot become another command. The module calls the system through `canon.sys` (frogsys), so a
+/// program using it is granted `ffi`.
+
+import canon.sys.{Buffer, ChildProcess, SysFailure, lastFailure, takeBytes, splitNul, joinNul, holdsNul, fsys_args,
+    fsys_exit, fsys_env_get, fsys_env_set, fsys_env_list, fsys_cwd, fsys_set_cwd, fsys_pid, fsys_exe_path,
+    fsys_stream_write, fsys_stdin_read_line, fsys_stdin_read_all, fsys_is_terminal, fsys_spawn, fsys_child_pid,
+    fsys_child_write, fsys_child_close_stdin, fsys_child_read_some, fsys_child_wait, fsys_child_try_wait,
+    fsys_child_collect, fsys_child_take, fsys_child_kill, fsys_monotonic_ns, fsys_wall_ms, fsys_sleep_ms,
+    fsys_error_code, FSYS_E_NOT_FOUND, FSYS_E_DENIED, FSYS_STDIN, FSYS_STDOUT, FSYS_STDERR, FSYS_STDIO_INHERIT,
+    FSYS_STDIO_PIPE, FSYS_STDIO_NULL};
+
+/// Why a process operation failed.
+export enum ProcessError {
+    /// The program was not found (on the PATH, or at the path given).
+    NotFound(String),
+    /// The system refused to start it, or to do what was asked.
+    Denied(String),
+    /// The name or value is not one the system accepts (empty, holding `=` or a NUL).
+    Invalid(String),
+    /// A standard stream could not be read or written; the system's message.
+    Stream(String),
+    /// Anything else: what was being done and the system's message.
+    Io(String, String)
+}
+
+/// The text of a [`ProcessError`], for a person.
+///
+/// ```froglet
+/// print(describeError(ProcessError.NotFound("frogz")));   // frogz: program not found
+/// ```
+export fun describeError(error: ProcessError): String {
+    return match (error) {
+        ProcessError.NotFound(program) => "${program}: program not found",
+        ProcessError.Denied(what) => "${what}: denied",
+        ProcessError.Invalid(what) => "${what}: invalid",
+        ProcessError.Stream(message) => "standard stream: ${message}",
+        ProcessError.Io(what, message) => "${what}: ${message}"
+    };
+}
+
+fun failure(what: String): ProcessError {
+    SysFailure found = lastFailure();
+    if (found.code == FSYS_E_NOT_FOUND) {
+        return ProcessError.NotFound(what);
+    }
+    if (found.code == FSYS_E_DENIED) {
+        return ProcessError.Denied(what);
+    }
+    return ProcessError.Io(what, found.message);
+}
+
+// ----------------------------------------------------------------------------------------- this program
+
+/// The words the program was started with, without its own name. Under `frog run` on the VM or the IL tier, the
+/// words after `--` (`frog run tool.flet -- --verbose src`); natively, the binary's own arguments.
+///
+/// ```froglet
+/// print(args());   // [--verbose, src]
+/// ```
+export fun args(): List<String> {
+    Buffer? words = fsys_args();
+    if (words == null) {
+        List<String> none = [];
+        return none;
+    }
+    return splitNul(takeBytes(words));
+}
+
+/// Ends the program at once with the exit code (0 for success, 1 to 125 for failures), after the standard output
+/// and error are flushed. `defer`, `finally` and `dispose` do not run: return from `main` when they must.
+export fun exit(code: Int) {
+    Int32 narrow = if (code < -2147483648 || code > 2147483647) 1 else code;
+    fsys_exit(narrow);
+}
+
+/// The process's own id.
+export fun pid(): Int {
+    return fsys_pid();
+}
+
+/// The path of the program's executable (the VM host's under `frog run --vm`), or `null`.
+export fun executablePath(): String? {
+    return fsys_exe_path();
+}
+
+/// The value of the environment variable, or `null` when it is not set.
+///
+/// ```froglet
+/// print(env("HOME") ?? env("USERPROFILE") ?? "no home");
+/// ```
+export fun env(name: String): String? {
+    if (name.length == 0 || holdsNul(name)) {
+        return null;
+    }
+    return fsys_env_get(name);
+}
+
+/// Sets the environment variable for this program and the programs it starts after; `null` removes it.
+export fun setEnv(name: String, value: String?): Result<Void, ProcessError> {
+    if (name.length == 0 || name.contains("=") || holdsNul(name) || (value != null && holdsNul(value))) {
+        return Err(ProcessError.Invalid(name));
+    }
+    if (fsys_env_set(name, value) != 0) {
+        return Err(failure(name));
+    }
+    return Ok(null);
+}
+
+/// Every environment variable, by name (sorted).
+export fun envAll(): Map<String, String> {
+    Map<String, String> result = {};
+    Buffer? pairs = fsys_env_list();
+    if (pairs == null) {
+        return result;
+    }
+    for (pair in splitNul(takeBytes(pairs))) {
+        Int equals = pair.indexOf("=");
+        // Windows keeps per-drive folders in variables named `=C:`; a name never starts with `=` otherwise.
+        if (equals > 0) {
+            result.set(pair.substring(0, equals), pair.substring(equals + 1));
+        }
+    }
+    return result;
+}
+
+/// The current folder, from which relative paths are taken.
+export fun cwd(): Result<String, ProcessError> {
+    String? found = fsys_cwd();
+    if (found == null) {
+        return Err(failure("current folder"));
+    }
+    return Ok(found);
+}
+
+/// Makes `path` the current folder.
+export fun setCwd(path: String): Result<Void, ProcessError> {
+    if (path.length == 0 || holdsNul(path)) {
+        return Err(ProcessError.Invalid(path));
+    }
+    if (fsys_set_cwd(path) != 0) {
+        return Err(failure(path));
+    }
+    return Ok(null);
+}
+
+// ------------------------------------------------------------------------------------------- standard streams
+
+fun writeStream(stream: Int32, text: String): Result<Void, ProcessError> {
+    if (fsys_stream_write(stream, toUtf8(text)) != 0) {
+        return Err(ProcessError.Stream(lastFailure().message));
+    }
+    return Ok(null);
+}
+
+/// Writes the text to the standard output, flushed. Natively, text a program writes with `print` waits in the C
+/// library's buffer while this goes out at once: on a pipe, mixing the two may change their order, so a program
+/// that prints writes its lines with [`writeOutLine`], which keeps it.
+export fun writeOut(text: String): Result<Void, ProcessError> {
+    return writeStream(FSYS_STDOUT, text);
+}
+
+/// Writes the text and a line feed to the standard output.
+///
+/// It goes through `print`, so it keeps its place among the lines the program prints, on every tier.
+export fun writeOutLine(text: String = ""): Result<Void, ProcessError> {
+    print(text);
+    return Ok(null);
+}
+
+/// Writes the text to the standard error.
+export fun writeErr(text: String): Result<Void, ProcessError> {
+    return writeStream(FSYS_STDERR, text);
+}
+
+/// Writes the text and a line feed to the standard error.
+///
+/// ```froglet
+/// writeErrLine("warning: no input files");
+/// ```
+export fun writeErrLine(text: String = ""): Result<Void, ProcessError> {
+    return writeStream(FSYS_STDERR, text + "\n");
+}
+
+/// Writes the bytes, as they are, to the standard output.
+export fun writeOutBytes(bytes: List<UInt8>): Result<Void, ProcessError> {
+    if (fsys_stream_write(FSYS_STDOUT, bytes) != 0) {
+        return Err(ProcessError.Stream(lastFailure().message));
+    }
+    return Ok(null);
+}
+
+/// The next line of the standard input without its `\n` or `\r\n`, or `null` at the end of the input.
+export fun readLine(): Result<String?, ProcessError> {
+    Buffer? line = fsys_stdin_read_line();
+    if (line == null) {
+        if (fsys_error_code() == 0) {
+            return Ok(null);
+        }
+        return Err(ProcessError.Stream(lastFailure().message));
+    }
+    return Ok(fromUtf8(takeBytes(line)));
+}
+
+/// The rest of the standard input, as bytes.
+export fun readAllBytes(): Result<List<UInt8>, ProcessError> {
+    Buffer? all = fsys_stdin_read_all();
+    if (all == null) {
+        return Err(ProcessError.Stream(lastFailure().message));
+    }
+    return Ok(takeBytes(all));
+}
+
+/// The rest of the standard input, as text.
+export fun readAll(): Result<String, ProcessError> {
+    return Ok(fromUtf8(readAllBytes()?));
+}
+
+/// A standard stream, to ask [`isTerminal`] about.
+export enum Stream { Input, Output, Error }
+
+/// Whether the stream (the output when null) is a terminal (a person is there), rather than a file or a pipe.
+export fun isTerminal(stream: Stream? = null): Bool {
+    Int32 code = match (stream ?? Stream.Output) {
+        Stream.Input => FSYS_STDIN,
+        Stream.Output => FSYS_STDOUT,
+        Stream.Error => FSYS_STDERR
+    };
+    return fsys_is_terminal(code);
+}
+
+// --------------------------------------------------------------------------------------------------- clocks
+
+/// Nanoseconds on a clock that never goes back (not the time of day): subtract two readings to measure.
+export fun monotonicNanos(): Int {
+    return fsys_monotonic_ns();
+}
+
+/// Milliseconds since 1970-01-01 UTC, on the wall clock, which may jump when the system's time is set.
+export fun wallMillis(): Int {
+    return fsys_wall_ms();
+}
+
+/// Blocks the program for the milliseconds given.
+export fun sleepMillis(milliseconds: Int) {
+    fsys_sleep_ms(milliseconds);
+}
+
+// ----------------------------------------------------------------------------------------- child processes
+
+/// What becomes of a child's standard stream.
+export enum Stdio {
+    /// Shared with this program: the child writes where this program writes.
+    Inherit,
+    /// A pipe this program reads (or writes, for the input).
+    Pipe,
+    /// Nothing: the child reads an empty input, its output is dropped.
+    Null
+}
+
+fun stdioCode(mode: Stdio): Int32 {
+    return match (mode) {
+        Stdio.Inherit => FSYS_STDIO_INHERIT,
+        Stdio.Pipe => FSYS_STDIO_PIPE,
+        Stdio.Null => FSYS_STDIO_NULL
+    };
+}
+
+/// What a finished child left: its exit code (0 for success; 128 + the signal when a signal ended it) and what
+/// it wrote on its piped outputs.
+export record Output {
+    code: Int,
+    stdout: String,
+    stderr: String
+}
+
+/// How to start a program: built step by step, then [`spawn`] (a running [`Child`]) or [`output`] (run to the
+/// end, its outputs collected).
+///
+/// ```froglet
+/// var result = Command("git").arg("status").arg("--short").cwd("repo").output()?;
+/// print(result.code, result.stdout);
+/// ```
+export class Command {
+    var program: String = "";
+    var arguments: List<String> = [];
+    var directory: String? = null;
+    var variables: List<String> = [];
+    var clean: Bool = false;
+    var stdinMode: Stdio;
+    var stdoutMode: Stdio;
+    var stderrMode: Stdio;
+
+    /// The program: a name looked up on the PATH (`git`), or a path.
+    init(program: String) {
+        this.program = program;
+        this.stdinMode = Stdio.Inherit;
+        this.stdoutMode = Stdio.Inherit;
+        this.stderrMode = Stdio.Inherit;
+    }
+
+    fun arg(argument: String): Command {
+        this.arguments.add(argument);
+        return this;
+    }
+
+    fun args(arguments: List<String>): Command {
+        for (argument in arguments) {
+            this.arguments.add(argument);
+        }
+        return this;
+    }
+
+    /// The folder the program starts in; this program's current folder otherwise.
+    fun cwd(path: String): Command {
+        this.directory = path;
+        return this;
+    }
+
+    /// Sets a variable in the child's environment.
+    fun env(name: String, value: String): Command {
+        this.variables.add(name + "=" + value);
+        return this;
+    }
+
+    /// Starts the child with only the variables given by `env`, none inherited.
+    fun clearEnv(): Command {
+        this.clean = true;
+        return this;
+    }
+
+    fun stdin(mode: Stdio): Command {
+        this.stdinMode = mode;
+        return this;
+    }
+
+    fun stdout(mode: Stdio): Command {
+        this.stdoutMode = mode;
+        return this;
+    }
+
+    fun stderr(mode: Stdio): Command {
+        this.stderrMode = mode;
+        return this;
+    }
+
+    fun check(): ProcessError? {
+        if (this.program.length == 0 || holdsNul(this.program)) {
+            return ProcessError.Invalid(this.program);
+        }
+        for (argument in this.arguments) {
+            if (holdsNul(argument)) {
+                return ProcessError.Invalid(argument);
+            }
+        }
+        for (variable in this.variables) {
+            if (holdsNul(variable) || variable.indexOf("=") <= 0) {
+                return ProcessError.Invalid(variable);
+            }
+        }
+        return null;
+    }
+
+    /// Starts the program and answers at once with the running [`Child`].
+    fun spawn(): Result<Child, ProcessError> {
+        ProcessError? refused = this.check();
+        if (refused != null) {
+            return Err(refused);
+        }
+        ChildProcess? started = fsys_spawn(this.program, joinNul(this.arguments), this.directory,
+            joinNul(this.variables), this.clean, stdioCode(this.stdinMode), stdioCode(this.stdoutMode),
+            stdioCode(this.stderrMode));
+        if (started == null) {
+            return Err(failure(this.program));
+        }
+        var child = Child();
+        child.program = this.program;
+        child.handle = started;
+        return Ok(child);
+    }
+
+    /// Runs the program to its end with its outputs piped and collected, `input` written to its standard input.
+    /// A non-zero exit code is not an error here: look at `code`.
+    fun output(input: String = ""): Result<Output, ProcessError> {
+        this.stdinMode = Stdio.Pipe;
+        this.stdoutMode = Stdio.Pipe;
+        this.stderrMode = Stdio.Pipe;
+        using var child = this.spawn()? {
+            return child.collect(input);
+        }
+        return Err(ProcessError.Io(this.program, "unreachable"));
+    }
+
+    /// Runs the program to its end, its streams shared with this program, and answers its exit code.
+    fun status(): Result<Int, ProcessError> {
+        using var child = this.spawn()? {
+            return child.wait();
+        }
+        return Err(ProcessError.Io(this.program, "unreachable"));
+    }
+}
+
+/// A running program [`Command.spawn`] started. `dispose` (or `using`) releases it; a child still running then
+/// goes on, detached.
+export class Child : Disposable {
+    var program: String = "";
+    var handle: ChildProcess? = null;
+
+    fun live(): Result<ChildProcess, ProcessError> {
+        ChildProcess? running = this.handle;
+        if (running == null) {
+            return Err(ProcessError.Io(this.program, "released"));
+        }
+        return Ok(running);
+    }
+
+    /// The child's process id.
+    fun pid(): Result<Int, ProcessError> {
+        return Ok(fsys_child_pid(this.live()?));
+    }
+
+    /// Writes text to its standard input (started with `Stdio.Pipe`).
+    fun write(text: String): Result<Void, ProcessError> {
+        if (fsys_child_write(this.live()?, toUtf8(text)) != 0) {
+            return Err(failure(this.program));
+        }
+        return Ok(null);
+    }
+
+    /// Closes its standard input, so that a program reading to the end sees the end.
+    fun closeStdin(): Result<Void, ProcessError> {
+        fsys_child_close_stdin(this.live()?);
+        return Ok(null);
+    }
+
+    fun readStream(stream: Int32, max: Int): Result<String?, ProcessError> {
+        ChildProcess running = this.live()?;
+        List<UInt8> bytes = [];
+        bytes.resize(max, 0);
+        Int count = fsys_child_read_some(running, stream, ref bytes, max);
+        if (count < 0) {
+            return Err(failure(this.program));
+        }
+        if (count == 0) {
+            return Ok(null);
+        }
+        bytes.truncate(count);
+        return Ok(fromUtf8(bytes));
+    }
+
+    /// Up to `max` bytes of its piped standard output as text, as soon as some are there; `null` at the end. A
+    /// character cut at the window's edge reads as U+FFFD: collect with [`collect`] when that matters.
+    fun readOut(max: Int = 65536): Result<String?, ProcessError> {
+        return this.readStream(FSYS_STDOUT, max);
+    }
+
+    /// Up to `max` bytes of its piped standard error; `null` at the end.
+    fun readErr(max: Int = 65536): Result<String?, ProcessError> {
+        return this.readStream(FSYS_STDERR, max);
+    }
+
+    /// Waits for it to end, and answers its exit code.
+    fun wait(): Result<Int, ProcessError> {
+        Int32 code = 0;
+        if (fsys_child_wait(this.live()?, ref code) != 0) {
+            return Err(failure(this.program));
+        }
+        return Ok(code);
+    }
+
+    /// Its exit code when it has ended, `null` while it runs.
+    fun tryWait(): Result<Int?, ProcessError> {
+        Int32 code = 0;
+        Int32 state = fsys_child_try_wait(this.live()?, ref code);
+        if (state < 0) {
+            return Err(failure(this.program));
+        }
+        if (state == 0) {
+            return Ok(null);
+        }
+        Int ended = code;
+        return Ok(ended);
+    }
+
+    /// Writes `input` to its piped standard input, reads both piped outputs to their end (at the same time, so a
+    /// child filling one never blocks), and waits for it.
+    fun collect(input: String = ""): Result<Output, ProcessError> {
+        ChildProcess running = this.live()?;
+        Int32 code = 0;
+        if (fsys_child_collect(running, toUtf8(input), ref code) != 0) {
+            return Err(failure(this.program));
+        }
+        Buffer? out = fsys_child_take(running, FSYS_STDOUT);
+        Buffer? err = fsys_child_take(running, FSYS_STDERR);
+        String outText = if (out == null) "" else fromUtf8(takeBytes(out));
+        String errText = if (err == null) "" else fromUtf8(takeBytes(err));
+        return Ok(Output(code: code, stdout: outText, stderr: errText));
+    }
+
+    /// Ends it at once (SIGKILL; TerminateProcess on Windows).
+    fun kill(): Result<Void, ProcessError> {
+        if (fsys_child_kill(this.live()?) != 0) {
+            return Err(failure(this.program));
+        }
+        return Ok(null);
+    }
+
+    fun dispose() {
+        ChildProcess? running = this.handle;
+        if (running != null) {
+            running.dispose();
+            this.handle = null;
+        }
+    }
+}
+
+/// Runs `program` with `arguments` to its end, outputs collected ([`Command.output`]).
+///
+/// ```froglet
+/// var result = run("git", ["--version"])?;
+/// print(result.code == 0, result.stdout.startsWith("git version"));   // true true
+/// ```
+export fun run(program: String, arguments: List<String>? = null, input: String = ""): Result<Output, ProcessError> {
+    var command = Command(program);
+    if (arguments != null) {
+        command.args(arguments);
+    }
+    return command.output(input);
+}

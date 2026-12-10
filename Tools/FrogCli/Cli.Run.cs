@@ -91,6 +91,12 @@ internal sealed partial class Cli
         // A command-line run has no budget unless asked for one: Ctrl+C stops a runaway loop, and the
         // embedding default (a million instructions, meant for game scripts) would stop ordinary programs.
         long budget = long.MaxValue;
+        // The words after `--` are the program's own arguments. A native program receives them as its argv; on the
+        // VM and the IL tier the program runs inside this process, so they are named for frogsys (canon.process.args,
+        // Packages/canon/sys/frogsys): the variables hold them and this process's id, which only this process reads.
+        Environment.SetEnvironmentVariable("FROGLET_PROGRAM_ARGS", string.Join('\u001F', _args.Passthrough));
+        Environment.SetEnvironmentVariable("FROGLET_PROGRAM_ARGS_PID",
+            Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
         if (_args.Value("max-instructions") is { } text && (!long.TryParse(text, out budget) || budget <= 0))
             throw new CliUsageException("--max-instructions needs a positive integer.");
 
@@ -704,6 +710,8 @@ internal sealed partial class Cli
     {
         Console.Out.Flush();
         ProcessStartInfo info = new(binary) { UseShellExecute = false, RedirectStandardError = true };
+        foreach (string argument in _args.Passthrough)
+            info.ArgumentList.Add(argument);
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
             info.Environment[name] = value;
         using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
