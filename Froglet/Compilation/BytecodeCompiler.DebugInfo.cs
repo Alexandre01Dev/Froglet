@@ -30,6 +30,8 @@ internal sealed partial class BytecodeCompiler
     /// <summary>Records that the next emitted instruction starts the statement at <paramref name="span"/>.</summary>
     private void MarkSequencePoint(TextSpan span)
     {
+        if (_syntheticSpan is not null)
+            return;
         SourceText text = _currentModule.Source.SyntaxTree.Text;
         TextPosition position = text.GetPosition(Math.Clamp(span.Start, 0, text.Length));
         FletSequencePoint point = new(

@@ -19,6 +19,12 @@ public sealed class FletCompilation
 
     public SyntaxTree SyntaxTree { get; }
 
+    /// <summary>
+    /// Also report hints, the suggestions that are neither errors nor warnings (FLET1626: a parameter that could be
+    /// <c>readonly</c>). Off for a build; <c>frog check</c> turns it on.
+    /// </summary>
+    public bool ReportHints { get; set; }
+
     public static FletCompilation Create(string text, string filePath = "<memory>") =>
         new(SyntaxTree.Parse(text, filePath));
 
@@ -263,7 +269,8 @@ public sealed class FletCompilation
         BytecodeCompiler compiler = new(graphResult.Graph!, host, manifest?.Edition ?? FletEdition.Gradual)
         {
             TypeProbes = FletPlatformPassResults.ArmProbes(selection),
-            SelectedPlatform = selection.Platform
+            SelectedPlatform = selection.Platform,
+            ReportHints = ReportHints
         };
         FletCompilationResult compiled = compiler.Compile();
         passes.RecordTypes(compiler.ProbedTypes);
