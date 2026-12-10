@@ -14,13 +14,23 @@ public sealed class FletDebugVariable
 {
     private const int PreviewLength = 96;
 
-    internal FletDebugVariable(string name, FletValue value, string? staticTypeName, string? evaluateName)
+    internal FletDebugVariable(string name, FletValue value, string? staticTypeName, string? evaluateName,
+        FletVirtualMachine? machine = null)
     {
         Name = name;
-        RawValue = value;
         EvaluateName = evaluateName;
+        // A `ref` shows the value behind it, read without running code (a local, a global, a field, a cell), written
+        // as the evaluation console writes values; a ref to a native property or an index stays "ref".
+        string? referenced = null;
+        if (value.Kind == FletValueKind.Reference && machine is not null &&
+            machine.TryReadDebugReference(value, out FletValue target) && target.Kind != FletValueKind.Reference)
+        {
+            value = target;
+            referenced = "ref → " + FletValuePreview.Format(FletValuePreview.FromValue(target));
+        }
+        RawValue = value;
         TypeName = DescribeType(value, staticTypeName);
-        Value = FletDebugValueFormatter.Format(value, PreviewLength);
+        Value = referenced ?? FletDebugValueFormatter.Format(value, PreviewLength);
         ChildCount = FletDebugValueFormatter.CountChildren(value);
         IsIndexed = value.Kind is FletValueKind.List or FletValueKind.Set or FletValueKind.Deque or
             FletValueKind.PriorityQueue;

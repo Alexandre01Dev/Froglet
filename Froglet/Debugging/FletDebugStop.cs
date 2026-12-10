@@ -126,7 +126,8 @@ public sealed class FletDebugFrame
     public IReadOnlyList<FletDebugVariable> GetLocals()
     {
         EnsureCurrent();
-        return CollectLocals().Select(local => new FletDebugVariable(local.Name, local.Value, local.TypeName, local.Name))
+        return CollectLocals().Select(local => new FletDebugVariable(local.Name, local.Value, local.TypeName, local.Name,
+                _debugger.Machine))
             .ToArray();
     }
 
@@ -134,7 +135,8 @@ public sealed class FletDebugFrame
     public IReadOnlyList<FletDebugVariable> GetGlobals()
     {
         EnsureCurrent();
-        return CollectGlobals().Select(global => new FletDebugVariable(global.Name, global.Value, global.TypeName, global.Name))
+        return CollectGlobals().Select(global => new FletDebugVariable(global.Name, global.Value, global.TypeName, global.Name,
+                _debugger.Machine))
             .ToArray();
     }
 
@@ -293,8 +295,24 @@ public sealed class FletDebugEvaluation
 
     internal FletValue RawValue { get; }
 
-    internal static FletDebugEvaluation Success(string expression, FletValue value, string? typeName) =>
-        new(new FletDebugVariable(expression, value, typeName, expression), null, value);
+    /// <summary>
+    /// The value as an evaluation console shows it (<see cref="FletValuePreview"/>: at most 4 KB, 20 elements then
+    /// <c>… (+N)</c>), the same text a web app's dev eval gives for the same value; null on failure.
+    /// </summary>
+    public string? Preview { get; private init; }
 
-    internal static FletDebugEvaluation Failure(string error) => new(null, error, FletValue.Null);
+    /// <summary>Where the failure lies inside the expression: its line and column, from 1.</summary>
+    public int ErrorLine { get; private init; }
+
+    /// <inheritdoc cref="ErrorLine"/>
+    public int ErrorColumn { get; private init; }
+
+    internal static FletDebugEvaluation Success(string expression, FletValue value, string? typeName) =>
+        new(new FletDebugVariable(expression, value, typeName, expression), null, value)
+        {
+            Preview = FletValuePreview.Format(FletValuePreview.FromValue(value))
+        };
+
+    internal static FletDebugEvaluation Failure(string error, int line = 1, int column = 1) =>
+        new(null, error, FletValue.Null) { ErrorLine = line, ErrorColumn = column };
 }

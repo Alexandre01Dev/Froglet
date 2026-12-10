@@ -61,8 +61,9 @@ internal sealed partial class Cli
         if (!input.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && !Froglet.Lexing.Lexer.IsMarkupFile(input))
             throw new CliUsageException($"'{DisplayPath(input)}' is not a Froglet file (.flet, .fletx) nor a site folder.");
         // --entry: the function called after the top-level code, as frog run --entry calls it on every other backend.
+        // --dev: the evaluation console's agent and every function kept (Docs/froglet/web.md, "Dev eval"); never shipped.
         FletWebCompilationResult module = FletWebCompiler.CompileFile(input, FletWebCompiler.CreateHost(SourceModuleProviders()),
-            _args.Value("entry"));
+            _args.Value("entry"), dev: _args.Flag("dev"));
         int moduleErrors = PrintDiagnostics(module.Diagnostics);
         if (!module.IsSuccess)
         {
