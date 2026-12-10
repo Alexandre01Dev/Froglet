@@ -1634,6 +1634,9 @@ internal sealed partial class CFunctionEmitter(
         {
             if (!TryGetNullableListAt(state, depth - 2, out element))
             {
+                if (IsDynamicValue(Effective(state, depth - 2)) &&
+                    CValueModel.TryGetCType(module, Effective(state, depth - 2)) == "FrogletValue")
+                    return TryEmitDynamicGetIndex(index, state, depth, out reason);
                 reason = UnsupportedList($"indexing into '{Effective(state, depth - 2).DisplayName}'");
                 return false;
             }
@@ -1658,6 +1661,19 @@ internal sealed partial class CFunctionEmitter(
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
             loanRoot, LoanRootAt(depth - 1));
         return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
+    }
+
+    /// <summary>
+    /// <c>receiver[index]</c> on a value only known at run time (Any, a gradual Deque): the runtime reads it as the
+    /// virtual machine's TryReadIndex does and hands back an owned dynamic value.
+    /// </summary>
+    private bool TryEmitDynamicGetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, depth - 2, IlValueType.Dynamic, out string? receiver, out reason) ||
+            !TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? position, out reason))
+            return false;
+        return TryStoreOwnedCall(index, depth - 2, $"froglet_dynamic_get_index({receiver}, {position}, status)",
+            out reason);
     }
 
     /// <summary>
@@ -1823,6 +1839,9 @@ internal sealed partial class CFunctionEmitter(
             // A List<T>? after a null test (`if (xs == null) return …; for (x in xs)`), as TryEmitGetIndex.
             if (!TryGetNullableListAt(state, listDepth, out element))
             {
+                if (IsDynamicValue(Effective(state, listDepth)) &&
+                    CValueModel.TryGetCType(module, Effective(state, listDepth)) == "FrogletValue")
+                    return TryEmitDynamicIteration(index, instruction, state, depth, listDepth, out reason);
                 reason = UnsupportedList($"iterating over '{Effective(state, listDepth).DisplayName}'");
                 return false;
             }
@@ -1884,6 +1903,82 @@ internal sealed partial class CFunctionEmitter(
         return TryPushElement(index, listDepth, list!, slot, element!, out reason);
     }
 
+    /// <summary>
+    /// A for loop over a value only known at run time (Any, a gradual collection): version, count and item come
+    /// from the runtime, which follows the virtual machine's TryGetCollectionState and its FLET2503/FLET2504.
+    /// </summary>
+    private bool TryEmitDynamicIteration(int index, Instruction instruction, FlowState state, int depth, int listDepth,
+        out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, listDepth, IlValueType.Dynamic, out string? collection, out reason))
+            return false;
+        if (instruction.OpCode == OpCode.GetIterationVersion)
+        {
+            ForgetSlot(listDepth);
+            return TryStoreStandardScalar(index, listDepth,
+                $"froglet_dynamic_iteration_version({collection}, status)", IntegerType, fails: true, out reason);
+        }
+        if (!TryStandardArgument(state, depth - 1, IntegerType, out string? version, out reason))
+            return false;
+        if (instruction.OpCode == OpCode.GetIterationCount)
+        {
+            ForgetSlot(listDepth);
+            return TryStoreStandardScalar(index, listDepth,
+                $"froglet_dynamic_iteration_count({collection}, {version}, status)", IntegerType, fails: true,
+                out reason);
+        }
+        if (instruction.OpCode != OpCode.GetIterationItem)
+        {
+            reason = UnsupportedList($"'{instruction.OpCode}' over '{Effective(state, listDepth).DisplayName}'");
+            return false;
+        }
+        if (!TryStandardArgument(state, depth - 2, IntegerType, out string? position, out reason))
+            return false;
+        return TryStoreOwnedCall(index, listDepth,
+            $"froglet_dynamic_iteration_item({collection}, {position}, {version}, status)", out reason);
+    }
+
+    /// <summary>A receiver only known at run time: a dynamic value the lowering did not type (Any, a gradual collection).</summary>
+    private bool IsDynamicReceiver(FlowState state, int depth) =>
+        IsDynamicValue(Effective(state, depth)) &&
+        CValueModel.TryGetCType(module, Effective(state, depth)) == "FrogletValue";
+
+    /// <summary><c>value.name</c> on a dynamic receiver, read by the runtime (froglet_dynamic_property).</summary>
+    private bool TryEmitDynamicProperty(int index, FlowState state, int depth, string name,
+        out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, depth - 1, IlValueType.Dynamic, out string? receiver, out reason))
+            return false;
+        return TryStoreOwnedCall(index, depth - 1,
+            $"froglet_dynamic_property({receiver}, {CStringLiteral(name)}, " +
+            $"{CStringLiteral($"Type 'Null' has no property '{name}'.")}, status)", out reason);
+    }
+
+    /// <summary><c>receiver.name(arguments)</c> on a dynamic receiver, run by the runtime (froglet_dynamic_method).</summary>
+    private bool TryEmitDynamicMethod(int index, FlowState state, int depth, int receiverDepth, string name,
+        int arguments, out FletCFallbackReason? reason)
+    {
+        if (!TryStandardArgument(state, receiverDepth, IlValueType.Dynamic, out string? receiver, out reason))
+            return false;
+        string array = "NULL";
+        if (arguments > 0)
+        {
+            string[] values = new string[arguments];
+            for (int argument = 0; argument < arguments; argument++)
+            {
+                if (!TryStandardArgument(state, receiverDepth + 1 + argument, IlValueType.Dynamic, out string? value,
+                        out reason))
+                    return false;
+                values[argument] = value!;
+            }
+            // A compound literal: no declaration a goto could jump over.
+            array = $"(const FrogletValue[]){{ {string.Join(", ", values)} }}";
+        }
+        return TryStoreOwnedCall(index, receiverDepth,
+            $"froglet_dynamic_method({receiver}, {CStringLiteral(name)}, {array}, {arguments}, " +
+            $"{CStringLiteral($"Type 'Null' has no method '{name}'.")}, status)", out reason);
+    }
+
     private bool TryEmitListProperty(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -1896,6 +1991,8 @@ internal sealed partial class CFunctionEmitter(
         if (name is not ("length" or "last") || !TryGetListAt(state, depth - 1, out element) &&
             !(nullable = TryGetNullableListAt(state, depth - 1, out element)))
         {
+            if (IsDynamicReceiver(state, depth - 1))
+                return TryEmitDynamicProperty(index, state, depth, name, out reason);
             reason = UnsupportedList($"the property '{name}' on '{Effective(state, depth - 1).DisplayName}'");
             return false;
         }
@@ -2054,6 +2151,8 @@ internal sealed partial class CFunctionEmitter(
         {
             if (!TryGetNullableListAt(state, receiverDepth, out element))
             {
+                if (IsDynamicReceiver(state, receiverDepth))
+                    return TryEmitDynamicMethod(index, state, depth, receiverDepth, name, arguments, out reason);
                 reason = UnsupportedList($"the method '{name}' on '{Effective(state, receiverDepth).DisplayName}'");
                 return false;
             }

@@ -478,7 +478,9 @@ typedef enum FrogletCheckShape {
      */
     FROGLET_CHECK_RESULT,
     /* An Error: an Error value, or an instance of a class that extends Error (froglet_is_error_value). */
-    FROGLET_CHECK_ERROR
+    FROGLET_CHECK_ERROR,
+    /* A Future<T>: a cell of the runtime's Future class. T is erased, as the virtual machine's check erases it. */
+    FROGLET_CHECK_FUTURE
 } FrogletCheckShape;
 
 typedef struct FrogletRecordDef FrogletRecordDef;
@@ -1574,6 +1576,8 @@ static inline void froglet_list_clear(FrogletList *list) {
 
 /* Answers a resolved field contract. The resolution itself was done by the compiler, once, per name. */
 /* Always inlined: the check is a static table, and inlined it folds to one kind test. */
+FROGLET_RT_DATA const FrogletClassDef froglet_future_class;
+
 static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFieldCheck *check, FrogletValue value) {
     if (value.kind == FROGLET_NULL)
         return check->nullable;
@@ -1617,6 +1621,9 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
         case FROGLET_CHECK_ERROR:
             return value.kind == FROGLET_ERROR ||
                 (value.kind == FROGLET_OBJECT && ((const FrogletObject *)value.payload.reference)->klass->error_code != 0);
+        case FROGLET_CHECK_FUTURE:
+            return value.kind == FROGLET_OBJECT &&
+                ((const FrogletObject *)value.payload.reference)->klass == &froglet_future_class;
         case FROGLET_CHECK_ENUM: {
             if (value.kind != FROGLET_ENUM)
                 return false;
@@ -3713,6 +3720,317 @@ static inline FrogletValue froglet_std_type_of(FrogletValue value, FrogletStatus
             return froglet_null();
     }
     return froglet_text_from_cstr(name, status);
+}
+
+/* The VM's TryGetListIndex: an Int, negative counting from the end, within bounds. */
+static inline bool froglet_dynamic_list_position(FrogletValue index, int64_t count, int64_t *position) {
+    if (index.kind != FROGLET_INTEGER)
+        return false;
+    int64_t candidate = froglet_as_i64(index);
+    if (candidate < 0)
+        candidate += count;
+    if (candidate < 0 || candidate >= count)
+        return false;
+    *position = candidate;
+    return true;
+}
+
+/* A stored element as an owned dynamic value: a record stored inline is copied into a cell of its own. */
+static inline FrogletValue froglet_element_owned(const FrogletListDef *definition, const char *at,
+        FrogletStatus *status) {
+    if (definition->element_kind == FROGLET_RECORD) {
+        FrogletValue record = froglet_record_new_bare(definition->record, status);
+        if (froglet_failed(status))
+            return froglet_null();
+        memcpy((char *)froglet_as_record(record) + sizeof(FrogletRecordHeader), at, definition->element_size);
+        return record;
+    }
+    return froglet_retain(froglet_element_boxed(definition, at));
+}
+
+/*
+ * `receiver[index]` where the receiver is only known at run time (a value typed Any, a gradual collection): the
+ * virtual machine's TryReadIndex, same codes and messages. A List and a Deque are read here; a receiver that
+ * cannot be indexed is FLET2503 with its type's name.
+ */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_get_index(FrogletValue receiver, FrogletValue index,
+        FrogletStatus *status) {
+    int64_t position;
+    switch (receiver.kind) {
+        case FROGLET_LIST: {
+            FrogletList *list = froglet_as_list(receiver);
+            if (!froglet_dynamic_list_position(index, list->count, &position)) {
+                froglet_fail(status, "FLET2501", "List index must be an Int within bounds.");
+                return froglet_null();
+            }
+            return froglet_element_owned(list->definition,
+                (const char *)list->items + (size_t)position * list->definition->element_size, status);
+        }
+        case FROGLET_DEQUE: {
+            FrogletDeque *deque = froglet_as_deque(receiver);
+            if (!froglet_dynamic_list_position(index, deque->count, &position)) {
+                froglet_fail(status, "FLET2501", "Deque index must be an Int within bounds.");
+                return froglet_null();
+            }
+            return froglet_element_owned(deque->definition,
+                froglet_deque_at(deque, deque->definition, position), status);
+        }
+        case FROGLET_NULL: froglet_fail(status, "FLET2503", "Type 'Null' does not support indexing."); break;
+        case FROGLET_BOOL: froglet_fail(status, "FLET2503", "Type 'Bool' does not support indexing."); break;
+        case FROGLET_INTEGER: froglet_fail(status, "FLET2503", "Type 'Int' does not support indexing."); break;
+        case FROGLET_FLOAT: froglet_fail(status, "FLET2503", "Type 'Float' does not support indexing."); break;
+        case FROGLET_STRING: froglet_fail(status, "FLET2503", "Type 'String' does not support indexing."); break;
+        case FROGLET_FUNCTION:
+            froglet_fail(status, "FLET2503", "Type 'Function' does not support indexing.");
+            break;
+        case FROGLET_SET: froglet_fail(status, "FLET2503", "Type 'Set' does not support indexing."); break;
+        default:
+            /* Maps, persistent and sorted collections, SlotMaps: their keyed reads by a dynamic key are not native yet. */
+            froglet_fail(status, "FLETC1510", "The native runtime cannot index this value dynamically yet.");
+            break;
+    }
+    return froglet_null();
+}
+
+/*
+ * Writes a dynamic value into a stored element: a list or deque of references holds it as itself, counted; one
+ * of scalars takes a value of the kind it stores. Anything else would need the element's contract checked here,
+ * which a typed collection reached through Any does not carry yet.
+ */
+static inline bool froglet_element_store_dynamic(const FrogletListDef *definition, char *at, FrogletValue value,
+        FrogletStatus *status) {
+    if (definition->holds_references) {
+        FrogletValue held = froglet_retain(value);
+        memcpy(at, &held, sizeof held);
+        return true;
+    }
+    if (definition->element_kind == value.kind &&
+            (value.kind == FROGLET_INTEGER || value.kind == FROGLET_FLOAT || value.kind == FROGLET_BOOL)) {
+        if (value.kind == FROGLET_INTEGER) {
+            int64_t written = froglet_as_i64(value);
+            memcpy(at, &written, sizeof written);
+        } else if (value.kind == FROGLET_FLOAT) {
+            double written = froglet_as_f64(value);
+            memcpy(at, &written, sizeof written);
+        } else {
+            bool written = froglet_as_bool(value);
+            memcpy(at, &written, sizeof written);
+        }
+        return true;
+    }
+    froglet_fail(status, "FLETC1510", "The native runtime cannot store this value into a typed collection reached as Any yet.");
+    return false;
+}
+
+/*
+ * `value.name` on a value only known at run time: an Error's code and message, a collection's length, a List's
+ * last, a Deque's front and back, with the standard library's own failures. `missing` is the virtual machine's
+ * text for a null receiver, which the emitter spells with the member's name.
+ */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_property(FrogletValue value, const char *name,
+        const char *missing, FrogletStatus *status) {
+    if (froglet_is_error_value(value)) {
+        froglet_error_value error = froglet_error_unbox(value, status);
+        if (froglet_failed(status))
+            return froglet_null();
+        if (strcmp(name, "code") == 0)
+            return froglet_error_code_text(error, status);
+        if (strcmp(name, "message") == 0)
+            return froglet_error_message(error, status);
+    }
+    if (value.kind == FROGLET_NULL) {
+        froglet_fail(status, "FLET3004", missing);
+        return froglet_null();
+    }
+    if (strcmp(name, "length") == 0 && (value.kind == FROGLET_LIST || value.kind == FROGLET_DEQUE ||
+            value.kind == FROGLET_MAP || value.kind == FROGLET_SET || value.kind == FROGLET_STRING ||
+            value.kind == FROGLET_PRIORITY_QUEUE))
+        return froglet_from_i64(froglet_std_len_value(value, status));
+    if (value.kind == FROGLET_LIST && strcmp(name, "last") == 0) {
+        FrogletList *list = froglet_as_list(value);
+        if (list->count == 0) {
+            froglet_fail(status, FROGLET_LIST_EMPTY, "last requires a non-empty List.");
+            return froglet_null();
+        }
+        return froglet_element_owned(list->definition,
+            (const char *)list->items + (size_t)(list->count - 1) * list->definition->element_size, status);
+    }
+    if (value.kind == FROGLET_DEQUE && (strcmp(name, "front") == 0 || strcmp(name, "back") == 0)) {
+        FrogletDeque *deque = froglet_as_deque(value);
+        bool front = name[0] == 'f';
+        if (deque->count == 0) {
+            froglet_fail(status, FROGLET_COLLECTION_EMPTY,
+                front ? "front requires a non-empty Deque." : "back requires a non-empty Deque.");
+            return froglet_null();
+        }
+        return froglet_element_owned(deque->definition,
+            froglet_deque_at(deque, deque->definition, front ? 0 : deque->count - 1), status);
+    }
+    froglet_fail(status, "FLET3004", "The value has no property of that name.");
+    return froglet_null();
+}
+
+/*
+ * `receiver.name(arguments)` on a value only known at run time: the List and Deque members a gradual
+ * collection is used through (std.sync's queues of waiters), with FletList's and FletDeque's semantics. The
+ * result is owned; a method answering nothing answers null.
+ */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue receiver, const char *name,
+        const FrogletValue *arguments, int32_t count, const char *missing, FrogletStatus *status) {
+    if (receiver.kind == FROGLET_NULL) {
+        froglet_fail(status, "FLET3004", missing);
+        return froglet_null();
+    }
+    if (receiver.kind == FROGLET_DEQUE) {
+        FrogletDeque *deque = froglet_as_deque(receiver);
+        const FrogletListDef *definition = deque->definition;
+        if (count == 1 && (strcmp(name, "pushBack") == 0 || strcmp(name, "pushFront") == 0)) {
+            if (!froglet_deque_reserve_one(deque, definition, status))
+                return froglet_null();
+            /* The slot is taken only once the value is known to fit, so a refused store leaves the deque as it was. */
+            if (!definition->holds_references && !(definition->element_kind == arguments[0].kind &&
+                    (arguments[0].kind == FROGLET_INTEGER || arguments[0].kind == FROGLET_FLOAT ||
+                     arguments[0].kind == FROGLET_BOOL))) {
+                froglet_fail(status, "FLETC1510",
+                    "The native runtime cannot store this value into a typed collection reached as Any yet.");
+                return froglet_null();
+            }
+            char *slot = name[4] == 'B' ? froglet_deque_back_slot(deque, definition)
+                                        : froglet_deque_front_slot(deque, definition);
+            (void)froglet_element_store_dynamic(definition, slot, arguments[0], status);
+            froglet_deque_pushed(deque);
+            return froglet_null();
+        }
+        if (count == 0 && (strcmp(name, "popFront") == 0 || strcmp(name, "popBack") == 0)) {
+            bool front = name[3] == 'F';
+            if (deque->count == 0) {
+                froglet_fail(status, FROGLET_COLLECTION_EMPTY,
+                    front ? "popFront() requires a non-empty Deque." : "popBack() requires a non-empty Deque.");
+                return froglet_null();
+            }
+            FrogletValue item = froglet_element_owned(definition,
+                froglet_deque_at(deque, definition, front ? 0 : deque->count - 1), status);
+            if (froglet_failed(status))
+                return froglet_null();
+            if (front)
+                froglet_deque_drop_front(deque, definition);
+            else
+                froglet_deque_drop_back(deque, definition);
+            return item;
+        }
+        if (count == 0 && strcmp(name, "clear") == 0) {
+            froglet_deque_clear(deque, definition);
+            return froglet_null();
+        }
+    }
+    if (receiver.kind == FROGLET_LIST) {
+        FrogletList *list = froglet_as_list(receiver);
+        const FrogletListDef *definition = list->definition;
+        if (count == 1 && strcmp(name, "add") == 0) {
+            if (!froglet_list_reserve_one(list, status))
+                return froglet_null();
+            char *slot = (char *)list->items + (size_t)list->count * definition->element_size;
+            if (!froglet_element_store_dynamic(definition, slot, arguments[0], status))
+                return froglet_null();
+            list->count++;
+            froglet_list_touch(list);
+            return froglet_null();
+        }
+        if (count == 0 && strcmp(name, "pop") == 0) {
+            if (list->count == 0) {
+                froglet_fail(status, FROGLET_LIST_EMPTY, "pop() requires a non-empty List.");
+                return froglet_null();
+            }
+            FrogletValue item = froglet_element_owned(definition,
+                (const char *)list->items + (size_t)(list->count - 1) * definition->element_size, status);
+            if (froglet_failed(status))
+                return froglet_null();
+            if (definition->holds_references)
+                froglet_list_remove_reference(list, list->count - 1);
+            else
+                froglet_list_remove_slot(list, list->count - 1);
+            return item;
+        }
+    }
+    froglet_fail(status, "FLET3004", "The value has no method of that name.");
+    return froglet_null();
+}
+
+/* The VM's TryGetCollectionState for the kinds the native runtime iterates dynamically: List, Deque, Map, Set. */
+static inline bool froglet_dynamic_collection_state(FrogletValue collection, int64_t *count, int64_t *version,
+        FrogletStatus *status) {
+    switch (collection.kind) {
+        case FROGLET_LIST:
+            *count = froglet_as_list(collection)->count;
+            *version = froglet_as_list(collection)->version;
+            return true;
+        case FROGLET_DEQUE:
+            *count = froglet_as_deque(collection)->count;
+            *version = froglet_as_deque(collection)->version;
+            return true;
+        case FROGLET_MAP:
+        case FROGLET_SET:
+            *count = ((FrogletMap *)collection.payload.reference)->count;
+            *version = ((FrogletMap *)collection.payload.reference)->version;
+            return true;
+        case FROGLET_NULL: froglet_fail(status, "FLET2503", "Type 'Null' is not iterable."); return false;
+        case FROGLET_BOOL: froglet_fail(status, "FLET2503", "Type 'Bool' is not iterable."); return false;
+        case FROGLET_INTEGER: froglet_fail(status, "FLET2503", "Type 'Int' is not iterable."); return false;
+        case FROGLET_FLOAT: froglet_fail(status, "FLET2503", "Type 'Float' is not iterable."); return false;
+        case FROGLET_STRING: froglet_fail(status, "FLET2503", "Type 'String' is not iterable."); return false;
+        case FROGLET_FUNCTION: froglet_fail(status, "FLET2503", "Type 'Function' is not iterable."); return false;
+        default:
+            froglet_fail(status, "FLETC1510", "The native runtime cannot iterate this value dynamically yet.");
+            return false;
+    }
+}
+
+/* GetIterationVersion on a value only known at run time. */
+FROGLET_MAYBE_UNUSED static int64_t froglet_dynamic_iteration_version(FrogletValue collection, FrogletStatus *status) {
+    int64_t count;
+    int64_t version;
+    return froglet_dynamic_collection_state(collection, &count, &version, status) ? version : 0;
+}
+
+/* GetIterationCount: the count, once the version taken when the loop started is still the collection's. */
+FROGLET_MAYBE_UNUSED static int64_t froglet_dynamic_iteration_count(FrogletValue collection, int64_t expected,
+        FrogletStatus *status) {
+    int64_t count;
+    int64_t version;
+    if (!froglet_dynamic_collection_state(collection, &count, &version, status))
+        return 0;
+    if (version != expected) {
+        froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated.");
+        return 0;
+    }
+    return count;
+}
+
+/* GetIterationItem: the element (a List's or Deque's) or key (a Map's or Set's) at a position, owned. */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_iteration_item(FrogletValue collection, int64_t position,
+        int64_t expected, FrogletStatus *status) {
+    int64_t count = froglet_dynamic_iteration_count(collection, expected, status);
+    if (froglet_failed(status))
+        return froglet_null();
+    if (position < 0)
+        position += count;
+    if (position < 0 || position >= count) {
+        froglet_fail(status, "FLET9022", "Collection bytecode contains an invalid iteration index.");
+        return froglet_null();
+    }
+    if (collection.kind == FROGLET_LIST) {
+        FrogletList *list = froglet_as_list(collection);
+        return froglet_element_owned(list->definition,
+            (const char *)list->items + (size_t)position * list->definition->element_size, status);
+    }
+    if (collection.kind == FROGLET_DEQUE) {
+        FrogletDeque *deque = froglet_as_deque(collection);
+        return froglet_element_owned(deque->definition, froglet_deque_at(deque, deque->definition, position), status);
+    }
+    FrogletMap *map = (FrogletMap *)collection.payload.reference;
+    int64_t slot = froglet_map_iteration_slot(map, position);
+    return froglet_retain(froglet_entry_part_boxed(map->definition->key_kind,
+        map->entries + (size_t)slot * map->definition->entry_size + map->definition->key_offset));
 }
 
 /*

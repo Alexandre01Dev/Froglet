@@ -738,6 +738,13 @@ internal static partial class CValueModel
             return true;
         }
 
+        // A Future<T>: a cell of the runtime's Future class, T erased as the virtual machine erases it.
+        if (FletTypeFacts.IsFutureTypeName(contract.EndsWith('?') ? contract[..^1] : contract))
+        {
+            rendered = $"{{ FROGLET_CHECK_FUTURE, 0, {(contract.EndsWith('?') ? "true" : "false")}, NULL }}";
+            return true;
+        }
+
         // A page value or a Json value: a handle (FletCDom.cs); its tag is the host's to check, at its next call.
         if (FletCDom.IsHandleTypeName(contract))
         {
