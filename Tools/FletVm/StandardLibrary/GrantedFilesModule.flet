@@ -1,0 +1,198 @@
+// std.fs and std.env for a program the runner trusts with one folder and some environment variables: what CCMEL (the
+// Froglet compiler in Froglet, Tools/Ccmel) reads and writes its files through. A mod gets neither: the runner wraps
+// StandardFletModule in this module only when FLETVM_FS names a folder (Driver.flet), and every path must then lie
+// inside that folder, every variable name start with FLETVM_ENV's prefix; anything else fails with FLET3006, as the
+// C# host's grants refuse it (FletRuntimeGrants). Port of the parts of StandardFsModule.cs and StandardEnvModule.cs
+// CCMEL calls: readText, writeText, exists, readBytes, writeBytes and get. The rest of std.fs (list) is refused.
+import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
+import Runtime.Values.{FletList};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+import Host.Files.{readAllBytes, writeAllBytes, fileExists, environmentVariable};
+
+/// The ids of these functions, above StandardFletModule's.
+fun grantedFunctionId(qualifiedName: String): Int {
+    match (qualifiedName) {
+        "std.fs.readText" => { return 1000; }
+        "std.fs.writeText" => { return 1001; }
+        "std.fs.exists" => { return 1002; }
+        "std.fs.readBytes" => { return 1003; }
+        "std.fs.writeBytes" => { return 1004; }
+        "std.env.get" => { return 1005; }
+        _ => { return -1; }
+    }
+}
+
+/// A path as the grant compares it: `\` as `/`, ASCII letters in lower case (Windows paths ignore case).
+fun comparablePath(path: String): String {
+    return path.replace("\\", "/").toLower();
+}
+
+export class GrantedFilesModule : IFletHostModule {
+    var standard: StandardFletModule;
+    /// The granted folder, comparable, ending with '/'.
+    var root: String;
+    var envPrefix: String;
+
+    init(standard: StandardFletModule, root: String, envPrefix: String) {
+        this.standard = standard;
+        var folder = comparablePath(root);
+        if (!folder.endsWith("/")) {
+            folder = folder + "/";
+        }
+        this.root = folder;
+        this.envPrefix = envPrefix;
+    }
+
+    fun resolveFunction(qualifiedName: String): Int {
+        Int id = grantedFunctionId(qualifiedName);
+        if (id >= 0) {
+            return id;
+        }
+        return this.standard.resolveFunction(qualifiedName);
+    }
+
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        return this.standard.resolveMember(typeName, name, isProperty);
+    }
+
+    fun memberMinimumArguments(id: Int): Int {
+        return this.standard.memberMinimumArguments(id);
+    }
+
+    fun memberMaximumArguments(id: Int): Int {
+        return this.standard.memberMaximumArguments(id);
+    }
+
+    fun memberQualifiedName(id: Int): String {
+        return this.standard.memberQualifiedName(id);
+    }
+
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        return this.standard.callMember(vm, id, arguments);
+    }
+
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (id < 1000) {
+            return this.standard.callFunction(vm, id, arguments);
+        }
+        if (id == 1005) {
+            return this.environment(vm, arguments[0]);
+        }
+        Any? pathValue = arguments[0];
+        var path = "";
+        if (pathValue is String text) {
+            path = text;
+        } else {
+            return vm.fail("FLET3002", "A path is a non-empty String without NUL characters.");
+        }
+        String? refused = this.refusal(path);
+        if (refused != null) {
+            return vm.fail("FLET3006", refused);
+        }
+        match (id) {
+            1000 => { return this.readText(vm, path); }
+            1001 => { return this.writeText(vm, path, arguments[1]); }
+            1002 => { return fileExists(path); }
+            1003 => { return this.readBytes(vm, path); }
+            1004 => { return this.writeBytes(vm, path, arguments[1]); }
+            _ => { return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine."); }
+        }
+    }
+
+    /// Why `path` is refused, or null: it must be absolute, inside the granted folder, with no `..` segment.
+    fun refusal(path: String): String? {
+        String comparable = comparablePath(path);
+        if (path.length == 0 || comparable.contains("/../") || comparable.endsWith("/..")) {
+            return "'${path}' is outside the folder granted to this program.";
+        }
+        if (!comparable.startsWith(this.root)) {
+            return "'${path}' is outside the folder granted to this program (FLETVM_FS).";
+        }
+        return null;
+    }
+
+    fun readBytes(vm: FletVirtualMachine, path: String): Any? {
+        List<UInt8>? bytes = readAllBytes(path);
+        if (bytes == null) {
+            return vm.fail("FLET3005", "'${path}' cannot be read.");
+        }
+        List<Any?> values = [];
+        List<UInt8> read = bytes;
+        for (b in read) {
+            values.add(Int(b));
+        }
+        return vm.newList(values);
+    }
+
+    /// File.ReadAllText(path, Encoding.UTF8): a byte order mark is dropped, ill-formed bytes are U+FFFD (fromUtf8).
+    fun readText(vm: FletVirtualMachine, path: String): Any? {
+        List<UInt8>? read = readAllBytes(path);
+        if (read == null) {
+            return vm.fail("FLET3005", "'${path}' cannot be read.");
+        }
+        List<UInt8> bytes = read;
+        if (bytes.length >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191) {
+            List<UInt8> rest = [];
+            for (index in 3..bytes.length) {
+                rest.add(bytes[index]);
+            }
+            return fromUtf8(rest);
+        }
+        return fromUtf8(bytes);
+    }
+
+    fun writeText(vm: FletVirtualMachine, path: String, value: Any?): Any? {
+        var text = "";
+        if (value is String given) {
+            text = given;
+        } else {
+            return vm.fail("FLET3002", "writeText's text must be a String.");
+        }
+        if (!writeAllBytes(path, toUtf8(text))) {
+            return vm.fail("FLET3005", "'${path}' cannot be written.");
+        }
+        return null;
+    }
+
+    fun writeBytes(vm: FletVirtualMachine, path: String, value: Any?): Any? {
+        List<UInt8> bytes = [];
+        if (value is FletList list) {
+            for (index in 0..list.items.length) {
+                Any? item = list.items[index];
+                if (item is Int b) {
+                    if (b >= 0 && b <= 255) {
+                        pushByte(bytes, b);
+                        continue;
+                    }
+                }
+                return vm.fail("FLET3002", "writeBytes expects bytes from 0 to 255; element ${index} is not one.");
+            }
+        } else {
+            return vm.fail("FLET3002", "writeBytes's bytes must be a List<UInt8>.");
+        }
+        if (!writeAllBytes(path, bytes)) {
+            return vm.fail("FLET3005", "'${path}' cannot be written.");
+        }
+        return null;
+    }
+
+    fun environment(vm: FletVirtualMachine, nameValue: Any?): Any? {
+        var name = "";
+        if (nameValue is String given) {
+            name = given;
+        } else {
+            return vm.fail("FLET3002", "A variable's name is a non-empty String without '=' or NUL.");
+        }
+        if (name.length == 0 || name.contains("=")) {
+            return vm.fail("FLET3002", "A variable's name is a non-empty String without '=' or NUL.");
+        }
+        if (this.envPrefix.length == 0 || !name.startsWith(this.envPrefix)) {
+            return vm.fail("FLET3006", "The variable '${name}' is not granted to this program (FLETVM_ENV).");
+        }
+        return environmentVariable(name);
+    }
+}
+
+fun pushByte(bytes: List<UInt8>, value: UInt8) {
+    bytes.add(value);
+}

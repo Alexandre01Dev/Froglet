@@ -4050,7 +4050,19 @@ export class FletVirtualMachine {
                 created.appendField(FletList(this.takeIdentity()));
             } else if (field.defaultKind == 2) {
                 created.appendField(FletMap(this.takeIdentity()));
-            } else if (field.defaultKind >= 3) {
+            } else if (field.defaultKind == 3) {
+                created.appendField(FletSet(this.takeIdentity()));
+            } else if (field.defaultKind == 4) {
+                created.appendField(FletDeque(this.takeIdentity()));
+            } else if (field.defaultKind == 5) {
+                created.appendField(FletPriorityQueue(this.takeIdentity()));
+            } else if (field.defaultKind == 6) {
+                created.appendField(FletSortedSet(this.takeIdentity()));
+            } else if (field.defaultKind == 7) {
+                created.appendField(FletSortedMap(this.takeIdentity()));
+            } else if (field.defaultKind == 8) {
+                created.appendField(FletSlotMap(this.takeIdentity()));
+            } else if (field.defaultKind > 8) {
                 if (this.abortError == null) {
                     this.abortError = this.refuse("FLETVM03", "The field '${classDefinition.name}.${field.name}' defaults to a collection this virtual machine does not support.");
                 }
