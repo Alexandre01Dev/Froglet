@@ -160,6 +160,10 @@ export class FletVirtualMachine {
     // Monomorphic inline cache for CallObjectMethod (per IP).
     var methodCacheClassId: List<Int> = [];
     var methodCacheFuncId: List<Int> = [];
+    /// What isRuntimeValueAssignableTo learned of a type name, by name (assignableKindOf): every call and return checks
+    /// its arguments against a name, and reading the name again (nullable? Result<...>? a record, found by a scan of
+    /// the module's records?) was most of the cost of a call with a record argument.
+    var assignableKinds: Map<String, Int> = {};
     // Pre-computed constant member tags (1="length", 2="add", 3="get", 4="set"), simple type tags, field kind cache, and std.str index.
     var constMemberKind: List<Int> = [];
     var constSimpleType: List<Int> = [];
@@ -3853,6 +3857,27 @@ export class FletVirtualMachine {
     /// IsRuntimeValueAssignableTo (FletVirtualMachine.Records.cs, the unresolved path; the resolved one is a cache of
     /// the same answers, FletRuntimeTypeCheck.cs).
     fun isRuntimeValueAssignableTo(start: Any?, expected: String): Bool {
+        Int? known = this.assignableKinds.get(expected);
+        if (known == null) {
+            Int learned = this.assignableKindOf(expected);
+            this.assignableKinds.set(expected, learned);
+            return this.isRuntimeValueAssignableTo(start, expected);
+        }
+        if (known >= 0) {
+            if (start is FletRecordValue recordValue) {
+                return recordValue.definition.id == known;
+            }
+            return false;
+        }
+        if (known == -3) {
+            return start != null;
+        }
+        if (known == -1) {
+            if (start is FletRecordValue) {
+                return false;
+            }
+            return this.isValueAssignableTo(start, expected);
+        }
         var value = start;
         var expectedTypeName = expected;
         while (true) {
@@ -3894,6 +3919,24 @@ export class FletVirtualMachine {
             return expectedTypeName == "Any";
         }
         return this.isValueAssignableTo(value, expectedTypeName);
+    }
+
+    /// What isRuntimeValueAssignableTo needs to know of `name`, which only depends on the name and the module: a
+    /// record's id (0 or more); -3 for Any (any value but null, a record included); -1 for a name that is neither
+    /// nullable, a Result nor a record (a record value is not one, anything else is isValueAssignableTo's question);
+    /// -2 for a nullable or a Result, which take the whole path.
+    fun assignableKindOf(name: String): Int {
+        if (isNullableType(name) || resultTypes(name) != null) {
+            return -2;
+        }
+        FletRecordDefinition? record = this.module.findRecordDefinition(name);
+        if (record != null) {
+            return record.id;
+        }
+        if (name == "Any") {
+            return -3;
+        }
+        return -1;
     }
 
     /// FletTypeFacts.IsValueAssignableTo (with IsFunctionValueAssignableTo): a closure's function comes from this
