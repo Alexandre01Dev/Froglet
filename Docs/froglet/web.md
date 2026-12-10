@@ -264,6 +264,7 @@ JavaScript (blocks, loops, `if`/`else`; no interpreter loop, no `switch` on a pr
   overridden below the receiver's static type is dispatched through the instance's class, the others are called
   directly), interfaces, `is`, and identity equality; an instance is a `$O`, its class's definition and its fields
   (`Froglet.Js/Web/froglet-lib.js`);
+- list slices, `l[a:b:step]`, their bounds normalized as the virtual machine normalizes them;
 - `std.math` (FROGLET_SPEC.md §13.8): the browser's `Math`, but for `round` (half away from zero, as on every backend)
   and `pow` (C's: `pow(1.0, NaN)` and `pow(-1.0, Infinity)` are 1.0).
 
@@ -278,7 +279,7 @@ The run-time errors are the VM's, with their codes:
 | Code | What |
 | --- | --- |
 | `FLETJS001` | a native function with no JavaScript implementation (a host's own modules) |
-| `FLETJS002` | `try`/`catch` (an uncaught `throw` is in), structs, a class's `equals`/`hashCode`/`toString` hooks and a field whose default is a `Set` or another collection, `async`, `Set` and the other collections (use List and Map), list slices, `extern` |
+| `FLETJS002` | `try`/`catch` (an uncaught `throw` is in), structs, a class's `equals`/`hashCode`/`toString` hooks and a field whose default is a `Set` or another collection, `async`, `Set` and the other collections (use List and Map), `extern` |
 | `FLETJS003` | the sized numbers (`Int32`, `Float32`, `UInt8`…): only `Int` and `Float` numbers are in the web build |
 | `FLETJS006` | a run-time check of a type the web build does not represent |
 | `FLETJS007` | a member not listed above, or a member of a value whose type is unknown when compiled (give it a type) |

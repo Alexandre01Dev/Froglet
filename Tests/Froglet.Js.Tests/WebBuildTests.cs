@@ -251,6 +251,21 @@ public sealed class WebBuildTests
     }
 
     [Fact]
+    public async Task ListSlices_AreWhatTheVirtualMachineGives() => await AssertSamePrints(
+        """
+        export fun main() {
+            var l = [0, 1, 2, 3, 4, 5];
+            print(l[1:3], l[:2], l[4:], l[-2:], l[:-4], l[::2], l[::-1], l[4:1:-1], l[10:], l[:], l[3:1]);
+            var names: List<String> = ["a", "b", "c"];
+            var copy: List<String> = names[:];
+            copy.add("d");
+            print(names.length, copy.length);
+            var zero = 0;
+            print(l[::zero]);
+        }
+        """, expectedError: "FLET2506");
+
+    [Fact]
     public async Task DivisionByZero_FailsAsTheVirtualMachine() => await AssertSamePrints(
         """
         export fun main() {

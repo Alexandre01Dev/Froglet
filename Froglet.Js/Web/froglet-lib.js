@@ -174,6 +174,9 @@ class $R{constructor(d,v){this.d=d;this.v=v}}
 //# O
 class $O{constructor(c){this.c=c;this.f=c.f();this.i=$O.n=($O.n||0)+1}}
 // A method call through the receiver's class (the method is overridden below the receiver's static type).
+// A list slice l[a:b:s] (a, b, s null when left out), as the virtual machine's SliceList.
+//# ls E tn
+const $ls=(l,a,b,s)=>{if(!Array.isArray(l))$E("FLET2503",`Type '${$tn(l)}' does not support slicing.`);for(const x of[a,b,s])if(x!==null&&typeof x!="number"&&typeof x!="bigint")$E("FLET2501","List slice bounds must be Int values.");s=s===null?1:Number(s);if(s===0)$E("FLET2506","A List slice step cannot be zero.");const n=l.length,f=s>0,N=(v,lo,hi,d)=>{if(v===null)return d;v=Number(v);if(v<0)v+=n;return Math.min(Math.max(v,lo),hi)},a0=f?N(a,0,n,0):N(a,-1,n-1,n-1),b0=f?N(b,0,n,n):N(b,-1,n-1,-1),r=[];if(f)for(let i=a0;i<b0;i+=s)r.push(l[i]);else for(let i=a0;i>b0;i+=s)r.push(l[i]);return r};
 //# or
 const $or=(o,i)=>({g:()=>o.f[i],s:x=>o.f[i]=x});
 //# mc E tn

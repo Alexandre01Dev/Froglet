@@ -827,6 +827,10 @@ internal sealed class JsFunctionEmitter
             case OpCode.CallObjectMethod:
                 EmitObjectMethodCall(pc, instruction);
                 break;
+            // list[a:b:step]: a new list, the bounds normalized as the virtual machine normalizes them.
+            case OpCode.SliceList:
+                Push(Call(_context.Use("ls") + "(" + Args(PopMany(4)) + ")"));
+                break;
             // `this.x = …`, `this.x += …`: a reference to the field, its object evaluated once.
             case OpCode.CreateObjectFieldReference:
                 Push(Call(_context.Use("or") + "(" + Pop().Code + "," + instruction.Operand.ToString(CultureInfo.InvariantCulture) + ")"));
