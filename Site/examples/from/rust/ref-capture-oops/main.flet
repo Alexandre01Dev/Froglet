@@ -1,4 +1,0 @@
-// A ref is never kept: not returned, not stored, not captured. No lifetime is ever needed.
-fun counter(ref count: Int): fun(): Void {
-    return fun() { count += 1 }
-}

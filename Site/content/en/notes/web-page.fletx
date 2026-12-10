@@ -1,0 +1,81 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/dom"]}>
+        <p>
+            <code>frog build --target web</code> turns a Froglet script beside an HTML page into plain ES modules
+            that any browser runs without WebAssembly or a plug-in. The page keeps its markup in HTML and its
+            appearance in CSS; the script uses <code>std.dom</code> to clone templates, bind data and handle events.
+            The command is in <Xref page="tools/frog/build-web">frog build --target web</Xref>, the DOM API
+            in <Xref page="std/dom">std.dom</Xref>, and the page contract in <Xref page="web/page-logic">Froglet
+            as a page's logic</Xref>.
+        </p>
+
+        <h2>Filter a list from a search input</h2>
+        <Example id="notes/web-page/filter"/>
+        <p>
+            <code>list</code> reconciles the <code>&lt;ul&gt;</code> against <code>matches</code> by key, cloning
+            the <code>&lt;template&gt;</code> only for new items and moving kept elements in place; <code>bind</code> fills
+            every <code>data-text</code>, <code>data-show</code>, <code>data-attr-*</code> and <code>data-class-*</code> attribute
+            in one call. Lookups such as <code>getElementById</code> and <code>firstElementChild</code> return <code>Element?</code>,
+            so check for <code>null</code> before passing them where an <code>Element</code> is required
+            (<Diag code="FLET1216"/>). Build the folder with:
+        </p>
+        <Code text={"frog build --target web site -o site-web"}/>
+        <p>
+            Serve <code>site-web</code> over HTTP (browsers block ES modules loaded from <code>file://</code>).
+        </p>
+
+        <h2>Validate a form and show field errors</h2>
+        <Example id="notes/web-page/form"/>
+        <p>
+            <code>e.preventDefault()</code> stops the browser from submitting the form. Reading <code>handleInput.value</code> into
+            a typed variable (<code>const name: String</code>) gives the web compiler the type it needs to lower string
+            members without <Diag code="FLETJS007"/>. Setting <code>textContent</code> always writes text, never
+            HTML, and <code>classList.toggle("invalid", badName)</code> adds or removes the error class in one call.
+        </p>
+
+        <h2>Talk to a backend or parent frame with data-channel</h2>
+        <Example id="notes/web-page/channel"/>
+        <p>
+            The script tag's <code>data-channel</code> attribute chooses where <code>send(channel, payload)</code> goes
+            and how replies reach <code>onMessage</code>:
+        </p>
+        <table>
+            <thead><tr><th><code>data-channel</code></th><th>Transport</th></tr></thead>
+            <tbody>
+                <tr><td><code>console</code> (default)</td><td>logs outgoing messages to the browser console</td></tr>
+                <tr><td><code>none</code></td><td>drops outgoing messages</td></tr>
+                <tr><td><code>post</code></td><td><code>postMessage</code> with the parent frame or opener, checked against <code>data-origin</code></td></tr>
+                <tr><td><code>{"fetch:<url>"}</code></td><td><code>POST</code> JSON <code>{"{\"channel\",\"payload\"}"}</code> and delivers the JSON response to <code>onMessage</code></td></tr>
+                <tr><td><code>{"ws:<url>"}</code>, <code>{"wss:<url>"}</code></td><td>exchanges JSON frames over a WebSocket (queued until open)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Host JavaScript can also replace the transport via <code>froglet.channel = (ch, payload) =&gt; ...</code> or
+            inject a message with <code>froglet.message(ch, payload)</code>.
+        </p>
+
+        <h2>Export a Froglet module for JavaScript</h2>
+        <Example id="notes/web-page/js-module"/>
+        <p>
+            Passing a single <code>.flet</code> file to <code>frog build --target web</code> emits a standalone ES
+            module whose exports match every <code>export fun</code>:
+        </p>
+        <Code text={"frog build --target web slug.flet -o web\n# writes web/slug.js\n\n// app.js\nimport { slugify } from \"./slug.js\";\nconsole.log(slugify(\"Hello, Froglet 0.1!\")); // hello-froglet-0-1"}/>
+
+        <Warning>
+            The web build compiles a subset of Froglet: <code>try</code>/<code>catch</code>, classes, structs, <code>Set</code>,
+            list slices and <code>extern</code> are refused with <Diag code="FLETJS002"/>, and
+            sized numbers such as <code>Int32</code> or <code>UInt8</code> with <Diag code="FLETJS003"/>. Use
+            records, <code>List</code>, <code>Map</code>, <code>Int</code> and <code>Float</code>.
+        </Warning>
+        <Note>
+            For reactive components without hand-written HTML, see <Xref page="cookbook/desktop-app">Make a desktop
+            window</Xref>; for the full web build contract and limits, see <Xref page="web/build">Building for the
+            web</Xref>.
+        </Note>
+    </Page>;
+}

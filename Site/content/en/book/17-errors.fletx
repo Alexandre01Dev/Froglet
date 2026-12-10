@@ -1,0 +1,318 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/11-collections"]}>
+        <p>
+            Froglet has two ways to report that something went wrong. This chapter is about the first:
+            an <code>Error</code> value is thrown, unwinds the calls until a <code>try</code> catches it, and stops the
+            program if nothing does. It suits failures the code around cannot handle on the spot. The next chapter is
+            about the second, <code>Result</code>, a value returned for failures the caller is expected to handle.
+            Both come with tools that always clean
+            up: <code>finally</code>, <code>defer</code> and <code>using</code>.
+        </p>
+
+        <h2>throw and catch</h2>
+        <p>
+            <code>Error(code, message)</code> builds an error: a short <code>code</code> that programs test, and
+            a <code>message</code> for people. <code>throw</code> stops the current function and every caller in turn,
+            up to the nearest <code>try</code> whose <code>catch</code> accepts the error. The rest of
+            the <code>try</code> block is skipped; the program goes on after the whole statement.
+        </p>
+        <Example id="book/17-errors/throw-catch"/>
+        <p>
+            Nothing catches an error that escapes every <code>try</code>. The program stops with a diagnostic whose
+            code is the error's code and whose place is the <code>throw</code>, and <code>frog run</code> exits with
+            status 2, as for any runtime error:
+        </p>
+        <Example id="book/17-errors/uncaught"/>
+        <p>
+            An error built with <code>Error(…)</code> also carries <code>filePath</code>, the file it was made in. <code>Error("text")</code> with one
+            argument has the code <code>FLET4000</code>, and so has a thrown value that is not an error
+            (<code>throw "oops"</code>), which is wrapped in one.
+        </p>
+
+        <h2>Runtime errors are errors too</h2>
+        <p>
+            Every failure the runtime detects is an <code>Error</code> with its diagnostic code: an index out of
+            range, a missing map key, a division by zero, a failed cast, an <code>assert</code> or a <code>panic</code>.
+            A <code>try</code> catches them like any other, and the code says which one it was:
+        </p>
+        <Example id="book/17-errors/runtime-errors"/>
+        <p>
+            The one exception is <code>FLET5001</code>, an exhausted instruction budget (the limit the code runner
+            and embedding hosts set): it cannot be caught, so a runaway loop cannot keep itself alive with
+            a <code>try</code>. <Xref page="reference/runtime/errors">Runtime errors and panics</Xref> lists the
+            codes.
+        </p>
+        <Note>
+            Messages are those of the tier that runs the program. Typed IL reports a division by zero
+            as <code>FLET2002</code> "Attempted to divide by zero." where the virtual machine says "Division by zero.";
+            the code is the same. Test codes, not messages.
+        </Note>
+
+        <h2>Your own error types</h2>
+        <p>
+            A class that <code>extends Error</code> is an error type, and a <code>catch</code> can select it. A
+            constructor sets its <code>code</code> and <code>message</code> like any other fields, and adds its own:
+        </p>
+        <Example id="book/17-errors/custom"/>
+        <p>
+            An error class without a constructor gets an implicit one that takes its own fields, positionally, in the
+            order they are declared. Its <code>code</code> is then the class's name, and its <code>message</code> the
+            first <code>String</code> field (else the class's name):
+        </p>
+        <Example id="book/17-errors/custom-fields"/>
+        <Warning>
+            The implicit constructor takes positional arguments only (<code>FLET1294</code> for a named one), and
+            only the class's own fields: a class extending another error class has an implicit constructor without
+            the inherited fields, and today such an error reports its base class's name as its code and leaves the
+            inherited fields empty. Write a constructor in error classes that others
+            extend. <code>super(…)</code> cannot call <code>Error</code>'s constructor (<code>FLET1446</code>): assign the
+            fields instead.
+        </Warning>
+
+        <h2>Several catch clauses</h2>
+        <p>
+            A <code>try</code> may have several <code>catch</code> clauses. They are tested in order, by the error's
+            type at run time, and the first that accepts it runs; put the most specific first. <code>catch
+            (error)</code> without a type accepts everything, as <code>catch (error: Error)</code> does. An error that no
+            clause accepts goes on to the next <code>try</code> outside.
+        </p>
+        <Example id="book/17-errors/catch-order"/>
+
+        <h2>finally</h2>
+        <p>
+            A <code>finally</code> block runs when the <code>try</code> statement is left, whichever way: at the end of
+            the block, through a <code>return</code>, <code>break</code> or <code>continue</code>, or by an error, caught
+            or not. A <code>try</code> needs at least one <code>catch</code> or a <code>finally</code>:
+        </p>
+        <Example id="book/17-errors/finally"/>
+        <Example id="book/17-errors/try-alone"/>
+
+        <h2>Rethrowing and throwing in an expression</h2>
+        <p>
+            <code>throw;</code> alone, inside a <code>catch</code>, throws the caught error again, unchanged: useful
+            to log a failure and let a caller decide.
+        </p>
+        <Example id="book/17-errors/rethrow"/>
+        <p>
+            <code>throw</code> is also an expression, of type <code>Never</code>, so it can stand where a value is
+            expected. Its usual place is after <code>??</code>, to turn a missing value into an error:
+        </p>
+        <Example id="book/17-errors/throw-expression"/>
+
+        <h2>Variables declared in a try</h2>
+        <p>
+            A variable declared directly in a <code>try</code> block is visible after the statement only when
+            every <code>catch</code> leaves (by <code>return</code> or <code>throw</code>): otherwise the program could reach
+            the next line without it.
+        </p>
+        <Example id="book/17-errors/try-scope"/>
+        <Example id="book/17-errors/try-scope-fixed"/>
+
+        <h2>defer</h2>
+        <p>
+            <code>defer statement</code> runs the statement when the enclosing block ends, however it ends: normally,
+            by <code>return</code>, by an error, or through the <code>?</code> of the next chapter. Several defers run in
+            the reverse order of their declaration, so what was set up last is undone first. Put the cleanup right
+            after the setup, where a reader sees both.
+        </p>
+        <Example id="book/17-errors/defer"/>
+        <p>
+            A <code>defer</code> at the top level of a file runs when the program's top level ends; in a loop body, at
+            the end of each pass.
+        </p>
+
+        <h2>using</h2>
+        <p>
+            <code>using Type name = value {"{ … }"}</code> owns a resource for the length of a block and calls
+            its <code>dispose()</code> method when the block ends, by error or not. The resource's class implements the
+            built-in interface <code>Disposable</code>; anything else is <code>FLET1243</code>.
+            (<Xref page="book/20-generics-and-interfaces">Interfaces</Xref> explains <code>: Disposable</code>.)
+        </p>
+        <Example id="book/17-errors/using"/>
+        <p>
+            <code>using var name = …</code> and <code>using name = …</code> work too. There are no parentheses around
+            the declaration.
+        </p>
+
+        <h2>Watching for failures</h2>
+        <p>
+            An <code>on runtime.error(error: Error)</code> handler is called when an error escapes everything,
+            just before the program stops. It observes, it does not rescue: the failure is still reported and the exit
+            status is still 2. Use it to save a log or send a report.
+        </p>
+        <Example id="book/17-errors/observer"/>
+
+        <h2>On each tier</h2>
+        <p>
+            The virtual machine, typed IL and the native C backend run the
+            same <code>try</code>, <code>catch</code>, <code>finally</code>, <code>defer</code> and <code>using</code>. Typed IL uses the .NET runtime's exception
+            regions, and an error object made by Froglet code crosses between IL and the virtual machine intact. Only
+            the messages of some runtime errors differ between tiers, as noted above.
+        </p>
+        <Note>
+            When to throw and when to return a <code>Result</code>: throw for what the immediate caller cannot do
+            anything about (a broken invariant, a corrupt file deep in a parser); return a <code>Result</code> when
+            failing is one of the normal outcomes the caller must decide about (the user typed a bad number). The next
+            chapter shows the second.
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>throw Error(code, message)</code> unwinds to the nearest matching <code>catch</code>; uncaught, it
+                stops the program with exit status 2.</li>
+            <li>Runtime failures are errors with their <code>FLET</code> code, and can be caught.</li>
+            <li>Error classes extend <code>Error</code>; catch clauses test types in order.</li>
+            <li><code>finally</code>, <code>defer</code> (reverse order)
+                and <code>using</code> (calls <code>dispose</code>) always run.</li>
+            <li><code>throw;</code> rethrows; <code>x ?? throw …</code> turns absence into an error.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/statements/try">try, catch, finally and throw</Xref>, <Xref page="reference/statements/using">using</Xref>, <Xref page="reference/runtime/errors">Runtime
+            errors and panics</Xref>. Next: <Xref page="book/17-errors">Result and Optional</Xref>.
+        </p>
+        <h2>Result and Optional</h2>
+        <p>
+            A thrown error leaves the normal flow of the program. Many failures are not exceptional at all: a user
+            types a bad number, a setting is missing, a division has a zero below. For those, the function returns its
+            failure as a value, a <code>{"Result<T, E>"}</code>, and the type system makes the caller deal with it.
+            The postfix <code>?</code> passes a failure on in one character, so the code stays as short as with
+            exceptions while every failure stays visible in the types.
+        </p>
+
+        <h2>Ok and Err</h2>
+        <p>
+            <code>{"Result<T, E>"}</code> is a built-in enum with two variants: <code>Ok(T)</code>, the value,
+            and <code>Err(E)</code>, the failure. <code>Ok(value)</code> and <code>Err(error)</code> build them
+            without the enum's name, and a <code>match</code> takes them apart with the patterns <code>Ok(…)</code> and <code>Err(…)</code>.
+            A match must cover both, or have <code>_</code>.
+        </p>
+        <Example id="book/17-errors/basics"/>
+        <p>
+            Where a <code>{"Result<T, E>"}</code> is expected, the payload of <code>Ok</code> is checked
+            against <code>T</code> and that of <code>Err</code> against <code>E</code>:
+        </p>
+        <Example id="book/17-errors/payload-oops"/>
+        <p>
+            Results are immutable values: equal when they are the same variant with equal payloads, printable
+            as <code>Ok(3)</code> or <code>Err(…)</code>. <code>Result</code> is reserved: no program can declare a type of
+            that name (<code>FLET1257</code>). A Result has no methods (<code>isOk</code>, <code>value</code> and the
+            like do not exist): read it with <code>match</code> or <code>?</code>, or write a helper, as below.
+        </p>
+
+        <h2>Passing a failure on with ?</h2>
+        <p>
+            <code>expression?</code> takes a Result. If it is <code>Ok(value)</code>, the expression is
+            the <code>value</code>; if it is <code>Err(error)</code>, the current function returns
+            that <code>Err(error)</code> immediately. Each <code>?</code> is a possible early return, visible in the
+            code.
+        </p>
+        <Example id="book/17-errors/question-mark"/>
+        <p>
+            So <code>?</code> is only allowed inside a function that declares a <code>Result</code> return type, which is
+            where the <code>Err</code> goes; at the top level of a file, or in a function returning something else, it
+            is <code>FLET1268</code>. The operand must be a Result: <code>?</code> is not a null test, and a <code>T?</code> operand
+            is <code>FLET1268</code> too (use <code>??</code> for null).
+        </p>
+        <Example id="book/17-errors/question-needs-result"/>
+        <p>
+            The error type must fit: an <code>Err</code> passed on by <code>?</code> must be assignable to the enclosing
+            function's error type (<code>FLET1269</code>). Convert it with a <code>match</code> when the layers use
+            different error types.
+        </p>
+        <Example id="book/17-errors/error-type-oops"/>
+
+        <h2>Choosing the error type</h2>
+        <p>
+            <code>E</code> can be any type. A <code>String</code> is enough for a message. An enum makes every kind of
+            failure a variant the caller can tell apart, with its data, and the compiler checks that a match on it
+            handles every kind:
+        </p>
+        <Example id="book/17-errors/error-types"/>
+        <p>
+            Two details in this example come from the compiler's current limits. The short form <code>.Missing</code> is
+            not inferred inside <code>Err(…)</code> (<code>FLET1253</code>), so the variants are written in full
+            there. And a match whose <code>Err</code> arms each take one variant
+            (<code>Err(.Missing(name))</code>, <code>Err(.OutOfRange(…))</code>) is not recognized as exhaustive
+            (<code>FLET1254</code> "missing: Err"); match <code>Err(error)</code> as a whole and look at
+            the <code>error</code> in a function, as <code>explain</code> does.
+        </p>
+        <p>
+            <code>{"Result<T, Error>"}</code> bridges the two styles: a <code>catch</code> can turn a thrown error into
+            an <code>Err</code>, and the caller still reads its <code>code</code>.
+        </p>
+        <Example id="book/17-errors/with-errors"/>
+
+        <h2>Cleanup still runs</h2>
+        <p>
+            The early return of <code>?</code> is an ordinary return: <code>defer</code> statements run in reverse
+            order and active <code>finally</code> blocks run before the <code>Err</code> reaches the caller.
+        </p>
+        <Example id="book/17-errors/cleanup"/>
+
+        <h2>Helpers you write yourself</h2>
+        <p>
+            Froglet does not ship <code>unwrapOr</code>, <code>map</code> or <code>expect</code> for Results. With a
+            generic function (<Xref page="book/20-generics-and-interfaces">Generic types and functions</Xref>) each is a few
+            lines, and a thrown error can turn a failure that should never happen into a stop:
+        </p>
+        <Example id="book/17-errors/helpers"/>
+
+        <h2>Optional</h2>
+        <p>
+            <code>{"Optional<T>"}</code> is the other half of this chapter's title, and the simpler one: it
+            is <code>T?</code>, the possibly absent value
+            of <Xref page="book/10-null-and-optional">Nullability</Xref>, with methods. <code>hasValue</code> tells whether
+            a value is there, <code>value</code> reads it, <code>orElse(fallback)</code> gives a
+            fallback. <code>{"Optional<T>(v)"}</code> is present, <code>{"Optional<T>()"}</code> absent. It has the same
+            representation as <code>T?</code>, allocates nothing, and converts to and from it freely.
+        </p>
+        <Example id="book/17-errors/optional"/>
+        <p>
+            Reading <code>value</code> on an absent Optional stops the program with <code>FLET2005</code>;
+            test <code>hasValue</code> first, or use <code>orElse</code>.
+        </p>
+        <Example id="book/17-errors/optional-vs-null"/>
+
+        <h2>Which one to use</h2>
+        <table>
+            <thead><tr><th>Situation</th><th>Use</th></tr></thead>
+            <tbody>
+                <tr><td>a value may be missing, and absence needs no explanation</td><td><code>T?</code> (or <code>{"Optional<T>"}</code> for its methods)</td></tr>
+                <tr><td>an operation may fail, and the caller should know why and decide</td><td><code>{"Result<T, E>"}</code>, with <code>?</code> to pass it on</td></tr>
+                <tr><td>a failure the caller cannot do anything sensible about</td><td><code>throw</code> (previous chapter)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>On each tier</h2>
+        <p>
+            Result, <code>?</code> and Optional run the same on the virtual machine and typed IL, the
+            early <code>Err</code> path included. The native C backend compiles Results whose payloads are scalars and
+            strings; it refuses today a payload check against an enum or an <code>Error</code>, and
+            an <code>{"Optional<T>"}</code> in a signature (<code>FLETC1501</code>).
+        </p>
+        <Note>
+            Asynchronous code builds on the same type: a <code>{"Future<T>"}</code> completes with
+            a <code>{"Result<T, Error>"}</code>, and <code>await f()?</code> propagates its
+            failure. <Xref page="book/22-async">async and await</Xref> shows it.
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li><code>{"Result<T, E>"}</code> is <code>Ok(T)</code> or <code>Err(E)</code>; read it
+                with <code>match</code>.</li>
+            <li><code>value?</code> unwraps an <code>Ok</code> or returns the <code>Err</code> from a function
+                declared to return a Result; <code>defer</code> and <code>finally</code> still run.</li>
+            <li>An enum as error type makes every failure a checked case.</li>
+            <li><code>{"Optional<T>"}</code> is <code>T?</code> with <code>hasValue</code>, <code>value</code> and <code>orElse</code>.</li>
+                
+        </ul>
+        <p>
+            Reference: <Xref page="reference/types/optional-result">Optional and Result</Xref>. Next: <Xref page="book/20-generics-and-interfaces">Generic
+            types and functions</Xref>.
+        </p>
+    </Page>;
+}

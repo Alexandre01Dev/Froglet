@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             A lambda is a function written as an expression. Its value is a function value, like the name of a
             declared function used without a call. Lambdas and local functions are closures: they see the variables
-            around them. A tour is in <Xref page="book/ch11-01-closures">Closures</Xref>.
+            around them. A tour is in <Xref page="book/12-lambdas">Closures</Xref>.
         </p>
         <Code text={"anonymousFunction = [ 'async' ] \"fun\" \"(\" [ parameters ] \")\" [ \":\" typeRef ] ( block | \"=>\" expression ) ;\nparameters        = parameter { \",\" parameter } ;\nparameter         = IDENT [ \":\" typeRef ] ;"}/>
 

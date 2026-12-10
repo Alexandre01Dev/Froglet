@@ -1,0 +1,71 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            An event is declared once with <code>event</code>, handled by any number of <code>on</code> blocks,
+            and raised with <code>emit</code>. Events may also come from the host program, such as the game engine.
+        </p>
+
+        <h2>Declare, handle, emit</h2>
+        <Example id="notes/events/declare-and-emit"/>
+        <p>
+            Every handler runs for every emit, in the order the handlers appear in the file. The Reference page
+            on <Xref page="reference/items/events">events</Xref> has the rules of handlers and their parameters.
+        </p>
+
+        <h2>Synchronous</h2>
+        <Example id="notes/events/synchronous"/>
+        <p>
+            An emit runs the handlers at once, before the next line.
+        </p>
+
+        <h2>One event raising another</h2>
+        <Example id="notes/events/chained-events"/>
+        <p>
+            A handler may emit another event. An event without parameters is declared and handled with empty
+            parentheses.
+        </p>
+
+        <h2>Typed and untyped handlers</h2>
+        <Example id="notes/events/typed-handler"/>
+        <p>
+            A handler may repeat the parameter types or leave them out; they then come from the declaration.
+            A record goes through an event like any other value.
+        </p>
+
+        <h2>Nobody listening</h2>
+        <Example id="notes/events/no-handler"/>
+        <p>
+            Emitting an event without handlers does nothing.
+        </p>
+        <Example id="notes/events/wrong-argument-oops"/>
+        <p>
+            The arguments of an emit are checked against the declaration.
+        </p>
+
+        <h2>Events from the engine</h2>
+        <Example id="notes/events/engine-events"/>
+        <p>
+            This is the program <code>events.flet</code> of Froglet's repository. FrogEngine's host declares the
+            events <code>game.start</code>, <code>game.update</code> and <code>game.fixedUpdate</code> and emits
+            them from its loop. Under <code>frog run</code> no host declares them, and the program does not
+            compile (<Diag code="FLET1262"/>), so the site does not run it.
+        </p>
+
+        <h2>The repository's example</h2>
+        <Example id="notes/events/repository-example"/>
+        <p>
+            The program <code>source_events.flet</code> declares its own event with two handlers, and calls a
+            method through <code>?.</code> on a nullable variable typed by a class that implements an interface.
+            The page <Xref page="notes/structs">Structs and statics</Xref> lists it with the other examples
+            of its folder.
+        </p>
+
+        <p>
+            More: <Xref page="book/12-lambdas">Events</Xref> in the Book; <Xref page="reference/items/events">Events</Xref> in the Reference.
+        </p>
+    </Page>;
+}

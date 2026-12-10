@@ -1,4 +1,0 @@
-move by 1, 0
-say 'hi'
-quit
-RIBBIT

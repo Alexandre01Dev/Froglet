@@ -8,7 +8,7 @@ export fun App(): Node {
             An actor is a piece of state that only messages reach. Froglet has no actor syntax: actors are a
             library, <Xref page="std/actors">std.actors</Xref>, written in Froglet on top of Futures and channels, in the
             manner of Erlang/OTP. This page gives the guarantees of the model; the functions, the supervisor and the
-            registry are in std.actors, more programs in <Xref page="by-example/actors">Actors by example</Xref>.
+            registry are in std.actors, more programs in <Xref page="notes/actors">Actors by example</Xref>.
         </p>
         <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, spawn, send, call, answer }\n\nspawn(name: String, initial: S, handle: fun(S, M): Future<S>, capacity: Int = 64,\n      supervisor: Supervisor? = null): ActorRef<M>"}/>
 

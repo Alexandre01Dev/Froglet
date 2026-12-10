@@ -1,0 +1,42 @@
+/* The site's fonts, served with it (no external request). MOSS has no @font-face, no ::first-letter, no float and no
+   text-decoration: this file says only those, and goes away when MOSS can (Site/WRITING.md, "What MOSS cannot say").
+   JetBrains Mono 5.3 and Fraunces: SIL Open Font License 1.1, the licences beside this file. Newsreader, the text
+   face, is not embedded yet: text falls back to Iowan Old Style, then Georgia. */
+@font-face {
+    font-family: "JetBrains Mono";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "JetBrains Mono";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("jetbrains-mono-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Fraunces";
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url("fraunces-latin-600-normal.woff2") format("woff2");
+}
+
+/* Links in the site's chrome (top bar, rail, contents, turn-the-page) carry no underline; links in running text do. */
+header a, nav a, footer a, [data-plain-links] a { text-decoration: none; }
+
+/* The drop cap of a chapter's first paragraph. */
+[data-dropcap]::first-letter {
+    float: left;
+    font-family: Fraunces, Georgia, serif;
+    font-size: 4.1em;
+    line-height: 0.82;
+    padding: 0.1em 0.12em 0 0;
+    color: #2F6F43;
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) [data-dropcap]::first-letter { color: #8CCB9B; }
+}
+:root[data-theme="dark"] [data-dropcap]::first-letter { color: #8CCB9B; }

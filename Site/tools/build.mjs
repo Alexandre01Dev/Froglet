@@ -45,6 +45,61 @@ const glossary = new Set(fs.existsSync(glossaryFile)
     ? fs.readFileSync(glossaryFile, "utf8").split(/\r?\n/).slice(1).map((line) => line.split("\t")[0]).filter(Boolean)
     : []);
 const part = (id) => id.split("/")[0];
+
+// The Book's parts (coverage/parts.tsv): a numeral, a title, a blurb and its chapters, "id@branch" for a chapter that
+// waits on a branch. A chapter's number is the number its id starts with (book/13-iterators is chapter 13).
+const bookParts = fs.readFileSync(path.join(site, "coverage", "parts.tsv"), "utf8").split(/\r?\n/).slice(1)
+    .filter((line) => line.trim()).map((line) => {
+        const [numeral, title, blurb, chapters] = line.split("\t");
+        const list = chapters.trim().split(/\s+/).map((entry) => {
+            const [id, branch] = entry.split("@");
+            return { id, branch: branch ?? "" };
+        });
+        return { numeral, title, blurb, chapters: list };
+    });
+const partOf = new Map(bookParts.flatMap((p) => p.chapters.map((c) => [c.id, p])));
+const branchOf = new Map(bookParts.flatMap((p) => p.chapters.map((c) => [c.id, c.branch])));
+const chapterNumber = (id) => (/^book\/(\d+)-/.exec(id)?.[1] ?? "").replace(/^0/, "");
+const shortTitle = (id) => (byId.get(id)?.title ?? id).split(":")[0];
+const sectionOf = (id) => id === "index" ? "home" : ["book", "notes", "std", "tools"].includes(part(id)) ? part(id) : "reference";
+const partNames = { reference: "Language reference", ffi: "FFI and embedding", backends: "Backends", web: "The web",
+    security: "Security", platforms: "Platforms", workbench: "Language workbench", perf: "Performance and memory",
+    internals: "How Froglet works", selfhost: "Self-hosting", history: "How Froglet was made", changelog: "Changelog",
+    contributing: "Contributing", std: "The standard library", tools: "The frog tool", notes: "Field Notes" };
+// The pages of the rail beside a page, and the words above them.
+function rail(id) {
+    const chapterPart = partOf.get(id);
+    if (chapterPart) return { kicker: `Part ${chapterPart.numeral} · ${chapterPart.title}`, pages: chapterPart.chapters.map((c) => c.id) };
+    if (part(id) === "book") return { kicker: "The Book", pages: pages.filter((p) => part(p.id) === "book" && !partOf.has(p.id)).map((p) => p.id) };
+    if (!id.includes("/")) return { kicker: "Froglet", pages: [] };
+    return { kicker: partNames[part(id)] ?? byId.get(part(id) + "/index")?.title ?? part(id), pages: pages.filter((p) => part(p.id) === part(id)).map((p) => p.id) };
+}
+const railLabel = (id) => partOf.has(id) ? `${chapterNumber(id)} · ${shortTitle(id)}` : (byId.get(id)?.title ?? id);
+// The page before and after this one: the Book in its reading order, any other part in the order of its rail.
+function neighbours(id) {
+    const order = part(id) === "book" ? pages.filter((p) => part(p.id) === "book").map((p) => p.id) : rail(id).pages;
+    const at = order.indexOf(id);
+    const prev = at > 0 ? order[at - 1] : "";
+    const next = at >= 0 && at + 1 < order.length ? order[at + 1] : "";
+    const nextPart = partOf.get(next);
+    const nextHint = nextPart && nextPart !== partOf.get(id) ? `Next, Part ${nextPart.numeral}` : "Next";
+    return { prev, next, prevHint: "Previous", nextHint };
+}
+// The sections of a page: its <h2> headings as plain text, and the id each gets in the staged copy.
+const headingText = (inner) => inner.replace(/\{"([^"]*)"\}/g, "$1").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "section";
+function sections(source) {
+    return [...source.matchAll(/<h2>([\s\S]*?)<\/h2>/g)].map((match) => headingText(match[1])).filter(Boolean);
+}
+function withHeadingIds(source) {
+    return source.replace(/<h2>([\s\S]*?)<\/h2>/g, (all, inner) => `<h2 id="${slug(headingText(inner))}">${inner}</h2>`);
+}
+// About how long the page takes to read: its words at 230 a minute, half a minute an example.
+function readTime(source, examples) {
+    const words = source.replace(/<[^>]+>/g, " ").replace(/\{[^}]*\}/g, " ").split(/\s+/).filter((w) => /[a-z]/i.test(w)).length;
+    return `${Math.max(1, Math.round(words / 230 + examples / 2))} min read`;
+}
+const escapeHtml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const content = path.join(site, "content", lang);
 // Where each diagnostic code is explained, read from the generated diagnostics index: <Diag code="…"/> links there.
 const diagIndex = path.join(content, "reference", "diagnostics", "index.fletx");
@@ -82,7 +137,37 @@ function readExample(id, page) {
     return { id, folder, meta, files, expected: expected.replace(/\r\n?/g, "\n") };
 }
 
-function moduleFor(page, examples, linked, diags) {
+function moduleFor(page, examples, linked, diags, source) {
+    const own = rail(page.id);
+    const near = neighbours(page.id);
+    const heads = [...new Set(sections(source))];
+    const strings = (list) => `var list: List<String> = [${list.map(literal).join(", ")}]; return list;`;
+    const ifChain = (name, entries, fallback) => [`export fun ${name}(id: String): String {`,
+        ...entries.map(([key, value]) => `    if (id == ${literal(key)}) { return ${literal(value)}; }`), `    return ${literal(fallback)};`, "}"];
+    const listChain = (name, entries) => [`export fun ${name}(id: String): List<String> {`,
+        ...entries.map(([key, value]) => `    if (id == ${literal(key)}) { ${strings(value)} }`), "    var none: List<String> = [];", "    return none;", "}"];
+    const bookIds = bookParts.flatMap((p) => p.chapters.map((c) => c.id));
+    const extra = [
+        `export fun section(): String { return ${literal(sectionOf(page.id))}; }`,
+        `export fun railKicker(): String { return ${literal(own.kicker)}; }`,
+        `export fun railPages(): List<String> { ${strings(own.pages)} }`,
+        ...ifChain("railLabel", [...new Set([...own.pages, near.prev, near.next, ...bookIds].filter(Boolean))].map((id) => [id, railLabel(id)]), ""),
+        `export fun headings(): List<String> { ${strings(heads)} }`,
+        ...ifChain("headingId", heads.map((h) => [h, slug(h)]), "section"),
+        `export fun chapterKicker(): String { return ${literal(partOf.has(page.id) ? "Chapter " + chapterNumber(page.id) : "")}; }`,
+        `export fun prevPage(): String { return ${literal(near.prev)}; }`,
+        `export fun nextPage(): String { return ${literal(near.next)}; }`,
+        `export fun prevHint(): String { return ${literal(near.prevHint)}; }`,
+        `export fun nextHint(): String { return ${literal(near.nextHint)}; }`,
+        `export fun readTime(): String { return ${literal(readTime(source, examples.length))}; }`,
+        `export fun partNumerals(): List<String> { ${strings(bookParts.map((p) => p.numeral))} }`,
+        ...ifChain("partTitle", bookParts.map((p) => [p.numeral, p.title]), ""),
+        ...ifChain("partBlurb", bookParts.map((p) => [p.numeral, p.blurb]), ""),
+        ...listChain("partChapters", bookParts.map((p) => [p.numeral, p.chapters.map((c) => c.id)])),
+        ...ifChain("chapterNumber", bookIds.map((id) => [id, chapterNumber(id)]), ""),
+        ...ifChain("chapterBranch", bookIds.map((id) => [id, branchOf.get(id) ?? ""]), ""),
+        ...ifChain("shortTitle", bookIds.map((id) => [id, shortTitle(id)]), ""),
+    ];
     const lines = [
         "// Written by Site/tools/build.mjs for the page being built: its data from coverage/pages.tsv and its examples.",
         "// Do not edit, do not commit.",
@@ -123,6 +208,7 @@ function moduleFor(page, examples, linked, diags) {
         ...examples.filter((example) => example.meta.reason).map((example) => `    if (id == ${literal(example.id)}) { return ${literal(example.meta.reason)}; }`),
         "    return null;",
         "}",
+        ...extra,
         "",
     ];
     return lines.join("\n");
@@ -132,6 +218,7 @@ function moduleFor(page, examples, linked, diags) {
 // space. So "named\n<code>x</code>" reads "namedx". Returns the lines (1-based) where running text meets an inline
 // element across a line break.
 const inline = "code|strong|em|b|i|a|kbd|Term|Xref|Diag";
+const pageTemplate = fs.readFileSync(path.join(site, "shell", "page.html"), "utf8");
 function lostSpaces(source) {
     const lines = source.split(/\r?\n/).map((line) => line.trim());
     const startsInline = new RegExp(`^<(${inline})[\\s>/]`);
@@ -182,7 +269,7 @@ fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(stage, "shell", "gen"), { recursive: true });
 fs.copyFileSync(path.join(site, "project.pad"), path.join(stage, "project.pad"));
 for (const name of fs.readdirSync(path.join(site, "shell"))) {
-    if (fs.statSync(path.join(site, "shell", name)).isFile()) fs.copyFileSync(path.join(site, "shell", name), path.join(stage, "shell", name));
+    if (fs.statSync(path.join(site, "shell", name)).isFile() && name !== "page.html") fs.copyFileSync(path.join(site, "shell", name), path.join(stage, "shell", name));
 }
 for (const id of wanted) {
     const page = byId.get(id);
@@ -211,11 +298,17 @@ for (const id of wanted) {
         if (!diagPages.has(code)) problems.push(`${id}: <Diag code="${code}"> is not in the diagnostics index`);
     }
     problems.push(...lostSpaces(source).map((line) => `${id}.fletx:${line}: an inline element starts or ends a line of running text; markup drops the line break there, and the space with it: move the break between two words`));
-    fs.writeFileSync(path.join(stage, "shell", "gen", "current.flet"), moduleFor(page, examples, linked, [...diags].filter((code) => diagPages.has(code))));
+    fs.writeFileSync(path.join(stage, "shell", "gen", "current.flet"), moduleFor(page, examples, linked, [...diags].filter((code) => diagPages.has(code)), source));
     const pagesDir = path.join(stage, "pages");
     fs.rmSync(pagesDir, { recursive: true, force: true });
     fs.mkdirSync(path.join(pagesDir, path.dirname(id)), { recursive: true });
-    fs.copyFileSync(path.join(content, id + ".fletx"), path.join(pagesDir, id + ".fletx"));
+    fs.writeFileSync(path.join(pagesDir, id + ".fletx"), withHeadingIds(source));
+    // The page's own HTML (shell/page.html): its title, its language, and the two style sheets, fonts.css (what MOSS
+    // cannot say) and docs.css (the site's MOSS), linked from the language's root folder.
+    const toRoot = "../".repeat(id.split("/").length - 1);
+    const title = id === "index" ? "Froglet: the language and its book" : `${page.title} · Froglet`;
+    const fill = { lang, title: escapeHtml(title), description: escapeHtml(page.title), root: toRoot, script: path.basename(id) + ".fletx" };
+    fs.writeFileSync(path.join(pagesDir, id + ".html"), pageTemplate.replace(/\{(\w+)\}/g, (all, key) => fill[key] ?? all));
     const build = spawnSync(frog, ["build", "--target", "web", pagesDir, "-o", path.join(out, lang)],
         { cwd: stage, encoding: "utf8" });
     if (build.status !== 0) problems.push(`${id}: frog build failed\n${build.stdout}${build.stderr}`);
@@ -226,6 +319,11 @@ for (const id of wanted) {
     }
 }
 fs.rmSync(stage, { recursive: true, force: true });
+// The fonts and their licences, beside the pages of every language.
+fs.mkdirSync(path.join(out, lang, "fonts"), { recursive: true });
+for (const name of fs.readdirSync(path.join(site, "shell", "fonts"))) {
+    fs.copyFileSync(path.join(site, "shell", "fonts", name), path.join(out, lang, "fonts", name));
+}
 try { fs.rmdirSync(path.join(site, ".stage")); } catch { /* another build is still using it */ }
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, "coderun-examples.json"), JSON.stringify({ version: 1, examples: manifest }, null, 2));

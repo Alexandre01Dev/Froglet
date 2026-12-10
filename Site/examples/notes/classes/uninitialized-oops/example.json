@@ -1,0 +1,1 @@
+{"id":"notes/classes/uninitialized-oops","expectExit":1,"expectCodes":["FLET1433"]}

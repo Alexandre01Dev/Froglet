@@ -1,0 +1,67 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/errors"]}>
+        <p>
+            Two statements make cleanup happen on every way out of a piece of code. The
+            statement <code>defer</code> runs an expression when the current scope ends;
+            the statement <code>using</code> calls a resource's <code>dispose</code> method when its body ends.
+            The Reference page on <Xref page="reference/statements/using">using and defer</Xref> gives every
+            rule.
+        </p>
+
+        <h2>defer</h2>
+        <Example id="notes/resources/defer-order"/>
+        <p>
+            Deferred expressions run when the function ends, the last one first, so cleanups undo the setup in
+            reverse order.
+        </p>
+        <Example id="notes/resources/defer-block-scope"/>
+        <p>
+            The scope is the nearest block, not the function: a defer in a loop body runs at the end of each turn.
+        </p>
+        <Example id="notes/resources/defer-on-throw"/>
+        <p>
+            A thrown error does not skip deferred expressions.
+        </p>
+        <Example id="notes/resources/defer-on-propagation"/>
+        <p>
+            Neither does the operator <code>?</code> returning an Err early.
+        </p>
+        <Example id="notes/resources/defer-block-oops"/>
+        <p>
+            A brace after <code>defer</code> is read as a map literal, so a defer takes one expression. Put
+            several cleanup steps in a function and defer the call.
+        </p>
+
+        <h2>using</h2>
+        <Example id="notes/resources/using"/>
+        <p>
+            The resource's class implements the interface Disposable. The resource exists for the body of
+            the <code>using</code>, and its <code>dispose</code> method runs when the body ends.
+        </p>
+        <Example id="notes/resources/using-on-every-exit"/>
+        <p>
+            A <code>return</code> from inside the body, the end of the body and a thrown error all dispose of the
+            resource. The form <code>using var name = …</code> leaves the type to inference.
+        </p>
+        <Example id="notes/resources/nested-using"/>
+        <p>
+            Nested resources are disposed of from the inside out.
+        </p>
+        <Example id="notes/resources/not-disposable-oops"/>
+
+        <h2>The repository's example</h2>
+        <Example id="notes/resources/repository-example"/>
+        <p>
+            This is the program <code>resource_cleanup.flet</code> of Froglet's repository: two deferred prints
+            and a temporary resource.
+        </p>
+
+        <p>
+            More: <Xref page="book/17-errors">Errors, try and catch</Xref> in the Book; <Xref page="reference/statements/using">using and defer</Xref> in the Reference.
+        </p>
+    </Page>;
+}

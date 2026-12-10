@@ -33,7 +33,7 @@ export fun App(): Node {
         <p>
             An event is a typed contract: <code>event</code> declares its name and parameters, <code>on</code> declares a
             handler for it, and <code>emit</code> calls every handler. Events come from Froglet source or from the
-            host, such as the engine's game loop. An introduction is in <Xref page="book/ch11-02-events">Events</Xref>.
+            host, such as the engine's game loop. An introduction is in <Xref page="book/12-lambdas">Events</Xref>.
         </p>
         <Code text={"eventDecl    = [ \"export\" ] \"event\" IDENT \"(\" [ eventParam { \",\" eventParam } ] \")\" ;\neventParam   = IDENT \":\" typeRef ;\nhandler      = \"on\" eventPath \"(\" [ handlerParam { \",\" handlerParam } ] \")\" [ 'async' ] block ;\nhandlerParam = IDENT [ \":\" typeRef ] ;\neventPath    = IDENT { \".\" IDENT } ;\nemitStmt     = \"emit\" eventPath \"(\" [ expression { \",\" expression } ] \")\" ;"}/>
 

@@ -10,7 +10,7 @@ export fun App(): Node {
             type <code>{"Result<T, E>"}</code> is a value or an error: <code>Ok(value)</code> or <code>Err(error)</code>. A function that can fail
             for a reason the caller should handle returns a Result; one whose only failure is "not found"
             returns a <code>T?</code>. Exceptions are in <Xref page="reference/statements/try">try, catch, finally and throw</Xref>,
-            and how to choose in <Xref page="book/ch09-02-result-optional">the Book</Xref>.
+            and how to choose in <Xref page="book/17-errors">the Book</Xref>.
         </p>
         <Code text={"resultType = \"Result\" \"<\" typeRef \",\" typeRef \">\" ;\nresultValue = \"Ok\" \"(\" expression \")\" | \"Err\" \"(\" expression \")\" ;\npropagate  = postfix \"?\" ;"}/>
         <Example id="reference/types/optional-result/optional-or-result"/>

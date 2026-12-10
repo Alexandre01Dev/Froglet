@@ -1,0 +1,70 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/async"]}>
+        <p>
+            Two global functions handle time: <code>now()</code> reads a monotonic clock,
+            and <code>sleep(duration)</code> returns a Future that completes once the duration has passed. Times
+            are Durations, numbers written with a unit. The programs that wait use gaps of 100 ms or more, so that
+            their output is the same on every machine.
+        </p>
+
+        <h2>Durations</h2>
+        <Example id="notes/time/durations"/>
+        <p>
+            The units <code>ms</code>, <code>s</code> and <code>min</code> make a Duration, held in seconds,
+            which is what <code>print</code> shows. Durations add, compare, and scale by a number; a count times a
+            unit makes a Duration.
+        </p>
+        <Example id="notes/time/duration-divide-oops"/>
+        <p>
+            A Duration divided by a Duration is <Diag code="FLET1247"/>: the compiler keeps dimensions apart, and
+            gives no plain number back.
+        </p>
+
+        <h2>Loops that sleep</h2>
+        <Example id="notes/time/two-tickers"/>
+        <p>
+            Each ticker sleeps in a loop. Both share the one thread, and their lines come out in the order of
+            their deadlines: 200, 400, 500, 600, 800 and 1000 ms.
+        </p>
+
+        <h2>A timeout</h2>
+        <Example id="notes/time/timeout"/>
+        <p>
+            The function <code>withTimeout</code> builds a Future with <code>Future.from</code> and completes it
+            with whichever comes first, the job or the timer. When the job wins, its timer is cancelled, so the
+            program does not wait for it.
+        </p>
+
+        <h2>Restarting a timer</h2>
+        <Example id="notes/time/debounce"/>
+        <p>
+            Each key press cancels the pending timer and starts a new one, so the search runs only once the
+            typing has paused for 300 ms. A cancelled <code>sleep</code> never completes, and its callback never
+            runs.
+        </p>
+
+        <h2>Clocks on typed IL</h2>
+        <Example id="notes/time/now-on-il"/>
+        <p>
+            This program runs with <code>frog run --il</code>. The function <code>now</code> works on typed IL, as
+            on the virtual machine and the web build.
+        </p>
+        <Example id="notes/time/sleep-on-il-oops"/>
+        <p>
+            A <code>sleep</code> needs the virtual machine's scheduler, and typed IL refuses the module that uses
+            it, with <code>FLETIL1407</code>. Without <code>--il</code>, the same program runs.
+        </p>
+
+        <p>
+            The clock a host chooses, the test clock that makes <code>sleep(10min)</code> return at once, and the
+            order of timers with the same deadline are in <Xref page="std/clock">clock and timers</Xref>.
+        </p>
+        <p>
+            More: <Xref page="book/22-async">async and await</Xref> in the Book; <Xref page="std/clock">clock and timers</Xref>; <Xref page="reference/types/units">Units and newtypes</Xref> in the Reference; <Xref page="notes/measuring-time">Measure time</Xref> in the Cookbook.
+        </p>
+    </Page>;
+}

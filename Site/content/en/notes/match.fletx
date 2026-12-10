@@ -1,0 +1,83 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/enums"]}>
+        <p>
+            A match compares one value, its subject, with a list of patterns and runs the first arm that fits. It
+            works as a statement or gives a value.
+        </p>
+
+        <h2>Literal patterns</h2>
+        <Example id="notes/match/literals"/>
+        <p>
+            Numbers, negative ones included, strings, <code>true</code>, <code>false</code> and null are patterns,
+            and <code>_</code> fits anything. Arms are separated by commas or line breaks. The Reference page
+            on <Xref page="reference/statements/match">match</Xref> has the whole statement.
+        </p>
+        <Example id="notes/match/needs-wildcard"/>
+        <p>
+            Strings and numbers have no end of possible values, so their match needs the arm <code>_</code>.
+        </p>
+        <Example id="notes/match/bool-exhaustive"/>
+        <p>
+            A Bool has two values: covering both is enough.
+        </p>
+
+        <h2>Arms as statements</h2>
+        <Example id="notes/match/statement-arms"/>
+        <p>
+            In a match used as a statement, an arm may be a block. Only the first fitting arm runs.
+        </p>
+        <Example id="notes/match/duplicate-arm-oops"/>
+        <p>
+            An arm that an earlier arm already covers could never run, and is refused.
+        </p>
+
+        <h2>Nested patterns</h2>
+        <Example id="notes/match/nested-patterns"/>
+        <p>
+            Patterns nest: a case inside a case, a literal inside a payload. The last arm binds the whole shape to
+            a name.
+        </p>
+        <Example id="notes/match/nested-not-exhaustive-oops"/>
+        <p>
+            Exhaustiveness is decided case by case on the outer enum: a case counts as covered only by an arm whose
+            payload is bindings or <code>_</code>. Nested arms that cover every inner case together do not count,
+            so the last arm must be a whole-case pattern.
+        </p>
+
+        <h2>Record patterns</h2>
+        <Example id="notes/match/record-patterns"/>
+        <p>
+            A record pattern lists some fields: <code>age: 0</code> tests a field, and a field named alone binds
+            it. Fields not listed are not tested. The arm without tests covers every Person, so it ends the match.
+        </p>
+        <Example id="notes/match/record-in-payload"/>
+        <p>
+            A record pattern may sit inside an enum payload.
+        </p>
+
+        <h2>null</h2>
+        <Example id="notes/match/null-arm"/>
+        <p>
+            After an arm for null, the later arms see the subject as not null, so the
+            call <code>name.toUpper()</code> compiles.
+        </p>
+
+        <h2>The subject is evaluated once</h2>
+        <Example id="notes/match/subject-once"/>
+
+        <h2>Arms of one type</h2>
+        <Example id="notes/match/arm-types-oops"/>
+        <p>
+            When a match gives a value, all its arms must give values of a common type. Type patterns, which test
+            the class of a value, are on the page <Xref page="notes/casts">Casts and conversions</Xref>.
+        </p>
+
+        <p>
+            More: <Xref page="book/09-enums-and-match">match</Xref> in the Book; <Xref page="reference/statements/match">match</Xref> and <Xref page="reference/patterns">Patterns</Xref> in the Reference.
+        </p>
+    </Page>;
+}

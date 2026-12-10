@@ -43,7 +43,7 @@ export fun App(): Node {
         <p>
             A project chooses it for all its files with <code>edition = strict</code> in its project block
             (<code>edition strict</code> in the older line format). Strict code also turns an ignored <code>Future</code>,
-            a warning in gradual code, into an error (<code>FLET1961</code>, <Xref page="book/ch15-01-async">chapter 15</Xref>):
+            a warning in gradual code, into an error (<code>FLET1961</code>, <Xref page="book/22-async">chapter 15</Xref>):
         </p>
         <Example id="book/appendix-e-versions/strict-project"/>
         <p>

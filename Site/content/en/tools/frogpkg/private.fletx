@@ -118,7 +118,7 @@ export fun App(): Node {
         <Warning>
             Until then, anyone who can reach a registry can read every package on it. Keep a private one on a
             network only the team reaches, and give each publisher a token
-            of <code>tokens.json</code>. <Xref page="cookbook/private-package">The cookbook</Xref> sets one up.
+            of <code>tokens.json</code>. <Xref page="notes/private-package">The cookbook</Xref> sets one up.
         </Warning>
         <Note>
             The manifest keys of private dependencies are listed with the others

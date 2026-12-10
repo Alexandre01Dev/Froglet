@@ -1,1 +1,0 @@
-{ "id": "learn/11-mistakes/missing-paren", "expectCodes": ["FLET1103"], "expectExit": 1 }

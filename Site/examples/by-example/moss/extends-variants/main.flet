@@ -1,7 +1,0 @@
-include std.ui;
-include "app.moss" as s;
-
-// icon-button takes button's variant primary as well as its own.
-print(className(s.button(primary: true)))
-print(className(s.iconButton(primary: true)))
-print(className(s.iconButton(primary: true, round: true)))

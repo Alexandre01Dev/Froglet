@@ -1,2 +1,0 @@
-Point(1, 2) Point(1, 7) true
-frogs 3

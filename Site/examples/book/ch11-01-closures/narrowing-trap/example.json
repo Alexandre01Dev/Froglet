@@ -1,1 +1,0 @@
-{ "id": "book/ch11-01-closures/narrowing-trap", "expectCodes": ["FLET3004"], "expectExit": 2 }

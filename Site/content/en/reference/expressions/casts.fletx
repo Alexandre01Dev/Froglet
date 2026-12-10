@@ -9,7 +9,7 @@ export fun App(): Node {
             <code>is</code> tests the type a value has when the program runs; <code>as</code> and <code>as?</code> give
             a value a static type after that test. A test also narrows the variable it tests. None of them converts
             a value: conversions are calls such as <code>Int(x)</code> (<Xref page="reference/types/conversions">Conversions</Xref>). A tour is
-            in <Xref page="by-example/casts">By Example: casts</Xref>.
+            in <Xref page="notes/casts">By Example: casts</Xref>.
         </p>
         <Code text={"isTest = expression \"is\" typeRef [ IDENT ] ;        (* the level of < *)\ncast   = expression \"as\" [ \"?\" ] { NL } typeRef ;  (* above *, below prefix operators *)"}/>
 

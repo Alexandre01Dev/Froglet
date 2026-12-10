@@ -1,6 +1,0 @@
-error FLET1216: Argument for parameter 'amount' expects 'Int', but received 'String'.
-   --> main.flet:20:9
-   |
-20 | receipt("lots")
-   |         ^^^^^^
-error: Compilation failed: 1 error

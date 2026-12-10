@@ -1,5 +1,0 @@
-[bread, milk, eggs]
-[bread, oat milk, eggs]
-[oat milk, eggs]
-Need eggs? true
-Where are the eggs? 1

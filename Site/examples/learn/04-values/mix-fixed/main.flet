@@ -1,3 +1,0 @@
-print("Days in a week: " + str(7))
-print("Days in a week: ${7}")
-print("Days in a week:", 7)

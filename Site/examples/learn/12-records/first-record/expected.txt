@@ -1,2 +1,0 @@
-Pet(Rex, dog, 3)
-Rex is a dog aged 3

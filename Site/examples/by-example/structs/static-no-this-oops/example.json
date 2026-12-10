@@ -1,1 +1,0 @@
-{"id":"by-example/structs/static-no-this-oops","expectExit":1,"expectCodes":["FLET1202"]}

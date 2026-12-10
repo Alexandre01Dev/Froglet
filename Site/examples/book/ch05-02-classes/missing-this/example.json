@@ -1,1 +1,0 @@
-{ "id": "book/ch05-02-classes/missing-this", "expectCodes": ["FLET1202"], "expectExit": 1 }

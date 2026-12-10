@@ -53,7 +53,7 @@ export fun App(): Node {
                 <strong>Gradual typing.</strong> Types are optional. A declaration with a type is checked when the
                 program is compiled, and again at run time wherever an untyped value reaches it; a declaration without
                 one accepts any value. You choose, line by line, how much the compiler checks. This is
-                called <Term id="gradual-typing">gradual typing</Term>, and <Xref page="book/ch03-02-types">Data
+                called <Term id="gradual-typing">gradual typing</Term>, and <Xref page="book/03-values">Data
                 types</Xref> shows exactly where each check happens.
             </li>
             <li>
@@ -150,6 +150,6 @@ export fun App(): Node {
             tests, a command-line tool, packages, concurrency, user interfaces, the web, platforms, C, capabilities, and
             a web server. The appendices list keywords, operators, tiers, tools and versions.
         </p>
-        <p>Next: <Xref page="book/ch01-01-installation">Installation</Xref>.</p>
+        <p>Next: <Xref page="book/01-hello">Installation</Xref>.</p>
     </Page>;
 }

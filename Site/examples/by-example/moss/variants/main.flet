@@ -1,8 +1,0 @@
-include std.ui;
-include "app.moss" as s;
-
-// Each style is a typed value; its variants are named arguments. className gives the classes.
-print(className(s.item))
-print(className(s.item(selected: true)))
-print(className(s.item(size: ItemSize.small)))
-print(className(s.item(selected: true, size: ItemSize.small)))

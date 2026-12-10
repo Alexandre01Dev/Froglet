@@ -1,4 +1,0 @@
-Items: 3
-To pay: 10
-Items: 2
-To pay: 20

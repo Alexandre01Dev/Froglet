@@ -1,0 +1,65 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/errors", "notes/modules"]}>
+        <p>
+            A test is a function whose name starts with <code>test</code>, in a file whose name ends
+            in <code>_test.flet</code>. It fails when it throws, and <code>assert</code> throws when its condition
+            is false. The Book's chapter <Xref page="book/18-testing">Writing tests with frog test</Xref> writes
+            the first tests; the programs below take the cases after them.
+        </p>
+        <Note>
+            The page runs <code>main.flet</code>. The output of <code>frog test</code>, run in the example's
+            folder, is under each project; its times change from run to run.
+        </Note>
+
+        <h2>A lazy message</h2>
+        <Example id="notes/testing/assert-lazy"/>
+        <p>
+            The second argument of <code>assert</code> is computed only when the condition is false, so a
+            message that costs something costs nothing while the assertion holds. A failed assertion
+            throws <Diag code="FLET2011"/>, which a <code>try</code> may catch like any error.
+        </p>
+
+        <h2>Many cases in one test</h2>
+        <Example id="notes/testing/table-cases"/>
+        <p>
+            A list of records holds the cases, and one loop checks them all. The message names the case that
+            failed, with what it gave and what was expected.        </p>
+
+        <h2>Each test starts afresh</h2>
+        <Example id="notes/testing/fresh-machine"/>
+        <Code text={"frog test\nok    counter_test.flet › testFirst (20 ms)\nok    counter_test.flet › testAlsoFirst (1 ms)\nok    counter_test.flet › testLater (111 ms)\n3 tests passed\n  1 file · 453 ms"}/>
+        <p>
+            In one run of the program the counter goes on counting. Under <code>frog test</code>, each test runs
+            on a fresh virtual machine, after the top-level code of its file, so every test sees the counter at 0
+            and their order does not matter. A test may be async: <code>frog test</code> waits for it.
+        </p>
+        <p>
+            Files and folders given after the command are the only ones run:
+        </p>
+        <Code text={"frog test counter_test.flet"}/>
+
+        <h2>What is not a test, and what never ends</h2>
+        <Example id="notes/testing/not-run"/>
+        <Code text={"frog test --max-instructions 1000000\nFAIL  counter_test.flet › testForever\n      error FLET5001: Instruction budget of 1000000 was exceeded.\n         --> counter_test.flet:10:12\n         |\n      10 |     while (true) {}\n         |            ^^^^\n\n  warning: testWith takes parameters: a test takes none, so it was not run.\nok    setup_test.flet › (top-level code) (3 ms)\nerror: 1 of 2 tests failed"}/>
+        <ul>
+            <li>A function named <code>test…</code> that takes parameters is not run, with a warning.</li>
+            <li>A loop that never ends stops on the budget, <Diag code="FLET5001"/>, and fails its test; the
+                others go on. The budget is one billion instructions per test unless the option says
+                otherwise.</li>
+            <li>A test file with no test function is one test, <code>(top-level code)</code>, which passes when
+                its top-level code runs to the end. What it prints is shown only when it fails.</li>
+            <li>The command ends with exit code 1, since a test failed.</li>
+        </ul>
+
+        <p>
+            Every option of the command is in <Xref page="tools/frog/test">frog test</Xref>.
+        </p>
+        <p>
+            More: <Xref page="book/18-testing">Writing tests with frog test</Xref> in the Book; <Xref page="tools/frog/test">frog test</Xref> and <Xref page="tools/frog/check">frog check</Xref>; <Xref page="std/prelude">Globals and the prelude</Xref> for assert and panic.
+        </p>
+    </Page>;
+}

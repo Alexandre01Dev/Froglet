@@ -1,2 +1,0 @@
-Ok(42) Err(NotADigit(x)) Err(Empty)
-total 42

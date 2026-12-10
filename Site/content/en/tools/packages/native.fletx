@@ -183,7 +183,7 @@ export fun App(): Node {
         </ol>
         <p>
             The repository's examples wrap SQLite, zlib, curl, a C++ library and a Rust crate this way;
-            <Xref page="cookbook/call-c">calling C</Xref> runs the C, C++ and prebuilt cases end to end. The
+            <Xref page="notes/call-c">calling C</Xref> runs the C, C++ and prebuilt cases end to end. The
             LilyFrame packages ship their native libraries the same way (<Xref page="ui/lilyframe-packages">LilyFrame
             packages</Xref>), and every install option is in <Xref page="tools/frog/packages">frog install</Xref>.
         </p>

@@ -9,7 +9,7 @@ export fun App(): Node {
             with <code>import</code> or <code>include</code>, and sees only what that file exports. The graph is
             resolved and linked into one module when the program compiles: no name is looked up while it runs.
             What <code>export</code> may mark is in <Xref page="reference/items/visibility">Visibility</Xref>; the
-            Book's chapter <Xref page="book/ch07-01-modules">Modules</Xref> walks through a project.
+            Book's chapter <Xref page="book/19-modules-and-projects">Modules</Xref> walks through a project.
         </p>
         <Code text={"importDecl  = \"import\" modulePath \".\" ( identifier | \"{\" identifier { \",\" identifier } \"}\" | \"*\" ) ;\nincludeDecl = \"include\" ( modulePath | stringLiteral ) [ \"as\" identifier ] ;\nexcludeDecl = \"exclude\" modulePath ;\nuseDecl     = \"use\" modulePath ;\nmodulePath  = identifier { \".\" identifier } ;"}/>
 

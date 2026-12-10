@@ -25,9 +25,9 @@ export fun App(): Node {
             <li><Xref page="from/index">Coming from another language</Xref>: Froglet for those who know Python,
                 JavaScript, C#, Rust or C++.</li>
             <li><Xref page="book/index">The Froglet Book</Xref>: the whole language, in order, for programmers.</li>
-            <li><Xref page="by-example/index">Froglet by Example</Xref>: short programs, one feature each.</li>
-            <li><Xref page="cookbook/index">The Cookbook</Xref>: recipes for common tasks.</li>
-            <li><Xref page="build/index">Learn by building</Xref>: a game on FrogEngine, a desktop application, a
+            <li><Xref page="notes/index">Froglet by Example</Xref>: short programs, one feature each.</li>
+            <li><Xref page="notes/index">The Cookbook</Xref>: recipes for common tasks.</li>
+            <li><Xref page="notes/index">Learn by building</Xref>: a game on FrogEngine, a desktop application, a
                 command-line tool, a library published on frogpkg.</li>
         </ul>
 

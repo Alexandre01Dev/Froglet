@@ -1,0 +1,112 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/08-classes"]}>
+        <p>
+            A struct is a small value with mutable fields: a vector, a colour, a grid cell. It has fields, constructors
+            and methods like a class, but it is copied wherever it goes, as a number is. Changing a copy never changes
+            the original, two structs with equal fields are equal, and a struct can be a map key. This chapter shows
+            how to declare one, where the copies happen, and how to change a struct in place when that is what you
+            want.
+        </p>
+
+        <h2>Declaring a struct</h2>
+        <p>
+            A struct body is written like a class body: <code>var</code> fields, <code>init</code> constructors,
+            methods and static members. A method may change the struct's fields through <code>this.</code>, and
+            fields are reached through <code>this.</code> as in a class.
+        </p>
+        <Example id="book/07-structs/declare"/>
+        <p>
+            Fields with a default value make the struct buildable with no argument, <code>Vec2()</code>. Without
+            an <code>init</code>, that is its only constructor: the fields are not constructor parameters, unlike a
+            record's.
+        </p>
+        <Example id="book/07-structs/no-field-arguments"/>
+
+        <h2>Where the copies happen</h2>
+        <p>
+            A struct is copied when it is assigned to a variable, passed as an argument, returned, or stored in a
+            field or a collection. Each holder then has its own value:
+        </p>
+        <Example id="book/07-structs/copies"/>
+        <p>
+            The last line of that example shows the one exception that matters in practice: <code>list[0].x = 9.0</code> changes the element stored in the list, not a temporary copy of it, and so does a
+            field path such as <code>player.position.x += 1.0</code> on an object's struct field. A method called on an
+            element (<code>list[0].scale(2.0)</code>) also works on the element itself.
+        </p>
+        <Warning>
+            <code>const</code> fixes the variable, not the struct's fields: the compiler accepts a field assignment
+            on a struct held by a <code>const</code>. Declare struct variables with <code>var</code> when you mean to
+            change them, and do not rely on <code>const</code> to protect one.
+        </Warning>
+
+        <h2>Changing a caller's struct</h2>
+        <p>
+            Since an argument is a copy, a function that should change the caller's struct takes it
+            as <code>ref</code>. The call repeats the word, so the change is visible where it happens. The rules
+            of <Xref page="book/14-shared-or-copied">Values and references</Xref> apply: a ref is never
+            kept, and two refs of one call never alias.
+        </p>
+        <Example id="book/07-structs/ref-param"/>
+
+        <h2>Equality and hashing</h2>
+        <p>
+            Two structs are equal when they are of the same struct type and their fields are equal. They hash by
+            their fields too, so a struct works as a key of a <code>Map</code> or an element of a <code>Set</code>. A
+            struct may declare <code>equals</code>, <code>hashCode</code> and <code>toString</code> with the
+            signatures classes use, to compare or show itself differently.
+        </p>
+        <Example id="book/07-structs/equality"/>
+        <Note>
+            A struct used as a map key is copied into the map, so changing the variable afterwards does not disturb
+            the entry, unlike a class key whose fields change.
+        </Note>
+
+        <h2>Interfaces, not inheritance</h2>
+        <p>
+            A struct can implement interfaces, and a value of an interface type can then hold it. It cannot extend
+            another struct or a class, and it cannot be <code>abstract</code>:
+        </p>
+        <Example id="book/07-structs/interface"/>
+        <Example id="book/07-structs/no-extends"/>
+
+        <h2>When to use a struct</h2>
+        <ul>
+            <li><strong>A struct</strong> for a small group of numbers changed often, where copying a few words is
+                cheaper than sharing an object: positions, velocities, colours, cells, ranges.</li>
+            <li><strong>A record</strong> when the value never changes after it is built, or when it needs type
+                parameters or record patterns in a <code>match</code> (<Xref page="book/06-records">Records</Xref>).</li>
+            <li><strong>A class</strong> when the thing has an identity, when several parts of the program must see
+                the same changing state, or when it needs inheritance
+                (<Xref page="book/08-classes">Classes</Xref>).</li>
+        </ul>
+        <p>
+            A large struct costs a copy at every assignment and call; pass it by <code>ref</code>, or make it a
+            class.
+        </p>
+
+        <h2>Limits and tiers</h2>
+        <ul>
+            <li>Structs cannot take type parameters yet.</li>
+            <li>A class field cannot have a struct as its default value (<code>FLET1405</code>: defaults are literals
+                or empty collections); assign it in the constructor.</li>
+            <li>The standard library has no square root yet, so the example above stops
+                at <code>lengthSquared</code>.</li>
+            <li>The virtual machine, typed IL and native tiers run structs. The web build refuses them
+                (<code>FLETJS002</code>); a page uses records.</li>
+        </ul>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>A struct has <code>var</code> fields, constructors and methods, and is copied at every assignment, argument, return and store.</li>
+            <li><code>list[i].field = value</code> changes the stored element; <code>ref</code> lets a function change the caller's struct.</li>
+            <li>Structs compare and hash by their fields, and implement interfaces but never inherit.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="reference/items/structs">Structs</Xref>, <Xref page="reference/memory/value-semantics">Value semantics</Xref>. Next: <Xref page="book/09-enums-and-match">Enums</Xref>.
+        </p>
+    </Page>;
+}

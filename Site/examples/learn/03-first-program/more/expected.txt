@@ -1,3 +1,0 @@
-Hello, frog!
-I can count: 3
-And join text: lilypad

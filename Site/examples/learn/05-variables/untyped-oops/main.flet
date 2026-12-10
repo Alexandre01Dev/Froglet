@@ -1,4 +1,0 @@
-var lives = 3
-print(lives + 1)
-lives = "three"
-print(lives + 1)

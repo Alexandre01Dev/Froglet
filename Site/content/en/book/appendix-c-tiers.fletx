@@ -58,9 +58,9 @@ export fun App(): Node {
             <li><strong>Native C.</strong> Compiles the whole program to C with its runtime, CCMEL, builds it (cached),
                 runs the top-level code, then <code>main</code> or the <code>--entry</code> function, and prints that
                 function's result. <code>frog build --lib</code> makes a static and a shared library with a header
-                (<Xref page="book/ch19-ffi">chapter 19</Xref>).</li>
+                (<Xref page="book/25-calling-c">chapter 19</Xref>).</li>
             <li><strong>JavaScript.</strong> Compiles to structured JavaScript, not to an interpreter; an <code>Int</code> beyond
-                2^53 becomes a BigInt, so arithmetic stays exact (<Xref page="book/ch17-web">chapter 17</Xref>).</li>
+                2^53 becomes a BigInt, so arithmetic stays exact (<Xref page="book/24-web-and-compute">chapter 17</Xref>).</li>
             <li><strong>WebAssembly.</strong> The compiler, the VM, the standard library and the language server, built
                 for .NET's <code>browser-wasm</code> and run in a Web Worker; an endless loop never freezes the
                 page. <code>readLine()</code> reads the run's input there and only there.</li>

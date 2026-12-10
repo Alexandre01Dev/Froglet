@@ -8,7 +8,7 @@ export fun App(): Node {
             <code>throw</code> stops the code that runs with an error; <code>try</code> catches errors thrown in its
             block and runs cleanup however the block is left. The <code>Error</code> type, its fields, error classes
             and the codes of the runtime's own errors are in <Xref page="reference/runtime/errors">Runtime errors</Xref>; a tutorial is
-            in <Xref page="book/ch09-01-errors">Errors</Xref>.
+            in <Xref page="book/17-errors">Errors</Xref>.
         </p>
         <Code text={"tryStatement = \"try\" block { catchClause } [ \"finally\" block ] ;   (* one catch or the finally, at least *)\ncatchClause  = \"catch\" \"(\" IDENT [ \":\" typeRef ] \")\" block ;\nthrow        = \"throw\" expression ;                        (* also an expression *)\nrethrow      = \"throw\" ;                                   (* in a catch block only *)"}/>
 

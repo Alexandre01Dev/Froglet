@@ -11,7 +11,7 @@ export fun App(): Node {
             are a type of the program, usually an enum its handler matches exhaustively, so a message the actor does
             not understand is a compile error. A <code>Supervisor</code> restarts an actor that fails. The model is
             explained in <Xref page="reference/concurrency/actors">the reference</Xref>, with more programs
-            in <Xref page="by-example/actors">by example</Xref>.
+            in <Xref page="notes/actors">by example</Xref>.
         </p>
         <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, SupervisorEvent, spawn, send, call, answer }"}/>
         <p>

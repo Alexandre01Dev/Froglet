@@ -12,7 +12,7 @@ export fun App(): Node {
             LilyFrame's native host (<code>frog build --lib</code>, which FrogLight runs in place of JavaScript). How a
             page names its script and how the host runs it is <Xref page="web/page-logic">page logic</Xref>; a guided
             tour of the API is <Xref page="web/dom">the DOM API</Xref>, with short programs
-            in <Xref page="by-example/dom">by example</Xref>.
+            in <Xref page="notes/dom">by example</Xref>.
         </p>
         <Code text={"include std.dom;"}/>
         <p>

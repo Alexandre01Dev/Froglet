@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Note, Planned, Xref, Diag};
 
 export fun App(): Node {
-    return <Page needs={["reference/items/extern", "book/ch19-ffi"]}>
+    return <Page needs={["reference/items/extern", "book/25-calling-c"]}>
         <p>
             Froglet crosses the boundary to other languages in two directions. A Froglet program calls C, C++, Rust,
             Swift or Kotlin libraries through <code>extern</code> declarations, and another language calls Froglet by
