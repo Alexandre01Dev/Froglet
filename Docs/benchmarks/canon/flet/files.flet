@@ -1,0 +1,21 @@
+// files1000: 1,000 small files (1,022 bytes) written, read back and deleted under work/files. The check is the
+// number of bytes read.
+import canon.fs.{File, Dir, remove};
+import canon.text.{repeat};
+import bench.{bench};
+
+String body = repeat("ribbit ", 146);
+match (Dir.create("work/files", true)) { Ok(_) => {}, Err(_) => panic("folder") }
+bench("files1000", fun(): Int {
+    for (i in 0..1000) {
+        match (File.writeText("work/files/f" + str(i) + ".txt", body)) { Ok(_) => {}, Err(_) => panic("write") }
+    }
+    Int total = 0;
+    for (i in 0..1000) {
+        total = total + match (File.readText("work/files/f" + str(i) + ".txt")) { Ok(t) => t.length, Err(_) => -1000000 };
+    }
+    for (i in 0..1000) {
+        match (remove("work/files/f" + str(i) + ".txt")) { Ok(_) => {}, Err(_) => panic("delete") }
+    }
+    return total;
+});

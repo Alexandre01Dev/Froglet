@@ -1,0 +1,22 @@
+// §10.1: continuations never run synchronously; a callback is posted even when the Future is complete.
+List<String> log = [];
+
+async fun step(name: String, rounds: Int): Void {
+    for (round in 0..rounds) {
+        log.add("${name}${round}");
+        await Future.resolved(round);
+    }
+}
+
+fun main(): Void {
+    var a = step("a", 3);
+    var b = step("b", 2);
+    log.add("sync");
+    Future.resolved(1).then(fun(result) { log.add("then"); });
+    log.add("end-of-main");
+    a.then(fun(result) {
+        b.then(fun(other) { print(log.join(" ")); });
+    });
+}
+
+main();

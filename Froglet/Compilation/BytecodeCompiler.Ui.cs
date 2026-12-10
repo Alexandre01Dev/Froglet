@@ -77,11 +77,15 @@ internal sealed partial class BytecodeCompiler
         ["sg_on"] = (1, "N E", "what a component returns")
     };
 
-    /// <summary>The functions whose value follows the states it reads, when it reads any: child holes and attributes.</summary>
+    /// <summary>
+    /// The functions whose value follows the states it reads, when it reads any: child holes, attributes, and holes
+    /// among a component's children (the list the component receives keeps their place).
+    /// </summary>
     private static readonly Dictionary<string, string> UiReactive = new(StringComparer.Ordinal)
     {
         ["fx_c"] = "fx_r",
-        ["fx_a"] = "fx_b"
+        ["fx_a"] = "fx_b",
+        ["fx_k"] = "fx_q"
     };
 
     private static bool IsUiDispatchCall(CallExpressionSyntax call, out string name)
@@ -156,7 +160,13 @@ internal sealed partial class BytecodeCompiler
             // (A Style is given as its class names, a String: no type of std.ui is then named in a function type
             // written in another module.)
             ExpressionSyntax[] replaced = call.Arguments.ToArray();
-            if (letters == "Y")
+            if (name == "fx_k")
+            {
+                // One std.ui function for every type: it is given the fx_kX that adds the value to a list.
+                function = reactive;
+                replaced[argumentIndex] = UiFillerOf(value, name + letters);
+            }
+            else if (letters == "Y")
             {
                 function = reactive + "S";
                 replaced[argumentIndex] = UiFunctionOf(new CallExpressionSyntax(
@@ -250,6 +260,41 @@ internal sealed partial class BytecodeCompiler
             null,
             Token(SyntaxKind.ArrowToken, "=>"),
             value);
+    }
+
+    /// <summary><c>fun(__fx_out: List&lt;Node&gt;): Void { __ui.add(__fx_out, value); }</c>, <c>add</c> one of std.ui's fx_kX.</summary>
+    private static AnonymousFunctionExpressionSyntax UiFillerOf(ExpressionSyntax value, string add)
+    {
+        int at = value.Span.Start;
+        SyntaxToken Token(SyntaxKind kind, string text) => new(kind, at, text);
+        SyntaxToken output = Token(SyntaxKind.IdentifierToken, "__fx_out");
+        CallExpressionSyntax fill = new(
+            new MemberAccessExpressionSyntax(
+                new NameExpressionSyntax(Token(SyntaxKind.IdentifierToken, UiAlias)),
+                Token(SyntaxKind.DotToken, "."),
+                Token(SyntaxKind.IdentifierToken, add)),
+            Token(SyntaxKind.OpenParenthesisToken, "("),
+            [new NameExpressionSyntax(output), value],
+            Token(SyntaxKind.CloseParenthesisToken, ")"));
+        TypeReferenceSyntax nodes = new(
+            Token(SyntaxKind.IdentifierToken, "List"),
+            Token(SyntaxKind.LessToken, "<"),
+            [new TypeReferenceSyntax(Token(SyntaxKind.IdentifierToken, "Node"))],
+            [],
+            Token(SyntaxKind.GreaterToken, ">"));
+        return new AnonymousFunctionExpressionSyntax(
+            Token(SyntaxKind.FunKeyword, "fun"),
+            Token(SyntaxKind.OpenParenthesisToken, "("),
+            [new ParameterSyntax(output, Token(SyntaxKind.ColonToken, ":"), nodes)],
+            Token(SyntaxKind.CloseParenthesisToken, ")"),
+            Token(SyntaxKind.ColonToken, ":"),
+            new TypeReferenceSyntax(Token(SyntaxKind.IdentifierToken, "Void")),
+            new BlockStatementSyntax(
+                Token(SyntaxKind.OpenBraceToken, "{"),
+                [new ExpressionStatementSyntax(fill)],
+                Token(SyntaxKind.CloseBraceToken, "}")),
+            null,
+            null);
     }
 
     // ───────────────────────────── which values follow a state ─────────────────────────────

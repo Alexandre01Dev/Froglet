@@ -1,0 +1,31 @@
+// Function values: a named function passed as a value, a lambda without captures, a closure that captures and
+// assigns, a closure inside a closure, and functions stored in a List and a Map.
+fun double(x: Int): Int { return x * 2; }
+fun apply(f: fun(Int): Int, x: Int): Int { return f(x); }
+
+print(apply(double, 4));
+print(apply(fun(x: Int): Int { return x + 1; }, 4));
+
+var total = 0;
+const add = fun(x: Int) { total = total + x; };
+add(3);
+add(4);
+print(total);
+
+fun counter(start: Int): fun(): fun(): Int {
+    var n = start;
+    return fun(): fun(): Int {
+        return fun(): Int { n = n + 1; return n; };
+    };
+}
+const next = counter(10)();
+next();
+print(next());
+
+const list: List<fun(Int): Int> = [double, fun(x: Int): Int { return x * x; }];
+for (f in list) { print(f(5)); }
+
+var ops: Map<String, fun(Int, Int): Int> = {};
+ops["add"] = fun(a: Int, b: Int): Int { return a + b; };
+ops["mul"] = fun(a: Int, b: Int): Int { return a * b; };
+for (name in ops) { print(name, ops[name](6, 7)); }

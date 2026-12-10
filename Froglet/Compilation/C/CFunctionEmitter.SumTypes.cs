@@ -395,6 +395,11 @@ internal sealed partial class CFunctionEmitter
             return false;
         if (FletTypeFacts.IsTypeAssignableTo(sourceName, targetName))
             return false;
+        // The same type with its records named by key on one side and by name on the other, also across modules
+        // (`Map<String, Pos>` against `Map<String, (Pos's key, declared in another module)>`).
+        if (SameTypeIgnoringRecordKeys(sourceName, targetName) ||
+            (!sourceName.EndsWith('?') && SameTypeIgnoringRecordKeys(sourceName + "?", targetName)))
+            return false;
         // The same two spellings inside a collection: a `Map<String, Diag>?` field read into a parameter whose contract
         // names `Map<String, (Diag's runtime key)>?`. Compared as written, without the keys.
         string sourceDisplay = module.GetDisplayTypeName(sourceName);
@@ -1589,6 +1594,20 @@ internal sealed partial class CFunctionEmitter
         else if (TryEmitThrowErrorObject(state, depth, out reason) is { } errorObject) // native-objects
         {
             return errorObject;
+        }
+        // An `Error?` the code has just tested for null (`if (failure != null) { throw failure; }`): held as a
+        // dynamic value, the boxed Error or an error-class instance, read back and thrown as it is.
+        else if (Effective(state, depth - 1).DynamicTypeName == "Error?" &&
+                 CValueModel.TryGetCType(module, Effective(state, depth - 1)) == "FrogletValue")
+        {
+            reason = null;
+            if (!TryPeek(state, depth - 1, out string? boxed, out reason))
+                return false;
+            string thrown = $"x{_throwIndex}_thrown";
+            Declare(thrown, CValueModel.ErrorCType, owned: false);
+            _body.Append("    ").Append(thrown).Append(" = froglet_error_unbox(").Append(boxed).AppendLine(", status);");
+            EmitStatusCheck();
+            _body.Append("    FLET_THROW(status, ").Append(thrown).AppendLine(");");
         }
         else
         {

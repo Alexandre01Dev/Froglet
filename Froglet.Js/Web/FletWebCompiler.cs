@@ -61,14 +61,19 @@ public static class FletWebCompiler
     /// <summary>
     /// Compiles the file at <paramref name="path"/>, or its <c>.web.flet</c> variant when there is one beside it.
     /// </summary>
-    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null)
+    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null, string? entryFunction = null)
     {
         string resolved = FletBuildTargets.ResolveSourceFile(Path.GetFullPath(path), FletBuildTarget.Web);
-        return CompileSource(File.ReadAllText(resolved), resolved, host);
+        return CompileSource(File.ReadAllText(resolved), resolved, host, entryFunction);
     }
 
-    /// <summary>Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from.</summary>
-    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null)
+    /// <summary>
+    /// Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from. The module's top-level
+    /// code runs when it loads, then <paramref name="entryFunction"/> when one is named, as frog run --entry does on
+    /// the virtual machine, IL and native: a function called main is not called otherwise.
+    /// </summary>
+    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null,
+        string? entryFunction = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         host ??= CreateHost();
@@ -76,7 +81,8 @@ public static class FletWebCompiler
         FletCompilationResult compiled = compilation.Compile(host);
         if (!compiled.IsSuccess)
             return new FletWebCompilationResult(null, compiled.Diagnostics, [], filePath);
-        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree).Emit(compiled.Diagnostics);
+        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree, entryFunction)
+            .Emit(compiled.Diagnostics);
         return new FletWebCompilationResult(emitted.JavaScript, emitted.Diagnostics, emitted.Exports, emitted.SourcePath)
         {
             StringConstants = emitted.StringConstants,
@@ -87,7 +93,7 @@ public static class FletWebCompiler
         };
     }
 
-    private sealed class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree)
+    private sealed class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree, string? entryFunction = null)
     {
         private readonly List<Diagnostic> _diagnostics = [];
 
@@ -186,6 +192,7 @@ public static class FletWebCompiler
                 wrappers.Append(ExportWrapper(context, wrapper, module.Functions[id], id));
                 exportList.Add(wrapper == name ? name : wrapper + " as " + name);
             }
+            string classes = ClassDefinitions(context, typed);
             if (HasErrors)
                 return Failed();
 
@@ -215,9 +222,22 @@ public static class FletWebCompiler
             output.Append(context.CellDeclarations());
             output.Append(functions);
             output.Append(computeBridge);
+            output.Append(classes);
             output.Append(wrappers);
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
+            if (entryFunction is not null)
+            {
+                int entry = module.Functions.ToList().FindIndex(function => function.Name == entryFunction);
+                if (entry < 0 || !typed.ContainsKey(entry) || module.Functions[entry].ParameterCount != 0 ||
+                    module.Functions[entry].Captures.Count != 0)
+                {
+                    Report("FLETJS002", $"--entry names '{entryFunction}', which is not a function of this module " +
+                        "that takes no parameters.", 0, 0);
+                    return Failed();
+                }
+                output.Append(JsFunctionEmitter.FunctionName(entry)).Append("();\n");
+            }
             // A page's script (std.dom) hands the page runtime its table of listeners: the host's messages reach the
             // script's onMessage listener through it (froglet-page.js).
             if (context.Needs.Contains("fl"))
@@ -229,6 +249,113 @@ public static class FletWebCompiler
             return new FletWebCompilationResult(output.ToString(), _diagnostics, exports.Select(export => export.Name).ToArray(),
                 tree.Text.FilePath) { StringConstants = strings, UsesDom = context.Needs.Contains("fl") };
         }
+
+        /// <summary>
+        /// The definitions of the classes the code makes instances of: O&lt;id&gt; = {n: its name, a: the names it is
+        /// assignable to, f: its fields' defaults, m: its methods by name, each adapted to dynamic arguments}.
+        /// </summary>
+        private string ClassDefinitions(JsModuleContext context, Dictionary<int, TypedFunction> typed)
+        {
+            StringBuilder output = new();
+            foreach (int id in context.Classes.ToArray())
+            {
+                FletClass definition = module.Classes[id];
+                List<string> defaults = [];
+                foreach (FletField field in definition.Fields)
+                {
+                    string? value = field.DefaultKind switch
+                    {
+                        FletFieldDefaultKind.EmptyList => "[]",
+                        FletFieldDefaultKind.EmptyMap => "new Map",
+                        FletFieldDefaultKind.Value => FieldDefault(context, field.DefaultValue),
+                        _ => null
+                    };
+                    if (value is null)
+                    {
+                        Report("FLETJS002", $"The field '{definition.Name}.{field.Name}': its default ({field.DefaultKind}) is not in the web build yet.", 0, 0);
+                        value = "null";
+                    }
+                    defaults.Add(value);
+                }
+                List<string> methods = [];
+                foreach (FletMethod method in definition.Methods)
+                {
+                    if (method.Name is "equals" or "hashCode" or "toString")
+                    {
+                        Report("FLETJS002", $"The class '{definition.Name}' declares the hook '{method.Name}', which the web build does not run yet.", 0, 0);
+                        continue;
+                    }
+                    if (method.FunctionId < 0 || !typed.TryGetValue(method.FunctionId, out TypedFunction? function))
+                        continue;
+                    methods.Add(JsText.Quote(method.Name) + ":" + MethodAdapter(context, method.FunctionId, function));
+                }
+                IEnumerable<string> names = new[] { definition.Name }.Concat(definition.AssignableTypeNames).Distinct(StringComparer.Ordinal);
+                output.Append("const O").Append(id.ToString(CultureInfo.InvariantCulture))
+                    .Append("={n:").Append(JsText.Quote(module.GetDisplayTypeName(definition.Name)))
+                    .Append(",a:new Set([").Append(string.Join(',', names.Select(JsText.Quote))).Append("])")
+                    .Append(",f:()=>[").Append(string.Join(',', defaults)).Append(']')
+                    .Append(definition.IsStruct ? ",s:true" : "")
+                    .Append(",m:{").Append(string.Join(',', methods)).Append("}};\n");
+            }
+            return output.ToString();
+        }
+
+        /// <summary>A field's literal default, as a dynamic value (a Float boxed).</summary>
+        private static string? FieldDefault(JsModuleContext context, FletValue value) => value.Kind switch
+        {
+            FletValueKind.Integer => JsText.Int(value.AsInteger()),
+            FletValueKind.String => JsText.Quote(value.AsString()),
+            FletValueKind.Bool => value.AsBoolean() ? "true" : "false",
+            FletValueKind.Null => "null",
+            FletValueKind.Float => context.Use("fb") + "(" + JsText.Float(value.AsFloat()) + ")",
+            _ => null
+        };
+
+        /// <summary>
+        /// A method as its class's table holds it: the function itself, or a function taking dynamic arguments that
+        /// checks each against the method's own parameter (FLET2005) and hands a Float parameter a raw number, and
+        /// gives a raw Float result back boxed.
+        /// </summary>
+        private string MethodAdapter(JsModuleContext context, int functionId, TypedFunction function)
+        {
+            FletFunction source = module.Functions[functionId];
+            int count = source.ParameterCount;
+            bool adapted = false;
+            List<string> parameters = [];
+            List<string> arguments = [];
+            for (int index = 0; index < count; index++)
+            {
+                string name = "p" + index.ToString(CultureInfo.InvariantCulture);
+                parameters.Add(name);
+                string argument = name;
+                if (index > 0 && index < source.Parameters.Count)
+                {
+                    FletParameterInfo parameter = source.Parameters[index];
+                    string? typeName = parameter.RuntimeTypeName ?? parameter.TypeName;
+                    if (!parameter.IsReference && typeName is not null && typeName != FletTypeFacts.Any + "?")
+                    {
+                        argument = context.Check(argument, typeName, "FLET2005");
+                        adapted = true;
+                    }
+                }
+                if (index < function.ParameterTypes.Length && IsRawFloat(function.ParameterTypes[index]))
+                {
+                    argument = context.Use("fu") + "(" + argument + ")";
+                    adapted = true;
+                }
+                arguments.Add(argument);
+            }
+            string call = JsFunctionEmitter.FunctionName(functionId) + "(" + string.Join(',', arguments) + ")";
+            if (IsRawFloat(function.ReturnType))
+            {
+                call = context.Use("fb") + "(" + call + ")";
+                adapted = true;
+            }
+            return adapted ? "(" + string.Join(',', parameters) + ")=>" + call : JsFunctionEmitter.FunctionName(functionId);
+        }
+
+        private static bool IsRawFloat(IlValueType type) =>
+            type.IsNumeric && type.NumericType!.CanonicalName is FletTypeFacts.Float or "Float64";
 
         private bool HasErrors => _diagnostics.Any(diagnostic => diagnostic.Severity == FletDiagnosticSeverity.Error);
 

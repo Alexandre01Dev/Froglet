@@ -756,7 +756,8 @@ public sealed partial class Lexer
             (holeStart, value, _, isFor) =>
             {
                 List<SyntaxToken> arguments = [];
-                // (Among a component's children a for is shown once: the list the component receives is a value.)
+                // (Among a component's children a for's items are listed into the list the component receives; a hole
+                // that reads a state, a for among them, is shown again by std.ui's fx_q, BytecodeCompiler.Ui.)
                 Glue(arguments, holeStart, isFor ? ", " + UiAlias + ".fx_list(" : ", ");
                 arguments.AddRange(value);
                 Glue(arguments, holeStart, isFor ? "))" : ")");

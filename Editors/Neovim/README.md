@@ -252,6 +252,21 @@ currently reported as **undefined names**. The server's analysis host only loads
 the standard library. This is not a defect of the plugin; see the corresponding section of
 `LSP_SERVER_HANDOFF.md`.
 
+## 8b. Run and debug (VM, IL, native C, web)
+
+`:FrogletRun [vm|il|native|native-dev|web] [args…]` runs the current `.flet` file (or `project.pad`) through the
+Froglet CLI in a terminal split: `frog run <file> --vm|--il|--native [--dev]`, or `frog build --target web <file>`.
+The split is a real terminal, so frog shows a long native build's progress (clang at -O2 can take a minute) while you
+keep editing; a notification says when the job ends. The CLI is `vim.g.froglet_cli_path` (a `.dll` runs with
+`dotnet`), then `$FROGLET_CLI`, then `frog` on the PATH, then `~/.frog/bin`; a build of `Tools/FrogCli` inside the
+folder only with `vim.g.froglet_cli_allow_repository_build = true`.
+
+With [nvim-dap](https://github.com/mfussenegger/nvim-dap) installed, `setup()` registers the adapter `froglet`
+(`frog debug`) and one configuration per backend: *Debug Froglet file (VM)* with breakpoints, and *Run Froglet file*
+on IL, native (release or dev build) and web, which the adapter runs through `frog` without breakpoints, reporting the
+native build as DAP progress. `nvim --headless --clean -l Editors/Neovim/test/run.lua` checks the commands and the
+registration.
+
 ## 9. Check the installation
 
 ```bash

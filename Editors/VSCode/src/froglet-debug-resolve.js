@@ -124,4 +124,19 @@ function hoverExpressionRange(line, offset) {
   return { start, end };
 }
 
-module.exports = { adapterCommandFor, findRepositoryCli, resolveAdapter, hoverExpressionRange };
+/**
+ * The launch configurations of a program, one per backend, as the Run and Debug view lists them: the VM with the
+ * debugger, then the backends `frog debug` runs through `frog` without it (Froglet.DebugAdapter/BackendRun.cs).
+ * @param {string} program
+ */
+function backendConfigurations(program) {
+  return [
+    { type: "froglet", request: "launch", name: "Debug Froglet file (VM)", program, stopOnEntry: false },
+    { type: "froglet", request: "launch", name: "Run Froglet file (IL)", program, backend: "il" },
+    { type: "froglet", request: "launch", name: "Run Froglet file (native)", program, backend: "native", profile: "release" },
+    { type: "froglet", request: "launch", name: "Run Froglet file (native, dev build)", program, backend: "native", profile: "dev" },
+    { type: "froglet", request: "launch", name: "Build Froglet file (web)", program, backend: "web" },
+  ];
+}
+
+module.exports = { adapterCommandFor, backendConfigurations, findRepositoryCli, resolveAdapter, hoverExpressionRange };

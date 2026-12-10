@@ -4066,6 +4066,8 @@ internal sealed partial class BytecodeCompiler
     {
         if (TryCompileCopyIntrinsic(call) || TryCompileCopyCall(call))
             return;
+        if (TryCompileIteratorChain(call))
+            return;
         if (TryCompileUiCall(call, expectedType))
             return;
         if (TryCompileInferredCollectionConstruction(call))
@@ -5150,6 +5152,8 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateRealTimeCall(CallExpressionSyntax call, HashSet<int> visitedFunctions)
     {
+        if (TryValidateRealTimeChain(call, visitedFunctions))
+            return;
         if (call.Target is NameExpressionSyntax collectionName && TryGetInferredCollectionConstruction(call, out _))
         {
             foreach (ExpressionSyntax argument in call.Arguments)
@@ -5693,16 +5697,41 @@ internal sealed partial class BytecodeCompiler
             foreach (int index in order)
             {
                 ExpressionSyntax argument = call.Arguments[index];
+                int start = _instructions.Count;
                 CompileFunctionArgument(argument, index, parameters, declaringModule, typeArguments);
                 temporaries[index] = AllocateTemporary("call-argument", InferExpressionType(argument));
                 EmitStore(temporaries[index], argument.Span);
+                RespanDefaultArgument(call, index, parameters, start);
             }
             for (int index = 0; index < temporaries.Length; index++)
+            {
+                int start = _instructions.Count;
                 EmitLoad(temporaries[index], call.Arguments[index].Span);
+                RespanDefaultArgument(call, index, parameters, start);
+            }
             return;
         }
         for (int index = 0; index < call.Arguments.Count; index++)
+        {
+            int start = _instructions.Count;
             CompileFunctionArgument(call.Arguments[index], index, parameters, declaringModule, typeArguments);
+            RespanDefaultArgument(call, index, parameters, start);
+        }
+    }
+
+    /// <summary>
+    /// A default argument is the parameter's own constant, written where the function is declared, which may be
+    /// another module's source (`capacity: Int = 16` in std.streams): what it compiles to is placed at the call,
+    /// whose source the instructions name, so it carries the call's closing parenthesis as its span.
+    /// </summary>
+    private void RespanDefaultArgument(CallExpressionSyntax call, int index, IReadOnlyList<ParameterSyntax> parameters,
+        int start)
+    {
+        if (index >= parameters.Count || !ReferenceEquals(call.Arguments[index], parameters[index].DefaultValue))
+            return;
+        TextSpan span = call.CloseParenthesisToken.Span;
+        for (int at = start; at < _instructions.Count; at++)
+            _instructions[at] = _instructions[at] with { Span = span };
     }
 
     private void CompileFunctionArgument(
@@ -6083,6 +6112,7 @@ internal sealed partial class BytecodeCompiler
         GenericConstructionExpressionSyntax construction
             when TryInferExplicitGenericConstructionType(construction, out string explicitType) => explicitType,
         GenericConstructionExpressionSyntax construction => construction.Type.Name,
+        CallExpressionSyntax chainCall when TryInferIteratorChainType(chainCall, out string chainType) => chainType,
         CallExpressionSyntax { Target: NameExpressionSyntax newtypeName }
             when TryResolveNewtype(newtypeName.IdentifierToken.Text, out NewtypeBuilder? newtype) &&
                  newtype is not null => GetVisibleNewtypeName(newtype),

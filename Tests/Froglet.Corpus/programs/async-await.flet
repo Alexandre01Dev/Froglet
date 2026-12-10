@@ -1,0 +1,71 @@
+// §10.1: async functions, await, Future.resolved/failed/from, then, detach, errors across awaits.
+async fun addOne(x: Int): Int {
+    Int v = await Future.resolved(x);
+    return v + 1;
+}
+
+async fun broken(why: String): Int {
+    await Future.resolved(0);
+    throw Error("Broken", why);
+}
+
+List<fun(Result<Int, Error>): Void> pending = [];
+
+fun later(): Future<Int> {
+    return Future.from(fun(complete: fun(Result<Int, Error>): Void) { pending.add(complete); });
+}
+
+async fun sum(items: List<Int>): Int {
+    var total = 0;
+    for (item in items) {
+        total = total + await addOne(item);
+        if (total > 100) { break; }
+    }
+    return total;
+}
+
+async fun guarded(): String {
+    try {
+        Int never = await broken("inside");
+        return "unreachable ${never}";
+    } catch (error) {
+        return "caught ${error.code}: ${error.message}";
+    } finally {
+        print("finally ran");
+    }
+}
+
+async fun main(): Void {
+    print("first", await addOne(41));
+    print("sum", await sum([1, 2, 3, 4]));
+    print(await guarded());
+    var waiting = later();
+    print("pending", pending.length);
+    pending[0](Ok(7));
+    print("from", await waiting);
+    Future<Int> ready = Future.resolved(10);
+    ready.then(fun(result) {
+        match (result) {
+            Ok(n) => { print("then ok", n); }
+            Err(e) => { print("then err", e.code); }
+        }
+    });
+    Future<Int> failed = Future.failed(Error("Nope", "failed on purpose"));
+    failed.then(fun(result) {
+        match (result) {
+            Ok(n) => { print("then ok", n); }
+            Err(e) => { print("then err", e.code); }
+        }
+    });
+    Int doubled = await (async fun(): Int { return 21 * 2; })();
+    print("lambda", doubled);
+    var i = 0;
+    while (i < 3) {
+        i = i + await Future.resolved(1);
+    }
+    print("loop", i);
+}
+
+print("before");
+main().detach();
+print("after");

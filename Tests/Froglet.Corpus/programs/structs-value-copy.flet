@@ -1,0 +1,14 @@
+// A struct is a value: a loop variable, a local read from a list and a record field are copies.
+struct P { var x: Int = 0; }
+
+var ps: List<P> = [P(), P(), P()];
+for (p in ps) { p.x = 7; }
+print(ps[0].x);
+P a = ps[1];
+a.x = 9;
+print(ps[1].x, a.x);
+record Holder { p: P }
+var h = Holder(p: P());
+var q = h.p;
+q.x = 5;
+print(h.p.x, q.x);

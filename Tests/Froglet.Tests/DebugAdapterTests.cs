@@ -142,6 +142,62 @@ public sealed class DebugAdapterTests : IDisposable
     }
 
     [Fact]
+    public void Session_FieldConditionStopsOnlyWhenTrue_AndBadConditionsAreReported()
+    {
+        string file = Write("cart.flet", """
+            struct Cart {
+                Float total = 0.0;
+            }
+            fun report(ref c: Cart, i: Int): Void {
+                print(i);
+            }
+            fun run(): Void {
+                Cart c = Cart();
+                for (i in 0..4) {
+                    c.total = c.total + 40.0;
+                    report(ref c, i);
+                }
+            }
+            run();
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+
+        JsonArray bound = editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = file },
+            ["breakpoints"] = new JsonArray(
+                new JsonObject { ["line"] = 5, ["condition"] = "c.total > 150.0" },
+                new JsonObject { ["line"] = 10, ["condition"] = "c.total >" },
+                new JsonObject { ["line"] = 11, ["condition"] = "c.missing > 1.0" })
+        })["body"]!["breakpoints"]!.AsArray();
+        Assert.Equal([true, false, true], bound.Select(breakpoint => breakpoint!["verified"]!.GetValue<bool>()));
+        Assert.Contains("condition", bound[1]!["message"]!.GetValue<string>());
+        editor.Request("configurationDone");
+
+        JsonObject stopped = editor.WaitForEvent("stopped");
+        Assert.Equal("breakpoint", stopped["body"]!["reason"]!.GetValue<string>());
+        int frameId = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })
+            ["body"]!["stackFrames"]![0]!["id"]!.GetValue<int>();
+        JsonObject i = editor.Request("evaluate", new JsonObject { ["expression"] = "i", ["frameId"] = frameId });
+        Assert.Equal("3", i["body"]!["result"]!.GetValue<string>());
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        Assert.Equal(0, editor.WaitForEvent("exited")["body"]!["exitCode"]!.GetValue<int>());
+        editor.WaitForEvent("terminated");
+
+        JsonObject changed = editor.WaitForEvent("breakpoint");
+        Assert.Equal(bound[2]!["id"]!.GetValue<int>(), changed["body"]!["breakpoint"]!["id"]!.GetValue<int>());
+        Assert.False(changed["body"]!["breakpoint"]!["verified"]!.GetValue<bool>());
+        string important = editor.OutputText("important");
+        Assert.Contains("'c.total >' is invalid", important);
+        Assert.Contains("'c.missing > 1.0' on line 11 could not be evaluated", important);
+        editor.Request("disconnect");
+    }
+
+    [Fact]
     public void Session_LaunchesAProjectThroughItsManifest()
     {
         Write(FletProjectManifest.DefaultFileName, """
@@ -216,6 +272,78 @@ public sealed class DebugAdapterTests : IDisposable
         Assert.Contains("does not exist", launch["message"]!.GetValue<string>());
     }
 
+    [Fact]
+    public void BackendLaunch_BuildsTheFrogCommandOfEachBackend()
+    {
+        string file = Path.Combine(_directory, "main.flet");
+        Assert.Equal(["run", file, "--il"], new BackendLaunch(LaunchBackend.Il, file, _directory).FrogArguments());
+        Assert.Equal(["run", file, "--native", "--dev", "--entry", "main", "--", "a b", "2"],
+            new BackendLaunch(LaunchBackend.Native, file, _directory, DevProfile: true, EntryFunction: "main",
+                ProgramArguments: ["a b", "2"]).FrogArguments());
+        Assert.Equal(["run", "--native"], new BackendLaunch(LaunchBackend.Native, null, _directory).FrogArguments());
+        Assert.Equal(["build", "--target", "web", file], new BackendLaunch(LaunchBackend.Web, file, _directory).FrogArguments());
+        Assert.Throws<ArgumentException>(() =>
+            new BackendLaunch(LaunchBackend.Il, file, _directory, DevProfile: true).FrogArguments());
+
+        Assert.True(BackendLaunch.TryParseBackend(null, out LaunchBackend vm, out _));
+        Assert.Equal(LaunchBackend.Vm, vm);
+        Assert.True(BackendLaunch.TryParseBackend("Native", out LaunchBackend native, out _));
+        Assert.Equal(LaunchBackend.Native, native);
+        Assert.False(BackendLaunch.TryParseBackend("jvm", out _, out string? problem));
+        Assert.Contains("vm, il, native or web", problem);
+    }
+
+    [Fact]
+    public void NativeBuildPhase_ReadsFrogsPlainProgressLines()
+    {
+        Assert.True(NativeBuildPhase.Starts("· Compiling natively…"));
+        Assert.True(NativeBuildPhase.Ends("  compiled natively with clang.exe in 41 s (release, 16 units, 3 compiled), cached"));
+        Assert.False(NativeBuildPhase.Starts("total 45"));
+    }
+
+    [Fact]
+    public void Session_RunsANativeLaunchThroughFrog_AndStreamsItsOutput()
+    {
+        string file = Write("main.flet", "print(\"hi\");");
+        using FakeEditor editor = FakeEditor.Start(session =>
+            // A program that prints the words it gets stands in for frog.
+            session.FrogCommand = OperatingSystem.IsWindows() ? ["cmd.exe", "/c", "echo"] : ["/bin/echo"]);
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet", ["supportsProgressReporting"] = true });
+        editor.Request("launch", new JsonObject
+        {
+            ["program"] = file,
+            ["backend"] = "native",
+            ["profile"] = "dev",
+            ["args"] = new JsonArray("one")
+        });
+        editor.WaitForEvent("initialized");
+        Assert.Contains("runs on the native C backend", editor.ConsoleText());
+        JsonObject breakpoints = editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = file },
+            ["breakpoints"] = new JsonArray(new JsonObject { ["line"] = 1 })
+        });
+        Assert.False(breakpoints["body"]!["breakpoints"]![0]!["verified"]!.GetValue<bool>());
+        editor.Request("configurationDone");
+        Assert.Equal(0, editor.WaitForEvent("exited")["body"]!["exitCode"]!.GetValue<int>());
+        editor.WaitForEvent("terminated");
+        string stdout = editor.OutputText("stdout");
+        Assert.Contains("run", stdout);
+        Assert.Contains("--native --dev -- one", stdout);
+        editor.Request("disconnect");
+    }
+
+    [Fact]
+    public void Session_RefusesAnUnknownBackend()
+    {
+        string file = Write("main.flet", "print(1);");
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        JsonObject launch = editor.Request("launch", new JsonObject { ["program"] = file, ["backend"] = "jvm" },
+            expectSuccess: false);
+        Assert.Contains("Unknown backend", launch["message"]!.GetValue<string>());
+    }
+
     private string Write(string name, string text)
     {
         string path = Path.Combine(_directory, name);
@@ -234,10 +362,11 @@ public sealed class DebugAdapterTests : IDisposable
         private Thread? _reader;
         private int _sequence;
 
-        public static FakeEditor Start()
+        public static FakeEditor Start(Action<FrogletDebugSession>? configure = null)
         {
             FakeEditor editor = new();
             FrogletDebugSession session = new(editor._toAdapter, editor._fromAdapter);
+            configure?.Invoke(session);
             editor._adapter = new Thread(() =>
             {
                 session.Run();
