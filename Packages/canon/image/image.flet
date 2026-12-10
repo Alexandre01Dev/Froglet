@@ -1,0 +1,615 @@
+/// canon.image — pictures in memory, and PNG read and written in Froglet.
+///
+/// An [`Image`] is `width` × `height` pixels of four bytes each, red, green, blue and alpha, rows from the top.
+/// [`decodePng`] reads every PNG the specification allows (grey, grey and alpha, RGB, RGBA and palette pictures, 1 to
+/// 16 bits a sample, interlaced or not, transparency from `tRNS`), checks each chunk's CRC and gives 8-bit RGBA;
+/// [`encodePng`] writes RGBA (or RGB when nothing is transparent), choosing each row's filter. JPEG is read by
+/// `canon.image.jpeg`.
+///
+/// ```froglet
+/// import canon.image.{Image, ImageError, decodePng, encodePng};
+///
+/// fun invert(bytes: List<UInt8>): Result<List<UInt8>, ImageError> {
+///     Image picture = decodePng(bytes)?;
+///     for (y in 0..picture.height) {
+///         for (x in 0..picture.width) {
+///             picture.setPixel(x, y, 255 - picture.red(x, y), 255 - picture.green(x, y), 255 - picture.blue(x, y), picture.alpha(x, y));
+///         }
+///     }
+///     return Ok(encodePng(picture));
+/// }
+/// ```
+///
+/// A picture larger than [`maxPixels`] (64 million pixels unless given) is refused before anything is allocated:
+/// a few bytes of PNG cannot make the program allocate gigabytes. Not read: APNG's animation (the first frame is),
+/// colour profiles and gamma (the samples are given as stored).
+
+import canon.compress.{CompressError, Crc32, zlibCompress, zlibDecompress};
+include canon.compress as compression;
+
+/// Why a picture could not be read or written.
+export enum ImageError {
+    /// The bytes break the format (a bad CRC, a chunk out of place, compressed data that does not decompress).
+    Corrupt(String),
+    /// Something the format allows and this library does not read.
+    Unsupported(String),
+    /// More pixels than the limit.
+    TooLarge(String),
+    /// An argument out of range.
+    Invalid(String)
+}
+
+export fun describeError(error: ImageError): String {
+    return match (error) {
+        ImageError.Corrupt(what) => "corrupt image: ${what}",
+        ImageError.Unsupported(what) => "not supported: ${what}",
+        ImageError.TooLarge(what) => "too large: ${what}",
+        ImageError.Invalid(what) => "invalid: ${what}"
+    };
+}
+
+/// The default bound on width × height for the decoders.
+export fun maxPixels(): Int {
+    return 67108864;
+}
+
+/// A picture: RGBA, 8 bits a channel, rows from the top, pixels from the left.
+export class Image {
+    var width: Int;
+    var height: Int;
+    /// `width * height * 4` bytes.
+    var pixels: List<UInt8> = [];
+
+    /// A transparent black picture.
+    init(width: Int, height: Int) {
+        this.width = width;
+        this.height = height;
+        this.pixels.resize(width * height * 4, 0);
+    }
+
+    /// A picture of `width` × `height`, refused when a side is not positive or the pixels exceed `limit`.
+    static fun create(width: Int, height: Int, limit: Int = 67108864): Result<Image, ImageError> {
+        if (width <= 0 || height <= 0) {
+            return Err(ImageError.Invalid("a picture of ${width} × ${height}"));
+        }
+        if (width > limit / height) {
+            return Err(ImageError.TooLarge("${width} × ${height} pixels, the limit is ${limit}"));
+        }
+        return Ok(Image(width, height));
+    }
+
+    fun red(x: Int, y: Int): Int {
+        return this.pixels[(y * this.width + x) * 4];
+    }
+
+    fun green(x: Int, y: Int): Int {
+        return this.pixels[(y * this.width + x) * 4 + 1];
+    }
+
+    fun blue(x: Int, y: Int): Int {
+        return this.pixels[(y * this.width + x) * 4 + 2];
+    }
+
+    fun alpha(x: Int, y: Int): Int {
+        return this.pixels[(y * this.width + x) * 4 + 3];
+    }
+
+    /// The pixel as "#rrggbbaa".
+    fun hexAt(x: Int, y: Int): String {
+        Int at = (y * this.width + x) * 4;
+        return "#" + hexByte(this.pixels[at]) + hexByte(this.pixels[at + 1]) + hexByte(this.pixels[at + 2]) + hexByte(this.pixels[at + 3]);
+    }
+
+    /// Sets a pixel; each value is taken modulo 256.
+    fun setPixel(x: Int, y: Int, r: Int, g: Int, b: Int, a: Int = 255) {
+        Int at = (y * this.width + x) * 4;
+        UInt8 vr = r % 256;
+        UInt8 vg = g % 256;
+        UInt8 vb = b % 256;
+        UInt8 va = a % 256;
+        this.pixels[at] = vr;
+        this.pixels[at + 1] = vg;
+        this.pixels[at + 2] = vb;
+        this.pixels[at + 3] = va;
+    }
+
+    /// Whether every pixel is opaque.
+    fun isOpaque(): Bool {
+        Int at = 3;
+        while (at < this.pixels.length) {
+            if (this.pixels[at] != 255) {
+                return false;
+            }
+            at = at + 4;
+        }
+        return true;
+    }
+}
+
+fun hexByte(value: Int): String {
+    String digits = "0123456789abcdef";
+    return digits.substring(value / 16, 1) + digits.substring(value % 16, 1);
+}
+
+/// What the first bytes say the picture is: "png", "jpeg", "gif", "webp", "bmp", or "".
+export fun detectFormat(bytes: List<UInt8>): String {
+    if (bytes.length >= 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 && bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10) {
+        return "png";
+    }
+    if (bytes.length >= 3 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255) {
+        return "jpeg";
+    }
+    if (bytes.length >= 6 && bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70 && bytes[3] == 56) {
+        return "gif";
+    }
+    if (bytes.length >= 12 && bytes[0] == 82 && bytes[1] == 73 && bytes[2] == 70 && bytes[3] == 70 && bytes[8] == 87 && bytes[9] == 69 && bytes[10] == 66 && bytes[11] == 80) {
+        return "webp";
+    }
+    if (bytes.length >= 2 && bytes[0] == 66 && bytes[1] == 77) {
+        return "bmp";
+    }
+    return "";
+}
+
+// ------------------------------------------------------------------------------------------------ PNG read
+
+fun big32(data: List<UInt8>, at: Int): Int {
+    Int b0 = data[at];
+    Int b1 = data[at + 1];
+    Int b2 = data[at + 2];
+    Int b3 = data[at + 3];
+    return ((b0 * 256 + b1) * 256 + b2) * 256 + b3;
+}
+
+fun power2(count: Int): Int {
+    Int value = 1;
+    for (i in 0..count) {
+        value = value * 2;
+    }
+    return value;
+}
+
+fun absolute(value: Int): Int {
+    return if (value < 0) -value else value;
+}
+
+fun paeth(a: Int, b: Int, c: Int): Int {
+    Int p = a + b - c;
+    Int pa = absolute(p - a);
+    Int pb = absolute(p - b);
+    Int pc = absolute(p - c);
+    if (pa <= pb && pa <= pc) {
+        return a;
+    }
+    if (pb <= pc) {
+        return b;
+    }
+    return c;
+}
+
+fun inflated(result: Result<List<UInt8>, CompressError>): Result<List<UInt8>, ImageError> {
+    return match (result) {
+        Ok(bytes) => Ok(bytes),
+        Err(error) => Err(ImageError.Corrupt("the image data: " + compression.describeError(error)))
+    };
+}
+
+/// What IHDR, PLTE and tRNS say.
+class PngHeader {
+    var width: Int = 0;
+    var height: Int = 0;
+    var depth: Int = 0;
+    var colorType: Int = 0;
+    var interlaced: Bool = false;
+    var palette: List<UInt8> = [];
+    var paletteAlpha: List<UInt8> = [];
+    /// The transparent grey or RGB value of types 0 and 2, at the image's bit depth, when `hasKey`.
+    var hasKey: Bool = false;
+    var keyRed: Int = 0;
+    var keyGreen: Int = 0;
+    var keyBlue: Int = 0;
+
+    fun channels(): Int {
+        if (this.colorType == 2) {
+            return 3;
+        }
+        if (this.colorType == 4) {
+            return 2;
+        }
+        if (this.colorType == 6) {
+            return 4;
+        }
+        return 1;
+    }
+
+    /// Bytes per row of `columns` pixels, without the filter byte.
+    fun rowBytes(columns: Int): Int {
+        return (columns * this.channels() * this.depth + 7) / 8;
+    }
+
+    /// The distance, in bytes, to the same byte of the pixel on the left (at least one).
+    fun pixelBytes(): Int {
+        Int bits = this.channels() * this.depth;
+        return if (bits < 8) 1 else bits / 8;
+    }
+}
+
+fun validDepth(colorType: Int, depth: Int): Bool {
+    if (colorType == 0) {
+        return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16;
+    }
+    if (colorType == 3) {
+        return depth == 1 || depth == 2 || depth == 4 || depth == 8;
+    }
+    if (colorType == 2 || colorType == 4 || colorType == 6) {
+        return depth == 8 || depth == 16;
+    }
+    return false;
+}
+
+/// Reads a PNG (its first frame for an APNG) into RGBA, refusing more than `limit` pixels.
+export fun decodePng(bytes: List<UInt8>, limit: Int = 67108864): Result<Image, ImageError> {
+    if (detectFormat(bytes) != "png") {
+        return Err(ImageError.Corrupt("no PNG signature"));
+    }
+    var header = PngHeader();
+    List<UInt8> compressed = [];
+    Bool seenHeader = false;
+    Bool seenData = false;
+    Bool ended = false;
+    Int at = 8;
+    while (at < bytes.length && !ended) {
+        if (at + 12 > bytes.length) {
+            return Err(ImageError.Corrupt("a chunk cut off at byte ${at}"));
+        }
+        Int length = big32(bytes, at);
+        if (at + 12 + length > bytes.length) {
+            return Err(ImageError.Corrupt("a chunk of ${length} bytes runs past the end"));
+        }
+        String kind = fromUtf8(bytes[at + 4:at + 8]);
+        Int stored = big32(bytes, at + 8 + length);
+        if (Crc32().update(bytes[at + 4:at + 8 + length]).value() != stored) {
+            return Err(ImageError.Corrupt("the CRC of the ${kind} chunk"));
+        }
+        Int data = at + 8;
+        if (!seenHeader && kind != "IHDR") {
+            return Err(ImageError.Corrupt("the first chunk is ${kind}, not IHDR"));
+        }
+        if (kind == "IHDR") {
+            if (seenHeader || length != 13) {
+                return Err(ImageError.Corrupt("IHDR"));
+            }
+            seenHeader = true;
+            header.width = big32(bytes, data);
+            header.height = big32(bytes, data + 4);
+            header.depth = bytes[data + 8];
+            header.colorType = bytes[data + 9];
+            if (bytes[data + 10] != 0 || bytes[data + 11] != 0 || bytes[data + 12] > 1) {
+                return Err(ImageError.Unsupported("compression ${bytes[data + 10]}, filter ${bytes[data + 11]}, interlace ${bytes[data + 12]}"));
+            }
+            header.interlaced = bytes[data + 12] == 1;
+            if (!validDepth(header.colorType, header.depth)) {
+                return Err(ImageError.Corrupt("colour type ${header.colorType} with ${header.depth} bits"));
+            }
+            if (header.width <= 0 || header.height <= 0) {
+                return Err(ImageError.Corrupt("a picture of ${header.width} × ${header.height}"));
+            }
+            if (header.width > limit / header.height) {
+                return Err(ImageError.TooLarge("${header.width} × ${header.height} pixels, the limit is ${limit}"));
+            }
+        } else if (kind == "PLTE") {
+            if (length % 3 != 0 || length == 0 || length > 768) {
+                return Err(ImageError.Corrupt("a palette of ${length} bytes"));
+            }
+            header.palette = bytes[data:data + length];
+        } else if (kind == "tRNS") {
+            if (header.colorType == 3) {
+                header.paletteAlpha = bytes[data:data + length];
+            } else if (header.colorType == 0 && length == 2) {
+                header.hasKey = true;
+                header.keyRed = big32(bytes, data - 2) % 65536;
+                header.keyGreen = header.keyRed;
+                header.keyBlue = header.keyRed;
+            } else if (header.colorType == 2 && length == 6) {
+                header.hasKey = true;
+                header.keyRed = big32(bytes, data - 2) % 65536;
+                header.keyGreen = big32(bytes, data) % 65536;
+                header.keyBlue = big32(bytes, data + 2) % 65536;
+            }
+        } else if (kind == "IDAT") {
+            seenData = true;
+            for (i in data..data + length) {
+                compressed.add(bytes[i]);
+            }
+        } else if (kind == "IEND") {
+            ended = true;
+        } else {
+            // An unknown chunk whose first letter is upper case is critical: the picture cannot be read without it.
+            Int first = bytes[at + 4];
+            if (first >= 65 && first <= 90) {
+                return Err(ImageError.Unsupported("the critical chunk ${kind}"));
+            }
+        }
+        at = at + 12 + length;
+    }
+    if (!seenData) {
+        return Err(ImageError.Corrupt("no IDAT chunk"));
+    }
+    if (header.colorType == 3 && header.palette.length == 0) {
+        return Err(ImageError.Corrupt("a palette picture without PLTE"));
+    }
+    Int expected = 0;
+    if (header.interlaced) {
+        for (pass in 0..7) {
+            Int columns = passColumns(header.width, pass);
+            Int rows = passRows(header.height, pass);
+            if (columns > 0 && rows > 0) {
+                expected = expected + rows * (1 + header.rowBytes(columns));
+            }
+        }
+    } else {
+        expected = header.height * (1 + header.rowBytes(header.width));
+    }
+    List<UInt8> raw = inflated(zlibDecompress(compressed, expected))?;
+    if (raw.length < expected) {
+        return Err(ImageError.Corrupt("${raw.length} bytes of image data, ${expected} needed"));
+    }
+    var image = Image(header.width, header.height);
+    if (header.interlaced) {
+        Int offset = 0;
+        for (pass in 0..7) {
+            Int columns = passColumns(header.width, pass);
+            Int rows = passRows(header.height, pass);
+            if (columns > 0 && rows > 0) {
+                offset = unfilterInto(raw, offset, header, columns, rows, image, passX(pass), passY(pass), passDx(pass), passDy(pass))?;
+            }
+        }
+    } else {
+        Int ignored = unfilterInto(raw, 0, header, header.width, header.height, image, 0, 0, 1, 1)?;
+    }
+    return Ok(image);
+}
+
+// Adam7: where each of the seven passes starts and its steps.
+fun passX(pass: Int): Int {
+    List<Int> values = [0, 4, 0, 2, 0, 1, 0];
+    return values[pass];
+}
+
+fun passY(pass: Int): Int {
+    List<Int> values = [0, 0, 4, 0, 2, 0, 1];
+    return values[pass];
+}
+
+fun passDx(pass: Int): Int {
+    List<Int> values = [8, 8, 4, 4, 2, 2, 1];
+    return values[pass];
+}
+
+fun passDy(pass: Int): Int {
+    List<Int> values = [8, 8, 8, 4, 4, 2, 2];
+    return values[pass];
+}
+
+fun passColumns(width: Int, pass: Int): Int {
+    return if (width <= passX(pass)) 0 else (width - passX(pass) + passDx(pass) - 1) / passDx(pass);
+}
+
+fun passRows(height: Int, pass: Int): Int {
+    return if (height <= passY(pass)) 0 else (height - passY(pass) + passDy(pass) - 1) / passDy(pass);
+}
+
+/// Undoes the filters of `rows` rows of `columns` pixels starting at `raw[offset]` and writes their pixels into
+/// `image` at (x0 + column × dx, y0 + row × dy). Where the next pass starts.
+fun unfilterInto(raw: List<UInt8>, offset: Int, header: PngHeader, columns: Int, rows: Int, image: Image, x0: Int, y0: Int, dx: Int, dy: Int): Result<Int, ImageError> {
+    Int stride = header.rowBytes(columns);
+    Int left = header.pixelBytes();
+    List<UInt8> previous = [];
+    previous.resize(stride, 0);
+    List<UInt8> current = [];
+    current.resize(stride, 0);
+    Int at = offset;
+    for (row in 0..rows) {
+        Int filter = raw[at];
+        if (filter > 4) {
+            return Err(ImageError.Corrupt("the filter type ${filter} on row ${row}"));
+        }
+        for (i in 0..stride) {
+            Int x = raw[at + 1 + i];
+            Int a = if (i >= left) current[i - left] else 0;
+            Int b = previous[i];
+            Int c = if (i >= left) previous[i - left] else 0;
+            Int value = x;
+            if (filter == 1) {
+                value = x + a;
+            } else if (filter == 2) {
+                value = x + b;
+            } else if (filter == 3) {
+                value = x + (a + b) / 2;
+            } else if (filter == 4) {
+                value = x + paeth(a, b, c);
+            }
+            UInt8 kept = value % 256;
+            current[i] = kept;
+        }
+        storeRow(current, header, columns, image, x0, y0 + row * dy, dx);
+        List<UInt8> swap = previous;
+        previous = current;
+        current = swap;
+        at = at + 1 + stride;
+    }
+    return Ok(at);
+}
+
+/// Sample `index` of a row at the header's bit depth (the full 16-bit value at 16).
+fun sample(row: List<UInt8>, index: Int, depth: Int): Int {
+    if (depth == 8) {
+        return row[index];
+    }
+    if (depth == 16) {
+        Int high = row[index * 2];
+        Int low = row[index * 2 + 1];
+        return high * 256 + low;
+    }
+    Int perByte = 8 / depth;
+    Int byte = row[index / perByte];
+    Int shift = 8 - depth * (index % perByte + 1);
+    return (byte / power2(shift)) % power2(depth);
+}
+
+/// A sample scaled to 8 bits.
+fun scaled(value: Int, depth: Int): Int {
+    if (depth == 8) {
+        return value;
+    }
+    if (depth == 16) {
+        return (value * 255 + 32767) / 65535;
+    }
+    return value * 255 / (power2(depth) - 1);
+}
+
+fun storeRow(row: List<UInt8>, header: PngHeader, columns: Int, image: Image, x0: Int, y: Int, dx: Int) {
+    Int depth = header.depth;
+    Int channels = header.channels();
+    for (column in 0..columns) {
+        Int x = x0 + column * dx;
+        Int base = column * channels;
+        if (header.colorType == 3) {
+            Int index = sample(row, column, depth);
+            Int entry = index * 3;
+            if (entry + 2 < header.palette.length) {
+                Int alpha = if (index < header.paletteAlpha.length) header.paletteAlpha[index] else 255;
+                image.setPixel(x, y, header.palette[entry], header.palette[entry + 1], header.palette[entry + 2], alpha);
+            } else {
+                image.setPixel(x, y, 0, 0, 0, 255);
+            }
+        } else if (header.colorType == 0) {
+            Int grey = sample(row, base, depth);
+            Int alpha = if (header.hasKey && grey == header.keyRed) 0 else 255;
+            Int value = scaled(grey, depth);
+            image.setPixel(x, y, value, value, value, alpha);
+        } else if (header.colorType == 4) {
+            Int value = scaled(sample(row, base, depth), depth);
+            image.setPixel(x, y, value, value, value, scaled(sample(row, base + 1, depth), depth));
+        } else if (header.colorType == 2) {
+            Int r = sample(row, base, depth);
+            Int g = sample(row, base + 1, depth);
+            Int b = sample(row, base + 2, depth);
+            Int alpha = if (header.hasKey && r == header.keyRed && g == header.keyGreen && b == header.keyBlue) 0 else 255;
+            image.setPixel(x, y, scaled(r, depth), scaled(g, depth), scaled(b, depth), alpha);
+        } else {
+            image.setPixel(x, y, scaled(sample(row, base, depth), depth), scaled(sample(row, base + 1, depth), depth), scaled(sample(row, base + 2, depth), depth), scaled(sample(row, base + 3, depth), depth));
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------------- PNG write
+
+fun putBig32(out: List<UInt8>, value: Int) {
+    UInt8 b0 = (value / 16777216) % 256;
+    UInt8 b1 = (value / 65536) % 256;
+    UInt8 b2 = (value / 256) % 256;
+    UInt8 b3 = value % 256;
+    out.add(b0);
+    out.add(b1);
+    out.add(b2);
+    out.add(b3);
+}
+
+fun putChunk(out: List<UInt8>, kind: String, data: List<UInt8>) {
+    putBig32(out, data.length);
+    List<UInt8> typed = toUtf8(kind);
+    var crc = Crc32();
+    crc.update(typed);
+    crc.update(data);
+    for (b in typed) {
+        out.add(b);
+    }
+    for (b in data) {
+        out.add(b);
+    }
+    putBig32(out, crc.value());
+}
+
+/// The picture as a PNG: 8-bit RGB when every pixel is opaque, RGBA otherwise; each row filtered with the filter
+/// whose output has the smallest sum of absolute values (the usual heuristic); `level` the DEFLATE level.
+export fun encodePng(image: Image, level: Int = 6): List<UInt8> {
+    Bool opaque = image.isOpaque();
+    Int channels = if (opaque) 3 else 4;
+    Int stride = image.width * channels;
+    List<UInt8> raw = [];
+    List<UInt8> previous = [];
+    previous.resize(stride, 0);
+    List<UInt8> current = [];
+    current.resize(stride, 0);
+    List<UInt8> filtered = [];
+    filtered.resize(stride, 0);
+    for (y in 0..image.height) {
+        Int source = y * image.width * 4;
+        Int k = 0;
+        for (x in 0..image.width) {
+            for (c in 0..channels) {
+                current[k] = image.pixels[source + x * 4 + c];
+                k = k + 1;
+            }
+        }
+        Int best = 0;
+        Int bestCost = -1;
+        for (filter in 0..5) {
+            Int cost = 0;
+            for (i in 0..stride) {
+                Int signed = filterByte(filter, current, previous, i, channels);
+                cost = cost + (if (signed > 127) 256 - signed else signed);
+            }
+            if (bestCost < 0 || cost < bestCost) {
+                bestCost = cost;
+                best = filter;
+            }
+        }
+        UInt8 chosen = best;
+        raw.add(chosen);
+        for (i in 0..stride) {
+            UInt8 value = filterByte(best, current, previous, i, channels);
+            raw.add(value);
+        }
+        List<UInt8> swap = previous;
+        previous = current;
+        current = swap;
+    }
+    List<UInt8> out = [137, 80, 78, 71, 13, 10, 26, 10];
+    List<UInt8> header = [];
+    putBig32(header, image.width);
+    putBig32(header, image.height);
+    UInt8 depth = 8;
+    UInt8 colorType = if (opaque) 2 else 6;
+    UInt8 zero = 0;
+    header.add(depth);
+    header.add(colorType);
+    header.add(zero);
+    header.add(zero);
+    header.add(zero);
+    putChunk(out, "IHDR", header);
+    putChunk(out, "IDAT", zlibCompress(raw, level));
+    List<UInt8> none = [];
+    putChunk(out, "IEND", none);
+    return out;
+}
+
+/// Byte `i` of a row after `filter`, 0 to 255.
+fun filterByte(filter: Int, current: List<UInt8>, previous: List<UInt8>, i: Int, left: Int): Int {
+    Int x = current[i];
+    Int a = if (i >= left) current[i - left] else 0;
+    Int b = previous[i];
+    Int c = if (i >= left) previous[i - left] else 0;
+    Int predicted = 0;
+    if (filter == 1) {
+        predicted = a;
+    } else if (filter == 2) {
+        predicted = b;
+    } else if (filter == 3) {
+        predicted = (a + b) / 2;
+    } else if (filter == 4) {
+        predicted = paeth(a, b, c);
+    }
+    return (x - predicted + 256) % 256;
+}

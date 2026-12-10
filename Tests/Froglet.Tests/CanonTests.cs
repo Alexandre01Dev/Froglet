@@ -3229,6 +3229,380 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             """));
     }
 
+    // ------------------------------------------------------------------------------------------------ canon.image
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void PngReadsEveryColourTypeDepthAndInterlaceAndWritesWhatFfmpegReads()
+    {
+        Assert.Equal("""
+            rgba8 13x11 #00000000 #e4e678dc #13170114 crc true
+            rgb16i 13x11 #0000ffff #e9e973ff #1317feff crc true
+            gray1 13x11 #000000ff #000000ff #000000ff crc true
+            gray4t 13x11 #000000ff #666666ff #222222ff crc true
+            ga16 13x11 #00000000 #ebebebe8 #14141417 crc true
+            pal2i 13x11 #ff000080 #0000ffff #ff000080 crc true
+            rgb8t 13x11 #000007ff #e4e607ff #13170700 crc true
+            rgba round trip true 6 | opaque #090909ff 2 89504e470d0a1a0a0000000d49484452000000030000000208020000001216f14d000000174944415478da63f8cfc000c58c4cccbf7effe1e4e404003bfe0610f976a5910000000049454e44ae426082
+            corrupt image: the CRC of the IHDR chunk
+            corrupt image: a chunk cut off at byte 57
+            corrupt image: no PNG signature
+            png jpeg gif webp []
+            too large: 13 × 11 pixels, the limit is 100
+            invalid: a picture of 0 × 5
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.image.{Image, ImageError, describeError, decodePng, encodePng, detectFormat};
+            import canon.compress.{crc32};
+            import canon.text.{hexDecode, hexEncode};
+
+            fun unhex(text: String): List<UInt8> {
+                return match (hexDecode(text)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => toUtf8("?")
+                };
+            }
+
+            fun png_rgba8(): List<UInt8> {
+                return unhex("89504e470d0a1a0a0000000d494844520000000d0000000b0806000000a4b207610000000c74455874436f6d6d656e740066726f67d6d11d8b000000814944415478da9dd0af6f836010c6f1879f2def4826206966304b08a6139885048d42a03118c4148233e82698a5ba4156b7761a3dcbf424b9bf63b70eb564cbba4b3ef2f27ddf03643c4085809f00410e441510b740da03d9001467a01c817a029a19e8346ca03c6857d13f97b0d1842e0c610a4bd86225d6c2114adc0857197880af5c5d2906c98bd20000008249444154d758980b6b612f568bb5322f25490252829460fe0121f6c84a43525942b7454e7e59d15ddd52d0f474df0d14edceb4dd8f141f267a3cce949e343c23f560ab6bfcf3104fd8fef6e92fce425dfc700829c9330029414a70be61d41eab2664bf4b38d8e51ced2b8e0f2da7c79eb3d3c0c5cb99cb71e4fa75e2e66de6eefd036fc24646d276cb000000000049454e44ae426082");
+            }
+
+            fun png_rgb16i(): List<UInt8> {
+                return unhex("89504e470d0a1a0a0000000d494844520000000d0000000b10020000010c477ce30000000c74455874436f6d6d656e740066726f67d6d11d8b0000010d4944415478daa592bf6b136118c71fdb2292410209bc011d020ed9ce8c92a53704db29bd7f20e132094e2f68a61692cd43043b498640b235835a109540070f5231e0a2083144d1438bd4b3492ebf2e4993f4bcef1b8f7472e90d1f3ef7bcef3dcffb3ecf11b98fe31464f012d1416ef1f28a281146cc54c54a227c906b66ffad102575c74984937a6bbd2027f566d65493fabb3714f16373260a5615f161c49fd4ed2272b564b02daf10a5f451093c32c08f6e9824c371227ec9986e25c29261173351c9e8760ab264b4d6ab8a641c3f3655c9f8f9dd3de3a312b612f5acff5314c269bd726d7959f44bce2b9dd26b3a05349c369607d36550ab80fb35b0de107709689231df43f2a902ce94a57b11b7e8c5ce84130000010e494441544de3ac0c4ec6e06013b4f2e09f63f0d7ad555f3c256f7f085e0959f600ec5f07bb71b073029e04d7bc4c4413191c6e8296f096c78066aa838d58de54bf7e4e974df5ed1dad62aacf46fb35537df2a0de30d52c737732ee38018df1b34f113fe3f3bd589ef1d97622ccf8742b5d66fcf44626caf878a455181fbd2fc88cdbc5fd1ae3c37b5585f1c146bdc178ff9aa932deedb823b8ad201dd17c27e872b67311171dc36dbcbecd9465f73038af873d0bec884e62945e3f7fef2eba0a1e19ab4477c7b99c2f1eb2a631df61c83abd0a9ffc808f5fc3ed87f0e137f8e005bc7f19de6bc2ade7f0ce0abc5d5fc3af49e259cc627a5f4ce410b44b82622e4311b7f3e7fca5f0dd7391a77f01d152657ce2d4a87c0000000049454e44ae426082");
+            }
+
+            fun png_gray1(): List<UInt8> {
+                return unhex("89504e470d0a1a0a0000000d494844520000000d0000000b01000000008cc93acc0000000c74455874436f6d6d656e740066726f67d6d11d8b000000154944415478da63080d605cf58f69f50ae6066d96d5bf1956ad236447990000001549444154600cfdcd141ac1cc708925f41f43680000d0590c1fb58a7f360000000049454e44ae426082");
+            }
+
+            fun png_gray4t(): List<UInt8> {
+                return unhex("89504e470d0a1a0a0000000d494844520000000d0000000b04000000004429b5bc0000000c74455874436f6d6d656e740066726f67d6d11d8b0000000274524e53000506f939b7000000234944415478da636054764def5c7d8051480904449804c1408059590a040459a07c86b08a597bee7db3b1ac00000024494441547d10604c0729139207ab6304aaf305aa12921267017381ea569f7d0f3432010093860f475223e7c60000000049454e44ae426082");
+            }
+
+            fun png_ga16(): List<UInt8> {
+                return unhex("89504e470d0a1a0a0000000d494844520000000d0000000b10040000005e2b13a90000000c74455874436f6d6d656e740066726f67d6d11d8b000000634944415478dabd90310e8250104447a53276df447b13e8ec09b51da1dff677f60b67003d02c1c613fc6dbcc0bf0378830de11062f000d038c94ba679c50c30c63820b2406280cc0336078a10a85aa029011703be07ba1a185260051c2e5f69ff634e5f7fa5a56c48645f25000000644944415480f36d4bbbd3f6fd63460f80e305cbc3641c53649912c39479269b33152153d5323525938b997ccfd4d54c43ca341e717ffceb88eb6b1cf91c074ecce8c1642f8e8a712a9155498c4ae6556cae52842a55abd2942a2e56f1bd4a57ab0ca9ca07e29c7e96e3e196860000000049454e44ae426082");
+            }
+
+            fun png_pal2i(): List<UInt8> {
+                return unhex("89504e470d0a1a0a0000000d494844520000000d0000000b0203000001aedbdf640000000c74455874436f6d6d656e740066726f67d6d11d8b0000000c504c5445ff000000ff000000ff090807a2d262c00000000274524e5380004d105573000000244944415478da6360606460006386158c2b9818183a3a183b188034c3dd0b8ce53f99d2129839cfb2d40b4fe30000002449444154a47d66282f60f0f3f373607cc2c07087292b2bab8179afb7b71e4b1603c32700ec061183c94b1c4a0000000049454e44ae426082");
+            }
+
+            fun png_rgb8t(): List<UInt8> {
+                return unhex("89504e470d0a1a0a0000000d494844520000000d0000000b08020000002bd090360000000c74455874436f6d6d656e740066726f67d6d11d8b0000000674524e53001300170007ceebca95000000404944415478daad8f310d835000055f5b924b9a6e0c3860ec8e87ef81b5334f034b15e0010f78c003793a4a15c0c0e5c65b4e12b56845278ae8c520463189592c62159bb8e94897f90000004149444154a9d93b1d7a57a3333ef4ae9e2f1d5afdf35398dab4a633c5f46630a399cc6c16b39acdfbc7f7e28fcfc51fa10e6de842097d18c218a6308725ac610b3f5c6f2bb2e92982bc0000000049454e44ae426082");
+            }
+
+            fun summary(name: String, bytes: List<UInt8>, expected: Int): Result<String, ImageError> {
+                Image image = decodePng(bytes)?;
+                Int sum = crc32(image.pixels);
+                return Ok("${name} ${image.width}x${image.height} ${image.hexAt(0, 0)} ${image.hexAt(12, 10)} ${image.hexAt(1, 1)} crc ${sum == expected}");
+            }
+
+            fun check(name: String, bytes: List<UInt8>, expected: Int): String {
+                return match (summary(name, bytes, expected)) {
+                    Ok(text) => text,
+                    Err(error) => name + " " + describeError(error)
+                };
+            }
+
+            fun failing(bytes: List<UInt8>): String {
+                return match (decodePng(bytes)) {
+                    Ok(image) => "read?",
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun roundTrip(): Result<String, ImageError> {
+                Image source = decodePng(png_rgba8())?;
+                List<UInt8> written = encodePng(source, 6);
+                Image back = decodePng(written)?;
+                var small = Image(3, 2);
+                small.setPixel(0, 0, 255, 0, 0);
+                small.setPixel(1, 0, 0, 255, 0);
+                small.setPixel(2, 0, 0, 0, 255);
+                small.setPixel(0, 1, 1, 2, 3);
+                small.setPixel(1, 1, 250, 251, 252);
+                small.setPixel(2, 1, 9, 9, 9);
+                List<UInt8> opaque = encodePng(small, 9);
+                Image again = decodePng(opaque)?;
+                return Ok("rgba round trip ${crc32(back.pixels) == crc32(source.pixels)} ${written[25]} | opaque ${again.hexAt(2, 1)} ${opaque[25]} ${hexEncode(opaque)}");
+            }
+
+            fun kernel(n: Int): Int {
+                print(check("rgba8", png_rgba8(), 1861707141));
+                print(check("rgb16i", png_rgb16i(), 752987832));
+                print(check("gray1", png_gray1(), 2647690975));
+                print(check("gray4t", png_gray4t(), 1012015484));
+                print(check("ga16", png_ga16(), 3746028690));
+                print(check("pal2i", png_pal2i(), 3043681513));
+                print(check("rgb8t", png_rgb8t(), 4128718276));
+                match (roundTrip()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                List<UInt8> broken = png_rgba8();
+                UInt8 changed = 0;
+                broken[23] = changed;
+                print(failing(broken));
+                print(failing(png_rgba8()[0:60]));
+                print(failing(toUtf8("GIF89a and the rest")));
+                print(detectFormat(png_gray1()), detectFormat(unhex("ffd8ffe0")), detectFormat(toUtf8("GIF89a")), detectFormat(toUtf8("RIFF....WEBPVP8 ")), "[" + detectFormat(toUtf8("text")) + "]");
+                match (decodePng(png_rgba8(), 100)) {
+                    Ok(image) => print("read?"),
+                    Err(error) => print(describeError(error))
+                }
+                match (Image.create(0, 5)) {
+                    Ok(image) => print("made?"),
+                    Err(error) => print(describeError(error))
+                }
+                return 0;
+            }
+            """));
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void BaselineJpegDecodesWithinTwoLevelsOfFfmpeg()
+    {
+        Assert.Equal("""
+            4:2:0 16x16 max 2 mean 62
+            4:4:4 16x16 max 2 mean 1
+            not supported: progressive JPEG
+            corrupt image: no JPEG start of image
+            corrupt image: a segment of 102 bytes at 88
+            too large: 16 × 16 pixels, the limit is 100
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.image.{Image, ImageError, describeError};
+            import canon.image.jpeg.{decodeJpeg};
+            import canon.text.{hexDecode};
+
+            fun unhex(text: String): List<UInt8> {
+                return match (hexDecode(text)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => toUtf8("?")
+                };
+            }
+
+            // 16 x 16 pictures that ffmpeg encoded (4:2:0, 4:4:4) and what ffmpeg decodes them to, RGB.
+            fun jpeg420(): List<UInt8> {
+                return unhex("ffd8fffe000f4c61766336332e312e31303200ffdb0043000804040404040505050505050606060606060606060606060607070708080807070706060707080808080909090808080809090a0a0a0c0c0b0b0e0e0e111114ffc400660001010000000000000000000000000000060701010100000000000000000000000000000102100001030501010000000000000000000012131161060500922215311100000405040301000000000000000000151213141106002341051607a291b26162ffc00011080010001003012200021100031100ffda000c03010002110311003f009fda694f60784128508f46619fb89ad34a7b03c20942847a330ce25b4d29ec0f08230a11e8cc33f713da694f60784128508f46619fb97acce0246b83831f58ef063e0281e1f9764cc68e369f488dd4d3864cdcdeea75afffd9");
+            }
+
+            fun jpeg444(): List<UInt8> {
+                return unhex("ffd8fffe000f4c61766336332e312e31303200ffdb0043000804040404040505050505050606060606060606060606060607070708080807070706060707080808080909090808080809090a0a0a0c0c0b0b0e0e0e111114ffc40068000101000000000000000000000000000007060101010101000000000000000000000000060503071000010305010100000000000000000000121311610605009222153111000102040603010000000000000000001112131514052262410406009492851721ffc00011080010001003011200021200031200ffda000c03010002110311003f003fb4d29ec0f08250a11e8cc33f712ed34a7b03c208c2847a330cfdc47acac7da4dd0283fb0989ee9b6dcb6352f21fa575958fb49ba0507f61333dd36db96c6a5e43f71db75e8722e75c18027c893c13b6ebd0e45ce3833404f912793569a53d81e104a1423d19867132d34a7b03c20942847a330cfdcabacac7da4dd0283fb0989ee9b6dcb6352f21fa535958fb49ba0507f61313dd36db96c6a5e43f7bb6dbaf439173ae0c013e449e09db75e8722e71c19a027c893cfffd9");
+            }
+
+            fun rgb420(): List<UInt8> {
+                return unhex("0002f90205fc1f00fb2102fd4403004605006402006705007d01fb8206ff9d00f6a304fcbf0100c60800e00000e50500080bff0b0eff2708ff2d0eff4908004f0e026c0a00700e00870bff8a0effa809ffad0effc80a00cd0f00eb0b00ee0e020422e80826ec2020e42828ec3a1d094225115e1e026222068323eb8424eca521e2a925e6be1e06c2220ade2007df21080c2af01331f72d2df12d2df1472a16472a166525096c2c108a2af29030f8b12deeaf2becca2a12c82810e4260dea2c130040040042061a3f0324490d3f3ee94948f36348ed6449ee7f3f038242069a3e00a64a09c03ce5cc48f1e544ede847f005480c0a4d11274c10294e124c4bf64e4df86a4ff46f54f987470b8e4e12a64a09ac500fcc48f1d24ef7eb4af3f251fa0060000365041f60042364084362ed4665f05f64eb6469f0815d038662089f6002a36406c161eac666efe261eee867f40769080c6e0d27680c2f70144968f3506ffa686df46c71f88a660c8d690fa96a0cad6e10ca6af3cd6df6ed6cf9f06ffc0380ee0784f22183ef2385f1418102428203627d026782078085ec8388efa283eea485f0c48203c68405df8200e285030c89f7108dfb298bf72f91fd4686074c8c0d6b860b708b10898ef58c91f8aa8bf6b091fcc98708cf8d0ee78a08eb8e0c05a0ea09a4ee209feb28a7f33b9c0043a4065f9e0363a20781a3ec85a7f0a09feca8a7f4bd9e01c5a609dda005e1a4090da8f214aff92cabf72cabf749aa0c49aa0c66a50a6dac1189abf490b2fbadacf9adacf9caab0ecaab0ee4a70cebae1300c10700c20819bf0722c81041c0df4bcae965c6ed66c7ee7ec00480c2069abf09a4c913c2c0e3cccaede7c6ece8c7ed05c90f09cd1325cb1327cd154fceed51d0ef6ccdf470d1f886c80c8bcd11a7cc16a9ce18cfcdf0d1cff2eecdf3f3d2f803e00006e3001ee20022e60042e1fa46e5fe5ee1fc61e4ff82e00087e500a2e200a5e500c4dffac7e2fddfe2fce3e6ff0ce9000fec0226ea002ef20647e6ff4feeff67eaff6aedff8be90090ee03aaea00b2f207cae5ffd1ecffe8ebffecefff");
+            }
+
+            fun rgb444(): List<UInt8> {
+                return unhex("0201ff0c01fb1d02ff2c00f84004045001006102006b02008100ff8d02fd9b00feae01fbbd0102d20200df0000eb02000011ff120dff210ffb320fff3e0f004f10015e1100700f007f11ff900dffa20ffdb20effbf1000cf0f02df1200f00e000021fe111ffa1b1ffa3122fb3d1e005321005d20016f1f008022ff8f1df99d21fdaf1ffabf2002d11e00df2204ee1d000030fb1131ff2033fb302cf33c34064d2c005d2e006f2f007d30fc8f30ffa034fcaf2af3bd3408cc2b00de2f00ef2f00033f000f3e00203e022e4608443bf65044fc6344ff6e41fe833f008f3e009f3c01af470ac23af6d145fee242ffef42ff004f000d50012651022f50014151fc4a50fc6252fd7052ff7f4f008f5104a44e01b15104bf4ffbcc52ffdf4ffcf051ff0060000d62001f62012c63004260ff4f5ffa6161ff6e63ff8060008d62009e6202ac6300c05effcf60fce05fffee62ff007000146d01246e00337305416cf94f6fff6071fd736dff7f7000916b00a47000b07004c26dfccc6dffe172fff36dff0080ff0b81fc1d83ff2d80f84082044f7e006180016d83008182ff8c82fc9d83ffad7ff9c18405d28100e38200ed83000091ff108dff2090fc3191ff3b8f004b90015c92006f91007e93ff918effa090fbb190ffbb9100cc9202dd9300ef900001a0fc139efb1d9ffd31a2fe3c9e0052a0005ba1006d9f0082a1fe949ffb9ca0fbb1a3fbbd9f00d3a100dca202eea10000b0fa11b0ff20b2fd31abf43db3054eac005dae0070ae017fb0fc92b1ffa1b3fbb2acf4beb407cead00ddaf00f1b00000c2020dbf001ebf012bc60841bcf750c4ff61c4ff6dc1fd80c2008dbf009fbf02adc809c2bdf7d0c5fde2c5ffeec2ff00d1000bd10223d1002cd00041d2ff4cd0ff62d1fe70d1fe7ed1008cd202a5d203aed101c1d2fdccd0fde3d2fef2d2ff02e1000de0001ee1002ce20043e0ff51e1fc61e0ff6de0ff81e0008fe200a0e202ade200c3e0ffd0e0fae2e1ffefe2ff00f10012ec0021ee0030f2053fedf84ef1ff5cf3fe6fedff7ff10094ee01a2f000b1f406bfedfacdf1ffddf3fef1f0ff");
+            }
+
+            /// How far a decoded picture is from ffmpeg's: the largest difference of a sample, and the mean, in hundredths.
+            fun distance(name: String, jpeg: List<UInt8>, expected: List<UInt8>): Result<String, ImageError> {
+                Image image = decodeJpeg(jpeg)?;
+                Int largest = 0;
+                Int total = 0;
+                for (i in 0..(image.width * image.height)) {
+                    for (c in 0..3) {
+                        Int a = image.pixels[i * 4 + c];
+                        Int b = expected[i * 3 + c];
+                        Int d = if (a > b) a - b else b - a;
+                        total = total + d;
+                        largest = if (d > largest) d else largest;
+                    }
+                }
+                return Ok("${name} ${image.width}x${image.height} max ${largest} mean ${total * 100 / (image.width * image.height * 3)}");
+            }
+
+            fun show(name: String, jpeg: List<UInt8>, expected: List<UInt8>): String {
+                return match (distance(name, jpeg, expected)) {
+                    Ok(text) => text,
+                    Err(error) => name + " " + describeError(error)
+                };
+            }
+
+            fun failing(bytes: List<UInt8>): String {
+                return match (decodeJpeg(bytes)) {
+                    Ok(image) => "read?",
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun kernel(n: Int): Int {
+                print(show("4:2:0", jpeg420(), rgb420()));
+                print(show("4:4:4", jpeg444(), rgb444()));
+                List<UInt8> progressive = jpeg444();
+                for (i in 0..(progressive.length - 1)) {
+                    if (progressive[i] == 255 && progressive[i + 1] == 192) {
+                        UInt8 sof2 = 194;
+                        progressive[i + 1] = sof2;
+                    }
+                }
+                print(failing(progressive));
+                print(failing(toUtf8("not a jpeg")));
+                print(failing(jpeg420()[0:150]));
+                match (decodeJpeg(jpeg420(), 100)) {
+                    Ok(image) => print("read?"),
+                    Err(error) => print(describeError(error))
+                }
+                return 0;
+            }
+            """));
+    }
+
+    // ------------------------------------------------------------------------------------------------- canon.i18n
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void PluralsNumbersListsDatesAndMessagesAgreeWithIcu()
+    {
+        Assert.Equal("""
+            fr plural: 0=one 1=one 2=other 3=other 5=other 11=other 12=other 14=other 21=other 22=other 25=other 100=other 101=other 102=other 103=other 111=other 1000000=many 2000000=many 1000001=other
+            fr decimals: 1.5=one 0.0=one 1.0=one 2.10=other 0.5=one 21.0=other 1000000.0=other
+            fr ordinals: 1=one 2=other 3=other 4=other 11=other 12=other 13=other 21=other 22=other 23=other 101=other 111=other 112=other
+            fr numbers: -1 234 567 | 0 | 1 234,568 | -0,5 | 2,001 | 1 000 000 | 7,00 | 26 % | 150 %
+            fr lists: a | a et b | a, b, c et d | a ou b | a, b ou c
+            fr date: jeudi 10 décembre 2026 | 10 décembre 2026 | 10 déc. 2026 | 10/12/2026
+            fr date: jeudi 5 mars 2026 | 5 mars 2026 | 5 mars 2026 | 05/03/2026
+            fr times: 06:05:09 | 06:05 | 18:07:03 | 00:30 | 12:00
+            en plural: 0=other 1=one 2=other 3=other 5=other 11=other 12=other 14=other 21=other 22=other 25=other 100=other 101=other 102=other 103=other 111=other 1000000=other 2000000=other 1000001=other
+            en decimals: 1.5=other 0.0=other 1.0=other 2.10=other 0.5=other 21.0=other 1000000.0=other
+            en ordinals: 1=one 2=two 3=few 4=other 11=other 12=other 13=other 21=one 22=two 23=few 101=one 111=other 112=other
+            en numbers: -1,234,567 | 0 | 1,234.568 | -0.5 | 2.001 | 1,000,000 | 7.00 | 26% | 150%
+            en lists: a | a and b | a, b, c, and d | a or b | a, b, or c
+            en date: Thursday, December 10, 2026 | December 10, 2026 | Dec 10, 2026 | 12/10/26
+            en date: Thursday, March 5, 2026 | March 5, 2026 | Mar 5, 2026 | 3/5/26
+            en times: 6:05:09 AM | 6:05 AM | 6:07:03 PM | 12:30 AM | 12:00 PM
+            ru plural: 0=many 1=one 2=few 3=few 5=many 11=many 12=many 14=many 21=one 22=few 25=many 100=many 101=one 102=few 103=few 111=many 1000000=many 2000000=many 1000001=one
+            ru decimals: 1.5=other 0.0=other 1.0=other 2.10=other 0.5=other 21.0=other 1000000.0=other
+            ru ordinals: 1=other 2=other 3=other 4=other 11=other 12=other 13=other 21=other 22=other 23=other 101=other 111=other 112=other
+            ru numbers: -1 234 567 | 0 | 1 234,568 | -0,5 | 2,001 | 1 000 000 | 7,00 | 26 % | 150 %
+            ru lists: a | a и b | a, b, c и d | a или b | a, b или c
+            ru date: четверг, 10 декабря 2026 г. | 10 декабря 2026 г. | 10 дек. 2026 г. | 10.12.2026
+            ru date: четверг, 5 марта 2026 г. | 5 марта 2026 г. | 5 мар. 2026 г. | 05.03.2026
+            ru times: 06:05:09 | 06:05 | 18:07:03 | 00:30 | 12:00
+            ar plural: 0=zero 1=one 2=two 3=few 5=few 11=many 12=many 14=many 21=many 22=many 25=many 100=other 101=other 102=other 103=few 111=many 1000000=other 2000000=other 1000001=other
+            ar decimals: 1.5=other 0.0=zero 1.0=one 2.10=other 0.5=other 21.0=many 1000000.0=other
+            ar ordinals: 1=other 2=other 3=other 4=other 11=other 12=other 13=other 21=other 22=other 23=other 101=other 111=other 112=other
+            ar numbers: ‎-1,234,567 | 0 | 1,234.568 | ‎-0.5 | 2.001 | 1,000,000 | 7.00 | 26‎%‎ | 150‎%‎
+            ar lists: a | a وb | a وb وc وd | a أو b | a أو b أو c
+            ar date: الخميس، 10 ديسمبر 2026 | 10 ديسمبر 2026 | 10‏/12‏/2026 | 10‏/12‏/2026
+            ar date: الخميس، 5 مارس 2026 | 5 مارس 2026 | 05‏/03‏/2026 | 5‏/3‏/2026
+            ar times: 6:05:09 ص | 6:05 ص | 6:07:03 م | 12:30 ص | 12:00 م
+            aucune grenouille | 1 grenouille | 1,5 grenouille | 1 500 grenouilles | 1 000 000 grenouilles
+            1 лягушка | 3 лягушки | 11 лягушек | 21 лягушка | 2,5 лягушки
+            لا ضفادع | ضفدعان | 7 ضفادع | 11 ضفدعًا | 100 ضفدع
+            22nd place | 113th
+            Pipa and nobody else | Pipa and 2 others | Pipa and one other
+            Elle saute, Pipa. L'étang {calme} a # | Iel saute
+            no value for 'missing' | bad message pattern: no 'other' branch | bad message pattern: a '}' missing at the end | 'many' is not a number | bad message pattern: the argument type 'date' (plural, selectordinal and select are known) | bad message pattern: an unmatched '}' at 2
+            no locale data for 'de-DE' (fr, en, ru and ar are known)
+            декабря декабрь 0,3 10 декабря 2026 г. 06:05
+            ok 0
+            """.ReplaceLineEndings("\n"), Run("""
+            import canon.i18n.{Locale, I18nError, PluralCategory, DateStyle, describeError, categoryName};
+            import canon.math.decimal.{Decimal};
+            import canon.time.{Date, TimeOfDay};
+
+            fun decimal(text: String): Decimal {
+                return match (Decimal.parse(text)) {
+                    Ok(value) => value,
+                    Err(error) => Decimal.of(0)
+                };
+            }
+
+            fun texts(joined: String): List<String> {
+                List<String> out = [];
+                String part = "";
+                for (b in toUtf8(joined)) {
+                    if (b == 44) {
+                        out.add(part);
+                        part = "";
+                    } else {
+                        List<UInt8> one = [];
+                        one.add(b);
+                        part = part + fromUtf8(one);
+                    }
+                }
+                out.add(part);
+                return out;
+            }
+
+            fun lines(locale: Locale): String {
+                String l = locale.language;
+                List<Int> ints = [0, 1, 2, 3, 5, 11, 12, 14, 21, 22, 25, 100, 101, 102, 103, 111, 1000000, 2000000, 1000001];
+                String out = l + " plural:";
+                for (n in ints) {
+                    out = out + " ${n}=" + categoryName(locale.plural(n));
+                }
+                out = out + "\n" + l + " decimals:";
+                for (t in texts("1.5,0.0,1.0,2.10,0.5,21.0,1000000.0")) {
+                    out = out + " " + t + "=" + categoryName(locale.pluralOf(decimal(t)));
+                }
+                out = out + "\n" + l + " ordinals:";
+                List<Int> ordinals = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112];
+                for (n in ordinals) {
+                    out = out + " ${n}=" + categoryName(locale.ordinal(n));
+                }
+                out = out + "\n" + l + " numbers: " + locale.formatInt(-1234567) + " | " + locale.formatInt(0) + " | " + locale.formatDecimal(decimal("1234.5678")) + " | " + locale.formatDecimal(decimal("-0.5")) + " | " + locale.formatDecimal(decimal("2.0005")) + " | " + locale.formatDecimal(decimal("1000000")) + " | " + locale.formatDecimal(decimal("7"), 2, 3) + " | " + locale.formatPercent(decimal("0.256")) + " | " + locale.formatPercent(decimal("1.5"));
+                out = out + "\n" + l + " lists: " + locale.formatList(texts("a")) + " | " + locale.formatList(texts("a,b")) + " | " + locale.formatList(texts("a,b,c,d")) + " | " + locale.formatList(texts("a,b"), true) + " | " + locale.formatList(texts("a,b,c"), true);
+                for (date in [Date(2026, 12, 10), Date(2026, 3, 5)]) {
+                    out = out + "\n" + l + " date: " + locale.formatDate(date, DateStyle.Full) + " | " + locale.formatDate(date, DateStyle.Long) + " | " + locale.formatDate(date, DateStyle.Medium) + " | " + locale.formatDate(date, DateStyle.Short);
+                }
+                out = out + "\n" + l + " times: " + locale.formatTime(TimeOfDay(6, 5, 9, 0), DateStyle.Medium) + " | " + locale.formatTime(TimeOfDay(6, 5, 9, 0), DateStyle.Short) + " | " + locale.formatTime(TimeOfDay(18, 7, 3, 0), DateStyle.Medium) + " | " + locale.formatTime(TimeOfDay(0, 30, 0, 0), DateStyle.Short) + " | " + locale.formatTime(TimeOfDay(12, 0, 0, 0), DateStyle.Short);
+                return out;
+            }
+
+            fun message(locale: Locale, pattern: String, name: String, value: String): String {
+                Map<String, String> values = {};
+                values[name] = value;
+                values["who"] = "Pipa";
+                return match (locale.format(pattern, values)) {
+                    Ok(text) => text,
+                    Err(error) => describeError(error)
+                };
+            }
+
+            fun messages(): Result<String, I18nError> {
+                Locale fr = Locale.of("fr-FR")?;
+                Locale ru = Locale.of("ru")?;
+                Locale en = Locale.of("EN_us")?;
+                Locale ar = Locale.of("ar-EG")?;
+                String frogs = "{count, plural, =0 {aucune grenouille} one {# grenouille} other {# grenouilles}}";
+                String ruFrogs = "{count, plural, one {# лягушка} few {# лягушки} many {# лягушек} other {# лягушки}}";
+                String arFrogs = "{count, plural, zero {لا ضفادع} one {ضفدع واحد} two {ضفدعان} few {# ضفادع} many {# ضفدعًا} other {# ضفدع}}";
+                String out = message(fr, frogs, "count", "0") + " | " + message(fr, frogs, "count", "1") + " | " + message(fr, frogs, "count", "1.5") + " | " + message(fr, frogs, "count", "1500") + " | " + message(fr, frogs, "count", "1000000");
+                out = out + "\n" + message(ru, ruFrogs, "count", "1") + " | " + message(ru, ruFrogs, "count", "3") + " | " + message(ru, ruFrogs, "count", "11") + " | " + message(ru, ruFrogs, "count", "21") + " | " + message(ru, ruFrogs, "count", "2.5");
+                out = out + "\n" + message(ar, arFrogs, "count", "0") + " | " + message(ar, arFrogs, "count", "2") + " | " + message(ar, arFrogs, "count", "7") + " | " + message(ar, arFrogs, "count", "11") + " | " + message(ar, arFrogs, "count", "100");
+                out = out + "\n" + message(en, "{n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} place", "n", "22") + " | " + message(en, "{n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}", "n", "113");
+                out = out + "\n" + message(en, "{who} and {n, plural, offset:1 =0 {nobody} =1 {nobody else} one {one other} other {# others}}", "n", "1") + " | " + message(en, "{who} and {n, plural, offset:1 =0 {nobody} =1 {nobody else} one {one other} other {# others}}", "n", "3") + " | " + message(en, "{who} and {n, plural, offset:1 =0 {nobody} =1 {nobody else} one {one other} other {# others}}", "n", "2");
+                out = out + "\n" + message(fr, "{g, select, female {Elle} male {Il} other {Iel}} saute, {who}. L''étang '{'calme'}' a #", "g", "female") + " | " + message(fr, "{g, select, female {Elle} other {Iel}} saute", "g", "frog");
+                out = out + "\n" + message(en, "{missing} here", "n", "1") + " | " + message(en, "{n, plural, one {x}}", "n", "1") + " | " + message(en, "{n, plural, other {x}", "n", "1") + " | " + message(en, "{n, plural, other {#}}", "n", "many") + " | " + message(en, "{n, date}", "n", "1") + " | " + message(en, "a } b", "n", "1");
+                return Ok(out);
+            }
+
+            fun kernel(n: Int): Int {
+                for (tag in texts("fr,en,ru,ar")) {
+                    match (Locale.of(tag)) {
+                        Ok(locale) => print(lines(locale)),
+                        Err(error) => print(describeError(error))
+                    }
+                }
+                match (messages()) {
+                    Ok(text) => print(text),
+                    Err(error) => print(describeError(error))
+                }
+                match (Locale.of("de-DE")) {
+                    Ok(locale) => print("found?"),
+                    Err(error) => print(describeError(error))
+                }
+                match (Locale.of("ru")) {
+                    Ok(ru) => print(ru.monthName(12), ru.monthTitle(12), ru.formatFloat(0.1 + 0.2), ru.formatDateTime(Date(2026, 12, 10), TimeOfDay(6, 5, 9, 0), DateStyle.Long, DateStyle.Short)),
+                    Err(error) => print(describeError(error))
+                }
+                return 0;
+            }
+            """));
+    }
+
     /// <summary>frogsys built once, and the packages staged as the modules a program imports.</summary>
     public sealed class Canon : IDisposable
     {

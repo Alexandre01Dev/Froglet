@@ -1,0 +1,767 @@
+/// canon.i18n — plural rules, numbers, lists, dates and messages for French, English, Russian and Arabic, after
+/// CLDR (the rules and patterns that browsers and ICU follow).
+///
+/// A [`Locale`] answers which plural category a number takes ([`Locale.plural`], [`Locale.ordinal`]), writes numbers
+/// with its separators ([`Locale.formatInt`], [`Locale.formatDecimal`], [`Locale.formatPercent`]), lists ("a, b et c"),
+/// dates and times in the four CLDR styles, and fills messages written in a subset of ICU MessageFormat:
+///
+/// ```froglet
+/// import canon.i18n.{Locale, I18nError};
+///
+/// fun frogs(count: String): Result<String, I18nError> {
+///     Locale french = Locale.of("fr-FR")?;
+///     Map<String, String> values = {"count": count};
+///     return french.format("{count, plural, =0 {aucune grenouille} one {# grenouille} other {# grenouilles}}", values);
+/// }
+/// // frogs("1") is "1 grenouille", frogs("1500") is "1 500 grenouilles" (a narrow no-break space).
+/// ```
+///
+/// Messages take `{name}`, `{name, plural, …}` (with `=N` exact matches, the categories, `offset:` and `#`),
+/// `{name, selectordinal, …}` and `{name, select, …}`; `''` writes a quote. Values are strings: a plural reads its
+/// value as a decimal number, so "1.0" (one visible fraction digit) and "1" can take different forms, as CLDR says.
+///
+/// Digits are Latin in every locale, as CLDR 44 and later write Arabic by default. Not covered: other locales (an
+/// unknown tag is `I18nError.UnknownLocale`; a region falls back to its language), currencies, time zones in
+/// patterns, calendars other than the Gregorian.
+
+import canon.math.decimal.{Decimal, Rounding};
+import canon.time.{Date, TimeOfDay, Weekday, weekdayNumber};
+import canon.text.{parseIntOrNull};
+
+/// Why a locale or a message could not be used.
+export enum I18nError {
+    /// A tag whose language is not one of fr, en, ru, ar.
+    UnknownLocale(String),
+    /// A message pattern that does not parse.
+    BadPattern(String),
+    /// A message names a value that was not given.
+    MissingArgument(String),
+    /// A plural's value that is not a decimal number.
+    NotANumber(String)
+}
+
+export fun describeError(error: I18nError): String {
+    return match (error) {
+        I18nError.UnknownLocale(tag) => "no locale data for '${tag}' (fr, en, ru and ar are known)",
+        I18nError.BadPattern(why) => "bad message pattern: ${why}",
+        I18nError.MissingArgument(name) => "no value for '${name}'",
+        I18nError.NotANumber(text) => "'${text}' is not a number"
+    };
+}
+
+/// CLDR's plural categories.
+export enum PluralCategory { Zero, One, Two, Few, Many, Other }
+
+/// The category's CLDR keyword: "zero", "one", "two", "few", "many", "other".
+export fun categoryName(category: PluralCategory): String {
+    return match (category) {
+        PluralCategory.Zero => "zero",
+        PluralCategory.One => "one",
+        PluralCategory.Two => "two",
+        PluralCategory.Few => "few",
+        PluralCategory.Many => "many",
+        PluralCategory.Other => "other"
+    };
+}
+
+/// The four CLDR lengths of a date or a time.
+export enum DateStyle { Full, Long, Medium, Short }
+
+/// A character from its code point, as UTF-8 (Froglet strings have no `\u` escape).
+fun codePoint(value: Int): String {
+    List<UInt8> bytes = [];
+    if (value < 128) {
+        UInt8 one = value;
+        bytes.add(one);
+    } else if (value < 2048) {
+        UInt8 b0 = 192 + value / 64;
+        UInt8 b1 = 128 + value % 64;
+        bytes.add(b0);
+        bytes.add(b1);
+    } else {
+        UInt8 b0 = 224 + value / 4096;
+        UInt8 b1 = 128 + (value / 64) % 64;
+        UInt8 b2 = 128 + value % 64;
+        bytes.add(b0);
+        bytes.add(b1);
+        bytes.add(b2);
+    }
+    return fromUtf8(bytes);
+}
+
+fun noBreakSpace(): String {
+    return codePoint(160);
+}
+
+fun narrowNoBreakSpace(): String {
+    return codePoint(8239);
+}
+
+fun leftToRightMark(): String {
+    return codePoint(8206);
+}
+
+fun rightToLeftMark(): String {
+    return codePoint(8207);
+}
+
+fun split(text: String): List<String> {
+    List<String> parts = [];
+    List<UInt8> part = [];
+    for (b in toUtf8(text)) {
+        if (b == 124) {
+            parts.add(fromUtf8(part));
+            part = part[0:0];
+        } else {
+            part.add(b);
+        }
+    }
+    parts.add(fromUtf8(part));
+    return parts;
+}
+
+/// The operands CLDR's plural rules read from a number: n its absolute value, i its integer digits, v how many
+/// fraction digits are visible, f those digits as an integer.
+class Operands {
+    var i: Int = 0;
+    var v: Int = 0;
+    var f: Int = 0;
+
+    /// Whether n is an integer (f is 0), so that `n % 10` and ranges on n hold.
+    fun whole(): Bool {
+        return this.f == 0;
+    }
+}
+
+fun operandsOfInt(value: Int): Operands {
+    var found = Operands();
+    found.i = if (value < 0) -value else value;
+    return found;
+}
+
+fun operandsOf(value: Decimal): Operands {
+    var found = Operands();
+    String text = value.abs().toString();
+    Int point = text.indexOf(".");
+    String integer = if (point < 0) text else text.substring(0, point);
+    String fraction = if (point < 0) "" else text.substring(point + 1, text.length - point - 1);
+    // Past Int's range only the last digits matter to the rules.
+    String kept = if (integer.length > 15) integer.substring(integer.length - 15, 15) else integer;
+    found.i = parseIntOrNull(kept) ?? 0;
+    found.v = fraction.length;
+    String digits = if (fraction.length > 15) fraction.substring(0, 15) else fraction;
+    found.f = if (digits == "") 0 else parseIntOrNull(digits) ?? 0;
+    return found;
+}
+
+/// A language's rules, names and patterns.
+export class Locale {
+    /// The tag asked for, and the language whose data it uses.
+    var tag: String = "";
+    var language: String = "";
+    var decimalSeparator: String = ".";
+    var groupSeparator: String = ",";
+    var minusSign: String = "-";
+    /// The percent pattern: the number, then this.
+    var percentSuffix: String = "%";
+    /// Between the items of a list: two items; the middle ones; the last two of three or more.
+    var andTwo: String = "";
+    var andMiddle: String = "";
+    var andEnd: String = "";
+    var orTwo: String = "";
+    var orMiddle: String = "";
+    var orEnd: String = "";
+    /// January first; the month as a date writes it (Russian declines it) and as a title.
+    var months: List<String> = [];
+    var monthsStandalone: List<String> = [];
+    var monthsShort: List<String> = [];
+    /// Monday first.
+    var weekdays: List<String> = [];
+    /// Full, long, medium, short; tokens as CLDR writes them (EEEE, d, dd, M, MM, MMM, MMMM, y, yy, H, HH, h, mm, ss,
+    /// a), literal text between single quotes.
+    var datePatterns: List<String> = [];
+    var timePatterns: List<String> = [];
+    var am: String = "AM";
+    var pm: String = "PM";
+
+    /// The locale of a BCP 47 tag: "fr", "fr-CA" and "fr_FR" use French; case does not matter.
+    static fun of(tag: String): Result<Locale, I18nError> {
+        String lower = tag.toLower().replace("_", "-");
+        Int dash = lower.indexOf("-");
+        String language = if (dash < 0) lower else lower.substring(0, dash);
+        var locale = Locale();
+        locale.tag = tag;
+        locale.language = language;
+        if (language == "fr") {
+            locale.decimalSeparator = ",";
+            locale.groupSeparator = narrowNoBreakSpace();
+            locale.percentSuffix = noBreakSpace() + "%";
+            locale.andTwo = " et ";
+            locale.andMiddle = ", ";
+            locale.andEnd = " et ";
+            locale.orTwo = " ou ";
+            locale.orMiddle = ", ";
+            locale.orEnd = " ou ";
+            locale.months = split("janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre");
+            locale.monthsStandalone = locale.months;
+            locale.monthsShort = split("janv.|févr.|mars|avr.|mai|juin|juil.|août|sept.|oct.|nov.|déc.");
+            locale.weekdays = split("lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche");
+            locale.datePatterns = split("EEEE d MMMM y|d MMMM y|d MMM y|dd/MM/y");
+            locale.timePatterns = split("HH:mm:ss|HH:mm:ss|HH:mm:ss|HH:mm");
+        } else if (language == "en") {
+            locale.andTwo = " and ";
+            locale.andMiddle = ", ";
+            locale.andEnd = ", and ";
+            locale.orTwo = " or ";
+            locale.orMiddle = ", ";
+            locale.orEnd = ", or ";
+            locale.months = split("January|February|March|April|May|June|July|August|September|October|November|December");
+            locale.monthsStandalone = locale.months;
+            locale.monthsShort = split("Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec");
+            locale.weekdays = split("Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday");
+            locale.datePatterns = split("EEEE, MMMM d, y|MMMM d, y|MMM d, y|M/d/yy");
+            locale.timePatterns = split("h:mm:ss a|h:mm:ss a|h:mm:ss a|h:mm a");
+        } else if (language == "ru") {
+            locale.decimalSeparator = ",";
+            locale.groupSeparator = noBreakSpace();
+            locale.percentSuffix = noBreakSpace() + "%";
+            locale.andTwo = " и ";
+            locale.andMiddle = ", ";
+            locale.andEnd = " и ";
+            locale.orTwo = " или ";
+            locale.orMiddle = ", ";
+            locale.orEnd = " или ";
+            locale.months = split("января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря");
+            locale.monthsStandalone = split("январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь");
+            locale.monthsShort = split("янв.|февр.|мар.|апр.|мая|июн.|июл.|авг.|сент.|окт.|нояб.|дек.");
+            locale.weekdays = split("понедельник|вторник|среда|четверг|пятница|суббота|воскресенье");
+            locale.datePatterns = split("EEEE, d MMMM y 'г'.|d MMMM y 'г'.|d MMM y 'г'.|dd.MM.y");
+            locale.timePatterns = split("HH:mm:ss|HH:mm:ss|HH:mm:ss|HH:mm");
+        } else if (language == "ar") {
+            String rlm = rightToLeftMark();
+            locale.minusSign = leftToRightMark() + "-";
+            locale.percentSuffix = leftToRightMark() + "%" + leftToRightMark();
+            locale.andTwo = " و";
+            locale.andMiddle = " و";
+            locale.andEnd = " و";
+            locale.orTwo = " أو ";
+            locale.orMiddle = " أو ";
+            locale.orEnd = " أو ";
+            locale.months = split("يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر");
+            locale.monthsStandalone = locale.months;
+            locale.monthsShort = locale.months;
+            locale.weekdays = split("الاثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت|الأحد");
+            List<String> patterns = [];
+            patterns.add("EEEE، d MMMM y");
+            patterns.add("d MMMM y");
+            patterns.add("dd" + rlm + "/MM" + rlm + "/y");
+            patterns.add("d" + rlm + "/M" + rlm + "/y");
+            locale.datePatterns = patterns;
+            locale.timePatterns = split("h:mm:ss a|h:mm:ss a|h:mm:ss a|h:mm a");
+            locale.am = "ص";
+            locale.pm = "م";
+        } else {
+            return Err(I18nError.UnknownLocale(tag));
+        }
+        return Ok(locale);
+    }
+
+    // ----------------------------------------------------------------------------------------------- plurals
+
+    /// The cardinal category of an integer count ("1 frog", "2 frogs").
+    fun plural(count: Int): PluralCategory {
+        return this.cardinal(operandsOfInt(count));
+    }
+
+    /// The cardinal category of a decimal number, its visible fraction digits counted: in English "1" is one and
+    /// "1.0" other.
+    fun pluralOf(value: Decimal): PluralCategory {
+        return this.cardinal(operandsOf(value));
+    }
+
+    fun cardinal(o: Operands): PluralCategory {
+        Int i = o.i;
+        if (this.language == "en") {
+            return if (i == 1 && o.v == 0) PluralCategory.One else PluralCategory.Other;
+        }
+        if (this.language == "fr") {
+            if (i == 0 || i == 1) {
+                return PluralCategory.One;
+            }
+            if (i != 0 && i % 1000000 == 0 && o.v == 0) {
+                return PluralCategory.Many;
+            }
+            return PluralCategory.Other;
+        }
+        if (this.language == "ru") {
+            if (o.v != 0) {
+                return PluralCategory.Other;
+            }
+            if (i % 10 == 1 && i % 100 != 11) {
+                return PluralCategory.One;
+            }
+            if (i % 10 >= 2 && i % 10 <= 4 && (i % 100 < 12 || i % 100 > 14)) {
+                return PluralCategory.Few;
+            }
+            return PluralCategory.Many;
+        }
+        // Arabic reads n: its rules hold only when n is an integer.
+        if (!o.whole()) {
+            return PluralCategory.Other;
+        }
+        if (i == 0) {
+            return PluralCategory.Zero;
+        }
+        if (i == 1) {
+            return PluralCategory.One;
+        }
+        if (i == 2) {
+            return PluralCategory.Two;
+        }
+        if (i % 100 >= 3 && i % 100 <= 10) {
+            return PluralCategory.Few;
+        }
+        if (i % 100 >= 11) {
+            return PluralCategory.Many;
+        }
+        return PluralCategory.Other;
+    }
+
+    /// The ordinal category ("1st", "2nd", "3rd", "4th" in English; "1er", "2e" in French).
+    fun ordinal(count: Int): PluralCategory {
+        Int n = if (count < 0) -count else count;
+        if (this.language == "en") {
+            if (n % 10 == 1 && n % 100 != 11) {
+                return PluralCategory.One;
+            }
+            if (n % 10 == 2 && n % 100 != 12) {
+                return PluralCategory.Two;
+            }
+            if (n % 10 == 3 && n % 100 != 13) {
+                return PluralCategory.Few;
+            }
+            return PluralCategory.Other;
+        }
+        if (this.language == "fr") {
+            return if (n == 1) PluralCategory.One else PluralCategory.Other;
+        }
+        return PluralCategory.Other;
+    }
+
+    // ----------------------------------------------------------------------------------------------- numbers
+
+    /// The digits grouped by three with the locale's separator.
+    fun grouped(digits: String): String {
+        String out = "";
+        Int count = digits.length;
+        for (k in 0..count) {
+            if (k > 0 && (count - k) % 3 == 0) {
+                out = out + this.groupSeparator;
+            }
+            out = out + digits.substring(k, 1);
+        }
+        return out;
+    }
+
+    /// Plain decimal text ("-1234.5") in the locale's way.
+    fun localize(text: String): String {
+        Bool negative = text.startsWith("-");
+        String body = if (negative) text.substring(1, text.length - 1) else text;
+        Int point = body.indexOf(".");
+        String integer = if (point < 0) body else body.substring(0, point);
+        String fraction = if (point < 0) "" else body.substring(point + 1, body.length - point - 1);
+        String out = this.grouped(integer);
+        if (fraction != "") {
+            out = out + this.decimalSeparator + fraction;
+        }
+        return (if (negative) this.minusSign else "") + out;
+    }
+
+    fun formatInt(value: Int): String {
+        return this.localize("${value}");
+    }
+
+    /// The number rounded half away from zero to `maxFraction` digits after the point, trailing zeros dropped down
+    /// to `minFraction` (Intl.NumberFormat's defaults are 0 and 3).
+    fun formatDecimal(value: Decimal, minFraction: Int = 0, maxFraction: Int = 3): String {
+        Decimal rounded = value.setScale(maxFraction, Rounding.HalfUp);
+        Decimal stripped = rounded.stripTrailingZeros();
+        Decimal shown = if (stripped.scale < minFraction) stripped.setScale(minFraction, Rounding.HalfUp) else stripped;
+        String text = shown.toString();
+        // A value rounded to zero has no sign.
+        if (text.startsWith("-") && shown.compareTo(Decimal.of(0)) == 0) {
+            text = text.substring(1, text.length - 1);
+        }
+        return this.localize(text);
+    }
+
+    /// A Float as [`formatDecimal`] writes it (through its shortest decimal form).
+    fun formatFloat(value: Float, maxFraction: Int = 3): String {
+        return match (Decimal.ofFloat(value)) {
+            Ok(decimal) => this.formatDecimal(decimal, 0, maxFraction),
+            Err(error) => "${value}"
+        };
+    }
+
+    /// A fraction as a percentage, rounded to a whole number: 0.256 is "26 %" in French.
+    fun formatPercent(fraction: Decimal): String {
+        Decimal percent = fraction.times(Decimal.of(100));
+        return this.formatDecimal(percent, 0, 0) + this.percentSuffix;
+    }
+
+    // ------------------------------------------------------------------------------------------------- lists
+
+    /// "a, b and c" (or "a, b or c" with `disjunction`).
+    fun formatList(items: List<String>, disjunction: Bool = false): String {
+        Int count = items.length;
+        if (count == 0) {
+            return "";
+        }
+        if (count == 1) {
+            return items[0];
+        }
+        String two = if (disjunction) this.orTwo else this.andTwo;
+        if (count == 2) {
+            return items[0] + two + items[1];
+        }
+        String middle = if (disjunction) this.orMiddle else this.andMiddle;
+        String end = if (disjunction) this.orEnd else this.andEnd;
+        String out = items[0];
+        for (k in 1..count) {
+            out = out + (if (k == count - 1) end else middle) + items[k];
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------------------------------------- dates
+
+    /// The month's name, January being 1, as a date writes it (Russian: "декабря").
+    fun monthName(month: Int): String {
+        return this.months[month - 1];
+    }
+
+    /// The month's name on its own (Russian: "декабрь").
+    fun monthTitle(month: Int): String {
+        return this.monthsStandalone[month - 1];
+    }
+
+    fun weekdayName(day: Weekday): String {
+        return this.weekdays[weekdayNumber(day) - 1];
+    }
+
+    fun formatDate(date: Date, style: DateStyle): String {
+        return this.render(this.datePatterns[styleIndex(style)], date, TimeOfDay.midnight());
+    }
+
+    fun formatTime(time: TimeOfDay, style: DateStyle): String {
+        return this.render(this.timePatterns[styleIndex(style)], Date(1970, 1, 1), time);
+    }
+
+    /// The date then the time, as CLDR's medium date-time pattern joins them (", " in English, " " elsewhere).
+    fun formatDateTime(date: Date, time: TimeOfDay, dateStyle: DateStyle, timeStyle: DateStyle): String {
+        String joiner = if (this.language == "en") ", " else " ";
+        return this.formatDate(date, dateStyle) + joiner + this.formatTime(time, timeStyle);
+    }
+
+    /// Fills a CLDR date pattern.
+    fun render(pattern: String, date: Date, time: TimeOfDay): String {
+        List<String> chars = characters(pattern);
+        String out = "";
+        Int k = 0;
+        while (k < chars.length) {
+            String c = chars[k];
+            if (c == "'") {
+                Int end = k + 1;
+                while (end < chars.length && chars[end] != "'") {
+                    out = out + chars[end];
+                    end = end + 1;
+                }
+                if (end == k + 1 && end < chars.length) {
+                    out = out + "'";
+                }
+                k = end + 1;
+            } else if (isPatternLetter(c)) {
+                Int run = 1;
+                while (k + run < chars.length && chars[k + run] == c) {
+                    run = run + 1;
+                }
+                out = out + this.field(c, run, date, time);
+                k = k + run;
+            } else {
+                out = out + c;
+                k = k + 1;
+            }
+        }
+        return out;
+    }
+
+    fun field(letter: String, run: Int, date: Date, time: TimeOfDay): String {
+        if (letter == "y") {
+            return if (run == 2) padded(date.year % 100, 2) else "${date.year}";
+        }
+        if (letter == "M") {
+            if (run >= 4) {
+                return this.monthName(date.month);
+            }
+            if (run == 3) {
+                return this.monthsShort[date.month - 1];
+            }
+            return padded(date.month, run);
+        }
+        if (letter == "d") {
+            return padded(date.day, run);
+        }
+        if (letter == "E") {
+            return this.weekdayName(date.weekday());
+        }
+        if (letter == "H") {
+            return padded(time.hour, run);
+        }
+        if (letter == "h") {
+            Int twelve = time.hour % 12;
+            return padded(if (twelve == 0) 12 else twelve, run);
+        }
+        if (letter == "m") {
+            return padded(time.minute, run);
+        }
+        if (letter == "s") {
+            return padded(time.second, run);
+        }
+        if (letter == "a") {
+            return if (time.hour < 12) this.am else this.pm;
+        }
+        return letter;
+    }
+
+    // ---------------------------------------------------------------------------------------------- messages
+
+    /// Fills a message (see the module's documentation) with `values`.
+    fun format(pattern: String, values: Map<String, String>): Result<String, I18nError> {
+        var parser = MessageParser(characters(pattern), this, values);
+        String out = parser.message(false, "")?;
+        if (parser.at < parser.chars.length) {
+            return Err(I18nError.BadPattern("an unmatched '}' at ${parser.at}"));
+        }
+        return Ok(out);
+    }
+}
+
+fun styleIndex(style: DateStyle): Int {
+    return match (style) {
+        DateStyle.Full => 0,
+        DateStyle.Long => 1,
+        DateStyle.Medium => 2,
+        DateStyle.Short => 3
+    };
+}
+
+fun padded(value: Int, width: Int): String {
+    String text = "${value}";
+    while (text.length < width) {
+        text = "0" + text;
+    }
+    return text;
+}
+
+fun isPatternLetter(c: String): Bool {
+    return c == "y" || c == "M" || c == "d" || c == "E" || c == "H" || c == "h" || c == "m" || c == "s" || c == "a";
+}
+
+/// The characters of a text, each as a string (a UTF-8 sequence kept whole).
+fun characters(text: String): List<String> {
+    List<String> out = [];
+    List<UInt8> bytes = toUtf8(text);
+    Int k = 0;
+    while (k < bytes.length) {
+        Int lead = bytes[k];
+        Int size = if (lead < 128) 1 else if (lead < 224) 2 else if (lead < 240) 3 else 4;
+        Int end = if (k + size > bytes.length) bytes.length else k + size;
+        out.add(fromUtf8(bytes[k:end]));
+        k = end;
+    }
+    return out;
+}
+
+fun decimalOf(text: String): Result<Decimal, I18nError> {
+    return match (Decimal.parse(text.trim())) {
+        Ok(parsed) => Ok(parsed),
+        Err(error) => Err(I18nError.NotANumber(text))
+    };
+}
+
+/// Reads and fills a MessageFormat pattern in one pass.
+class MessageParser {
+    var chars: List<String>;
+    var at: Int = 0;
+    var locale: Locale;
+    var values: Map<String, String>;
+
+    init(chars: List<String>, locale: Locale, values: Map<String, String>) {
+        this.chars = chars;
+        this.locale = locale;
+        this.values = values;
+    }
+
+    /// Text up to the end or to the `}` closing a branch (not taken); `#` is `number` inside a plural.
+    fun message(inPlural: Bool, number: String): Result<String, I18nError> {
+        String out = "";
+        while (this.at < this.chars.length) {
+            String c = this.chars[this.at];
+            if (c == "}") {
+                return Ok(out);
+            }
+            if (c == "{") {
+                this.at = this.at + 1;
+                String filled = this.argument()?;
+                out = out + filled;
+            } else if (c == "#" && inPlural) {
+                out = out + number;
+                this.at = this.at + 1;
+            } else if (c == "'") {
+                // '' is a quote; 'text' quotes text that holds { } or #.
+                if (this.at + 1 < this.chars.length && this.chars[this.at + 1] == "'") {
+                    out = out + "'";
+                    this.at = this.at + 2;
+                } else if (this.at + 1 < this.chars.length && (this.chars[this.at + 1] == "{" || this.chars[this.at + 1] == "}" || this.chars[this.at + 1] == "#")) {
+                    this.at = this.at + 1;
+                    while (this.at < this.chars.length && this.chars[this.at] != "'") {
+                        out = out + this.chars[this.at];
+                        this.at = this.at + 1;
+                    }
+                    this.at = this.at + 1;
+                } else {
+                    out = out + "'";
+                    this.at = this.at + 1;
+                }
+            } else {
+                out = out + c;
+                this.at = this.at + 1;
+            }
+        }
+        return Ok(out);
+    }
+
+    fun skipSpaces() {
+        while (this.at < this.chars.length && (this.chars[this.at] == " " || this.chars[this.at] == "\n" || this.chars[this.at] == "\t")) {
+            this.at = this.at + 1;
+        }
+    }
+
+    /// A name or keyword: letters, digits, `_`, `=`, `-`, `.`, `:`.
+    fun word(): String {
+        this.skipSpaces();
+        String out = "";
+        while (this.at < this.chars.length) {
+            String c = this.chars[this.at];
+            if (c == " " || c == "," || c == "{" || c == "}" || c == "\n" || c == "\t") {
+                return out;
+            }
+            out = out + c;
+            this.at = this.at + 1;
+        }
+        return out;
+    }
+
+    fun expect(c: String): Result<Bool, I18nError> {
+        this.skipSpaces();
+        if (this.at >= this.chars.length || this.chars[this.at] != c) {
+            return Err(I18nError.BadPattern("'${c}' expected at ${this.at}"));
+        }
+        this.at = this.at + 1;
+        return Ok(true);
+    }
+
+    /// After a `{`: the argument, through its `}`.
+    fun argument(): Result<String, I18nError> {
+        String name = this.word();
+        if (name == "") {
+            return Err(I18nError.BadPattern("an argument without a name at ${this.at}"));
+        }
+        String? given = this.values.get(name);
+        if (given == null) {
+            return Err(I18nError.MissingArgument(name));
+        }
+        String value = given;
+        this.skipSpaces();
+        if (this.at < this.chars.length && this.chars[this.at] == "}") {
+            this.at = this.at + 1;
+            return Ok(value);
+        }
+        Bool comma = this.expect(",")?;
+        String kind = this.word();
+        if (kind != "select" && kind != "plural" && kind != "selectordinal") {
+            return Err(I18nError.BadPattern("the argument type '${kind}' (plural, selectordinal and select are known)"));
+        }
+        Bool second = this.expect(",")?;
+        if (kind == "select") {
+            return this.select(value);
+        }
+        if (kind == "plural" || kind == "selectordinal") {
+            return this.plural(name, value, kind == "selectordinal");
+        }
+        return Err(I18nError.BadPattern("the argument type '${kind}' (plural, selectordinal and select are known)"));
+    }
+
+    /// Reads the `key {message}` branches through the closing `}`, and gives the message of the first key in
+    /// `wanted` that is there (each filled, the others only read).
+    fun branches(wanted: List<String>, inPlural: Bool, number: String): Result<String, I18nError> {
+        List<String> keys = [];
+        List<String> texts = [];
+        while (true) {
+            this.skipSpaces();
+            if (this.at >= this.chars.length) {
+                return Err(I18nError.BadPattern("a '}' missing at the end"));
+            }
+            if (this.chars[this.at] == "}") {
+                this.at = this.at + 1;
+                break;
+            }
+            String key = this.word();
+            if (key == "") {
+                return Err(I18nError.BadPattern("a branch without a key at ${this.at}"));
+            }
+            Bool open = this.expect("{")?;
+            String text = this.message(inPlural, number)?;
+            Bool close = this.expect("}")?;
+            keys.add(key);
+            texts.add(text);
+        }
+        if (!keys.contains("other")) {
+            return Err(I18nError.BadPattern("no 'other' branch"));
+        }
+        for (key in wanted) {
+            for (k in 0..keys.length) {
+                if (keys[k] == key) {
+                    return Ok(texts[k]);
+                }
+            }
+        }
+        return Ok(texts[keys.indexOf("other")]);
+    }
+
+    fun select(value: String): Result<String, I18nError> {
+        List<String> wanted = [];
+        wanted.add(value);
+        return this.branches(wanted, false, "");
+    }
+
+    fun plural(name: String, value: String, ordinal: Bool): Result<String, I18nError> {
+        Decimal number = decimalOf(value)?;
+        this.skipSpaces();
+        Int offset = 0;
+        Int mark = this.at;
+        String first = this.word();
+        if (first.startsWith("offset:")) {
+            offset = parseIntOrNull(first.substring(7, first.length - 7)) ?? 0;
+        } else {
+            this.at = mark;
+        }
+        Decimal shifted = number.minus(Decimal.of(offset));
+        PluralCategory category = if (ordinal) this.locale.ordinal(parseIntOrNull(shifted.toString()) ?? 0) else this.locale.pluralOf(shifted);
+        List<String> wanted = [];
+        // An exact match is on the value itself, before the offset.
+        wanted.add("=" + number.stripTrailingZeros().toString());
+        wanted.add(categoryName(category));
+        return this.branches(wanted, true, this.locale.formatDecimal(shifted, number.scale, number.scale));
+    }
+}

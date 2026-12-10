@@ -1,0 +1,16 @@
+// project.pad — canon.i18n, localization.
+project canon.i18n {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's localization after CLDR for French, English, Russian and Arabic: plural and ordinal rules, numbers, percentages, lists, dates and times, ICU MessageFormat messages"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "i18n", "l10n", "cldr", "plural", "messageformat"]
+
+    include std
+
+    dependencies {
+        canon.math = "^0.1.0"
+        canon.text = "^0.1.0"
+        canon.time = "^0.1.0"
+    }
+}

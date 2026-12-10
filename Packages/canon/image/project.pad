@@ -1,0 +1,14 @@
+// project.pad — canon.image, pictures.
+project canon.image {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "Froglet Canon's pictures in Froglet: RGBA images, PNG read (every colour type, depth and interlace) and written, baseline JPEG read"
+    license     = "MIT OR Apache-2.0"
+    keywords    = ["canon", "image", "png", "jpeg"]
+
+    include std
+
+    dependencies {
+        canon.compress = "^0.1.0"
+    }
+}
