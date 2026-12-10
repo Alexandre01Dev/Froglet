@@ -82,7 +82,7 @@ a return type, a generic argument.
      is `ReadList<Read<E>>`: this is how `Read` and the existing views are one family;
    - `Read<Read<T>>` is `Read<T>`, `Read<T?>` is `Read<T>?`.
 4. **Conversions.** `T` converts implicitly to `Read<T>` (and `Read<Sub>` to `Read<Base>`). `Read<T>` never converts to
-   `T`, to `Any` or to an untyped parameter (`FLET1620`): that would hand out a writable reference. The display
+   `T`, to `Any` or to an untyped parameter (the ordinary type errors `FLET1215` and `FLET1217`; `FLET1620` is reserved): that would hand out a writable reference. The display
    functions (`print`, `str`, `String(...)`, string interpolation) and `==` accept it. To get a `T` back, copy:
    `e.deepClone()` returns a `T` you own.
 5. **Writes refused** (`FLET1289`): field assignment and compound assignment, `++`/`--`, `ref e.champ`, index
@@ -135,15 +135,35 @@ lands on main (`origin/feat/fletvm-complete`), they become Flint rules with the 
 | Code | Meaning |
 |---|---|
 | FLET1289 | write through a read-only view (existing code, extended to `Read<T>`) |
-| FLET1620 | a `Read<T>` used where a writable `T`, `Any` or an untyped parameter is expected |
+| FLET1215, FLET1217 | a `Read<T>` used where a writable `T`, `Any` or an untyped parameter is expected (`FLET1620` reserved) |
 | FLET1621 | method that may modify its object called through a `Read<T>` |
 | FLET1622 | `ref`, `clone`, `readonly` combined on one parameter |
 | FLET1623 | `clone`/`deepClone` of a type that has no copy |
 | FLET1624 | `clone` modifier on a type already copied or immutable |
 | FLET1625 | warning: `deepClone` in a hot loop |
-| FLET1626 | hint: parameter could be `readonly` |
+| FLET1626 | hint, from `frog check` only (`FletCompilation.ReportHints`): parameter could be `readonly` |
 | FLET1627 | `clone()` of a `Read<C>` object: use `deepClone()` |
 | FLET2013 | runtime: `deepClone` nested deeper than 1000 levels |
+
+## 6. State on 2026-12-10, and what remains
+
+Done in the C# compiler (`BytecodeCompiler.Copies.cs`, `BytecodeCompiler.ReadViews.cs`, `Parser.ParseParameter`):
+everything above. VM, typed IL and native C agree on the four `copy-*` corpus programs. The web build runs the
+record, List and Map cases; it has no classes yet, so class copies wait for it. `CopyControlTests` checks the codes,
+the two lints, and that a program compiles to the same instructions, constants, type names and C with or without
+`Read`/`readonly`.
+
+Not done yet:
+
+- **CCMEL / FletSelfHost.** The self-hosted parser does not know `clone`/`readonly` on parameters or the `Read`
+  type, and the self-hosted compiler has no copy helpers. To port: the modifier loop of `ParseParameter`
+  (`Tools/FletSelfHost/Parsing/Parser.flet`), `Read` erasure at the points where type names enter runtime metadata,
+  then the helper synthesis. The helpers are written as Froglet snippets (`CopySnippet`) for Lists, Maps and records,
+  so that part ports as text; class copies emit raw `CreateObject`/`GetObjectField`/`InitializeObjectField`.
+- **Short lambdas.** `s -> e` and `ref s -> e` go through `Parser.ShortLambdas.cs` (from the iterator thread),
+  not `ParseParameter`. `readonly`/`clone` there need `IsShortLambdaStart` and `ParseShortLambda`, and a `clone`
+  parameter of an inline chain must be copied in `EmitApplyChainFunction`.
+- **Flint.** Flint is not on main; FLET1625 and FLET1626 are compiler diagnostics (warning and hint) until it is.
 
 ## Open questions
 

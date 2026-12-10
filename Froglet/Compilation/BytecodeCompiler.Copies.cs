@@ -71,7 +71,7 @@ internal sealed partial class BytecodeCompiler
         string receiverType = FletTypeFacts.GetNonNullableTypeName(InferExpressionType(target.Receiver));
         if (receiverType is FletTypeFacts.Any or FletTypeFacts.Never || receiverType.Length == 0)
             return false;
-        if (TryResolveClass(receiverType, out ClassBuilder? classBuilder) && classBuilder is not null &&
+        if (TryResolveClass(StripRead(receiverType), out ClassBuilder? classBuilder) && classBuilder is not null &&
             FindMethods(classBuilder.Methods, name).Count > 0)
         {
             return false;
@@ -104,7 +104,7 @@ internal sealed partial class BytecodeCompiler
         }
         if (!IsCopyCall(call, out MemberAccessExpressionSyntax memberAccess, out _))
             return false;
-        type = GetCopyResultType(InferExpressionType(memberAccess.Receiver));
+        type = GetCopyResultType(CopiedType(InferExpressionType(memberAccess.Receiver), deep: memberAccess.NameToken.Text == DeepCloneMember));
         return true;
     }
 
@@ -114,9 +114,53 @@ internal sealed partial class BytecodeCompiler
         if (!IsCopyCall(call, out MemberAccessExpressionSyntax memberAccess, out bool deep))
             return false;
         string receiverType = InferExpressionType(memberAccess.Receiver);
+        if (!deep && IsReadType(receiverType))
+        {
+            Report("FLET1627",
+                $"clone() of the read-only view '{FletTypeFacts.GetNonNullableTypeName(receiverType)}' would hand out " +
+                "its nested objects writable; deepClone() gives a copy you own.",
+                memberAccess.NameToken.Span);
+        }
+        if (deep && _syntheticSpan is null)
+            WarnAboutHotDeepClone(memberAccess.NameToken.Span);
         CompileExpression(memberAccess.Receiver);
-        EmitCopy(_currentModule, receiverType, deep, call.Span, memberAccess.NameToken.Span);
+        EmitCopy(_currentModule, CopiedType(receiverType, deep), deep, call.Span, memberAccess.NameToken.Span);
         return true;
+    }
+
+    /// <summary>
+    /// The type a copy is made as: a deep copy owns everything it holds, so its views are dropped
+    /// (<c>Read&lt;Entite&gt;</c> is copied as an <c>Entite</c>, <c>ReadList&lt;Read&lt;Arme&gt;&gt;</c> as a
+    /// <c>List&lt;Arme&gt;</c>); a shallow copy keeps the element views.
+    /// </summary>
+    private static string CopiedType(string type, bool deep)
+    {
+        if (!deep)
+            return StripRead(type);
+        string erased = EraseReadViews(type);
+        return erased.Replace("ReadList<", "List<", StringComparison.Ordinal)
+            .Replace("ReadMap<", "Map<", StringComparison.Ordinal);
+    }
+
+    /// <summary><c>ref</c>, <c>clone</c> and <c>readonly</c> exclude each other, and the last two need a type.</summary>
+    private void ValidateCopyModifiers(ParameterSyntax parameter)
+    {
+        SyntaxToken?[] modifiers = [parameter.RefKeyword, parameter.CloneKeyword, parameter.ReadonlyKeyword];
+        if (modifiers.Count(modifier => modifier is not null) > 1)
+        {
+            Report("FLET1622",
+                $"Parameter '{parameter.Identifier.Text}' takes one of 'ref', 'clone' and 'readonly': 'ref' lets the " +
+                "function replace the caller's variable, 'clone' gives it its own copy, 'readonly' lets it only read.",
+                parameter.Span);
+            return;
+        }
+        if ((parameter.IsClone || parameter.IsReadonly) && parameter.Type is null)
+        {
+            Report("FLET1624",
+                $"'{(parameter.IsClone ? "clone" : "readonly")}' needs the parameter's type: write " +
+                $"'{(parameter.IsClone ? "clone" : "readonly")} {parameter.Identifier.Text}: Type'.",
+                parameter.Span);
+        }
     }
 
     /// <summary>The <c>clone</c> parameters of the function being entered take their own copy.</summary>
@@ -130,6 +174,17 @@ internal sealed partial class BytecodeCompiler
             string? typeName = function.ParameterTypeNames[index];
             if (typeName is null)
                 continue;
+            if (TryClassifyCopy(_currentModule, typeName, deep: false, out CopyKind kind, out _) &&
+                kind != CopyKind.Helper)
+            {
+                Report("FLET1624",
+                    kind == CopyKind.StructValue
+                        ? $"'clone' has no effect on '{typeName}': a struct is already copied into every call."
+                        : $"'clone' has no effect on '{typeName}': the function cannot change the caller's value " +
+                          "through it.",
+                    parameter.CloneKeyword!.Span);
+                continue;
+            }
             int slot = index + parameterOffset;
             Emit(OpCode.LoadLocal, slot, parameter.Span);
             EmitCopy(_currentModule, typeName, deep: false, parameter.Span, parameter.CloneKeyword!.Span);

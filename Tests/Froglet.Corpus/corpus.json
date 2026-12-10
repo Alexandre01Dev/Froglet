@@ -805,6 +805,38 @@
       "expected": "expected/example-workers-move.out",
       "source": "Examples/Froglet/workers/move.flet",
       "il": "fallback:FLETIL1407"
+    },
+    {
+      "id": "copy-clone-classes",
+      "path": "programs/copy-clone-classes.flet",
+      "entry": "script",
+      "expected": "expected/copy-clone-classes.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
+    },
+    {
+      "id": "copy-clone-collections",
+      "path": "programs/copy-clone-collections.flet",
+      "entry": "script",
+      "expected": "expected/copy-clone-collections.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
+    },
+    {
+      "id": "copy-deepclone-cycle",
+      "path": "programs/copy-deepclone-cycle.flet",
+      "entry": "script",
+      "expected": "expected/copy-deepclone-cycle.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
+    },
+    {
+      "id": "copy-read-views",
+      "path": "programs/copy-read-views.flet",
+      "entry": "script",
+      "expected": "expected/copy-read-views.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
     }
   ]
 }

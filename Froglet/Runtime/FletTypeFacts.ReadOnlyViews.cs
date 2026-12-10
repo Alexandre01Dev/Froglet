@@ -17,6 +17,12 @@ public static partial class FletTypeFacts
     public const string ReadList = "ReadList";
     public const string ReadMap = "ReadMap";
 
+    /// <summary>
+    /// <c>Read&lt;T&gt;</c>, the deep read-only view of any value (Docs/froglet/copy-control.md). Only the checker
+    /// knows it: the compiler erases it to <c>T</c> before anything reaches a backend.
+    /// </summary>
+    public const string Read = "Read";
+
     /// <summary>Whether a type is a <c>ReadList&lt;T&gt;</c> view, nullable or not.</summary>
     public static bool IsReadOnlyListType(string typeName) =>
         TryGetGenericArguments(typeName, ReadList, 1, out _);
