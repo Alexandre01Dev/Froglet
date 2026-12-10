@@ -1608,33 +1608,9 @@ export class FletVirtualMachine {
                         this.stackPointer = sp;
                         return ip;
                     } else if (fop == 27) {
-                        // FOP_BINARY_UNARY (Int +/*/% and String + String)
-                        ok = false;
-                        if (sp >= 2) {
-                            lk = stackKinds[sp - 2];
-                            rk = stackKinds[sp - 1];
-                            if (lk == 2 && rk == 2) {
-                                ia = stackInts[sp - 2];
-                                ib = stackInts[sp - 1];
-                                if (faOp == 17 && ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
-                                    stackInts[sp - 2] = ia + ib; ok = true;
-                                } else if (faOp == 21 && ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
-                                    stackInts[sp - 2] = ia % ib; ok = true;
-                                }
-                                if (ok) { sp -= 1; stackKinds[sp] = 0; }
-                            } else if (faOp == 17 && lk == 4 && rk == 4) {
-                                if (stackRefs[sp - 2] is String ls) {
-                                    if (stackRefs[sp - 1] is String rs) {
-                                        stackRefs[sp - 2] = ls + rs;
-                                        sp -= 1;
-                                        stackRefs[sp] = null;
-                                        stackKinds[sp] = 0;
-                                        ok = true;
-                                    }
-                                }
-                            }
-                        }
-                        if (ok) { ip = fnext; continue; }
+                        // FOP_BINARY_UNARY: fastBinary, which keeps this function under the IL tier's frame bound.
+                        sIdx = fastBinary(faOp, sp, stackKinds, stackInts, stackRefs);
+                        if (sIdx >= 0) { sp = sIdx; ip = fnext; continue; }
                         this.stackPointer = sp;
                         return ip;
                     } else {
@@ -1939,6 +1915,11 @@ export class FletVirtualMachine {
                                 }
                             }
                         }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 41) {
+                        // FOP_GET_FIELD: tryFastGetObjectField, without leaving this loop.
+                        if (fastGetField(faOp, fbOp, sp, stackKinds, stackInts, stackFloats, stackRefs)) { ip = fnext; continue; }
                         this.stackPointer = sp;
                         return ip;
                     }
@@ -6165,6 +6146,91 @@ fun intHashSuffixOf(): String? {
         power *= 10;
     }
     return suffix;
+}
+
+/// executeFast's FOP_BINARY_UNARY: Int + - * %, Int comparisons, == and != on null/Bool/Int (as the slow loop does
+/// them, same bounds), String + String on the two values at the top of the stack. The new stack pointer, or -1 when
+/// the slow loop must run the instruction.
+fun fastBinary(op: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, stackRefs: List<Any?>): Int {
+    if (sp < 2) {
+        return -1;
+    }
+    Int lk = stackKinds[sp - 2];
+    Int rk = stackKinds[sp - 1];
+    var ok = false;
+    if ((op == 24 || op == 25) && lk <= 2 && rk <= 2) {
+        ok = lk == rk && (lk == 0 || stackInts[sp - 2] == stackInts[sp - 1]);
+        if (op == 25) { ok = !ok; }
+        stackKinds[sp - 2] = 1;
+        if (ok) { stackInts[sp - 2] = 1; } else { stackInts[sp - 2] = 0; }
+        stackKinds[sp - 1] = 0;
+        return sp - 1;
+    }
+    if (lk == 2 && rk == 2) {
+        Int ia = stackInts[sp - 2];
+        Int ib = stackInts[sp - 1];
+        if (op >= 26 && op <= 29) {
+            if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                if (op == 26) { ok = ia < ib; }
+                else if (op == 27) { ok = ia <= ib; }
+                else if (op == 28) { ok = ia > ib; }
+                else { ok = ia >= ib; }
+                stackKinds[sp - 2] = 1;
+                if (ok) { stackInts[sp - 2] = 1; } else { stackInts[sp - 2] = 0; }
+                stackKinds[sp - 1] = 0;
+                return sp - 1;
+            }
+            return -1;
+        }
+        if ((op == 17 || op == 18) && ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+            if (op == 17) { stackInts[sp - 2] = ia + ib; } else { stackInts[sp - 2] = ia - ib; }
+        } else if (op == 19 && ia > -3000000000 && ia < 3000000000 && ib > -3000000000 && ib < 3000000000) {
+            stackInts[sp - 2] = ia * ib;
+        } else if (op == 21 && ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+            stackInts[sp - 2] = ia % ib;
+        } else {
+            return -1;
+        }
+        stackKinds[sp - 1] = 0;
+        return sp - 1;
+    }
+    if (op == 17 && lk == 4 && rk == 4) {
+        if (stackRefs[sp - 2] is String ls) {
+            if (stackRefs[sp - 1] is String rs) {
+                stackRefs[sp - 2] = ls + rs;
+                stackRefs[sp - 1] = null;
+                stackKinds[sp - 1] = 0;
+                return sp - 1;
+            }
+        }
+    }
+    return -1;
+}
+
+/// executeFast's FOP_GET_FIELD: what tryFastGetObjectField does, with the stack's tables borrowed. False when the slow
+/// loop must run the instruction.
+fun fastGetField(slot: Int, classId: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, stackFloats: List<Float>, stackRefs: List<Any?>): Bool {
+    if (sp >= 1 && stackKinds[sp - 1] == 4) {
+        if (stackRefs[sp - 1] is FletObject obj) {
+            if (obj.classDefinition.id == classId && slot >= 0 && slot < obj.fieldKinds.length) {
+                Int lk = obj.fieldKinds[slot];
+                stackKinds[sp - 1] = lk;
+                if (lk == 2 || lk == 1) {
+                    stackInts[sp - 1] = obj.fieldInts[slot];
+                    stackRefs[sp - 1] = null;
+                } else if (lk == 3) {
+                    stackFloats[sp - 1] = obj.fieldFloats[slot];
+                    stackRefs[sp - 1] = null;
+                } else if (lk == 4) {
+                    stackRefs[sp - 1] = obj.fieldRefs[slot];
+                } else {
+                    stackRefs[sp - 1] = null;
+                }
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 fun numberHash(value: Float): String {
