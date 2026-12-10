@@ -189,6 +189,62 @@ public sealed class StandardSystemModule(FletBuildTarget target) : IFletGenerate
             /// Keeps `text` (64 KiB at most) under `name` for this application, for its next run.
             export fun keep(name: String, text: String) { ask("settings.put", name + "\n" + text); }
 
+            // ---- Without waiting: a read the host does on a thread of its own, its answer given at a later turn. ----
+
+            /// The reads asked `later` and not answered yet, by ticket, and how many.
+            var waiting: Map<Int, fun(Bool, String): Void> = {};
+            var waitingCount = 0;
+
+            /// Asks `verb` of the machine without waiting for it: the host reads it on a thread of its own and `done`
+            /// gets the answer (true and its text, or false and why) at a later turn, through `settle`. A page's first
+            /// frame never waits for the machine this way (Scalpel's list of processes took 0.2 to 0.7 s).
+            /// The page hands std.system the host's messages once: `onMessage(system.settle)` (std.dom).
+            export fun later(verb: String, argument: String, done: fun(Bool, String): Void) {
+                const ticket = json.decode<Int>(ask("later", verb + "\n" + argument));
+                waiting[ticket] = done;
+                waitingCount += 1;
+            }
+
+            /// `processes()` without waiting: `done` gets the table, or null and why.
+            export fun processesLater(done: fun(List<Process>?, String): Void) {
+                later("processes", "", fun(ok: Bool, text: String): Void {
+                    if (ok) { done(json.decode<List<Process>>(text), ""); } else { done(null, text); }
+                });
+            }
+
+            /// `memory(pids, gpu)` without waiting: `done` gets the figures, or null and why.
+            export fun memoryLater(pids: List<Int>, gpu: List<Int>, done: fun(List<Memory>?, String): Void) {
+                later("memory", pidList(pids) + ";" + pidList(gpu), fun(ok: Bool, text: String): Void {
+                    if (ok) { done(json.decode<List<Memory>>(text), ""); } else { done(null, text); }
+                });
+            }
+
+            /// `machine()` without waiting: `done` gets the machine, or null and why.
+            export fun machineLater(done: fun(Machine?, String): Void) {
+                later("machine", "", fun(ok: Bool, text: String): Void {
+                    if (ok) { done(json.decode<Machine>(text), ""); } else { done(null, text); }
+                });
+            }
+
+            /// Whether a read asked `later` has not been answered yet.
+            export fun pending(): Bool { return waitingCount > 0; }
+
+            /// A message of the host's: an answer to a read asked `later` (on the channel "std.system": its ticket, 1 or
+            /// 0, then its text, a line each) goes to its `done`; any other message is left alone.
+            export fun settle(channel: String, payload: String) {
+                if (channel != "std.system") { return; }
+                const first = payload.indexOf("\n");
+                if (first < 1 || payload.length < first + 3) { return; }
+                const ticket = json.decode<Int>(payload.substring(0, first));
+                if (!waiting.containsKey(ticket)) { return; }
+                const done = waiting[ticket];
+                waiting.remove(ticket);
+                waitingCount -= 1;
+                const ok = payload.substring(first + 1, 1) == "1";
+                const text = payload.substring(first + 3, payload.length - first - 3);
+                done(ok, text);
+            }
+
             """;
     }
 
