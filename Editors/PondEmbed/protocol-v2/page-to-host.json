@@ -1,0 +1,33 @@
+{
+  "direction": "page-to-host",
+  "protocol": 2,
+  "cases": [
+    { "name": "ready speaking versions 1 and 2", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["function", "file", "module", "map", "symbol"], "protocols": [1, 2] }, "valid": true },
+    { "name": "ready without protocols speaks version 1 only", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["file"] }, "valid": true },
+    { "name": "ready with protocols that leave out 1", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["file"], "protocols": [2] }, "reason": "bad-field:protocols" },
+    { "name": "ready with protocols as text", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["file"], "protocols": "1,2" }, "reason": "bad-field:protocols" },
+    { "name": "ready with a protocol of 2.5", "message": { "pond": 1, "type": "ready", "protocol": 1, "views": ["file"], "protocols": [1, 2.5] }, "reason": "bad-field:protocols" },
+
+    { "name": "flow-ready", "message": { "pond": 1, "type": "flow-ready", "nodes": 10, "edges": 21 }, "valid": true },
+    { "name": "flow-ready with no edge", "message": { "pond": 1, "type": "flow-ready", "nodes": 1, "edges": 0 }, "valid": true },
+    { "name": "flow-ready with no node", "message": { "pond": 1, "type": "flow-ready", "nodes": 0, "edges": 0 }, "reason": "bad-field:nodes" },
+    { "name": "flow-ready with 201 nodes", "message": { "pond": 1, "type": "flow-ready", "nodes": 201, "edges": 0 }, "reason": "bad-field:nodes" },
+    { "name": "flow-ready without edges", "message": { "pond": 1, "type": "flow-ready", "nodes": 3 }, "reason": "bad-field:edges" },
+
+    { "name": "flow-select", "message": { "pond": 1, "type": "flow-select", "node": "dev" }, "valid": true },
+    { "name": "flow-select of none", "message": { "pond": 1, "type": "flow-select", "node": "" }, "valid": true },
+    { "name": "flow-select of markup", "message": { "pond": 1, "type": "flow-select", "node": "<img src=x>" }, "reason": "bad-field:node" },
+    { "name": "flow-select without a node", "message": { "pond": 1, "type": "flow-select" }, "reason": "bad-field:node" },
+
+    { "name": "flow-error", "message": { "pond": 1, "type": "flow-error", "error": "edges[2]: \"dev\" has no output port \"diff2\"" }, "valid": true },
+    { "name": "flow-error with no reason", "message": { "pond": 1, "type": "flow-error", "error": "" }, "reason": "bad-field:error" },
+    { "name": "flow-error with a line break", "message": { "pond": 1, "type": "flow-error", "error": "nodes[0]\nunknown kind" }, "reason": "bad-field:error" },
+
+    { "name": "a version 1 open is still valid", "message": { "pond": 1, "type": "open", "file": "main.flet", "line": 1 }, "valid": true },
+    { "name": "a message the page does not send", "message": { "pond": 1, "type": "show-flow", "flow": {} }, "reason": "unknown-type" }
+  ],
+  "notes": [
+    "Same checks and order as version 1 (16384 characters at most). protocols: 1 to 8 whole numbers from 1 to 16, 1 among them.",
+    "flow-ready: nodes 1..200, edges 0..1800. flow-select: node is '' or an id (1 to 64 of A-Z, a-z, 0-9, _ and -). flow-error: error is 1 to 1024 characters with no control character."
+  ]
+}
