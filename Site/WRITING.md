@@ -6,7 +6,8 @@ what a writer needs; `SITEMAP.md` says what each part is for, `coverage/README.m
 ## Build and check
 
 ```bash
-# frog built with LilyFrame's MOSS compiler (LILYFRAME_ROOT set when frog was built), else includes of .moss fail (FLET1280)
+# frog built with LilyFrame's MOSS compiler (LILYFRAME_ROOT set when frog was built), else includes of .moss fail (FLET1280);
+# a LilyFrame from ca9c76a0 on, whose MOSS knows text-decoration, which Ribbit's styles use (LF1101 otherwise)
 node Site/tools/build.mjs --frog <frog> --out <folder> --check book/15-ref             # one page
 node Site/tools/build.mjs --frog <frog> --out <folder> --check                          # every written page
 dotnet test Tests/Froglet.Tests -c Release --filter "FullyQualifiedName~SiteCoverageTests" -p:SkipNativeEngineBuild=true
@@ -67,8 +68,8 @@ export fun App(): Node {
 | `<Recap>…</Recap>` | the closing box "What you now know", one `<li>` per point; put a `<Try>` inside it |
 | `<Try>…</Try>` | the "Try it" exercise at the end of a chapter |
 | `<Cover …/>`, `<BookContents/>` | the home page and the book's contents (used once each) |
-| `<Example id="part/page/name"/>` | a runnable example, from `examples/part/page/name/` (below) |
-| `<Code text={"frog run main.flet"}/>` | code that is shown and not run: a command, a manifest, a fragment |
+| `<Example id="part/page/name"/>` | a runnable example, from `examples/part/page/name/` (below), shown as Ribbit's `<CodeBlock>`: read-only and coloured, edited on a click, reset, run through the page's code runner |
+| `<Code text={"frog run main.flet"}/>` | code that is shown and not run: a command, a manifest, a fragment (a `<CodeBlock>` without Run; a text that starts with `frog `, `$ `, `> `, `dotnet ` or `git ` is plain text, anything else is coloured as Froglet) |
 | `<Note>…</Note>`, `<Warning>…</Warning>` | an aside; a trap |
 | `<Upcoming branch="feat/x">…</Upcoming>` | a feature whose status is `branch:feat/x` |
 | `<Planned>…</Planned>` | a feature whose status is `planned` |
@@ -109,9 +110,14 @@ chapter opens with `<Lead>`, names its sections with `<h2>` (the build gives the
 
 ### What MOSS cannot say (2026-12-10)
 
+The code blocks are Ribbit's (`frogengine.ribbit` in `project.pad`, a Git dependency pinned to one commit in
+`frog.lock`; `docs/INTEGRATION.md` § 11 of the ribbit repository). frog writes `ribbit.css` beside each page.
+
 `shell/docs.moss` holds the whole theme. Three things are outside MOSS today and live in `shell/fonts/fonts.css`, the
 only hand-written CSS: `@font-face`, the drop cap (`::first-letter` with `float`), `text-decoration` (links of the top
-bar, the rail and the footer are not underlined). List bullets are removed with `display: block` on
+bar, the rail and the footer are not underlined). `fonts.css` also holds two rules for Ribbit's blocks: the dark colours (the block sets the "doc" colours inline,
+which MOSS cannot reach) and the undoing of LilyFrame's page reset that `ribbit.css` starts with, outside the blocks
+(hence the order of the style sheets in `page.html`: `ribbit.css`, `fonts.css`, `docs.css`). List bullets are removed with `display: block` on
 `li` under `when in`. Each one belongs in MOSS; when MOSS gains it, move the rule and delete it from `fonts.css`.
 
 The fonts are files of `shell/fonts/` with their OFL licences beside them: JetBrains Mono (code) and Fraunces
