@@ -1,5 +1,6 @@
 using Froglet.Compilation.Semantics;
 using Froglet.LanguageServer.Documents;
+using Froglet.LanguageServer.Workspace;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -58,7 +59,11 @@ public sealed class LanguageFeatures
 
     /// <summary>Completion at an offset.</summary>
     public IReadOnlyList<CompletionEntry> Complete(
-        SyntaxTree tree, int offset, StandardLibraryIndex? library = null)
+        SyntaxTree tree,
+        int offset,
+        StandardLibraryIndex? library = null,
+        WorkspaceIndex? workspace = null,
+        string? filePath = null)
     {
         // The index is per document, not per server: two projects open at once may expose
         // different native surfaces, and offering one project's engine functions inside the
@@ -67,13 +72,36 @@ public sealed class LanguageFeatures
 
         return CompletionContext.Classify(tree, offset) switch
         {
-            CompletionPosition.Member => CompleteMembers(library),
+            CompletionPosition.Member => CompleteMembers(tree, offset, library, workspace, filePath),
             CompletionPosition.Type => CompleteTypes(tree, library),
             // `Float x = 1` begins with a type, so a statement's first word may be one.
             CompletionPosition.StatementStart => CompleteNames(tree, offset, library, includeBuiltInTypes: true),
             _ => CompleteNames(tree, offset, library, includeBuiltInTypes: false),
         };
     }
+
+    internal static HashSet<string> ActiveModules(SyntaxTree tree, StandardLibraryIndex library)
+    {
+        HashSet<string> active = new(library.GlobalModules, StringComparer.Ordinal);
+        foreach (ExcludeDeclarationSyntax exclude in tree.Root.DescendantsAndSelf().OfType<ExcludeDeclarationSyntax>())
+            active.Remove(CanonicalModuleName(exclude.ModuleQualifiedName, library));
+
+        foreach (IncludeDeclarationSyntax include in tree.Root.DescendantsAndSelf().OfType<IncludeDeclarationSyntax>())
+            active.Add(CanonicalModuleName(include.ModuleQualifiedName, library));
+
+        foreach (ImportDeclarationSyntax import in tree.Root.DescendantsAndSelf().OfType<ImportDeclarationSyntax>())
+        {
+            if (import.ModuleQualifiedName.Length > 0)
+                active.Add(CanonicalModuleName(import.ModuleQualifiedName, library));
+            if (import.QualifiedName.Length > 0)
+                active.Add(CanonicalModuleName(import.QualifiedName, library));
+        }
+
+        return active;
+    }
+
+    private static string CanonicalModuleName(string name, StandardLibraryIndex library) =>
+        library.ModuleAliases.TryGetValue(name, out string? canonical) ? canonical : name;
 
     private static IReadOnlyList<CompletionEntry> CompleteNames(
         SyntaxTree tree, int offset, StandardLibraryIndex library, bool includeBuiltInTypes)
@@ -101,8 +129,12 @@ public sealed class LanguageFeatures
                 null));
         }
 
+        HashSet<string> activeModules = ActiveModules(tree, library);
         foreach (LibraryEntry entry in library.Globals)
         {
+            if (!activeModules.Contains(entry.ModuleName))
+                continue;
+
             // At a statement start the built-in types are already offered, and a library global named like one —
             // a native type, or a conversion such as `Int`, `Float` or `String` — would only repeat the same word.
             if (includeBuiltInTypes && FrogletBuiltInTypes.IsBuiltInName(entry.Name))
@@ -113,7 +145,10 @@ public sealed class LanguageFeatures
         }
 
         foreach (LibraryEntry module in library.Modules)
-            entries.Add(new CompletionEntry(module.Name, CompletionEntryKind.Module, null, null));
+        {
+            if (activeModules.Contains(module.Name))
+                entries.Add(new CompletionEntry(module.Name, CompletionEntryKind.Module, null, null));
+        }
 
         return Deduplicate(entries);
     }
@@ -146,8 +181,12 @@ public sealed class LanguageFeatures
                 $"0{declaration.Name}"));
         }
 
+        HashSet<string> activeModules = ActiveModules(tree, library);
         foreach (LibraryEntry entry in library.Globals)
         {
+            if (!activeModules.Contains(entry.ModuleName))
+                continue;
+
             if (entry.Kind != LibraryEntryKind.Type || FrogletBuiltInTypes.IsBuiltInName(entry.Name))
                 continue;
 
@@ -186,8 +225,9 @@ public sealed class LanguageFeatures
         // A name declared in this file wins over a native one: shadowing is the user's
         // intent, and reporting the library entry would describe something they cannot reach.
         // A binding that only lives here (a match arm's, an `is` test's) wins over an outer name.
+        IReadOnlyList<Declaration> allDeclarations = DeclarationIndex.Build(tree.Root);
         List<Declaration> candidates = DeclarationIndex
-            .InScopeAt(DeclarationIndex.Build(tree.Root), offset)
+            .InScopeAt(allDeclarations, offset)
             .Where(candidate => string.Equals(candidate.Name, identifier.Text, StringComparison.Ordinal))
             .ToList();
         Declaration? declaration = candidates.LastOrDefault(candidate => candidate.VisibleWithin is not null) ??
@@ -195,41 +235,46 @@ public sealed class LanguageFeatures
 
         if (declaration is not null)
         {
+            string? effectiveDetail = declaration.Detail ?? InferDeclarationDetail(tree, declaration, library, allDeclarations);
+            Declaration effectiveDeclaration = effectiveDetail == declaration.Detail
+                ? declaration
+                : declaration with { Detail = effectiveDetail };
+
             // Inside an arm whose type pattern tests this very variable, the variable is that type.
-            if (declaration.NameSpan != identifier.Span &&
-                declaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter &&
+            if (effectiveDeclaration.NameSpan != identifier.Span &&
+                effectiveDeclaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter &&
                 NarrowedTypeAt(tree.Root, offset, identifier.Text) is { } narrowed)
             {
-                string declared = declaration.Detail is null ? "untyped" : $"`{declaration.Detail}`";
+                string declared = effectiveDeclaration.Detail is null ? "untyped" : $"`{effectiveDeclaration.Detail}`";
                 return new HoverInfo(
-                    $"{DescribeKind(declaration.Kind)} {declaration.Name}: {narrowed}",
+                    $"{DescribeKind(effectiveDeclaration.Kind)} {effectiveDeclaration.Name}: {narrowed}",
                     $"Narrowed to `{narrowed}` in this match arm; declared {declared}.",
                     identifier.Span);
             }
 
             // A smart cast or a narrowing after an exit (FletNarrowingAnalysis, the compiler's own analysis).
-            if (declaration.NameSpan != identifier.Span &&
-                declaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter)
+            if (effectiveDeclaration.NameSpan != identifier.Span &&
+                effectiveDeclaration.Kind is DeclarationKind.Variable or DeclarationKind.Constant or DeclarationKind.Parameter)
             {
                 FletNarrowingAnalysis narrowing = FletNarrowingAnalysis.Analyze(tree);
                 IReadOnlyList<FletNarrowingFact> facts = narrowing.FindFacts(identifier.Text, identifier.Span.Start);
-                string declared = declaration.Detail is null ? "untyped" : $"`{declaration.Detail}`";
+                string declared = effectiveDeclaration.Detail is null ? "untyped" : $"`{effectiveDeclaration.Detail}`";
                 if (facts.Count > 0)
                 {
                     FletNarrowingFact innermost = facts[^1];
                     string narrowedType = facts.LastOrDefault(fact => fact.TypeName is not null)?.TypeName is { } tested
                         ? tested.TrimEnd('?')
-                        : declaration.Detail?.TrimEnd('?') ?? "Any";
+                        : effectiveDeclaration.Detail?.TrimEnd('?') ?? "Any";
                     int line = tree.Text.GetPosition(innermost.Test.Start).Line;
                     return new HoverInfo(
-                        $"{DescribeKind(declaration.Kind)} {declaration.Name}: {narrowedType}",
+                        $"{DescribeKind(effectiveDeclaration.Kind)} {effectiveDeclaration.Name}: {narrowedType}",
                         $"Narrowed to `{narrowedType}` by the test on line {line}; declared {declared}.",
                         identifier.Span);
                 }
                 if (narrowing.FindLost(identifier.Text, identifier.Span.Start) is { } lost)
                 {
                     return new HoverInfo(
-                        $"{DescribeKind(declaration.Kind)} {declaration.Name}{FormatDetail(declaration)}",
+                        $"{DescribeKind(effectiveDeclaration.Kind)} {effectiveDeclaration.Name}{FormatDetail(effectiveDeclaration)}",
                         $"Not narrowed here by the test on line {tree.Text.GetPosition(lost.Test.Start).Line}: " +
                         $"{lost.Reason}.",
                         identifier.Span);
@@ -237,9 +282,43 @@ public sealed class LanguageFeatures
             }
 
             return new HoverInfo(
-                $"{DescribeKind(declaration.Kind)} {declaration.Name}{FormatDetail(declaration)}",
+                $"{DescribeKind(effectiveDeclaration.Kind)} {effectiveDeclaration.Name}{FormatDetail(effectiveDeclaration)}",
                 null,
                 identifier.Span);
+        }
+
+        IReadOnlyList<SyntaxNode> hoverPath = SyntaxNavigator.PathTo(tree.Root, offset);
+        if (SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(hoverPath) is { } memberAccess &&
+            memberAccess.NameToken.Span == identifier.Span)
+        {
+            string? receiverType = NativeSymbolResolver.InferFullType(tree, memberAccess.Receiver, library, allDeclarations);
+            string baseType = receiverType is null ? string.Empty : ExtractBaseTypeName(receiverType);
+            if (baseType.Length > 0)
+            {
+                Declaration? ownerDecl = allDeclarations.FirstOrDefault(candidate =>
+                    IsTypeDeclaration(candidate.Kind) && string.Equals(candidate.Name, baseType, StringComparison.Ordinal));
+                Declaration? memberDecl = ownerDecl?.Children.FirstOrDefault(child =>
+                    string.Equals(child.Name, identifier.Text, StringComparison.Ordinal));
+                if (memberDecl is not null)
+                {
+                    return new HoverInfo(
+                        $"{DescribeKind(memberDecl.Kind)} {memberDecl.Name}{FormatDetail(memberDecl)}",
+                        null,
+                        identifier.Span);
+                }
+                if (library.MembersByType.TryGetValue(baseType, out IReadOnlyList<LibraryEntry>? members))
+                {
+                    LibraryEntry? typedMember = members.FirstOrDefault(entry =>
+                        string.Equals(entry.Name, identifier.Text, StringComparison.Ordinal));
+                    if (typedMember is not null)
+                    {
+                        return new HoverInfo(
+                            $"{typedMember.Signature}",
+                            $"*{baseType}*{FormatSummary(typedMember.Summary)}",
+                            identifier.Span);
+                    }
+                }
+            }
         }
 
         LibraryEntry? entry = library.FindGlobal(identifier.Text) ?? library.FindAnyMember(identifier.Text);
@@ -248,6 +327,23 @@ public sealed class LanguageFeatures
 
         string owner = entry.DeclaringTypeName is null ? entry.ModuleName : entry.DeclaringTypeName;
         return new HoverInfo($"{entry.Signature}", $"*{owner}*{FormatSummary(entry.Summary)}", identifier.Span);
+    }
+
+    private static string? InferDeclarationDetail(
+        SyntaxTree tree,
+        Declaration declaration,
+        StandardLibraryIndex library,
+        IReadOnlyList<Declaration> allDeclarations)
+    {
+        if (declaration.Kind is not (DeclarationKind.Variable or DeclarationKind.Constant))
+            return null;
+
+        VariableDeclarationSyntax? variable = tree.Root.DescendantsAndSelf()
+            .OfType<VariableDeclarationSyntax>()
+            .FirstOrDefault(candidate => candidate.Identifier.Span == declaration.NameSpan);
+        return variable?.Initializer is null
+            ? null
+            : NativeSymbolResolver.InferFullType(tree, variable.Initializer, library, allDeclarations);
     }
 
     /// <summary>
@@ -337,17 +433,96 @@ public sealed class LanguageFeatures
     /// <summary>The declarations of a document, as a tree.</summary>
     public IReadOnlyList<Declaration> Symbols(SyntaxTree tree) => DeclarationIndex.Build(tree.Root);
 
-    private static IReadOnlyList<CompletionEntry> CompleteMembers(StandardLibraryIndex library)
+    private static IReadOnlyList<CompletionEntry> CompleteMembers(
+        SyntaxTree tree,
+        int offset,
+        StandardLibraryIndex library,
+        WorkspaceIndex? workspace,
+        string? filePath)
     {
-        // Without a type checker exposed for partial trees, the honest answer is every member
-        // the host knows, deduplicated by name. It is broader than a typed list would be and
-        // never wrong in the other direction — a member that exists is never withheld.
-        List<CompletionEntry> entries = [];
+        HashSet<string> activeModules = ActiveModules(tree, library);
+        IReadOnlyList<SyntaxNode> path = SyntaxNavigator.PathTo(tree.Root, offset);
+        MemberAccessExpressionSyntax? access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(path);
 
+        IReadOnlyList<Declaration> fileDeclarations = DeclarationIndex.Build(tree.Root);
+        if (access?.Receiver is NameExpressionSyntax receiverName)
+        {
+            string receiver = receiverName.IdentifierToken.Text;
+            string canonicalModule = CanonicalModuleName(receiver, library);
+            if (activeModules.Contains(canonicalModule) &&
+                library.Modules.Any(module => string.Equals(module.Name, canonicalModule, StringComparison.Ordinal)))
+            {
+                List<CompletionEntry> moduleEntries = [];
+                foreach (LibraryEntry entry in library.Globals)
+                {
+                    if (string.Equals(entry.ModuleName, canonicalModule, StringComparison.Ordinal))
+                    {
+                        moduleEntries.Add(new CompletionEntry(
+                            entry.Name, ToCompletionKind(entry.Kind), entry.Signature, entry.Summary));
+                    }
+                }
+                if (moduleEntries.Count > 0)
+                    return Deduplicate(moduleEntries);
+            }
+
+            List<Declaration> inScope = DeclarationIndex.InScopeAt(fileDeclarations, offset)
+                .Where(candidate => string.Equals(candidate.Name, receiver, StringComparison.Ordinal))
+                .ToList();
+            Declaration? decl = inScope.LastOrDefault(candidate => candidate.VisibleWithin is not null)
+                ?? inScope.FirstOrDefault()
+                ?? FindImportedDeclaration(tree, receiver, workspace, filePath);
+
+            if (decl is not null)
+            {
+                if (decl.Kind == DeclarationKind.Enum)
+                    return EntriesForDeclarationChildren(decl);
+
+                if (decl.Kind is DeclarationKind.Class or DeclarationKind.Struct or DeclarationKind.Record or DeclarationKind.Interface)
+                    return EntriesForDeclarationChildren(decl);
+            }
+        }
+
+        if (access?.Receiver is not null)
+        {
+            string? receiverType = NativeSymbolResolver.InferFullType(tree, access.Receiver, library, fileDeclarations);
+            if (receiverType is null && access.Receiver is NameExpressionSyntax importedReceiver)
+            {
+                receiverType = FindImportedDeclaration(tree, importedReceiver.IdentifierToken.Text, workspace, filePath)?.Detail;
+            }
+            if (receiverType is { Length: > 0 })
+            {
+                string baseType = ExtractBaseTypeName(receiverType);
+                if (baseType.Length > 0)
+                {
+                    if (library.MembersByType.TryGetValue(baseType, out IReadOnlyList<LibraryEntry>? typedMembers))
+                    {
+                        return Deduplicate(typedMembers
+                            .Where(member => activeModules.Contains(member.ModuleName))
+                            .Select(member => new CompletionEntry(
+                                member.Name,
+                                ToCompletionKind(member.Kind),
+                                member.Signature,
+                                $"*{baseType}*{FormatSummary(member.Summary)}")));
+                    }
+
+                    Declaration? typeDecl = fileDeclarations
+                        .FirstOrDefault(candidate => AutoImportHelper.IsTypeDeclaration(candidate.Kind) &&
+                                                     string.Equals(candidate.Name, baseType, StringComparison.Ordinal))
+                        ?? FindImportedDeclaration(tree, baseType, workspace, filePath);
+                    if (typeDecl is not null)
+                        return EntriesForDeclarationChildren(typeDecl);
+                }
+            }
+        }
+
+        List<CompletionEntry> entries = [];
         foreach ((string typeName, IReadOnlyList<LibraryEntry> members) in library.MembersByType)
         {
             foreach (LibraryEntry member in members)
             {
+                if (!activeModules.Contains(member.ModuleName))
+                    continue;
+
                 entries.Add(new CompletionEntry(
                     member.Name,
                     ToCompletionKind(member.Kind),
@@ -357,6 +532,85 @@ public sealed class LanguageFeatures
         }
 
         return Deduplicate(entries);
+    }
+
+    private static IReadOnlyList<CompletionEntry> EntriesForDeclarationChildren(Declaration owner)
+    {
+        List<CompletionEntry> entries = [];
+        foreach (Declaration child in owner.Children)
+        {
+            if (child.Name.Length == 0 || child.Kind == DeclarationKind.Constructor)
+                continue;
+
+            entries.Add(new CompletionEntry(
+                child.Name,
+                ToCompletionKind(child.Kind),
+                child.Detail ?? owner.Name,
+                null));
+        }
+
+        return Deduplicate(entries);
+    }
+
+    private static string ExtractBaseTypeName(string typeText)
+    {
+        string trimmed = typeText.Trim().TrimEnd('?').Trim();
+        int lt = trimmed.IndexOf('<');
+        if (lt > 0)
+            trimmed = trimmed[..lt].Trim();
+        int dot = trimmed.LastIndexOf('.');
+        if (dot >= 0 && dot + 1 < trimmed.Length)
+            trimmed = trimmed[(dot + 1)..];
+        return trimmed;
+    }
+
+    private static Declaration? FindImportedDeclaration(
+        SyntaxTree tree,
+        string name,
+        WorkspaceIndex? workspace,
+        string? filePath)
+    {
+        if (workspace is null || filePath is null)
+            return null;
+
+        List<ImportDeclarationSyntax> imports = tree.Root.DescendantsAndSelf()
+            .OfType<ImportDeclarationSyntax>()
+            .ToList();
+        if (imports.Count == 0)
+            return null;
+
+        IReadOnlyList<IndexedFile> projectFiles = workspace.FilesFor(filePath);
+        StringComparison pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        foreach (ImportDeclarationSyntax import in imports)
+        {
+            bool namesSymbol = import.IsGrouped
+                ? import.ImportedNames.Any(imported => string.Equals(imported.Text, name, StringComparison.Ordinal))
+                : import.IsWildcard || string.Equals(import.ImportedName, name, StringComparison.Ordinal);
+            if (!namesSymbol)
+                continue;
+
+            string[] moduleSegments = import.IsGrouped || import.IsWildcard
+                ? import.PathSegments.Select(segment => segment.Text).ToArray()
+                : import.PathSegments.Take(Math.Max(0, import.PathSegments.Count - 1)).Select(segment => segment.Text).ToArray();
+            string? targetPath = ModuleSourceLocator.LocateModule(filePath, moduleSegments);
+            if (targetPath is null)
+                continue;
+
+            IndexedFile? indexed = projectFiles.FirstOrDefault(file =>
+                string.Equals(Path.GetFullPath(file.FilePath), Path.GetFullPath(targetPath), pathComparison));
+            if (indexed is null)
+                continue;
+
+            Declaration? found = indexed.Declarations.FirstOrDefault(declaration =>
+                declaration.IsExported && string.Equals(declaration.Name, name, StringComparison.Ordinal));
+            if (found is not null)
+                return found;
+        }
+
+        return null;
     }
 
     private static string FormatSummary(string? summary) =>
@@ -372,7 +626,7 @@ public sealed class LanguageFeatures
         return unique.Values.OrderBy(entry => entry.Label, StringComparer.Ordinal).ToArray();
     }
 
-    private static CompletionEntryKind ToCompletionKind(DeclarationKind kind) => kind switch
+    internal static CompletionEntryKind ToCompletionKind(DeclarationKind kind) => kind switch
     {
         DeclarationKind.Constant => CompletionEntryKind.Constant,
         DeclarationKind.Function => CompletionEntryKind.Function,

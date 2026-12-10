@@ -52,6 +52,7 @@ internal sealed class SourceModule
     public SourceModule(SyntaxTree syntaxTree, int sourceIndex, bool isEntry, FletInstalledPackage? package = null)
     {
         SyntaxTree = syntaxTree;
+        ValidationSyntaxTree = syntaxTree;
         SourceIndex = sourceIndex;
         IsEntry = isEntry;
         Package = package;
@@ -67,6 +68,8 @@ internal sealed class SourceModule
     public string? GeneratedName { get; set; }
 
     public SyntaxTree SyntaxTree { get; }
+    /// <summary>Source syntax before extension lowering and appended compiler-generated declarations.</summary>
+    public SyntaxTree ValidationSyntaxTree { get; set; }
 
     public int SourceIndex { get; }
 
@@ -209,6 +212,8 @@ internal sealed class SourceModuleGraphBuilder
 
     private readonly FletExtensionPipeline? _extensions;
     private readonly FletPlatformSelection? _platforms;
+    private readonly Dictionary<string, SyntaxTree> _validationTrees = new(StringComparer.Ordinal);
+    private bool _captureValidationSyntax;
 
     private SourceModuleGraphBuilder(
         SyntaxTree entryTree,
@@ -237,9 +242,13 @@ internal sealed class SourceModuleGraphBuilder
         FletHost host,
         FletProjectSettings projectSettings,
         FletExtensionPipeline? extensions = null,
-        FletPlatformSelection? platforms = null)
+        FletPlatformSelection? platforms = null,
+        SyntaxTree? validationEntryTree = null)
     {
         SourceModuleGraphBuilder builder = new(entryTree, host, projectSettings, extensions, platforms);
+        builder._captureValidationSyntax = validationEntryTree is not null;
+        if (validationEntryTree is not null)
+            builder._validationTrees[entryTree.Text.FilePath] = validationEntryTree;
         builder.ValidateAutoIncludes();
         builder.ValidateFeatureAuthorizations();
         if (builder._diagnostics.Count > 0)
@@ -281,6 +290,8 @@ internal sealed class SourceModuleGraphBuilder
             _sources.Add(syntaxTree.Text);
 
         SourceModule module = new(syntaxTree, sourceIndex, isEntry, package);
+        if (_validationTrees.TryGetValue(syntaxTree.Text.FilePath, out SyntaxTree? validationTree))
+            module.ValidationSyntaxTree = validationTree;
         if (package is not null)
             ValidatePackageAutoIncludes(module, package);
         ScanDeclarations(module);
@@ -1750,6 +1761,8 @@ internal sealed class SourceModuleGraphBuilder
         SyntaxTree tree = _extensions is null
             ? SyntaxTree.Parse(text)
             : _extensions.ParseAndLower(text, _diagnostics);
+        if (_captureValidationSyntax)
+            _validationTrees[modulePath] = _extensions?.ParseWithSyntaxes(text) ?? tree;
         // json.decode<T>: the module again, with the decoders it asks for appended (FletJsonDecodeSynthesis); and a
         // component file's variants by the device's form (FletFormVariants).
         string? synthesized = FletSourceSynthesis.Generate(tree, _host.BuildTarget);

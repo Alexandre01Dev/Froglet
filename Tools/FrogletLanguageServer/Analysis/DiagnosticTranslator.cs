@@ -37,6 +37,9 @@ public static class DiagnosticTranslator
             Code = diagnostic.Code,
             Source = Source,
             Message = FormatMessage(diagnostic),
+            Tags = diagnostic.Code == Language.AutoImportHelper.UnusedImportCode
+                ? new Container<DiagnosticTag>(DiagnosticTag.Unnecessary)
+                : null,
         };
     }
 

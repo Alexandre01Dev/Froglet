@@ -222,6 +222,8 @@ internal static class FletDebugExpressionEvaluator
     private static (FletValue, string?) Index(FletDebugFrame frame, IndexExpressionSyntax syntax)
     {
         (FletValue receiver, string? receiverType) = Eval(frame, syntax.Receiver);
+        if (syntax.IsSafe && receiver.Kind == FletValueKind.Null)
+            return (FletValue.Null, null);
         (FletValue index, _) = Eval(frame, syntax.Index);
         switch (receiver.Kind)
         {
