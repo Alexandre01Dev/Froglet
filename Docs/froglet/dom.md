@@ -39,7 +39,7 @@ JavaScript (`Froglet.Js/Web/JsPageNatives.cs`).
 
 ## The API
 
-Globals: `document` (Document), `window` (Window), `console` (Console).
+Globals: `document` (Document), `window` (Window), `console` (Console), `history` (History), `location` (Location).
 
 Functions: `setTimeout(callback: fun(), ms: Int): Int`, `setInterval(callback, ms): Int`, `clearTimeout(id)`,
 `clearInterval(id)`, `send(channel: String, payload: String)` (to the host: an unbound-electron app's main process, or
@@ -56,12 +56,22 @@ the standard output), `onMessage(listener: fun(channel: String, payload: String)
 | DOMTokenList | `add`, `remove`, `toggle(token, force?)`, `contains`, `replace` |
 | CSSStyleDeclaration | `setProperty`, `removeProperty`, `getPropertyValue` |
 | Event | `type`, `target`, `currentTarget`, `key`, `code`, `shiftKey`, `ctrlKey`, `altKey`, `metaKey`, `clientX`, `clientY`, `button`, `deltaX`, `deltaY`, `data`, `detail`, `repeat`, `preventDefault()`, `stopPropagation()` |
-| Window | `innerWidth`, `innerHeight`, `addEventListener`, `removeEventListener` |
+| Window | `innerWidth`, `innerHeight`, `addEventListener`, `removeEventListener` (`"popstate"` when the history moves) |
+| History | `pushState(state: String, url: String)`, `replaceState(state, url)`, `back()`, `length`, `state` (String?) |
+| Location | `pathname`, `search`, `hash`, `href` (Strings, as the web gives them: `search` and `hash` keep their `?` and `#`) |
 | Console | `log(value)`, `error(value)` (a value is shown as `str` shows it) |
 
 Element, Text and DocumentFragment are Nodes: `appendChild`, `insertBefore`, `replaceWith`, `before` and `after` take
 any of them, `append` and `prepend` also take a String (a text node made from it, never parsed as markup).
 `template.content` is a DocumentFragment: `content.cloneNode(true)` is one too, and appending it moves its children.
+
+The session history gives a page addresses without loading anything: `history.pushState(state, "/parametres")` adds a
+step, `replaceState` rewrites the current one, and the browser's Back (or `history.back()`) moves to the step before and
+fires `popstate` on `window`; the event's `state` is the String that step was pushed with, null for the page's first
+step. A window stack opens a step per window and closes the top one on `popstate`: Back closes what is on top, as
+people expect of a dialog in a web app. On a server render, `location` reads the request's address
+(`FletServerPage.Address`) and `pushState` moves it; `back` does nothing. A native host that does not keep a history
+yet refuses these calls (FLET3305): LilyFrame's host is the next to answer them (c-abi.md).
 
 A member of a nullable receiver (`document.getElementById("x").textContent`) is accepted, as JavaScript accepts it,
 and fails at run time with FLET3304 when the receiver is null. A listener is a function value; `removeEventListener`

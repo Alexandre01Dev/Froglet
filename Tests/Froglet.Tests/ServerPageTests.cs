@@ -13,6 +13,24 @@ public sealed class ServerPageTests
         FletServerPage.CompileSource(source, Path.Combine(Path.GetTempPath(), "server-page-test.fletx")).Render(function, arguments).Html;
 
     [Fact]
+    public void LocationReadsTheRequestsAddressAndHistoryMovesIt()
+    {
+        const string source = """
+            include std.dom;
+            export fun Here(x: String): Node {
+                String before = location.pathname + location.search;
+                history.pushState("billing", "facturation#plan");
+                String? s = history.state;
+                String text = before + " " + location.pathname + location.hash + " " + (if (s == null) "null" else s) + " " + str(history.length);
+                return <p>{text}</p>;
+            }
+            """;
+        FletServerPage page = FletServerPage.CompileSource(source, Path.Combine(Path.GetTempPath(), "server-page-test.fletx"));
+        page.Address = new Uri("http://example.test/parametres/compte?x=1");
+        Assert.Equal("<p>/parametres/compte?x=1 /parametres/facturation#plan billing 2</p>", page.Render("Here", "").Html);
+    }
+
+    [Fact]
     public void TextAndAttributeHolesAreFilled()
     {
         const string source = """

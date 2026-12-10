@@ -82,7 +82,9 @@ public static class DomApi
         ["Node"] = 11,
         ["DOMStringMap"] = 12,
         // (A DOMRect is its element natively: each of its members asks the host for the element's box as drawn.)
-        ["DOMRect"] = 13
+        ["DOMRect"] = 13,
+        ["History"] = 14,
+        ["Location"] = 15
     };
 
     /// <summary>The types whose values a <c>Node</c> parameter takes (natively: their tags).</summary>
@@ -97,6 +99,13 @@ public static class DomApi
 
     /// <summary>A String that names a node for as long as it lives, without a host call (dom.list's state).</summary>
     public const string NodeKeyName = "__nodeKey";
+
+    /// <summary>
+    /// The global <c>history</c>; <c>location</c> is the next, then History's pushState, replaceState, back, length,
+    /// state, Location's pathname, search, hash, href and Event.state (c-abi.md). 180 to 183 are std.trace's, 190 and
+    /// 191 std.system's and std.project's.
+    /// </summary>
+    public const int OpHistory = 200;
 
     /// <summary>The host operation of <see cref="BindJsonName"/>.</summary>
     public const int OpBind = 170;
@@ -155,6 +164,10 @@ public static class DomApi
             new("", "document", DomMemberKind.Global, 1, "Document", None, "document", "The page's document."),
             new("", "window", DomMemberKind.Global, 7, "Window", None, "window", "The page's window."),
             new("", "console", DomMemberKind.Global, 0, "Console", None, "console", "The page's console."),
+            new("", "history", DomMemberKind.Global, OpHistory, "History", None, "history",
+                "The page's session history: pushState, replaceState, back; a popstate event on window when it moves."),
+            new("", "location", DomMemberKind.Global, OpHistory + 1, "Location", None, "location",
+                "The page's address: pathname, search, hash, href."),
             new("", "setTimeout", DomMemberKind.Function, 2, "Int", [P("callback", "Any"), P("ms", "Int")],
                 "$fl.timer($1,$2,false)", "Calls the callback, a fun(), once after ms milliseconds; answers its id."),
             new("", "setInterval", DomMemberKind.Function, 3, "Int", [P("callback", "Any"), P("ms", "Int")],
@@ -377,6 +390,24 @@ public static class DomApi
             .. Property("Window", "innerWidth", 140, 0, "Int", "$0.innerWidth", null, "The viewport's width."),
             .. Property("Window", "innerHeight", 141, 0, "Int", "$0.innerHeight", null, "The viewport's height."),
             .. Listeners("Window"),
+
+            // The session history: an address per step of the page, without loading anything. The browser's Back
+            // moves to the step before and fires popstate on window, with the state that step was pushed with.
+            Method("History", "pushState", OpHistory + 2, "Void", [P("state", "String"), P("url", "String")],
+                "$0.pushState($1,\"\",$2)", "Adds a step to the history with this state and address (the page stays)."),
+            Method("History", "replaceState", OpHistory + 3, "Void", [P("state", "String"), P("url", "String")],
+                "$0.replaceState($1,\"\",$2)", "Gives the current step this state and address (the page stays)."),
+            Method("History", "back", OpHistory + 4, "Void", None, "$0.back()",
+                "Moves to the step before, as the browser's Back: popstate follows on window."),
+            .. Property("History", "length", OpHistory + 5, 0, "Int", "$0.length", null, "How many steps the history holds."),
+            .. Property("History", "state", OpHistory + 6, 0, "String?", "(typeof $0.state==\"string\"?$0.state:null)", null,
+                "The current step's state, or null (a step the page did not push, or a state that is not a String)."),
+            .. Property("Location", "pathname", OpHistory + 7, 0, "String", "$0.pathname", null, "The address's path: /parametres/compte."),
+            .. Property("Location", "search", OpHistory + 8, 0, "String", "$0.search", null, "The address's query, with its ?, or \"\"."),
+            .. Property("Location", "hash", OpHistory + 9, 0, "String", "$0.hash", null, "The address's fragment, with its #, or \"\"."),
+            .. Property("Location", "href", OpHistory + 10, 0, "String", "$0.href", null, "The whole address."),
+            .. Property("Event", "state", OpHistory + 11, 0, "String?", "(typeof $0.state==\"string\"?$0.state:null)", null,
+                "A popstate event's state: what the step it moves to was pushed with, or null."),
 
             Method("Console", "log", OpLog, "Void", [P("value", "Any")], "$fl.log($1)", "Writes the value on the console."),
             Method("Console", "error", OpLog + 1, "Void", [P("value", "Any")], "$fl.error($1)", "Writes the value on the console as an error.")

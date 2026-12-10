@@ -384,15 +384,55 @@ export function serialize(node, depth = 0, out = []) {
     return out;
 }
 
+/** The page's address: what location reads, set by History (a URL resolved against the one before). */
+export class Location {
+    constructor(href) { this._url = new URL(href); }
+    get pathname() { return this._url.pathname; }
+    get search() { return this._url.search; }
+    get hash() { return this._url.hash; }
+    get href() { return this._url.href; }
+}
+
+/**
+ * The session history, as a browser keeps it: one step per pushState (the steps after the current one dropped),
+ * replaceState rewriting the current one; back moves one step and fires popstate on window with that step's state.
+ * (A browser fires it in a later task; here it is fired at once, so a step's output is the same on every run.)
+ */
+export class History {
+    constructor(win, location) { this._win = win; this._location = location; this._steps = [{ state: null, url: location.href }]; this._at = 0; }
+    get length() { return this._steps.length; }
+    get state() { return this._steps[this._at].state; }
+    pushState(state, _title, url) {
+        this._steps.splice(this._at + 1);
+        this._steps.push({ state, url: new URL(url, this._location.href).href });
+        this._at++;
+        this._location._url = new URL(this._steps[this._at].url);
+    }
+    replaceState(state, _title, url) {
+        this._steps[this._at] = { state, url: new URL(url, this._location.href).href };
+        this._location._url = new URL(this._steps[this._at].url);
+    }
+    back() {
+        if (this._at === 0) return;
+        this._at--;
+        this._location._url = new URL(this._steps[this._at].url);
+        this._win.dispatchEvent(new Event("popstate", { state: this._steps[this._at].state }));
+    }
+}
+
 /** The globals a module built for the web reaches (document, window, Node, Event…), set on globalThis. */
 export function install(doc) {
     const win = new Node(doc);
     win.innerWidth = 1280;
     win.innerHeight = 800;
     doc.defaultView = win;
+    const location = new Location("http://localhost/");
+    const history = new History(win, location);
+    win.location = location;
+    win.history = history;
     Object.assign(globalThis, {
         document: doc, window: win, Node, Element, Text, DocumentFragment, Document, HTMLTemplateElement, Event,
-        DOMTokenList, CSSStyleDeclaration
+        DOMTokenList, CSSStyleDeclaration, location, history
     });
     return win;
 }
