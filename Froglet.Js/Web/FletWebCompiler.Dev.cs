@@ -7,6 +7,7 @@ using Froglet.Compilation.Il;
 using Froglet.Compilation.Lowering;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.Lexing;
 using Froglet.Runtime;
 using Froglet.Syntax;
 
@@ -95,18 +96,108 @@ public static partial class FletWebCompiler
         private static string DevFieldNames(IEnumerable<string> names) =>
             ",fn:[" + string.Join(',', names.Select(JsText.Quote)) + "]";
 
-        /// <summary>The console's agent (froglet-dev.js), and a std.dom page's messages on its channel handed to it.</summary>
-        private static string DevAgent(bool usesDom)
+        /// <summary>
+        /// The console's agent (froglet-dev.js) after the tables hot reload reads (<see cref="DevReloadTables"/>), and a
+        /// std.dom page's messages on its channel handed to it: to the module that replaced this one, after a reload.
+        /// </summary>
+        private string DevAgent(JsModuleContext context, bool usesDom)
         {
-            StringBuilder output = new();
+            StringBuilder output = new(DevReloadTables(context));
             foreach (string line in JsRuntimeLibrary.Resource("Froglet.Js.Web.froglet-dev.js").Split('\n'))
             {
                 if (line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))
                     output.Append(line).Append('\n');
             }
             if (usesDom)
-                output.Append("{const m=$fl.message;$fl.message=(c,p)=>c===\"froglet.eval\"?($dv(p),null):m(c,p)}\n");
+                output.Append("{const m=$fl.message;$fl.message=(c,p)=>$dn?$dn.message(c,p):c===\"froglet.eval\"?($dv(p),null):m(c,p)}\n");
             return output.ToString();
+        }
+
+        /// <summary>
+        /// What hot reload carries from a module to the next (froglet-dev.js): <c>$dst</c>, each store field as
+        /// <c>[name, type, getter, setter]</c> (the name is the field's, or <c>store.field</c> when the app has more than
+        /// one store), and <c>$ddef</c>, each record (<c>r</c>), enum (<c>n</c>) and class (<c>o</c>) by name as
+        /// <c>[definition, shape]</c>, the shape being the names and types of its fields or variants.
+        /// </summary>
+        private string DevReloadTables(JsModuleContext context)
+        {
+            // A store field is the variable __st_<name> beside its signal __st_<name>__s, in one file (Lexer.Markup's LexStore).
+            List<(string File, string Name, int Slot)> fields = [];
+            HashSet<string> variables = [];
+            for (int slot = 0; slot < module.GlobalNames.Count; slot++)
+                variables.Add(DevGlobalFile(slot) + "\u0001" + DevPlainName(module.GlobalNames[slot]));
+            for (int slot = 0; slot < module.GlobalNames.Count; slot++)
+            {
+                string name = DevPlainName(module.GlobalNames[slot]);
+                string file = DevGlobalFile(slot);
+                if (name.StartsWith(StoreFieldPrefix, StringComparison.Ordinal) && name.Length > StoreFieldPrefix.Length &&
+                    variables.Contains(file + "\u0001" + name + FletStateMarkers.IdSuffix))
+                {
+                    fields.Add((file, name[StoreFieldPrefix.Length..], slot));
+                }
+            }
+            bool qualified = fields.Select(field => field.File).Distinct(StringComparer.Ordinal).Count() > 1;
+            StringBuilder output = new("const $dst=[");
+            foreach ((string file, string name, int slot) in fields)
+            {
+                string fileName = Path.GetFileName(file);
+                int dot = fileName.IndexOf('.');
+                string display = qualified ? (dot > 0 ? fileName[..dot] : fileName) + "." + name : name;
+                string type = module.DebugInfo.GetGlobalTypeName(slot) is { } typeName ? DevType(typeName) : "Any";
+                string variable = "g" + slot.ToString(CultureInfo.InvariantCulture);
+                output.Append('[').Append(JsText.Quote(display)).Append(',').Append(JsText.Quote(type))
+                    .Append(",()=>").Append(variable).Append(",v=>{").Append(variable).Append("=v}],");
+            }
+            output.Append("];\nconst $ddef={r:{");
+            foreach (int id in context.Records)
+            {
+                FletRecordDefinition record = module.Records[id];
+                DevDefinition(output, record.Name, "R" + id.ToString(CultureInfo.InvariantCulture),
+                    record.Fields.Select(field => field.Name + ":" + DevType(field.TypeName)));
+            }
+            output.Append("},n:{");
+            foreach (int id in context.Enums)
+            {
+                FletEnumDefinition enumeration = module.Enums[id];
+                DevDefinition(output, enumeration.Name, "N" + id.ToString(CultureInfo.InvariantCulture),
+                    enumeration.Variants.Select(variant => variant.Name + "(" + string.Join(',', variant.PayloadTypes.Select(DevType)) + ")"));
+            }
+            output.Append("},o:{");
+            foreach (int id in context.Classes)
+            {
+                FletClass definition = module.Classes[id];
+                DevDefinition(output, definition.Name, "O" + id.ToString(CultureInfo.InvariantCulture),
+                    definition.Fields.Select(field => field.Name + ":" + (field.TypeName is null ? "Any" : DevType(field.TypeName))));
+            }
+            output.Append("}};\n");
+            return output.ToString();
+        }
+
+        private const string StoreFieldPrefix = "__st_";
+
+        private void DevDefinition(StringBuilder output, string name, string constant, IEnumerable<string> shape) =>
+            output.Append(JsText.Quote(module.GetDisplayTypeName(name))).Append(":[").Append(constant).Append(',')
+                .Append(JsText.Quote(string.Join(';', shape))).Append("],");
+
+        private string DevType(string typeName) => module.GetDisplayTypeName(typeName);
+
+        /// <summary>The file that declares global <paramref name="slot"/> (as FletWebEvalSession keys globals).</summary>
+        private string DevGlobalFile(int slot)
+        {
+            int declared = module.DebugInfo.GetGlobalDeclarationInstruction(slot);
+            if (declared <= 0 || module.Instructions.Count == 0)
+                return "";
+            int sourceIndex = module.Instructions[Math.Clamp(declared - 1, 0, module.Instructions.Count - 1)].SourceIndex;
+            return sourceIndex >= 0 && sourceIndex < module.Sources.Count ? module.Sources[sourceIndex].FilePath : "";
+        }
+
+        // An included module's private variable is "$local:<n>:name": the name is what stays.
+        private static string DevPlainName(string name)
+        {
+            if (!name.StartsWith("$local:", StringComparison.Ordinal))
+                return name;
+            int colon = name.IndexOf(':', "$local:".Length);
+            return colon < 0 ? name : name[(colon + 1)..];
         }
 
         /// <summary>

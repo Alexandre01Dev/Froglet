@@ -452,6 +452,38 @@ paused program, with one shape for both.
   `body.error`. `expr` is accepted for `expression`; `scope` is the stopped frame. The debugger still refuses calls and
   assignments; the web console runs them.
 
+### Hot reload
+
+A dev build of a std.dom app takes a new version of itself without losing its stores' state.
+
+- **The host's part**: `FletWebEvalSession.PrepareReload(entry)` builds the edited app for dev and gives the
+  payload `{type: "reload", js, templates}` (`js` the new module, `templates` its markup templates by id), to post to
+  the page on `froglet.eval`, the console's channel. When the source does not build, there is no payload (`IsSuccess`
+  false) and `Diagnostics` says why. The page's notice comes back on the same channel; `Complete(payload)` returns it
+  unchanged (a message with a `type` is a reload notice, not an answer). From a `reloaded` notice on, `Prepare`
+  compiles against the new program.
+- **The page's part** (froglet-dev.js): the running module reads every store field, adds the templates the page
+  lacks, and imports the new module (a `data:` URL). It then stops: its timers are cleared, its listeners removed, and
+  the body is put back as it was before `start`. The new module takes the values back by field name and its `start`
+  runs. From then on the old module hands the page's messages to the new one.
+  - A field that still exists with the same type keeps its value. Records, enums and classes in it are rebuilt with
+    the new module's definitions.
+  - An added field takes its default value.
+  - A removed field is ignored.
+  - A field whose type changed restarts from its default, with a warning on the console. So does a field holding
+    something that cannot be carried over: a record, enum or class whose fields or variants changed (names or
+    types), a function, an element.
+- **The notice**: `{type: "reloaded", statePreserved: true}` when every field of the new version that existed before
+  kept its value. An added or a removed field alone is an ordinary edit: nothing the new version reads was lost.
+  Otherwise it is `{type: "reloaded", statePreserved: false, reason}`, with one reason per field reset, joined with
+  "; ": `field count: type changed`, `field spot: the record Point changed`. A field is named `store.field` (the
+  store's file name) when the app has more than one store. When the new module does not load (it throws at its top
+  level), the page sends `{type: "reloadFailed", reason}` and the old module keeps running.
+- **Dev build only**: the store table (`$dst`: each field's name, type, getter and setter), the definitions' shapes
+  (`$ddef`) and the module's `__froglet_dev` export exist only with `--dev`. The production build contains none of it.
+- **Limits**: only stores carry over. A screen's private variables and `state` restart, and `start` runs again. Changes
+  the old module made outside the body (the head, the title) stay.
+
 ## Tests
 
 - `Tests/Froglet.Js.Tests/WebBuildTests.cs`:
@@ -462,6 +494,9 @@ paused program, with one shape for both.
   - the refusals; std.platform; per-target files;
   - the site rewrite (and a page in a sub-folder); the page runtime's parts and budget;
   - it runs `page-shim-test.mjs`.
+- `Tests/Froglet.Js.Tests/WebHotReloadTests.cs`: a dev app's store set from the console, then reloaded with the same
+  source, a field added, a field removed, a field's type changed, a record's shape changed; the production build has
+  no reload code.
 - `Tests/Froglet.Js.Tests/Web/page-shim-test.mjs` runs the page runtime in Node with a DOM shim and a fake clock:
   - the counter; the security checks one by one; timers (floor, replace, cancel, the bound);
   - handlers and clicks; channels; hooks;

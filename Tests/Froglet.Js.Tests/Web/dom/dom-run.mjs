@@ -7,6 +7,8 @@
 //   {"advance": 100}                                      the clock moved by that many milliseconds
 //   {"dump": true}                                        the page's tree printed (mini-dom's serialize)
 //   {"back": true}                                        the browser's Back: history.back(), popstate on window
+//   {"until": "text"}                                     waits (5 s at most) for an output line holding that text, from
+//                                                         this step on: the end of what a message started (a hot reload)
 // Output: one line per console call ("log: …", "error: …"), per send ("send: channel payload"), and the dumps.
 // LilyFrame's differential test runs the same page, logic and steps on its native host and compares the outputs.
 import { readFileSync } from "node:fs";
@@ -51,6 +53,10 @@ for (const step of JSON.parse(readFileSync(stepsPath, "utf8"))) {
         logic.__froglet?.message(step.message[0], step.message[1]);
     } else if (step.advance !== undefined) {
         advance(step.advance);
+    } else if (step.until !== undefined) {
+        const from = out.length, end = Date.now() + 5000;
+        while (!out.slice(from).some(line => line.includes(step.until)) && Date.now() < end)
+            await new Promise(resolve => setImmediate(resolve));
     } else if (step.back) {
         globalThis.history.back();
     } else if (step.dump) {
