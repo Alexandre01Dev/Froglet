@@ -9,9 +9,12 @@
 //   {"back": true}                                        the browser's Back: history.back(), popstate on window
 //   {"until": "text"}                                     waits (5 s at most) for an output line holding that text, from
 //                                                         this step on: the end of what a message started (a hot reload)
+// The page's address is http://localhost/, or that page's file name with its query and fragment when address.txt sits
+// beside page.html (`index.html?mode=a#view=noeuds`: the page opened with them).
 // Output: one line per console call ("log: …", "error: …"), per send ("send: channel payload"), and the dumps.
 // LilyFrame's differential test runs the same page, logic and steps on its native host and compares the outputs.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseHTML, serialize, install, Event } from "./mini-dom.mjs";
 
@@ -40,7 +43,8 @@ function advance(ms) {
 }
 
 const doc = parseHTML(readFileSync(pagePath, "utf8"));
-const win = install(doc);
+const addressPath = join(dirname(pagePath), "address.txt");
+const win = install(doc, existsSync(addressPath) ? readFileSync(addressPath, "utf8").trim() : "");
 globalThis.froglet = { send: (c, p) => out.push(`send: ${c} ${p}`) };
 const logic = await import(pathToFileURL(logicPath).href);
 try { logic.start?.(); } catch (e) { out.push("error: " + (e && e.message || e)); }

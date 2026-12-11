@@ -189,10 +189,25 @@ public sealed class FletServerDom
                 return Ok(FletValue.FromString(Address.Query));
             case "Location.hash":
                 return Ok(FletValue.FromString(Address.Fragment));
+            case "Location.hash=":
+            {
+                // A new step with that fragment, as pushState with "#…" (no event: nothing listens on a server).
+                string fragment = a[1].AsString();
+                fragment = fragment.StartsWith('#') ? fragment[1..] : fragment;
+                Uri moved = new UriBuilder(Address) { Fragment = fragment }.Uri;
+                if (moved.Fragment != Address.Fragment)
+                {
+                    Address = moved;
+                    _states.Add(null);
+                }
+                return Done;
+            }
             case "Location.href":
                 return Ok(FletValue.FromString(Address.ToString()));
             case "Event.state":
                 return Ok(FletValue.Null);
+            case "Event.oldURL" or "Event.newURL":
+                return Ok(FletValue.FromString(""));
             case "setTimeout" or "setInterval":
                 return Ok(FletValue.FromInteger(0));
             case "clearTimeout" or "clearInterval" or "send" or "onMessage":

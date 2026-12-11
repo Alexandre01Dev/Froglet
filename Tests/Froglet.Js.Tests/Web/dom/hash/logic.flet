@@ -1,0 +1,42 @@
+// The page's address read at launch (opened with a query and a fragment: address.txt) and hashchange: a link to a
+// fragment, location.hash set and Back onto a fragment move the address, popstate first, then hashchange with the
+// address before and after. The same fragment set again moves nothing; a link to the address already shown replaces
+// its step (popstate, no hashchange); a step pushed to another path and left by Back fires no hashchange.
+include std.dom;
+
+// (The address from its path on: the origin is the host's, http://localhost on the web, app://local natively.)
+fun tail(url: String): String {
+    const i = url.indexOf("/index.html");
+    return if (i < 0) url else url.substring(i);
+}
+
+fun where(): String {
+    return location.pathname + location.search + location.hash + " length " + str(history.length);
+}
+
+export fun start() {
+    console.log("start " + where() + " hash " + location.hash + " search " + location.search);
+    console.log("href " + tail(location.href));
+    window.addEventListener("popstate", fun(e: Event) {
+        const s = e.state;
+        console.log("popstate " + (if (s == null) "null" else s) + " at " + where());
+    });
+    window.addEventListener("hashchange", fun(e: Event) {
+        console.log("hashchange " + tail(e.oldURL) + " -> " + tail(e.newURL) + " at " + where());
+    });
+    document.getElementById("carte").addEventListener("click", fun(e: Event) {
+        location.hash = "view=carte";
+    });
+    document.getElementById("again").addEventListener("click", fun(e: Event) {
+        location.hash = "#view=carte";
+        console.log("again " + where());
+    });
+    document.getElementById("kept").addEventListener("click", fun(e: Event) {
+        e.preventDefault();
+        console.log("kept " + where());
+    });
+    document.getElementById("away").addEventListener("click", fun(e: Event) {
+        history.pushState("away", "/autre#view=carte");
+        console.log("away " + where());
+    });
+}

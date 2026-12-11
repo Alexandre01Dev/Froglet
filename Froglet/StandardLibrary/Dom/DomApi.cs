@@ -102,8 +102,8 @@ public static class DomApi
 
     /// <summary>
     /// The global <c>history</c>; <c>location</c> is the next, then History's pushState, replaceState, back, length,
-    /// state, Location's pathname, search, hash, href and Event.state (c-abi.md). 180 to 183 are std.trace's, 190 and
-    /// 191 std.system's and std.project's.
+    /// state, Location's pathname, search, hash, href and Event.state, then Location's hash setter and Event's oldURL
+    /// and newURL (c-abi.md). 180 to 183 are std.trace's, 190 and 191 std.system's and std.project's.
     /// </summary>
     public const int OpHistory = 200;
 
@@ -404,10 +404,15 @@ public static class DomApi
                 "The current step's state, or null (a step the page did not push, or a state that is not a String)."),
             .. Property("Location", "pathname", OpHistory + 7, 0, "String", "$0.pathname", null, "The address's path: /parametres/compte."),
             .. Property("Location", "search", OpHistory + 8, 0, "String", "$0.search", null, "The address's query, with its ?, or \"\"."),
-            .. Property("Location", "hash", OpHistory + 9, 0, "String", "$0.hash", null, "The address's fragment, with its #, or \"\"."),
+            .. Property("Location", "hash", OpHistory + 9, OpHistory + 12, "String", "$0.hash", "($0.hash=$1)",
+                "The address's fragment, with its #, or \"\". Set, a new step with that fragment: popstate, then hashchange on window."),
             .. Property("Location", "href", OpHistory + 10, 0, "String", "$0.href", null, "The whole address."),
             .. Property("Event", "state", OpHistory + 11, 0, "String?", "(typeof $0.state==\"string\"?$0.state:null)", null,
                 "A popstate event's state: what the step it moves to was pushed with, or null."),
+            .. Property("Event", "oldURL", OpHistory + 13, 0, "String", "($0.oldURL??\"\")", null,
+                "A hashchange event's address before the fragment changed (\"\" for another event)."),
+            .. Property("Event", "newURL", OpHistory + 14, 0, "String", "($0.newURL??\"\")", null,
+                "A hashchange event's address once the fragment changed (\"\" for another event)."),
 
             Method("Console", "log", OpLog, "Void", [P("value", "Any")], "$fl.log($1)", "Writes the value on the console."),
             Method("Console", "error", OpLog + 1, "Void", [P("value", "Any")], "$fl.error($1)", "Writes the value on the console as an error.")

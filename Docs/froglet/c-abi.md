@@ -410,7 +410,9 @@ that owns the page ABI.
 
 std.dom's history is `op` 200 (the global `history`) and 201 (`location`), then History's `pushState` 202 and
 `replaceState` 203 (`text` the state, `text2` the address), `back` 204, `length` 205, `state` 206 (`has_text` false for
-null), Location's `pathname` 207, `search` 208, `hash` 209, `href` 210, and Event's `state` 211 (DomApi.OpHistory).
+null), Location's `pathname` 207, `search` 208, `hash` 209, `href` 210, Event's `state` 211, Location's `hash` set
+212 (`text` the fragment), Event's `oldURL` 213 and `newURL` 214 (a hashchange's addresses, "" for another event)
+(DomApi.OpHistory).
 LilyFrame's host answers them (dom.rs: steps bounded, another origin refused); a host without a history answers
 them with a refusal; the web build calls the browser's.
 
