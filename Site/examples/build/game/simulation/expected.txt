@@ -1,3 +1,0 @@
-after catches and hit: phase=playing score=30 combo=0 lives=2
-after lethal hits: phase=game-over lives=0
-after restart: phase=playing score=0 lives=3

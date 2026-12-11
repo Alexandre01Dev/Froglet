@@ -135,11 +135,9 @@ export fun App(): Node {
 
         <Planned>
             <ul>
-                <li>A preview surface: a third sandboxed frame showing a page drawn by LilyFrame, or a WebGL2 canvas,
+                <li>A preview surface: a third sandboxed frame showing a WebGL2 canvas,
                     with events beyond text (<code>froglet-embed/2</code>), runs of several files, and runs as one
                     types.</li>
-                <li>A runnable-example component on frogpkg that depends on LilyFrame, for other sites; its name and
-                    how a LilyFrame preview runs in a browser are open.</li>
                 <li>Running an example without the compiler: compiled at publish time through the C backend and
                     Emscripten into a few kilobytes of WebAssembly. It waits for the C backend's coverage and for
                     value tracing in the C runtime (<Xref page="backends/wasm">WebAssembly</Xref>).</li>

@@ -8,7 +8,7 @@ export fun App(): Node {
             <code>await future</code> suspends the function it is in until the Future completes, then gives its value,
             or throws its error where the <code>await</code> stands. Futures, async functions and the scheduler are
             in <Xref page="reference/concurrency/async">async functions and futures</Xref>; a tour is
-            in <Xref page="book/ch15-01-async">Async</Xref>.
+            in <Xref page="book/22-async">Async</Xref>.
         </p>
         <Code text={"awaitExpr    = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\npostfixNoTry = primary { call | \".\" IDENT | \"?.\" IDENT | \"[\" expression \"]\" | slice } ;   (* stops before a ? *)\nforAwait     = \"for\" 'await' \"(\" IDENT \"in\" expression \")\" block ;"}/>
 

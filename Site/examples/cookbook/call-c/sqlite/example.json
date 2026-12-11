@@ -1,1 +1,0 @@
-{ "id": "cookbook/call-c/sqlite", "run": false, "reason": "needs the SQLite library of the machine (libsqlite3 on Linux and macOS); the output shown is a run of frog run on Windows, with the library named winsqlite3, the copy Windows ships" }

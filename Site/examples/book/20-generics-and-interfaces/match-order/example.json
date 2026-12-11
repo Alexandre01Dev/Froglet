@@ -1,0 +1,1 @@
+{ "id": "book/20-generics-and-interfaces/match-order", "expectCodes": ["FLET1255"], "expectExit": 1 }

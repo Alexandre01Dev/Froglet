@@ -29,7 +29,23 @@ public enum FrogTemplateKind
 /// <param name="Path">Relative path with <c>/</c> separators.</param>
 /// <param name="Content">The text, with LF line endings and a final newline.</param>
 /// <param name="Description">A few words the CLI prints next to the file once the project is created.</param>
-public sealed record FrogTemplateFile(string Path, string Content, string Description);
+public sealed record FrogTemplateFile(string Path, string Content, string Description)
+{
+    private readonly string _content = WithLfEndings(Content);
+
+    /// <summary>
+    /// The text, with LF line endings and a final newline. The templates are raw string literals, which take the
+    /// line endings of the source checkout: CRLF on Windows under <c>core.autocrlf</c>. They are turned back into
+    /// LF here, so <c>frog new</c> writes the same bytes on every platform.
+    /// </summary>
+    public string Content
+    {
+        get => _content;
+        init => _content = WithLfEndings(value);
+    }
+
+    private static string WithLfEndings(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
+}
 
 /// <summary>
 /// The project templates. Each one with code compiles without a diagnostic, runs with <c>frog run</c> and passes

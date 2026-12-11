@@ -1,0 +1,11 @@
+title: Lily pond depth: 1.5
+second frog: Hyla pump on: true
+missing: true
+{"title":"Lily pond","depth":1.5,"keeper":{"name":"Kassina","frogs":["Pipa","Hyla","Rana"]},"pump":{"on":true,"litres":1500}}
+[pump]
+on = true
+litres = 1500
+same after JSON: true
+xml: pond lily 2
+Ok(frogs = 3)
+1:9: expected a value

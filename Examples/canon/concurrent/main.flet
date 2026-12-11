@@ -1,0 +1,48 @@
+/// Three pond surveys run together: all of them, the fastest one, a few at a time, one with a deadline, and a flaky
+/// one retried. Futures and async functions run on the VM and the IL tier; the C backend does not compile them yet
+/// (example.json: tiers vm and il).
+
+import canon.concurrent.{all, first, settleAll, mapLimited, retry, withTimeout, Winner, ConcurrentError,
+    describeError, describeDuration};
+
+/// A survey that takes `milliseconds` and counts `frogs`; a negative count is a failed survey.
+async fun survey(pond: String, milliseconds: Int, frogs: Int): Int {
+    Any seconds = Float(milliseconds) / 1000.0;
+    Duration wait = seconds;
+    await sleep(wait);
+    if (frogs < 0) {
+        throw Error("SURVEY", "${pond}: the net tore");
+    }
+    return frogs;
+}
+
+async fun flaky(attempt: Int): Result<Int, String> {
+    return if (attempt >= 2) Ok(7) else Err("try ${attempt}: too muddy");
+}
+
+async fun report(): Int {
+    print("all:", await all([survey("lily", 20, 12), survey("reed", 5, 30), survey("moss", 10, 18)]));
+    match (await first([survey("far", 200, 1), survey("near", 5, 2)])) {
+        Ok(winner) => print("first:", winner.index, winner.value),
+        Err(error) => print(describeError(error))
+    }
+    List<Result<Int, ConcurrentError>> outcomes = await settleAll([survey("lily", 5, 3), survey("bog", 5, -1)]);
+    for (outcome in outcomes) {
+        match (outcome) {
+            Ok(frogs) => print("settled: ok", frogs),
+            Err(error) => print("settled:", describeError(error))
+        }
+    }
+    print("two at a time:", await mapLimited([3, 1, 2], 2, fun(n: Int): Future<Int> { return survey("p${n}", n * 5, n * 10); }));
+    match (await withTimeout(survey("deep", 500, 9), 20ms)) {
+        Ok(frogs) => print("deep:", frogs),
+        Err(error) => print("deep:", describeError(error))
+    }
+    print("retry:", await retry(3, 1ms, fun(n: Int): Future<Result<Int, String>> { return flaky(n); }));
+    print("waited:", describeDuration(1500ms));
+    return 0;
+}
+
+fun main() {
+    report().then(fun(done: Result<Int, Error>) {});
+}

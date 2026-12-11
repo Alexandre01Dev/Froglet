@@ -171,7 +171,7 @@ internal sealed partial class BytecodeCompiler
                 return ResolveReferencePath(member.Receiver, resolveName)?.Append(
                     new RefFieldSelector(member.NameToken.Text),
                     SourceTextOf(member));
-            case IndexExpressionSyntax index:
+            case IndexExpressionSyntax { IsSafe: false } index:
                 return ResolveReferencePath(index.Receiver, resolveName)?.Append(
                     new RefIndexSelector(GetConstantIndex(index.Index), SourceTextOf(index.Index)),
                     SourceTextOf(index));

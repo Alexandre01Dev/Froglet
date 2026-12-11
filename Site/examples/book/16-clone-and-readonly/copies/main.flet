@@ -1,0 +1,19 @@
+class Frog {
+    var name: String
+    var jumps: List<Int> = []
+    init(name: String) {
+        this.name = name;
+    }
+}
+
+var kero = Frog("Kero");
+kero.jumps.add(12);
+
+var twin = kero.clone();
+twin.name = "Twin";
+twin.jumps.add(99);
+print(kero.name, kero.jumps);
+
+var apart = kero.deepClone();
+apart.jumps.add(7);
+print(kero.jumps, apart.jumps);

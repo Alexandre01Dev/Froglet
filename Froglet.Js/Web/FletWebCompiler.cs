@@ -34,7 +34,7 @@ namespace Froglet.Js.Web;
 /// than List and Map.
 /// </para>
 /// </remarks>
-public static class FletWebCompiler
+public static partial class FletWebCompiler
 {
     /// <summary>The host a web build compiles with: std exposed globally, std.platform for the web.</summary>
     public static FletHost CreateHost() => CreateHost([]);
@@ -59,16 +59,26 @@ public static class FletWebCompiler
     }
 
     /// <summary>
-    /// Compiles the file at <paramref name="path"/>, or its <c>.web.flet</c> variant when there is one beside it.
+    /// Compiles the file at <paramref name="path"/>, or its <c>.web.flet</c> variant when there is one beside it. With
+    /// <paramref name="dev"/>, a dev build: every function, record and enum of the program and the whole runtime are
+    /// kept, and the evaluation console's agent is added (froglet-dev.js, <see cref="FletWebEvalSession"/>). A
+    /// production build has none of it.
     /// </summary>
-    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null)
+    public static FletWebCompilationResult CompileFile(string path, FletHost? host = null, string? entryFunction = null,
+        bool dev = false)
     {
         string resolved = FletBuildTargets.ResolveSourceFile(Path.GetFullPath(path), FletBuildTarget.Web);
-        return CompileSource(File.ReadAllText(resolved), resolved, host);
+        return CompileSource(File.ReadAllText(resolved), resolved, host, entryFunction, dev);
     }
 
-    /// <summary>Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from.</summary>
-    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null)
+    /// <summary>
+    /// Compiles Froglet source; <paramref name="filePath"/> is where includes are resolved from. The module's top-level
+    /// code runs when it loads, then <paramref name="entryFunction"/> when one is named, as frog run --entry does on
+    /// the virtual machine, IL and native: a function called main is not called otherwise. <paramref name="dev"/>: see
+    /// <see cref="CompileFile"/>.
+    /// </summary>
+    public static FletWebCompilationResult CompileSource(string source, string filePath = "<memory>", FletHost? host = null,
+        string? entryFunction = null, bool dev = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         host ??= CreateHost();
@@ -76,7 +86,8 @@ public static class FletWebCompiler
         FletCompilationResult compiled = compilation.Compile(host);
         if (!compiled.IsSuccess)
             return new FletWebCompilationResult(null, compiled.Diagnostics, [], filePath);
-        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree).Emit(compiled.Diagnostics);
+        FletWebCompilationResult emitted = new Emitter(compiled.Module!, host, compilation.SyntaxTree, entryFunction)
+            { Dev = dev }.Emit(compiled.Diagnostics);
         return new FletWebCompilationResult(emitted.JavaScript, emitted.Diagnostics, emitted.Exports, emitted.SourcePath)
         {
             StringConstants = emitted.StringConstants,
@@ -87,9 +98,12 @@ public static class FletWebCompiler
         };
     }
 
-    private sealed class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree)
+    private sealed partial class Emitter(BytecodeModule module, FletHost host, SyntaxTree tree, string? entryFunction = null)
     {
         private readonly List<Diagnostic> _diagnostics = [];
+
+        /// <summary>A dev build: see <see cref="CompileFile"/>.</summary>
+        public bool Dev { get; init; }
 
         public FletWebCompilationResult Emit(IReadOnlyList<Diagnostic> compilerDiagnostics)
         {
@@ -115,12 +129,19 @@ public static class FletWebCompiler
             HashSet<int> reachable = lowered.CollectReachableFunctionIds(initializer);
             foreach ((_, int id) in exports)
                 reachable.UnionWith(lowered.CollectReachableFunctionIds(id));
+            // A dev build keeps every function an expression typed in the console could call; one the production build
+            // would not reach is left out quietly when the web build cannot take it.
+            HashSet<int> needed = [.. reachable];
+            if (Dev)
+                reachable.UnionWith(DevFunctionIds());
 
             Dictionary<int, TypedFunction> typed = [];
             foreach (int id in reachable.Order())
             {
                 if (!functionLowerer.TryLower(module.Functions[id], out TypedFunction? function, out FletIlFallbackReason? reason))
                 {
+                    if (!needed.Contains(id))
+                        continue;
                     FletFunction source = module.Functions[id];
                     Instruction at = module.Instructions[source.EntryPoint];
                     Report("FLETJS010", $"Function '{source.Name}' could not be typed for the web build: {reason}",
@@ -158,7 +179,9 @@ public static class FletWebCompiler
             }
             foreach ((int id, TypedFunction function) in typed.OrderBy(entry => entry.Key))
             {
-                string? body = EmitBody(context, function, function.Function.EntryPoint, function.EndPoint, topLevel: false);
+                string? body = Dev && !needed.Contains(id)
+                    ? EmitDevBody(context, function)
+                    : EmitBody(context, function, function.Function.EntryPoint, function.EndPoint, topLevel: false);
                 if (body is null)
                     continue;
                 functions.Append("function ").Append(JsFunctionEmitter.FunctionName(id)).Append('(');
@@ -189,15 +212,20 @@ public static class FletWebCompiler
             string classes = ClassDefinitions(context, typed);
             if (HasErrors)
                 return Failed();
+            bool usesDom = context.Needs.Contains("fl");
+            if (Dev)
+                AddDevDefinitions(context);
 
             StringBuilder output = new();
             output.Append("// Generated by frog build --target web from ").Append(Path.GetFileName(tree.Text.FilePath))
                 .Append(". Do not edit.\n");
-            output.Append(JsRuntimeLibrary.Link(context.Needs));
+            output.Append(JsRuntimeLibrary.Link(Dev ? JsRuntimeLibrary.Names : context.Needs));
             foreach (int record in context.Records)
             {
                 output.Append("const R").Append(record.ToString(CultureInfo.InvariantCulture)).Append("={n:")
-                    .Append(JsText.Quote(module.GetDisplayTypeName(module.Records[record].Name))).Append("};\n");
+                    .Append(JsText.Quote(module.GetDisplayTypeName(module.Records[record].Name)))
+                    .Append(Dev ? DevFieldNames(module.Records[record].Fields.Select(field => field.Name)) : "")
+                    .Append("};\n");
             }
             foreach (int enumeration in context.Enums)
             {
@@ -218,18 +246,35 @@ public static class FletWebCompiler
             output.Append(computeBridge);
             output.Append(classes);
             output.Append(wrappers);
+            if (Dev)
+                output.Append(DevAgent(context, usesDom));
             if (!string.IsNullOrWhiteSpace(topLevel))
                 output.Append("{\n").Append(topLevel).Append("}\n");
+            if (entryFunction is not null)
+            {
+                int entry = module.Functions.ToList().FindIndex(function => function.Name == entryFunction);
+                if (entry < 0 || !typed.ContainsKey(entry) || module.Functions[entry].ParameterCount != 0 ||
+                    module.Functions[entry].Captures.Count != 0)
+                {
+                    Report("FLETJS002", $"--entry names '{entryFunction}', which is not a function of this module " +
+                        "that takes no parameters.", 0, 0);
+                    return Failed();
+                }
+                output.Append(JsFunctionEmitter.FunctionName(entry)).Append("();\n");
+            }
             // A page's script (std.dom) hands the page runtime its table of listeners: the host's messages reach the
             // script's onMessage listener through it (froglet-page.js).
-            if (context.Needs.Contains("fl"))
+            if (usesDom)
                 exportList.Add("$fl as __froglet");
+            // A dev build hands the module that replaces it on a hot reload its way in (froglet-dev.js).
+            if (Dev)
+                exportList.Add("$dhot as __froglet_dev");
             output.Append("export{").Append(string.Join(',', exportList)).Append("};\n");
 
             string[] strings = module.Constants.Where(constant => constant.Kind == FletValueKind.String)
                 .Select(constant => constant.AsString()).Distinct(StringComparer.Ordinal).ToArray();
             return new FletWebCompilationResult(output.ToString(), _diagnostics, exports.Select(export => export.Name).ToArray(),
-                tree.Text.FilePath) { StringConstants = strings, UsesDom = context.Needs.Contains("fl") };
+                tree.Text.FilePath) { StringConstants = strings, UsesDom = usesDom };
         }
 
         /// <summary>
@@ -276,7 +321,9 @@ public static class FletWebCompiler
                     .Append("={n:").Append(JsText.Quote(module.GetDisplayTypeName(definition.Name)))
                     .Append(",a:new Set([").Append(string.Join(',', names.Select(JsText.Quote))).Append("])")
                     .Append(",f:()=>[").Append(string.Join(',', defaults)).Append(']')
-                    .Append(",m:{").Append(string.Join(',', methods)).Append("}};\n");
+                    .Append(definition.IsStruct ? ",s:true" : "")
+                    .Append(",m:{").Append(string.Join(',', methods)).Append('}')
+                    .Append(Dev ? DevFieldNames(definition.Fields.Select(field => field.Name)) : "").Append("};\n");
             }
             return output.ToString();
         }

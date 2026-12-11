@@ -1,4 +1,0 @@
-var runners: List<String> = ["Mo", "Lin", "Kat"]
-for (i in 0..runners.length) {
-    print("Place ${i + 1}: ${runners[i]}")
-}

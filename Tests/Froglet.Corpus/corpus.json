@@ -807,6 +807,38 @@
       "il": "fallback:FLETIL1407"
     },
     {
+      "id": "copy-clone-classes",
+      "path": "programs/copy-clone-classes.flet",
+      "entry": "script",
+      "expected": "expected/copy-clone-classes.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
+    },
+    {
+      "id": "copy-clone-collections",
+      "path": "programs/copy-clone-collections.flet",
+      "entry": "script",
+      "expected": "expected/copy-clone-collections.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
+    },
+    {
+      "id": "copy-deepclone-cycle",
+      "path": "programs/copy-deepclone-cycle.flet",
+      "entry": "script",
+      "expected": "expected/copy-deepclone-cycle.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
+    },
+    {
+      "id": "copy-read-views",
+      "path": "programs/copy-read-views.flet",
+      "entry": "script",
+      "expected": "expected/copy-read-views.out",
+      "source": "Docs/froglet/copy-control.md",
+      "il": "match"
+    },
+    {
       "id": "async-await",
       "path": "programs/async-await.flet",
       "entry": "script",
@@ -943,6 +975,22 @@
       "source": "Docs/froglet/iterators.md",
       "il": "match",
       "expectedErrorCode": "FLET2504"
+    },
+    {
+      "id": "structs-value-copy",
+      "path": "programs/structs-value-copy.flet",
+      "entry": "script",
+      "expected": "expected/structs-value-copy.out",
+      "source": "FROGLET_SPEC.md (backend parity: a struct is a value)",
+      "il": "match"
+    },
+    {
+      "id": "store-accessor-typed-places",
+      "path": "programs/store-accessor-typed-places.flet",
+      "entry": "script",
+      "expected": "expected/store-accessor-typed-places.out",
+      "source": "Kassina settings.fletx:216 (FLETC1512, a store's Float through toFixed into a Map<String, String>)",
+      "il": "match"
     }
   ]
 }

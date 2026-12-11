@@ -1,0 +1,55 @@
+// Read<T> and readonly: deep read-only views, erased at run time (Docs/froglet/copy-control.md).
+class Arme {
+    var nom: String = "";
+    var degats: Int = 1;
+    init(n: String, d: Int) { this.nom = n; this.degats = d; }
+    fun puissance(): Int { return this.degats * 2; }
+    fun aiguiser() { this.degats = this.degats + 1; }
+}
+
+class Entite {
+    var nom: String = "heros";
+    var armes: List<Arme> = [];
+    var stock: Map<String, Int> = {};
+    fun total(): Int {
+        var somme = 0;
+        for (a in this.armes) { somme = somme + a.puissance(); }
+        return somme;
+    }
+    fun meilleure(): Arme? {
+        if (this.armes.length == 0) { return null; }
+        return this.armes[0];
+    }
+}
+
+fun afficher(readonly e: Entite): String {
+    var texte = e.nom + ":";
+    for (a in e.armes) { texte = texte + " " + a.nom + "=" + str(a.puissance()); }
+    return texte + " total " + str(e.total());
+}
+
+fun compter(stock: Read<Map<String, Int>>): Int {
+    var n = 0;
+    for (cle, valeur in stock) { n = n + valeur; }
+    return n;
+}
+
+fun copieDe(readonly e: Entite): Entite {
+    var c = e.deepClone();
+    c.nom = "copie";
+    return c;
+}
+
+var e = Entite();
+e.armes.add(Arme("epee", 3));
+e.armes.add(Arme("arc", 2));
+e.stock["fleches"] = 10;
+print(afficher(e));
+print(compter(e.stock));
+Read<Entite> vue = e;
+print(vue.armes.length, vue.meilleure()?.nom ?? "aucune");
+e.armes[0].aiguiser();
+print(vue.armes[0].degats);
+var autre = copieDe(e);
+autre.armes[0].aiguiser();
+print(e.armes[0].degats, autre.armes[0].degats, autre.nom, e.nom);

@@ -1,0 +1,61 @@
+/// pond — a command with two sub-commands, `count` and `feed`, parsed by canon.cli.
+///
+/// A real program parses `canon.process.args()` once; this one parses five command lines in a row, to show what
+/// each gives: values, defaults, repeated options, the rest of the words, a usage error and the generated help.
+
+import canon.cli.{Cli, Matches, CliError, describeError, isHelp};
+import canon.text.{join, lines};
+
+fun command(): Cli {
+    var count = Cli("count", "counts the frogs of a pond");
+    count.flag("all", "a", "count the tadpoles too");
+    count.option("pond", "p", "which pond", "NAME", "lily");
+    count.repeated("skip", "s", "a species not to count", "SPECIES");
+
+    var feed = Cli("feed", "feeds the frogs");
+    feed.option("flies", "f", "how many flies", "N", "10");
+    feed.restOf("names", "the frogs to feed", true);
+
+    var pond = Cli("pond", "looks after a pond");
+    pond.flag("verbose", "v", "say more");
+    pond.command(count);
+    pond.command(feed);
+    pond.requireCommand();
+    return pond;
+}
+
+fun show(found: Matches): String {
+    String sub = found.command() ?? "";
+    Matches inner = found.commandArgs();
+    if (sub == "count") {
+        return "count pond=" + (inner.value("pond") ?? "?") + " all=" + str(inner.flag("all")) +
+            " skip=[" + join(inner.allValues("skip"), ",") + "] verbose=" + str(found.flag("verbose"));
+    }
+    String flies = match (inner.intValue("flies", 10)) {
+        Ok(n) => str(n),
+        Err(error) => "(" + describeError(error) + ")"
+    };
+    return "feed flies=" + flies + " names=[" + join(inner.rest("names"), ",") + "]";
+}
+
+fun main() {
+    List<List<String>> commandLines = [
+        ["count"],
+        ["-v", "count", "--pond=reed", "-a", "-s", "newt", "--skip", "toad"],
+        ["feed", "-f", "3", "--", "Pipa", "-Kassina-"],
+        ["feed", "--flies"],
+        ["--help"]
+    ];
+    for (words in commandLines) {
+        print("$ pond " + join(words, " "));
+        match (command().parse(words)) {
+            Ok(found) => print(show(found)),
+            Err(error) => {
+                // The help is the first lines only here; a program prints it all and exits with 0, or exits with 2
+                // after a usage error.
+                List<String> text = lines(describeError(error));
+                print((if (isHelp(error)) "help: " else "error: ") + text[0]);
+            }
+        }
+    }
+}

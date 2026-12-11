@@ -1,0 +1,1 @@
+{"id":"notes/flow/no-string-loop","expectExit":1,"expectCodes":["FLET1219"]}

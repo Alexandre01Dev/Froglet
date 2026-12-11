@@ -1,0 +1,91 @@
+// covers: examples.basics
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/expressions"]}>
+        <p>
+            Froglet has <code>if</code>, <code>while</code> and <code>for</code>. Conditions are always in
+            parentheses, and bodies are always blocks in braces.
+        </p>
+
+        <h2>if and else</h2>
+        <Example id="notes/flow/if-else"/>
+        <p>
+            An <code>else if</code> chain tests its conditions in order and runs the first block whose condition
+            holds. The Reference page on <Xref page="reference/statements/if">if</Xref> has the whole form.
+        </p>
+
+        <h2>What counts as true</h2>
+        <Example id="notes/flow/truthiness"/>
+        <p>
+            In the default gradual edition, a condition may be any value: false, null, 0, 0.0, the empty string,
+            the empty list and the empty map count as false, and every other value as true.
+        </p>
+
+        <h2>while</h2>
+        <Example id="notes/flow/while"/>
+        <p>
+            The condition is tested before each turn, so the body may not run at all.
+        </p>
+
+        <h2>for over a collection</h2>
+        <Example id="notes/flow/for-list-and-map"/>
+        <p>
+            A <code>for</code> walks a List, a Map, a Set or a Deque. Over a map it gives the keys, in the order
+            they were added.
+        </p>
+
+        <h2>for over a range</h2>
+        <Example id="notes/flow/ranges"/>
+        <p>
+            The range <code>a..b</code> starts at <code>a</code> and stops before <code>b</code>. A step may be
+            negative to count down; a range whose end is already reached runs no turn. The Reference page
+            on <Xref page="reference/statements/loops">loops</Xref> lists every form.
+        </p>
+        <Example id="notes/flow/bounds-once"/>
+        <p>
+            The bounds and the step are evaluated once, before the first turn: changing a variable used in them
+            does not change the loop.
+        </p>
+
+        <h2>break and continue</h2>
+        <Example id="notes/flow/break-continue"/>
+        <p>
+            The statement <code>continue</code> goes to the next turn, and <code>break</code> leaves the loop.
+        </p>
+        <Example id="notes/flow/nested-break"/>
+        <p>
+            There are no labels: <code>break</code> leaves the innermost loop only.
+        </p>
+
+        <h2>A fresh variable each turn</h2>
+        <Example id="notes/flow/fresh-loop-variable"/>
+        <p>
+            Each turn has its own loop variable, so each function created in the loop keeps the value of its own
+            turn.
+        </p>
+
+        <h2>Strings are not collections</h2>
+        <Example id="notes/flow/no-string-loop"/>
+        <p>
+            A String cannot be walked by a <code>for</code>. Loop over the indexes and read each character with
+            the method <code>substring</code>.
+        </p>
+
+        <h2>The repository's examples</h2>
+        <Example id="notes/flow/control-flow-file"/>
+        <p>
+            This is the program <code>Examples/Froglet/control_flow.flet</code> of Froglet's repository. Beside
+            it, the program <code>functions.flet</code> shows recursion and two functions calling each other
+            (<Xref page="notes/functions">Functions</Xref>), the program <code>classes.flet</code> a class
+            with a constructor and a method (<Xref page="notes/classes">Classes</Xref>), and the
+            program <code>collections.flet</code> lists, slices and maps
+            (<Xref page="notes/collections">Collections</Xref>).
+        </p>
+
+        <p>
+            More: <Xref page="book/05-deciding-and-repeating">Control flow</Xref> in the Book; <Xref page="reference/statements/if">if</Xref> and <Xref page="reference/statements/loops">Loops</Xref> in the Reference.
+        </p>
+    </Page>;
+}

@@ -2269,9 +2269,16 @@ internal sealed partial class TypedBytecodeLowerer(
             .Where(candidate => candidate.Kind == kind);
         if (receiverType.DynamicTypeName is string receiverName && receiverName != FletTypeFacts.Any)
         {
+            // A numeric receiver arrives by its canonical name (Float64, Int64, TryPopNativeReceiver) while its
+            // members are declared on the name written in source (Float, Int): both are one numeric type. Without
+            // this `x.toFixed(2)` was an Any, which the C backend refuses to store into a Map<String, String>.
+            string runtimeName = FletTypeFacts.GetRuntimeTypeName(receiverName);
+            FletTypeFacts.TryGetNumericType(runtimeName, out FletNumericType? receiverNumeric);
             candidates = candidates.Where(candidate =>
-                string.Equals(candidate.TypeName, FletTypeFacts.GetRuntimeTypeName(receiverName),
-                    StringComparison.Ordinal));
+                string.Equals(candidate.TypeName, runtimeName, StringComparison.Ordinal) ||
+                (receiverNumeric is not null &&
+                 FletTypeFacts.TryGetNumericType(candidate.TypeName, out FletNumericType? candidateNumeric) &&
+                 candidateNumeric == receiverNumeric));
         }
         string?[] returnTypes = candidates.Select(candidate => candidate.ReturnTypeName).Distinct().ToArray();
         return returnTypes.Length == 1 && TryMapType(returnTypes[0], out IlValueType returnType)

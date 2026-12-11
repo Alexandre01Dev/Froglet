@@ -1,0 +1,1 @@
+{ "id": "book/14-shared-or-copied/ref-alias-twice", "expectCodes": ["FLET1232"], "expectExit": 1 }

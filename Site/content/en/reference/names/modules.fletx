@@ -9,7 +9,7 @@ export fun App(): Node {
             with <code>import</code> or <code>include</code>, and sees only what that file exports. The graph is
             resolved and linked into one module when the program compiles: no name is looked up while it runs.
             What <code>export</code> may mark is in <Xref page="reference/items/visibility">Visibility</Xref>; the
-            Book's chapter <Xref page="book/ch07-01-modules">Modules</Xref> walks through a project.
+            Book's chapter <Xref page="book/19-modules-and-projects">Modules</Xref> walks through a project.
         </p>
         <Code text={"importDecl  = \"import\" modulePath \".\" ( identifier | \"{\" identifier { \",\" identifier } \"}\" | \"*\" ) ;\nincludeDecl = \"include\" ( modulePath | stringLiteral ) [ \"as\" identifier ] ;\nexcludeDecl = \"exclude\" modulePath ;\nuseDecl     = \"use\" modulePath ;\nmodulePath  = identifier { \".\" identifier } ;"}/>
 
@@ -110,7 +110,7 @@ export fun App(): Node {
             <li><code>include "path" as alias</code> names a file by its path relative to the including file. A <code>.flet</code> file
                 is a source module like any other.</li>
             <li>Other extensions are read by a source module provider the host registers: <code>frog</code> has one
-                for <code>.moss</code> style sheets (<Xref page="ui/moss">MOSS</Xref>) and one
+                for <code>.moss</code> style sheets (MOSS) and one
                 for <code>.dlg</code> dialogue files. Such a module is a set of constants, or Froglet source the
                 provider generates, read through its alias. An extension no provider claims
                 is <Diag code="FLET1280"/>; a provider's module needs an alias (<Diag code="FLET1281"/>).</li>
@@ -128,8 +128,8 @@ export fun App(): Node {
             <li>Modules a host serves or generates (<code>std.sync</code>, a <code>routes</code> module), and
                 providers for other file kinds, in <Xref page="ffi/embedding">Embedding Froglet</Xref>.</li>
             <li>The manifest's list of auto-included modules: <Xref page="tools/manifest/directives">Manifest directives</Xref>.</li>
-            <li><code>.fletx</code> files, and files kept for one build target (<code>name.web.fletx</code>): <Xref page="ui/fletx">FletX</Xref>.</li>
-            <li>Style sheets included with <code>{"include \"x.moss\" as s"}</code>: <Xref page="ui/moss">MOSS</Xref>.</li>
+            <li><code>.fletx</code> files, and files kept for one build target (<code>name.web.fletx</code>): FletX.</li>
+            <li>Style sheets included with <code>{"include \"x.moss\" as s"}</code>: MOSS.</li>
         </ul>
 
         <h2>Tiers</h2>

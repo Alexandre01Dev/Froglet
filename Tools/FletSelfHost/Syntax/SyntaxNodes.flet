@@ -881,6 +881,10 @@ export class TypeReferenceSyntax extends SyntaxNode {
 }
 
 export class ParameterSyntax extends SyntaxNode {
+    /// The contextual `clone` before the name (`clone e: Entite`): the function receives its own shallow copy.
+    var cloneKeyword: SyntaxToken?;
+    /// The `readonly` before the name, sugar for `e: Read<Entite>`: the parser has already wrapped the type.
+    var readonlyKeyword: SyntaxToken?;
     var identifier: SyntaxToken;
     var refKeyword: SyntaxToken?;
     var colonToken: SyntaxToken?;
@@ -895,7 +899,9 @@ export class ParameterSyntax extends SyntaxNode {
     /// The constant default value expression (`b: Int = 2`), or null for a required parameter.
     var defaultValue: ExpressionSyntax?;
 
-    init(identifier: SyntaxToken, colonToken: SyntaxToken? = null, type: TypeReferenceSyntax? = null, refKeyword: SyntaxToken? = null, equalsToken: SyntaxToken? = null, defaultValue: ExpressionSyntax? = null, countKeyword: SyntaxToken? = null, countType: TypeReferenceSyntax? = null) {
+    init(identifier: SyntaxToken, colonToken: SyntaxToken? = null, type: TypeReferenceSyntax? = null, refKeyword: SyntaxToken? = null, equalsToken: SyntaxToken? = null, defaultValue: ExpressionSyntax? = null, countKeyword: SyntaxToken? = null, countType: TypeReferenceSyntax? = null, cloneKeyword: SyntaxToken? = null, readonlyKeyword: SyntaxToken? = null) {
+        this.cloneKeyword = cloneKeyword;
+        this.readonlyKeyword = readonlyKeyword;
         this.identifier = identifier;
         this.colonToken = colonToken;
         this.type = type;
@@ -910,13 +916,26 @@ export class ParameterSyntax extends SyntaxNode {
 
     fun isReference(): Bool { return this.refKeyword != null; }
     fun hasDefault(): Bool { return this.defaultValue != null; }
+    fun isClone(): Bool { return this.cloneKeyword != null; }
+    fun isReadonly(): Bool { return this.readonlyKeyword != null; }
+
+    fun firstStart(): Int {
+        Int start = this.identifier.span().start;
+        Int r = tokenStart(this.refKeyword) ?? start;
+        if (r < start) { start = r; }
+        Int c = tokenStart(this.cloneKeyword) ?? start;
+        if (c < start) { start = c; }
+        Int o = tokenStart(this.readonlyKeyword) ?? start;
+        if (o < start) { start = o; }
+        return start;
+    }
 
     override fun span(): TextSpan {
-        return TextSpan.fromBounds(tokenStart(this.refKeyword) ?? this.identifier.span().start, nodeEnd(this.defaultValue) ?? nodeEnd(this.countType) ?? nodeEnd(this.type) ?? this.identifier.span().end());
+        return TextSpan.fromBounds(this.firstStart(), nodeEnd(this.defaultValue) ?? nodeEnd(this.countType) ?? nodeEnd(this.type) ?? this.identifier.span().end());
     }
 
     override fun properties(): List<SyntaxProperty> {
-        return [property("Identifier", this.identifier), property("RefKeyword", this.refKeyword), property("IsReference", this.isReference()), property("ColonToken", this.colonToken), property("Type", this.type), property("CountKeyword", this.countKeyword), property("CountType", this.countType), property("EqualsToken", this.equalsToken), property("DefaultValue", this.defaultValue), property("HasDefault", this.hasDefault())];
+        return [property("CloneKeyword", this.cloneKeyword), property("IsClone", this.isClone()), property("ReadonlyKeyword", this.readonlyKeyword), property("IsReadonly", this.isReadonly()), property("Identifier", this.identifier), property("RefKeyword", this.refKeyword), property("IsReference", this.isReference()), property("ColonToken", this.colonToken), property("Type", this.type), property("CountKeyword", this.countKeyword), property("CountType", this.countType), property("EqualsToken", this.equalsToken), property("DefaultValue", this.defaultValue), property("HasDefault", this.hasDefault())];
     }
 }
 
@@ -1479,8 +1498,10 @@ export class IndexExpressionSyntax extends ExpressionSyntax {
         return TextSpan.fromBounds(this.receiver.span().start, this.closeBracketToken.span().end());
     }
 
+    fun isSafe(): Bool { return this.openBracketToken.kind == SyntaxKind.QuestionOpenBracketToken; }
+
     override fun properties(): List<SyntaxProperty> {
-        return [property("Receiver", this.receiver), property("OpenBracketToken", this.openBracketToken), property("Index", this.index), property("CloseBracketToken", this.closeBracketToken)];
+        return [property("Receiver", this.receiver), property("OpenBracketToken", this.openBracketToken), property("IsSafe", this.isSafe()), property("Index", this.index), property("CloseBracketToken", this.closeBracketToken)];
     }
 }
 

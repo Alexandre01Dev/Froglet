@@ -40,6 +40,9 @@ public sealed record Declaration(
     /// arm's type pattern lives in its arm, and an <c>is</c> binding in the branch its condition guards.
     /// </summary>
     public TextSpan? VisibleWithin { get; init; }
+
+    /// <summary>Whether this declaration is preceded by <c>export</c>.</summary>
+    public bool IsExported { get; init; }
 }
 
 /// <summary>
@@ -101,6 +104,21 @@ public static class DeclarationIndex
 
         foreach (SyntaxNode child in node.GetChildren())
         {
+            if (child is ExportDeclarationSyntax exportDeclaration)
+            {
+                Declaration? exported = Describe(exportDeclaration.Declaration);
+                if (exported is not null)
+                {
+                    declarations.Add(exported with { IsExported = true });
+                }
+                else
+                {
+                    foreach (Declaration inner in Collect(exportDeclaration.Declaration))
+                        declarations.Add(inner with { IsExported = true });
+                }
+                continue;
+            }
+
             // Bindings a pattern, type test, or for-in loop introduces, visible only in their body/scope.
             declarations.AddRange(DescribeNarrowingBindings(child));
             declarations.AddRange(DescribeLoopBindings(child));

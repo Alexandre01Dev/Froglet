@@ -637,7 +637,7 @@ public sealed class CBackendObjectTests
     {
         // Two objects holding each other through the maps in their fields, and a map holding itself: maps
         // are on the cyclic partition once they can hold an object or any value.
-        (string answer, string counters) = Run("""
+        (string answer, string? counters) = Run("""
             class Node {
                 var value: Int = 0;
                 var children: Map<String, Node>? = null;
@@ -665,8 +665,7 @@ public sealed class CBackendObjectTests
             }
             """, 6000);
         Assert.Equal("ok 18009000", answer);
-        Assert.Contains("live=0", counters);
-        Assert.DoesNotContain("collections=0", counters);
+        AssertCyclesReclaimed(counters);
     }
 
     [Theory]
@@ -777,7 +776,7 @@ public sealed class CBackendObjectTests
     {
         // The cycle the collector exists for: each object is the only thing holding the other once the
         // locals let go, so reference counting alone would leave both alive for ever.
-        (string answer, string counters) = Run("""
+        (string answer, string? counters) = Run("""
             class Node {
                 var value: Int = 0;
                 var next: Node? = null;
@@ -798,8 +797,7 @@ public sealed class CBackendObjectTests
             }
             """, 10000);
         Assert.Equal("ok 49995000", answer);
-        Assert.Contains("live=0", counters);
-        Assert.DoesNotContain("collections=0", counters);
+        AssertCyclesReclaimed(counters);
     }
 
     [Fact]
@@ -807,7 +805,7 @@ public sealed class CBackendObjectTests
     {
         // A recursive local function is a closure whose captured cell holds the closure: a cycle through a
         // capture cell, the third member of the cyclic partition.
-        (string answer, string counters) = Run("""
+        (string answer, string? counters) = Run("""
             fun depth(n: Int): Int {
                 fun countdown(k: Int): Int {
                     if (k <= 0) { return 0; }
@@ -826,8 +824,7 @@ public sealed class CBackendObjectTests
             }
             """, 3000);
         Assert.Equal("ok 6000", answer);
-        Assert.Contains("live=0", counters);
-        Assert.DoesNotContain("collections=0", counters);
+        AssertCyclesReclaimed(counters);
     }
 
     [Theory]
@@ -846,7 +843,9 @@ public sealed class CBackendObjectTests
         string source = File.ReadAllText(Path.Combine(RepositoryRoot(), "Tools", "FrogletBenchmarks", "Suite",
             "Kernels", kernel + ".flet"));
         source = source.Replace("Int checksum = kernel(iterationCount);", string.Empty, StringComparison.Ordinal);
-        (_, string counters) = Run(source, argument);
+        (_, string? counters) = Run(source, argument);
+        if (counters is null)
+            return; // No C compiler: the kernel was emitted, the collector never ran.
         Assert.Contains("candidates=0 collections=0", counters);
         Assert.Contains("live=0", counters);
     }
@@ -866,17 +865,32 @@ public sealed class CBackendObjectTests
         Assert.Contains("live=0", counters);
     }
 
-    private static (string Answer, string Counters) Run(string source, long argument)
+    /// <summary>
+    /// Runs <c>kernel(argument)</c> on the virtual machine and natively, and returns the answer and the native
+    /// collector's counters. Without a C compiler only the virtual machine runs, the kernel is still emitted, and
+    /// there are no counters (<c>null</c>): none are made up, since no single value suits both the cyclic and the
+    /// acyclic tests.
+    /// </summary>
+    private static (string Answer, string? Counters) Run(string source, long argument)
     {
         BytecodeModule module = Compile(source);
         string expected = RunOnVirtualMachine(module, argument);
         FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
         if (FindCCompiler() is not { } compiler)
-            return (expected, "live=0 candidates=0 collections=1");
+            return (expected, null);
         (string actual, string counters) = BuildAndRun(compiler, emitted, argument);
         Assert.Equal(expected, actual);
         return (actual, counters);
+    }
+
+    /// <summary>Every cell was freed and the collector ran: the program's cycles were reclaimed.</summary>
+    private static void AssertCyclesReclaimed(string? counters)
+    {
+        if (counters is null)
+            return; // No C compiler: the virtual machine's answer was checked, the collector never ran.
+        Assert.Contains("live=0", counters);
+        Assert.DoesNotContain("collections=0", counters);
     }
 
     private static BytecodeModule Compile(string source)

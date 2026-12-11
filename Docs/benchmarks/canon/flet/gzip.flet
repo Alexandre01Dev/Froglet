@@ -1,0 +1,9 @@
+// gzip10mb: about 10 MB of words compressed with gzip at level 6, then decompressed. The check is the restored length.
+import canon.compress.{gzip, gunzip};
+import bench.{bench, words};
+
+List<UInt8> data = toUtf8(words(1450000, " "));
+bench("gzip10mb", fun(): Int {
+    List<UInt8> packed = gzip(data, 6);
+    return match (gunzip(packed, 100000000)) { Ok(back) => back.length, Err(_) => -1 };
+});

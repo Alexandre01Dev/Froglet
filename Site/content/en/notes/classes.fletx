@@ -1,0 +1,91 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            A class groups fields and methods. Its objects are shared by reference and compared by identity, and
+            a class may extend another one.
+        </p>
+
+        <h2>Fields, a constructor, methods</h2>
+        <Example id="notes/classes/fields-and-methods"/>
+        <p>
+            A field is declared with <code>var</code> or <code>readonly</code> and usually a starting value. The
+            constructor is <code>init</code>; a method reads and writes the object's fields
+            through <code>this</code>. An object is made by calling the class like a function, without a
+            word <code>new</code>. This is the program <code>classes.flet</code> of the repository's examples,
+            listed on the page <Xref page="notes/flow">Flow of control</Xref>.
+        </p>
+
+        <h2>No constructor</h2>
+        <Example id="notes/classes/no-constructor"/>
+        <p>
+            A class without an <code>init</code> has one that takes no argument and gives every field its
+            starting value.
+        </p>
+
+        <h2>Objects are shared</h2>
+        <Example id="notes/classes/shared-reference"/>
+        <p>
+            Assigning an object or passing it to a function copies the reference, not the object: the
+            variables <code>desk</code> and <code>same</code> are one lamp.
+        </p>
+
+        <h2>Several constructors</h2>
+        <Example id="notes/classes/constructor-overloads"/>
+        <p>
+            A class may have several unnamed constructors when no call could fit two of them, here because their
+            argument counts differ.
+        </p>
+        <Example id="notes/classes/named-constructors"/>
+        <p>
+            A named constructor, called as <code>Temperature.fromFahrenheit(…)</code>, says how the object is
+            built. It may share its parameter types with another constructor. The page
+            on <Xref page="notes/casts">casts and conversions</Xref> shows constructors and overloads
+            together, with a named constructor used as a function value.
+        </p>
+
+        <h2>Inheritance</h2>
+        <Example id="notes/classes/inheritance"/>
+        <p>
+            A class extends one base class. A method marked <code>override</code> replaces the base method, even
+            when it is called from inside the base class. The statement <code>super(name)</code>, first in a
+            constructor, runs the base class's constructor.
+        </p>
+
+        <h2>Abstract classes</h2>
+        <Example id="notes/classes/abstract"/>
+        <p>
+            An abstract class cannot be built; its abstract methods have no body, and every concrete subclass must
+            provide them.
+        </p>
+
+        <h2>How an object prints</h2>
+        <Example id="notes/classes/to-string"/>
+        <p>
+            A method <code>toString</code> returning a String decides how <code>print</code> and interpolation
+            show the object.
+        </p>
+
+        <h2>Protected fields</h2>
+        <Example id="notes/classes/readonly-oops"/>
+        <p>
+            A <code>readonly</code> field can be written only by the class's own code.
+        </p>
+        <Example id="notes/classes/private-oops"/>
+        <p>
+            A <code>private</code> field cannot be read from outside the class either.
+        </p>
+        <Example id="notes/classes/uninitialized-oops"/>
+        <p>
+            A field without a starting value must be set by every constructor, on every path,
+            or <Diag code="FLET1433"/> is reported. Keywords such as <code>on</code> cannot name a field.
+        </p>
+
+        <p>
+            More: <Xref page="book/08-classes">Classes</Xref> in the Book; <Xref page="reference/items/classes">Classes</Xref> and <Xref page="reference/items/visibility">Visibility</Xref> in the Reference.
+        </p>
+    </Page>;
+}

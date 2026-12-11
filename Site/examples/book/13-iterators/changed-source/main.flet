@@ -1,0 +1,2 @@
+List<Int> scores = [3, 8, 1];
+scores.forEach(s -> scores.add(s));

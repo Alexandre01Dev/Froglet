@@ -1,0 +1,373 @@
+// covers:
+include std.dom;
+import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Diag, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["book/19-modules-and-projects"]}>
+        <Lead>
+            You already write <code>{"List<Int>"}</code> and <code>{"Map<String, Int>"}</code>. This chapter lets you
+            write such types yourself, say what a class promises to do with an interface, and give one name to
+            several functions. Each of the three is checked at compile time, and costs nothing at run time.
+        </Lead>
+
+        <h2>A function for any type</h2>
+        <p>
+            A function declares its type parameters between angle brackets after its name, and uses them in its
+            parameters and its return type. Each call infers them from the arguments.
+        </p>
+        <Example id="book/20-generics-and-interfaces/first"/>
+        <p>
+            <code>first([3, 4, 5])</code> takes <code>T</code> as <code>Int</code>, so its result is an <code>Int?</code>. The result keeps its type at the call: <code>word</code> is a <code>String</code>, so <code>toUpper</code> is
+            allowed. A function that returned <code>Any</code> would lose that.
+        </p>
+        <p>
+            Type arguments can also be written after the name: <code>{"wrap<Float>(1)"}</code>. Inference would take
+            the argument's type, <code>Int</code>; the explicit form decides it, here for a list that will later take a <code>0.5</code>. The number of type arguments must match the declaration (<code>FLET1278</code>).
+        </p>
+        <Example id="book/20-generics-and-interfaces/explicit"/>
+
+        <h2>T can only be passed along</h2>
+        <p>
+            Inside the function, <code>T</code> is any type at all, so the checker allows only what every type
+            supports: store the value, pass it on, return it, compare it with <code>==</code>, turn it into a string.
+            Arithmetic, ordering and members are refused.
+        </p>
+        <Example id="book/20-generics-and-interfaces/opaque-oops"/>
+        <p>
+            There are no constraints on type parameters (no <code>T: Comparable</code>). When a generic function needs
+            an operation on its values, it takes that operation as a function argument, as <code>before</code> does
+            here.
+        </p>
+        <Example id="book/20-generics-and-interfaces/functions-as-arguments"/>
+        <p>
+            Each argument is checked against the type the call inferred. Two arguments that are both a <code>T</code> must agree, and the first one decides.
+        </p>
+        <Example id="book/20-generics-and-interfaces/inference-oops"/>
+
+        <h2>Records and enums take T too</h2>
+        <p>
+            A record takes <Term id="type-parameter">type parameters</Term> as a function does. The construction
+            infers them from the fields, or they are written; the fields keep their types when read. Records stay
+            values, compared field by field.
+        </p>
+        <Example id="book/20-generics-and-interfaces/records"/>
+        <p>
+            Because a record never changes, a <code>{"Box<Int>"}</code> can stand where a <code>{"Box<Number>"}</code> is expected: generic records are covariant. A list is not. A <code>{"List<Number>"}</code> could receive a <code>Float</code>, and the <code>{"List<Int>"}</code> behind it would
+            then hold one. So mutable collections are invariant, and their read-only views (<code>{"ReadList<T>"}</code>) are covariant, as <Xref page="book/11-collections">chapter 11</Xref> showed.
+        </p>
+        <Example id="book/20-generics-and-interfaces/variance"/>
+        <p>
+            Enums are generic the same way, and a variant's payload can be the enum itself, which makes recursive
+            structures. The <code>{"Result<T, E>"}</code> of <Xref page="book/17-errors">chapter 17</Xref> is such an
+            enum, built in.
+        </p>
+        <Example id="book/20-generics-and-interfaces/enums"/>
+
+        <h2>Classes are not generic</h2>
+        <p>
+            Only module-level functions, records and enums take type parameters. Classes, methods and lambdas do not (<code>FLET1277</code>). A container class is written for one element type, or holds a generic record or a
+            typed collection; a method that would need its own <code>T</code> becomes a module-level function.
+        </p>
+        <Example id="book/20-generics-and-interfaces/no-generic-class"/>
+        <p>
+            A generic function cannot be overloaded either (<code>FLET1445</code>): another function of the same name
+            needs another name.
+        </p>
+
+        <h2>Type arguments are gone at run time</h2>
+        <p>
+            Type arguments exist for the checker. At run time a <code>{"Box<Int>"}</code> is a <code>Box</code>, as <code>typeOf</code> showed above for a <code>{"List<Float>"}</code>. A runtime test that would need them is
+            refused, and so is a generic function used as a value, since nothing would say which <code>T</code> it is
+            for.
+        </p>
+        <Example id="book/20-generics-and-interfaces/erasure-oops"/>
+        <p>
+            Test <code>value is Box</code> and then the field, or wrap the generic call in a function with concrete
+            types: <code>{"fun identityInt(x: Int): Int { return identity(x) }"}</code> is a value like any other.
+        </p>
+        <Margin kind="hood">
+            Since types are erased, a generic function is compiled once, not once per type argument. It is checked
+            once too, for every type, rather than at each use as a C++ template is.
+        </Margin>
+
+        <h2>A new name for an old type</h2>
+        <p>
+            <code>type UserId = Int</code> declares a <Term id="newtype">newtype</Term>: a distinct type whose values
+            are <code>Int</code> inside. <code>UserId(41)</code> makes one, and <code>.value</code> reads the <code>Int</code> back.
+        </p>
+        <Example id="book/20-generics-and-interfaces/newtype"/>
+        <p>
+            The checker keeps a <code>UserId</code> apart from an <code>OrderId</code> and from a plain <code>Int</code>, both ways, so an argument passed in the wrong place is a compile error instead of a wrong
+            lookup.
+        </p>
+        <Example id="book/20-generics-and-interfaces/newtype-oops"/>
+        <p>
+            A newtype has one member, <code>value</code>. It has no arithmetic (<code>id + 1</code> is <code>FLET1224</code>), and the underlying type's members go through <code>value</code> (<code>name.length</code> on a <code>type Name = String</code> is <code>FLET1288</code>).
+        </p>
+        <p>
+            It costs nothing at run time: the value is the plain <code>Int</code>, <code>typeOf</code> says <code>Int</code>, it prints and compares as one, and <code>is UserId</code> is refused like any erased type (<code>FLET1279</code>). Newtypes are not units: a number written with a unit, such as <code>2s</code> or <code>90deg</code>, is converted by the compiler and stays a number (<Xref page="reference/types/units">Units</Xref>).
+        </p>
+
+        <h2>An interface is a promise a class makes</h2>
+        <p>
+            An <Term id="interface">interface</Term> is a named set of method signatures, without bodies. A class
+            names its interfaces after a colon, after its base class if it has one: <code>class Frog extends Animal : Named, Swimmer</code>. A value of the interface type holds any object of such a class, and a call
+            through it reaches the class's method.
+        </p>
+        <Example id="book/20-generics-and-interfaces/several"/>
+        <p>
+            Notice the declared <code>{"List<Swimmer> pool"}</code>. A list literal takes the exact type of its
+            elements when they all share one; a <code>Frog</code> and a <code>Duck</code> have none in common that the
+            literal looks for, so without the declaration the list is a <code>{"List<Any>"}</code>, which the parameter
+            refuses.
+        </p>
+        <Example id="book/20-generics-and-interfaces/mixed-list-oops"/>
+
+        <h2>Checked method by method</h2>
+        <p>
+            Every method of the interface must be in the class, with the same parameter types and the same return
+            type. A missing method is <code>FLET1426</code>, a different signature <code>FLET1425</code>.
+        </p>
+        <Example id="book/20-generics-and-interfaces/missing-method"/>
+        <Example id="book/20-generics-and-interfaces/wrong-signature"/>
+        <p>
+            Parameter names do not have to match; a call through the interface uses the interface's names. A method
+            inherited from the base class counts. One method can satisfy two interfaces that ask for the same
+            signature; two interfaces that ask for one name with different signatures cannot both be implemented (<code>FLET1425</code>).
+        </p>
+        <p>
+            The matching is by declaration, not by shape. A class that happens to have the right methods but does not
+            name the interface is not one of its implementations.
+        </p>
+        <Example id="book/20-generics-and-interfaces/nominal"/>
+        <Margin kind="rust">
+            Interfaces are traits without the <code>impl</code> block: a type names them in its own declaration, so a
+            type you did not write cannot be given one. A parameter of an interface type is dynamic dispatch, like <code>dyn Trait</code>.
+        </Margin>
+
+        <h2>Signatures only</h2>
+        <p>
+            An interface holds instance methods without bodies, and nothing else. Fields are refused (<code>FLET1106</code>), and so are bodies: there are no default methods (<code>FLET1416</code>). Static methods
+            cannot be abstract (<code>FLET1437</code>), so an interface has none. Interfaces take no type parameters,
+            and cannot be instantiated (<code>FLET1427</code>).
+        </p>
+        <Example id="book/20-generics-and-interfaces/no-body"/>
+        <p>
+            When several classes share behaviour, not only signatures, put the shared part in an abstract class that
+            implements the interface. It may leave methods of the interface to its subclasses.
+        </p>
+        <Example id="book/20-generics-and-interfaces/abstract-base"/>
+        <p>
+            An interface may ask for <code>toString(): String</code>, and <code>print</code> and interpolation use
+            it. It cannot ask for <code>equals</code> or <code>hashCode</code> (<code>FLET1440</code>): equality
+            belongs to each concrete class, whose <code>equals</code> takes its own type.
+        </p>
+        <Example id="book/20-generics-and-interfaces/to-string"/>
+        <Example id="book/20-generics-and-interfaces/equals-oops"/>
+
+        <h2>Interfaces extend interfaces</h2>
+        <p>
+            An interface names other interfaces after a colon, as a class does: <code>interface Pet : Named</code>. A
+            class that implements <code>Pet</code> implements the methods of both, and is a <code>Named</code> as
+            well. <code>extends</code> is for classes only: <code>interface Pet extends Named</code> is a syntax error.
+        </p>
+        <Example id="book/20-generics-and-interfaces/extending"/>
+
+        <h2>Asking an object what it implements</h2>
+        <p>
+            <code>is</code>, <code>as?</code>, <code>as</code> and type patterns accept an interface, and test at run
+            time whether the object's class implements it. <code>as</code> on an object that does not is <code>FLET2012</code>.
+        </p>
+        <Example id="book/20-generics-and-interfaces/type-tests"/>
+        <p>
+            In a <code>match</code>, an implementing class after its interface can never be reached, and the checker
+            says so (<code>FLET1255</code>): put the specific type first, as <code>describe</code> does above.
+        </p>
+        <Example id="book/20-generics-and-interfaces/match-order"/>
+        <p>
+            For the same reason, two overloads that differ only by taking two different interfaces overlap, since an
+            object may implement both, and are refused (<code>FLET1442</code>). The overload rules come below.
+        </p>
+        <Example id="book/20-generics-and-interfaces/overload-overlap"/>
+
+        <h2>A struct behind an interface is shared today</h2>
+        <p>
+            Structs implement interfaces too (<Xref page="book/07-structs">chapter 7</Xref>); records and enums cannot
+            name one. A struct is copied when it is assigned to another struct variable, but today it is not copied
+            when it is assigned or passed as an interface, or as <code>Any</code>: the method called through the
+            interface changes the caller's struct.
+        </p>
+        <Example id="book/20-generics-and-interfaces/struct-shared"/>
+        <Margin kind="careful">
+            The specification says a struct is copied at every assignment and argument, so <code>bumpTwice(a)</code> should leave <code>a.count</code> at 1. Do not rely on either behaviour: to change a struct, take it as a <code>ref</code> parameter of its own type; to leave it alone, pass a copy (<code>Tally copy = a</code>).
+        </Margin>
+
+        <h2>Sometimes a function is enough</h2>
+        <p>
+            An interface of one method is often better as a function type. <code>{"fun(Int): Bool"}</code> accepts
+            any function or lambda of that shape, capturing what it needs, with no class to declare. Lambdas cannot
+            implement an interface, so a one-method interface costs a class at each use.
+        </p>
+        <Example id="book/20-generics-and-interfaces/functions-instead"/>
+        <p>
+            Keep the interface when it has several methods that belong together, when the implementations hold state
+            of their own, or when code tests for it with <code>is</code>.
+        </p>
+        <p>
+            One interface is built in: <code>Disposable</code>, with its one method <code>dispose()</code>. The <code>using</code> statement takes only resources that implement it (<Xref page="book/17-errors">chapter 17</Xref>), and handle types declared in <code>extern</code> blocks are made <code>Disposable</code> by the compiler (<Xref page="book/25-calling-c">chapter 25</Xref>).
+        </p>
+
+        <h2>One name, several functions</h2>
+        <p>
+            An <Term id="overload">overload</Term> is one of several declarations of the same name. Two overloads may
+            differ by their number of parameters, or by a parameter whose types cannot hold the same value. The
+            checker picks one from the arguments' types, at compile time.
+        </p>
+        <Example id="book/20-generics-and-interfaces/functions"/>
+        <p>
+            <code>Int</code> and <code>String</code> are disjoint, so a call is always for exactly one of them. A call
+            that fits none lists them all (<code>FLET1441</code>).
+        </p>
+        <Example id="book/20-generics-and-interfaces/no-match"/>
+
+        <h2>No call may fit two</h2>
+        <p>
+            Froglet has no ranking of "better" matches. Declaring two overloads that one call could fit is <code>FLET1442</code>, reported at the second and naming the first, so neither the checker nor a reader ever
+            has to choose. These types overlap:
+        </p>
+        <ul>
+            <li><code>Any</code>, or an untyped parameter, overlaps every type;</li>
+            <li>all numeric types overlap each other, <code>Int</code> and <code>Float</code> included (an integer argument fits both), and so do durations and angles;</li>
+            <li><code>T</code> overlaps <code>T?</code>, and two nullable types overlap (both hold <code>null</code>);</li>
+            <li>a class overlaps its base classes, its subclasses and every interface; two interfaces overlap; a struct overlaps the interfaces it implements;</li>
+            <li>two instantiations of one generic type overlap (<code>{"List<Int>"}</code> and <code>{"List<String>"}</code>), and so do two function types;</li>
+            <li>a newtype overlaps its underlying type.</li>
+        </ul>
+        <p>
+            Everything else is disjoint: <code>String</code>, <code>Bool</code>, the numbers, each record, each enum,
+            each kind of collection, and classes unrelated by inheritance.
+        </p>
+        <Example id="book/20-generics-and-interfaces/numbers-overlap"/>
+        <Margin kind="csharp">
+            C# picks the "better" of two overloads that both fit; Froglet refuses to declare them. Integers and floats
+            cannot be told apart by overloads, so give them two names (<code>halfInt</code>, <code>halfFloat</code>),
+            or take a <code>Number</code> and test it inside.
+        </Margin>
+        <p>
+            A default value counts: <code>area(width: Int, height: Int = 1)</code> can be called with one argument, so
+            it overlaps <code>area(width: Int)</code>. Return types do not count at all: two declarations with the same
+            parameter types are the same function declared twice (<code>FLET1207</code>).
+        </p>
+        <Example id="book/20-generics-and-interfaces/default-overlap"/>
+        <Example id="book/20-generics-and-interfaces/return-type"/>
+        <p>
+            Records, enums and collection kinds are disjoint from each other, which makes them good overload
+            parameters.
+        </p>
+        <Example id="book/20-generics-and-interfaces/disjoint-kinds"/>
+
+        <h2>A gradual value chooses at run time</h2>
+        <p>
+            An argument of type <code>Any</code>, or an element of an untyped list, may fit several overloads. The
+            choice is then made at run time, by testing the value against each overload's parameter types, the same
+            way on every tier. A value that fits none stops the program.
+        </p>
+        <Example id="book/20-generics-and-interfaces/gradual"/>
+        <p>
+            Typed IL words the last message differently ("Expected a value of type 'String', but received 'Bool'");
+            the code, <code>FLET2005</code>, is the same.
+        </p>
+
+        <h2>An overloaded name as a value</h2>
+        <p>
+            A function's name used without a call is a function value (<Xref page="book/04-functions">chapter 4</Xref>). For an overloaded name, that is ambiguous until something says which one is meant (<code>FLET1443</code>).
+        </p>
+        <Example id="book/20-generics-and-interfaces/value-oops"/>
+        <p>
+            A declared function type picks the overload whose parameters match, in a variable or as an argument.
+        </p>
+        <Example id="book/20-generics-and-interfaces/value-typed"/>
+
+        <h2>Methods overload too</h2>
+        <p>
+            Instance and static methods follow the same rules. A subclass overrides one overload at a time, by
+            declaring a method with exactly the same parameter types; the others are inherited unchanged. A call
+            through the base type reaches the override, since the overload was chosen at compile time and dispatch
+            goes through it.
+        </p>
+        <Example id="book/20-generics-and-interfaces/methods"/>
+        <p>
+            The runtime finds <code>toString</code>, <code>equals</code>, <code>hashCode</code> and <code>dispose</code> by name, so they cannot be overloaded (<code>FLET1444</code>).
+        </p>
+        <Example id="book/20-generics-and-interfaces/hooks"/>
+
+        <h2>A constructor with a name</h2>
+        <p>
+            A class has one unnamed constructor, <code>init(…)</code>, or a set of disjoint ones: <code>init(x: Float, y: Float)</code> and <code>init(other: Point)</code> cannot be confused. When two ways of
+            building an object take the same types, or when a name says more than the types, use a <Term id="named-constructor">named constructor</Term>: <code>init origin()</code>, called as <code>Point.origin()</code>.
+        </p>
+        <Example id="book/20-generics-and-interfaces/constructors"/>
+        <p>
+            Each named constructor is a full constructor: it may write <code>readonly</code> fields, take defaults and
+            named arguments, return early with a bare <code>return</code>, and returns the new object. Used without a
+            call, <code>Point.onAxis</code> is a function value of type <code>{"fun(Float, Bool): Point"}</code>, called
+            like any function value with positional arguments only, every one written.
+        </p>
+        <p>
+            Every path through a constructor must give each field without a default its value (<code>FLET1433</code>).
+            A field of type <code>Int</code>, <code>Float</code> or <code>Bool</code> starts at zero or <code>false</code> and is never reported; a <code>String</code> or object field is.
+        </p>
+        <Example id="book/20-generics-and-interfaces/every-path"/>
+        <p>
+            Named constructors, static methods and static fields share one namespace per class, which instance members
+            may not reuse either (<code>FLET1402</code>).
+        </p>
+        <Example id="book/20-generics-and-interfaces/named-clash"/>
+
+        <h2>Constructors are not inherited</h2>
+        <p>
+            A subclass has only the constructors it declares (<code>FLET1438</code>). It reuses the base's with <code>super(…)</code> or <code>super.name(…)</code> as its first statement.
+        </p>
+        <Example id="book/20-generics-and-interfaces/not-inherited"/>
+        <Example id="book/20-generics-and-interfaces/inherited"/>
+
+        <h2>On each tier</h2>
+        <p>
+            Generic functions run alike on the virtual machine and typed IL. Typed IL refuses today one shape: a generic
+            function that returns an <code>if</code> expression whose branches are a <code>T</code>, such as <code>{"return if (empty) fallback else items[-1]"}</code>, is <code>FLETIL1305</code>, "incompatible IL
+            stacks"; the <code>if</code> statement used in <code>last</code> above compiles. The native C backend
+            stores values by declared type, and refuses today a list of a type parameter checked against a concrete
+            list (<code>FLETC1510</code>) and a generic enum or record as parameter (<code>FLETC1501</code>). The
+            examples that use them run on the virtual machine and typed IL only.
+        </p>
+        <p>
+            The virtual machine and typed IL run interfaces alike: dispatch, extension, type tests, and the struct
+            sharing above. The native C backend compiles calls through an interface whose implementations are
+            classes; a call through an interface implemented by a struct is not emitted yet (<code>FLETC1511</code>),
+            and that program runs on the virtual machine.
+        </p>
+        <p>
+            Overloads are resolved by the checker, so every tier calls the same one, and the run-time choice for
+            gradual arguments uses the same tests on all three. In stack traces and bytecode an overload is named by
+            its parameter types, <code>describe(String)</code>, and a named constructor by its class, <code>Point.onAxis</code>. C names add a number after the name, and a library built with <code>frog build --lib</code> gives each overload a readable C name such as <code>geo_area_circle</code>. The native backend
+            refuses today a map literal passed where a typed map is expected (<code>FLETC1512</code>), and a field
+            read held across a jump, as in the <code>if</code> expressions of <code>onAxis</code> (<code>FLETC1511</code>).
+        </p>
+        <p>
+            The details are in <Xref page="reference/types/generics">Generics</Xref>, <Xref page="reference/items/type-aliases">Type aliases and newtypes</Xref>, <Xref page="reference/items/interfaces">Interfaces</Xref>, <Xref page="reference/items/classes">Classes</Xref> and <Xref page="reference/items/functions">Functions</Xref>.
+        </p>
+
+        <Recap>
+            <ul>
+                <li><code>{"fun name<T>(…)"}</code> declares a generic function; a call infers <code>T</code> or writes it as <code>{"name<Int>(…)"}</code>.</li>
+                <li>Inside, a <code>T</code> can only be stored, passed, returned, compared with <code>==</code> and printed; other operations come in as function arguments.</li>
+                <li>Functions, records and enums take type parameters, classes do not, and type arguments are erased at run time.</li>
+                <li><code>class C extends Base : A, B</code> implements interfaces, checked method by method and never inferred from shape.</li>
+                <li>Overloads share a name and must be disjoint: no call may fit two of them.</li>
+                <li><code>init name(…)</code> declares a named constructor, called <code>Type.name(…)</code>; constructors are not inherited.</li>
+            </ul>
+            <Try>Write <code>fun largest{"<"}T{">"}(items: List{"<"}T{">"}, before: fun(T, T): Bool): T?</code> and use it on a list of words.</Try>
+        </Recap>
+    </Page>;
+}

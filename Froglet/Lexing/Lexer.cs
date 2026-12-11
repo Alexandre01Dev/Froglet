@@ -468,6 +468,10 @@ public sealed partial class Lexer
                 kind = SyntaxKind.QuestionDotToken;
                 _position += 2;
                 break;
+            case '?' when Peek(1) == '[':
+                kind = SyntaxKind.QuestionOpenBracketToken;
+                _position += 2;
+                break;
             case '+' when Peek(1) == '=':
                 kind = SyntaxKind.PlusEqualsToken;
                 _position += 2;

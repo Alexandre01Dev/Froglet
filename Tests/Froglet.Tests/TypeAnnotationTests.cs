@@ -213,6 +213,79 @@ public sealed class TypeAnnotationTests
     }
 
     [Fact]
+    public void Compile_ReportsUnsupportedCoalescingTargetsWithoutLosingOtherErrors()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            List<Int> nums = [1];
+            nums[0] ??= 2;
+            class Box { var fixedValue: String = "a"; }
+            Box box = Box();
+            box.fixedValue ??= "value";
+            Map<String, String> values = {};
+            fun take(value: Int) {}
+            take(values["key"]);
+            """).Compile(CreateHost());
+
+        Assert.Equal(2, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1236"));
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1216");
+    }
+
+    [Fact]
+    public void Compile_RejectsNullableCollectionReadsWritesAndIteration()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Map<String, String>? values = null;
+            print(values["key"]);
+            values["key"] = "value";
+            for (key in values) { print(key); }
+            """).Compile(CreateHost());
+
+        Assert.Equal(2, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1245"));
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1219");
+    }
+
+    [Fact]
+    public void CompileAndExecute_OptionalLoopsSkipNullAndEvaluateTheirSourceOnce()
+    {
+        const string source = """
+            Int calls = 0;
+            Int total = 0;
+            fun source(): Map<String, Int>? {
+                calls += 1;
+                return {"one": 1, "two": 2};
+            }
+            Map<String, Int>? missing = null;
+            for (key in missing?) { total += missing[key]; }
+            for (key, value in source()?) { total += value; }
+            Map<String, Int>? present = {"three": 3};
+            for (key in present?) { total += present[key]; }
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("calls", out FletValue calls));
+        Assert.True(vm.TryGetGlobal("total", out FletValue total));
+        Assert.Equal(FletValue.FromInteger(1), calls);
+        Assert.Equal(FletValue.FromInteger(6), total);
+    }
+
+    [Fact]
+    public void Compile_AllowsCollectionAccessAfterNonNullCheck()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Map<String, String>? values = null;
+            if (values != null) {
+                values["key"] = "value";
+                for (key in values) { print(values[key]); }
+            }
+            """).Compile(CreateHost());
+
+        Assert.DoesNotContain(compilation.Diagnostics, diagnostic => diagnostic.Code is "FLET1245" or "FLET1219");
+    }
+
+    [Fact]
     public void CompileAndExecute_SupportsTypeFirstVariablesAndConstants()
     {
         const string source = """

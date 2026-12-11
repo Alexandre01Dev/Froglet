@@ -1,0 +1,16 @@
+// project.pad — the canon.i18n example of Froglet Canon: one report in three locales: plurals, numbers, lists and dates.
+project pond.i18n {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "one report in three locales: plurals, numbers, lists and dates"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.i18n       = "^0.1.0"
+        canon.time       = "^0.1.0"
+        canon.math       = "^0.1.0"
+    }
+}

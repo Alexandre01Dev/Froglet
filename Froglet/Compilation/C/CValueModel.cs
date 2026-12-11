@@ -210,7 +210,12 @@ internal static partial class CValueModel
     /// gap shows up as a function that falls back and not as a value the runtime cannot hold.
     /// </para>
     /// </remarks>
-    private static bool IsRepresentableDynamic(BytecodeModule module, string? typeName, bool atBoundary)
+    private static bool IsRepresentableDynamic(BytecodeModule module, string? typeName, bool atBoundary) =>
+        !string.IsNullOrEmpty(typeName) &&
+            (atBoundary ? CModuleMemo.For(module).RepresentableAtBoundary : CModuleMemo.For(module).Representable)
+                .GetOrAdd(typeName, name => IsRepresentableDynamicCore(module, name, atBoundary));
+
+    private static bool IsRepresentableDynamicCore(BytecodeModule module, string? typeName, bool atBoundary)
     {
         if (string.IsNullOrEmpty(typeName))
             return false;
@@ -247,9 +252,18 @@ internal static partial class CValueModel
             // A numeric type with a range is held at its own width, or boxed when it is nullable.
             FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric is { } numeric && ExactCType(numeric) is not null,
             FletRuntimeTypeCheck.Kind.Any => !atBoundary,
+            // A type parameter the lowering left in a slot (`envelope.message`, an `M` of a generic async function):
+            // the virtual machine holds whatever value it is, and so does a dynamic value here. Only a bare name
+            // reaches this, once no record, class, enum, collection or page type has claimed it.
+            FletRuntimeTypeCheck.Kind.Unresolved => !atBoundary && IsTypeParameterName(module, typeName),
             _ => false
         };
     }
+
+    private static bool IsTypeParameterName(BytecodeModule module, string typeName) =>
+        typeName.Length is > 0 and <= 2 && char.IsUpper(typeName[0]) && typeName.All(char.IsLetterOrDigit) &&
+        !module.TryGetRecordDefinition(typeName, out _) &&
+        !module.Classes.Any(definition => definition.Name == typeName);
 
     /// <summary>
     /// The suffix the runtime's helpers are named with, taken from the C type rather than from the

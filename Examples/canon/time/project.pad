@@ -1,0 +1,14 @@
+// project.pad — the canon.time example of Froglet Canon: a schedule computed with dates, durations, offsets and formats.
+project pond.time {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a schedule computed with dates, durations, offsets and formats"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.time       = "^0.1.0"
+    }
+}

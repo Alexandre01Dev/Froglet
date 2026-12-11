@@ -1,0 +1,36 @@
+/// A night's pond survey logged twice: as text for a person and as JSON lines for a machine, with levels, fields,
+/// a child logger per pond, and a level read from a setting. The sinks are kept in memory at a fixed time so that the
+/// output is the same on every run; a program writes to the standard error (toStderr) or a file (toFile).
+
+import canon.log.{Logger, Entry, Level, LogFormat, parseLevel, levelName, isoTime};
+
+fun survey(log: Logger) {
+    log.info("survey started");
+    for (pond in ["lily", "reed"]) {
+        Logger here = log.withField("pond", pond);
+        Int frogs = if (pond == "lily") 12 else 0;
+        here.at(Level.Debug).field("net", "fine mesh").write("net in");
+        if (frogs == 0) {
+            here.at(Level.Warn).field("frogs", frogs).field("water", "too cold").write("nothing caught");
+        } else {
+            here.at(Level.Info).field("frogs", frogs).field("ratio", 0.75).field("tagged", true).write("caught");
+        }
+    }
+    log.at(Level.Error).field("path", "C:\\pond\\notes \"night\".txt").write("cannot save the notes");
+}
+
+fun main() {
+    Level level = parseLevel("INFO") ?? Level.Trace;
+    print("level:", levelName(level), "debug on:", Logger(level).enabled(Level.Debug));
+    var text = Logger(level).toMemory(LogFormat.Text).fixedClock(1733871600000);
+    survey(text);
+    for (line in text.memoryLines()) {
+        print(line);
+    }
+    var machine = Logger(Level.Warn).toMemory(LogFormat.Json).fixedClock(1733871600000);
+    survey(machine);
+    for (line in machine.memoryLines()) {
+        print(line);
+    }
+    print(isoTime(1733871600000));
+}

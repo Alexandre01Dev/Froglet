@@ -1,0 +1,5 @@
+{
+  "id": "notes/web-page/form",
+  "run": false,
+  "reason": "a browser form (std.dom); built with frog build --target web"
+}

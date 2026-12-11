@@ -1,6 +1,0 @@
-frog
-lilypad
-Pond: quiet
-4
-FROG
-Two and two make 4.

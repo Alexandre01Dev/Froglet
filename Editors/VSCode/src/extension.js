@@ -11,9 +11,11 @@ const {
 const {
   backendStatus,
   buildFrogArguments,
+  buildFrogBackendArguments,
   buildRunnerArguments,
   missingRunnerMessage,
   parseFunctionArguments,
+  resolveCli,
   resolveRunner
 } = require("./froglet-runner");
 const { indentationEdits } = require("./froglet-formatting");
@@ -59,6 +61,7 @@ function serverOwns(feature) {
     "signatureHelp",
     "documentSymbol",
     "semanticTokens",
+    "codeAction",
   ].includes(feature);
 }
 
@@ -99,11 +102,12 @@ function activate(context) {
       async provideCodeActions(document, range, codeActionContext) {
         const source = document.getText();
         const actions = [];
-        if (codeActionContext.diagnostics.some((diagnostic) => diagnostic.code === "FLET1204")) {
+        if (codeActionContext.diagnostics.some((diagnostic) =>
+          ["FLET1202", "FLET1204", "FLET1214"].includes(diagnostic.code))) {
           const moduleIndex = await loadModuleIndex(document, context);
           const name = document.getText(document.getWordRangeAtPosition(range.start) ?? range);
           for (const candidate of getAutoImportCandidates(moduleIndex, document.uri.fsPath)
-            .filter((entry) => entry.name === name)) {
+            .filter((entry) => entry.name === name && (!serverOwns("codeAction") || entry.kind === "native"))) {
             const importEdit = createAutoImportEdit(
               moduleIndex,
               document.uri.fsPath,
@@ -118,7 +122,7 @@ function activate(context) {
             edit.insert(document.uri, document.positionAt(importEdit.offset), importEdit.text);
             action.edit = edit;
             action.diagnostics = codeActionContext.diagnostics.filter(
-              (diagnostic) => diagnostic.code === "FLET1204"
+              (diagnostic) => ["FLET1202", "FLET1204", "FLET1214"].includes(diagnostic.code)
             );
             actions.push(action);
           }
@@ -413,6 +417,24 @@ async function runFrogletFile(context) {
       description: "Shared typed IL module for supported scripts, including Core event dispatch.",
       detail: "Preserves globals across callbacks; no budget by default, optional safe or exact accounting.",
       mode: "il"
+    },
+    {
+      label: "Native (C, release)",
+      description: "frog run --native: the C backend built by clang, gcc or cc at -O2.",
+      detail: "The first build of a program can take a minute; later ones reuse the cache. Progress shows in the terminal.",
+      mode: "native",
+      profile: "release"
+    },
+    {
+      label: "Native (C, dev build)",
+      description: "frog run --native --dev: -O1, a faster build of slower code.",
+      mode: "native",
+      profile: "dev"
+    },
+    {
+      label: "Web",
+      description: "frog build --target web: the file as a JavaScript module, beside it in build/web.",
+      mode: "web"
     }
   ].sort((left, right) => left.mode === defaultMode ? -1 : right.mode === defaultMode ? 1 : 0);
   const selected = await vscode.window.showQuickPick(modes, {
@@ -420,6 +442,10 @@ async function runFrogletFile(context) {
     placeHolder: "Execution mode"
   });
   if (!selected) return;
+  if (selected.mode === "native" || selected.mode === "web") {
+    await runOnFrogBackend(context, document, workspaceFolder, runner, selected, isProjectManifest);
+    return;
+  }
 
   const legacyIlFunction = selected.mode === "il" ? configuration.get("runner.ilFunction", "") : "";
   let functionName = configuration.get("runner.function", "") || legacyIlFunction;
@@ -645,6 +671,65 @@ async function runFrogletFile(context) {
 
 
 
+
+/**
+ * Runs a file natively (`frog run --native`) or builds it for the web, through the Froglet CLI even where the engine's
+ * Core runs the VM and IL modes: only frog has those backends. The task's terminal is a real terminal, so frog's own
+ * loader shows the C build's progress there, and the build goes on while the editor is used.
+ */
+async function runOnFrogBackend(context, document, workspaceFolder, runner, selected, isProjectManifest) {
+  let cli = runner.kind === "cli" ? runner : undefined;
+  if (!cli) {
+    const workspacePath = workspaceFolder?.uri.fsPath ?? path.dirname(document.uri.fsPath);
+    const configured = trust.pathSetting("cli.path", document.uri);
+    const find = (trusted) => resolveCli(document.uri.fsPath, workspaceFolder?.uri.fsPath, configured, process.env,
+      lspClient.readLoginShellPath, { trusted });
+    cli = find(vscode.workspace.isTrusted);
+    if (cli.command && cli.folderChosen &&
+        !(await trust.consentToFolderChoice(context, workspacePath, cli, "the Froglet CLI"))) {
+      cli = find(false);
+    }
+    if (!cli.command) {
+      await vscode.window.showErrorMessage(missingRunnerMessage(cli));
+      return;
+    }
+  }
+  let startupFile = "";
+  if (isProjectManifest) {
+    const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
+    const registered = new Set(interfaces.modulesByName.keys());
+    for (const symbol of interfaces.allFunctions()) registered.add(symbol.module);
+    startupFile = parseProjectManifest(document.getText(), document.uri.fsPath, registered).startup?.path ?? "";
+  }
+  let frog;
+  try {
+    frog = buildFrogBackendArguments({
+      entryFile: document.uri.fsPath,
+      backend: selected.mode,
+      profile: selected.profile,
+      startupFile
+    });
+  } catch (error) {
+    await vscode.window.showErrorMessage(error.message);
+    return;
+  }
+  const label = selected.mode === "web" ? "web" : `native${selected.profile === "dev" ? ", dev" : ""}`;
+  const task = new vscode.Task(
+    { type: "froglet", mode: selected.mode, profile: selected.profile ?? "", entryFile: document.uri.fsPath },
+    workspaceFolder ?? vscode.TaskScope.Workspace,
+    `${selected.mode === "web" ? "Build" : "Run"} ${path.basename(document.uri.fsPath)} (${label} · frog)`,
+    "Froglet",
+    new vscode.ProcessExecution(cli.command, [...cli.args, ...frog.args], { cwd: frog.cwd }),
+    []
+  );
+  task.presentationOptions = {
+    reveal: vscode.TaskRevealKind.Always,
+    panel: vscode.TaskPanelKind.Dedicated,
+    focus: true,
+    clear: false
+  };
+  await vscode.tasks.executeTask(task);
+}
 
 async function loadModuleIndex(document, context) {
   const rootPath = moduleRootPath(document);

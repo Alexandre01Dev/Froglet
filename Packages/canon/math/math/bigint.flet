@@ -8,7 +8,13 @@
 /// include canon.math.bigint as big;
 ///
 /// var f = big.factorial(30);
-/// print(f, f.digitCount());   // 265252859812191058636308480000000 33
+/// print(f.toString(), f.digitCount());
+/// print(big.BigInt.of(2).pow(64).minus(big.BigInt.of(1)).toString());
+/// ```
+///
+/// ```output
+/// 265252859812191058636308480000000 33
+/// 18446744073709551615
 /// ```
 
 import canon.math.{MathError};
@@ -33,7 +39,13 @@ export class BigInt {
     /// The `Int`, `Int`'s lowest value included.
     ///
     /// ```froglet
-    /// print(BigInt.of(-9223372036854775807 - 1));   // -9223372036854775808
+    /// import canon.math.bigint.{BigInt};
+    ///
+    /// print(BigInt.of(-9223372036854775807 - 1));
+    /// ```
+    ///
+    /// ```output
+    /// -9223372036854775808
     /// ```
     static fun of(value: Int): BigInt {
         // Counted on the negative side, which holds every Int.
@@ -49,7 +61,13 @@ export class BigInt {
     /// Reads a decimal integer: an optional `+` or `-`, then digits, with `_` allowed between digits.
     ///
     /// ```froglet
-    /// print(BigInt.parse("-1_000_000_000_000_000_000_000"));   // Ok(-1000000000000000000000)
+    /// import canon.math.bigint.{BigInt};
+    ///
+    /// print(BigInt.parse("-1_000_000_000_000_000_000_000"));
+    /// ```
+    ///
+    /// ```output
+    /// Ok(-1000000000000000000000)
     /// ```
     static fun parse(text: String): Result<BigInt, MathError> {
         List<UInt8> bytes = toUtf8(text);
@@ -171,7 +189,13 @@ export class BigInt {
     /// The quotient, rounded toward zero; [`MathError.DivisionByZero`] for a zero divisor.
     ///
     /// ```froglet
-    /// print(BigInt.of(-7).divide(BigInt.of(2)));   // Ok(-3)
+    /// import canon.math.bigint.{BigInt};
+    ///
+    /// print(BigInt.of(-7).divide(BigInt.of(2)));
+    /// ```
+    ///
+    /// ```output
+    /// Ok(-3)
     /// ```
     fun divide(divisor: BigInt): Result<BigInt, MathError> {
         QuotientRemainder both = this.divideAndRemainder(divisor)?;
@@ -200,7 +224,13 @@ export class BigInt {
     /// The quotient rounded toward negative infinity.
     ///
     /// ```froglet
-    /// print(BigInt.of(-7).floorDiv(BigInt.of(2)));   // Ok(-4)
+    /// import canon.math.bigint.{BigInt};
+    ///
+    /// print(BigInt.of(-7).floorDiv(BigInt.of(2)));
+    /// ```
+    ///
+    /// ```output
+    /// Ok(-4)
     /// ```
     fun floorDiv(divisor: BigInt): Result<BigInt, MathError> {
         QuotientRemainder both = this.divideAndRemainder(divisor)?;
@@ -222,7 +252,13 @@ export class BigInt {
     /// This to the power `exponent` (not negative).
     ///
     /// ```froglet
-    /// print(BigInt.of(2).pow(100));   // 1267650600228229401496703205376
+    /// import canon.math.bigint.{BigInt};
+    ///
+    /// print(BigInt.of(2).pow(100));
+    /// ```
+    ///
+    /// ```output
+    /// 1267650600228229401496703205376
     /// ```
     fun pow(exponent: Int): BigInt {
         BigInt result = BigInt.one();
@@ -381,7 +417,13 @@ export record QuotientRemainder { quotient: BigInt, remainder: BigInt }
 /// `n!` (`n` not negative).
 ///
 /// ```froglet
-/// print(factorial(25));   // 15511210043330985984000000
+/// import canon.math.bigint.{factorial};
+///
+/// print(factorial(25));
+/// ```
+///
+/// ```output
+/// 15511210043330985984000000
 /// ```
 export fun factorial(n: Int): BigInt {
     List<Int> limbs = [1];

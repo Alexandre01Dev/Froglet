@@ -79,8 +79,32 @@ internal sealed class DapChannel
         Send(response);
     }
 
-    public void SendError(JsonObject request, string message)
+    public void SendError(JsonObject request, string message) => SendError(request, message, null, null);
+
+    /// <summary>
+    /// A failed response whose body carries <paramref name="extraBody"/>'s fields beside DAP's <c>error</c>, and
+    /// <paramref name="extraError"/>'s inside it (the evaluation console's <c>ok</c>, <c>id</c>, <c>line</c>…).
+    /// </summary>
+    public void SendError(JsonObject request, string message, JsonObject? extraBody, JsonObject? extraError)
     {
+        JsonObject error = new()
+        {
+            ["id"] = 1,
+            ["format"] = message.Replace("{", "{{", StringComparison.Ordinal)
+                .Replace("}", "}}", StringComparison.Ordinal),
+            ["showUser"] = false
+        };
+        foreach ((string name, JsonNode? value) in extraError?.ToArray() ?? [])
+        {
+            extraError!.Remove(name);
+            error[name] = value;
+        }
+        JsonObject body = new() { ["error"] = error };
+        foreach ((string name, JsonNode? value) in extraBody?.ToArray() ?? [])
+        {
+            extraBody!.Remove(name);
+            body[name] = value;
+        }
         Send(new JsonObject
         {
             ["type"] = "response",
@@ -88,16 +112,7 @@ internal sealed class DapChannel
             ["success"] = false,
             ["command"] = request["command"]?.GetValue<string>() ?? "",
             ["message"] = message,
-            ["body"] = new JsonObject
-            {
-                ["error"] = new JsonObject
-                {
-                    ["id"] = 1,
-                    ["format"] = message.Replace("{", "{{", StringComparison.Ordinal)
-                        .Replace("}", "}}", StringComparison.Ordinal),
-                    ["showUser"] = false
-                }
-            }
+            ["body"] = body
         });
     }
 

@@ -2540,6 +2540,90 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
         Assert.Equal("created", BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// A store's accessors keep their fields' declared types natively, and toFixed on a Float or an Int field is a
+    /// String: Kassina's settings view (`out.set("left", st.keyHelpX().toFixed(4) + "px")` into a
+    /// Map&lt;String, String&gt;) was refused with FLETC1512, storing an 'Any'. Each field type is read into a typed
+    /// local, passed to a typed parameter, stored in a typed Map or List, and has a method called on it. (A nullable
+    /// field is left out: a store's accessors are exported, and a nullable crosses no C ABI yet, FLETC1515.)
+    /// </summary>
+    [Fact]
+    public void AStoresFieldsKeepTheirTypesInTypedPlacesNatively()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        const string source = """
+            include std.dom;
+            include std.ui;
+            record Spot { x: Float, y: Float }
+            store {
+                x: Float = 0.25
+                n: Int = 3
+                lit: Bool = true
+                name: String = "kassina"
+                words: List<String> = ["a", "b"]
+                sizes: Map<String, Int> = {}
+                spot: Spot = Spot(x: 1.5, y: 2.5)
+            }
+            fun px(value: Float): String { return value.toFixed(2) + "px"; }
+            fun count(value: Int): Int { return value + 1; }
+            fun flag(value: Bool): String {
+                if (value) { return "on"; }
+                return "off";
+            }
+            fun upper(value: String): String { return value.toUpper(); }
+            fun box(): Map<String, String> {
+                var out: Map<String, String> = {};
+                out.set("left", x().toFixed(4) + "px");
+                out["top"] = n().toFixed(1);
+                out.set("width", px(x()));
+                Float f = x();
+                Int i = count(n());
+                Bool b = lit();
+                String s = name();
+                List<String> w = words();
+                Map<String, Int> m = sizes();
+                Spot p = spot();
+                out.set("f", f.toFixed(1));
+                out.set("i", str(i));
+                out.set("b", flag(b));
+                out.set("s", upper(s) + name().substring(0, 2));
+                out.set("w", w[0] + words()[1] + str(words().length));
+                out.set("m", str(m.length + sizes().length));
+                out.set("p", p.x.toFixed(1) + spot().y.toFixed(1));
+                List<String> parts = [x().toFixed(0), name(), words()[0]];
+                out.set("parts", parts[0] + parts[1] + parts[2]);
+                return out;
+            }
+            export fun start() {
+                setX(x() + 1.0);
+                touchWords();
+                document.body.append(<div style={box()}>store</div>);
+            }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, Path.Combine(Path.GetTempPath(), "page.fletx"), "page",
+            pageHost, out FletCompilationResult compilation, "page.fletx");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("page_start", library.ExportedSymbols);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("page") + """
+            int main(void) {
+                if (page_runtime_create(&rt) != PAGE_OK)
+                    return 1;
+                printf("created\n");
+                page_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        Assert.Equal("created", BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
     private const string TracePageSource = """
         include std.trace as trace;
 

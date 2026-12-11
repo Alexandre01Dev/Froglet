@@ -1,0 +1,24 @@
+// json100k: 100,000 records as a canon.data Value, written to JSON and read back. The check is the text's length
+// (the same JSON in every language: integers and strings only, no floats to format).
+include canon.data.json as json;
+import canon.data.{Value};
+import bench.{bench};
+
+fun document(): Value {
+    var items = Value.array();
+    for (i in 0..100000) {
+        var item = Value.object();
+        item.set("id", Value.ofInt(i));
+        item.set("name", Value.ofString("frog " + str(i)));
+        item.set("score", Value.ofInt(i * 7 % 1000));
+        item.set("ok", Value.ofBool(i % 3 == 0));
+        items.add(item);
+    }
+    return items;
+}
+
+Value doc = document();
+bench("json100k", fun(): Int {
+    String text = json.stringify(doc);
+    return match (json.parse(text)) { Ok(back) => if (back.length() == 100000) text.length else -2, Err(_) => -1 };
+});

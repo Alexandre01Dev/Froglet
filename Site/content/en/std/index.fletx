@@ -67,10 +67,8 @@ export fun App(): Node {
             Every <code>frog</code> command (<code>run</code>, <code>check</code>, <code>build</code>, the language
             server) compiles with the same host. It offers <code>std</code> globally, and the modules above
             but <code>frog.gpu</code>: <code>http</code> and the <code>fory</code> modules
-            by <code>include</code>, <code>std.process</code> only to a project that requests <code>capability process</code> (<code>FLET4202</code> otherwise). It also carries the standard lowering handlers and the
-            names of LilyFrame's host capability lines, and allows native libraries, each still listed in the
-            manifest. The GPU package and an engine's modules come from other hosts (a game engine's, LilyFrame's),
-            which install them with their own builder. <code>--target</code> chooses the platform code is generated
+            by <code>include</code>, <code>std.process</code> only to a project that requests <code>capability process</code> (<code>FLET4202</code> otherwise). It also carries the standard lowering handlers, and allows native libraries, each still listed in the
+            manifest. The GPU package and an engine's modules come from other hosts, which install them with their own builder. <code>--target</code> chooses the platform code is generated
             for; every compilation still checks each platform the manifest's <code>platforms</code> line names.
         </p>
         <p>

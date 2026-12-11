@@ -1,3 +1,0 @@
-var scores = [3, 7]
-// The list was made of Ints, so it holds Ints: a String is refused before the program runs.
-scores.add("ten")

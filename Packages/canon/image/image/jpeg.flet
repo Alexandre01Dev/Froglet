@@ -2,13 +2,29 @@
 /// T.81, the JPEGs cameras and encoders write by default), grey or YCbCr, any sampling factors, restart markers.
 ///
 /// ```froglet
-/// import canon.image.{Image, ImageError};
+/// import canon.image.{Image, ImageError, detectFormat};
 /// import canon.image.jpeg.{decodeJpeg};
 ///
 /// fun size(bytes: List<UInt8>): Result<String, ImageError> {
 ///     Image picture = decodeJpeg(bytes)?;
-///     return Ok("${picture.width} × ${picture.height}");
+///     return Ok("${picture.width} × ${picture.height}, ${picture.hexAt(0, 0)}");
 /// }
+///
+/// // An 8 × 8 grey square, as ffmpeg writes it (baseline, YCbCr, optimal Huffman tables).
+/// List<UInt8> square = [255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 2, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0, 67, 0,
+///     8, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 8, 8, 8, 7, 7, 7, 6, 6, 7,
+///     7, 8, 8, 8, 8, 9, 9, 9, 8, 8, 8, 8, 9, 9, 10, 10, 10, 12, 12, 11, 11, 14, 14, 14, 17, 17, 20, 255, 196, 0, 75,
+///     0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 16,
+///     1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17,
+///     255, 192, 0, 17, 8, 0, 8, 0, 8, 3, 1, 18, 0, 2, 18, 0, 3, 18, 0, 255, 218, 0, 12, 3, 1, 0, 2, 17, 3, 17, 0, 63,
+///     0, 2, 17, 11, 255, 217];
+/// print(detectFormat(square), size(square));
+/// print(size(square[0:100]));
+/// ```
+///
+/// ```output
+/// jpeg Ok(8 × 8, #7d827cff)
+/// Err(Corrupt(a segment of 75 bytes at 89))
 /// ```
 ///
 /// The inverse DCT is computed in floating point and chroma is upsampled by repeating samples, so the pixels can

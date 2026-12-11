@@ -1,0 +1,91 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/strings"]}>
+        <p>
+            Recipes for the text a program reads and writes: splitting, counting, converting, aligning. A Froglet
+            String is immutable UTF-16 text whose members are listed in <Xref page="std/core">std core</Xref>.
+            It has no <code>split</code>, no indexing and no number parsing yet, so the recipes build them
+            from <code>indexOf</code> and <code>substring</code>, whose second argument is a count of characters, not
+            an end.
+        </p>
+
+        <h2>Split a line into fields</h2>
+        <Example id="notes/text/split"/>
+        <p>
+            Each turn of the loop takes the text before the separator, then keeps what follows it. An empty field,
+            between two commas, stays in the list, so that the third column stays the third. The separator may be
+            longer than one character. A <code>substring</code> that would run past the end is <Diag code="FLET3002"/>:
+            here every start comes from <code>indexOf</code>, so it never does.
+        </p>
+
+        <h2>Count the words of a text</h2>
+        <Example id="notes/text/words"/>
+        <p>
+            <code>substring(i, 1)</code> reads one character at a time. A letter is a character whose upper and lower
+            cases differ, which covers accented letters too; an apostrophe is kept inside words. A Map keeps its keys
+            in the order they were first added, and <code>get(word, 0)</code> gives 0 for a word not seen yet. To
+            take the most frequent words, the loop picks the largest count and removes it, three times: the first
+            word met wins a tie, since <code>{">"}</code> does not replace an equal count. On the
+            branch <code>feat/fletx-moss</code>, <code>List.sort</code> with a comparator does this in one call
+            (<Xref page="std/collections">collections</Xref>).
+        </p>
+
+        <h2>Read a whole number from text</h2>
+        <Example id="notes/text/number"/>
+        <p>
+            <code>Int(…)</code> converts numbers only: <code>Int("42")</code> is refused at compile time
+            with <Diag code="FLET1216"/>. The function finds each digit's value by its position
+            in <code>"0123456789"</code> and returns a <code>Result</code>, so that the caller decides what a bad
+            input means: <code>match</code> takes the number out of <code>Ok</code> and the reason out
+            of <code>Err</code> (<Xref page="reference/types/optional-result">Optional and Result</Xref>). It does not
+            check for numbers past the Int range.
+        </p>
+
+        <h2>Line up columns</h2>
+        <Example id="notes/text/columns"/>
+        <p>
+            There is no padding or format function: two small loops add spaces on the right of text and on the left
+            of numbers. <code>toFixed(2)</code> writes a Float with exactly two decimals, rounding half away from
+            zero, so the points line up. The widths count UTF-16 units, which matches what a terminal shows for text
+            without emoji or wide characters.
+        </p>
+
+        <h2>Count characters, not UTF-16 units</h2>
+        <Example id="notes/text/chars"/>
+        <p>
+            <code>length</code> counts UTF-16 units, so the frog emoji counts 2. Its UTF-8 bytes
+            (<Xref page="std/utf8">std.utf8</Xref>) tell characters apart: each character starts with a byte below 128
+            or from 192 up, and its other bytes are from 128 to 191. Counting the starting bytes counts the
+            characters (Unicode code points: an accent written as a separate combining mark counts apart). The same
+            rule cuts text to a byte budget, for a database column or a protocol field, without leaving half a
+            character: step back from the limit to the start of a character, then <code>truncate</code> the bytes
+            there.
+        </p>
+
+        <h2>Fill a template</h2>
+        <Example id="notes/text/template"/>
+        <p>
+            Braces inside a String are ordinary characters; only <code>{"\${"}</code> starts an interpolation. Each
+            value replaces every occurrence of its place, and a place without a value stays visible, which makes a
+            missing value easy to notice. Text that will go into HTML is escaped first,
+            with <code>escapeHtml</code> of <Xref page="std/http">http</Xref>.
+        </p>
+
+        <h2>Find every occurrence, whatever the case</h2>
+        <Example id="notes/text/find"/>
+        <p>
+            <code>indexOf</code> finds only the first occurrence and compares exactly, case included. Lowering both
+            texts first makes the search ignore case; each turn then searches the rest of the text after the last
+            match, and <code>offset</code> keeps the positions relative to the whole text. Lowering keeps every
+            character in its place here, so the positions are those of the original text.
+        </p>
+
+        <Note>
+            The JSON recipes are in <Xref page="notes/json-tasks">Parse and produce JSON</Xref>, and reading text from a
+            file in <Xref page="notes/working-with-files">Read, write and walk files</Xref>.
+        </Note>
+    </Page>;
+}

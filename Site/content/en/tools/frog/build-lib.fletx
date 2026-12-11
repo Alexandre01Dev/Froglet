@@ -97,16 +97,15 @@ export fun App(): Node {
                 make. <code>--page page.html</code> names an existing page to receive the templates its components
                 clone. In a project with a site folder, the library goes where the host loads it
                 (<code>site/.lily/froglet</code>), named after the application's file, and the project's public folder
-                is copied into the site. Building MOSS needs a frog compiled with LilyFrame's MOSS compiler,
+                is copied into the site. Building MOSS needs a frog compiled with the MOSS compiler,
                 else <code>FLET1280</code>. With MinGW's gcc a library may need <code>-static-libgcc</code> through
-                a <code>--cc</code> wrapper. <Xref page="web/page-logic">Page logic</Xref> and <Xref page="ui/fletx">fletx</Xref> describe
+                a <code>--cc</code> wrapper. <Xref page="web/page-logic">Page logic</Xref> and fletx describe
                 what the page holds.
             </p>
         </Upcoming>
         <Note>
             <Xref page="backends/native">The native backend</Xref> describes the C the compiler emits,
-            and <Xref page="ffi/embedding">embedding</Xref> how a host calls the library; how LilyFrame loads a page's
-            library is in <Xref page="internals/16-ui-hosting">UI hosting</Xref>.
+            and <Xref page="ffi/embedding">embedding</Xref> how a host calls the library.
         </Note>
     </Page>;
 }

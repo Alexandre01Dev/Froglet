@@ -1,0 +1,10 @@
+echo: 0 ribbit
+child's POND: lily | ours: unset
+exit code: 7
+sorted: frog newt toad | exit 0
+Ok(0)
+no-such-frog-program: program not found
+args: [] pid > 0: true
+env: 3
+slept at least 20 ms: true | wall clock after 2024: true
+cwd known: true

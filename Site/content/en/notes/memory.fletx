@@ -1,0 +1,74 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            The module <code>std.memory</code> answers four questions: how many bytes the program holds, whether
+            it has passed its pressure mark, and, natively, what the cycle collector can free now or within a
+            time. The answers depend on the backend. On the virtual machine, where these programs run, .NET
+            manages the memory; built natively, Froglet counts references and collects cycles itself.
+        </p>
+
+        <h2>Measuring a structure</h2>
+        <Example id="notes/memory/measure"/>
+        <p>
+            Two readings of <code>bytes()</code> around the work give its cost. On the virtual machine the number
+            is .NET's managed heap, which a collection can shrink at any moment: compare orders of size, not
+            exact bytes.
+        </p>
+
+        <h2>What a backend cannot measure</h2>
+        <Example id="notes/memory/not-measured"/>
+        <p>
+            A backend that has no figure answers -1, never a zero that looks real: the web build
+            answers -1 for <code>bytes()</code>. Only a world with a quota, natively, is ever under pressure; here
+            the answer is false.
+        </p>
+
+        <h2>Breaking a cycle</h2>
+        <Example id="notes/memory/break-cycle"/>
+        <p>
+            Natively, an object is freed when the last reference to it goes. Two rooms that point at each other
+            keep each other alive, and only the cycle collector frees them. Clearing one link before the rooms are
+            forgotten lets counting free both at once, and leaves the collector nothing. On the virtual
+            machine, <code>collect()</code> asks .NET to collect and always answers 0.
+        </p>
+
+        <h2>Deep calls</h2>
+        <Example id="notes/memory/deep-recursion"/>
+        <p>
+            The virtual machine keeps its call frames in its own memory, so a recursion 100,000 calls deep
+            returns normally.
+        </p>
+        <Example id="notes/memory/runaway-recursion"/>
+        <p>
+            A recursion with no end is stopped by the instruction budget, here one million instructions,
+            with <Diag code="FLET5001"/>. Without <code>--max-instructions</code>, <code>frog run</code> sets no
+            budget.
+        </p>
+        <Warning>
+            Typed IL runs Froglet calls on the thread's own stack. The same 100,000 calls
+            under <code>frog run --il</code> overflow it, and .NET ends the process without a Froglet diagnostic:
+        </Warning>
+        <Code text={"frog run --il main.flet\nStack overflow.\nRepeated 32029 times:\n   at FrogletGeneratedModule_1.Froglet_0_depth(Int64)\n…"}/>
+
+        <h2>The repository's example</h2>
+        <Example id="notes/memory/repository-example"/>
+        <p>
+            The program <code>memory.flet</code>, named on the
+            page <Xref page="notes/structs">Structs and statics</Xref>, builds 100 cycles of rooms and uses
+            the four functions at the moments a game would: a loading screen, the end of a frame, a check for
+            pressure. Its comments give the native answers beside the virtual machine's.
+        </p>
+        <p>
+            The native runtime's settings (quotas, the collector's
+            threshold, leak reports) are in <Xref page="perf/memory">Memory in practice</Xref>, and the budgets a
+            host gives in <Xref page="perf/frog-memory">frog-memory</Xref>.
+        </p>
+        <p>
+            More: <Xref page="book/14-shared-or-copied">Values, references and memory</Xref> in the Book; <Xref page="std/memory">std.memory</Xref>; <Xref page="reference/memory/model">The memory model</Xref>, <Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref> and <Xref page="reference/runtime/budgets">Instruction and memory budgets</Xref> in the Reference; <Xref page="perf/memory">Memory in practice</Xref>.
+        </p>
+    </Page>;
+}

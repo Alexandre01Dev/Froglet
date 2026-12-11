@@ -76,7 +76,7 @@ export fun App(): Node {
         <p>
             A block written right after the <code>)</code> of a call is passed as the named
             argument <code>children</code>, a List. It is how a UI is built as a tree of calls
-            (<Xref page="ui/fletx">fletx</Xref>).
+            (fletx).
         </p>
         <ul>
             <li>The parentheses are required, and the <code>{"{"}</code> must be on the same line as

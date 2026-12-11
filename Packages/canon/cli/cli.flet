@@ -6,14 +6,24 @@
 /// be tested with any list of words.
 ///
 /// ```froglet
-/// var cli = Cli("lines", "Counts lines by extension")
-///     .flag("verbose", "v", "say what is read")
-///     .option("ext", "e", "count only this extension", "EXT")
-///     .positional("folder", "where to look", false);
+/// import canon.cli.{Cli, Matches, describeError};
+///
+/// var cli = Cli("lines", "Counts lines by extension");
+/// cli.flag("verbose", "v", "say what is read").option("ext", "e", "count only this extension", "EXT");
+/// cli.positional("folder", "where to look", false);
 /// match (cli.parse(["-v", "--ext", "flet", "src"])) {
-///     Ok(found) => { print(found.flag("verbose"), found.value("ext"), found.positional("folder")); },   // true flet src
+///     Ok(found) => { print(found.flag("verbose"), found.value("ext") ?? "-", found.positional("folder") ?? "."); },
 ///     Err(error) => { print(describeError(error)); }
 /// }
+/// match (cli.parse(["--depth", "3"])) {
+///     Ok(found) => { print(found.positional("folder") ?? "."); },
+///     Err(error) => { print(describeError(error)); }
+/// }
+/// ```
+///
+/// ```output
+/// true flet src
+/// unknown option '--depth'
 /// ```
 ///
 /// Accepted forms: `--name`, `--name value`, `--name=value`, `-n`, `-n value`, `-nvalue`, grouped flags (`-vq`),

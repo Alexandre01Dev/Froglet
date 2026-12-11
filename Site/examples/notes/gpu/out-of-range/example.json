@@ -1,0 +1,1 @@
+{"id":"notes/gpu/out-of-range","run":false,"reason":"frog has no frog.gpu and refuses @gpu with FLET1712: it needs a host that installs the package (FrogGpu.Register); the output shown is such a host's run on a machine with a GPU"}

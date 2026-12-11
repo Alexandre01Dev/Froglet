@@ -1,5 +1,0 @@
-{
-  "id": "cookbook/desktop-app/bridge",
-  "run": false,
-  "reason": "uses std.dom send and onMessage with a LilyFrame or browser host"
-}

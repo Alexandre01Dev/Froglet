@@ -1,0 +1,1 @@
+{ "id": "book/12-lambdas/emit-mistakes", "expectCodes": ["FLET1215", "FLET1297"], "expectExit": 1 }

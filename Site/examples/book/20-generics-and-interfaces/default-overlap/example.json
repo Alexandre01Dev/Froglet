@@ -1,0 +1,1 @@
+{ "id": "book/20-generics-and-interfaces/default-overlap", "expectCodes": ["FLET1442"], "expectExit": 1 }

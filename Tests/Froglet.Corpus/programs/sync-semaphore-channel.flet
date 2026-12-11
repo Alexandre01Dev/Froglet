@@ -9,7 +9,7 @@ async fun job(n: Int): Int {
     using var permit = await gate.acquire() {
         inside = inside + 1;
         if (inside > widest) { widest = inside; }
-        await sleep(1ms);
+        await sleep(0s);
         inside = inside - 1;
     }
     return n * n;

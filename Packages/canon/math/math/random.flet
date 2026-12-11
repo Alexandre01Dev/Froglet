@@ -9,8 +9,17 @@
 /// ```froglet
 /// import canon.math.random.{Random};
 ///
+/// // A seeded generator gives the same numbers on every run and every platform.
 /// var dice = Random.seeded(42);
-/// print(dice.nextInt(6) + 1, dice.nextFloat() < 1.0);
+/// List<Int> throws = [];
+/// for (i in 0..8) {
+///     throws.add(dice.nextInt(6) + 1);
+/// }
+/// print(throws, dice.nextFloat() < 1.0);
+/// ```
+///
+/// ```output
+/// [3, 2, 4, 5, 3, 5, 6, 4] true
 /// ```
 
 import canon.math.{MathError, floorMod, floorDiv};
@@ -122,7 +131,13 @@ export class Random {
     /// An Int uniform in `0..bound` (`bound` positive), without modulo bias.
     ///
     /// ```froglet
-    /// print(Random.seeded(7).nextInt(10) < 10);   // true
+    /// import canon.math.random.{Random};
+    ///
+    /// print(Random.seeded(7).nextInt(10) < 10);
+    /// ```
+    ///
+    /// ```output
+    /// true
     /// ```
     fun nextInt(bound: Int): Int {
         if (bound <= 0) {
@@ -190,8 +205,16 @@ export class Random {
     /// The numbers `0..count` in a random order (Fisher–Yates): index a list through it to shuffle the list.
     ///
     /// ```froglet
+    /// import canon.math.random.{Random};
+    ///
     /// List<String> names = ["a", "b", "c"];
     /// for (i in Random.seeded(1).permutation(names.length)) { print(names[i]); }
+    /// ```
+    ///
+    /// ```output
+    /// b
+    /// c
+    /// a
     /// ```
     fun permutation(count: Int): List<Int> {
         List<Int> order = [];
@@ -240,7 +263,14 @@ export class Random {
 /// `/dev/urandom` elsewhere): for keys, tokens, salts and UUIDs.
 ///
 /// ```froglet
-/// match (randomBytes(16)) { Ok(bytes) => print(bytes.length), Err(error) => print(describeError(error)) }   // 16
+/// import canon.math.random.{randomBytes};
+/// import canon.math.{describeError};
+///
+/// match (randomBytes(16)) { Ok(bytes) => print(bytes.length), Err(error) => print(describeError(error)) }
+/// ```
+///
+/// ```output
+/// 16
 /// ```
 export fun randomBytes(count: Int): Result<List<UInt8>, MathError> {
     List<UInt8> bytes = [];

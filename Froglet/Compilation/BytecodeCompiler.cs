@@ -2,6 +2,7 @@ using System.Text;
 using Froglet.Bytecode;
 using Froglet.Compilation.Semantics;
 using Froglet.Diagnostics;
+using Froglet.Extensions;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
 using Froglet.Lexing;
@@ -37,6 +38,25 @@ internal sealed partial class BytecodeCompiler
     private FunctionBuilder? _currentValidationFunction;
     private int _catchDepth;
     private int _temporaryCounter;
+    internal FletValidationPolicy ValidationPolicy { get; init; } = FletValidationPolicy.Empty;
+    private FletValidationPolicy ActiveValidationPolicy =>
+        _currentModule.Source.Package is null && _currentModule.Source.GeneratedName is null &&
+        (_currentFunction is null || _currentFunction.Body.Span.Start < _currentModule.Source.ValidationSyntaxTree.Text.Length)
+            ? ValidationPolicy : FletValidationPolicy.Empty;
+    private readonly HashSet<(string File, string Code, TextSpan Span)> _validationFindings = [];
+
+    private string CheckValidationType(ExpressionSyntax expression, string type)
+    {
+        if (ActiveValidationPolicy.Has("no-any") && expression.Span.End <= _currentModule.Source.ValidationSyntaxTree.Text.Length &&
+            ContainsAny(type) &&
+            _validationFindings.Add((_currentModule.Source.SyntaxTree.Text.FilePath, "FLINT1002", expression.Span)))
+            Report("FLINT1002", $"Expression type '{type}' contains Any; this profile requires a statically known type.",
+                expression.Span);
+        return type;
+    }
+
+    private static bool ContainsAny(string type) =>
+        type.Split(['<', '>', ',', '?', '(', ')', ' ', '-'], StringSplitOptions.RemoveEmptyEntries).Contains("Any");
 
     public BytecodeCompiler(SourceModuleGraph sourceGraph, FletHost host, FletEdition edition)
     {
@@ -51,6 +71,11 @@ internal sealed partial class BytecodeCompiler
 
     public FletCompilationResult Compile()
     {
+        foreach (SourceModule sourceModule in _sourceGraph.Modules)
+        {
+            if (sourceModule.Package is null && sourceModule.GeneratedName is null)
+                _diagnostics.AddRange(ValidationPolicy.CheckSyntax(sourceModule.ValidationSyntaxTree));
+        }
         foreach (SourceModule sourceModule in _sourceGraph.Modules)
         {
             SetCurrentModule(_modules[sourceModule]);
@@ -530,6 +555,9 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileExpressionStatement(ExpressionStatementSyntax statement)
     {
+        if (ActiveValidationPolicy.Has("must-use-result") &&
+            FletTypeFacts.TryGetResultTypes(InferExpressionType(statement.Expression), out _, out _))
+            Report("FLINT1006", "A Result must be handled or propagated, not discarded.", statement.Expression.Span);
         if (_childAccumulator is not null)
         {
             CompileChildExpression(statement);
@@ -946,6 +974,11 @@ internal sealed partial class BytecodeCompiler
                     Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
                     return;
                 }
+                if (RejectWriteThroughView(memberAccess))
+                {
+                    Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                    return;
+                }
 
                 CompileExpression(memberAccess.Receiver);
                 _instructions.Add(new Instruction(
@@ -984,6 +1017,12 @@ internal sealed partial class BytecodeCompiler
 
         if (target is IndexExpressionSyntax index)
         {
+            if (index.IsSafe)
+            {
+                Report("FLET1244", "A safe index access cannot be used as a ref target.", index.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), index.Span);
+                return;
+            }
             ValidateReadOnlyIndexWrite(index.Receiver, index.Span);
             ValidateIndexType(index.Receiver, index.Index);
             CompileExpression(index.Receiver);
@@ -2254,6 +2293,7 @@ internal sealed partial class BytecodeCompiler
             _scopes.AddRange(function.EnclosingScopes);
         _deferredScopes.Add([]);
         function.EntryPoint = _instructions.Count;
+        _syntheticSpan = function.SyntheticSpan;
         int parameterOffset = function.DeclaringClass is null || function.IsStatic ? 0 : 1;
         function.NextLocalSlot = function.Parameters.Count + parameterOffset;
         _currentFunction = function;
@@ -2307,10 +2347,17 @@ internal sealed partial class BytecodeCompiler
         {
             CompileConstructorThunkBody(function, thunkTarget);
         }
+        else if (function.CopyBody is { } copyBody)
+        {
+            copyBody();
+            StampSyntheticSpans(function.EntryPoint, function.SyntheticSpan!.Value);
+        }
         else
         {
+            EmitCloneParameterCopies(function, parameterOffset);
             _leadingSuperConstructorCall = function.IsConstructor ? FindLeadingSuperConstructorCall(function) : null;
             CompileBlockStatement(function.Body);
+            SuggestReadonlyParameters(function);
             MarkSequencePoint(function.Body.CloseBraceToken.Span);
             if (function.IsConstructor)
             {
@@ -2327,6 +2374,7 @@ internal sealed partial class BytecodeCompiler
         PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
         _currentFunction = null;
+        _syntheticSpan = null;
         LeaveTypeParameterScope();
     }
 
@@ -2868,14 +2916,27 @@ internal sealed partial class BytecodeCompiler
         string collectionType = optionalType is not null
             ? FletTypeFacts.GetNonNullableTypeName(optionalType)
             : neverIterated ? FletTypeFacts.Any : InferExpressionType(source);
+        if (optionalType is not null && ActiveValidationPolicy.Forbids("nullable-loop"))
+            Report("FLINT1005", "Syntax 'nullable-loop' is forbidden by this profile.", forStatement.Collection.Span);
+        // The collection's name, refined to its non-null type inside the loop: `for (x in xs ?? throw ...)`.
+        ExpressionSyntax refinementExpression = source;
+        while (refinementExpression is ParenthesizedExpressionSyntax parenthesized)
+            refinementExpression = parenthesized.Expression;
+        NameExpressionSyntax? refinedCollectionName = refinementExpression is BinaryExpressionSyntax
+            {
+                OperatorToken.Kind: SyntaxKind.QuestionQuestionToken,
+                Left: NameExpressionSyntax coalescedName,
+                Right: ThrowExpressionSyntax,
+            } ? coalescedName : null;
         string runtimeCollectionType = FletTypeFacts.GetRuntimeTypeName(collectionType);
         bool isIterableElementCollection = IsIterableElementCollection(collectionType, out string collectionItemType);
-        if (runtimeCollectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map &&
-            !isIterableElementCollection)
+        if (FletTypeFacts.IsNullableType(collectionType) ||
+            (runtimeCollectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map &&
+             !isIterableElementCollection))
         {
             Report(
                 "FLET1219",
-                $"Cannot iterate over '{collectionType}'. A for-in collection must be a List, Map, Set or Deque.",
+                $"Cannot iterate over '{collectionType}'. A for-in collection must be a non-null List, Map, Set or Deque.",
                 forStatement.Collection.Span);
         }
         else if (forStatement.GetValueIdentifier() is not null &&
@@ -2927,6 +2988,18 @@ internal sealed partial class BytecodeCompiler
         Dictionary<string, VariableSymbol> loopScope = new(StringComparer.Ordinal);
         _scopes.Add(loopScope);
         _deferredScopes.Add([]);
+        if (refinedCollectionName is { } collectionName &&
+            collectionName.IdentifierToken.Text != forStatement.Identifier.Text &&
+            !forStatement.AdditionalIdentifiers.Any(identifier => identifier.Text == collectionName.IdentifierToken.Text) &&
+            TryLookupVariable(collectionName.IdentifierToken.Text, out VariableSymbol? collectionSymbol) &&
+            collectionSymbol is not null)
+        {
+            loopScope[collectionName.IdentifierToken.Text] = collectionSymbol with
+            {
+                TypeName = collectionType,
+                InferredTypeName = collectionType,
+            };
+        }
         string itemType = FletTypeFacts.TryGetListElementType(collectionType, out string listElementType)
             ? listElementType
             : FletTypeFacts.TryGetMapTypes(collectionType, out string mapKeyType, out _)
@@ -3102,6 +3175,9 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     internal IReadOnlySet<(string File, int Start)>? TypeProbes { get; init; }
 
+    /// <summary>Whether to report hints (FLET1626 and the like): <c>frog check</c> asks for them, a build does not.</summary>
+    internal bool ReportHints { get; init; }
+
     /// <summary>
     /// The platform whose program this compilation checks (FROGLET_SPEC.md §15.4.3): a Kotlin extern belongs to the
     /// android program, a Swift one to the apple programs (FLET1859). Null outside a platform pass.
@@ -3123,6 +3199,8 @@ internal sealed partial class BytecodeCompiler
         if (TypeProbes is not null)
             ProbeType(expression);
         NoteExpectedType(expression, expectedType);
+        if (ActiveValidationPolicy.Has("no-any"))
+            CheckValidationType(expression, InferExpressionType(expression));
         switch (expression)
         {
             case LiteralExpressionSyntax literal:
@@ -3421,7 +3499,14 @@ internal sealed partial class BytecodeCompiler
         MemberAssignmentExpressionSyntax assignment,
         bool valueRequired = true)
     {
+        if (assignment.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken)
+        {
+            CompileMemberCoalescingAssignment(assignment, valueRequired);
+            return;
+        }
         MemberAccessExpressionSyntax target = assignment.Target;
+        if (RejectUnsupportedCoalescingAssignment(target, assignment.OperatorToken, assignment.Expression, valueRequired))
+            return;
         if (ReportConstantMemberMisuse(target, "assigned"))
         {
             CompileExpression(assignment.Expression);
@@ -3438,6 +3523,13 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         ValidateNonNullableReceiver(target);
+        if (RejectWriteThroughView(target))
+        {
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
+            return;
+        }
         if (TryRejectNewtypeMemberAssignment(target))
         {
             CompileExpression(assignment.Expression);
@@ -3602,6 +3694,19 @@ internal sealed partial class BytecodeCompiler
         IndexAssignmentExpressionSyntax assignment,
         bool valueRequired = true)
     {
+        if (assignment.OperatorToken.Kind == SyntaxKind.QuestionQuestionEqualsToken)
+        {
+            CompileIndexCoalescingAssignment(assignment, valueRequired);
+            return;
+        }
+        if (assignment.Target.IsSafe)
+        {
+            Report("FLET1244", "A safe index access cannot be assigned.", assignment.Target.Span);
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
+            return;
+        }
         ValidatePersistentIndexAssignment(assignment);
         ValidateReadOnlyIndexWrite(assignment.Target.Receiver, assignment.Target.Span);
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
@@ -3627,6 +3732,8 @@ internal sealed partial class BytecodeCompiler
         string targetName,
         bool valueRequired)
     {
+        if (RejectUnsupportedCoalescingAssignment(target, operatorToken, expression, valueRequired))
+            return;
         CompileReferenceTarget(target);
         string assignedType;
         if (operatorToken.Kind == SyntaxKind.EqualsToken)
@@ -3661,6 +3768,11 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileIndexExpression(IndexExpressionSyntax index)
     {
+        if (index.IsSafe)
+        {
+            CompileSafeIndexExpression(index);
+            return;
+        }
         ValidateIndexType(index.Receiver, index.Index);
         CompileExpression(index.Receiver);
         CompileExpression(index.Index);
@@ -4040,6 +4152,8 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpressionCore(CallExpressionSyntax call, string? expectedType)
     {
+        if (TryCompileCopyIntrinsic(call) || TryCompileCopyCall(call))
+            return;
         if (TryCompileIteratorChain(call))
             return;
         if (TryCompileUiCall(call, expectedType))
@@ -4728,6 +4842,7 @@ internal sealed partial class BytecodeCompiler
                 call.Span);
         }
 
+        ValidateMethodCallThroughView(receiver, method, methodName, call.Span);
         CompileExpression(receiver);
         CompileFunctionArguments(call, method.Parameters, method.DeclaringType.Module);
         ValidateFunctionArguments(call, method.Parameters, method.DeclaringType.Module);
@@ -5338,7 +5453,10 @@ internal sealed partial class BytecodeCompiler
     private void ValidateParameters(IReadOnlyList<ParameterSyntax> parameters)
     {
         foreach (ParameterSyntax parameter in parameters)
+        {
+            ValidateCopyModifiers(parameter);
             ValidateTypeReference(parameter.Type);
+        }
     }
 
     private void ValidateTypeReference(TypeReferenceSyntax? type)
@@ -5415,6 +5533,14 @@ internal sealed partial class BytecodeCompiler
 
     private bool IsTypeAssignableTo(string sourceTypeName, string targetTypeName)
     {
+        if (TryGetReadAssignability(ref sourceTypeName, ref targetTypeName, out bool readAssignable))
+            return readAssignable;
+        if (ActiveValidationPolicy.Has("no-implicit-numeric-conversions") &&
+            FletTypeFacts.GetNonNullableTypeName(targetTypeName) != FletTypeFacts.Number &&
+            FletTypeFacts.IsNumericType(FletTypeFacts.GetNonNullableTypeName(sourceTypeName)) &&
+            FletTypeFacts.IsNumericType(FletTypeFacts.GetNonNullableTypeName(targetTypeName)) &&
+            FletTypeFacts.GetNonNullableTypeName(sourceTypeName) != FletTypeFacts.GetNonNullableTypeName(targetTypeName))
+            return false;
         if (FletTypeFacts.IsTypeAssignableTo(sourceTypeName, targetTypeName))
             return true;
         // A native type declared a subtype of another (std.dom: an Element, a Text or a DocumentFragment is a Node).
@@ -5665,16 +5791,41 @@ internal sealed partial class BytecodeCompiler
             foreach (int index in order)
             {
                 ExpressionSyntax argument = call.Arguments[index];
+                int start = _instructions.Count;
                 CompileFunctionArgument(argument, index, parameters, declaringModule, typeArguments);
                 temporaries[index] = AllocateTemporary("call-argument", InferExpressionType(argument));
                 EmitStore(temporaries[index], argument.Span);
+                RespanDefaultArgument(call, index, parameters, start);
             }
             for (int index = 0; index < temporaries.Length; index++)
+            {
+                int start = _instructions.Count;
                 EmitLoad(temporaries[index], call.Arguments[index].Span);
+                RespanDefaultArgument(call, index, parameters, start);
+            }
             return;
         }
         for (int index = 0; index < call.Arguments.Count; index++)
+        {
+            int start = _instructions.Count;
             CompileFunctionArgument(call.Arguments[index], index, parameters, declaringModule, typeArguments);
+            RespanDefaultArgument(call, index, parameters, start);
+        }
+    }
+
+    /// <summary>
+    /// A default argument is the parameter's own constant, written where the function is declared, which may be
+    /// another module's source (`capacity: Int = 16` in std.streams): what it compiles to is placed at the call,
+    /// whose source the instructions name, so it carries the call's closing parenthesis as its span.
+    /// </summary>
+    private void RespanDefaultArgument(CallExpressionSyntax call, int index, IReadOnlyList<ParameterSyntax> parameters,
+        int start)
+    {
+        if (index >= parameters.Count || !ReferenceEquals(call.Arguments[index], parameters[index].DefaultValue))
+            return;
+        TextSpan span = call.CloseParenthesisToken.Span;
+        for (int at = start; at < _instructions.Count; at++)
+            _instructions[at] = _instructions[at] with { Span = span };
     }
 
     private void CompileFunctionArgument(
@@ -5772,6 +5923,22 @@ internal sealed partial class BytecodeCompiler
     }
 
     private void ValidateNativeFunctionArguments(
+        CallExpressionSyntax call,
+        NativeFunctionDescriptor function)
+    {
+        bool savedReadMayBecomeAny = _readMayBecomeAny;
+        _readMayBecomeAny = DisplayFunctions.Contains(function.Name);
+        try
+        {
+            ValidateNativeFunctionArgumentsCore(call, function);
+        }
+        finally
+        {
+            _readMayBecomeAny = savedReadMayBecomeAny;
+        }
+    }
+
+    private void ValidateNativeFunctionArgumentsCore(
         CallExpressionSyntax call,
         NativeFunctionDescriptor function)
     {
@@ -5991,14 +6158,14 @@ internal sealed partial class BytecodeCompiler
         {
             try
             {
-                return InferExpressionTypeCore(expression);
+                return ApplyReadView(expression, InferExpressionTypeCore(expression));
             }
             finally
             {
                 _calledMembers.Remove(callee);
             }
         }
-        return InferExpressionTypeCore(expression);
+        return ApplyReadView(expression, InferExpressionTypeCore(expression));
     }
 
     private string InferExpressionTypeCore(ExpressionSyntax expression) => expression switch
@@ -6023,8 +6190,8 @@ internal sealed partial class BytecodeCompiler
         AssignmentExpressionSyntax assignment
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? InferExpressionType(assignment.Expression),
-        MemberAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
-        IndexAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
+        MemberAssignmentExpressionSyntax assignment => InferMemberAssignmentType(assignment),
+        IndexAssignmentExpressionSyntax assignment => InferIndexAssignmentType(assignment),
         ParenthesizedExpressionSyntax parenthesized => InferExpressionType(parenthesized.Expression),
         IfExpressionSyntax conditional => InferIfExpressionType(conditional),
         MatchExpressionSyntax match => InferMatchExpressionType(match.Subject, match.Arms),
@@ -6047,6 +6214,7 @@ internal sealed partial class BytecodeCompiler
             when TryGetQualifiedModuleMemberName(newtypeMember, out string? qualifiedNewtypeName) &&
                  TryResolveNewtype(qualifiedNewtypeName, out NewtypeBuilder? qualifiedNewtype) &&
                  qualifiedNewtype is not null => GetVisibleNewtypeName(qualifiedNewtype),
+        CallExpressionSyntax call when TryInferCopyCallType(call, out string copyType) => copyType,
         CallExpressionSyntax call when TryInferUiCallType(call, out string uiCallType) => uiCallType,
         CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
             inferredCollection,
@@ -6302,8 +6470,11 @@ internal sealed partial class BytecodeCompiler
     }
 
     private void ValidateNonNullableReceiver(MemberAccessExpressionSyntax memberAccess)
+        => ValidateNonNullableReceiver(memberAccess.Receiver, memberAccess.DotToken.Span, allowSafeMemberAccess: true);
+
+    private void ValidateNonNullableReceiver(ExpressionSyntax receiver, TextSpan span, bool allowSafeMemberAccess = false)
     {
-        string receiverType = InferExpressionType(memberAccess.Receiver);
+        string receiverType = InferExpressionType(receiver);
         if (!FletTypeFacts.IsNullableType(receiverType))
             return;
         // std.dom reads as JavaScript does: document.getElementById("x").textContent, the call failing (FLET3304) where
@@ -6313,8 +6484,10 @@ internal sealed partial class BytecodeCompiler
 
         Report(
             "FLET1245",
-            $"Optional receiver '{receiverType}' requires '?.' or a non-null check.",
-            memberAccess.DotToken.Span);
+            allowSafeMemberAccess
+                ? $"Optional receiver '{receiverType}' requires '?.' or a non-null check."
+                : $"Optional receiver '{receiverType}' requires '?[' or a non-null check.",
+            span);
     }
 
     private string InferBinaryType(BinaryExpressionSyntax binary)
@@ -6390,11 +6563,11 @@ internal sealed partial class BytecodeCompiler
     {
         string receiverType = InferExpressionType(index.Receiver);
         if (FletTypeFacts.TryGetListElementType(receiverType, out string elementType))
-            return elementType;
+            return TypeAnalysisFacts.MakeSafeResultType(elementType, index.IsSafe);
         if (TryInferCollectionIndexType(receiverType, out string collectionElementType))
-            return collectionElementType;
+            return TypeAnalysisFacts.MakeSafeResultType(collectionElementType, index.IsSafe);
         return FletTypeFacts.TryGetMapTypes(receiverType, out _, out string valueType)
-            ? valueType
+            ? TypeAnalysisFacts.MakeSafeResultType(valueType, index.IsSafe)
             : FletTypeFacts.Any;
     }
 
@@ -6404,8 +6577,10 @@ internal sealed partial class BytecodeCompiler
         return FletTypeFacts.IsListType(receiverType) ? GetSliceResultType(receiverType) : FletTypeFacts.Any;
     }
 
-    private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index)
+    private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index, bool allowSafeReceiver = false)
     {
+        if (!allowSafeReceiver)
+            ValidateNonNullableReceiver(receiver, receiver.Span);
         if (TryValidateCollectionIndex(receiver, index))
             return;
         string receiverType = InferExpressionType(receiver);
@@ -6494,7 +6669,7 @@ internal sealed partial class BytecodeCompiler
 
     private string EncodeRuntimeTypeName(ModuleState module, string typeName)
     {
-        typeName = EraseGenericTypeName(module, typeName, _typeParameterScope);
+        typeName = EraseGenericTypeName(module, EraseReadViews(typeName), _typeParameterScope);
         StringBuilder result = new(typeName.Length);
         int index = 0;
         while (index < typeName.Length)
@@ -6634,6 +6809,7 @@ internal sealed partial class BytecodeCompiler
         _instructions.Add(new Instruction(opCode, operand, InstructionSpan(span), _currentModule.Source.SourceIndex));
 
     private TextSpan InstructionSpan(TextSpan span) =>
+        _syntheticSpan is { } synthetic ? synthetic :
         _currentGlueStart >= 0 && span.Start >= _currentGlueStart ? MapGlueSpan(span) : span;
 
     private int EmitJump(OpCode opCode, TextSpan span)
@@ -6853,7 +7029,7 @@ internal sealed partial class BytecodeCompiler
                 return true;
         }
 
-        string receiverType = FletTypeFacts.GetNonNullableTypeName(InferExpressionType(receiver));
+        string receiverType = FletTypeFacts.GetNonNullableTypeName(StripRead(InferExpressionType(receiver)));
         return TryResolveClass(receiverType, out classBuilder);
     }
 
@@ -7129,6 +7305,18 @@ internal sealed partial class BytecodeCompiler
         /// </summary>
         public FunctionBuilder? ThunkConstructor { get; init; }
 
+        /// <summary>
+        /// For a copy helper (BytecodeCompiler.Copies.cs): what emits its body, in place of compiling
+        /// <see cref="Body"/>, and returns.
+        /// </summary>
+        public Action? CopyBody { get; set; }
+
+        /// <summary>
+        /// For a function the compiler wrote, with no source of its own: the span its instructions and diagnostics
+        /// take, that of the code that asked for it.
+        /// </summary>
+        public TextSpan? SyntheticSpan { get; init; }
+
         /// <summary>The extern this function's body calls, or -1 when the declaration was refused.</summary>
         public int ExternId { get; init; } = -1;
 
@@ -7198,7 +7386,7 @@ internal sealed partial class BytecodeCompiler
         {
             IEnumerable<FletParameterInfo> parameters = Parameters.Select((parameter, index) =>
             {
-                string? parameterType = ParameterTypeNames[index];
+                string? parameterType = ParameterTypeNames[index] is { } declared ? EraseReadViews(declared) : null;
                 string? runtimeParameterType = parameterType is null
                     ? null
                     : normalizeTypeName(Module, parameterType);
@@ -7210,7 +7398,8 @@ internal sealed partial class BytecodeCompiler
             if (DeclaringClass is not null && !IsStatic)
                 parameters = [new FletParameterInfo("this", DeclaringClass.Name), .. parameters];
 
-            string? returnType = IsConstructor ? DeclaringClass!.Name : ReturnType?.Name ?? InferredReturnTypeName;
+            string? returnType = EraseReadViews(
+                IsConstructor ? DeclaringClass!.Name : ReturnType?.Name ?? InferredReturnTypeName);
             string? runtimeReturnType = returnType is null ? null : normalizeTypeName(Module, returnType);
             return new FletFunction(Name, EntryPoint, parameters.ToArray(), LocalCount, returnType)
             {

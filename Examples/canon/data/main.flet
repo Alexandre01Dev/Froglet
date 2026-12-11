@@ -1,0 +1,48 @@
+/// A pond's configuration read from TOML, checked, changed, and written again as JSON, INI and XML.
+
+include canon.data.toml as toml;
+include canon.data.json as json;
+include canon.data.ini as ini;
+include canon.data.xml as xml;
+import canon.data.{Value, DataError, describeError};
+
+fun config(): String {
+    return "title = \"Lily pond\"\n" +
+        "depth = 1.5\n" +
+        "\n" +
+        "[keeper]\n" +
+        "name = \"Kassina\"\n" +
+        "frogs = [\"Pipa\", \"Hyla\"]\n" +
+        "\n" +
+        "[pump]\n" +
+        "on = true\n" +
+        "litres = 1200\n";
+}
+
+fun tour(): Result<String, DataError> {
+    Value pond = toml.parse(config())?;
+    print("title:", pond.find("title")?.asString() ?? "-", "depth:", pond.find("depth")?.asFloat() ?? 0.0);
+    print("second frog:", pond.find("keeper.frogs[1]")?.asString() ?? "-", "pump on:", pond.find("pump.on")?.asBool() ?? false);
+    print("missing:", pond.find("keeper.age") == null);
+
+    // A change, then the same value in four formats.
+    pond.find("keeper.frogs")?.add(Value.ofString("Rana"));
+    pond.find("pump")?.set("litres", Value.ofInt(1500));
+    print(json.stringify(pond));
+    Value pump = Value.object().set("pump", pond.get("pump") ?? Value.object());
+    print(ini.format(pump).trim());
+    Value again = json.parse(json.stringify(pond))?;
+    print("same after JSON:", again.isEqual(pond));
+
+    var lilies = xml.parse("<pond name=\"lily\"><frog legs=\"4\">Pipa</frog><frog legs=\"4\">Hyla</frog></pond>")?;
+    print("xml:", lilies.name, lilies.attribute("name") ?? "-", lilies.children.length);
+    return Ok(toml.format(Value.object().set("frogs", Value.ofInt(3))).trim());
+}
+
+fun main() {
+    print(tour());
+    match (toml.parse("depth = = 2")) {
+        Ok(value) => print(json.stringify(value)),
+        Err(error) => print(describeError(error))
+    }
+}

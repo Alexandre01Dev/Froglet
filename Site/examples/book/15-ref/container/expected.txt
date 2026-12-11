@@ -1,0 +1,8 @@
+error FLET1239: 'ref items[0]' points into 'items', which this call also receives by ref: the callee could replace it and leave the reference pointing at stale storage.
+  --> main.flet:6:18
+  |
+6 | reset(ref items, ref items[0]);
+  |                  ^^^^^^^^^^^^
+  = help: Pass the index or the key instead of a reference to the element, or copy the element into a local, make the call, and write the local back.
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.

@@ -1,0 +1,15 @@
+// project.pad — the canon.process example of Froglet Canon: a child process fed through its standard input, its exit codes and environment.
+project pond.process {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a child process fed through its standard input, its exit codes and environment"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.process    = "^0.1.0"
+        canon.path       = "^0.1.0"
+    }
+}

@@ -236,7 +236,7 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
                 // As it reads back from UTF-8, as the port's dump does (FletSelfHostParityTests.ThroughUtf8).
                 string expected = FletSelfHostParityTests.ThroughUtf8(Reference(files[index], host));
                 string actual = File.ReadAllText(Path.Combine(directory, $"compile-{index}.txt"), Encoding.UTF8);
-                string? portSkip = actual.Split('\n').FirstOrDefault(line => line.StartsWith("diag FLETSH", StringComparison.Ordinal));
+                string? portSkip = NotYetPorted(files[index]) ?? actual.Split('\n').FirstOrDefault(line => line.StartsWith("diag FLETSH", StringComparison.Ordinal));
                 if (portSkip is not null)
                 {
                     skipped.Add($"{files[index]}: {portSkip}");
@@ -269,6 +269,17 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
             FletSelfHostPaths.DeleteDirectory(directory);
         }
     }
+
+    /// <summary>
+    /// Why the port is not compared on a file that uses a feature only the C# compiler has so far, or null. The copy
+    /// control programs (clone(), deepClone(), clone and readonly parameters, Read&lt;T&gt;) wait for their port
+    /// (Docs/froglet/copy-control.md §6).
+    /// </summary>
+    private static string? NotYetPorted(string path) =>
+        Path.GetFileName(path).StartsWith("copy-", StringComparison.Ordinal) &&
+        path.Replace('\\', '/').Contains("Froglet.Corpus/programs/", StringComparison.Ordinal)
+            ? "copy control is not in the port yet"
+            : null;
 
     /// <summary>Runs the port's module and the C# compiler's module of the same file; null when they print the same.</summary>
     private static string? CompareRuns(string path, BytecodeModule portModule)

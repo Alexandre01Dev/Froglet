@@ -1,0 +1,118 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/24-web-and-compute"]}>
+        <p>
+            One Froglet source tree builds for every system it ships on: Windows, macOS, Linux, Android, iOS and the
+            web. Where the systems differ, the code says so in the place it differs, and nowhere else. The compiler
+            then checks every platform the project targets on every compilation, so a missing Linux implementation
+            is found on a Windows machine before anyone builds for Linux.
+        </p>
+
+        <h2>Three axes</h2>
+        <ul>
+            <li><strong>The target</strong>, <code>native</code> or <code>web</code>, is chosen when compiling: the
+                previous chapter's <code>platform.target()</code> and <code>name.web.flet</code> files.</li>
+            <li><strong>The platform</strong>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code> or <code>web</code>,
+                is also chosen when compiling. This chapter is about it.</li>
+            <li><strong>The form</strong>, <code>mobile</code>, <code>tablet</code> or <code>desktop</code>, is read when
+                the program runs, with <code>platform.form()</code>: an iPad runs <code>ios</code> and one binary serves
+                both shapes.</li>
+        </ul>
+        <p>
+            Names group platforms in families: <code>desktop</code> is windows, macos and linux; <code>mobile</code> is
+            android and ios; <code>apple</code> is macos and ios; <code>unix</code> is linux, macos, android and ios;
+            and <code>native</code> is every platform but the web. A project lists what it targets on one line of its
+            manifest:
+        </p>
+        <Code text={"project notes {\n    include std\n    platforms desktop mobile web\n}"}/>
+        <p>
+            Without a <code>platforms</code> line, a project targets only the platform it is compiled on, so nothing in
+            it is required for another one.
+        </p>
+
+        <h2>A declaration per platform</h2>
+        <p>
+            A function whose body differs is declared once as <code>abstract</code>, the contract, and implemented
+            once per platform with <code>@platform(…)</code>. A value that differs is a <code>when platform</code> expression,
+            with one arm per platform:
+        </p>
+        <Example id="notes/several-platforms/declarations"/>
+        <p>
+            The selection happens when compiling: on a desktop the program is exactly as if only the desktop
+            declaration and the desktop arm had been written, and costs nothing at run time. Every declaration of a
+            group has the same signature, and every arm of a value the same type, so a call means the same thing
+            everywhere. Where several names cover a platform, the most precise one
+            wins: <code>@platform(ios)</code> beats <code>@platform(mobile)</code> on an iPhone, and two equally precise ones are an error.
+        </p>
+        <p>
+            Remove the mobile implementation and the mobile arm, and the program no longer compiles, even on a
+            desktop: the project promised Android and iOS.
+        </p>
+        <Example id="notes/several-platforms/missing-implementation"/>
+        <p>
+            The message says the three ways out: add an implementation, add a file for the platform, or remove the
+            platform from the manifest. A <code>_</code> arm covers every platform not named.
+        </p>
+
+        <h2>A file per platform</h2>
+        <p>
+            When a whole module differs, a file beside it replaces it for some platforms: <code>storage.desktop.flet</code> replaces <code>storage.flet</code> on
+            windows, macos and linux. The most precise file
+            wins (<code>name.ios.flet</code>, then <code>name.apple.flet</code> or <code>name.mobile.flet</code>,
+            then <code>name.unix.flet</code>, <code>name.native.flet</code>, and <code>name.flet</code>):
+        </p>
+        <Example id="notes/several-platforms/per-platform-file"/>
+        <p>
+            <code>storage.flet</code> is the module's contract: every other file of the module exports the same names
+            with the same signatures, or the project does not compile (<code>FLET4120</code>, naming both files). A
+            module that some platform cannot find a file for is <code>FLET4121</code>.
+        </p>
+
+        <h2>Calling the system</h2>
+        <p>
+            Each system also has its own programs and libraries. <code>std.process</code> starts a program without a
+            shell, each argument passed as one argument, and <code>when platform</code> picks the command:
+        </p>
+        <Code text={"include std.process as process;\n\nfun systemName(): String {\n    return when platform {\n        windows => process.output(\"cmd\", [\"/c\", \"ver\"]).trim()\n        macos => process.output(\"sw_vers\", [\"-productName\"]).trim()\n        linux => process.output(\"uname\", [\"-s\"]).trim()\n    }\n}\n\nprint(systemName())"}/>
+        <Code text={"project sysname {\n    include std\n    platforms desktop\n    capability process\n}"}/>
+        <p>
+            On Windows it prints the system's version line (<code>Microsoft Windows [version 10.0…]</code>). Starting
+            programs is a capability the project must request (<code>capability process</code>, <code>FLET4202</code> without
+            it), as <Xref page="book/26-capabilities">chapter 20</Xref> explains; the other half of
+            calling each system natively is <code>extern</code> with <code>@platform</code>,
+            in <Xref page="book/25-calling-c">chapter 19</Xref>.
+        </p>
+
+        <h2>The manifest checks itself</h2>
+        <p>A platform name is checked, with the nearest correct name:</p>
+        <Example id="notes/several-platforms/unknown-name"/>
+        <p>
+            The same manifest holds what the stores and the systems read: the device capabilities an application
+            asks for and why (<code>capability camera "Photograph the documents you scan."</code>), and the
+            application's identity and settings. A capability that a targeted platform shows to the user without a
+            reason is an error, because Apple's systems stop an application that asks without one.
+        </p>
+        <Note>
+            Building for a phone needs that phone's toolchain: <code>frog build --lib --target android --cc
+            &lt;the NDK's clang&gt;</code> builds the native library an Android host loads. The platform packs
+            (<code>lily-mp-*</code>) and the mobile hosts are described in <Xref page="platforms/mobile">the
+            platforms part</Xref>; this page runs on a desktop.
+        </Note>
+
+        <h2>What you learned</h2>
+        <ul>
+            <li>The <code>platforms</code> line names what a project targets; families group platforms.</li>
+            <li><code>@platform</code> declarations, <code>when platform</code> and per-platform files select code when compiling.</li>
+            <li>Every targeted platform is checked on every compilation, with one contract per function and per module.</li>
+            <li>The form (phone, tablet, desktop) is read at run time, never compiled in.</li>
+        </ul>
+        <p>
+            Reference: <Xref page="platforms/index">Platforms</Xref>, <Xref page="platforms/when-platform">when
+            platform</Xref>, <Xref page="platforms/expect-actual">per-platform declarations</Xref>.
+            Next: <Xref page="book/25-calling-c">Calling C</Xref>.
+        </p>
+    </Page>;
+}

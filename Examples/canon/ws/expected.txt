@@ -1,0 +1,10 @@
+accept key: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
+protocol: croak.v1 croak.v1
+server got text 'ribbit 🐸'
+client got text 'RIBBIT 🐸'
+server got binary of 70000 bytes
+client got text 'after the ping'
+server got close 1000 'good night'
+client got close 1000 ''
+Ok(open: client false, server false)
+WebSocket handshake: the scheme 'http' (ws and wss only)

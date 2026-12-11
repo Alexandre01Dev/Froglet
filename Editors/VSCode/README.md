@@ -46,8 +46,14 @@ Features for Froglet include:
 - generated native descriptors drive completion details, return-type inference, hover summaries, parameter
   documentation, and signature help with active-parameter tracking;
 - source/native import-path completion, exposing only explicitly exported source functions;
-- automatic import edits for unimported Core functions and exported source functions, with the defining module shown
-  in completion; automatic functions and native types do not receive imports;
+- automatic import edits for exported source functions and types, with the defining module shown in completion,
+  and import quick fixes for undefined source symbols; native function quick fixes are supplied by the extension;
+- unused named imports are warned and dimmed by the language server, including individual names in grouped imports;
+  detection is conservative by identifier name, ignores comments and string text, and does not flag wildcard imports;
+- nullable named collections offer quick fixes to skip a loop with `collection?`, require it with `?? throw Error(...)`,
+  or guard a statement with `if (collection != null)`; unused imports offer removal of the unused name only;
+- opt-in [Flint project profiles](../../Packages/flint/README.md) share strict validation with the compiler;
+  disallowed null-handling fixes are omitted and type-first declarations can be rewritten with explicit mutability;
 - exact `project.pad` registration and highlighting, nearest-parent discovery, validation, registered-module
   completion, and Go to Definition from `include <module>` to its physical or packaged `.fleti`;
 - module-scoped `exclude <module>` highlighting, completion, formatting preservation, and filtering of automatic
@@ -144,6 +150,20 @@ manifest runs its `startup` file, or the root file chosen instead. `frog run` ca
 has no IL instruction budget, so Run asks for neither; the window size and title are Core's and are not passed. With
 no CLI found, Run says how to build one.
 
+### Run natively, or build for the web
+
+Run also offers **Native (C, release)**, **Native (C, dev build)** and **Web**. They always go through the Froglet CLI,
+even where the engine's Core runs VM and IL, because only `frog` has these backends:
+
+- Native is `frog run <file> --native`: the C backend built by clang, gcc or cc at `-O2`; the dev build adds `--dev`
+  (`-O1`, a faster build of slower code). The first build of a program can take a minute; later builds reuse frog's
+  cache and only recompile the parts that changed. The task's terminal shows frog's own progress while it compiles, and
+  the build goes on while you edit.
+- Web is `frog build --target web <file>`: the file as a JavaScript module, in `build/web` beside it.
+
+A project manifest runs from its folder, so frog runs its startup entry; the web build takes the startup file.
+`froglet.runner.defaultMode` can preselect `native` or `web`.
+
 ## Debug a Froglet file or project
 
 Press F5 in a `.flet` file to debug it on the Froglet VM: breakpoints (with conditions, hit counts and log
@@ -154,7 +174,14 @@ its manifest's startup entry after the module, like `frog run`.
 
 The adapter is `frog debug` (the Froglet CLI). The extension finds it through `froglet.debug.adapterPath`, then
 `FROGLET_DAP`, then `frog` (or the older `froglet`) on the PATH, then a repository build of `Tools/FrogCli`. A
-debugging session always runs on the VM, never the IL or native C tier. `test/e2e/run-debug-e2e.sh` checks the whole
+debugging session always runs on the VM, never the IL or native C tier.
+
+The same adapter also runs the other backends, without the debugger: a launch configuration with `"backend": "il"`,
+`"native"` (with `"profile": "release"` or `"dev"`) or `"web"` runs `frog run --il`, `frog run --native [--dev]` or
+`frog build --target web` and streams the output to the Debug Console; breakpoints stay unverified there, and the
+stop button ends the build or the program. A native build shows as a progress notification while clang compiles. The
+Run and Debug view lists the active file on every backend (*Debug Froglet file (VM)*, *Run Froglet file (native)*,
+...), and `Add Configuration...` has a snippet for each. `test/e2e/run-debug-e2e.sh` checks the whole
 path in a real VS Code and takes the screenshots used by `Docs/guide/debugging.html`.
 
 ## The graph beside the code (pond)

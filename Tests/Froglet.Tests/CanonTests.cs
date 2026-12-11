@@ -10,7 +10,8 @@ namespace Froglet.Tests;
 /// files are staged as <c>canon/&lt;name&gt;.flet</c>, so <c>import canon.fs.{File}</c> resolves as it does once
 /// the packages are installed.
 /// </summary>
-public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTests.Canon>
+[Collection(CanonCollection.Name)]
+public sealed class CanonTests(CanonTests.Canon canon)
 {
     private string Run(string source) => canon.Harness().RunEverywhereIn(source, canon.EntryPath, 1);
 
@@ -3625,9 +3626,20 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             """));
     }
 
-    /// <summary>frogsys built once, and the packages staged as the modules a program imports.</summary>
+    /// <summary>
+    /// frogsys built once for every test over Canon (<see cref="CanonCollection"/>), and the packages staged as the
+    /// modules a program imports.
+    /// </summary>
     public sealed class Canon : IDisposable
     {
+        /// <summary>What a machine needs to build frogsys and run Canon's programs natively, said by every failure to.</summary>
+        public const string Requirements =
+            "A test machine needs: cargo and rustc (rustup's stable toolchain; on Windows with a MinGW C compiler, also " +
+            "`rustup target add x86_64-pc-windows-gnu`); a C compiler on the PATH (clang, gcc or cc; with clang on Windows, " +
+            "the Visual C++ build tools, found by vswhere) for the native runs and for the C and assembly of ring, SQLite " +
+            "and zstd; and frogsys's crates in cargo's cache, since it builds offline: run `cargo fetch` once, online, in " +
+            "Packages/canon/sys/frogsys (ring, rustls, webpki-roots, libsqlite3-sys, zstd and what Cargo.lock lists under them).";
+
         private readonly string _directory = Directory.CreateTempSubdirectory("froglet-canon").FullName;
         private readonly Lazy<(string Cdylib, string Staticlib, string[] Native)> _frogsys;
 
@@ -3665,6 +3677,24 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
         /// <summary>The file a test program is compiled as, so its imports find the staged modules.</summary>
         public string EntryPath { get; }
 
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        private delegate int EnvSet(
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string name,
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string? value);
+
+        /// <summary>
+        /// Sets (null: removes) a variable of this process's environment as frogsys sees it, through frogsys itself
+        /// (<c>fsys_env_set</c>): on Linux and macOS .NET keeps its own copy of the environment, which native code does
+        /// not read, and on Windows .NET cannot set a variable to the empty string.
+        /// </summary>
+        public void SetEnvironment(string name, string? value)
+        {
+            nint library = System.Runtime.InteropServices.NativeLibrary.Load(_frogsys.Value.Cdylib);
+            EnvSet set = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<EnvSet>(
+                System.Runtime.InteropServices.NativeLibrary.GetExport(library, "fsys_env_set"));
+            Assert.Equal(0, set(name, value));
+        }
+
         internal ForeignLibraryHarness Harness()
         {
             (string cdylib, string staticlib, string[] native) = _frogsys.Value;
@@ -3692,9 +3722,14 @@ public sealed class CanonTests(CanonTests.Canon canon) : IClassFixture<CanonTest
             if (triple is not null)
                 cargo.AddRange(["--target", triple]);
             cargo.AddRange(["--", "--print", "native-static-libs"]);
+            if (ForeignToolchains.MissingReason(ForeignRequirement.Cargo) is { } missing)
+                Assert.Fail($"frogsys cannot be built here. {missing} {Requirements}");
             (int exitCode, string output, string error) = BoundedProcess.Run(ForeignToolchains.Cargo!, cargo, crate,
                 TimeSpan.FromMinutes(5));
-            Assert.True(exitCode == 0, $"frogsys did not build:{Environment.NewLine}{output}{Environment.NewLine}{error}");
+            Assert.True(exitCode == 0, $"frogsys did not build (cargo {string.Join(' ', cargo)} in {crate}). " +
+                (error.Contains("offline", StringComparison.Ordinal) || error.Contains("failed to download", StringComparison.Ordinal)
+                    ? "Cargo is missing crates it may not download offline: run `cargo fetch` in that folder once, online. "
+                    : "") + Requirements + $"{Environment.NewLine}{output}{Environment.NewLine}{error}");
             string line = (output + "\n" + error).Split('\n')
                 .FirstOrDefault(text => text.Contains("native-static-libs:", StringComparison.Ordinal)) ?? string.Empty;
             string[] nativeLibraries = line.Length == 0

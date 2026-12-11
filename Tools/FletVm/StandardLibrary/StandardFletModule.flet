@@ -1,7 +1,7 @@
 // Port of the part of Froglet/StandardLibrary/StandardFletModule.cs and FletStandardFunctions.cs that a mod's
 // program reaches without a device: print and str, the conversions, len, typeOf, range, min, max, clamp, panic,
-// assert, and the members of String, List, Map and Error. What C# registers beside these (the clock, the workers,
-// the other collections, toFixed, utf8Length, List.resize and truncate) is refused: resolveFunction and resolveMember
+// assert, the clock (now, sleep) and the members of String, List, Map and Error. What C# registers beside these (the
+// workers, the other collections, toFixed, utf8Length, List.resize and truncate) is refused: resolveFunction and resolveMember
 // answer -2, and the machine stops with FLETVM02 (COMPARISON.md lists them).
 import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
 import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletClosure, FletRuntimeError, isOrderableKey, areKeysComparable};
@@ -25,6 +25,8 @@ fun functionId(qualifiedName: String): Int {
         "std.assert" => { return 12; }
         "std.toUtf8" => { return 13; }
         "std.fromUtf8" => { return 14; }
+        "std.now" => { return 15; }
+        "std.sleep" => { return 16; }
         _ => { return -2; }
     }
 }
@@ -498,6 +500,8 @@ export class StandardFletModule : IFletHostModule {
             12 => { return this.assertion(vm, arguments); }
             13 => { return this.toUtf8Value(vm, arguments[0]); }
             14 => { return this.fromUtf8Value(vm, arguments[0]); }
+            15 => { return vm.clockNow(); }
+            16 => { return vm.startSleep(arguments[0]); }
             _ => { return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine."); }
         }
     }
@@ -1419,6 +1423,7 @@ export class StandardFletModule : IFletHostModule {
         if (id == 1401) {
             return null;
         }
-        return false;
+        // Future.cancel: C#'s TryCancel, whose only Canceller is a timer's.
+        return vm.cancelTimer(future);
     }
 }

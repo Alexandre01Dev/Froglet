@@ -55,6 +55,8 @@ internal sealed partial class BytecodeCompiler
     /// <summary>A span inside the current module's glue, moved to the declaration the glue was written for.</summary>
     private TextSpan MapGlueSpan(TextSpan span)
     {
+        if (_syntheticSpan is { } synthetic)
+            return synthetic;
         int start = GlueStartOf(_currentModule);
         if (start < 0 || span.Start < start)
             return span;

@@ -8,7 +8,7 @@ export fun App(): Node {
             Three operators work with values that may be null: <code>?.</code> reads through one, <code>??</code> gives
             a fallback for one, and <code>??=</code> fills a variable that is null. Nullable types themselves
             (<code>T?</code>) are in <Xref page="reference/types/nullable">Nullable types</Xref>; a tour is
-            in <Xref page="book/ch04-02-nullability">Nullability</Xref>.
+            in <Xref page="book/10-null-and-optional">Nullability</Xref>.
         </p>
         <Code text={"safeAccess = postfix \"?.\" IDENT [ \"(\" [ arguments ] \")\" ] ;\ncoalesce   = orElse \"??\" { NL } and ;             (* the level of || *)\nfillNull   = IDENT \"??=\" expression ;"}/>
 

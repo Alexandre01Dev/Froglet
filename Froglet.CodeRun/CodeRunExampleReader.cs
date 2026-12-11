@@ -15,7 +15,8 @@ public sealed record CodeRunExampleRead(string Origin, CodeRunExample? Example, 
 /// "files": {"main.flet": "…"}, …}]}</c>, the same fields as <c>example.json</c>;</item>
 /// <item><b>Markdown</b>: <c>```froglet run</c> blocks and the <c>```output</c> block after each, with the fence's
 /// words <c>expect=FLET1739</c>, <c>exit=1</c>, <c>caps=fs,env</c>, <c>budget=…</c>, <c>values=off</c>,
-/// <c>norun</c>; and for a command example <c>frog=check,main.flet</c> (the command's words between commas) and
+/// <c>norun</c>, <c>tiers=vm,il</c> (as <c>example.json</c>'s <c>tiers</c>; <c>vm</c> when absent); and for a command
+/// example <c>frog=check,main.flet</c> (the command's words between commas) and
 /// <c>file=tavern.dlg</c> (the block's file, <c>main.flet</c> by default).</item>
 /// </list>
 /// <c>example.json</c>: <c>id</c>, <c>expected</c>, <c>expectExit</c>, <c>expectCodes</c>, <c>caps</c>, <c>tiers</c>,
@@ -224,6 +225,7 @@ public static class CodeRunExampleReader
             bool values = true, run = true;
             string? error = null;
             List<string> command = [];
+            List<string>? tiers = null;
             string? file = null;
             foreach (string word in block.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
@@ -255,6 +257,9 @@ public static class CodeRunExampleReader
                     case "frog" when value.Length > 0:
                         command.AddRange(value.Split(','));
                         break;
+                    case "tiers":
+                        tiers = [.. value.Split(',', StringSplitOptions.RemoveEmptyEntries)];
+                        break;
                     case "file" when value.Length > 0:
                         file = value;
                         break;
@@ -280,6 +285,7 @@ public static class CodeRunExampleReader
                 Run = run,
                 Budget = budget,
                 Command = command,
+                Tiers = tiers ?? [CodeRunTiers.Vm],
                 Expect = new CodeRunExpectation(block.ExpectedOutput, exit, codes),
             }));
         }

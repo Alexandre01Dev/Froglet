@@ -1,3 +1,0 @@
-var pets: List<String> = ["cat", "dog", "frog"]
-print(pets[2])
-print(pets[3])

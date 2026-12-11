@@ -13,12 +13,22 @@ SQLite databases for Froglet programs. SQLite is compiled into frogsys: there is
 - `transaction(work)` commits when `work` returns `Ok` and rolls back when it returns `Err`.
 
 ```froglet
-import canon.db.{Database, DbValue, DbError, Row};
+import canon.db.{Database, DbValue, DbError, Row, describeError};
 
 fun names(): Result<List<String>, DbError> {
     using var db = Database.memory()? {
         db.executeScript("CREATE TABLE frog (name TEXT NOT NULL UNIQUE, jumps INTEGER)")?;
         db.execute("INSERT INTO frog VALUES (?, ?)", [DbValue.text("Pipa"), DbValue.integer(12)])?;
+        // A transaction that fails rolls back: Kassina is not kept.
+        var added = db.transaction(fun(inside: Database): Result<Bool, DbError> {
+            inside.execute("INSERT INTO frog VALUES (?, ?)", [DbValue.text("Kassina"), DbValue.integer(30)])?;
+            inside.execute("INSERT INTO frog VALUES (?, ?)", [DbValue.text("Pipa"), DbValue.integer(1)])?;
+            return Ok(true);
+        });
+        match (added) {
+            Ok(_) => print("added"),
+            Err(error) => print(describeError(error))
+        }
         List<String> found = [];
         for (row in db.query("SELECT name FROM frog WHERE jumps > ?", [DbValue.integer(3)])?) {
             found.add(row.text("name"));
@@ -26,6 +36,13 @@ fun names(): Result<List<String>, DbError> {
         return Ok(found);
     }
 }
+
+print(names());
+```
+
+```output
+constraint failed: UNIQUE constraint failed: frog.name
+Ok([Pipa])
 ```
 
 `DbValue` is a class with a type and one field per storage class, not an enum with payloads: the native tier does not

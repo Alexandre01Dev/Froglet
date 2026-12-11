@@ -3,7 +3,7 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 
 export fun App(): Node {
-    return <Page needs={["learn/11-mistakes"]}>
+    return <Page>
         <p>
             When Froglet cannot compile a program, or a program fails while it runs, <code>frog</code> prints a
             diagnostic on standard error. Every diagnostic has the same parts, whatever reported it: the compiler, the

@@ -1,0 +1,1 @@
+{"id":"notes/workers/capture-mutable-oops","expectExit":1,"expectCodes":["FLET1982"]}

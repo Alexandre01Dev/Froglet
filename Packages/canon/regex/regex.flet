@@ -23,16 +23,27 @@
 /// and `$` match at line breaks, `s` lets `.` match a line break, `x` ignores white space and `#` comments in
 /// the pattern. A match reports its places as String indexes (UTF-16 code units, as `substring` counts).
 ///
-/// ```froglet
+/// ```froglet run
 /// import canon.regex.{Regex, Match, describeError};
 ///
 /// match (Regex.compile("(?<year>\\d{4})-(?<month>\\d{2})", "")) {
 ///     Ok(date) => {
 ///         Match? found = date.find("due 2024-12, paid 2025-01", 0);
-///         print(found?.named("month") ?? "", date.replace("2024-12", "\${month}/\${year}"));   // 12 12/2024
+///         print(found?.named("month") ?? "", date.replace("2024-12", "\${month}/\${year}"));
+///         print(date.findAll("due 2024-12, paid 2025-01").length);
 ///     }
 ///     Err(error) => print(describeError(error))
 /// }
+/// match (Regex.compile("(?<year>\\d{4}", "")) {
+///     Ok(_) => print("compiled?"),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 12 12/2024
+/// 2
+/// unclosed group at 0
 /// ```
 
 /// Why a pattern does not compile.
@@ -167,8 +178,15 @@ export class Regex {
 
     /// The pieces of the text between the matches (an empty match at the start or end of the text splits nothing).
     ///
-    /// ```froglet
-    /// print(splitter.split("a, b,c"));   // with ",\\s*": [a, b, c]
+    /// ```froglet run
+    /// import canon.regex.{Regex, compileOrNull};
+    ///
+    /// List<String> none = [];
+    /// print(compileOrNull(",\\s*")?.split("a, b,c") ?? none, compileOrNull(",")?.split(",a,,b,") ?? none);
+    /// ```
+    ///
+    /// ```output
+    /// [a, b, c] [, a, , b, ]
     /// ```
     fun split(text: String): List<String> {
         List<String> pieces = [];
@@ -530,8 +548,14 @@ export class Match {
 
 /// The pattern that matches `text` literally: every character with a meaning escaped.
 ///
-/// ```froglet
-/// print(escape("1+1=2?"));   // 1\+1=2\?
+/// ```froglet run
+/// import canon.regex.{escape};
+///
+/// print(escape("1+1=2?"));
+/// ```
+///
+/// ```output
+/// 1\+1=2\?
 /// ```
 export fun escape(text: String): String {
     List<UInt8> out = [];

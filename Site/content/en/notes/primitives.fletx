@@ -1,0 +1,86 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/hello"]}>
+        <p>
+            The simple values are numbers, Booleans, strings and unit quantities. This page shows numbers,
+            Booleans and units; strings have a page of their own.
+        </p>
+
+        <h2>Integers</h2>
+        <Example id="notes/primitives/integers"/>
+        <p>
+            An integer literal is an Int, a signed 64-bit integer. Dividing two Ints gives an Int, truncated
+            toward zero, and the remainder takes the sign of the left operand.
+        </p>
+
+        <h2>Floats</h2>
+        <Example id="notes/primitives/floats"/>
+        <p>
+            A literal with a point is a Float, a 64-bit binary floating-point number, and an Int mixed with a
+            Float gives a Float. Printing drops a fraction of zero and switches to an exponent for large values.
+        </p>
+
+        <h2>Only decimal literals</h2>
+        <Example id="notes/primitives/decimal-only"/>
+        <p>
+            Number literals are written in decimal digits, with a point and digits on both sides for a Float. There
+            is no hexadecimal, binary or octal form, no exponent such as <code>1e3</code>, no digit separator and
+            no type suffix. The full rules are in the Reference page
+            on <Xref page="reference/lexical/literals">literals</Xref>.
+        </p>
+
+        <h2>Booleans</h2>
+        <Example id="notes/primitives/bools"/>
+        <p>
+            A Bool is <code>true</code> or <code>false</code>. Comparisons give Bools, and an Int compares equal
+            to a Float of the same value.
+        </p>
+
+        <h2>Exact widths</h2>
+        <Example id="notes/primitives/widths"/>
+        <p>
+            Types such as Int8, Byte (unsigned 8 bits), UInt16 and Int32 hold a range of integers. A literal takes
+            the declared type, so no suffix is needed. At run time every width is an Int to the
+            function <code>typeOf</code>, and arithmetic gives an Int.
+        </p>
+        <Example id="notes/primitives/width-literal-oops"/>
+        <p>
+            A literal outside the declared range is refused before the program runs. A value computed at run time
+            is checked when it is stored:
+        </p>
+        <Example id="notes/primitives/width-overflow"/>
+
+        <h2>Overflow</h2>
+        <Example id="notes/primitives/int-overflow"/>
+        <p>
+            Int arithmetic never wraps around: going past the largest Int stops the program with an error.
+        </p>
+
+        <h2>Number</h2>
+        <Example id="notes/primitives/number"/>
+        <p>
+            A variable of type Number holds any number, Int or Float, and keeps the kind it was given.
+        </p>
+
+        <h2>Units</h2>
+        <Example id="notes/primitives/units"/>
+        <p>
+            A number followed by a unit is a Duration (<code>ms</code>, <code>s</code>, <code>min</code>, stored
+            in seconds), an Angle (<code>deg</code>, <code>rad</code>, <code>turn</code>, stored in radians) or a
+            Length (<code>px</code>, <code>em</code>, <code>%</code> and the other CSS units, which keep their
+            unit). Durations add to Durations and multiply by plain numbers.
+        </p>
+        <Example id="notes/primitives/unit-mismatch"/>
+        <p>
+            A Duration is a Float when the program runs, but the compiler keeps it apart from Float, from Number
+            and from Angle.
+        </p>
+
+        <p>
+            More: <Xref page="book/03-values">Data types</Xref> in the Book; <Xref page="reference/types/numbers">Numbers</Xref>, <Xref page="reference/types/bool">Bool</Xref> and <Xref page="reference/types/units">Units</Xref> in the Reference.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,25 @@
+[en]
+  no frogs in the lily
+  1 frog in the lily
+  3 frogs in the lily
+  1,500 frogs in the lily
+  1,234,567.89 | 26% | few
+  Pipa, Kassina, and Hyla
+  Dec 10, 2024, 9:05 PM
+[fr]
+  aucune grenouille dans lily
+  1 grenouille dans lily
+  3 grenouilles dans lily
+  1 500 grenouilles dans lily
+  1 234 567,89 | 26 % | other
+  Pipa, Kassina et Hyla
+  10 déc. 2024 21:05
+[ru]
+  0 лягушек: lily
+  1 лягушка: lily
+  3 лягушки: lily
+  1 500 лягушек: lily
+  1 234 567,89 | 26 % | other
+  Pipa, Kassina и Hyla
+  10 дек. 2024 г. 21:05
+no locale data for 'de' (fr, en, ru and ar are known)
