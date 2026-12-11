@@ -2624,6 +2624,71 @@ public sealed partial class CLibraryTests(ITestOutputHelper output)
         Assert.Equal("created", BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
     }
 
+    /// <summary>
+    /// A component given a record made only of scalars (Kassina's Lines view, Station(g: Geom)): the record arrives
+    /// by value (<c>flet_record_N_value p0</c>) and the component's body captures it, so its cell is filled from the
+    /// struct's members. It was filled from the local of the same slot, never written for a by-value parameter: the
+    /// cell held null and the first field read failed with FLET2005 "Expected record 'P'", leaving the view empty.
+    /// </summary>
+    [Fact]
+    public void AComponentsCapturedScalarRecordParameterIsBoxedIntoItsCellNatively()
+    {
+        FletHost pageHost = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new Froglet.StandardLibrary.StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardDomModule())
+            .AddModule(new Froglet.StandardLibrary.Dom.StandardJsonModule())
+            .Build();
+        const string source = """
+            include std.dom;
+            include std.ui;
+            record P { w: Float, fold: Bool }
+            fun F(g: P): Node { return <div>w = {g.w.toFixed(1)}</div>; }
+            export fun start() { document.body.append(<div><F g={P(w: 1.0, fold: false)}/></div>); }
+            """;
+        FletCLibraryResult library = FletCLibrary.CompileSource(source, Path.Combine(Path.GetTempPath(), "geom.fletx"), "geom",
+            pageHost, out FletCompilationResult compilation, "geom.fletx");
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        string component = FunctionDefinition(library.Source!, "static FrogletValue flet_F_");
+        Assert.Matches(@"\(flet_record_\d+_value p0, FrogletStatus \*status\)", component);
+        Assert.Contains("froglet_record_new_bare(&flet_record_", component);
+        Assert.Contains("->f0 = p0.f0;", component);
+        Assert.Contains("->f1 = p0.f1;", component);
+        Assert.DoesNotContain("froglet_cell_assign(c0, v0)", component);
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string main = CPrelude("geom") + """
+            int main(void) {
+                if (geom_runtime_create(&rt) != GEOM_OK)
+                    return 1;
+                printf("created\n");
+                geom_runtime_destroy(rt);
+                return 0;
+            }
+            """;
+        Assert.Equal("created", BuildAndRun(compiler, library, main).ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>The definition (not the forward declaration) of the function whose signature starts with
+    /// <paramref name="start"/>, up to its closing brace at the start of a line.</summary>
+    private static string FunctionDefinition(string source, string start)
+    {
+        int at = -1;
+        for (int from = 0; (from = source.IndexOf(start, from, StringComparison.Ordinal)) >= 0; from++)
+        {
+            int lineEnd = source.IndexOf('\n', from);
+            if (lineEnd >= 0 && !source.AsSpan(from, lineEnd - from).TrimEnd().EndsWith(";"))
+            {
+                at = from;
+                break;
+            }
+        }
+        Assert.True(at >= 0, $"No definition starting with '{start}' in the emitted C.");
+        int end = source.IndexOf("\n}", at, StringComparison.Ordinal);
+        return source[at..(end < 0 ? source.Length : end)];
+    }
+
     private const string TracePageSource = """
         include std.trace as trace;
 

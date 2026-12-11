@@ -991,6 +991,14 @@
       "expected": "expected/store-accessor-typed-places.out",
       "source": "Kassina settings.fletx:216 (FLETC1512, a store's Float through toFixed into a Map<String, String>)",
       "il": "match"
+    },
+    {
+      "id": "captured-scalar-record",
+      "path": "programs/captured-scalar-record.flet",
+      "entry": "script",
+      "expected": "expected/captured-scalar-record.out",
+      "source": "Kassina Lines view (FLET2005 natively, a record of scalars passed by value and captured by a closure)",
+      "il": "match"
     }
   ]
 }

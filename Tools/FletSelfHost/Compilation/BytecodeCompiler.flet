@@ -924,6 +924,11 @@ export class BytecodeCompiler {
         }
 
         if (target is IndexExpressionSyntax index) {
+            if (index.isSafe()) {
+                this.report("FLET1244", "A safe index access cannot be used as a ref target.", index.span());
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), index.span());
+                return;
+            }
             this.validateReadOnlyIndexWrite(index.receiver, index.span());
             this.validateIndexType(index.receiver, index.index);
             this.compileExpression(index.receiver);
@@ -2669,12 +2674,27 @@ export class BytecodeCompiler {
         } else if (!neverIterated) {
             collectionType = this.inferExpressionType(source);
         }
+        // The collection's name, refined to its non-null type inside the loop: `for (x in xs ?? throw ...)`.
+        ExpressionSyntax refinementExpression = source;
+        while (refinementExpression is ParenthesizedExpressionSyntax parenthesizedSource) {
+            refinementExpression = parenthesizedSource.expression;
+        }
+        NameExpressionSyntax? refinedCollectionName = null;
+        if (refinementExpression is BinaryExpressionSyntax coalescedSource) {
+            if (coalescedSource.operatorToken.kind == SyntaxKind.QuestionQuestionToken &&
+                coalescedSource.right is ThrowExpressionSyntax) {
+                if (coalescedSource.left is NameExpressionSyntax coalescedName) {
+                    refinedCollectionName = coalescedName;
+                }
+            }
+        }
         String runtimeCollectionType = FletTypeFacts.getRuntimeTypeName(collectionType);
         String? iterableItemType = BytecodeCompiler.isIterableElementCollection(collectionType);
         Bool isIterableElementCollection = iterableItemType != null;
         String collectionItemType = iterableItemType ?? FletTypeFacts.any;
-        if (runtimeCollectionType != FletTypeFacts.any && runtimeCollectionType != FletTypeFacts.list && runtimeCollectionType != FletTypeFacts.map && !isIterableElementCollection) {
-            this.report("FLET1219", "Cannot iterate over '${collectionType}'. A for-in collection must be a List, Map, Set or Deque.", forStatement.collection.span());
+        if (FletTypeFacts.isNullableType(collectionType) ||
+            (runtimeCollectionType != FletTypeFacts.any && runtimeCollectionType != FletTypeFacts.list && runtimeCollectionType != FletTypeFacts.map && !isIterableElementCollection)) {
+            this.report("FLET1219", "Cannot iterate over '${collectionType}'. A for-in collection must be a non-null List, Map, Set or Deque.", forStatement.collection.span());
         } else if (forStatement.getValueIdentifier() != null && BytecodeCompiler.tryGetIterationValueType(collectionType) == null) {
             this.reportTwoNamesOverItems(collectionType, forStatement.collection.span());
         }
@@ -2720,6 +2740,25 @@ export class BytecodeCompiler {
         this.scopes.add(loopScope);
         List<ExpressionSyntax> loopDeferred = [];
         this.deferredScopes.add(loopDeferred);
+        if (refinedCollectionName != null) {
+            String refinedName = refinedCollectionName.identifierToken.text;
+            var shadowed = refinedName == forStatement.identifier.text;
+            for (additional in forStatement.additionalIdentifiers) {
+                if (additional.text == refinedName) {
+                    shadowed = true;
+                }
+            }
+            VariableSymbol? collectionSymbol = null;
+            if (!shadowed) {
+                collectionSymbol = this.tryLookupVariable(refinedName);
+            }
+            if (collectionSymbol != null) {
+                VariableSymbol refined = collectionSymbol.copy();
+                refined.typeName = collectionType;
+                refined.inferredTypeName = collectionType;
+                loopScope[refinedName] = refined;
+            }
+        }
         String itemType = FletTypeFacts.any;
         String? listElementType = FletTypeFacts.tryGetListElementType(collectionType);
         if (listElementType != null) {
@@ -3182,7 +3221,14 @@ export class BytecodeCompiler {
     }
 
     fun compileMemberAssignmentExpression(assignment: MemberAssignmentExpressionSyntax, valueRequired: Bool = true) {
+        if (assignment.operatorToken.kind == SyntaxKind.QuestionQuestionEqualsToken) {
+            this.compileMemberCoalescingAssignment(assignment, valueRequired);
+            return;
+        }
         MemberAccessExpressionSyntax target = assignment.target;
+        if (this.rejectUnsupportedCoalescingAssignment(target, assignment.operatorToken, assignment.expression, valueRequired)) {
+            return;
+        }
         if (this.reportConstantMemberMisuse(target, "assigned")) {
             this.compileExpression(assignment.expression);
             if (!valueRequired) {
@@ -3361,6 +3407,18 @@ export class BytecodeCompiler {
     }
 
     fun compileIndexAssignmentExpression(assignment: IndexAssignmentExpressionSyntax, valueRequired: Bool = true) {
+        if (assignment.operatorToken.kind == SyntaxKind.QuestionQuestionEqualsToken) {
+            this.compileIndexCoalescingAssignment(assignment, valueRequired);
+            return;
+        }
+        if (assignment.target.isSafe()) {
+            this.report("FLET1244", "A safe index access cannot be assigned.", assignment.target.span());
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
         this.validatePersistentIndexAssignment(assignment);
         this.validateReadOnlyIndexWrite(assignment.target.receiver, assignment.target.span());
         if (assignment.operatorToken.kind == SyntaxKind.EqualsToken) {
@@ -3377,6 +3435,9 @@ export class BytecodeCompiler {
     }
 
     fun compileReferenceAssignment(target: ExpressionSyntax, operatorToken: SyntaxToken, expression: ExpressionSyntax, targetType: String?, targetKind: String, targetName: String, valueRequired: Bool) {
+        if (this.rejectUnsupportedCoalescingAssignment(target, operatorToken, expression, valueRequired)) {
+            return;
+        }
         this.compileReferenceTarget(target);
         String assignedType = "";
         if (operatorToken.kind == SyntaxKind.EqualsToken) {
@@ -3408,6 +3469,10 @@ export class BytecodeCompiler {
     }
 
     fun compileIndexExpression(index: IndexExpressionSyntax) {
+        if (index.isSafe()) {
+            this.compileSafeIndexExpression(index);
+            return;
+        }
         this.validateIndexType(index.receiver, index.index);
         this.compileExpression(index.receiver);
         this.compileExpression(index.index);
@@ -5818,10 +5883,10 @@ export class BytecodeCompiler {
             }
         }
         if (expression is MemberAssignmentExpressionSyntax memberAssignment) {
-            return this.inferExpressionType(memberAssignment.expression);
+            return this.inferMemberAssignmentType(memberAssignment);
         }
         if (expression is IndexAssignmentExpressionSyntax indexAssignment) {
-            return this.inferExpressionType(indexAssignment.expression);
+            return this.inferIndexAssignmentType(indexAssignment);
         }
         if (expression is ParenthesizedExpressionSyntax parenthesized) {
             return this.inferExpressionType(parenthesized.expression);
@@ -6243,7 +6308,11 @@ export class BytecodeCompiler {
     }
 
     fun validateNonNullableReceiver(memberAccess: MemberAccessExpressionSyntax) {
-        String receiverType = this.inferExpressionType(memberAccess.receiver);
+        this.validateNonNullableReceiverAt(memberAccess.receiver, memberAccess.dotToken.span(), true);
+    }
+
+    fun validateNonNullableReceiverAt(receiver: ExpressionSyntax, span: TextSpan, allowSafeMemberAccess: Bool = false) {
+        String receiverType = this.inferExpressionType(receiver);
         if (!FletTypeFacts.isNullableType(receiverType)) {
             return;
         }
@@ -6253,7 +6322,11 @@ export class BytecodeCompiler {
             return;
         }
 
-        this.report("FLET1245", "Optional receiver '${receiverType}' requires '?.' or a non-null check.", memberAccess.dotToken.span());
+        if (allowSafeMemberAccess) {
+            this.report("FLET1245", "Optional receiver '${receiverType}' requires '?.' or a non-null check.", span);
+        } else {
+            this.report("FLET1245", "Optional receiver '${receiverType}' requires '?[' or a non-null check.", span);
+        }
     }
 
     fun inferBinaryType(binary: BinaryExpressionSyntax): String {
@@ -6337,15 +6410,15 @@ export class BytecodeCompiler {
         String receiverType = this.inferExpressionType(index.receiver);
         String? elementType = FletTypeFacts.tryGetListElementType(receiverType);
         if (elementType != null) {
-            return elementType;
+            return TypeAnalysisFacts.makeSafeResultType(elementType, index.isSafe());
         }
         String? collectionElementType = BytecodeCompiler.tryInferCollectionIndexType(receiverType);
         if (collectionElementType != null) {
-            return collectionElementType;
+            return TypeAnalysisFacts.makeSafeResultType(collectionElementType, index.isSafe());
         }
         List<String>? mapTypes = FletTypeFacts.tryGetMapTypes(receiverType);
         if (mapTypes != null) {
-            return mapTypes[1];
+            return TypeAnalysisFacts.makeSafeResultType(mapTypes[1], index.isSafe());
         }
         return FletTypeFacts.any;
     }
@@ -6358,7 +6431,10 @@ export class BytecodeCompiler {
         return FletTypeFacts.any;
     }
 
-    fun validateIndexType(receiver: ExpressionSyntax, index: ExpressionSyntax) {
+    fun validateIndexType(receiver: ExpressionSyntax, index: ExpressionSyntax, allowSafeReceiver: Bool = false) {
+        if (!allowSafeReceiver) {
+            this.validateNonNullableReceiverAt(receiver, receiver.span());
+        }
         if (this.tryValidateCollectionIndex(receiver, index)) {
             return;
         }
@@ -8466,17 +8542,36 @@ export class BytecodeCompiler {
         }
     }
 
+    /// `??=` where it has no form (a ref target): FLET1236, with the target and the value still evaluated.
+    fun rejectUnsupportedCoalescingAssignment(target: ExpressionSyntax, operatorToken: SyntaxToken, expression: ExpressionSyntax, valueRequired: Bool): Bool {
+        if (operatorToken.kind != SyntaxKind.QuestionQuestionEqualsToken) {
+            return false;
+        }
+        this.report("FLET1236", "The '??=' operator supports optional variables, fields, and indexed targets only.",
+            operatorToken.span());
+        this.compileExpression(target);
+        this.emitOp(OpCode.Pop, target.span());
+        this.compileExpression(expression);
+        if (!valueRequired) {
+            this.emitOp(OpCode.Pop, expression.span());
+        }
+        return true;
+    }
+
     fun inferCoalescingType(binary: BinaryExpressionSyntax): String {
         String leftType = this.inferCoalescingLeftType(binary.left);
+        // The right side is inferred whatever the left, as C#'s InferCoalescedResultType(left, InferExpressionType(right)).
+        return BytecodeCompiler.inferCoalescedResultType(leftType, this.inferExpressionType(binary.right));
+    }
+
+    static fun inferCoalescedResultType(leftType: String, rightType: String): String {
         if (leftType == FletTypeFacts.nullType) {
-            return this.inferExpressionType(binary.right);
+            return rightType;
         }
         if (!FletTypeFacts.isNullableType(leftType)) {
             // A dynamic left side may supply the result; a known non-optional left is diagnosed separately.
             return leftType;
         }
-
-        String rightType = this.inferExpressionType(binary.right);
         if (rightType == FletTypeFacts.any) {
             return FletTypeFacts.any; // A dynamic fallback does not guarantee a non-null result.
         }
@@ -8485,6 +8580,665 @@ export class BytecodeCompiler {
             return "${valueType}?";
         }
         return valueType;
+    }
+
+    fun inferMemberAssignmentType(assignment: MemberAssignmentExpressionSyntax): String {
+        if (assignment.operatorToken.kind != SyntaxKind.QuestionQuestionEqualsToken) {
+            return this.inferExpressionType(assignment.expression);
+        }
+        String targetType = this.inferMemberAccessType(assignment.target);
+        String fallbackType = this.inferExpressionType(assignment.expression);
+        String optionalLeft = TypeAnalysisFacts.makeSafeResultType(targetType, true);
+        String coalesced = BytecodeCompiler.inferCoalescedResultType(optionalLeft, fallbackType);
+        return TypeAnalysisFacts.makeSafeResultType(coalesced, assignment.target.isSafe());
+    }
+
+    fun inferIndexAssignmentType(assignment: IndexAssignmentExpressionSyntax): String {
+        if (assignment.operatorToken.kind != SyntaxKind.QuestionQuestionEqualsToken) {
+            return this.inferExpressionType(assignment.expression);
+        }
+        String rawReceiverType = this.inferExpressionType(assignment.target.receiver);
+        if (rawReceiverType == FletTypeFacts.nullType) {
+            return FletTypeFacts.nullType;
+        }
+        String receiverType = FletTypeFacts.getNonNullableTypeName(rawReceiverType);
+        String elementType = BytecodeCompiler.inferIndexElementOrValueType(receiverType);
+        String optionalLeft = TypeAnalysisFacts.makeSafeResultType(elementType, true);
+        String coalesced = BytecodeCompiler.inferCoalescedResultType(optionalLeft, this.inferExpressionType(assignment.expression));
+        return TypeAnalysisFacts.makeSafeResultType(coalesced, assignment.target.isSafe());
+    }
+
+    static fun inferIndexElementOrValueType(receiverType: String): String {
+        String? elementType = FletTypeFacts.tryGetListElementType(receiverType);
+        if (elementType != null) {
+            return elementType;
+        }
+        String? collectionElementType = BytecodeCompiler.tryInferCollectionIndexType(receiverType);
+        if (collectionElementType != null) {
+            return collectionElementType;
+        }
+        List<String>? mapTypes = FletTypeFacts.tryGetMapTypes(receiverType);
+        if (mapTypes != null) {
+            return mapTypes[1];
+        }
+        return FletTypeFacts.any;
+    }
+
+    /// `receiver?[index]`: null when the receiver is, the element otherwise.
+    fun compileSafeIndexExpression(index: IndexExpressionSyntax) {
+        this.validateIndexType(index.receiver, index.index, true);
+        String rawReceiverType = this.inferExpressionType(index.receiver);
+        String receiverType = FletTypeFacts.getNonNullableTypeName(rawReceiverType);
+        String resultType = this.inferIndexExpressionType(index);
+        if (rawReceiverType == FletTypeFacts.nullType) {
+            this.compileExpression(index.receiver);
+            this.emitOp(OpCode.Pop, index.receiver.span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), index.span());
+            if (resultType != FletTypeFacts.any) {
+                this.emitTypeCheck(resultType, index.span());
+            }
+            return;
+        }
+
+        VariableSymbol receiver = this.allocateTemporary("safe-receiver", rawReceiverType);
+        this.compileExpression(index.receiver);
+        this.emitStore(receiver, index.receiver.span());
+        this.emitLoad(receiver, index.receiver.span());
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), index.receiver.span());
+        this.emitOp(OpCode.Equal, index.receiver.span());
+        Int jumpToAccess = this.emitJump(OpCode.JumpIfFalse, index.span());
+
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), index.span());
+        if (resultType != FletTypeFacts.any) {
+            this.emitTypeCheck(resultType, index.span());
+        }
+        Int jumpToEnd = this.emitJump(OpCode.Jump, index.span());
+
+        this.patchJump(jumpToAccess, this.instructions.length);
+        this.emitLoad(receiver, index.receiver.span());
+        if (FletTypeFacts.isNullableType(rawReceiverType) && receiverType != FletTypeFacts.any) {
+            this.emitTypeCheck(receiverType, index.receiver.span());
+        }
+        this.compileExpression(index.index);
+        this.emitOp(OpCode.GetIndex, index.span());
+        if (resultType != FletTypeFacts.any) {
+            this.emitTypeCheck(resultType, index.span());
+        }
+
+        this.patchJump(jumpToEnd, this.instructions.length);
+    }
+
+    /// `target.name ??= value` and `target?.name ??= value`.
+    fun compileMemberCoalescingAssignment(assignment: MemberAssignmentExpressionSyntax, valueRequired: Bool) {
+        MemberAccessExpressionSyntax target = assignment.target;
+        if (this.reportConstantMemberMisuse(target, "assigned")) {
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
+
+        if (!target.isSafe()) {
+            this.compileNonSafeMemberCoalescingAssignment(assignment, valueRequired, false);
+            return;
+        }
+
+        String rawReceiverType = this.inferExpressionType(target.receiver);
+        String receiverType = FletTypeFacts.getNonNullableTypeName(rawReceiverType);
+        if (rawReceiverType == FletTypeFacts.nullType) {
+            this.compileExpression(target.receiver);
+            this.emitOp(OpCode.Pop, target.receiver.span());
+            if (valueRequired) {
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), assignment.span());
+            }
+            return;
+        }
+
+        String overallResultType = this.inferMemberAssignmentType(assignment);
+        VariableSymbol receiver = this.allocateTemporary("safe-receiver", rawReceiverType);
+        this.compileExpression(target.receiver);
+        this.emitStore(receiver, target.receiver.span());
+        this.emitLoad(receiver, target.receiver.span());
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), target.receiver.span());
+        this.emitOp(OpCode.Equal, target.receiver.span());
+        Int jumpToAccess = this.emitJump(OpCode.JumpIfFalse, assignment.span());
+
+        if (valueRequired) {
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), assignment.span());
+            if (overallResultType != FletTypeFacts.any) {
+                this.emitTypeCheck(overallResultType, assignment.span());
+            }
+        }
+        Int jumpToEnd = this.emitJump(OpCode.Jump, assignment.span());
+
+        this.patchJump(jumpToAccess, this.instructions.length);
+        VariableSymbol nonNullReceiver = receiver;
+        if (FletTypeFacts.isNullableType(rawReceiverType) && receiverType != FletTypeFacts.any) {
+            nonNullReceiver = this.allocateTemporary("safe-member-target", receiverType);
+            nonNullReceiver.typeName = receiverType;
+            nonNullReceiver.inferredTypeName = receiverType;
+            this.emitLoad(receiver, target.receiver.span());
+            this.emitTypeCheck(receiverType, target.receiver.span());
+            this.emitStore(nonNullReceiver, target.receiver.span());
+        } else {
+            nonNullReceiver = receiver.copy();
+            nonNullReceiver.typeName = receiverType;
+            nonNullReceiver.inferredTypeName = receiverType;
+        }
+
+        String temporaryName = "\$safe_member_receiver_${this.temporaryCounter}";
+        SyntaxToken identifier = SyntaxToken(SyntaxKind.IdentifierToken, target.receiver.span().start, temporaryName);
+        Map<String, VariableSymbol> receiverScope = {};
+        receiverScope[temporaryName] = nonNullReceiver;
+        this.scopes.add(receiverScope);
+        MemberAccessExpressionSyntax safeTarget = MemberAccessExpressionSyntax(
+            NameExpressionSyntax(identifier),
+            SyntaxToken(SyntaxKind.DotToken, target.dotToken.position, "."),
+            target.nameToken);
+        this.compileNonSafeMemberCoalescingAssignment(
+            MemberAssignmentExpressionSyntax(safeTarget, assignment.operatorToken, assignment.expression),
+            valueRequired,
+            true);
+        this.popScope();
+
+        this.patchJump(jumpToEnd, this.instructions.length);
+    }
+
+    fun compileNonSafeMemberCoalescingAssignment(assignment: MemberAssignmentExpressionSyntax, valueRequired: Bool, overallIsSafe: Bool) {
+        MemberAccessExpressionSyntax target = assignment.target;
+        this.validateNonNullableReceiver(target);
+        if (this.tryRejectNewtypeMemberAssignment(target)) {
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
+        RecordBuilder? recordBuilder = this.tryResolveReceiverRecord(target.receiver);
+        if (recordBuilder != null) {
+            if (this.tryGetRecordField(recordBuilder, target.nameToken.text) == null) {
+                this.report("FLET1271", "Record '${recordBuilder.name}' has no field '${target.nameToken.text}'.",
+                    target.nameToken.span());
+            } else {
+                this.report("FLET1274", "Record field '${target.nameToken.text}' is immutable; " +
+                    "use 'with' to copy-update it.", target.nameToken.span());
+            }
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
+
+        ClassBuilder? staticType = this.tryResolveTypeReceiver(target.receiver);
+        if (staticType != null) {
+            FieldBuilder? foundStaticField = staticType.staticFields.get(target.nameToken.text);
+            if (foundStaticField == null) {
+                this.report("FLET1438", "Type '${staticType.name}' has no static field '${target.nameToken.text}'.",
+                    target.nameToken.span());
+                this.compileExpression(assignment.expression);
+                if (!valueRequired) {
+                    this.emitOp(OpCode.Pop, assignment.span());
+                }
+                return;
+            }
+            FieldBuilder staticField = foundStaticField;
+            if (staticField.isConst || (staticField.isReadOnly && !this.canWriteField(staticField, staticType))) {
+                this.report("FLET1404", "Cannot assign to static field '${staticType.name}.${staticField.name}'.",
+                    target.nameToken.span());
+            }
+            String? staticTargetType = staticField.typeName;
+            this.validateOptionalCoalescingTargetType(staticTargetType, "field", staticField.name, target.nameToken.span());
+            CoalescedTarget staticWrite = CoalescedTarget(CoalescedTargetKind.StaticField, target);
+            staticWrite.slot = staticField.globalSlot;
+            this.emitCoalescedTargetAssignment(assignment, staticTargetType, "static field", staticField.name, valueRequired,
+                overallIsSafe, staticWrite);
+            return;
+        }
+
+        ClassBuilder? receiverClass = this.tryResolveReceiverClass(target.receiver);
+        if (receiverClass == null) {
+            String propertyType = this.inferMemberAccessType(target);
+            NativeFunctionDescriptor? setter = this.tryGetFlatNative(target.receiver, target.nameToken.text, "=", 2);
+            if (setter != null) {
+                NativeFunctionDescriptor? getter = this.tryGetFlatNative(target.receiver, target.nameToken.text, "", 1);
+                if (getter == null) {
+                    this.report("FLET1231", "Property '${target.nameToken.text}' cannot be read, so it cannot be updated.",
+                        target.span());
+                    this.compileExpression(assignment.expression);
+                    if (!valueRequired) {
+                        this.emitOp(OpCode.Pop, assignment.span());
+                    }
+                    return;
+                }
+                this.validateOptionalCoalescingTargetType(propertyType, "property", target.nameToken.text, target.nameToken.span());
+                VariableSymbol flatReceiver = this.allocateTemporary("coalesce-receiver", this.inferExpressionType(target.receiver));
+                this.compileExpression(target.receiver);
+                this.emitStore(flatReceiver, target.receiver.span());
+                CoalescedTarget flatWrite = CoalescedTarget(CoalescedTargetKind.FlatProperty, target);
+                flatWrite.receiver = flatReceiver;
+                flatWrite.getter = getter.id;
+                flatWrite.setter = setter.id;
+                this.emitCoalescedTargetAssignment(assignment, propertyType, "property", target.nameToken.text, valueRequired,
+                    overallIsSafe, flatWrite);
+                return;
+            }
+
+            String runtimeReceiverType = FletTypeFacts.getRuntimeTypeName(this.inferExpressionType(target.receiver));
+            NativeMemberDescriptor? member = this.host.tryResolveMember(runtimeReceiverType, target.nameToken.text);
+            var writable = false;
+            if (member != null) {
+                writable = member.kind == NativeMemberKind.Property && member.isWritable();
+            }
+            if (!writable) {
+                this.report("FLET1231", "Property '${runtimeReceiverType}.${target.nameToken.text}' is not writable.",
+                    target.span());
+                this.compileExpression(assignment.expression);
+                if (!valueRequired) {
+                    this.emitOp(OpCode.Pop, assignment.span());
+                }
+                return;
+            }
+            this.validateOptionalCoalescingTargetType(propertyType, "property", target.nameToken.text, target.nameToken.span());
+            VariableSymbol nativeReceiver = this.allocateTemporary("coalesce-receiver", this.inferExpressionType(target.receiver));
+            this.compileExpression(target.receiver);
+            this.emitStore(nativeReceiver, target.receiver.span());
+            CoalescedTarget nativeWrite = CoalescedTarget(CoalescedTargetKind.NativeProperty, target);
+            nativeWrite.receiver = nativeReceiver;
+            nativeWrite.slot = this.addConstant(FletValue.fromString(target.nameToken.text));
+            this.emitCoalescedTargetAssignment(assignment, propertyType, "property", target.nameToken.text, valueRequired,
+                overallIsSafe, nativeWrite);
+            return;
+        }
+
+        ClassBuilder classBuilder = receiverClass;
+        FieldBuilder? foundField = classBuilder.fields.get(target.nameToken.text);
+        if (foundField == null) {
+            this.report(
+                "FLET1403",
+                "Class '${classBuilder.name}' has no field '${target.nameToken.text}'.",
+                target.nameToken.span());
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
+        FieldBuilder field = foundField;
+        if (!this.canAccessField(field, classBuilder)) {
+            this.report(
+                "FLET1411",
+                "Field '${field.name}' is private to class '${classBuilder.name}'.",
+                target.nameToken.span());
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
+        if (field.isConst) {
+            this.report("FLET1404", "Cannot assign to constant field '${field.name}'.", target.nameToken.span());
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
+        if (field.isReadOnly && !this.canWriteField(field, classBuilder)) {
+            this.report(
+                "FLET1412",
+                "Readonly field '${field.name}' can be written only inside class '${classBuilder.name}'.",
+                target.nameToken.span());
+            this.compileExpression(assignment.expression);
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+            return;
+        }
+
+        String fieldType = this.resolveVisibleTypeName(field.declaringType.module, field.staticTypeName());
+        this.validateOptionalCoalescingTargetType(fieldType, "field", field.name, target.nameToken.span());
+        CoalescedTarget fieldWrite = CoalescedTarget(CoalescedTargetKind.ObjectField, target);
+        fieldWrite.slot = field.slot;
+        fieldWrite.classId = classBuilder.id;
+        // A struct named directly is read in place; anything else is evaluated once.
+        if (!(classBuilder.isStruct && target.receiver is NameExpressionSyntax)) {
+            VariableSymbol cachedReceiver = this.allocateTemporary("coalesce-receiver", this.inferExpressionType(target.receiver));
+            this.compileExpression(target.receiver);
+            this.emitStore(cachedReceiver, target.receiver.span());
+            fieldWrite.receiver = cachedReceiver;
+        }
+        this.emitCoalescedTargetAssignment(assignment, fieldType, "field", field.name, valueRequired, overallIsSafe, fieldWrite);
+    }
+
+    fun validateOptionalCoalescingTargetType(targetType: String?, kind: String, name: String, span: TextSpan) {
+        if (targetType != null && targetType != FletTypeFacts.any && !FletTypeFacts.isNullableType(targetType)) {
+            this.report("FLET1236", "The '??=' operator requires an optional ${kind}, but '${name}' is '${targetType}'.", span);
+        }
+    }
+
+    /// Reads a CoalescedTarget (C#'s emitRead lambda).
+    fun emitCoalescedRead(write: CoalescedTarget) {
+        MemberAccessExpressionSyntax target = write.target;
+        if (write.kind == CoalescedTargetKind.StaticField) {
+            this.emitOp(OpCode.LoadGlobal, write.slot, target.span());
+        } else if (write.kind == CoalescedTargetKind.FlatProperty) {
+            this.emitLoad(write.receiver as VariableSymbol, target.receiver.span());
+            this.instructions.add(Instruction(OpCode.CallNative, write.getter, 1, target.span(),
+                this.currentModule.source.sourceIndex));
+        } else if (write.kind == CoalescedTargetKind.NativeProperty) {
+            this.emitLoad(write.receiver as VariableSymbol, target.receiver.span());
+            this.emitOp(OpCode.GetNativeProperty, write.slot, target.span());
+        } else {
+            this.emitCoalescedFieldReceiver(write);
+            this.instructions.add(Instruction(OpCode.GetObjectField, write.slot, write.classId, target.span(),
+                this.currentModule.source.sourceIndex));
+        }
+    }
+
+    fun emitCoalescedFieldReceiver(write: CoalescedTarget) {
+        VariableSymbol? cached = write.receiver;
+        if (cached == null) {
+            this.compileExpression(write.target.receiver);
+        } else {
+            this.emitLoad(cached, write.target.receiver.span());
+        }
+    }
+
+    /// The value assigned, checked and copied (C#'s CompileValidatedValue).
+    fun compileCoalescedValue(assignment: MemberAssignmentExpressionSyntax, targetType: String?, targetKind: String, targetName: String) {
+        this.compileExpression(assignment.expression, targetType);
+        String assignedType = this.inferExpressionType(assignment.expression);
+        this.validateTypeCompatibility(assignedType, targetType, targetKind, targetName, assignment.expression.span());
+        if (targetType != null &&
+            (assignedType == FletTypeFacts.any ||
+             TypeAnalysisFacts.requiresNumericRuntimeTypeCheck(assignedType, targetType))) {
+            this.emitTypeCheck(targetType, assignment.target.span());
+        }
+        this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(targetType, assignedType), assignment.span());
+    }
+
+    /// Writes a CoalescedTarget, the value compiled in the place each kind takes it (C#'s emitWrite and
+    /// emitEvaluateAndWrite lambdas).
+    fun emitCoalescedWrite(assignment: MemberAssignmentExpressionSyntax, targetType: String?, targetKind: String, targetName: String, valueRequired: Bool, write: CoalescedTarget) {
+        MemberAccessExpressionSyntax target = write.target;
+        if (write.kind == CoalescedTargetKind.StaticField) {
+            this.compileCoalescedValue(assignment, targetType, targetKind, targetName);
+            if (valueRequired) {
+                this.emitOp(OpCode.Duplicate, assignment.span());
+            }
+            this.emitOp(OpCode.StoreGlobal, write.slot, assignment.span());
+        } else if (write.kind == CoalescedTargetKind.FlatProperty) {
+            this.emitLoad(write.receiver as VariableSymbol, target.receiver.span());
+            this.compileCoalescedValue(assignment, targetType, targetKind, targetName);
+            this.instructions.add(Instruction(OpCode.CallNative, write.setter, 2, assignment.span(),
+                this.currentModule.source.sourceIndex));
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+        } else if (write.kind == CoalescedTargetKind.NativeProperty) {
+            this.emitLoad(write.receiver as VariableSymbol, target.receiver.span());
+            this.emitOp(OpCode.CreateNativePropertyReference, write.slot, target.span());
+            this.compileCoalescedValue(assignment, targetType, targetKind, targetName);
+            this.emitOp(if (valueRequired) OpCode.StoreReference else OpCode.StoreReferenceDiscard, assignment.span());
+        } else {
+            this.emitCoalescedFieldReceiver(write);
+            this.compileCoalescedValue(assignment, targetType, targetKind, targetName);
+            this.instructions.add(Instruction(OpCode.SetObjectField, write.slot, write.classId, assignment.span(),
+                this.currentModule.source.sourceIndex));
+            if (!valueRequired) {
+                this.emitOp(OpCode.Pop, assignment.span());
+            }
+        }
+    }
+
+    fun emitCoalescedTargetAssignment(assignment: MemberAssignmentExpressionSyntax, targetType: String?, targetKind: String, targetName: String, valueRequired: Bool, overallIsSafe: Bool, write: CoalescedTarget) {
+        this.emitCoalescedRead(write);
+        this.emitOp(OpCode.Duplicate, assignment.target.span());
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), assignment.target.span());
+        this.emitOp(OpCode.Equal, assignment.target.span());
+        Int keepExisting = this.emitJump(OpCode.JumpIfFalse, assignment.span());
+
+        this.emitOp(OpCode.Pop, assignment.span());
+        this.emitCoalescedWrite(assignment, targetType, targetKind, targetName, valueRequired, write);
+
+        String? resultCheckType = null;
+        if (valueRequired) {
+            resultCheckType = this.selectCoalescingAssignmentCheckType(targetType, this.inferExpressionType(assignment.expression), overallIsSafe);
+        }
+        if (resultCheckType != null) {
+            this.emitTypeCheck(resultCheckType, assignment.span());
+        }
+
+        Int end = this.emitJump(OpCode.Jump, assignment.span());
+        this.patchJump(keepExisting, this.instructions.length);
+        if (!valueRequired) {
+            this.emitOp(OpCode.Pop, assignment.span());
+        } else if (resultCheckType != null) {
+            this.emitTypeCheck(resultCheckType, assignment.span());
+        }
+        this.patchJump(end, this.instructions.length);
+    }
+
+    fun selectCoalescingAssignmentCheckType(targetType: String?, fallbackType: String, overallIsSafe: Bool): String? {
+        if (targetType == null || targetType == FletTypeFacts.any) {
+            return null;
+        }
+        String nullableLeft = TypeAnalysisFacts.makeSafeResultType(targetType, true);
+        if (overallIsSafe) {
+            if (nullableLeft == FletTypeFacts.any) {
+                return null;
+            }
+            return nullableLeft;
+        }
+        String inferred = BytecodeCompiler.inferCoalescedResultType(nullableLeft, fallbackType);
+        String? coalesced = BytecodeCompiler.coalescedValueType(nullableLeft, inferred);
+        if (coalesced != null) {
+            return coalesced;
+        }
+        if (nullableLeft == FletTypeFacts.any) {
+            return null;
+        }
+        return nullableLeft;
+    }
+
+    /// `target[index] ??= value` and `target?[index] ??= value`.
+    fun compileIndexCoalescingAssignment(assignment: IndexAssignmentExpressionSyntax, valueRequired: Bool) {
+        IndexExpressionSyntax target = assignment.target;
+        this.validatePersistentIndexAssignment(assignment);
+        this.validateReadOnlyIndexWrite(target.receiver, target.span());
+        if (!target.isSafe()) {
+            this.validateNonNullableReceiverAt(target.receiver, target.receiver.span());
+        }
+        this.validateIndexType(target.receiver, target.index, target.isSafe());
+
+        String rawReceiverType = this.inferExpressionType(target.receiver);
+        String receiverType = FletTypeFacts.getNonNullableTypeName(rawReceiverType);
+        Bool isMap = FletTypeFacts.isMapType(receiverType);
+        List<String>? keyed = FletTypeFacts.tryGetKeyedCollectionType(receiverType);
+        var isSortedMap = false;
+        var sortedValueType = FletTypeFacts.any;
+        if (keyed != null && keyed[0] == FletTypeFacts.sortedMap) {
+            isSortedMap = true;
+            sortedValueType = keyed[2];
+        }
+        Bool isDynamicReceiver = receiverType == FletTypeFacts.any;
+        String? listElementType = FletTypeFacts.tryGetListElementType(receiverType);
+        Bool isListLike = listElementType != null;
+        var targetType = FletTypeFacts.any;
+        List<String>? mapTypes = FletTypeFacts.tryGetMapTypes(receiverType);
+        if (mapTypes != null) {
+            targetType = mapTypes[1];
+        } else if (isSortedMap) {
+            targetType = sortedValueType;
+        } else if (listElementType != null) {
+            targetType = listElementType;
+            if (targetType != FletTypeFacts.any && !FletTypeFacts.isNullableType(targetType)) {
+                this.report(
+                    "FLET1236",
+                    "The '??=' operator requires an optional element type, but found '${targetType}'.",
+                    target.span());
+            }
+        } else {
+            String? collectionElementType = BytecodeCompiler.tryInferCollectionIndexType(receiverType);
+            if (collectionElementType != null) {
+                targetType = collectionElementType;
+                if (targetType != FletTypeFacts.any && !FletTypeFacts.isNullableType(targetType)) {
+                    this.report(
+                        "FLET1236",
+                        "The '??=' operator requires an optional element type, but found '${targetType}'.",
+                        target.span());
+                }
+            }
+        }
+
+        if (rawReceiverType == FletTypeFacts.nullType) {
+            this.compileExpression(target.receiver);
+            this.emitOp(OpCode.Pop, target.receiver.span());
+            if (!target.isSafe()) {
+                this.compileExpression(target.index);
+                this.emitOp(OpCode.Pop, target.index.span());
+                this.compileExpression(assignment.expression);
+                if (!valueRequired) {
+                    this.emitOp(OpCode.Pop, assignment.span());
+                }
+                return;
+            }
+            if (valueRequired) {
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), assignment.span());
+            }
+            return;
+        }
+
+        String? resultCheckType = null;
+        if (valueRequired) {
+            resultCheckType = this.selectCoalescingAssignmentCheckType(targetType, this.inferExpressionType(assignment.expression), target.isSafe());
+        }
+
+        VariableSymbol receiver = this.allocateTemporary("coalesce-receiver", rawReceiverType);
+        this.compileExpression(target.receiver);
+        this.emitStore(receiver, target.receiver.span());
+
+        var jumpPastSafe = -1;
+        if (target.isSafe()) {
+            this.emitLoad(receiver, target.receiver.span());
+            this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), target.receiver.span());
+            this.emitOp(OpCode.Equal, target.receiver.span());
+            Int jumpToAccess = this.emitJump(OpCode.JumpIfFalse, assignment.span());
+
+            if (valueRequired) {
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), assignment.span());
+                if (resultCheckType != null) {
+                    this.emitTypeCheck(resultCheckType, assignment.span());
+                }
+            }
+            jumpPastSafe = this.emitJump(OpCode.Jump, assignment.span());
+            this.patchJump(jumpToAccess, this.instructions.length);
+        }
+
+        VariableSymbol nonNullReceiver = receiver;
+        if (FletTypeFacts.isNullableType(rawReceiverType) && receiverType != FletTypeFacts.any) {
+            nonNullReceiver = this.allocateTemporary("coalesce-target", receiverType);
+            this.emitLoad(receiver, target.receiver.span());
+            this.emitTypeCheck(receiverType, target.receiver.span());
+            this.emitStore(nonNullReceiver, target.receiver.span());
+        }
+
+        VariableSymbol indexTemp = this.allocateTemporary("coalesce-index", this.inferExpressionType(target.index));
+        this.compileExpression(target.index);
+        this.emitStore(indexTemp, target.index.span());
+
+        this.emitReadIndexForCoalescing(nonNullReceiver, indexTemp, target, isMap || isSortedMap, isDynamicReceiver);
+
+        this.emitOp(OpCode.Duplicate, assignment.span());
+        this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), assignment.span());
+        this.emitOp(OpCode.Equal, assignment.span());
+        Int keepExisting = this.emitJump(OpCode.JumpIfFalse, assignment.span());
+
+        this.emitOp(OpCode.Pop, assignment.span());
+        this.emitLoad(nonNullReceiver, target.receiver.span());
+        this.emitLoad(indexTemp, target.index.span());
+        this.compileExpression(assignment.expression, targetType);
+        String assignedType = this.inferExpressionType(assignment.expression);
+        if (isListLike && targetType != FletTypeFacts.any && !this.isTypeAssignableTo(assignedType, targetType)) {
+            this.report("FLET1226", "List element expects '${targetType}', but received '${assignedType}'.",
+                assignment.expression.span());
+        } else {
+            this.validateTypeCompatibility(assignedType, targetType, "indexed value", "index", assignment.expression.span());
+        }
+        if (targetType != FletTypeFacts.any &&
+            (assignedType == FletTypeFacts.any ||
+             TypeAnalysisFacts.requiresNumericRuntimeTypeCheck(assignedType, targetType))) {
+            this.emitTypeCheck(targetType, assignment.expression.span());
+        }
+        this.emitCopyIfStruct(BytecodeCompiler.selectCopyType(targetType, assignedType), assignment.span());
+        this.emitOp(OpCode.SetIndex, assignment.span());
+
+        if (!valueRequired) {
+            this.emitOp(OpCode.Pop, assignment.span());
+        } else if (resultCheckType != null) {
+            this.emitTypeCheck(resultCheckType, assignment.span());
+        }
+
+        Int end = this.emitJump(OpCode.Jump, assignment.span());
+        this.patchJump(keepExisting, this.instructions.length);
+        if (!valueRequired) {
+            this.emitOp(OpCode.Pop, assignment.span());
+        } else if (resultCheckType != null) {
+            this.emitTypeCheck(resultCheckType, assignment.span());
+        }
+
+        this.patchJump(end, this.instructions.length);
+        if (jumpPastSafe >= 0) {
+            this.patchJump(jumpPastSafe, this.instructions.length);
+        }
+    }
+
+    fun emitReadIndexForCoalescing(receiver: VariableSymbol, indexTemp: VariableSymbol, target: IndexExpressionSyntax, useMapGet: Bool, isDynamicReceiver: Bool) {
+        if (useMapGet) {
+            this.emitLoad(receiver, target.receiver.span());
+            this.emitLoad(indexTemp, target.index.span());
+            this.emitMapGetCall(target.span());
+            return;
+        }
+
+        if (!isDynamicReceiver) {
+            this.emitLoad(receiver, target.receiver.span());
+            this.emitLoad(indexTemp, target.index.span());
+            this.emitOp(OpCode.GetIndex, target.span());
+            return;
+        }
+
+        this.emitLoad(receiver, target.receiver.span());
+        this.emitOp(OpCode.TypeIs, this.addConstant(FletValue.fromString(FletTypeFacts.map)), target.span());
+        Int notMap = this.emitJump(OpCode.JumpIfFalse, target.span());
+        this.emitLoad(receiver, target.receiver.span());
+        this.emitLoad(indexTemp, target.index.span());
+        this.emitMapGetCall(target.span());
+        Int doneMap = this.emitJump(OpCode.Jump, target.span());
+
+        this.patchJump(notMap, this.instructions.length);
+        this.emitLoad(receiver, target.receiver.span());
+        this.emitOp(OpCode.TypeIs, this.addConstant(FletValue.fromString(FletTypeFacts.sortedMap)), target.span());
+        Int notSortedMap = this.emitJump(OpCode.JumpIfFalse, target.span());
+        this.emitLoad(receiver, target.receiver.span());
+        this.emitLoad(indexTemp, target.index.span());
+        this.emitMapGetCall(target.span());
+        Int doneSortedMap = this.emitJump(OpCode.Jump, target.span());
+
+        this.patchJump(notSortedMap, this.instructions.length);
+        this.emitLoad(receiver, target.receiver.span());
+        this.emitLoad(indexTemp, target.index.span());
+        this.emitOp(OpCode.GetIndex, target.span());
+
+        this.patchJump(doneMap, this.instructions.length);
+        this.patchJump(doneSortedMap, this.instructions.length);
+    }
+
+    fun emitMapGetCall(span: TextSpan) {
+        this.instructions.add(Instruction(OpCode.CallNativeMethod, this.addConstant(FletValue.fromString("get")), 1, span,
+            this.currentModule.source.sourceIndex));
     }
 
     /// The non-optional type a `left ?? right` with an optional left is known to produce, when the code should say so
@@ -15450,6 +16204,9 @@ export class BytecodeCompiler {
             return null;
         }
         if (unwrapped is IndexExpressionSyntax index) {
+            if (index.isSafe()) {
+                return null;
+            }
             RefPath? receiverPath = this.resolveReferencePath(index.receiver, resolveName);
             if (receiverPath == null) {
                 return null;
@@ -20037,6 +20794,31 @@ class VariableSymbol {
     /// `symbol with { ... }`.
     fun copy(): VariableSymbol {
         return VariableSymbol(this.slot, this.isReadOnly, this.storage, this.typeName, this.inferredTypeName, this.isReference, this.knownLengthUnit, this.owner);
+    }
+}
+
+/// What a member `??=` reads and writes (C#'s emitRead / emitWrite / emitEvaluateAndWrite lambdas).
+enum CoalescedTargetKind {
+    StaticField,
+    FlatProperty,
+    NativeProperty,
+    ObjectField
+}
+
+class CoalescedTarget {
+    var kind: CoalescedTargetKind;
+    var target: MemberAccessExpressionSyntax;
+    /// The global slot (static field), the property-name constant (native property) or the field slot.
+    var slot: Int = 0;
+    var classId: Int = 0;
+    var getter: Int = 0;
+    var setter: Int = 0;
+    /// The receiver evaluated once; null for a struct named directly, read in place.
+    var receiver: VariableSymbol? = null;
+
+    init(kind: CoalescedTargetKind, target: MemberAccessExpressionSyntax) {
+        this.kind = kind;
+        this.target = target;
     }
 }
 

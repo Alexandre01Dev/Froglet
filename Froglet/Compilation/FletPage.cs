@@ -211,6 +211,23 @@ public static class FletPage
     public static bool IsGenerated(string html) => html.StartsWith(GeneratedMark, StringComparison.Ordinal);
 
     /// <summary>
+    /// True when <paramref name="html"/> is a web build's page rather than a native one: it loads its logic with a
+    /// <c>&lt;script type="module"&gt;</c> (froglet-page.js) and has no <c>&lt;script type="application/froglet"&gt;</c>,
+    /// the script a native host (FrogLight with --grant froglet-native) runs the library for. Given to
+    /// <c>frog build --lib --page</c>, such a page would get its templates and still run nothing natively.
+    /// </summary>
+    public static bool IsWebOnlyPage(string html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        return !ScriptOfType(html, "application/froglet") && ScriptOfType(html, "module");
+    }
+
+    private static bool ScriptOfType(string html, string type) =>
+        System.Text.RegularExpressions.Regex.IsMatch(html,
+            @"<script\b[^>]*\btype\s*=\s*[""']?" + System.Text.RegularExpressions.Regex.Escape(type) + @"[""'\s>]",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
     /// True when the <c>.fletx</c> file <paramref name="tree"/> is an application: it exports the root component
     /// (<c>export fun App(): …</c>, no parameter without a default).
     /// </summary>
