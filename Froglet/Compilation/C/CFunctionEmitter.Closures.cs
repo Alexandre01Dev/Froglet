@@ -80,6 +80,28 @@ internal sealed partial class CFunctionEmitter
             if (slot >= typed.ParameterTypes.Length)
                 continue;
             string parameter = CTypeNames.LocalName(slot);
+            // A record passed by value arrives as its struct (p0), and the local of the same slot (v0) is never
+            // filled from it: the cell gets the record boxed from the struct's members, as a materialisation
+            // makes it. Assigning v0 left the cell null, and the closure's first field read failed with FLET2005.
+            if (cellType is null && ByValueParameter(slot) is var byValueRecord and >= 0)
+            {
+                string cellStruct = CValueModel.RecordCellName(byValueRecord);
+                builder.Append("    {\n        FrogletValue boxed = froglet_record_new_bare(&")
+                    .Append(CValueModel.RecordDefinitionName(byValueRecord)).AppendLine(", status);")
+                    .AppendLine("        if (status->code == NULL) {");
+                string[] members = ByValueFields(byValueRecord, ByValueParameterName(slot));
+                for (int field = 0; field < members.Length; field++)
+                {
+                    builder.Append("            ((").Append(cellStruct).Append(" *)froglet_as_record(boxed))->")
+                        .Append(CValueModel.RecordFieldName(field)).Append(" = ").Append(members[field]).AppendLine(";");
+                }
+                builder.Append("            froglet_cell_assign(").Append(cell).AppendLine(", boxed);")
+                    .AppendLine("        }")
+                    .AppendLine("        froglet_release(&boxed);")
+                    .AppendLine("    }")
+                    .Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+                continue;
+            }
             // An enum parameter passed as its value struct is boxed into the cell, which holds a dynamic value; the
             // box's own count is given back once the cell holds it.
             if (cellType is null && CValueModel.TryGetCType(module, typed.ParameterTypes[slot]) is { } sumCType &&

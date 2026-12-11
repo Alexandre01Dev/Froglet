@@ -430,6 +430,13 @@ internal sealed partial class CFunctionEmitter(
                 continue;
             if (!TryDeclareLocal(index, typed.ParameterTypes[index], out reason))
                 return false;
+            // A captured one lives in its cell, which the cell prologue boxes the struct into
+            // (EmitCellPrologue): the body reads the cell, never this virtual.
+            if (IsCapturedSlot(index))
+            {
+                _usedRecords.Add(recordId);
+                continue;
+            }
             _virtualLocals[index] = new VirtualRecord(
                 recordId, ByValueFields(recordId, ByValueParameterName(index)), DeclaredFieldTypes(recordId));
             _usedRecords.Add(recordId);
