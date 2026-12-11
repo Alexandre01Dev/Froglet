@@ -1,0 +1,63 @@
+// A record made only of scalars crosses a call by value natively (its fields, unpacked), and a closure that
+// captures such a parameter reads it from a cell. The C backend filled that cell from the local of the same
+// slot, which a by-value parameter never fills: the closure found null and failed with FLET2005 "Expected
+// record 'P'" (Kassina's Lines view, a component given a record of Floats and Bools).
+record P { w: Float, fold: Bool }
+record Q { x: Int, y: Float, lit: Bool }
+
+fun mark(lit: Bool): String {
+    if (lit) { return "+"; }
+    return "-";
+}
+
+fun label(g: P): fun(): String {
+    return fun(): String => g.w.toFixed(1) + mark(g.fold);
+}
+
+fun nested(q: Q): fun(): fun(): String {
+    return fun(): fun(): String => fun(): String => str(q.x) + "/" + q.y.toFixed(2) + mark(q.lit);
+}
+
+fun direct(g: P): String {
+    var twice = fun(): Float => g.w * 2.0;
+    return twice().toFixed(1);
+}
+
+fun scaled(g: P, items: List<Float>): List<String> {
+    return items.map(i -> (g.w * i).toFixed(1)).toList();
+}
+
+fun counter(g: P): fun(): Float {
+    var total = 0.0;
+    return fun(): Float {
+        total = total + g.w;
+        return total;
+    };
+}
+
+fun both(a: P, b: Q): String {
+    var f = fun(): String => a.w.toFixed(1) + "|" + str(b.x) + mark(a.fold && b.lit);
+    return f();
+}
+
+print(label(P(w: 1.0, fold: false))());
+print(nested(Q(x: 7, y: 0.5, lit: true))()());
+print(direct(P(w: 2.25, fold: true)));
+print(scaled(P(w: 1.5, fold: false), [1.0, 2.0, 3.0]));
+var c = counter(P(w: 0.5, fold: true));
+c();
+print(c().toFixed(1));
+print(both(P(w: 3.0, fold: true), Q(x: 2, y: 1.0, lit: true)));
+
+// A function value's own parameter, captured by the function it returns.
+var outer = fun(g: P): fun(): String => fun(): String => g.w.toFixed(1);
+print(outer(P(w: 4.5, fold: false))());
+
+// A captured parameter read directly too, then reassigned: the closure sees the new record.
+fun mixed(g: P): String {
+    var read = fun(): Float => g.w;
+    var before = g.w;
+    g = P(w: g.w + 1.0, fold: !g.fold);
+    return before.toFixed(1) + "/" + read().toFixed(1) + "/" + str(g.fold);
+}
+print(mixed(P(w: 1.0, fold: false)));

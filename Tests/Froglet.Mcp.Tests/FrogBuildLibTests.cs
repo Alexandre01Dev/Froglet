@@ -200,6 +200,33 @@ public sealed class FrogBuildLibTests : IDisposable
         Assert.False(Directory.Exists(_folder.Full("build")));
     }
 
+    /// <summary>
+    /// --page given the web build's page (a module script, froglet-page.js, and no application/froglet script) is
+    /// refused before anything is built: it would get the templates and a native host would still run nothing in it,
+    /// an empty page with no message. The refusal says so and names the source page beside the entry.
+    /// </summary>
+    [Fact]
+    public async Task APageWithOnlyAModuleScriptIsRefusedNamingTheSourcePage()
+    {
+        _folder.Write("src/geom.fletx", """
+            include std.dom;
+            export fun start() { document.body.append(<p>geom</p>); }
+            """);
+        _folder.Write("src/index.html",
+            "<!doctype html>\n<html><body><script type=\"application/froglet\" src=\"geom.fletx\"></script></body></html>\n");
+        const string webPage = "<!doctype html>\n<html><body><link rel=\"modulepreload\" href=\"geom.js\">" +
+            "<script type=\"module\" src=\"froglet-page.js\" data-froglet=\"geom.js\"></script></body></html>\n";
+        _folder.Write("dist/index.html", webPage);
+        (int exitCode, _, string error) = await RunFrog("build", "--lib", "--shared", "src/geom.fletx", "--page",
+            "dist/index.html", "--plain");
+        Assert.Equal(1, exitCode);
+        Assert.Contains("is a web page, not a native one", error);
+        Assert.Contains("Native page expected, module script found: use ", error);
+        Assert.Contains(Path.Combine("src", "index.html"), error);
+        Assert.Equal(webPage, File.ReadAllText(_folder.Full("dist/index.html")));
+        Assert.False(Directory.Exists(_folder.Full("src/build")));
+    }
+
     [Fact]
     public async Task BuildWithoutLibIsAUsageErrorAndHelpDescribesTheCommand()
     {
