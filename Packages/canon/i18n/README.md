@@ -1,7 +1,9 @@
 # canon.i18n
 
 Localization for Froglet programs, after CLDR, for French, English, Russian and Arabic. `Locale.of("fr-CA")` gives the
-French data (a region falls back to its language; another language is `I18nError.UnknownLocale`).
+French data (a region falls back to its language, except `en-GB`, which has its own dates, 24-hour times, "am"/"pm"
+and lists; another language is `I18nError.UnknownLocale`). English times put a narrow no-break space (U+202F) before
+the day period, "9:05 PM", as CLDR 42 and later do.
 
 - Plurals: `plural(count)`, `pluralOf(decimal)` (visible fraction digits count: "1" and "1.0" differ in English),
   `ordinal(n)`; `PluralCategory` and `categoryName`.
@@ -31,7 +33,11 @@ fun tour(): Result<Bool, I18nError> {
     Locale french = Locale.of("fr")?;
     print(categoryName(english.plural(1)), categoryName(english.ordinal(22)), english.formatInt(1234567));
     print(french.formatList(["Kassina", "Pipa", "Hyla"]), "|", english.formatList(["tea", "coffee"], true));
-    print(french.formatDate(Date(2024, 12, 10), DateStyle.Full), "|", english.formatTime(TimeOfDay(21, 5, 0, 0), DateStyle.Short));
+    print(french.formatDate(Date(2024, 12, 10), DateStyle.Full), "|", english.formatDate(Date(2024, 12, 10), DateStyle.Full));
+    // en-GB writes a 24-hour clock, en-US a 12-hour one; a pattern with "a" shows each one's day period.
+    Locale american = Locale.of("en-US")?;
+    TimeOfDay evening = TimeOfDay(21, 5, 0, 0);
+    print(english.formatTime(evening, DateStyle.Short), "|", american.formatTime(evening, DateStyle.Short), "|", english.render("h:mm a", Date(1970, 1, 1), evening));
     return Ok(true);
 }
 
@@ -53,7 +59,8 @@ match (Locale.of("de")) {
 1,5 лягушки
 one two 1,234,567
 Kassina, Pipa et Hyla | tea or coffee
-mardi 10 décembre 2024 | 9:05 PM
+mardi 10 décembre 2024 | Tuesday 10 December 2024
+21:05 | 9:05 PM | 9:05 pm
 no locale data for 'de' (fr, en, ru and ar are known)
 ```
 

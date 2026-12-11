@@ -106,8 +106,6 @@ Worked around in Canon, and marked "VM and IL only" where there is no way around
 - `on` is reserved too (a parameter named `on` is refused); `return` is refused inside a `match` arm used as an
   expression (canon.http converts errors with small functions and `?`); String has no `lastIndexOf`; there is no
   `is Err` / `is Enum.Variant` test (a `match` instead); `f()?.field` reads as optional chaining;
-- IL: `(f()?) ?? x` and a `match` expression whose arm calls a method inside a `using` + `while` give
-  "incompatible IL stacks" (FLETIL1305): written as separate statements;
 - a `[]` default parameter value is `List<Any>` (FLET1216): canon.ws takes `List<String>? = null`.
 - `==` on two lists compares their identity, not their elements (a `same` helper in the tests); a `List<Int>`
   literal is not taken as `List<UInt8>` for an enum payload (FLET1215); there is no `Int.parse` (canon.text's

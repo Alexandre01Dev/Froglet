@@ -1,12 +1,12 @@
 /// Tests of a small pond module, written with canon.test's assertions: values, lists, results, errors, floats and a
 /// snapshot kept in a file. One test fails on purpose, to show the message an assertion gives.
 ///
-/// A test program hands the tests to a Suite — `Suite("pond").test("counts", testCounts).runAndExit()` — which runs
-/// each, prints `ok …` or `FAIL …: why` and a total on the standard output, and exits with 1 when one failed. This
-/// example runs them the way a Suite does, with print, so that its output can be shown below on every tier.
+/// The tests go to a Suite, which runs each, prints `ok …` or `FAIL …: why` and a total through `print` (so every
+/// tier shows them), and returns how many failed. A test program would end with `runAndExit()`, exit code 1 when one
+/// failed; this one returns from `main`, so that the run ends well and its output can be shown below.
 
-import canon.test.{FAILURE_CODE, Snapshots, expect, expectEqual, expectStringsEqual, expectOk, expectErr, expectNear,
-    expectNull, expectNotNull, expectContains, expectThrows, fail};
+import canon.test.{FAILURE_CODE, Snapshots, Suite, expect, expectEqual, expectStringsEqual, expectOk, expectErr,
+    expectNear, expectNull, expectNotNull, expectContains, expectThrows, fail};
 import canon.text.{split, parseInt, TextError};
 import canon.fs.{createTempDir, removeAll};
 import canon.path.{join};
@@ -59,38 +59,27 @@ fun testOnPurpose() {
     expectEqual(expectOk(census("1, 2")), 4, "the census of the small pond");
 }
 
-fun run(name: String, body: fun(): Void): Bool {
-    try {
-        body();
-        print("ok    pond › " + name);
-        return true;
-    }
-    catch (error: Error) {
-        print("FAIL  pond › " + name + ": " + (if (error.code == FAILURE_CODE) error.message else error.code + ": " + error.message));
-        return false;
-    }
-}
-
 fun main() {
-    Int failed = 0;
-    List<String> names = ["census", "split", "average", "errors", "on purpose"];
-    List<fun(): Void> tests = [testCensus, testSplit, testAverage, testErrors, testOnPurpose];
-    for (i in 0..tests.length) {
-        if (!run(names[i], tests[i])) {
-            failed = failed + 1;
-        }
-    }
-    print("${failed} of ${tests.length} failed");
+    var suite = Suite("pond");
+    suite.test("census", testCensus);
+    suite.test("split", testSplit);
+    suite.test("average", testAverage);
+    suite.test("errors", testErrors);
+    suite.test("on purpose", testOnPurpose);
+    Int failed = suite.run();
 
     // A snapshot: recorded the first time, compared afterwards; a change names the first line that differs.
     match (createTempDir("pond-snapshots")) {
         Ok(folder) => {
             var snapshots = Snapshots(join(folder, "snaps"));
             snapshots.check("report", "lily: 12\nreed: 30\n");
-            Bool same = run("snapshot again", fun() { snapshots.check("report", "lily: 12\nreed: 30\n"); });
-            Bool changed = run("snapshot changed", fun() { snapshots.check("report", "lily: 12\nreed: 31\n"); });
+            var again = Suite("snapshots");
+            again.test("same text", fun() { snapshots.check("report", "lily: 12\nreed: 30\n"); });
+            again.test("changed text", fun() { snapshots.check("report", "lily: 12\nreed: 31\n"); });
+            failed = failed + again.run();
             removeAll(folder);
         },
         Err(error) => print("no temporary folder")
     }
+    print("${failed} failed in all");
 }

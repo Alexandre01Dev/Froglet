@@ -34,8 +34,8 @@
 /// value as a decimal number, so "1.0" (one visible fraction digit) and "1" can take different forms, as CLDR says.
 ///
 /// Digits are Latin in every locale, as CLDR 44 and later write Arabic by default. Not covered: other locales (an
-/// unknown tag is `I18nError.UnknownLocale`; a region falls back to its language), currencies, time zones in
-/// patterns, calendars other than the Gregorian.
+/// unknown tag is `I18nError.UnknownLocale`; a region falls back to its language, en-GB aside), currencies, time
+/// zones in patterns, calendars other than the Gregorian.
 
 import canon.math.decimal.{Decimal, Rounding};
 import canon.time.{Date, TimeOfDay, Weekday, weekdayNumber};
@@ -197,7 +197,8 @@ export class Locale {
     var am: String = "AM";
     var pm: String = "PM";
 
-    /// The locale of a BCP 47 tag: "fr", "fr-CA" and "fr_FR" use French; case does not matter.
+    /// The locale of a BCP 47 tag: "fr", "fr-CA" and "fr_FR" use French; case does not matter. A region uses its
+    /// language's data, except "en-GB", which has its own dates, times, day periods and lists.
     static fun of(tag: String): Result<Locale, I18nError> {
         String lower = tag.toLower().replace("_", "-");
         Int dash = lower.indexOf("-");
@@ -233,7 +234,21 @@ export class Locale {
             locale.monthsShort = split("Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec");
             locale.weekdays = split("Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday");
             locale.datePatterns = split("EEEE, MMMM d, y|MMMM d, y|MMM d, y|M/d/yy");
-            locale.timePatterns = split("h:mm:ss a|h:mm:ss a|h:mm:ss a|h:mm a");
+            // CLDR 42 and later put a narrow no-break space (U+202F) before the day period: "9:05 PM".
+            String gap = narrowNoBreakSpace();
+            locale.timePatterns = split("h:mm:ss" + gap + "a|h:mm:ss" + gap + "a|h:mm:ss" + gap + "a|h:mm" + gap + "a");
+            String region = if (dash < 0) "" else lower.substring(dash + 1, lower.length - dash - 1);
+            if (region == "gb" || region.endsWith("-gb")) {
+                // en-GB (after en-001): no serial comma, "Sept", day first, a 24-hour clock, and "am"/"pm" in
+                // lower case wherever a pattern asks for the day period.
+                locale.andEnd = " and ";
+                locale.orEnd = " or ";
+                locale.monthsShort = split("Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Oct|Nov|Dec");
+                locale.datePatterns = split("EEEE d MMMM y|d MMMM y|d MMM y|dd/MM/y");
+                locale.timePatterns = split("HH:mm:ss|HH:mm:ss|HH:mm:ss|HH:mm");
+                locale.am = "am";
+                locale.pm = "pm";
+            }
         } else if (language == "ru") {
             locale.decimalSeparator = ",";
             locale.groupSeparator = noBreakSpace();

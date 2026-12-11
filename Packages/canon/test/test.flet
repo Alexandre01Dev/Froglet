@@ -46,7 +46,7 @@
 
 import canon.fs.{File, Dir};
 import canon.path.{join};
-import canon.process.{env, exit, writeOutLine};
+import canon.process.{env, exit};
 import canon.text.{split};
 
 /// The code of the `Error` a failed assertion throws.
@@ -365,6 +365,9 @@ export class Suite {
     }
 
     /// Runs every test, prints `ok name` or `FAIL name: why` for each and a total; returns how many failed.
+    ///
+    /// The lines go through `print`, so they keep their place among the program's own and every tier's runner
+    /// captures them (the VM's and IL's as well as a native program's standard output).
     fun run(): Int {
         Int failed = 0;
         Int index = 0;
@@ -381,19 +384,23 @@ export class Suite {
             }
             if (why == null) {
                 this.outcomes.add(Outcome(name: name, passed: true, message: ""));
-                writeOutLine("ok    " + this.name + " › " + name);
+                print("ok    " + this.name + " › " + name);
             } else {
                 failed = failed + 1;
                 this.outcomes.add(Outcome(name: name, passed: false, message: why));
-                writeOutLine("FAIL  " + this.name + " › " + name + ": " + why);
+                print("FAIL  " + this.name + " › " + name + ": " + why);
             }
         }
         Int passed = this.bodies.length - failed;
-        writeOutLine(if (failed == 0) "${passed} passed" else "${failed} of ${this.bodies.length} failed");
+        print(if (failed == 0) "${passed} passed" else "${failed} of ${this.bodies.length} failed");
         return failed;
     }
 
     /// Runs the suite and ends the program: exit code 0 when every test passed, 1 otherwise.
+    ///
+    /// Natively on Windows, `canon.process.exit` cannot flush what `print` left in the C library's buffer
+    /// (Packages/canon/TODO.md, the native tier): a program that must show its lines there calls [`Suite.run`] and
+    /// returns from `main`.
     fun runAndExit() {
         Int failed = this.run();
         exit(if (failed == 0) 0 else 1);

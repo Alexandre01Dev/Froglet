@@ -7,7 +7,8 @@ Data formats in plain Froglet, read with the line and column of any error, and w
 - `canon.data.json`: strict RFC 8259 (`parse`, `stringify`, `pretty`); an integer that fits is an `Int`, floats
   are correctly rounded; nesting is limited to 500 levels.
 - `canon.data.csv`: RFC 4180 (quoted fields, `""`, line breaks in fields, any one-character separator);
-  `parseWithHeader` gives a `Table`; `format` quotes only what must be.
+  `parseWithHeader` gives a `Table`; `format` quotes only what must be and ends each line with CRLF, as RFC 4180
+  writes it, or with its `lineEnding` (`csv.format(rows, ",", "\n")`).
 - `canon.data.ini`: sections, `key = value` and `key: value`, `;` and `#` comments.
 - `canon.data.toml`: all of TOML 1.0 (dates and times kept as Strings); keys and tables defined twice are errors.
 - `canon.data.xml`: elements, attributes, text, CDATA, comments, entities and character references; the

@@ -1240,7 +1240,7 @@ public sealed class CanonTests(CanonTests.Canon canon)
             [[a, b], [1, 2]] error 1:1: a quoted field is not closed error 1:4: expected a separator or the end of the line after a quoted field [[a"b, c]] error the separator must be one ASCII character other than a quote or a line break
             3 spider, big 4  none none [4, 8, ]
             error row 2 has 2 fields, the header 1
-            true
+            true true true true
             a,"b,c"
             "say ""hi""",
             " pad","line
@@ -1274,7 +1274,8 @@ public sealed class CanonTests(CanonTests.Canon canon)
                 }
                 List<List<String>> none = [];
                 String text = csv.format([["a", "b,c"], ["say \"hi\"", ""], [" pad", "line\nbreak"]], ",", "\r\n");
-                print(csv.format([["a", "b"], ["c", "d"]], ",", "\r\n") == "a,b\r\nc,d\r\n");
+                // CRLF by default (RFC 4180); lineEnding, the third argument, replaces it.
+                print(csv.format([["a", "b"], ["c", "d"]], ",", "\r\n") == "a,b\r\nc,d\r\n", csv.format([["a", "b"], ["c", "d"]]) == "a,b\r\nc,d\r\n", csv.format([["a", "b"]], ";") == "a;b\r\n", csv.format([["a"], ["b"]], ",", "|") == "a|b|");
                 print(csv.format([["a", "b,c"], ["say \"hi\"", ""], [" pad", "line\nbreak"]], ",", "\n"));
                 print(show(text, ","), csv.quoteField("x;y", ";"), csv.quoteField("x;y", ","), csv.format(none, ",", "\n") == "");
                 return 0;
@@ -3493,7 +3494,7 @@ public sealed class CanonTests(CanonTests.Canon canon)
             en lists: a | a and b | a, b, c, and d | a or b | a, b, or c
             en date: Thursday, December 10, 2026 | December 10, 2026 | Dec 10, 2026 | 12/10/26
             en date: Thursday, March 5, 2026 | March 5, 2026 | Mar 5, 2026 | 3/5/26
-            en times: 6:05:09 AM | 6:05 AM | 6:07:03 PM | 12:30 AM | 12:00 PM
+            en times: 6:05:09 AM | 6:05 AM | 6:07:03 PM | 12:30 AM | 12:00 PM
             ru plural: 0=many 1=one 2=few 3=few 5=many 11=many 12=many 14=many 21=one 22=few 25=many 100=many 101=one 102=few 103=few 111=many 1000000=many 2000000=many 1000001=one
             ru decimals: 1.5=other 0.0=other 1.0=other 2.10=other 0.5=other 21.0=other 1000000.0=other
             ru ordinals: 1=other 2=other 3=other 4=other 11=other 12=other 13=other 21=other 22=other 23=other 101=other 111=other 112=other
@@ -3510,6 +3511,14 @@ public sealed class CanonTests(CanonTests.Canon canon)
             ar date: الخميس، 10 ديسمبر 2026 | 10 ديسمبر 2026 | 10‏/12‏/2026 | 10‏/12‏/2026
             ar date: الخميس، 5 مارس 2026 | 5 مارس 2026 | 05‏/03‏/2026 | 5‏/3‏/2026
             ar times: 6:05:09 ص | 6:05 ص | 6:07:03 م | 12:30 ص | 12:00 م
+            en-GB plural: 0=other 1=one 2=other 3=other 5=other 11=other 12=other 14=other 21=other 22=other 25=other 100=other 101=other 102=other 103=other 111=other 1000000=other 2000000=other 1000001=other
+            en-GB decimals: 1.5=other 0.0=other 1.0=other 2.10=other 0.5=other 21.0=other 1000000.0=other
+            en-GB ordinals: 1=one 2=two 3=few 4=other 11=other 12=other 13=other 21=one 22=two 23=few 101=one 111=other 112=other
+            en-GB numbers: -1,234,567 | 0 | 1,234.568 | -0.5 | 2.001 | 1,000,000 | 7.00 | 26% | 150%
+            en-GB lists: a | a and b | a, b, c and d | a or b | a, b or c
+            en-GB date: Thursday 10 December 2026 | 10 December 2026 | 10 Dec 2026 | 10/12/2026
+            en-GB date: Thursday 5 March 2026 | 5 March 2026 | 5 Mar 2026 | 05/03/2026
+            en-GB times: 06:05:09 | 06:05 | 18:07:03 | 00:30 | 12:00
             aucune grenouille | 1 grenouille | 1,5 grenouille | 1 500 grenouilles | 1 000 000 grenouilles
             1 лягушка | 3 лягушки | 11 лягушек | 21 лягушка | 2,5 лягушки
             لا ضفادع | ضفدعان | 7 ضفادع | 11 ضفدعًا | 100 ضفدع
@@ -3519,6 +3528,7 @@ public sealed class CanonTests(CanonTests.Canon canon)
             no value for 'missing' | bad message pattern: no 'other' branch | bad message pattern: a '}' missing at the end | 'many' is not a number | bad message pattern: the argument type 'date' (plural, selectordinal and select are known) | bad message pattern: an unmatched '}' at 2
             no locale data for 'de-DE' (fr, en, ru and ar are known)
             декабря декабрь 0,3 10 декабря 2026 г. 06:05
+            1 Sept 2026 | 9:05 pm 11:30 am | 9:05 PM | 10 Dec 2026, 06:05
             ok 0
             """.ReplaceLineEndings("\n"), Run("""
             import canon.i18n.{Locale, I18nError, PluralCategory, DateStyle, describeError, categoryName};
@@ -3550,7 +3560,7 @@ public sealed class CanonTests(CanonTests.Canon canon)
             }
 
             fun lines(locale: Locale): String {
-                String l = locale.language;
+                String l = locale.tag;
                 List<Int> ints = [0, 1, 2, 3, 5, 11, 12, 14, 21, 22, 25, 100, 101, 102, 103, 111, 1000000, 2000000, 1000001];
                 String out = l + " plural:";
                 for (n in ints) {
@@ -3602,8 +3612,15 @@ public sealed class CanonTests(CanonTests.Canon canon)
                 return Ok(out);
             }
 
+            fun british(): Result<String, I18nError> {
+                Locale gb = Locale.of("en_gb")?;
+                Locale us = Locale.of("en-US")?;
+                Date epoch = Date(1970, 1, 1);
+                return Ok(gb.formatDate(Date(2026, 9, 1), DateStyle.Medium) + " | " + gb.render("h:mm a", epoch, TimeOfDay(21, 5, 0, 0)) + " " + gb.render("h:mm a", epoch, TimeOfDay(11, 30, 0, 0)) + " | " + us.formatTime(TimeOfDay(21, 5, 0, 0), DateStyle.Short) + " | " + gb.formatDateTime(Date(2026, 12, 10), TimeOfDay(6, 5, 9, 0), DateStyle.Medium, DateStyle.Short));
+            }
+
             fun kernel(n: Int): Int {
-                for (tag in texts("fr,en,ru,ar")) {
+                for (tag in texts("fr,en,ru,ar,en-GB")) {
                     match (Locale.of(tag)) {
                         Ok(locale) => print(lines(locale)),
                         Err(error) => print(describeError(error))
@@ -3619,6 +3636,12 @@ public sealed class CanonTests(CanonTests.Canon canon)
                 }
                 match (Locale.of("ru")) {
                     Ok(ru) => print(ru.monthName(12), ru.monthTitle(12), ru.formatFloat(0.1 + 0.2), ru.formatDateTime(Date(2026, 12, 10), TimeOfDay(6, 5, 9, 0), DateStyle.Long, DateStyle.Short)),
+                    Err(error) => print(describeError(error))
+                }
+                // en-GB: "Sept", lower-case day periods where a pattern asks for one, its own 24-hour clock beside
+                // en-US's 12-hour one (a U+202F before the period).
+                match (british()) {
+                    Ok(text) => print(text),
                     Err(error) => print(describeError(error))
                 }
                 return 0;
@@ -3716,7 +3739,11 @@ public sealed class CanonTests(CanonTests.Canon canon)
         private (string, string, string[]) BuildFrogsys()
         {
             string crate = Path.Combine(RepositoryRoot(), "Packages", "canon", "sys", "frogsys");
-            string target = Path.Combine(_directory, "target");
+            // FROGLET_CANON_TARGET_DIR keeps cargo's output between runs (scripts/run-canon-tests.ps1 runs Canon's tests
+            // in batches, one test process each): frogsys is then built once, not once per batch.
+            string target = Environment.GetEnvironmentVariable("FROGLET_CANON_TARGET_DIR") is { Length: > 0 } shared
+                ? shared
+                : Path.Combine(_directory, "target");
             string? triple = ForeignToolchains.RustTarget;
             List<string> cargo = ["rustc", "--offline", "--release", "--lib", "--target-dir", target];
             if (triple is not null)
