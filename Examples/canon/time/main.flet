@@ -1,0 +1,44 @@
+/// A pond's feeding schedule: dates and weekdays, month ends and leap years, durations parsed and added, the same
+/// moment at two offsets, formats for people and ISO 8601 for machines. Only fixed moments are printed: the clocks
+/// (Instant.now, Stopwatch) give a different answer on every run.
+
+include canon.time as time;
+import canon.time.{Date, TimeOfDay, DateTime, Instant, TimeSpan, Weekday, Stopwatch, TimeError, weekdayNumber,
+    daysInMonth, describeError};
+
+fun schedule(): Result<Int, TimeError> {
+    Date start = Date.parse("2024-01-31")?;
+    print("start:", start.toString(), start.weekday(), "day", start.dayOfYear(), "leap", start.isLeapYear());
+    for (months in 1..4) {
+        print("  +" + str(months) + " month:", start.plusMonths(months).toString());
+    }
+    Date spring = Date.of(2024, 3, 20)?;
+    print("days to spring:", spring.daysSince(start), "| February has", daysInMonth(2024, 2), "days");
+
+    TimeSpan feed = TimeSpan.parse("PT1H30M")?;
+    DateTime first = time.parseDateTimeOrNull("2024-12-10T07:45:00+01:00") ?? DateTime.epoch();
+    for (n in 0..3) {
+        DateTime at = first.plus(feed.times(n));
+        print("  feed", n + 1, at.format("HH:mm"), "| UTC", at.toUtc().format("HH:mm"));
+    }
+    print(first.toString(), "=", first.toUtc().toString(), "=", first.toInstant().toEpochMillis());
+    print(first.format("EEEE d MMMM yyyy, h:mm a"), "|", first.plusDays(1).format("EEE dd/MM/yy"));
+    print(TimeSpan.ofMinutes(135).toString(), TimeSpan.ofSeconds(-90).toString(), TimeSpan.ofDays(2).toMillis());
+    Instant moon = Instant.parse("2024-12-15T09:01:00Z")?;
+    print("full moon after first feed:", moon.isAfter(first.toInstant()), moon.since(first.toInstant()).toString());
+    return Ok(weekdayNumber(spring.weekday()));
+}
+
+fun main() {
+    print(schedule());
+    match (Date.parse("2023-02-29")) {
+        Ok(date) => print(date.toString()),
+        Err(error) => print(describeError(error))
+    }
+    match (TimeOfDay.of(24, 0)) {
+        Ok(at) => print(at.toString()),
+        Err(error) => print(describeError(error))
+    }
+    var watch = Stopwatch.start();
+    print("a stopwatch never runs backwards:", watch.elapsed().isNegative() == false);
+}

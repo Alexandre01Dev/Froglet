@@ -1,0 +1,10 @@
+$ pond count
+count pond=lily all=false skip=[] verbose=false
+$ pond -v count --pond=reed -a -s newt --skip toad
+count pond=reed all=true skip=[newt,toad] verbose=true
+$ pond feed -f 3 -- Pipa -Kassina-
+feed flies=3 names=[Pipa,-Kassina-]
+$ pond feed --flies
+error: option '--flies' needs a value
+$ pond --help
+help: pond — looks after a pond

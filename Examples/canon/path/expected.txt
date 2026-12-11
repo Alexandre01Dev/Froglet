@@ -1,0 +1,16 @@
+/home/kassina/pond/../notes/frogs.tar.gz
+  root '/', absolute true, segments [home, kassina, pond, .., notes, frogs.tar.gz]
+  name frogs.tar.gz, stem frogs.tar, extension 'gz', parent /home/kassina/pond/../notes
+C:\Users\Kassina\notes\frogs.txt
+  root 'C:\', absolute true, segments [Users, Kassina, notes, frogs.txt]
+  name frogs.txt, stem frogs, extension 'txt', parent C:\Users\Kassina\notes
+\\server\share\pond\lily.png
+  root '\\server\share\', absolute true, segments [pond, lily.png]
+  name lily.png, stem lily, extension 'png', parent \\server\share\pond
+/ \
+c/d ..\x\y
+/etc/passwd D:\data
+pond/lily/pads.txt pond\lily\pads.txt
+notes/frogs.md notes/frogs.csv
+../lily/pad.txt different drives
+pond/lily/pad.txt

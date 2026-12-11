@@ -1,0 +1,35 @@
+// project.pad — the example of the pack canon (Packages/canon/all): every member of the pack, as `frog add canon`
+// adds them; the program imports the members it uses.
+project pond.all {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "the pack canon: several members used together in one program"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.sys        = "^0.1.0"
+        canon.text       = "^0.1.0"
+        canon.path       = "^0.1.0"
+        canon.fs         = "^0.1.0"
+        canon.process    = "^0.1.0"
+        canon.cli        = "^0.1.0"
+        canon.log        = "^0.1.0"
+        canon.test       = "^0.1.0"
+        canon.math       = "^0.1.0"
+        canon.time       = "^0.1.0"
+        canon.data       = "^0.1.0"
+        canon.regex      = "^0.1.0"
+        canon.crypto     = "^0.1.0"
+        canon.compress   = "^0.1.0"
+        canon.db         = "^0.1.0"
+        canon.image      = "^0.1.0"
+        canon.i18n       = "^0.1.0"
+        canon.net        = "^0.1.0"
+        canon.http       = "^0.1.0"
+        canon.ws         = "^0.1.0"
+        canon.concurrent = "^0.1.0"
+    }
+}

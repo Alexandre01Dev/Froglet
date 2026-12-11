@@ -6,12 +6,32 @@
 /// is `CompressError.Corrupt`, with where and why; nothing is thrown.
 ///
 /// ```froglet
-/// import canon.compress.{gzip, gunzip, CompressError};
+/// import canon.compress.{gzip, gunzip, crc32, CompressError, describeError};
+/// import canon.text.{repeat};
 ///
 /// fun roundTrip(text: String): Result<String, CompressError> {
 ///     List<UInt8> packed = gzip(toUtf8(text), 6);
-///     return Ok(fromUtf8(gunzip(packed, 1048576)?));
+///     print(packed[0], packed[1], packed.length < text.length);
+///     List<UInt8> unpacked = gunzip(packed, 1048576)?;
+///     return Ok(fromUtf8(unpacked));
 /// }
+///
+/// String song = repeat("ribbit ", 100);
+/// match (roundTrip(song)) {
+///     Ok(back) => print(back == song, crc32(toUtf8("ribbit"))),
+///     Err(error) => print(describeError(error))
+/// }
+/// List<UInt8> cut = [31, 139, 8, 0];
+/// match (gunzip(cut, 1024)) {
+///     Ok(bytes) => print(bytes.length),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 31 139 true
+/// true 1512136024
+/// corrupt data: a gzip member shorter than its header and trailer at byte 0
 /// ```
 ///
 /// The compressor finds repeats with hash chains (longer chains at higher levels) and writes each block stored,

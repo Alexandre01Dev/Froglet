@@ -14,13 +14,47 @@ French data (a region falls back to its language; another language is `I18nError
   `select`, `''` for a quote.
 
 ```froglet
-import canon.i18n.{Locale, I18nError};
+import canon.i18n.{Locale, I18nError, DateStyle, categoryName, describeError};
+import canon.time.{Date, TimeOfDay};
 
 fun frogs(count: String): Result<String, I18nError> {
     Locale russian = Locale.of("ru")?;
     Map<String, String> values = {"count": count};
     return russian.format("{count, plural, one {# лягушка} few {# лягушки} many {# лягушек} other {# лягушки}}", values);
 }
+
+fun tour(): Result<Bool, I18nError> {
+    for (count in ["1", "3", "5", "21", "1.5"]) {
+        print(frogs(count)?);
+    }
+    Locale english = Locale.of("en-GB")?;
+    Locale french = Locale.of("fr")?;
+    print(categoryName(english.plural(1)), categoryName(english.ordinal(22)), english.formatInt(1234567));
+    print(french.formatList(["Kassina", "Pipa", "Hyla"]), "|", english.formatList(["tea", "coffee"], true));
+    print(french.formatDate(Date(2024, 12, 10), DateStyle.Full), "|", english.formatTime(TimeOfDay(21, 5, 0, 0), DateStyle.Short));
+    return Ok(true);
+}
+
+match (tour()) {
+    Ok(_) => {},
+    Err(error) => print(describeError(error))
+}
+match (Locale.of("de")) {
+    Ok(_) => print("German?"),
+    Err(error) => print(describeError(error))
+}
+```
+
+```output
+1 лягушка
+3 лягушки
+5 лягушек
+21 лягушка
+1,5 лягушки
+one two 1,234,567
+Kassina, Pipa et Hyla | tea or coffee
+mardi 10 décembre 2024 | 9:05 PM
+no locale data for 'de' (fr, en, ru and ar are known)
 ```
 
 The test compares every number, list, date and plural with Node's Intl (ICU): they agree character for character.

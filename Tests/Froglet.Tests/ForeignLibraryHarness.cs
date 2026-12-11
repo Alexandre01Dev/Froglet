@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Froglet.Bytecode;
 using Froglet.Compilation;
 using Froglet.Compilation.C;
@@ -134,35 +135,163 @@ internal sealed class ForeignLibraryHarness
             ? "printf(\"ok %s\\n\", result ? \"true\" : \"false\");"
             : "printf(\"ok %lld\\n\", (long long)result);";
 
+        return BuildAndRun(compiler, emitted, $$"""
+            #include "froglet-rt.h"
+            #include <stdio.h>
+            #include <stdlib.h>
+            {{returnType}} {{emitted.EntryPointName}}(int64_t, FrogletStatus *);
+            int main(int argc, char **argv) {
+                (void)argc;
+                FrogletStatus status = FROGLET_OK;
+                {{returnType}} result = {{emitted.EntryPointName}}(atoll(argv[1]), &status);
+                fflush(stdout);
+                if (froglet_live_cells != 0) {
+                    printf("leaked %llu\n", (unsigned long long)froglet_live_cells);
+                    return 0;
+                }
+                froglet_pool_drain();
+                if (status.code != NULL) {
+                    printf("error %s\n", status.code);
+                    return 0;
+                }
+                {{print}}
+                return 0;
+            }
+            """, [argument.ToString()]);
+    }
+
+    // ------------------------------------------------------------------------------------------ whole programs
+
+    /// <summary>
+    /// The three transcripts of a whole program, as <c>frog run --vm</c>, <c>--il</c> and <c>--native</c> run it: its
+    /// top-level code, then <paramref name="entryFunction"/> when one is named (a project's
+    /// <c>startup { function = main }</c>); what it printed, then <c>ok</c> or <c>error &lt;code&gt;</c>. The three must
+    /// be one; that one is returned. A program here is what a reader runs: an example of a page or of a folder.
+    /// </summary>
+    public string RunProgramEverywhereIn(string source, string path, string? entryFunction = null)
+    {
+        BytecodeModule module = Compile(source, path);
+        string vm = RunProgramOnVirtualMachine(module, entryFunction);
+        string il = RunProgramOnIl(module, entryFunction);
+        Assert.True(vm == il, $"The IL tier printed something else than the VM.{Environment.NewLine}--- vm ---{Environment.NewLine}{vm}{Environment.NewLine}--- il ---{Environment.NewLine}{il}");
+        string native = RunProgramNatively(module, entryFunction);
+        Assert.True(vm == native, $"The native tier printed something else than the VM.{Environment.NewLine}--- vm ---{Environment.NewLine}{vm}{Environment.NewLine}--- native ---{Environment.NewLine}{native}");
+        return vm;
+    }
+
+    /// <summary>The program's top-level code, then its entry function, on the virtual machine.</summary>
+    public string RunProgramOnVirtualMachine(BytecodeModule module, string? entryFunction)
+    {
+        _output.GetStringBuilder().Clear();
+        using FletVirtualMachine machine = new(module, Host);
+        FletExecutionOptions options = new() { InstructionBudget = VirtualMachineBudget };
+        FletExecutionResult run = machine.Execute(options);
+        if (run.IsSuccess && entryFunction is not null)
+            run = machine.InvokeFunction(entryFunction, ReadOnlySpan<FletValue>.Empty, options);
+        return Transcript(run.IsSuccess ? "ok" : $"error {run.Error?.Code}");
+    }
+
+    /// <summary>The program on the typed IL tier, compiled as a module (its top-level code and the entry function).</summary>
+    public string RunProgramOnIl(BytecodeModule module, string? entryFunction)
+    {
+        FletIlModuleCompilationResult compiled = new FletIlCompiler(module, Host).CompileModule(entryFunction);
+        Assert.True(compiled.IsSuccess, "The IL tier refused the program: " + compiled.FailureReason);
+        _output.GetStringBuilder().Clear();
+        using FletIlCompiledModule program = compiled.Module!;
+        string? failure = null;
+        try
+        {
+            program.Initialize();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            failure = program.DescribeFailure(exception is TargetInvocationException { InnerException: { } inner } ? inner : exception,
+                "program.flet").Code;
+        }
+        if (failure is null && entryFunction is not null)
+        {
+            FletExecutionResult entry = program.InvokeFunction(entryFunction, ReadOnlySpan<FletValue>.Empty);
+            if (!entry.IsSuccess)
+                failure = entry.Error?.Code;
+        }
+        return Transcript(failure is null ? "ok" : $"error {failure}");
+    }
+
+    /// <summary>
+    /// The program as a native binary (<see cref="FletCCompiler.CompileProgram"/>): its top-level code, then the entry
+    /// function, then the globals released; a cell still alive after that is a failure, as for a kernel. The binary is
+    /// started with <paramref name="arguments"/>, which <c>canon.process.args()</c> reads from its argv.
+    /// </summary>
+    public string RunProgramNatively(BytecodeModule module, string? entryFunction, IReadOnlyList<string>? arguments = null)
+    {
+        string compiler = ForeignToolchains.CCompiler
+            ?? throw new InvalidOperationException("A native run needs a C compiler (clang, gcc or cc on the PATH).");
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram(entryFunction);
+        Assert.True(emitted.IsSuccess, "The C backend refused the program: " + emitted.FailureReason);
+        string entry = "";
+        if (entryFunction is not null)
+        {
+            // The entry function's C declaration: its return type, and only the status pointer as parameter.
+            Match declaration = Regex.Match(emitted.Source!,
+                @"^(?:FROGLET_MAYBE_UNUSED\s+)?(?:static\s+)?(?<type>[A-Za-z_][A-Za-z0-9_ \*]*?)\s*\b" +
+                Regex.Escape(emitted.EntryFunctionName!) + @"\((?<parameters>[^)]*)\);", RegexOptions.Multiline);
+            Assert.True(declaration.Success && declaration.Groups["parameters"].Value.Trim().StartsWith("FrogletStatus", StringComparison.Ordinal)
+                && !declaration.Groups["parameters"].Value.Contains(','),
+                $"The entry function '{entryFunction}' must take no parameter.");
+            // Every function but the top-level entry is static: a caller in the emitted unit itself reaches it, as
+            // frog run --native appends its main to the unit.
+            string call = declaration.Groups["type"].Value.Trim() == "void"
+                ? $"{emitted.EntryFunctionName}(status);"
+                : $"(void){emitted.EntryFunctionName}(status);";
+            emitted = emitted with
+            {
+                Source = emitted.Source + $"\nvoid flet_test_entry(FrogletStatus *status);\nvoid flet_test_entry(FrogletStatus *status) {{ {call} }}\n",
+            };
+            entry = "    if (status.code == NULL)\n        flet_test_entry(&status);\n";
+        }
+        return BuildAndRun(compiler, emitted, $$"""
+            #include "froglet-rt.h"
+            #include <stdio.h>
+            void {{emitted.EntryPointName}}(FrogletStatus *);
+            void flet_program_release(void);
+            void flet_test_entry(FrogletStatus *);
+            int main(int argc, char **argv) {
+                (void)argc;
+                (void)argv;
+                FrogletStatus status = FROGLET_OK;
+                {{emitted.EntryPointName}}(&status);
+            {{entry}}    fflush(stdout);
+                flet_program_release();
+                froglet_collect_cycles();
+                if (froglet_live_cells != 0) {
+                    printf("leaked %llu\n", (unsigned long long)froglet_live_cells);
+                    return 0;
+                }
+                froglet_pool_drain();
+                if (status.code != NULL) {
+                    printf("error %s\n", status.code);
+                    return 0;
+                }
+                printf("ok\n");
+                return 0;
+            }
+            """, arguments ?? []);
+    }
+
+    /// <summary>
+    /// Builds the emitted unit, the runtime and <paramref name="mainSource"/> into one binary, with the sanitizers and
+    /// the allocation tracking, links what the program needs, runs it with <paramref name="runArguments"/> and gives
+    /// what it printed.
+    /// </summary>
+    private string BuildAndRun(string compiler, FletCCompilationResult emitted, string mainSource, IReadOnlyList<string> runArguments)
+    {
         string work = Directory.CreateTempSubdirectory("froglet-foreign-c").FullName;
         try
         {
             File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
             File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
             File.WriteAllText(Path.Combine(work, "kernel.c"), emitted.Source!);
-            File.WriteAllText(Path.Combine(work, "main.c"), $$"""
-                #include "froglet-rt.h"
-                #include <stdio.h>
-                #include <stdlib.h>
-                {{returnType}} {{emitted.EntryPointName}}(int64_t, FrogletStatus *);
-                int main(int argc, char **argv) {
-                    (void)argc;
-                    FrogletStatus status = FROGLET_OK;
-                    {{returnType}} result = {{emitted.EntryPointName}}(atoll(argv[1]), &status);
-                    fflush(stdout);
-                    if (froglet_live_cells != 0) {
-                        printf("leaked %llu\n", (unsigned long long)froglet_live_cells);
-                        return 0;
-                    }
-                    froglet_pool_drain();
-                    if (status.code != NULL) {
-                        printf("error %s\n", status.code);
-                        return 0;
-                    }
-                    {{print}}
-                    return 0;
-                }
-                """);
+            File.WriteAllText(Path.Combine(work, "main.c"), mainSource);
 
             string binary = Path.Combine(work, "kernel");
             List<string> arguments =
@@ -184,7 +313,7 @@ internal sealed class ForeignLibraryHarness
             Assert.True(build.exitCode == 0,
                 $"The emitted C did not compile:{Environment.NewLine}{build.error}{Environment.NewLine}{emitted.Source}");
 
-            (int exitCode, string output, string error) run = BoundedProcess.Run(binary, [argument.ToString()], work,
+            (int exitCode, string output, string error) run = BoundedProcess.Run(binary, runArguments, work,
                 environment: BoundedProcess.WindowsDllPath(linked));
             Assert.True(run.exitCode == 0,
                 $"The native binary failed ({run.exitCode}):{Environment.NewLine}{run.output}{Environment.NewLine}{run.error}");

@@ -1,0 +1,14 @@
+// project.pad — the canon.sys example of Froglet Canon: the frogsys layer under Canon: its ABI version and its failures.
+project pond.sys {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "the frogsys layer under Canon: its ABI version and its failures"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.sys        = "^0.1.0"
+    }
+}

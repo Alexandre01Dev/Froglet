@@ -7,19 +7,32 @@
 /// and rolls back when it returns `Err`.
 ///
 /// ```froglet
-/// import canon.db.{Database, DbValue, DbError};
+/// import canon.db.{Database, DbValue, DbError, Row, describeError};
 ///
 /// fun frogs(): Result<List<String>, DbError> {
 ///     using var db = Database.memory()? {
 ///         db.executeScript("CREATE TABLE frog (name TEXT NOT NULL, jumps INTEGER)")?;
 ///         db.execute("INSERT INTO frog VALUES (?, ?)", [DbValue.text("Pipa"), DbValue.integer(12)])?;
+///         db.execute("INSERT INTO frog VALUES (?, ?)", [DbValue.text("Robert'); DROP TABLE frog;--"), DbValue.integer(1)])?;
 ///         List<String> names = [];
 ///         for (row in db.query("SELECT name FROM frog WHERE jumps > ?", [DbValue.integer(3)])?) {
 ///             names.add(row.text("name"));
 ///         }
+///         Row? counted = db.queryOne("SELECT count(*) AS n FROM frog")?;
+///         print(counted?.integer("n") ?? 0);
 ///         return Ok(names);
 ///     }
 /// }
+///
+/// match (frogs()) {
+///     Ok(names) => print(names),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 2
+/// [Pipa]
 /// ```
 
 import canon.sys.{Buffer, DbConnection, DbStatement, lastFailure, takeBytes, fsys_db_last_code,

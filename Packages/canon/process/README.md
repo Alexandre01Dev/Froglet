@@ -9,10 +9,29 @@ The running program and the ones it starts.
   `Child` to write to, read from, wait for or kill; `run(program, arguments)` is the short form.
 
 ```froglet
-import canon.process.{Command};
+import canon.process.{Command, Child, Stdio, ProcessError, args, pid, monotonicNanos, describeError};
 
-match (Command("git").args(["rev-parse", "HEAD"]).output()) {
-    Ok(result) => { print(result.stdout); },
-    Err(error) => { print(describeError(error)); }
+// A child fed through its standard input: sort exists on Linux, macOS and Windows.
+fun sorted(lines: List<String>): Result<String, ProcessError> {
+    using var child = Command("sort").stdin(Stdio.Pipe).stdout(Stdio.Pipe).spawn()? {
+        for (line in lines) {
+            child.write(line + "\n")?;
+        }
+        child.closeStdin()?;
+        String text = child.readOut()? ?? "";
+        Int code = child.wait()?;
+        return Ok("${code} " + text.replace("\r\n", "\n").trim().replace("\n", ","));
+    }
 }
+
+print(args(), pid() > 0, monotonicNanos() > 0);
+match (sorted(["toad", "frog", "newt"])) {
+    Ok(text) => print(text),
+    Err(error) => print(describeError(error))
+}
+```
+
+```output
+[] true true
+0 frog,newt,toad
 ```

@@ -7,13 +7,65 @@
 /// guessed (both `Content-Length` and `chunked`, two different lengths, a space before a colon, a folded line):
 /// that is what request smuggling feeds on. The server is `canon.http.server`.
 ///
-/// ```froglet
-/// import canon.http.{Client, Response, describeError};
+/// `Client().get(url)` connects, sends the request and reads the response in one call. The example below takes
+/// the same steps one by one, so that the server it talks to can run in the same program, on loopback:
 ///
-/// match (Client().get("http://127.0.0.1:8080/frogs")) {
-///     Ok(response) => print(response.status, response.text()),
+/// ```froglet
+/// import canon.http.{Client, Url, Request, Response, Fields, HttpError, writeRequest, readResponse, fromNetError, describeError};
+/// import canon.http.server.{Server};
+/// import canon.net.{TcpServer, TcpStream};
+///
+/// fun listen(): Result<TcpServer, HttpError> {
+///     return match (TcpServer.listen("127.0.0.1", 0)) {
+///         Ok(listener) => Ok(listener),
+///         Err(error) => Err(fromNetError(error))
+///     };
+/// }
+///
+/// fun connect(port: Int): Result<TcpStream, HttpError> {
+///     return match (TcpStream.connect("127.0.0.1", port, 5000)) {
+///         Ok(stream) => Ok(stream),
+///         Err(error) => Err(fromNetError(error))
+///     };
+/// }
+///
+/// /// GET `path` from `server` the way `Client().get` would: the client's request written, the server's answer read.
+/// fun get(server: Server, path: String): Result<Response, HttpError> {
+///     TcpServer listener = listen()?;
+///     using var listening = listener {
+///         Url url = Url.parse("http://127.0.0.1:${listening.port()}${path}")?;
+///         TcpStream stream = connect(listening.port())?;
+///         using var client = stream {
+///             Bool sent = writeRequest(client, Client().prepare("GET", url, Fields.headers(), toUtf8("")))?;
+///             Int answered = server.serve(listening, 1)?;
+///             return readResponse(client, "GET", null);
+///         }
+///     }
+/// }
+///
+/// var server = Server();
+/// server.get("/frogs/{name}", fun(request: Request, response: Response): Void {
+///     response.setText("Hello, ${request.params.get("name") ?? "frog"}!");
+/// });
+/// for (path in ["/frogs/Pipa", "/toads"]) {
+///     match (get(server, path)) {
+///         Ok(response) => {
+///             String body = response.text();
+///             print(response.status, body.trim(), response.headers.get("Content-Type") ?? "-");
+///         }
+///         Err(error) => print(describeError(error))
+///     }
+/// }
+/// match (Client().get("ftp://127.0.0.1/frogs")) {
+///     Ok(response) => print(response.status),
 ///     Err(error) => print(describeError(error))
 /// }
+/// ```
+///
+/// ```output
+/// 200 Hello, Pipa! text/plain; charset=utf-8
+/// 404 Not Found text/plain; charset=utf-8
+/// not supported: the scheme 'ftp' (http and https only)
 /// ```
 ///
 /// `http` and `https` URLs are fetched; https checks the server's certificate against the Mozilla roots, or against

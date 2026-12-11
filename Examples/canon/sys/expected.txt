@@ -1,0 +1,7 @@
+ABI 4 expected 4
+pid > 0: true
+not found: true message given: true
+empty name refused: true '' is not a variable name
+set: true lily
+removed: true unset
+26 [frog.txt, toad.txt, newt.txt] [] false true

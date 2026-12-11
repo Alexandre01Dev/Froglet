@@ -8,18 +8,38 @@
 /// Futures and async functions run on the virtual machine only for now (the IL and C tiers refuse them, see
 /// TODO.md), and so does this module.
 ///
-/// ```froglet
+/// ```froglet run tiers=vm,il
 /// import canon.concurrent.{withTimeout, mapLimited, ConcurrentError, describeError};
 ///
-/// async fun fetchAll(urls: List<String>): List<Int> {
+/// async fun fetchSize(url: String): Int {
+///     await sleep(5ms);   // a request would take this long
+///     return url.length;
+/// }
+///
+/// async fun fetchAll(urls: List<String>): Result<List<Int>, ConcurrentError> {
 ///     // At most four requests at a time, the answers in the order of the URLs.
 ///     return await mapLimited(urls, 4, fun(url: String): Future<Int> { return fetchSize(url); });
 /// }
 ///
-/// match (await withTimeout(fetchAll(urls), 2s)) {
-///     Ok(sizes) => print(sizes),
-///     Err(error) => print(describeError(error))
+/// async fun report(): Int {
+///     List<String> urls = ["https://a.example/frog", "https://b.example/toad/tadpole", "https://c.example/"];
+///     match (await withTimeout(fetchAll(urls), 2s)) {
+///         Ok(sizes) => print(sizes),
+///         Err(error) => print(describeError(error))
+///     }
+///     match (await withTimeout(fetchSize("https://slow.example/"), 1ms)) {
+///         Ok(size) => print(size),
+///         Err(error) => print(describeError(error))
+///     }
+///     return 0;
 /// }
+///
+/// report().then(fun(done: Result<Int, Error>) {});
+/// ```
+///
+/// ```output
+/// Ok([22, 30, 18])
+/// timed out after 1ms
 /// ```
 
 import std.sync.{Semaphore, Permit};

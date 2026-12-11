@@ -1,0 +1,48 @@
+/// A pond report laid out as a table: counts parsed from text (a bad one reported), names padded, floats written
+/// with a fixed number of digits, a template filled; then the same report encoded in Base64 and hex, and decoded.
+
+import canon.text.{StringBuilder, TextError, split, lines, join, padStart, padEnd, repeat, compare, format, parseInt,
+    intToString, base64Encode, base64Decode, hexEncode, describeError};
+import canon.text.number.{parseFloat, formatFixed};
+
+fun table(input: String): Result<String, TextError> {
+    var out = StringBuilder();
+    out.append(padEnd("pond", 8)).append(padStart("frogs", 7)).append(padStart("depth", 8)).append("\n");
+    out.append(repeat("-", 23)).append("\n");
+    Int total = 0;
+    for (line in lines(input)) {
+        List<String> cells = split(line, ";");
+        Int frogs = parseInt(cells[1])?;
+        Float depth = parseFloat(cells[2])?;
+        total = total + frogs;
+        out.append(padEnd(cells[0], 8)).append(padStart(intToString(frogs), 7)).append(padStart(formatFixed(depth, 2), 8)).append("\n");
+    }
+    out.append(padEnd("total", 8)).append(padStart(intToString(total), 7));
+    return Ok(out.toString());
+}
+
+fun main() {
+    String input = "lily;12;1.5\nreed;30;0.75\nmoss;7;2\n";
+    match (table(input)) {
+        Ok(text) => print(text),
+        Err(error) => print(describeError(error))
+    }
+    match (table("lily;twelve;1.5")) {
+        Ok(text) => print(text),
+        Err(error) => print("bad line:", describeError(error))
+    }
+    List<String> ponds = ["reed", "Lily", "moss", "lily"];
+    ponds.sort(fun(a: String, b: String): Int { return compare(a, b); });
+    print(join(ponds, " < "));
+    print(format("{} frogs in {} ponds, {}% tagged", [49, 3, 25]));
+    print(intToString(255, 16), intToString(255, 2), parseInt("ff", 16), parseInt("-0042"));
+    String encoded = base64Encode(toUtf8("Pipa & Kassina 🐸"));
+    print(encoded, hexEncode(toUtf8("frog")));
+    match (base64Decode(encoded)) {
+        Ok(bytes) => {
+            List<UInt8> decoded = bytes;
+            print(fromUtf8(decoded));
+        }
+        Err(error) => print(describeError(error))
+    }
+}

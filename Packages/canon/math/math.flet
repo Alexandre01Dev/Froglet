@@ -20,7 +20,13 @@ export enum MathError {
 /// One line saying what went wrong.
 ///
 /// ```froglet
-/// print(describeError(MathError.DivisionByZero));   // division by zero
+/// import canon.math.{MathError, describeError};
+///
+/// print(describeError(MathError.DivisionByZero));
+/// ```
+///
+/// ```output
+/// division by zero
 /// ```
 export fun describeError(error: MathError): String {
     return match (error) {
@@ -35,7 +41,13 @@ export fun describeError(error: MathError): String {
 /// `divisor` is not zero.
 ///
 /// ```froglet
-/// print(floorDiv(7, 2), floorDiv(-7, 2), floorDiv(7, -2));   // 3 -4 -4
+/// import canon.math.{floorDiv};
+///
+/// print(floorDiv(7, 2), floorDiv(-7, 2), floorDiv(7, -2));
+/// ```
+///
+/// ```output
+/// 3 -4 -4
 /// ```
 export fun floorDiv(value: Int, divisor: Int): Int {
     Int quotient = value / divisor;
@@ -48,7 +60,13 @@ export fun floorDiv(value: Int, divisor: Int): Int {
 /// The remainder with the sign of the divisor (`%` takes the dividend's): `floorMod(-7, 3)` is `2`.
 ///
 /// ```froglet
-/// print(floorMod(7, 3), floorMod(-7, 3), floorMod(7, -3));   // 1 2 -2
+/// import canon.math.{floorMod};
+///
+/// print(floorMod(7, 3), floorMod(-7, 3), floorMod(7, -3));
+/// ```
+///
+/// ```output
+/// 1 2 -2
 /// ```
 export fun floorMod(value: Int, divisor: Int): Int {
     Int remainder = value % divisor;
@@ -61,7 +79,13 @@ export fun floorMod(value: Int, divisor: Int): Int {
 /// The greatest common divisor, never negative; `gcd(0, 0)` is `0`.
 ///
 /// ```froglet
-/// print(gcd(12, 18), gcd(-4, 6), gcd(0, 5));   // 6 2 5
+/// import canon.math.{gcd};
+///
+/// print(gcd(12, 18), gcd(-4, 6), gcd(0, 5));
+/// ```
+///
+/// ```output
+/// 6 2 5
 /// ```
 export fun gcd(left: Int, right: Int): Int {
     Int a = left;
@@ -77,7 +101,13 @@ export fun gcd(left: Int, right: Int): Int {
 /// The least common multiple, never negative; `0` when either is `0`. An overflow is the runtime error FLET2003.
 ///
 /// ```froglet
-/// print(lcm(4, 6), lcm(-3, 5), lcm(0, 7));   // 12 15 0
+/// import canon.math.{lcm};
+///
+/// print(lcm(4, 6), lcm(-3, 5), lcm(0, 7));
+/// ```
+///
+/// ```output
+/// 12 15 0
 /// ```
 export fun lcm(left: Int, right: Int): Int {
     if (left == 0 || right == 0) {
@@ -90,7 +120,13 @@ export fun lcm(left: Int, right: Int): Int {
 /// `base` to the power `exponent` (not negative), by squaring. An overflow is the runtime error FLET2003.
 ///
 /// ```froglet
-/// print(powInt(2, 10), powInt(-3, 3), powInt(7, 0));   // 1024 -27 1
+/// import canon.math.{powInt};
+///
+/// print(powInt(2, 10), powInt(-3, 3), powInt(7, 0));
+/// ```
+///
+/// ```output
+/// 1024 -27 1
 /// ```
 export fun powInt(base: Int, exponent: Int): Int {
     Int result = 1;
@@ -112,7 +148,13 @@ export fun powInt(base: Int, exponent: Int): Int {
 /// an `Int`); the result is in `0..modulus`.
 ///
 /// ```froglet
-/// print(powMod(4, 13, 497), powMod(2, 100, 1000000007));   // 445 976371285
+/// import canon.math.{powMod};
+///
+/// print(powMod(4, 13, 497), powMod(2, 100, 1000000007));
+/// ```
+///
+/// ```output
+/// 445 976371285
 /// ```
 export fun powMod(base: Int, exponent: Int, modulus: Int): Int {
     if (modulus == 1) {
@@ -134,7 +176,13 @@ export fun powMod(base: Int, exponent: Int, modulus: Int): Int {
 /// The integer square root: the largest `r` with `r * r <= value` (`value` not negative).
 ///
 /// ```froglet
-/// print(isqrt(0), isqrt(15), isqrt(16), isqrt(9223372036854775807));   // 0 3 4 3037000499
+/// import canon.math.{isqrt};
+///
+/// print(isqrt(0), isqrt(15), isqrt(16), isqrt(9223372036854775807));
+/// ```
+///
+/// ```output
+/// 0 3 4 3037000499
 /// ```
 export fun isqrt(value: Int): Int {
     if (value < 2) {
@@ -156,7 +204,13 @@ export fun isqrt(value: Int): Int {
 /// `value` held between `low` and `high` (`low <= high`).
 ///
 /// ```froglet
-/// print(clamp(5, 0, 3), clamp(-2, 0, 3), clamp(1, 0, 3));   // 3 0 1
+/// import canon.math.{clamp};
+///
+/// print(clamp(5, 0, 3), clamp(-2, 0, 3), clamp(1, 0, 3));
+/// ```
+///
+/// ```output
+/// 3 0 1
 /// ```
 export fun clamp(value: Int, low: Int, high: Int): Int {
     if (value < low) {

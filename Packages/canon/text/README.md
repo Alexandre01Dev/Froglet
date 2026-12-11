@@ -13,11 +13,27 @@ Text and bytes in plain Froglet.
   frogsys.
 
 ```froglet
-import canon.text.{StringBuilder, split, parseInt};
+import canon.text.{StringBuilder, TextError, split, parseInt, format, padStart, describeError};
 
-var builder = StringBuilder();
-for (word in split("3,4,5", ",")) {
-    builder.appendInt(parseInt(word)? * 2).append(" ");
+fun doubled(csv: String): Result<String, TextError> {
+    var builder = StringBuilder();
+    for (word in split(csv, ",")) {
+        Int number = parseInt(word)?;
+        builder.appendInt(number * 2).append(" ");
+    }
+    return Ok(builder.toString().trim());
 }
-print(builder.toString());   // 6 8 10
+
+print(doubled("3,4,5"));
+match (doubled("3,x")) {
+    Ok(text) => print(text),
+    Err(error) => print(describeError(error))
+}
+print(format("{} frogs on {} pads", [12, padStart("7", 3, "0")]));
+```
+
+```output
+Ok(6 8 10)
+invalid character at byte 0
+12 frogs on 007 pads
 ```

@@ -16,13 +16,34 @@ Data formats in plain Froglet, read with the line and column of any error, and w
 ```froglet
 include canon.data.json as json;
 include canon.data.toml as toml;
+include canon.data.csv as csv;
 import canon.data.{Value, describeError};
 
 match (toml.parse("[server]\nports = [80, 443]\n")) {
     Ok(config) => print(json.stringify(config), config.find("server.ports[1]")?.asInt() ?? 0),
     Err(error) => print(describeError(error))
 }
-// {"server":{"ports":[80,443]}} 443
+// CSV rows into JSON objects.
+match (csv.parseWithHeader("name,legs\nKassina,4\nPipa,4\n")) {
+    Ok(table) => {
+        var frogs = Value.array();
+        for (row in 0..table.length()) {
+            frogs.add(Value.object().set("name", Value.ofString(table.get(row, "name") ?? "")));
+        }
+        print(json.stringify(frogs));
+    },
+    Err(error) => print(describeError(error))
+}
+match (json.parse("[1, 2")) {
+    Ok(value) => print(json.stringify(value)),
+    Err(error) => print(describeError(error))
+}
+```
+
+```output
+{"server":{"ports":[80,443]}} 443
+[{"name":"Kassina"},{"name":"Pipa"}]
+1:6: expected ',' or ']'
 ```
 
 A value tree is a class, not an enum with payloads, because the native backend does not compile a recursive enum

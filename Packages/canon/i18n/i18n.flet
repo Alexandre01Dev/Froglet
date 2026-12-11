@@ -6,14 +6,27 @@
 /// dates and times in the four CLDR styles, and fills messages written in a subset of ICU MessageFormat:
 ///
 /// ```froglet
-/// import canon.i18n.{Locale, I18nError};
+/// import canon.i18n.{Locale, I18nError, describeError};
 ///
 /// fun frogs(count: String): Result<String, I18nError> {
 ///     Locale french = Locale.of("fr-FR")?;
 ///     Map<String, String> values = {"count": count};
 ///     return french.format("{count, plural, =0 {aucune grenouille} one {# grenouille} other {# grenouilles}}", values);
 /// }
-/// // frogs("1") is "1 grenouille", frogs("1500") is "1 500 grenouilles" (a narrow no-break space).
+///
+/// for (count in ["0", "1", "1500"]) {
+///     match (frogs(count)) {
+///         Ok(text) => print(text),
+///         Err(error) => print(describeError(error))
+///     }
+/// }
+/// // 1 500: a narrow no-break space (U+202F) groups French digits.
+/// ```
+///
+/// ```output
+/// aucune grenouille
+/// 1 grenouille
+/// 1 500 grenouilles
 /// ```
 ///
 /// Messages take `{name}`, `{name, plural, …}` (with `=N` exact matches, the categories, `offset:` and `#`),

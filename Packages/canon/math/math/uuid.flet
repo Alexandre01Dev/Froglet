@@ -4,10 +4,15 @@
 /// ```froglet
 /// import canon.math.uuid.{Uuid};
 ///
+/// // A version 7 UUID starts with the time, so they sort by creation; its other bits are random.
 /// match (Uuid.v7()) {
-///     Ok(id) => print(id, id.version()),   // 0193b5c2-7d4e-7a1c-9f3e-2b8c41d0e6f7 7
+///     Ok(id) => print(id.toString().length, id.version()),   // like 0193b5c2-7d4e-7a1c-9f3e-2b8c41d0e6f7
 ///     Err(error) => print("no random source")
 /// }
+/// ```
+///
+/// ```output
+/// 36 7
 /// ```
 
 import canon.math.{MathError};
@@ -53,7 +58,13 @@ export class Uuid {
     /// prefixed with `urn:uuid:`.
     ///
     /// ```froglet
-    /// print(Uuid.parse("{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}"));   // Ok(f81d4fae-7dec-11d0-a765-00a0c91e6bf6)
+    /// import canon.math.uuid.{Uuid};
+    ///
+    /// print(Uuid.parse("{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}"));
+    /// ```
+    ///
+    /// ```output
+    /// Ok(f81d4fae-7dec-11d0-a765-00a0c91e6bf6)
     /// ```
     static fun parse(text: String): Result<Uuid, MathError> {
         String body = text;

@@ -1,0 +1,8 @@
+level: INFO debug on: false
+2024-12-10T23:00:00.000Z INFO  survey started
+2024-12-10T23:00:00.000Z INFO  caught pond=lily frogs=12 ratio=0.75 tagged=true
+2024-12-10T23:00:00.000Z WARN  nothing caught pond=reed frogs=0 water="too cold"
+2024-12-10T23:00:00.000Z ERROR cannot save the notes path="C:\\pond\\notes \"night\".txt"
+{"time":"2024-12-10T23:00:00.000Z","level":"warn","message":"nothing caught","pond":"reed","frogs":0,"water":"too cold"}
+{"time":"2024-12-10T23:00:00.000Z","level":"error","message":"cannot save the notes","path":"C:\\pond\\notes \"night\".txt"}
+2024-12-10T23:00:00.000Z

@@ -1,0 +1,14 @@
+// project.pad — the canon.net example of Froglet Canon: a line protocol served over TCP on loopback, and a UDP ping.
+project pond.net {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a line protocol served over TCP on loopback, and a UDP ping"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.net        = "^0.1.0"
+    }
+}

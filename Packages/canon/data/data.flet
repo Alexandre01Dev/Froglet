@@ -10,7 +10,14 @@
 /// import canon.data.{Value};
 ///
 /// var config = Value.object().set("name", Value.ofString("frog")).set("ports", Value.array().add(Value.ofInt(80)));
-/// print(config, config.find("ports[0]")?.asInt() ?? 0);   // {"name":"frog","ports":[80]} 80
+/// config.find("ports")?.add(Value.ofInt(443));
+/// print(config.toString(), config.find("ports[1]")?.asInt() ?? 0, config.get("name")?.asString() ?? "?");
+/// print(config.has("debug"), config.keys(), config.find("ports[7]") == null);
+/// ```
+///
+/// ```output
+/// {"name":"frog","ports":[80,443]} 443 frog
+/// false [name, ports] true
 /// ```
 ///
 /// (A value tree is a class and not an enum with payloads because the native backend does not compile a
@@ -30,7 +37,13 @@ export enum DataError {
 /// One line saying what went wrong, with the place for a syntax error.
 ///
 /// ```froglet
-/// print(describeError(DataError.Syntax("expected ':'", 3, 14)));   // 3:14: expected ':'
+/// import canon.data.{DataError, describeError};
+///
+/// print(describeError(DataError.Syntax("expected ':'", 3, 14)));
+/// ```
+///
+/// ```output
+/// 3:14: expected ':'
 /// ```
 export fun describeError(error: DataError): String {
     return match (error) {
@@ -356,7 +369,13 @@ export class Value {
 /// The JSON text of a string, quotes included: `"`, `\` and control characters escaped, the rest as is.
 ///
 /// ```froglet
-/// print(quoteJson("a\"b\n"));   // "a\"b\n"
+/// import canon.data.{quoteJson};
+///
+/// print(quoteJson("a\"b\n"), quoteJson("é\t"));
+/// ```
+///
+/// ```output
+/// "a\"b\n" "é\t"
 /// ```
 export fun quoteJson(text: String): String {
     List<UInt8> bytes = toUtf8(text);

@@ -1,0 +1,11 @@
+lily at 21:40 on 2024-12-09 -> 12 frogs, 3 newts
+reed at 05:15 on 2024-12-10 -> 30 frogs
+Lily at 22:05 on 2024-12-10 -> 1 heron (!)
+frogs seen: 42
+09/12/2024 21:40 
+lily lines: 2
+[Pipa, Kassina, Hyla, Rana]
+no ReDoS: false
+Ok(42)
+1\.5\ \*\ \(2\+3\)\? true
+the group name 'x' is used twice at 10

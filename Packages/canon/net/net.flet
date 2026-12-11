@@ -6,14 +6,35 @@
 /// protocol on top (canon.http, canon.ws) is written with. Every socket is `Disposable`: `using` closes it.
 ///
 /// ```froglet
-/// import canon.net.{TcpStream, NetError};
+/// import canon.net.{TcpServer, TcpStream, NetError, describeError};
 ///
-/// fun statusLine(host: String): Result<String, NetError> {
-///     using var stream = TcpStream.connect(host, 80, 5000)? {
+/// // `statusLine` asks a web server for its status line; here the server is this program, on loopback.
+/// fun statusLine(host: String, port: Int, server: TcpServer): Result<String, NetError> {
+///     using var stream = TcpStream.connect(host, port, 5000)? {
 ///         stream.writeText("HEAD / HTTP/1.0\r\nHost: ${host}\r\n\r\n")?;
+///         using var peer = server.accept(5000)? {
+///             print(peer.readLine()? ?? "");
+///             peer.writeText("HTTP/1.0 200 OK\r\nServer: pond\r\n\r\n")?;
+///         }
 ///         return Ok(stream.readLine()? ?? "");
 ///     }
 /// }
+///
+/// fun demo(): Result<String, NetError> {
+///     using var server = TcpServer.listen("127.0.0.1", 0)? {
+///         return statusLine("127.0.0.1", server.port(), server);
+///     }
+/// }
+///
+/// match (demo()) {
+///     Ok(line) => print(line),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// HEAD / HTTP/1.0
+/// HTTP/1.0 200 OK
 /// ```
 ///
 /// IP addresses are parsed and written in Froglet ([`IpAddress.parse`]: dotted IPv4, IPv6 with `::` and an
