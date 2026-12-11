@@ -9,18 +9,32 @@
 ///   prints a line per test and a total, and gives the exit code.
 ///
 /// ```froglet
-/// import canon.test.{expectStringsEqual, Suite};
+/// import canon.test.{expectStringsEqual, expectThrows, Suite};
+/// import canon.text.{split};
 ///
 /// fun testSplit() {
 ///     List<String> expected = ["a", "b"];
 ///     expectStringsEqual(split("a,b", ","), expected);
 /// }
 ///
+/// // A test program's entry point: it prints "ok    text › split", "1 passed" and exits with 0.
 /// fun main() {
 ///     var suite = Suite("text");
 ///     suite.test("split", testSplit);
 ///     suite.runAndExit();
 /// }
+///
+/// // Here the test is called directly, and a wrong expectation shows its message.
+/// testSplit();
+/// Error failed = expectThrows(fun() {
+///     List<String> wrong = ["a", "c"];
+///     expectStringsEqual(split("a,b", ","), wrong);
+/// });
+/// print(failed.code, failed.message);
+/// ```
+///
+/// ```output
+/// CANON_TEST lists differ at index 1: expected "c", got "b"
 /// ```
 ///
 /// Equality: [`expectEqual`] compares numbers, strings, Booleans, records, enums and `Result` values by value, as

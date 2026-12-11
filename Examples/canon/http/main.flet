@@ -1,0 +1,77 @@
+/// A small HTTP service for a pond — routes with parameters, a JSON answer, a POSTed form, an error — served on
+/// loopback (port 0: the system picks a free one) and asked by this same program, one request at a time: the client's
+/// request is written, the server answers it, then the client reads the response.
+
+import canon.http.{Client, Url, Request, Response, Fields, HttpError, writeRequest, readResponse, fromNetError, describeError};
+import canon.http.server.{Server};
+import canon.net.{TcpServer, TcpStream};
+import canon.data.{Value};
+include canon.data.json as json;
+
+fun routes(): Server {
+    var server = Server();
+    server.get("/frogs/{name}", fun(request: Request, response: Response): Void {
+        String name = request.params.get("name") ?? "";
+        if (name == "Rana") {
+            response.withStatus(404).setText("no frog called ${name}\n");
+            return;
+        }
+        Value frog = Value.object().set("name", Value.ofString(name)).set("jumps", Value.ofInt(name.length * 6));
+        response.setJson(json.stringify(frog));
+    });
+    server.post("/flies", fun(request: Request, response: Response): Void {
+        Fields form = request.form();
+        response.setText("fed ${form.get("count") ?? "0"} flies to ${form.get("frog") ?? "nobody"}\n");
+    });
+    return server;
+}
+
+fun listen(): Result<TcpServer, HttpError> {
+    return match (TcpServer.listen("127.0.0.1", 0)) {
+        Ok(listener) => Ok(listener),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun connect(port: Int): Result<TcpStream, HttpError> {
+    return match (TcpStream.connect("127.0.0.1", port, 5000)) {
+        Ok(stream) => Ok(stream),
+        Err(error) => Err(fromNetError(error))
+    };
+}
+
+fun ask(server: Server, method: String, path: String, body: String): Result<Response, HttpError> {
+    TcpServer listener = listen()?;
+    using var listening = listener {
+        Url url = Url.parse("http://127.0.0.1:${listening.port()}${path}")?;
+        TcpStream stream = connect(listening.port())?;
+        using var client = stream {
+            Fields headers = Fields.headers();
+            if (body.length > 0) {
+                headers.set("Content-Type", "application/x-www-form-urlencoded");
+            }
+            Bool sent = writeRequest(client, Client().prepare(method, url, headers, toUtf8(body)))?;
+            Int answered = server.serve(listening, 1)?;
+            return readResponse(client, method, null);
+        }
+    }
+}
+
+fun main() {
+    Server server = routes();
+    List<List<String>> calls = [["GET", "/frogs/Kassina", ""], ["GET", "/frogs/Rana", ""], ["POST", "/flies", "frog=Pipa&count=12"],
+        ["DELETE", "/frogs/Pipa", ""], ["GET", "/toads", ""]];
+    for (call in calls) {
+        match (ask(server, call[0], call[1], call[2])) {
+            Ok(response) => {
+                String body = response.text();
+                print(call[0], call[1], "->", response.status, body.trim());
+            }
+            Err(error) => print(describeError(error))
+        }
+    }
+    match (Url.parse("http://frog.example:8080/pond?depth=3&name=lily%20pad")) {
+        Ok(url) => print(url.hostName(), url.effectivePort(), url.queryParameters().get("name") ?? "-"),
+        Err(error) => print(describeError(error))
+    }
+}

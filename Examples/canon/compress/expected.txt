@@ -1,0 +1,9 @@
+zip: PK
+pond/frogs.txt 800 true 2024-12-10T09:30:00
+pond/flies.csv 31 true 2024-12-10T09:30:00
+README.md 11 false 2024-12-10T09:30:00
+Ok(842)
+false false true
+Ok(800 bytes; all smaller: true; round trips: true)
+crc32: 1512136024
+corrupt data: a gzip member shorter than its header and trailer at byte 0

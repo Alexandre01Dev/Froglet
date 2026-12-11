@@ -1,0 +1,15 @@
+// project.pad — the canon.crypto example of Froglet Canon: a password stored as a salted PBKDF2 hash, a message sealed and signed.
+project pond.crypto {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a password stored as a salted PBKDF2 hash, a message sealed and signed"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.crypto     = "^0.1.0"
+        canon.text       = "^0.1.0"
+    }
+}

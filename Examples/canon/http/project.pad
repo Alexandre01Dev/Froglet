@@ -1,0 +1,15 @@
+// project.pad — the canon.http example of Froglet Canon: a small HTTP service answered on loopback: routes, JSON, an error.
+project pond.http {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a small HTTP service answered on loopback: routes, JSON, an error"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.http       = "^0.1.0"
+        canon.data       = "^0.1.0"
+    }
+}

@@ -1,0 +1,29 @@
+/// The frogsys layer under Canon, used directly — which programs do not need to do: canon.fs, canon.process and the
+/// others wrap it. Its ABI version, a failed call and its cause, the NUL-separated lists it speaks, and a buffer.
+
+import canon.sys.{ABI_VERSION, FSYS_E_NOT_FOUND, FSYS_E_INVALID_INPUT, SysFailure, checkAbi, lastFailure,
+    splitNul, joinNul, holdsNul, fsys_abi_version, fsys_dir_list, fsys_env_set, fsys_env_get, fsys_pid};
+
+fun main() {
+    checkAbi();
+    print("ABI", fsys_abi_version(), "expected", ABI_VERSION);
+    print("pid > 0:", fsys_pid() > 0);
+
+    // A call that fails answers null (or -1, or a status), and the cause is kept for this thread.
+    if (fsys_dir_list("no-such-folder/inside-none") == null) {
+        SysFailure failure = lastFailure();
+        print("not found:", failure.code == FSYS_E_NOT_FOUND, "message given:", failure.message.length > 0);
+    }
+    Int32 refused = fsys_env_set("", "x");
+    print("empty name refused:", refused == FSYS_E_INVALID_INPUT, lastFailure().message);
+
+    Int32 set = fsys_env_set("POND_SYS_EXAMPLE", "lily");
+    print("set:", set == 0, fsys_env_get("POND_SYS_EXAMPLE") ?? "unset");
+    Int32 removed = fsys_env_set("POND_SYS_EXAMPLE", null);
+    print("removed:", removed == 0, fsys_env_get("POND_SYS_EXAMPLE") ?? "unset");
+
+    // A folder's names come back as one buffer, NUL-separated.
+    List<UInt8> names = joinNul(["frog.txt", "toad.txt", "newt.txt"]);
+    List<UInt8> none = [];
+    print(names.length, splitNul(names), splitNul(none), holdsNul("frog"), holdsNul(fromUtf8(names)));
+}

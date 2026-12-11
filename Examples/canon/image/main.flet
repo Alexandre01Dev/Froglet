@@ -1,0 +1,64 @@
+/// A small picture of a pond drawn pixel by pixel — water, a lily pad, a frog's eye, a see-through corner — written
+/// as PNG, read back, measured, and turned to grey.
+
+import canon.image.{Image, ImageError, encodePng, decodePng, detectFormat, maxPixels, describeError};
+
+fun draw(): Result<Image, ImageError> {
+    Image pond = Image.create(24, 16)?;
+    for (y in 0..pond.height) {
+        for (x in 0..pond.width) {
+            pond.setPixel(x, y, 20, 90 + y * 4, 160);
+            Int dx = x - 12;
+            Int dy = y - 8;
+            if (dx * dx + dy * dy <= 25) {
+                pond.setPixel(x, y, 40, 170, 60);
+            }
+        }
+    }
+    pond.setPixel(12, 8, 250, 220, 0);
+    pond.setPixel(0, 0, 0, 0, 0, 0);
+    return Ok(pond);
+}
+
+fun grey(picture: Image) {
+    for (y in 0..picture.height) {
+        for (x in 0..picture.width) {
+            Int level = (picture.red(x, y) * 299 + picture.green(x, y) * 587 + picture.blue(x, y) * 114) / 1000;
+            picture.setPixel(x, y, level, level, level, picture.alpha(x, y));
+        }
+    }
+}
+
+fun roundTrip(): Result<String, ImageError> {
+    Image pond = draw()?;
+    List<UInt8> png = encodePng(pond, 9);
+    print(detectFormat(png), "opaque:", pond.isOpaque());
+    Image back = decodePng(png)?;
+    Int same = 0;
+    for (y in 0..back.height) {
+        for (x in 0..back.width) {
+            if (back.hexAt(x, y) == pond.hexAt(x, y)) {
+                same = same + 1;
+            }
+        }
+    }
+    print("${back.width} × ${back.height}, ${same} pixels the same");
+    print("eye", back.hexAt(12, 8), "pad", back.hexAt(10, 8), "water", back.hexAt(1, 15), "corner", back.hexAt(0, 0));
+    grey(back);
+    return Ok("grey eye " + back.hexAt(12, 8));
+}
+
+/// A PNG with its last 20 bytes cut off.
+fun cut(): Result<Image, ImageError> {
+    List<UInt8> png = encodePng(Image.create(2, 2)?, 6);
+    return decodePng(png[0:png.length - 20]);
+}
+
+fun main() {
+    print(roundTrip());
+    print("limit:", maxPixels());
+    match (cut()) {
+        Ok(picture) => print(picture.width),
+        Err(error) => print(describeError(error))
+    }
+}

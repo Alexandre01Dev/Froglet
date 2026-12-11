@@ -1,0 +1,83 @@
+/// A WebSocket echo on loopback, both ends in this program: the opening handshake (the server's answer written before
+/// the client reads it, since one thread cannot wait for itself), then a text, a binary message, a ping answered on
+/// its own, and the closing handshake. A real client calls WebSocket.connect("ws://host/path"), a server
+/// WebSocket.acceptConnection(stream) on each connection its TcpServer accepts.
+
+import canon.ws.{WebSocket, Message, MessageKind, WsError, acceptKey, describeError};
+import canon.http.{Url, Request, Fields, readRequest};
+import canon.net.{TcpServer, TcpStream};
+
+fun show(message: Message): String {
+    return match (message.kind) {
+        MessageKind.Text => "text '" + message.text() + "'",
+        MessageKind.Binary => "binary of " + str(message.data.length) + " bytes",
+        MessageKind.Close => "close " + str(message.code) + " '" + message.text() + "'"
+    };
+}
+
+fun echo(listener: TcpServer): Result<String, WsError> {
+    TcpStream clientEnd = match (TcpStream.connect("127.0.0.1", listener.port(), 5000)) {
+        Ok(stream) => stream,
+        Err(error) => TcpStream()
+    };
+    TcpStream serverEnd = match (listener.accept(5000)) {
+        Ok(stream) => stream,
+        Err(error) => TcpStream()
+    };
+    String key = "dGhlIHNhbXBsZSBub25jZQ==";
+    print("accept key:", acceptKey(key));
+    Request upgrade = Request.of("GET", "/pond");
+    upgrade.headers.set("Host", "127.0.0.1");
+    upgrade.headers.set("Upgrade", "websocket");
+    upgrade.headers.set("Connection", "Upgrade");
+    upgrade.headers.set("Sec-WebSocket-Key", key);
+    upgrade.headers.set("Sec-WebSocket-Version", "13");
+    upgrade.headers.set("Sec-WebSocket-Protocol", "croak.v2, croak.v1");
+    WebSocket server = WebSocket.accept(serverEnd, upgrade, ["croak.v1"])?;
+    Url url = match (Url.parse("http://127.0.0.1:${listener.port()}/pond")) {
+        Ok(parsed) => parsed,
+        Err(error) => Url()
+    };
+    WebSocket client = WebSocket.clientHandshake(clientEnd, url, key, ["croak.v2", "croak.v1"])?;
+    match (readRequest(serverEnd, null)) {
+        Ok(request) => {}
+        Err(error) => {}
+    }
+    print("protocol:", client.protocol, server.protocol);
+
+    Bool sent = client.send("ribbit 🐸")?;
+    Message heard = server.receive()?;
+    print("server got", show(heard));
+    sent = server.send(heard.text().toUpper())?;
+    Message m1 = client.receive()?;
+    print("client got", show(m1));
+
+    List<UInt8> picture = [];
+    picture.resize(70000, 7);
+    sent = client.sendBinary(picture)?;
+    Message m2 = server.receive()?;
+    print("server got", show(m2));
+
+    sent = client.ping(toUtf8("still there?"))?;
+    sent = server.send("after the ping")?;
+    Message m3 = client.receive()?;
+    print("client got", show(m3));
+
+    sent = client.close(1000, "good night")?;
+    Message m4 = server.receive()?;
+    print("server got", show(m4));
+    Message m5 = client.receive()?;
+    print("client got", show(m5));
+    return Ok("open: client " + str(client.isOpen()) + ", server " + str(server.isOpen()));
+}
+
+fun main() {
+    match (TcpServer.listen("127.0.0.1", 0)) {
+        Ok(listener) => print(echo(listener)),
+        Err(error) => print("no loopback")
+    }
+    match (WebSocket.connect("http://127.0.0.1/pond", 1000)) {
+        Ok(socket) => print("connected?"),
+        Err(error) => print(describeError(error))
+    }
+}

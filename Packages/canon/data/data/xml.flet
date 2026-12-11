@@ -8,12 +8,28 @@
 ///
 /// ```froglet
 /// include canon.data.xml as xml;
+/// import canon.data.xml.{XmlNode};
+/// import canon.data.{describeError};
 ///
-/// match (xml.parse("<frogs><frog name=\"Kassina\" legs=\"4\">jumps</frog></frogs>")) {
-///     Ok(root) => print(root.child("frog")?.attribute("name") ?? "", root.child("frog")?.textContent() ?? ""),
+/// match (xml.parse("<frogs><frog name=\"Kassina\" legs=\"4\">jumps &amp; swims</frog><!-- quiet --></frogs>")) {
+///     Ok(parsed) => {
+///         XmlNode root = parsed;
+///         print(root.child("frog")?.attribute("name") ?? "", root.child("frog")?.textContent() ?? "");
+///         root.append(XmlNode.element("frog").setAttribute("name", "Pipa"));
+///         print(root.toString());
+///     },
 ///     Err(error) => print(describeError(error))
 /// }
-/// // Kassina jumps
+/// match (xml.parse("<frog>&lol;</frog>")) {
+///     Ok(root) => print(root.toString()),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// Kassina jumps & swims
+/// <frogs><frog name="Kassina" legs="4">jumps &amp; swims</frog><!-- quiet --><frog name="Pipa"/></frogs>
+/// 1:7: unknown entity '&lol;'
 /// ```
 
 import canon.data.{DataError};

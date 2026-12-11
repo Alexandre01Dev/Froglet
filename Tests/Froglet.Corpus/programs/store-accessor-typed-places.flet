@@ -1,0 +1,65 @@
+// A store's fields are read through accessors typed as the field (`fun x(): Float { return __st_x; }`), and
+// toFixed on a Float or an Int is a String: each value goes where only its type goes. The C backend refused
+// `out.set("left", st.x().toFixed(4) + "px")` into a Map<String, String> (FLETC1512, storing an 'Any').
+record Spot { x: Float, y: Float }
+
+var __st_x: Float = 0.25;
+var __st_n: Int = 3;
+var __st_lit: Bool = true;
+var __st_name: String = "kassina";
+var __st_words: List<String> = ["a", "b"];
+var __st_sizes: Map<String, Int> = {"w": 4};
+var __st_spot: Spot = Spot(x: 1.5, y: 2.5);
+var __st_maybe: Float? = null;
+var __st_label: String? = "tag";
+
+fun x(): Float { return __st_x; }
+fun setX(value: Float) { __st_x = value; }
+fun n(): Int { return __st_n; }
+fun lit(): Bool { return __st_lit; }
+fun name(): String { return __st_name; }
+fun words(): List<String> { return __st_words; }
+fun sizes(): Map<String, Int> { return __st_sizes; }
+fun spot(): Spot { return __st_spot; }
+fun maybe(): Float? { return __st_maybe; }
+fun label(): String? { return __st_label; }
+
+fun px(value: Float): String { return value.toFixed(2) + "px"; }
+fun count(value: Int): Int { return value + 1; }
+fun flag(value: Bool): String {
+    if (value) { return "on"; }
+    return "off";
+}
+
+fun box(): Map<String, String> {
+    var out: Map<String, String> = {};
+    out.set("left", x().toFixed(4) + "px");
+    out["top"] = n().toFixed(1);
+    out.set("width", px(x()));
+    Float f = x();
+    Int i = count(n());
+    Bool b = lit();
+    String s = name();
+    List<String> w = words();
+    Map<String, Int> m = sizes();
+    Spot p = spot();
+    out.set("f", f.toFixed(1));
+    out.set("i", str(i));
+    out.set("b", flag(b));
+    out.set("s", s.toUpper() + name().substring(0, 2));
+    out.set("w", w[0] + words()[1] + str(words().length));
+    out.set("m", str(m["w"] + sizes().length));
+    out.set("p", p.x.toFixed(1) + spot().y.toFixed(1));
+    out.set("maybe", (maybe() ?? 0.5).toFixed(2));
+    out.set("label", label() ?? "none");
+    List<String> parts = [x().toFixed(0), name(), words()[0]];
+    out.set("parts", parts[0] + parts[1] + parts[2]);
+    return out;
+}
+
+var first = box();
+print(first["left"], first["top"], first["width"], first["f"], first["i"], first["b"]);
+print(first["s"], first["w"], first["m"], first["p"], first["maybe"], first["label"], first["parts"]);
+setX(x() + 1.125);
+var second = box();
+print(second["left"], second["width"], second["parts"], second.length);

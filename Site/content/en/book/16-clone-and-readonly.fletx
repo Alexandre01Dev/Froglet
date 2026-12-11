@@ -4,7 +4,7 @@ import site.{Page, Lead, Example, Code, Margin, Recap, Try};
 import site.{Diag, Xref};
 
 export fun App(): Node {
-    return <Page needs={["book/15-ref"]} upcoming="feat/copy-control">
+    return <Page needs={["book/15-ref"]}>
         <Lead>
             Objects and lists are shared: hand one to a function and the function can change it. Chapter 15 gave a
             function more power over your variables with <code>ref</code>. This chapter goes the other way. It

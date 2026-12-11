@@ -22,7 +22,13 @@ export enum TextError {
 /// The text of a [`TextError`], for a person.
 ///
 /// ```froglet
-/// print(describeError(TextError.InvalidAt(3)));   // invalid character at byte 3
+/// import canon.text.{TextError, describeError};
+///
+/// print(describeError(TextError.InvalidAt(3)));
+/// ```
+///
+/// ```output
+/// invalid character at byte 3
 /// ```
 export fun describeError(error: TextError): String {
     return match (error) {
@@ -44,9 +50,15 @@ fun minInt(): Int {
 /// whole text each time.
 ///
 /// ```froglet
+/// import canon.text.{StringBuilder};
+///
 /// var builder = StringBuilder();
 /// builder.append("frog").appendChar(32).appendInt(42);
-/// print(builder.toString());   // frog 42
+/// print(builder.toString());
+/// ```
+///
+/// ```output
+/// frog 42
 /// ```
 export class StringBuilder {
     var parts: List<String> = [];
@@ -126,7 +138,13 @@ export class StringBuilder {
 /// the text. A character outside the Basic Multilingual Plane takes two units.
 ///
 /// ```froglet
-/// print(charAt("frog", 1), charAt("frog", 9));   // r null
+/// import canon.text.{charAt};
+///
+/// print(charAt("frog", 1) ?? "none", charAt("frog", 9) ?? "none");
+/// ```
+///
+/// ```output
+/// r none
 /// ```
 export fun charAt(text: String, index: Int): String? {
     if (index < 0 || index >= text.length) {
@@ -139,7 +157,13 @@ export fun charAt(text: String, index: Int): String? {
 /// a text byte by byte, take a [`StringView`] once.
 ///
 /// ```froglet
-/// print(byteAt("é", 0), byteAt("é", 1), byteAt("é", 2));   // 195 169 -1
+/// import canon.text.{byteAt};
+///
+/// print(byteAt("é", 0), byteAt("é", 1), byteAt("é", 2));
+/// ```
+///
+/// ```output
+/// 195 169 -1
 /// ```
 export fun byteAt(text: String, index: Int): Int {
     List<UInt8> bytes = toUtf8(text);
@@ -152,7 +176,13 @@ export fun byteAt(text: String, index: Int): Int {
 /// The String of one Unicode code point; U+FFFD for a value outside Unicode or a surrogate.
 ///
 /// ```froglet
-/// print(fromCodePoint(70), fromCodePoint(128056));   // F 🐸
+/// import canon.text.{fromCodePoint};
+///
+/// print(fromCodePoint(70), fromCodePoint(128056));
+/// ```
+///
+/// ```output
+/// F 🐸
 /// ```
 export fun fromCodePoint(codePoint: Int): String {
     return fromUtf8(encodeCodePoint(codePoint));
@@ -214,9 +244,16 @@ export fun isSpace(byte: Int): Bool {
 /// `toString` copies the slice out as a String. The bytes are shared, so a view is read-only by contract.
 ///
 /// ```froglet
+/// import canon.text.{StringView};
+///
 /// var view = StringView.of("  let x = 42;  ").trim();
-/// print(view.toString(), view.length(), view.byteAt(0));   // let x = 42; 11 108
-/// print(view.slice(8, 10).parseInt());                       // Ok(42)
+/// print(view.toString(), view.length(), view.byteAt(0));
+/// print(view.slice(8, 10).parseInt());
+/// ```
+///
+/// ```output
+/// let x = 42; 11 108
+/// Ok(42)
 /// ```
 export class StringView {
     var bytes: List<UInt8> = [];
@@ -503,7 +540,13 @@ export class StringView {
 /// The parts of `text` between each occurrence of `separator`. An empty separator gives the text whole.
 ///
 /// ```froglet
-/// print(split("a,b,,c", ","));   // [a, b, , c]
+/// import canon.text.{split};
+///
+/// print(split("a,b,,c", ","));
+/// ```
+///
+/// ```output
+/// [a, b, , c]
 /// ```
 export fun split(text: String, separator: String): List<String> {
     List<String> parts = [];
@@ -516,7 +559,13 @@ export fun split(text: String, separator: String): List<String> {
 /// The lines of `text`, without their `\n` or `\r\n`; a final line end does not start an empty line.
 ///
 /// ```froglet
-/// print(lines("one\r\ntwo\n"));   // [one, two]
+/// import canon.text.{lines};
+///
+/// print(lines("one\r\ntwo\n"));
+/// ```
+///
+/// ```output
+/// [one, two]
 /// ```
 export fun lines(text: String): List<String> {
     List<String> result = [];
@@ -529,7 +578,13 @@ export fun lines(text: String): List<String> {
 /// The texts with `separator` between each two.
 ///
 /// ```froglet
-/// print(join(["a", "b", "c"], ", "));   // a, b, c
+/// import canon.text.{join};
+///
+/// print(join(["a", "b", "c"], ", "));
+/// ```
+///
+/// ```output
+/// a, b, c
 /// ```
 export fun join(parts: List<String>, separator: String = ""): String {
     return parts.join(separator);
@@ -541,7 +596,13 @@ export fun join(parts: List<String>, separator: String = ""): String {
 /// `list.sort(fun(a: String, b: String): Int { return compare(a, b); })` uses.
 ///
 /// ```froglet
-/// print(compare("abc", "abd"), compare("ab", "abc"), compare("é", "z"), compare("x", "x"));   // -1 -1 1 0
+/// import canon.text.{compare};
+///
+/// print(compare("abc", "abd"), compare("ab", "abc"), compare("é", "z"), compare("x", "x"));
+/// ```
+///
+/// ```output
+/// -1 -1 1 0
 /// ```
 export fun compare(left: String, right: String): Int {
     if (left == right) {
@@ -574,7 +635,13 @@ export fun repeat(text: String, count: Int): String {
 /// `text` with `fill` added before it until it is `width` UTF-16 units long.
 ///
 /// ```froglet
-/// print(padStart("7", 3, "0"), padEnd("ab", 4, "."));   // 007 ab..
+/// import canon.text.{padEnd, padStart};
+///
+/// print(padStart("7", 3, "0"), padEnd("ab", 4, "."));
+/// ```
+///
+/// ```output
+/// 007 ab..
 /// ```
 export fun padStart(text: String, width: Int, fill: String = " "): String {
     if (text.length >= width || fill.length == 0) {
@@ -595,7 +662,13 @@ export fun padEnd(text: String, width: Int, fill: String = " "): String {
 /// brace. Values are shown as `print` shows them. A placeholder without a value stays as written.
 ///
 /// ```froglet
-/// print(format("{} has {} frogs, {0}!", ["Lily", 12]));   // Lily has 12 frogs, Lily!
+/// import canon.text.{format};
+///
+/// print(format("{} has {} frogs, {0}!", ["Lily", 12]));
+/// ```
+///
+/// ```output
+/// Lily has 12 frogs, Lily!
 /// ```
 export fun format(template: String, values: ReadList<Any?>): String {
     var builder = StringBuilder();
@@ -707,7 +780,13 @@ export fun parseIntBytes(bytes: List<UInt8>, start: Int, end: Int, radix: Int = 
 /// Reads `text` as an integer ([`parseIntBytes`]).
 ///
 /// ```froglet
-/// print(parseInt("-42"), parseInt("ff", 16), parseInt("4x"));   // Ok(-42) Ok(255) Err(InvalidAt(1))
+/// import canon.text.{parseInt};
+///
+/// print(parseInt("-42"), parseInt("ff", 16), parseInt("4x"));
+/// ```
+///
+/// ```output
+/// Ok(-42) Ok(255) Err(InvalidAt(1))
 /// ```
 export fun parseInt(text: String, radix: Int = 10): Result<Int, TextError> {
     List<UInt8> bytes = toUtf8(text);
@@ -717,7 +796,13 @@ export fun parseInt(text: String, radix: Int = 10): Result<Int, TextError> {
 /// Reads `text` as an integer, or `null` when it is not one.
 ///
 /// ```froglet
-/// print(parseIntOrNull("12"), parseIntOrNull("twelve"));   // 12 null
+/// import canon.text.{parseIntOrNull};
+///
+/// print(parseIntOrNull("12") ?? -1, parseIntOrNull("twelve") ?? -1);
+/// ```
+///
+/// ```output
+/// 12 -1
 /// ```
 export fun parseIntOrNull(text: String, radix: Int = 10): Int? {
     return match (parseInt(text, radix)) {
@@ -729,7 +814,13 @@ export fun parseIntOrNull(text: String, radix: Int = 10): Int? {
 /// The text of `value` in `radix` (2 to 36), with lowercase letters past 9 and `-` before a negative value.
 ///
 /// ```froglet
-/// print(intToString(255, 16), intToString(-5, 2), intToString(0));   // ff -101 0
+/// import canon.text.{intToString};
+///
+/// print(intToString(255, 16), intToString(-5, 2), intToString(0));
+/// ```
+///
+/// ```output
+/// ff -101 0
 /// ```
 export fun intToString(value: Int, radix: Int = 10): String {
     if (radix < 2 || radix > 36) {
@@ -786,7 +877,14 @@ fun base64Byte(value: Int, urlSafe: Bool): UInt8 {
 /// without padding) when `urlSafe`.
 ///
 /// ```froglet
-/// print(base64Encode(toUtf8("frog")), base64Encode([251, 255], true));   // ZnJvZw== -_8
+/// import canon.text.{base64Encode};
+///
+/// List<UInt8> bytes = [251, 255];
+/// print(base64Encode(toUtf8("frog")), base64Encode(bytes, true));
+/// ```
+///
+/// ```output
+/// ZnJvZw== -_8
 /// ```
 export fun base64Encode(bytes: List<UInt8>, urlSafe: Bool = false): String {
     List<UInt8> out = [];
@@ -845,7 +943,13 @@ fun base64Value(byte: Int): Int {
 /// not allowed: trim or join the text first.
 ///
 /// ```froglet
-/// print(base64Decode("ZnJvZw=="));   // Ok([102, 114, 111, 103])
+/// import canon.text.{base64Decode};
+///
+/// print(base64Decode("ZnJvZw=="));
+/// ```
+///
+/// ```output
+/// Ok([102, 114, 111, 103])
 /// ```
 export fun base64Decode(text: String): Result<List<UInt8>, TextError> {
     List<UInt8> input = toUtf8(text);
@@ -894,7 +998,14 @@ export fun base64Decode(text: String): Result<List<UInt8>, TextError> {
 /// The hexadecimal text of `bytes`, two lowercase digits per byte.
 ///
 /// ```froglet
-/// print(hexEncode([0, 15, 255]));   // 000fff
+/// import canon.text.{hexEncode};
+///
+/// List<UInt8> bytes = [0, 15, 255];
+/// print(hexEncode(bytes));
+/// ```
+///
+/// ```output
+/// 000fff
 /// ```
 export fun hexEncode(bytes: List<UInt8>): String {
     List<UInt8> out = [];
@@ -912,7 +1023,13 @@ export fun hexEncode(bytes: List<UInt8>): String {
 /// The bytes of a hexadecimal text, in either case; its length is even.
 ///
 /// ```froglet
-/// print(hexDecode("00FfA0"));   // Ok([0, 255, 160])
+/// import canon.text.{hexDecode};
+///
+/// print(hexDecode("00FfA0"));
+/// ```
+///
+/// ```output
+/// Ok([0, 255, 160])
 /// ```
 export fun hexDecode(text: String): Result<List<UInt8>, TextError> {
     List<UInt8> input = toUtf8(text);

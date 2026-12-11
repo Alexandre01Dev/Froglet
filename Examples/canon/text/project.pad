@@ -1,0 +1,14 @@
+// project.pad — the canon.text example of Froglet Canon: a table laid out with padding, numbers parsed, text encoded.
+project pond.text {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a table laid out with padding, numbers parsed, text encoded"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.text       = "^0.1.0"
+    }
+}

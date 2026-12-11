@@ -1,0 +1,61 @@
+/// Child processes the same way on every system: a shell runs a line (cmd on Windows, sh elsewhere), a filter gets its
+/// input through a pipe, exit codes come back, the environment is set for the child only, and a missing program is a
+/// clear error. Then this program's own arguments, environment and clocks.
+
+import canon.process.{Command, Child, Output, Stdio, ProcessError, args, env, setEnv, pid, cwd, monotonicNanos, wallMillis,
+    sleepMillis, describeError};
+import canon.path.{PathStyle, nativeStyle};
+
+fun shell(line: String): Command {
+    return match (nativeStyle()) {
+        PathStyle.Windows => Command("cmd").args(["/d", "/c", line]),
+        PathStyle.Posix => Command("sh").args(["-c", line])
+    };
+}
+
+/// The variable as the shell writes it: %NAME% for cmd, $NAME for sh.
+fun variable(name: String): String {
+    return if (nativeStyle() == PathStyle.Windows) "%" + name + "%" else "$" + name;
+}
+
+/// `sort` fed through its standard input, its standard output read back, then waited for.
+fun sortWords(): Result<String, ProcessError> {
+    Child sort = Command("sort").stdin(Stdio.Pipe).stdout(Stdio.Pipe).spawn()?;
+    sort.write("toad\nfrog\nnewt\n")?;
+    sort.closeStdin()?;
+    String? out = sort.readOut()?;
+    String sorted = out ?? "";
+    Int code = sort.wait()?;
+    return Ok("sorted: " + sorted.replace("\r\n", "\n").trim().replace("\n", " ") + " | exit " + str(code));
+}
+
+fun children(): Result<Int, ProcessError> {
+    Output hello = shell("echo ribbit").output()?;
+    print("echo:", hello.code, hello.stdout.trim());
+    Output pond = shell("echo " + variable("POND")).env("POND", "lily").output()?;
+    print("child's POND:", pond.stdout.trim(), "| ours:", env("POND") ?? "unset");
+    Output failed = shell("exit 7").output()?;
+    print("exit code:", failed.code);
+    print(sortWords()?);
+    return Ok(0);
+}
+
+fun main() {
+    print(children());
+    match (Command("no-such-frog-program").output()) {
+        Ok(result) => print(result.code),
+        Err(error) => print(describeError(error))
+    }
+    print("args:", args(), "pid > 0:", pid() > 0);
+    setEnv("POND_DEPTH", "3");
+    print("env:", env("POND_DEPTH") ?? "unset");
+    setEnv("POND_DEPTH", null);
+    Int started = monotonicNanos();
+    sleepMillis(20);
+    Int slept = (monotonicNanos() - started) / 1000000;
+    print("slept at least 20 ms:", slept >= 19, "| wall clock after 2024:", wallMillis() > 1704067200000);
+    match (cwd()) {
+        Ok(folder) => print("cwd known:", folder.length > 0),
+        Err(error) => print(describeError(error))
+    }
+}

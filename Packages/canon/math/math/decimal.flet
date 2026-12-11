@@ -10,7 +10,13 @@
 ///
 /// Decimal price = dec.parseOrZero("19.99");
 /// Decimal total = price.times(Decimal.of(3)).plus(dec.parseOrZero("0.05"));
-/// print(total, total.divide(Decimal.of(7), 2, Rounding.HalfEven));   // 60.02 Ok(8.57)
+/// print(total.toString(), total.divide(Decimal.of(7), 2, Rounding.HalfEven));
+/// print(dec.parseOrZero("0.1").plus(dec.parseOrZero("0.2")).toString());   // exactly, unlike Floats
+/// ```
+///
+/// ```output
+/// 60.02 Ok(8.57)
+/// 0.3
 /// ```
 
 import canon.math.{MathError};
@@ -71,7 +77,13 @@ export class Decimal {
     /// less the exponent.
     ///
     /// ```froglet
-    /// print(Decimal.parse("12.50"), Decimal.parse("1.5e3"), Decimal.parse("1,5"));   // Ok(12.50) Ok(1500) Err(...)
+    /// import canon.math.decimal.{Decimal};
+    ///
+    /// print(Decimal.parse("12.50"), Decimal.parse("1.5e3"), Decimal.parse("1,5"));
+    /// ```
+    ///
+    /// ```output
+    /// Ok(12.50) Ok(1500) Err(Syntax(a digit, '.' or an exponent, 1))
     /// ```
     static fun parse(text: String): Result<Decimal, MathError> {
         List<UInt8> bytes = toUtf8(text);
@@ -166,7 +178,13 @@ export class Decimal {
     /// The quotient at `scale`, rounded by `rounding`; [`MathError.DivisionByZero`] for a zero divisor.
     ///
     /// ```froglet
-    /// print(Decimal.of(1).divide(Decimal.of(3), 4, Rounding.HalfEven));   // Ok(0.3333)
+    /// import canon.math.decimal.{Decimal, Rounding};
+    ///
+    /// print(Decimal.of(1).divide(Decimal.of(3), 4, Rounding.HalfEven));
+    /// ```
+    ///
+    /// ```output
+    /// Ok(0.3333)
     /// ```
     fun divide(divisor: Decimal, scale: Int, rounding: Rounding): Result<Decimal, MathError> {
         if (divisor.isZero()) {
@@ -199,7 +217,14 @@ export class Decimal {
     /// The same number at another scale: more digits are exact, fewer are rounded by `rounding`.
     ///
     /// ```froglet
-    /// print(dec.parseOrZero("2.345").setScale(2, Rounding.HalfEven), dec.parseOrZero("2.5").setScale(0, Rounding.HalfUp));   // 2.34 3
+    /// include canon.math.decimal as dec;
+    /// import canon.math.decimal.{Decimal, Rounding};
+    ///
+    /// print(dec.parseOrZero("2.345").setScale(2, Rounding.HalfEven), dec.parseOrZero("2.5").setScale(0, Rounding.HalfUp));
+    /// ```
+    ///
+    /// ```output
+    /// 2.34 3
     /// ```
     fun setScale(scale: Int, rounding: Rounding): Decimal {
         if (scale >= this.scale) {

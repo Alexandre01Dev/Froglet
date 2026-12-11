@@ -8,11 +8,21 @@
 ///
 /// ```froglet
 /// include canon.data.toml as toml;
+/// import canon.data.{Value, describeError};
 ///
-/// match (toml.parse("title = \"frog\"\n[server]\nports = [80, 443]\n")) {
-///     Ok(value) => print(value.find("server.ports[1]")?.asInt() ?? 0),   // 443
+/// match (toml.parse("title = \"frog\"\n[server]\nports = [80, 443]\nstarted = 2024-12-10T09:30:00Z\n")) {
+///     Ok(value) => print(value.find("server.ports[1]")?.asInt() ?? 0, value.find("server.started")?.asString() ?? ""),
 ///     Err(error) => print(describeError(error))
 /// }
+/// match (toml.parse("a = 1\na = 2\n")) {
+///     Ok(value) => print(value.toString()),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 443 2024-12-10T09:30:00Z
+/// 2:6: the key 'a' is defined twice
 /// ```
 
 import canon.data.{Value, Kind, DataError, quoteJson, jsonFloat};

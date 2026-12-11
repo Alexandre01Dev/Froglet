@@ -1,0 +1,35 @@
+/// The pack canon at work: several of its members in one small program, each imported from its own module (a program
+/// imports the members, never the pack). A pond's notes are parsed (text), dated (time), checksummed (crypto),
+/// summarized (math), turned to JSON (data) and named by path (path).
+
+import canon.text.{split, lines, parseIntOrNull, padEnd};
+import canon.time.{Date, TimeError};
+import canon.crypto.{sha256, hex};
+import canon.math.decimal.{Decimal, Rounding};
+import canon.data.{Value};
+include canon.data.json as json;
+import canon.path.{join, withExtension, PathStyle};
+
+fun main() {
+    String notes = "2024-12-08 lily 12\n2024-12-09 lily 15\n2024-12-10 reed 30\n";
+    var report = Value.array();
+    Int total = 0;
+    for (line in lines(notes)) {
+        List<String> cells = split(line, " ");
+        Int frogs = parseIntOrNull(cells[2]) ?? 0;
+        total = total + frogs;
+        String day = match (Date.parse(cells[0])) {
+            Ok(date) => str(date.weekday()),
+            Err(error) => "?"
+        };
+        print(padEnd(cells[1], 6), padEnd(day, 10), frogs);
+        report.add(Value.object().set("pond", Value.ofString(cells[1])).set("frogs", Value.ofInt(frogs)));
+    }
+    match (Decimal.of(total).divide(Decimal.of(3), 2, Rounding.HalfEven)) {
+        Ok(mean) => print("total", total, "mean", mean.toString()),
+        Err(error) => print("no mean")
+    }
+    String text = json.stringify(report);
+    print(text);
+    print(withExtension(join("reports", "december", PathStyle.Posix), "json", PathStyle.Posix), hex(sha256(toUtf8(text))).substring(0, 12));
+}

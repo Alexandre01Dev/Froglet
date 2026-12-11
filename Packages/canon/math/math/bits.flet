@@ -8,9 +8,14 @@
 /// ```froglet
 /// import canon.math.bits.{xor32, rotl32, Bits};
 ///
-/// print(xor32(61680, 4080), rotl32(2147483648, 1));   // 65280 1
+/// print(xor32(61680, 4080), rotl32(2147483648, 1));
 /// var bits = Bits();
-/// print(bits.and32(4294967295, 255), bits.xor8(170, 255));   // 255 85
+/// print(bits.and32(4294967295, 255), bits.xor8(170, 255));
+/// ```
+///
+/// ```output
+/// 65280 1
+/// 255 85
 /// ```
 
 /// 2^32.

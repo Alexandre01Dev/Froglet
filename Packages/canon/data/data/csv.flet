@@ -6,12 +6,24 @@
 ///
 /// ```froglet
 /// include canon.data.csv as csv;
+/// import canon.data.{describeError};
 ///
 /// match (csv.parseWithHeader("name,legs\nfrog,4\n\"spider, big\",8\n")) {
-///     Ok(table) => print(table.get(1, "name") ?? "", table.length()),   // spider, big 2
+///     Ok(table) => print(table.get(1, "name") ?? "", table.length(), table.columnValues("legs")),
 ///     Err(error) => print(describeError(error))
 /// }
-/// print(csv.format([["a", "b,c"], ["say \"hi\"", ""]]));   // a,"b,c"  /  "say ""hi""",
+/// print(csv.format([["a", "b,c"], ["say \"hi\"", ""]]).replace("\r\n", "\n").trim());   // each line ends with CRLF, as in RFC 4180
+/// match (csv.parse("a,\"b\nc")) {
+///     Ok(rows) => print(rows.length),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// spider, big 2 [4, 8]
+/// a,"b,c"
+/// "say ""hi""",
+/// 1:3: a quoted field is not closed
 /// ```
 
 import canon.data.{DataError};

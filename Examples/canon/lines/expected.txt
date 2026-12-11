@@ -1,0 +1,4 @@
+extension      files     lines    blank       bytes
+flet               2         5        1           8
+txt                1         2        0          13
+total              4         8        1          25

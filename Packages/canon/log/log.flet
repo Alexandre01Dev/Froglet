@@ -2,9 +2,21 @@
 /// person or as one JSON object per line for a machine.
 ///
 /// ```froglet
-/// var log = Logger(Level.Info).toStderr(LogFormat.Text);
+/// import canon.log.{Level, LogFormat, Logger, Entry};
+///
+/// // toStderr(LogFormat.Text) writes the same lines to the standard error, at the wall clock's time; here they are
+/// // kept in memory, at a fixed time, to be shown.
+/// var log = Logger(Level.Info).toMemory(LogFormat.Text).toMemory(LogFormat.Json).fixedClock(1765335167123);
 /// log.at(Level.Info).field("files", 12).field("folder", "src").write("indexed");
-/// // 2026-12-10T02:52:47.123Z INFO  indexed files=12 folder=src
+/// log.at(Level.Debug).field("skipped", "target").write("not written: below Info");
+/// for (line in log.memoryLines()) {
+///     print(line);
+/// }
+/// ```
+///
+/// ```output
+/// 2025-12-10T02:52:47.123Z INFO  indexed files=12 folder=src
+/// {"time":"2025-12-10T02:52:47.123Z","level":"info","message":"indexed","files":12,"folder":"src"}
 /// ```
 ///
 /// A `Logger` filters by level before anything is formatted, so a debug line costs a comparison when debug is off.
@@ -93,7 +105,13 @@ fun twoDigits(value: Int): String {
 /// The UTC date and time of a count of milliseconds since 1970, as ISO 8601 (`2026-12-10T02:52:47.123Z`).
 ///
 /// ```froglet
-/// print(isoTime(0), isoTime(1765335167123));   // 1970-01-01T00:00:00.000Z 2025-12-10T02:52:47.123Z
+/// import canon.log.{isoTime};
+///
+/// print(isoTime(0), isoTime(1765335167123));
+/// ```
+///
+/// ```output
+/// 1970-01-01T00:00:00.000Z 2025-12-10T02:52:47.123Z
 /// ```
 export fun isoTime(millis: Int): String {
     Int days = millis / 86400000;
@@ -300,7 +318,15 @@ export class Logger {
     /// A line at `level` built field by field, written by [`Entry.write`]: the form that works on every tier.
     ///
     /// ```froglet
-    /// log.at(Level.Info).field("files", 120).field("folder", "src").write("scan done");
+    /// import canon.log.{Level, LogFormat, Logger, Entry};
+    ///
+    /// var log = Logger(Level.Info).toMemory(LogFormat.Json).fixedClock(0);
+    /// log.at(Level.Warn).field("files", 120).field("folder", "src").field("done", true).write("scan done");
+    /// print(log.memoryLines()[0]);
+    /// ```
+    ///
+    /// ```output
+    /// {"time":"1970-01-01T00:00:00.000Z","level":"warn","message":"scan done","files":120,"folder":"src","done":true}
     /// ```
     fun at(level: Level): Entry {
         return Entry(this, level);
@@ -314,8 +340,16 @@ export class Logger {
     /// Writes the line, with `fields`, when its level is enabled. VM and IL only for now: the native tier does not
     /// read a map of any value type yet; [`at`] is the form for every tier.
     ///
-    /// ```froglet
+    /// ```froglet tiers=vm,il
+    /// import canon.log.{Level, LogFormat, Logger};
+    ///
+    /// var log = Logger(Level.Info).toMemory(LogFormat.Text).fixedClock(0);
     /// log.write(Level.Info, "scan done", {"files": 120, "folder": "src"});
+    /// print(log.memoryLines()[0]);
+    /// ```
+    ///
+    /// ```output
+    /// 1970-01-01T00:00:00.000Z INFO  scan done files=120 folder=src
     /// ```
     fun write(level: Level, message: String, fields: ReadMap<String, Any?>) {
         if (levelRank(level) < this.minimum) {

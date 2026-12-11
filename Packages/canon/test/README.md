@@ -11,10 +11,22 @@ shows both values, so it works under `frog test` (files ending in `_test.flet`, 
 - `Suite(name).test(name, body).runAndExit()`.
 
 ```froglet
-import canon.test.{expectEqual, expectOk};
+import canon.test.{expectEqual, expectOk, expectErr, expectNear, expectThrows, FAILURE_CODE};
 import canon.text.{parseInt};
 
 fun testParse() {
     expectEqual(expectOk(parseInt("42")), 42);
+    expectErr(parseInt("forty-two"));
+    expectNear(0.1 + 0.2, 0.3, 0.000001);
 }
+
+testParse();
+print("testParse passed");
+Error wrong = expectThrows(fun() { expectEqual(expectOk(parseInt("41")), 42, "the answer"); }, FAILURE_CODE);
+print(wrong.message);
+```
+
+```output
+testParse passed
+the answer: expected 42, got 41
 ```

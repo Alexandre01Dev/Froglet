@@ -10,16 +10,29 @@
 ///   ([`KeyExchange`]).
 ///
 /// ```froglet
-/// import canon.crypto.{sha256, hex, seal, open, Cipher, newKey, CryptoError};
+/// import canon.crypto.{sha256, hex, seal, open, Cipher, newKey, CryptoError, describeError};
 ///
-/// print(hex(sha256(toUtf8("abc"))));   // ba7816bf…
+/// print(hex(sha256(toUtf8("abc"))));
 ///
 /// fun roundTrip(): Result<String, CryptoError> {
 ///     List<UInt8> key = newKey(32)?;
 ///     List<UInt8> nonce = newKey(12)?;
 ///     List<UInt8> box = seal(Cipher.ChaCha20Poly1305, key, nonce, toUtf8("ribbit"), toUtf8(""))?;
-///     return Ok(fromUtf8(open(Cipher.ChaCha20Poly1305, key, nonce, box, toUtf8(""))?));
+///     print(box.length);   // the text and a 16-byte tag
+///     List<UInt8> opened = open(Cipher.ChaCha20Poly1305, key, nonce, box, toUtf8(""))?;
+///     return Ok(fromUtf8(opened));
 /// }
+///
+/// match (roundTrip()) {
+///     Ok(text) => print(text),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+/// 22
+/// ribbit
 /// ```
 ///
 /// SHA-1 is broken for collisions: it is here for the protocols that require it (the WebSocket handshake, Git).

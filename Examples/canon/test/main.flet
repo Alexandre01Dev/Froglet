@@ -1,0 +1,96 @@
+/// Tests of a small pond module, written with canon.test's assertions: values, lists, results, errors, floats and a
+/// snapshot kept in a file. One test fails on purpose, to show the message an assertion gives.
+///
+/// A test program hands the tests to a Suite — `Suite("pond").test("counts", testCounts).runAndExit()` — which runs
+/// each, prints `ok …` or `FAIL …: why` and a total on the standard output, and exits with 1 when one failed. This
+/// example runs them the way a Suite does, with print, so that its output can be shown below on every tier.
+
+import canon.test.{FAILURE_CODE, Snapshots, expect, expectEqual, expectStringsEqual, expectOk, expectErr, expectNear,
+    expectNull, expectNotNull, expectContains, expectThrows, fail};
+import canon.text.{split, parseInt, TextError};
+import canon.fs.{createTempDir, removeAll};
+import canon.path.{join};
+
+// ------------------------------------------------------------------------------------------ the module tested
+
+fun census(line: String): Result<Int, TextError> {
+    Int total = 0;
+    for (part in split(line, ",")) {
+        Int count = parseInt(part.trim())?;
+        total = total + count;
+    }
+    return Ok(total);
+}
+
+fun average(counts: List<Int>): Float {
+    Int total = 0;
+    for (count in counts) {
+        total = total + count;
+    }
+    return Float(total) / Float(counts.length);
+}
+
+// ------------------------------------------------------------------------------------------------- the tests
+
+fun testCensus() {
+    expectEqual(expectOk(census("12, 30,0")), 42);
+    expectErr(census("12, lots"));
+}
+
+fun testSplit() {
+    List<String> expected = ["lily", "reed", ""];
+    expectStringsEqual(split("lily,reed,", ","), expected);
+}
+
+fun testAverage() {
+    List<Int> counts = [1, 2, 2];
+    expectNear(average(counts), 1.6667, 0.001);
+}
+
+fun testErrors() {
+    Error error = expectThrows(fun() { fail("no frogs"); }, FAILURE_CODE);
+    expectContains(error.message, "no frogs");
+    String? nothing = null;
+    expectNull(nothing);
+    expect(expectNotNull("Pipa").length == 4, "a name of four letters");
+}
+
+fun testOnPurpose() {
+    expectEqual(expectOk(census("1, 2")), 4, "the census of the small pond");
+}
+
+fun run(name: String, body: fun(): Void): Bool {
+    try {
+        body();
+        print("ok    pond › " + name);
+        return true;
+    }
+    catch (error: Error) {
+        print("FAIL  pond › " + name + ": " + (if (error.code == FAILURE_CODE) error.message else error.code + ": " + error.message));
+        return false;
+    }
+}
+
+fun main() {
+    Int failed = 0;
+    List<String> names = ["census", "split", "average", "errors", "on purpose"];
+    List<fun(): Void> tests = [testCensus, testSplit, testAverage, testErrors, testOnPurpose];
+    for (i in 0..tests.length) {
+        if (!run(names[i], tests[i])) {
+            failed = failed + 1;
+        }
+    }
+    print("${failed} of ${tests.length} failed");
+
+    // A snapshot: recorded the first time, compared afterwards; a change names the first line that differs.
+    match (createTempDir("pond-snapshots")) {
+        Ok(folder) => {
+            var snapshots = Snapshots(join(folder, "snaps"));
+            snapshots.check("report", "lily: 12\nreed: 30\n");
+            Bool same = run("snapshot again", fun() { snapshots.check("report", "lily: 12\nreed: 30\n"); });
+            Bool changed = run("snapshot changed", fun() { snapshots.check("report", "lily: 12\nreed: 31\n"); });
+            removeAll(folder);
+        },
+        Err(error) => print("no temporary folder")
+    }
+}

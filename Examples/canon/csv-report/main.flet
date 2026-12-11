@@ -1,0 +1,108 @@
+/// csv-report — Froglet Canon end to end: reads a CSV file of frog sightings, keeps the rows of one species seen at
+/// least a given number of times, writes them as a JSON file, compresses that file with gzip, then reads the archive
+/// back and checks it holds the same JSON.
+///
+///     frog run -- <sightings.csv> <species> <minimum> <out-folder>
+
+import canon.data.{Value, DataError, describeError};
+import canon.data.csv.{Table, parseWithHeader};
+include canon.data.json as json;
+import canon.fs.{File, FsError};
+include canon.fs as fs;
+import canon.compress.{gzip, gunzip, CompressError};
+include canon.compress as compress;
+import canon.path.{join, fileName, withExtension};
+import canon.text.{parseIntOrNull};
+import canon.process.{args, exit, writeErrLine};
+
+// Each module has its own error type; this program reports them all as text.
+fun textOf(result: Result<String, FsError>): Result<String, String> {
+    return match (result) {
+        Ok(value) => Ok(value),
+        Err(error) => Err(fs.describeError(error))
+    };
+}
+
+fun bytesOf(result: Result<List<UInt8>, FsError>): Result<List<UInt8>, String> {
+    return match (result) {
+        Ok(value) => Ok(value),
+        Err(error) => Err(fs.describeError(error))
+    };
+}
+
+fun written(result: Result<Void, FsError>): Result<Bool, String> {
+    return match (result) {
+        Ok(_) => Ok(true),
+        Err(error) => Err(fs.describeError(error))
+    };
+}
+
+fun tableOf(result: Result<Table, DataError>): Result<Table, String> {
+    return match (result) {
+        Ok(value) => Ok(value),
+        Err(error) => Err(describeError(error))
+    };
+}
+
+fun unpacked(result: Result<List<UInt8>, CompressError>): Result<List<UInt8>, String> {
+    return match (result) {
+        Ok(value) => Ok(value),
+        Err(error) => Err(compress.describeError(error))
+    };
+}
+
+/// The sightings of `species` counted at least `minimum` times, as a JSON array of objects.
+fun filter(table: Table, species: String, minimum: Int): Value {
+    var kept = Value.array();
+    for (row in 0..table.length()) {
+        Int count = parseIntOrNull(table.get(row, "count") ?? "") ?? 0;
+        if ((table.get(row, "species") ?? "") == species && count >= minimum) {
+            var sighting = Value.object();
+            sighting.set("pond", Value.ofString(table.get(row, "pond") ?? ""));
+            sighting.set("date", Value.ofString(table.get(row, "date") ?? ""));
+            sighting.set("count", Value.ofInt(count));
+            kept.add(sighting);
+        }
+    }
+    return kept;
+}
+
+fun run(input: String, species: String, minimum: Int, folder: String): Result<Int, String> {
+    String csvText = textOf(File.readText(input))?;
+    Table rows = tableOf(parseWithHeader(csvText))?;
+    Value kept = filter(rows, species, minimum);
+    print("read", rows.length(), "sightings from", fileName(input) + ";", "kept", kept.length(), "of", species, ">=", minimum);
+    String report = json.pretty(kept);
+    String jsonPath = join(folder, species + ".json");
+    String gzPath = withExtension(jsonPath, "json.gz");
+    List<UInt8> plain = toUtf8(report);
+    List<UInt8> packed = gzip(plain, 9);
+    Bool done = written(File.writeText(jsonPath, report))?;
+    done = written(File.writeBytes(gzPath, packed))?;
+    print("wrote", fileName(jsonPath), plain.length, "bytes and", fileName(gzPath), "smaller:", packed.length < plain.length);
+    List<UInt8> again = bytesOf(File.readBytes(gzPath))?;
+    List<UInt8> back = unpacked(gunzip(again, 1048576))?;
+    print("the archive holds the same JSON:", fromUtf8(back) == report);
+    print(report);
+    return Ok(kept.length());
+}
+
+fun main() {
+    List<String> words = args();
+    if (words.length != 4) {
+        writeErrLine("usage: csv-report <sightings.csv> <species> <minimum> <out-folder>");
+        exit(2);
+    }
+    match (run(words[0], words[1], parseIntOrNull(words[2]) ?? 1, words[3])) {
+        Ok(count) => {
+            if (count == 0) {
+                writeErrLine("nothing kept");
+                exit(1);
+            }
+        },
+        Err(why) => {
+            writeErrLine("csv-report: " + why);
+            exit(1);
+        }
+    }
+}

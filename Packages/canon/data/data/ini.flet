@@ -7,11 +7,30 @@
 ///
 /// ```froglet
 /// include canon.data.ini as ini;
+/// import canon.data.{Value, describeError};
 ///
-/// match (ini.parse("name = frog\n[server]\nport = 8080\n")) {
-///     Ok(value) => print(value.find("server.port")?.asString() ?? ""),   // 8080
+/// match (ini.parse("; the pond\nname = frog\n[server]\nport: 8080\nhost = 127.0.0.1\n")) {
+///     Ok(value) => {
+///         print(value.find("server.port")?.asString() ?? "", value.get("name")?.asString() ?? "");
+///         print(ini.format(value));
+///     },
 ///     Err(error) => print(describeError(error))
 /// }
+/// match (ini.parse("[server\nport = 1\n")) {
+///     Ok(value) => print(value.toString()),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 8080 frog
+/// name = frog
+///
+/// [server]
+/// port = 8080
+/// host = 127.0.0.1
+///
+/// 1:1: expected a section name in '[' and ']'
 /// ```
 
 import canon.data.{Value, Kind, DataError};

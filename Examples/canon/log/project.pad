@@ -1,0 +1,14 @@
+// project.pad — the canon.log example of Froglet Canon: a job logged as text and as JSON lines, with levels and fields.
+project pond.log {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a job logged as text and as JSON lines, with levels and fields"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.log        = "^0.1.0"
+    }
+}

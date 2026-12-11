@@ -9,7 +9,7 @@ import canon.cli.{Cli, Matches, describeError, isHelp};
 import canon.fs.{File, Dir, FsError, FileKind, stat};
 include canon.fs as fs;
 import canon.path.{extension, fileName, join};
-import canon.process.{args, exit, writeOut, writeErrLine, monotonicNanos};
+import canon.process.{args, exit, writeErrLine, monotonicNanos};
 import canon.log.{Logger, Entry, Level, LogFormat, jsonString};
 import canon.text.{StringBuilder, padStart, padEnd, compare};
 
@@ -246,20 +246,26 @@ fun run(found: Matches): Int {
         }
     }
     List<Tally> rows = sorted(count);
-    // writeOut rather than print: exit() follows, and natively print waits in a C buffer exit() does not flush.
-    writeOut((if (found.flag("json")) json(rows, folder) else table(rows, top)) + "\n");
+    print(if (found.flag("json")) json(rows, folder) else table(rows, top));
     Int millis = (monotonicNanos() - started) / 1000000;
     log.at(Level.Info).field("extensions", rows.length).field("binary", count.binary).field("unreadable", count.unreadable).field("ms", millis).write("done");
     return if (count.unreadable > 0) 1 else 0;
 }
 
+/// Calls exit() only on a failure: returning from main exits with 0 once the output is flushed (natively, print
+/// waits in a C buffer that exit() does not flush, so a failure's message goes to the standard error).
 fun main() {
     match (command().parse(args())) {
-        Ok(found) => { exit(run(found)); },
+        Ok(found) => {
+            Int code = run(found);
+            if (code != 0) {
+                exit(code);
+            }
+        },
         Err(error) => {
             if (isHelp(error)) {
-                writeOut(describeError(error) + "\n");
-                exit(0);
+                print(describeError(error));
+                return;
             }
             writeErrLine("lines: " + describeError(error));
             writeErrLine(command().usage());

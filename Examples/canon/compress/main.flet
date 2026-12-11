@@ -1,0 +1,66 @@
+/// Notes packed into a zip archive in memory, then the archive read back: its entries listed, extracted with their
+/// CRC checked, and an entry that would escape its folder refused. Then the same notes through gzip, zlib and zstd.
+
+import canon.compress.{CompressError, gzip, gunzip, zlibCompress, zlibDecompress, zstdCompress, zstdDecompress,
+    crc32, describeError};
+import canon.compress.zip.{ZipArchive, ZipWriter, ZipEntry, safePath};
+import canon.text.{repeat};
+
+fun notes(): Map<String, String> {
+    Map<String, String> files = {
+        "pond/frogs.txt": repeat("Pipa, Kassina, Hyla\n", 40),
+        "pond/flies.csv": "day,flies\nmonday,12\ntuesday,30\n",
+        "README.md": "# The pond\n"
+    };
+    return files;
+}
+
+fun pack(): Result<List<UInt8>, CompressError> {
+    var writer = ZipWriter();
+    writer.setTime(2024, 12, 10, 9, 30, 0);
+    for (name, text in notes()) {
+        Bool added = writer.add(name, toUtf8(text))?;
+    }
+    return Ok(writer.finish());
+}
+
+fun unpack(archive: List<UInt8>): Result<Int, CompressError> {
+    ZipArchive read = ZipArchive.read(archive)?;
+    Int total = 0;
+    for (index in 0..read.entries.length) {
+        ZipEntry entry = read.entries[index];
+        List<UInt8> bytes = read.extract(index)?;
+        total = total + bytes.length;
+        print(entry.name, entry.size, entry.compressedSize < entry.size, entry.modified());
+    }
+    return Ok(total);
+}
+
+fun formats(text: String): Result<String, CompressError> {
+    List<UInt8> data = toUtf8(text);
+    List<UInt8> gz = gzip(data, 9);
+    List<UInt8> z = zlibCompress(data, 6);
+    List<UInt8> zs = zstdCompress(data, 3)?;
+    List<UInt8> fromGzip = gunzip(gz, 1048576)?;
+    List<UInt8> fromZlib = zlibDecompress(z, 1048576)?;
+    List<UInt8> fromZstd = zstdDecompress(zs, 1048576)?;
+    Bool same = fromUtf8(fromGzip) == text && fromUtf8(fromZlib) == text && fromUtf8(fromZstd) == text;
+    return Ok("${data.length} bytes; all smaller: ${gz.length < 100 && z.length < 100 && zs.length < 100}; round trips: ${same}");
+}
+
+fun archive(): Result<Int, CompressError> {
+    List<UInt8> bytes = pack()?;
+    print("zip:", fromUtf8(bytes[0:2]));
+    return unpack(bytes);
+}
+
+fun main() {
+    print(archive());
+    print(safePath("../outside.txt"), safePath("/etc/passwd"), safePath("pond/ok.txt"));
+    print(formats(notes().get("pond/frogs.txt") ?? ""));
+    print("crc32:", crc32(toUtf8("ribbit")));
+    match (gunzip(toUtf8("not gzip at all"), 1024)) {
+        Ok(bytes) => print(bytes.length),
+        Err(error) => print(describeError(error))
+    }
+}

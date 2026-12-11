@@ -1,0 +1,3 @@
+{
+  "args": ["--top", "2", "--skip", "skipme", "{work}/sample"]
+}

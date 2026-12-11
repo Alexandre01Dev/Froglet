@@ -1,0 +1,40 @@
+/// One pond report in three locales: the plural of "frog", a number, a share, a list of names, a date and a time,
+/// each the way that language writes it.
+
+import canon.i18n.{Locale, I18nError, DateStyle, categoryName, describeError};
+import canon.time.{Date, TimeOfDay};
+import canon.math.decimal.{Decimal};
+include canon.math.decimal as dec;
+
+fun message(tag: String): String {
+    return if (tag == "fr") "{count, plural, =0 {aucune grenouille} one {# grenouille} other {# grenouilles}} dans {pond}"
+        else if (tag == "ru") "{count, plural, one {# лягушка} few {# лягушки} many {# лягушек} other {# лягушки}}: {pond}"
+        else "{count, plural, =0 {no frogs} one {# frog} other {# frogs}} in the {pond}";
+}
+
+fun report(tag: String): Result<Bool, I18nError> {
+    Locale locale = Locale.of(tag)?;
+    print("[" + tag + "]");
+    for (count in ["0", "1", "3", "1500"]) {
+        Map<String, String> values = {"count": count, "pond": "lily"};
+        String line = locale.format(message(tag), values)?;
+        print("  " + line);
+    }
+    print("  " + locale.formatDecimal(dec.parseOrZero("1234567.891"), 2, 2), "|", locale.formatPercent(dec.parseOrZero("0.256")), "|", categoryName(locale.ordinal(3)));
+    print("  " + locale.formatList(["Pipa", "Kassina", "Hyla"]));
+    print("  " + locale.formatDateTime(Date(2024, 12, 10), TimeOfDay(21, 5, 0, 0), DateStyle.Medium, DateStyle.Short));
+    return Ok(true);
+}
+
+fun main() {
+    for (tag in ["en", "fr", "ru"]) {
+        match (report(tag)) {
+            Ok(_) => {},
+            Err(error) => print(tag + ":", describeError(error))
+        }
+    }
+    match (Locale.of("de")) {
+        Ok(_) => print("German?"),
+        Err(error) => print(describeError(error))
+    }
+}
