@@ -15,8 +15,14 @@ export enum PathStyle { Posix, Windows }
 
 /// The style of the system the program runs on, decided when the program is compiled for it.
 ///
-/// ```froglet
-/// print(nativeStyle() == PathStyle.Windows || nativeStyle() == PathStyle.Posix);   // true
+/// ```froglet run
+/// import canon.path.{PathStyle, nativeStyle};
+///
+/// print(nativeStyle() == PathStyle.Windows || nativeStyle() == PathStyle.Posix);
+/// ```
+///
+/// ```output
+/// true
 /// ```
 export fun nativeStyle(): PathStyle {
     return when platform {
@@ -75,8 +81,14 @@ fun rootLength(bytes: List<UInt8>, style: PathStyle): Int {
 
 /// The root of `path` as written, its separators made the style's own; `""` for a relative path.
 ///
-/// ```froglet
-/// print(root("/usr/bin", PathStyle.Posix), root("C:/x", PathStyle.Windows), root("a/b", PathStyle.Posix) == "");   // / C:\ true
+/// ```froglet run
+/// import canon.path.{PathStyle, root};
+///
+/// print(root("/usr/bin", PathStyle.Posix), root("C:/x", PathStyle.Windows), root("a/b", PathStyle.Posix) == "");
+/// ```
+///
+/// ```output
+/// / C:\ true
 /// ```
 export fun root(path: String, style: PathStyle? = null): String {
     PathStyle chosen = styleOf(style);
@@ -95,8 +107,14 @@ fun withSeparators(text: String, style: PathStyle): String {
 /// Whether `path` does not depend on the current folder. On Windows a drive without a separator (`C:x`) and a
 /// root without a drive (`\x`) are relative to something, so they are not absolute.
 ///
-/// ```froglet
-/// print(isAbsolute("/a", PathStyle.Posix), isAbsolute("C:\\a", PathStyle.Windows), isAbsolute("\\a", PathStyle.Windows));   // true true false
+/// ```froglet run
+/// import canon.path.{PathStyle, isAbsolute};
+///
+/// print(isAbsolute("/a", PathStyle.Posix), isAbsolute("C:\\a", PathStyle.Windows), isAbsolute("\\a", PathStyle.Windows));
+/// ```
+///
+/// ```output
+/// true true false
 /// ```
 export fun isAbsolute(path: String, style: PathStyle? = null): Bool {
     PathStyle chosen = styleOf(style);
@@ -134,9 +152,16 @@ export fun segments(path: String, style: PathStyle? = null): List<String> {
 /// relative path stays, one at the root is dropped), repeated separators made one, the style's separator
 /// written, and no trailing separator. An empty result is `.`.
 ///
-/// ```froglet
-/// print(normalize("a/./b/../c//d/", PathStyle.Posix), normalize("../x/..", PathStyle.Posix), normalize("/..", PathStyle.Posix));   // a/c/d .. /
-/// print(normalize("C:/a/../b", PathStyle.Windows));   // C:\b
+/// ```froglet run
+/// import canon.path.{PathStyle, normalize};
+///
+/// print(normalize("a/./b/../c//d/", PathStyle.Posix), normalize("../x/..", PathStyle.Posix), normalize("/..", PathStyle.Posix));
+/// print(normalize("C:/a/../b", PathStyle.Windows));
+/// ```
+///
+/// ```output
+/// a/c/d .. /
+/// C:\b
 /// ```
 export fun normalize(path: String, style: PathStyle? = null): String {
     PathStyle chosen = styleOf(style);
@@ -171,8 +196,14 @@ export fun normalize(path: String, style: PathStyle? = null): String {
 /// `base` then `part`, with one separator between; a `part` with a root (absolute, or with a drive on Windows)
 /// replaces `base`. Nothing is normalized: [`normalize`] does that.
 ///
-/// ```froglet
-/// print(join("a/b", "c.txt", PathStyle.Posix), join("a/", "/etc", PathStyle.Posix), join("C:\\x", "y", PathStyle.Windows));   // a/b/c.txt /etc C:\x\y
+/// ```froglet run
+/// import canon.path.{PathStyle, join};
+///
+/// print(join("a/b", "c.txt", PathStyle.Posix), join("a/", "/etc", PathStyle.Posix), join("C:\\x", "y", PathStyle.Windows));
+/// ```
+///
+/// ```output
+/// a/b/c.txt /etc C:\x\y
 /// ```
 export fun join(base: String, part: String, style: PathStyle? = null): String {
     PathStyle chosen = styleOf(style);
@@ -197,8 +228,14 @@ export fun join(base: String, part: String, style: PathStyle? = null): String {
 
 /// Every part joined in turn with [`join`].
 ///
-/// ```froglet
-/// print(joinAll(["a", "b", "c"], PathStyle.Posix));   // a/b/c
+/// ```froglet run
+/// import canon.path.{PathStyle, joinAll};
+///
+/// print(joinAll(["a", "b", "c"], PathStyle.Posix));
+/// ```
+///
+/// ```output
+/// a/b/c
 /// ```
 export fun joinAll(parts: List<String>, style: PathStyle? = null): String {
     String result = "";
@@ -233,8 +270,14 @@ fun trimTrailing(bytes: List<UInt8>, style: PathStyle): List<UInt8> {
 
 /// The last segment: the file's or folder's own name; `""` for a root or an empty path.
 ///
-/// ```froglet
-/// print(fileName("a/b/c.txt", PathStyle.Posix), fileName("a/b/", PathStyle.Posix), fileName("C:\\x\\y.flet", PathStyle.Windows));   // c.txt b y.flet
+/// ```froglet run
+/// import canon.path.{PathStyle, fileName};
+///
+/// print(fileName("a/b/c.txt", PathStyle.Posix), fileName("a/b/", PathStyle.Posix), fileName("C:\\x\\y.flet", PathStyle.Windows));
+/// ```
+///
+/// ```output
+/// c.txt b y.flet
 /// ```
 export fun fileName(path: String, style: PathStyle? = null): String {
     PathStyle chosen = styleOf(style);
@@ -244,8 +287,14 @@ export fun fileName(path: String, style: PathStyle? = null): String {
 
 /// The path without its last segment, or `null` when there is none (a root, a single name, an empty path).
 ///
-/// ```froglet
-/// print(parent("a/b/c", PathStyle.Posix), parent("/a", PathStyle.Posix), parent("a", PathStyle.Posix) ?? "none");   // a/b / none
+/// ```froglet run
+/// import canon.path.{PathStyle, parent};
+///
+/// print(parent("a/b/c", PathStyle.Posix) ?? "none", parent("/a", PathStyle.Posix) ?? "none", parent("a", PathStyle.Posix) ?? "none");
+/// ```
+///
+/// ```output
+/// a/b / none
 /// ```
 export fun parent(path: String, style: PathStyle? = null): String? {
     PathStyle chosen = styleOf(style);
@@ -268,8 +317,14 @@ export fun parent(path: String, style: PathStyle? = null): String? {
 /// The extension of the file name, without its dot: `""` when it has none, and for a name that only starts with
 /// a dot (`.gitignore`).
 ///
-/// ```froglet
-/// print(extension("a/b.tar.gz", PathStyle.Posix), extension(".gitignore", PathStyle.Posix) == "", extension("Makefile", PathStyle.Posix) == "");   // gz true true
+/// ```froglet run
+/// import canon.path.{PathStyle, extension};
+///
+/// print(extension("a/b.tar.gz", PathStyle.Posix), extension(".gitignore", PathStyle.Posix) == "", extension("Makefile", PathStyle.Posix) == "");
+/// ```
+///
+/// ```output
+/// gz true true
 /// ```
 export fun extension(path: String, style: PathStyle? = null): String {
     List<UInt8> name = toUtf8(fileName(path, style));
@@ -285,8 +340,14 @@ export fun extension(path: String, style: PathStyle? = null): String {
 
 /// The file name without its extension.
 ///
-/// ```froglet
-/// print(stem("a/b.tar.gz", PathStyle.Posix), stem(".gitignore", PathStyle.Posix));   // b.tar .gitignore
+/// ```froglet run
+/// import canon.path.{PathStyle, stem};
+///
+/// print(stem("a/b.tar.gz", PathStyle.Posix), stem(".gitignore", PathStyle.Posix));
+/// ```
+///
+/// ```output
+/// b.tar .gitignore
 /// ```
 export fun stem(path: String, style: PathStyle? = null): String {
     String name = fileName(path, style);
@@ -299,8 +360,14 @@ export fun stem(path: String, style: PathStyle? = null): String {
 
 /// `path` with its extension replaced by `ext` (given without its dot; `""` removes it).
 ///
-/// ```froglet
-/// print(withExtension("a/b.txt", "md", PathStyle.Posix), withExtension("a/b", "flet", PathStyle.Posix));   // a/b.md a/b.flet
+/// ```froglet run
+/// import canon.path.{PathStyle, withExtension};
+///
+/// print(withExtension("a/b.txt", "md", PathStyle.Posix), withExtension("a/b", "flet", PathStyle.Posix));
+/// ```
+///
+/// ```output
+/// a/b.md a/b.flet
 /// ```
 export fun withExtension(path: String, ext: String, style: PathStyle? = null): String {
     String current = extension(path, style);
@@ -323,8 +390,15 @@ fun sameSegment(left: String, right: String, style: PathStyle): Bool {
 /// no relative path exists (one is absolute and not the other, different drives). Both relative paths are taken
 /// from the same folder.
 ///
-/// ```froglet
-/// print(relativeTo("/a/b/c/d", "/a/b", PathStyle.Posix), relativeTo("/a/x", "/a/b/c", PathStyle.Posix), relativeTo("/a", "/a", PathStyle.Posix));   // c/d ../../x .
+/// ```froglet run
+/// import canon.path.{PathStyle, relativeTo};
+///
+/// print(relativeTo("/a/b/c/d", "/a/b", PathStyle.Posix) ?? "-", relativeTo("/a/x", "/a/b/c", PathStyle.Posix) ?? "-",
+///     relativeTo("/a", "/a", PathStyle.Posix) ?? "-", relativeTo("a", "/a", PathStyle.Posix) ?? "-");
+/// ```
+///
+/// ```output
+/// c/d ../../x . -
 /// ```
 export fun relativeTo(path: String, base: String, style: PathStyle? = null): String? {
     PathStyle chosen = styleOf(style);
@@ -362,8 +436,14 @@ export fun relativeTo(path: String, base: String, style: PathStyle? = null): Str
 /// `path` with POSIX separators, as a URL, a glob or a portable manifest writes it: `\` becomes `/` for a Windows
 /// path, nothing changes for a POSIX one.
 ///
-/// ```froglet
-/// print(toPortable("a\\b\\c", PathStyle.Windows));   // a/b/c
+/// ```froglet run
+/// import canon.path.{PathStyle, toPortable};
+///
+/// print(toPortable("a\\b\\c", PathStyle.Windows));
+/// ```
+///
+/// ```output
+/// a/b/c
 /// ```
 export fun toPortable(path: String, style: PathStyle? = null): String {
     if (styleOf(style) == PathStyle.Windows) {

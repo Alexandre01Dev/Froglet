@@ -1,0 +1,15 @@
+// project.pad — the canon.cli example of Froglet Canon: a command with sub-commands, parsed from three command lines.
+project pond.cli {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a command with sub-commands, parsed from three command lines"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.cli        = "^0.1.0"
+        canon.text       = "^0.1.0"
+    }
+}

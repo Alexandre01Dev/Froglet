@@ -1,0 +1,18 @@
+// project.pad — csv-report, Froglet Canon end to end: a CSV file read, filtered, written as JSON and compressed.
+project pond.report {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a CSV file read, filtered, written as JSON and compressed: Canon end to end"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.data       = "^0.1.0"
+        canon.fs         = "^0.1.0"
+        canon.compress   = "^0.1.0"
+        canon.path       = "^0.1.0"
+        canon.text       = "^0.1.0"
+    }
+}

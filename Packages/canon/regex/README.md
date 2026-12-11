@@ -5,16 +5,27 @@ virtual machine, which follows every way the pattern can match at once. A search
 length of the text times the size of the pattern, so no input can make it run for ages (no ReDoS):
 `(a+)+$` against thirty `a` and a `!` answers at once.
 
-```froglet
-import canon.regex.{Regex, describeError};
+```froglet run
+import canon.regex.{Regex, Match, describeError, escape, compileOrNull};
 
-match (Regex.compile("(?<year>\d{4})-(?<month>\d{2})", "")) {
+match (Regex.compile("(?<year>\\d{4})-(?<month>\\d{2})", "")) {
     Ok(date) => {
-        print(date.find("paid 2025-01", 0)?.named("month") ?? "");   // 01
-        print(date.replace("2024-12", "\${month}/\${year}"));        // 12/2024
+        Match? found = date.find("paid 2025-01", 0);
+        print(found?.named("month") ?? "");
+        print(date.replace("2024-12", "\${month}/\${year}"));
     }
     Err(error) => print(describeError(error))
 }
+List<String> none = [];
+print(compileOrNull("\\s*[,;]\\s*")?.split("frog , toad;newt") ?? none);
+print(compileOrNull("^KASSINA$", "i")?.isMatch("kassina") ?? false, escape("1+1=2?"));
+```
+
+```output
+01
+12/2024
+[frog, toad, newt]
+true 1\+1=2\?
 ```
 
 - Syntax: `.`, classes `[a-z]` `[^…]`, `\d \w \s` and their capitals, `\b \B`, `^ $ \A \z`, `* + ? {n} {n,} {n,m}`

@@ -31,7 +31,13 @@ export enum ProcessError {
 /// The text of a [`ProcessError`], for a person.
 ///
 /// ```froglet
-/// print(describeError(ProcessError.NotFound("frogz")));   // frogz: program not found
+/// import canon.process.{ProcessError, describeError};
+///
+/// print(describeError(ProcessError.NotFound("frogz")));
+/// ```
+///
+/// ```output
+/// frogz: program not found
 /// ```
 export fun describeError(error: ProcessError): String {
     return match (error) {
@@ -60,7 +66,14 @@ fun failure(what: String): ProcessError {
 /// words after `--` (`frog run tool.flet -- --verbose src`); natively, the binary's own arguments.
 ///
 /// ```froglet
-/// print(args());   // [--verbose, src]
+/// import canon.process.{args};
+///
+/// // Started as `frog run tool.flet -- --verbose src`, this prints [--verbose, src]; this example is given none.
+/// print(args());
+/// ```
+///
+/// ```output
+/// []
 /// ```
 export fun args(): List<String> {
     Buffer? words = fsys_args();
@@ -94,7 +107,20 @@ export fun executablePath(): String? {
 /// The value of the environment variable, or `null` when it is not set.
 ///
 /// ```froglet
-/// print(env("HOME") ?? env("USERPROFILE") ?? "no home");
+/// import canon.process.{env, setEnv};
+///
+/// // A home folder is HOME on Linux and macOS, USERPROFILE on Windows.
+/// print((env("HOME") ?? env("USERPROFILE") ?? "").length > 0);
+/// setEnv("POND_DEPTH", "3");
+/// print(env("POND_DEPTH") ?? "unset", env("POND_NOWHERE") ?? "unset");
+/// setEnv("POND_DEPTH", null);
+/// print(env("POND_DEPTH") ?? "unset");
+/// ```
+///
+/// ```output
+/// true
+/// 3 unset
+/// unset
 /// ```
 export fun env(name: String): String? {
     if (name.length == 0 || holdsNul(name)) {
@@ -183,7 +209,15 @@ export fun writeErr(text: String): Result<Void, ProcessError> {
 /// Writes the text and a line feed to the standard error.
 ///
 /// ```froglet
+/// import canon.process.{writeErrLine};
+///
+/// // On the standard error, so not in the output below: only what print writes is.
 /// writeErrLine("warning: no input files");
+/// print("done");
+/// ```
+///
+/// ```output
+/// done
 /// ```
 export fun writeErrLine(text: String = ""): Result<Void, ProcessError> {
     return writeStream(FSYS_STDERR, text + "\n");
@@ -285,8 +319,35 @@ export record Output {
 /// end, its outputs collected).
 ///
 /// ```froglet
-/// var result = Command("git").arg("status").arg("--short").cwd("repo").output()?;
-/// print(result.code, result.stdout);
+/// import canon.process.{Command, Output, ProcessError, describeError};
+/// import canon.path.{PathStyle, nativeStyle};
+///
+/// // A shell exists on every system: cmd on Windows, sh elsewhere.
+/// fun shell(script: String): Command {
+///     return match (nativeStyle()) {
+///         PathStyle.Windows => Command("cmd").args(["/d", "/c", script]),
+///         PathStyle.Posix => Command("sh").args(["-c", script])
+///     };
+/// }
+///
+/// fun demo(): Result<Int, ProcessError> {
+///     Output result = shell("echo ribbit").env("POND", "lily").output()?;
+///     print(result.code, result.stdout.trim());
+///     Output failed = shell("exit 3").output()?;
+///     return Ok(failed.code);
+/// }
+///
+/// print(demo());
+/// match (Command("no-such-frog-program").output()) {
+///     Ok(result) => print(result.code),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 0 ribbit
+/// Ok(3)
+/// no-such-frog-program: program not found
 /// ```
 export class Command {
     var program: String = "";
@@ -524,8 +585,20 @@ export class Child : Disposable {
 /// Runs `program` with `arguments` to its end, outputs collected ([`Command.output`]).
 ///
 /// ```froglet
-/// var result = run("git", ["--version"])?;
-/// print(result.code == 0, result.stdout.startsWith("git version"));   // true true
+/// import canon.process.{run, executablePath};
+///
+/// // The program itself, run again: on the VM and the IL tier that is the host (frog, or here the test runner),
+/// // natively the compiled program; either way a program that exists on every system.
+/// print((executablePath() ?? "").length > 0);
+/// match (run("no-such-frog-program", ["--version"])) {
+///     Ok(result) => print(result.code),
+///     Err(error) => print("not run")
+/// }
+/// ```
+///
+/// ```output
+/// true
+/// not run
 /// ```
 export fun run(program: String, arguments: List<String>? = null, input: String = ""): Result<Output, ProcessError> {
     var command = Command(program);

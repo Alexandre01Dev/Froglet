@@ -1,0 +1,6 @@
+lily   Sunday     12
+lily   Monday     15
+reed   Tuesday    30
+total 57 mean 19.00
+[{"pond":"lily","frogs":12},{"pond":"lily","frogs":15},{"pond":"reed","frogs":30}]
+reports/december.json 4efccce0647c

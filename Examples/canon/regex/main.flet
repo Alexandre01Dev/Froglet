@@ -1,0 +1,57 @@
+/// A pond keeper's log read with regular expressions: named groups pick each line apart, findAll counts sightings,
+/// replace rewrites the dates, split cuts a list, a flag ignores case — and a pattern that would make a backtracking
+/// engine run for ages answers at once.
+
+import canon.regex.{Regex, Match, RegexError, escape, compileOrNull, describeError};
+
+fun log(): String {
+    return "2024-12-09 21:40 lily: 12 frogs, 3 newts\n" +
+        "2024-12-10 05:15 reed: 30 frogs\n" +
+        "2024-12-10 22:05 Lily: 1 heron (!)\n";
+}
+
+fun read(): Result<Int, RegexError> {
+    Regex line = Regex.compile("^(?<date>\\d{4}-\\d{2}-\\d{2}) (?<time>\\d{2}:\\d{2}) (?<pond>\\w+): (?<rest>.*)$", "m")?;
+    for (found in line.findAll(log())) {
+        print(found.named("pond") ?? "?", "at", found.named("time") ?? "?", "on", found.named("date") ?? "?", "->", found.named("rest") ?? "");
+    }
+    Regex counts = Regex.compile("(\\d+) (frog|newt|heron)s?", "")?;
+    Int frogs = 0;
+    for (found in counts.findAll(log())) {
+        if ((found.group(2) ?? "") == "frog") {
+            frogs = frogs + (parseCount(found.group(1) ?? "0"));
+        }
+    }
+    print("frogs seen:", frogs);
+    Regex dates = Regex.compile("(?<y>\\d{4})-(?<m>\\d{2})-(?<d>\\d{2})", "")?;
+    print(dates.replaceFirst(log(), "\${d}/\${m}/\${y}").substring(0, 16));
+    Regex lily = Regex.compile("\\blily\\b", "i")?;
+    print("lily lines:", lily.findAll(log()).length);
+    Regex comma = Regex.compile("\\s*[,;]\\s*", "")?;
+    print(comma.split("Pipa, Kassina;Hyla ,Rana"));
+    Regex evil = Regex.compile("(a+)+$", "")?;
+    String many = "";
+    for (i in 0..5000) {
+        many = many + "a";
+    }
+    print("no ReDoS:", evil.isMatch(many + "!"));
+    return Ok(frogs);
+}
+
+/// The digits of a count as an Int.
+fun parseCount(digits: String): Int {
+    Int value = 0;
+    for (byte in toUtf8(digits)) {
+        value = value * 10 + (byte - 48);
+    }
+    return value;
+}
+
+fun main() {
+    print(read());
+    print(escape("1.5 * (2+3)?"), compileOrNull("[unclosed") == null);
+    match (Regex.compile("(?<x>a)(?<x>b)", "")) {
+        Ok(_) => print("compiled?"),
+        Err(error) => print(describeError(error))
+    }
+}

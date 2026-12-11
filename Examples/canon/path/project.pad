@@ -1,0 +1,14 @@
+// project.pad — the canon.path example of Froglet Canon: paths taken apart, joined and made relative, in POSIX and Windows styles.
+project pond.path {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "paths taken apart, joined and made relative, in POSIX and Windows styles"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.path       = "^0.1.0"
+    }
+}

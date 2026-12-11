@@ -16,8 +16,11 @@
 /// import canon.time.{DateTime, TimeSpan};
 ///
 /// DateTime meeting = time.parseDateTimeOrNull("2024-12-10T09:30:00+01:00") ?? DateTime.epoch();
-/// print(meeting.plus(TimeSpan.ofMinutes(90)), meeting.toUtc().format("EEE d MMM yyyy HH:mm"));
-/// // 2024-12-10T11:00:00+01:00 Tue 10 Dec 2024 08:30
+/// print(meeting.plus(TimeSpan.ofMinutes(90)).toString(), meeting.toUtc().format("EEE d MMM yyyy HH:mm"));
+/// ```
+///
+/// ```output
+/// 2024-12-10T11:00:00+01:00 Tue 10 Dec 2024 08:30
 /// ```
 
 import canon.sys.{fsys_wall_ms, fsys_monotonic_ns, fsys_local_offset};
@@ -109,7 +112,13 @@ export class TimeSpan {
     /// A Froglet `Duration` (`1.5s`, `250ms`), rounded to the nanosecond.
     ///
     /// ```froglet
-    /// print(TimeSpan.ofDuration(250ms));   // PT0.25S
+    /// import canon.time.{TimeSpan};
+    ///
+    /// print(TimeSpan.ofDuration(250ms));
+    /// ```
+    ///
+    /// ```output
+    /// PT0.25S
     /// ```
     static fun ofDuration(duration: Duration): TimeSpan {
         // Float(duration) is refused (FLET1216) though FLET1472 points to it; through Any it converts.
@@ -426,7 +435,13 @@ export class Date {
     /// The date, when it exists (month 1 to 12, a day the month has).
     ///
     /// ```froglet
-    /// print(Date.of(2024, 2, 29), Date.of(2023, 2, 29));   // Ok(2024-02-29) Err(OutOfRange(...))
+    /// import canon.time.{Date};
+    ///
+    /// print(Date.of(2024, 2, 29), Date.of(2023, 2, 29));
+    /// ```
+    ///
+    /// ```output
+    /// Ok(2024-02-29) Err(OutOfRange(2023-02 has no day 29))
     /// ```
     static fun of(year: Int, month: Int, day: Int): Result<Date, TimeError> {
         if (month < 1 || month > 12) {
@@ -733,7 +748,15 @@ export class DateTime {
     /// Names are English.
     ///
     /// ```froglet
-    /// print(dt.format("EEEE d MMMM yyyy 'at' h:mm a"));   // Tuesday 10 December 2024 at 9:30 AM
+    /// include canon.time as time;
+    /// import canon.time.{DateTime};
+    ///
+    /// DateTime dt = time.parseDateTimeOrNull("2024-12-10T09:30:00+01:00") ?? DateTime.epoch();
+    /// print(dt.format("EEEE d MMMM yyyy 'at' h:mm a"));
+    /// ```
+    ///
+    /// ```output
+    /// Tuesday 10 December 2024 at 9:30 AM
     /// ```
     fun format(pattern: String): String {
         List<UInt8> bytes = toUtf8(pattern);
@@ -842,7 +865,13 @@ export class DateTime {
 /// Without an offset it is UTC; a date alone is its midnight in UTC.
 ///
 /// ```froglet
-/// print(parseDateTime("2024-12-10 09:30+01:00"));   // Ok(2024-12-10T09:30:00+01:00)
+/// import canon.time.{parseDateTime};
+///
+/// print(parseDateTime("2024-12-10 09:30+01:00"));
+/// ```
+///
+/// ```output
+/// Ok(2024-12-10T09:30:00+01:00)
 /// ```
 export fun parseDateTime(text: String): Result<DateTime, TimeError> {
     Cursor cursor = Cursor(toUtf8(text));
@@ -906,9 +935,20 @@ export fun localOffset(instant: Instant): Int {
 /// Elapsed time on the monotonic clock, which never jumps: for measuring, not for telling the time.
 ///
 /// ```froglet
+/// import canon.time.{Stopwatch, TimeSpan};
+///
 /// var watch = Stopwatch.start();
-/// work();
-/// print(watch.elapsed().toMillis(), "ms");
+/// Int sum = 0;
+/// for (i in 0..100000) {
+///     sum = sum + i;
+/// }
+/// TimeSpan took = watch.elapsed();
+/// // How long differs from run to run; it is never negative.
+/// print(sum, took.toMillis() >= 0);
+/// ```
+///
+/// ```output
+/// 4999950000 true
 /// ```
 export class Stopwatch {
     var startNanos: Int = 0;

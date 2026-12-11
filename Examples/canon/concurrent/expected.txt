@@ -1,0 +1,8 @@
+all: Ok([12, 30, 18])
+first: 1 2
+settled: ok 3
+settled: failed: bog: the net tore
+two at a time: Ok([30, 10, 20])
+deep: timed out after 20ms
+retry: Ok(7)
+waited: 1500ms

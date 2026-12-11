@@ -1,0 +1,14 @@
+// project.pad — the canon.concurrent example of Froglet Canon: three slow lookups run together, the fastest kept, a flaky one retried.
+project pond.concurrent {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "three slow lookups run together, the fastest kept, a flaky one retried"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.concurrent = "^0.1.0"
+    }
+}

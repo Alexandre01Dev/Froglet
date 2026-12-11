@@ -1,0 +1,9 @@
+1. monday: 12 frogs
+2. tuesday: 30 frogs
+3. wednesday: rain
+size: 51 file: true
+Ok(3)
+renamed: false true true
+Ok([journal-1.txt, old/2024/journal.txt])
+missing: true
+removed: Ok(true) false

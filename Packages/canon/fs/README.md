@@ -11,13 +11,39 @@ path.
 - `tempDir`, `createTempFile`, `createTempDir`.
 
 ```froglet
-import canon.fs.{File, Dir};
+import canon.fs.{File, Dir, FsError, createTempDir, removeAll, describeError};
+import canon.path.{join, relativeTo, toPortable};
 
 fun countLines(folder: String): Result<Int, FsError> {
     Int total = 0;
     for (path in Dir.walk(folder, false)?) {
-        total = total + File.readLines(path)?.length;
+        List<String> lines = File.readLines(path)?;
+        print(toPortable(relativeTo(path, folder) ?? path), lines.length);
+        total = total + lines.length;
     }
     return Ok(total);
 }
+
+fun pond(): Result<Int, FsError> {
+    String folder = createTempDir("pond")?;
+    Dir.create(join(folder, "src/deep"), true)?;
+    File.writeText(join(folder, "README.md"), "# pond\n\nfrogs live here\n")?;
+    File.writeText(join(folder, "src/main.flet"), "print(1);\nprint(2);\n")?;
+    File.writeText(join(folder, "src/deep/lily.flet"), "print(3);")?;
+    Int total = countLines(folder)?;
+    removeAll(folder)?;
+    return Ok(total);
+}
+
+match (pond()) {
+    Ok(total) => print("total", total),
+    Err(error) => print(describeError(error))
+}
+```
+
+```output
+README.md 3
+src/main.flet 2
+src/deep/lily.flet 1
+total 6
 ```

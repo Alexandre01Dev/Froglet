@@ -1,0 +1,17 @@
+// project.pad — the canon.test example of Froglet Canon: a suite of tests run as a program, one of them failing on purpose.
+project pond.test {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a suite of tests run as a program, one of them failing on purpose"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.test       = "^0.1.0"
+        canon.text       = "^0.1.0"
+        canon.fs         = "^0.1.0"
+        canon.path       = "^0.1.0"
+    }
+}

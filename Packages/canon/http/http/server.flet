@@ -10,15 +10,34 @@
 /// closed. [`Server.serve`] accepts connections one after the other: one slow client holds the others up, which
 /// suits tools and tests, not a busy site (canon.concurrent will spread connections over workers).
 ///
+/// [`Server.listen`] binds an address and serves until [`Server.stop`]; [`Server.handle`] answers one request
+/// without a socket, which is how routes are tried, and how they are shown here:
+///
 /// ```froglet
-/// import canon.http.{Request, Response};
+/// import canon.http.{Request, Response, Fields};
 /// import canon.http.server.{Server};
 ///
 /// var server = Server();
 /// server.get("/frogs/{name}", fun(request: Request, response: Response): Void {
 ///     response.setText("Hello, ${request.params.get("name") ?? "frog"}!");
 /// });
-/// server.listen("127.0.0.1", 8080);
+/// server.get("/files/{*path}", fun(request: Request, response: Response): Void {
+///     response.setJson("{\"path\":\"${request.params.get("path") ?? ""}\",\"v\":\"${request.query().get("v") ?? "-"}\"}");
+/// });
+/// for (target in ["/frogs/Pipa%20pipa", "/files/a/b.txt?v=2", "/toads"]) {
+///     Response response = server.handle(Request.of("GET", target));
+///     print(response.status, response.text().trim());
+/// }
+/// Response refused = server.handle(Request.of("DELETE", "/frogs/Pipa"));
+/// print(refused.status, refused.headers.get("Allow") ?? "");
+/// // server.listen("127.0.0.1", 8080) serves the same routes to the network.
+/// ```
+///
+/// ```output
+/// 200 Hello, Pipa pipa!
+/// 200 {"path":"a/b.txt","v":"2"}
+/// 404 Not Found
+/// 405 GET, HEAD
 /// ```
 
 import canon.http.{Request, Response, Fields, Limits, HttpError, describeError, readRequest, writeResponse,

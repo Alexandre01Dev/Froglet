@@ -1,0 +1,16 @@
+// project.pad — the canon.fs example of Froglet Canon: a journal file written, appended to, read line by line, and its folder listed.
+project pond.fs {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a journal file written, appended to, read line by line, and its folder listed"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.fs         = "^0.1.0"
+        canon.path       = "^0.1.0"
+        canon.text       = "^0.1.0"
+    }
+}

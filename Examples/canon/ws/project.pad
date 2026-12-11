@@ -1,0 +1,16 @@
+// project.pad — the canon.ws example of Froglet Canon: a WebSocket echo on loopback: text, binary, ping and close.
+project pond.ws {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a WebSocket echo on loopback: text, binary, ping and close"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.ws         = "^0.1.0"
+        canon.http       = "^0.1.0"
+        canon.net        = "^0.1.0"
+    }
+}

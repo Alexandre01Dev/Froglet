@@ -1,0 +1,49 @@
+/// A pond census kept in SQLite, in memory: a schema, inserts with parameters (never text pasted into SQL), a
+/// transaction that fails and leaves nothing behind, and a report grouped by species.
+
+import canon.db.{Database, Statement, DbValue, DbError, Row, describeError};
+
+fun census(db: Database): Result<Bool, DbError> {
+    Bool made = db.executeScript("CREATE TABLE frog (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, species TEXT, jumps INTEGER);")?;
+    using var insert = db.prepare("INSERT INTO frog (name, species, jumps) VALUES (?1, ?2, ?3)")? {
+        List<String> names = ["Pipa", "Kassina", "Hyla", "Rana", "Robert'); DROP TABLE frog; --"];
+        List<String> species = ["toad", "reed frog", "tree frog", "reed frog", "unknown"];
+        List<Int> jumps = [12, 30, 25, 18, 0];
+        for (i in 0..names.length) {
+            insert.reset(true);
+            Bool bound = insert.bindAll([DbValue.text(names[i]), DbValue.text(species[i]), DbValue.integer(jumps[i])])?;
+            Bool more = insert.step()?;
+        }
+    }
+    return Ok(true);
+}
+
+fun report(): Result<Int, DbError> {
+    using var db = Database.memory()? {
+        Bool made = census(db)?;
+        print("last id:", db.lastInsertId());
+        // A transaction that breaks a rule rolls back: Pipa is not renamed, the new frog is not kept.
+        var failed = db.transaction(fun(inside: Database): Result<Bool, DbError> {
+            Int renamed = inside.execute("UPDATE frog SET name = ?1 WHERE name = ?2", [DbValue.text("Pipa II"), DbValue.text("Pipa")])?;
+            Int added = inside.execute("INSERT INTO frog (name) VALUES (?1)", [DbValue.text("Hyla")])?;
+            return Ok(true);
+        });
+        match (failed) {
+            Ok(_) => print("committed?"),
+            Err(error) => print("rolled back:", describeError(error))
+        }
+        for (row in db.query("SELECT species, COUNT(*) AS n, MAX(jumps) AS best FROM frog GROUP BY species ORDER BY n DESC, species")?) {
+            print(row.text("species"), row.integer("n"), row.integer("best"));
+        }
+        Row? pipa = db.queryOne("SELECT name, jumps FROM frog WHERE name LIKE ?1", [DbValue.text("Pip%")])?;
+        if (pipa != null) {
+            print(pipa.toString());
+        }
+        Row? count = db.queryOne("SELECT COUNT(*) AS n FROM frog")?;
+        return Ok(count?.integer("n") ?? -1);
+    }
+}
+
+fun main() {
+    print(report());
+}

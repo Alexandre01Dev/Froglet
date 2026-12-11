@@ -12,12 +12,39 @@ Pictures for Froglet programs, every codec written in Froglet. Errors are `Resul
 - `detectFormat(bytes)` names PNG, JPEG, GIF, WebP and BMP from their first bytes.
 
 ```froglet
-import canon.image.{Image, ImageError, decodePng};
+import canon.image.{Image, ImageError, decodePng, encodePng, describeError};
 
 fun firstPixel(bytes: List<UInt8>): Result<String, ImageError> {
     Image picture = decodePng(bytes)?;
     return Ok(picture.hexAt(0, 0));
 }
+
+fun gradient(): Result<List<UInt8>, ImageError> {
+    Image picture = Image.create(16, 16)?;
+    for (y in 0..16) {
+        for (x in 0..16) {
+            picture.setPixel(x, y, x * 16, y * 16, 128);
+        }
+    }
+    return Ok(encodePng(picture, 9));
+}
+
+match (gradient()) {
+    Ok(png) => {
+        List<UInt8> bytes = png;
+        print(firstPixel(bytes), bytes[1:4]);
+    }
+    Err(error) => print(describeError(error))
+}
+match (Image.create(100000, 100000)) {
+    Ok(_) => print("allocated?"),
+    Err(error) => print(describeError(error))
+}
+```
+
+```output
+Ok(#000080ff) [80, 78, 71]
+too large: 100000 × 100000 pixels, the limit is 67108864
 ```
 
 A picture larger than the limit (64 million pixels unless given) is refused from its header, before anything is

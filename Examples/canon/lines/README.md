@@ -20,3 +20,6 @@ read, 2 for a usage error.
 
 `../run-lines.sh` publishes the canon packages to a local registry, installs this project from it and runs it on
 the VM, the IL tier and natively.
+
+Tests/Froglet.Tests/CanonExampleTests.cs runs it too, with every other folder of `Examples/canon`: on the three
+tiers, over `sample/` with the arguments of `example.json`, its output compared with `expected.txt`.
