@@ -1,0 +1,18 @@
+// CCMEL's sized integer conversions (Tools/Ccmel/DECISIONS.md D12): UInt8(x) and its kin wrap as a cast does.
+print(UInt8(65));
+print(UInt8(300));
+print(UInt8(-1));
+print(Int8(200));
+print(Int8(-129));
+print(UInt16(70000));
+print(Int16(40000));
+print(UInt32(-1));
+print(Int32(3000000000));
+print(UInt8(3.9));
+List<UInt8> bytes = [];
+for (code in [72, 105, 33]) {
+    bytes.add(UInt8(code));
+}
+print(fromUtf8(bytes));
+UInt8 kept = UInt8(256 + 7);
+print(kept + 1);

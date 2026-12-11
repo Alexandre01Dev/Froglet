@@ -257,6 +257,9 @@ struct FrogletWorld {
     /* The threshold collections run at now: gc_threshold, raised while collections find little garbage when the
      * world was given none (gc_adaptive); see froglet_gc_adapt. */
     uint64_t gc_threshold_live;
+    /* How many cells the last collection's trial deletion walked (marked gray): its cost, which froglet_gc_adapt
+     * weighs against the candidates it lets in before the next one. */
+    uint64_t gc_last_walked;
     bool gc_adaptive;
     uint64_t trim_threshold;
     uint64_t freed_since_trim;
@@ -1629,6 +1632,11 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit);
  * FROGLET_GC_GROWTH_LIMIT times the world's; one that frees more brings it back, so a program that does make
  * cyclic garbage is collected as often as before. Only for a world given no threshold of its own (neither the
  * host's config nor FROGLET_GC_THRESHOLD). The self-hosted compiler's native parse of 4 files: 138 ms -> 124 ms.
+ *
+ * The threshold also follows the walk: a collection that walked W cells lets at least W / 2 candidates in before
+ * the next, whatever it freed, so the walks cost at most two cells per candidate and a program with a large live
+ * heap stays linear (FletVm running the self-hosted compiler over 1 200 functions: 87 s at the fixed ceiling of
+ * 262 144 roots, 28 s now). The buffer that takes them is at most 8 bytes per cell walked.
  */
 static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed) {
     if (!world->gc_adaptive)
@@ -1640,6 +1648,9 @@ static void froglet_gc_adapt(FrogletWorld *world, size_t offered, uint64_t freed
         if (live > ceiling)
             live = ceiling;
     }
+    /* Whatever it freed, the next collection waits for half as many candidates as this one walked cells. */
+    if (world->gc_last_walked / 2u > live)
+        live = world->gc_last_walked / 2u;
     world->gc_threshold_live = live;
     froglet_gc_threshold_now = live;
 }
@@ -1678,6 +1689,8 @@ typedef struct FrogletPass {
     FrogletWorld *world;
     /* Cells scan turned white: an upper bound on the garbage, whose room is reserved before anything is freed. */
     size_t whites;
+    /* Cells mark gray reached: the size of the walk, read by froglet_gc_adapt. */
+    size_t grays;
 } FrogletPass;
 
 static FrogletNode froglet_pop(FrogletNodes *nodes) { return nodes->items[--nodes->count]; }
@@ -1688,6 +1701,7 @@ static void froglet_gray_child(void *context, void *cell, uint8_t type) {
     (*froglet_count_of(cell))--;
     if (froglet_color(cell, type) != FROGLET_GRAY) {
         froglet_set_color(cell, type, FROGLET_GRAY);
+        pass->grays++;
         if (!froglet_nodes_push(&pass->world->work, cell, type))
             froglet_visit_children(cell, type, true, froglet_gray_child, pass);
     }
@@ -1697,6 +1711,7 @@ static void froglet_mark_gray(FrogletPass *pass, void *cell, uint8_t type) {
     if (froglet_color(cell, type) == FROGLET_GRAY)
         return;
     froglet_set_color(cell, type, FROGLET_GRAY);
+    pass->grays++;
     FrogletNodes *work = &pass->world->work;
     size_t base = work->count;
     if (!froglet_nodes_push(work, cell, type)) {
@@ -1866,7 +1881,7 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     size_t kept = world->roots.count;
     froglet_cycle_root_count = world->roots.count;
 
-    FrogletPass pass = { world, 0 };
+    FrogletPass pass = { world, 0, 0 };
     uint64_t freed = 0;
 
     /* Mark roots: a purple root with a count is traced; anything else leaves the buffer, and a black one
@@ -1953,6 +1968,7 @@ static uint64_t froglet_collect_some(FrogletWorld *world, size_t limit) {
     world->garbage.count = 0;
 
 finished:
+    world->gc_last_walked = pass.grays;
     roots.count = 0;
     world->spare = roots;
     world->work.count = 0;

@@ -1,0 +1,14 @@
+// CCMEL's `import M.a as b` and `import M.{a as b}` (Tools/Ccmel/DECISIONS.md D12).
+import modules.Geometry.area as surface;
+import modules.Geometry.{perimeter as border, Box as Cube};
+import std.max as biggest;
+
+fun area(): String {
+    return "the program's own area";
+}
+
+print(surface(3, 4));
+print(border(3, 4));
+print(Cube(2).volume());
+print(area());
+print(biggest(3, 9));

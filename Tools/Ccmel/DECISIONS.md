@@ -102,3 +102,71 @@ same files take 7 s, 12 s and 28 s, with identical output.
 
 The simplest change is the setting, in bootstrap.sh; the runtime is not changed. Raising the adaptive ceiling with
 the live heap's size (froglet_gc_adapt in Froglet/Native/froglet-rt.c) is in TODO.md.
+
+## D11. The cycle collector's threshold follows the heap it walks
+
+D10's setting is gone from bootstrap.sh: froglet_gc_adapt (Froglet/Native/froglet-rt.c) now also keeps the next
+collection waiting for half as many candidate roots as the last one walked cells, whatever it freed. A program whose
+live graph is large (CCMEL's syntax trees and symbol tables) collects less often as it grows, so the cost of a
+collection stays proportional to the work between two; a small program keeps the default threshold. The buffer this
+adds is at most 8 bytes per cell walked. The 1 200-function file of D10 takes 28 s with no setting (87 s before),
+the time FROGLET_GC_THRESHOLD=1000000 gave; the setting is still read and still wins when given.
+
+## D12. CCMEL's language: extensions the C# compiler does not have
+
+CCMEL is where the language now grows (D9's rule). The extensions live in the port (Tools/FletSelfHost), behind a
+switch, Syntax/CcmelLanguage.flet: off by default, so that the parity tests still compare the port with the C#
+compiler on one language; on in CCMEL (src/Ccmel/Compiler.flet) and in CompileDriver.runCcmelCompileList, which
+Tests/Froglet.Tests/Ccmel/CcmelLanguageTests.cs uses to compile and run Tests/Froglet.Tests/Ccmel/programs (each
+program printing its .out file). Each extension lowers to bytecode the virtual machines already run, so no runtime
+changes:
+
+- `\0` and `\u{X...}` escapes in Strings; Float literals with an exponent (`1e3`, `2.5e-3`).
+- `a ?: b`, the same operator as `a ?? b`.
+- `<`, `<=`, `>`, `>=` on two Strings, by code point (the order of their UTF-8 bytes; C#'s List.sort orders UTF-16
+  code units, which differs only past U+FFFF).
+- `import M.a as b` and `import M.{a as b}` (functions, classes, records, enums; a renamed `const` is refused).
+- `UInt8(x)`, `Int8(x)`, `UInt16(x)`, `Int16(x)`, `UInt32(x)`, `Int32(x)`: x wrapped into the type's range as a
+  two's-complement cast does (a Float truncated first).
+- A bare name as a match arm on a subject that is not an enum, `null => ..., n => ...`: the type pattern `T n`.
+- Bit operators on Int, `&` `|` `^` `~` `<<` `>>`, with C's precedences (the parser's precedences are the C#
+  compiler's times ten to make room); `>>` is arithmetic, a shift count is taken modulo 64. `<<` and `>>` are two
+  adjacent angle brackets, so `List<List<Int>>` still parses.
+
+String comparisons and the binary bit operators call a helper written in Froglet that the compiler appends to the
+module that needs it, which is then compiled again (CompileDriver.compileSource); `~x` is `-x - 1`. A program that
+uses none of them compiles once, exactly as before, which is why CCMEL compiled by itself still gives stage2's bytes.
+
+CCMEL's own sources do not use the extensions, so that the C# compiler still bootstraps it. When they first do, a
+seed .fletbc will be versioned and the bootstrap will start from it; that will be its own decision here.
+
+## D13. Three bootstraps: fast on the C# VM, --quick and --full on FletVm
+
+The full bootstrap of D10 took 90 min on 2026-12-10 (stage1 337 s on the C# VM, stage2 2 561 s and stage3 2 447 s on
+FletVm native), too long to run after every change. bootstrap.sh now has three modes:
+
+- default, the fast routine: stage1 as before, then stage2.fletbc runs on the C# virtual machine
+  (Tests/Froglet.Tests/Ccmel/CcmelStageRunnerTests.cs, given the file by CCMEL_RUN_FLETBC) and writes stage3; requires
+  stage2 == stage3 == the C# compiler's bytes. It proves CCMEL's fixed point without FletVm.
+- `--quick`: stage2 on FletVm native, stage2 == stage3: the fixed point and FletVm together.
+- `--full`: as --quick plus stage3 on FletVm, stage3 == stage4. Required before a merge into main.
+
+FletVm is 7 to 8 times slower than the C# VM on this load (43 min against about 6), although faster on
+FletVm/bench/mixed.flet (COMPARISON.md): finding and removing that cost is the next piece of work.
+
+## D14. FletVm keeps the clock but refuses the workers
+
+On 2026-12-10 seven concurrency programs arrived in the corpus (15348a19), and FletVm refused three of them for want
+of std.sleep (async-sleep-timers, sync-semaphore-channel) and std.Worker (workers-channels). The clock is ported:
+std.now, std.sleep, the timers (deadline order, then creation) and Future.cancel, as FletVirtualMachine.Timers.cs has
+them. They are cooperative and run on the machine's one thread, so they change nothing of what a sandboxed run may
+reach. The workers stay refused (FLETVM02), and FletVmParityTests lists example-workers-move and workers-channels as
+expected refusals. Workers are a host facility a sandboxed mod does not get. A port that ran each worker's function to
+its end inside Worker.spawn was written and passed the corpus, and it was dropped for that reason. Its diff is kept
+outside the repository, in H:\ccmel-prof\worker-port-2026-12-10.patch.
+
+What bounds a sleep: the instruction budget (FLET5001) counts instructions, and a sleep waits without running any, so
+a budget does not bound the wall time of `await sleep(1h)`. The sandbox that matters, a `lowering-code` handler,
+runs on the C# virtual machine with the pure part of std only (FletFrogletLowering: no clock, no workers), so a
+handler that calls sleep is refused before it runs. FletVm has no sandbox mode of its own; if it ever runs such
+handlers, it must be given the same pure host, which has no std.sleep.

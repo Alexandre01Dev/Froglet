@@ -1,0 +1,49 @@
+// CCMEL's bare binding arm on a nullable subject (Tools/Ccmel/DECISIONS.md D12): `n => ...` binds the value.
+fun describe(value: Int?): String {
+    return match (value) {
+        null => "nothing",
+        0 => "zero",
+        n => "number ${n + 1}"
+    };
+}
+print(describe(null));
+print(describe(0));
+print(describe(5));
+
+fun shout(text: String?): String {
+    return match (text) {
+        null => "-",
+        word => word.toUpper()
+    };
+}
+print(shout("frog"));
+print(shout(null));
+
+class Pond {
+    var frogs: Int;
+    init(frogs: Int) {
+        this.frogs = frogs;
+    }
+}
+fun count(pond: Pond?): Int {
+    match (pond) {
+        null => {
+            return 0;
+        }
+        found => {
+            return found.frogs;
+        }
+    }
+}
+print(count(Pond(7)));
+print(count(null));
+
+enum Light { Red, Green }
+fun go(light: Light?): Bool {
+    return match (light) {
+        null => false,
+        Red => false,
+        Green => true
+    };
+}
+print(go(Light.Green));

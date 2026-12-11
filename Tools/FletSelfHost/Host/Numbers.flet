@@ -44,14 +44,15 @@ export fun tryParseInt(text: String): Int? {
     return value;
 }
 
-/// The Float `text` spells (ASCII digits with one '.'), or null when it holds any other character.
+/// The Float `text` spells (ASCII digits with one '.', and CCMEL's exponent: e or E, a sign maybe, digits), or null
+/// when it holds any other character.
 export fun tryParseFloat(text: String): Float? {
     List<Int> codes = codeUnitsOf(text);
     if (codes.length == 0) {
         return null;
     }
     for (code in codes) {
-        if ((code < 48 || code > 57) && code != 46) {
+        if ((code < 48 || code > 57) && code != 46 && code != 101 && code != 69 && code != 43 && code != 45) {
             return null;
         }
     }

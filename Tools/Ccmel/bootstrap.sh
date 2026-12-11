@@ -3,16 +3,19 @@
 #
 #   stage0  the C# compiler (frog)            compiles CCMEL in memory and runs it on the C# VM   = stage1
 #   stage1                                     compiles CCMEL                                       -> stage2.fletbc
-#   stage2  run by FletVm (the VM in Froglet)  compiles CCMEL                                       -> stage3.fletbc
-#   stage3  run by FletVm                      compiles CCMEL                                       -> stage4.fletbc
+#   stage2  run by the C# VM, or by FletVm      compiles CCMEL                                       -> stage3.fletbc
+#   stage3  run by FletVm (--full only)        compiles CCMEL                                       -> stage4.fletbc
 #
-# and requires stage2 == stage3 == stage4, byte for byte. Usage, from anywhere (Git Bash or Linux):
+# and requires stage2 == stage3 (== stage4), byte for byte, and the C# compiler's bytes. Usage, from anywhere:
 #
-#   bash Tools/Ccmel/bootstrap.sh [--frog path/to/frog] [--vm vm|native] [--quick]
+#   bash Tools/Ccmel/bootstrap.sh [--frog path/to/frog] [--quick | --full] [--vm csharp|native|vm]
 #
-#   --vm native  (the default) runs FletVm built by Froglet's C backend (needs a C compiler; on Windows the script
-#                calls vcvars64.bat itself); --vm vm runs FletVm on frog's VM (an interpreter on an interpreter: slow).
-#   --quick      stops after stage3 (stage2 == stage3 is the fixed point; stage4 only confirms it).
+#   (default)    the fast routine (DECISIONS.md D13, about 15 min): stage2 runs on the C# VM (CcmelStageRunnerTests),
+#                which proves the compiler's fixed point without FletVm.
+#   --quick      stage2 runs on FletVm built by Froglet's C backend (about 45 min): the fixed point and FletVm.
+#   --full       as --quick, then stage3 on FletVm too (about 90 min): required before a merge into main.
+#   --vm X       runs stage2 (and stage3) on X: csharp, native (FletVm natively; on Windows the script calls
+#                vcvars64.bat itself) or vm (FletVm on frog's VM: an interpreter on an interpreter, slow).
 #   --reuse-stage2  keeps build/src and its stage2.fletbc from the last run (to iterate on FletVm only).
 #
 # Everything is written under Tools/Ccmel/build (ignored by git).
@@ -21,14 +24,15 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 frog="${FROG:-}"
-vm_tier="native"
-quick=0
+vm_tier="csharp"
+quick=1
 reuse=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --frog) frog="$2"; shift 2 ;;
         --vm) vm_tier="$2"; shift 2 ;;
-        --quick) quick=1; shift ;;
+        --quick) quick=1; vm_tier="native"; shift ;;
+        --full) quick=0; vm_tier="native"; shift ;;
         --reuse-stage2) reuse=1; shift ;;
         *) echo "bootstrap.sh: unknown argument $1" >&2; exit 2 ;;
     esac
@@ -92,26 +96,32 @@ fi
 # C backend, once, then caches it), or on frog's VM with --vm vm.
 fletvm_dir="$repo/Tools/FletVm"
 vcvars=""
-if [[ "$vm_tier" == "native" || "$vm_tier" == "vm" ]]; then :; else echo "bootstrap.sh: --vm is vm or native" >&2; exit 2; fi
+if [[ "$vm_tier" == "native" || "$vm_tier" == "vm" || "$vm_tier" == "csharp" ]]; then :; else echo "bootstrap.sh: --vm is csharp, native or vm" >&2; exit 2; fi
+if [[ "$vm_tier" == "csharp" && "$quick" -eq 0 ]]; then echo "bootstrap.sh: --full runs on FletVm (--vm native or vm)" >&2; exit 2; fi
 if [[ "$vm_tier" == "native" ]] && command -v cmd.exe >/dev/null 2>&1 && [[ -z "${INCLUDE:-}" ]]; then
     vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
     if [[ -x "$vswhere" ]]; then
-        install="$("$vswhere" -latest -products '*' -property installationPath | tr -d '\r' | head -1)"
-        if [[ -n "$install" && -f "$install/VC/Auxiliary/Build/vcvars64.bat" ]]; then
-            vcvars="$install\VC\Auxiliary\Build\vcvars64.bat"
-        fi
+        # Every installation, newest first: the latest may be a Build Tools without the C++ toolset.
+        while IFS= read -r install; do
+            if [[ -n "$install" && -f "$install/VC/Auxiliary/Build/vcvars64.bat" ]]; then
+                vcvars="$install\VC\Auxiliary\Build\vcvars64.bat"
+                break
+            fi
+        done < <("$vswhere" -products '*' -sort -property installationPath | tr -d '\r')
     fi
 fi
 
 run_fletvm() {
     local input="$1" output="$2"
+    if [[ "$vm_tier" == "csharp" ]]; then
+        # The C# machine runs the stage: CcmelStageRunnerTests reads CCMEL_RUN_FLETBC, CCMEL reads the rest.
+        CCMEL_RUN_FLETBC="$src_native/out/$input.fletbc" CCMEL_OUT="$src_native/out/$output.fletbc"             dotnet test "$repo/Tests/Froglet.Tests/Froglet.Tests.csproj" -c Release -nologo             --filter "FullyQualifiedName~CcmelStageRunnerTests" | grep -E "error|failed|Failed|échec|Échoué" || true
+        return
+    fi
     export FLETVM_FILE="$src_native/out/$input.fletbc"
     export FLETVM_FS="$src_native"
     export FLETVM_ENV="CCMEL_"
     export CCMEL_OUT="$src_native/out/$output.fletbc"
-    # The native runtime's cycle collector walks the live graph from its roots; at its adaptive ceiling (262 144
-    # roots) it runs so often over CCMEL's large live heap that the run turns quadratic (DECISIONS.md D10).
-    export FROGLET_GC_THRESHOLD="${FROGLET_GC_THRESHOLD:-1000000}"
     local flag="--$vm_tier"
     if [[ -n "$vcvars" ]]; then
         local script="$build/fletvm.cmd"
@@ -131,7 +141,7 @@ same() {
     fi
 }
 
-echo "· stage2: FletVm ($vm_tier) runs stage2.fletbc; it compiles CCMEL -> stage3.fletbc"
+echo "· stage2: the $vm_tier machine runs stage2.fletbc; it compiles CCMEL -> stage3.fletbc"
 start=$(seconds)
 run_fletvm stage2 stage3 2>&1 | grep -Ev 'FLET1471|^ *[|]|^ *-->|^$|^warning|vswhere|ou externe' || true
 [[ -f "$out/stage3.fletbc" ]] || { echo "bootstrap.sh: stage2 wrote no stage3.fletbc" >&2; exit 1; }

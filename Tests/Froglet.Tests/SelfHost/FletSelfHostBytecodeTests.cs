@@ -113,6 +113,54 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         AssertParity(files, run: true);
     }
 
+    /// <summary>
+    /// The contextual <c>compute</c> (wasm-compute): <c>compute fun</c>, <c>export compute fun</c>, the <c>@compute</c>
+    /// they stand for, and <c>compute</c> as an ordinary name, compiled and run as the C# compiler does.
+    /// </summary>
+    [Fact]
+    public void TheComputeModifierCompilesAsInCSharp()
+    {
+        string[] sources =
+        [
+            """
+            compute fun square(x: Float): Float { return x * x; }
+            print(str(square(3.0)));
+            """,
+            """
+            export compute fun cube(x: Int): Int { return x * x * x; }
+            print(str(cube(4)));
+            """,
+            """
+            @compute
+            fun half(x: Float): Float { return x / 2.0; }
+            print(str(half(5.0)));
+            """,
+            """
+            Int compute = 3;
+            fun twice(value: Int): Int { return value * 2; }
+            record Job { compute: Int }
+            Job job = Job(compute: twice(compute));
+            print(str(job.compute + compute));
+            """
+        ];
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-compute").FullName;
+        try
+        {
+            List<string> files = [];
+            for (int index = 0; index < sources.Length; index++)
+            {
+                string path = Path.Combine(directory, $"compute-{index}.flet");
+                File.WriteAllText(path, sources[index], new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: true);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
     /// <summary>Every .flet file of the repository outside build outputs, compiled (not run).</summary>
     [Fact]
     public void EveryFletFileOfTheRepositoryCompilesAsInCSharp()

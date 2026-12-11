@@ -18,6 +18,7 @@ import Hosting.FletHost.{FletBuildTarget};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Driver.{processList};
+import Syntax.CcmelLanguage.{enableCcmelExtensions, ccmelExtensions, takeNewHelperRequests, withCcmelHelpers};
 
 /// What compileSource gives: the module, or null when a diagnostic stopped the compilation, and the diagnostics.
 export class CompiledSource {
@@ -42,6 +43,16 @@ export fun compileDump(source: SourceText, host: FletHost): String {
 /// project with no 'platforms' line; the module graph has the default standard library; the bytecode compiler runs in
 /// the gradual edition. What the port leaves out is a FLETSH diagnostic (SourceModuleGraph.flet's header).
 export fun compileSource(source: SourceText, host: FletHost): CompiledSource {
+    CompiledSource compiled = compileSourceOnce(source, host);
+    // A module asked for a helper of CCMEL's language (Syntax/CcmelLanguage.flet): compile again with it appended.
+    if (ccmelExtensions() && takeNewHelperRequests() > 0) {
+        compiled = compileSourceOnce(source, host);
+    }
+    return compiled;
+}
+
+fun compileSourceOnce(entrySource: SourceText, host: FletHost): CompiledSource {
+    SourceText source = withCcmelHelpers(entrySource);
     SyntaxTree parsed = SyntaxTree.parse(source);
     FletProjectSettings settings = FletProjectSettings.withDefaultStandardLibrary(source);
     if (parsed.diagnostics.length > 0) {
@@ -102,6 +113,13 @@ export fun runCompileList(listPath: String, surfacePath: String): Int {
     }
     FletHost loaded = host as FletHost;
     return processList(listPath, fun(source: SourceText): String => compileDump(source, loaded));
+}
+
+/// runCompileList in CCMEL's language (Syntax/CcmelLanguage.flet): Tests/Froglet.Tests/Ccmel/CcmelLanguageTests.cs
+/// compiles its programs with it.
+export fun runCcmelCompileList(listPath: String, surfacePath: String): Int {
+    enableCcmelExtensions();
+    return runCompileList(listPath, surfacePath);
 }
 
 /// How many entries each table of the host read from `surfacePath` holds, one "name count" line each, written to

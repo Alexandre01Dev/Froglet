@@ -11,7 +11,8 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Lexing.UnitLiteralTokenValue.{UnitLiteralTokenValue, UnitLiteralDimension};
 import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringTextTokenPart, InterpolatedStringExpressionTokenPart};
-import Host.Chars.{isDigit, isLetter, isLetterOrDigit};
+import Host.Chars.{isDigit, isLetter, isLetterOrDigit, stringFromUtf8};
+import Syntax.CcmelLanguage.{ccmelExtensions};
 import Host.Numbers.{tryParseInt, tryParseFloat, isFinite};
 import Host.StringBuilder.{StringBuilder};
 
@@ -132,6 +133,56 @@ export class Lexer {
         return tokens;
     }
 
+    /// CCMEL's \u{X...}, the position on the 'u': the code point, the position after the closing brace; null when
+    /// the digits are missing, more than 6, not hexadecimal, or name a surrogate or a value past U+10FFFF (the
+    /// position is then after what was read).
+    fun lexUnicodeEscape(): Int? {
+        this.position += 2;
+        var value = 0;
+        var count = 0;
+        while (true) {
+            Int c = this.current();
+            Int digit = if (c >= 48 && c <= 57) c - 48 else if (c >= 97 && c <= 102) c - 87 else if (c >= 65 && c <= 70) c - 55 else -1;
+            if (digit < 0) {
+                break;
+            }
+            if (count < 7) {
+                value = value * 16 + digit;
+            }
+            count += 1;
+            this.position += 1;
+        }
+        if (this.current() != 125) {                                      // '}'
+            return null;
+        }
+        this.position += 1;
+        if (count == 0 || count > 6 || value > 1114111 || (value >= 55296 && value <= 57343)) {
+            return null;
+        }
+        return value;
+    }
+
+    /// The String of one Unicode scalar value, through its UTF-8 bytes.
+    static fun codePointText(codePoint: Int): String {
+        List<UInt8> bytes = [];
+        if (codePoint < 128) {
+            bytes.add(codePoint);
+        } else if (codePoint < 2048) {
+            bytes.add(192 + codePoint / 64);
+            bytes.add(128 + codePoint % 64);
+        } else if (codePoint < 65536) {
+            bytes.add(224 + codePoint / 4096);
+            bytes.add(128 + (codePoint / 64) % 64);
+            bytes.add(128 + codePoint % 64);
+        } else {
+            bytes.add(240 + codePoint / 262144);
+            bytes.add(128 + (codePoint / 4096) % 64);
+            bytes.add(128 + (codePoint / 64) % 64);
+            bytes.add(128 + codePoint % 64);
+        }
+        return stringFromUtf8(bytes, 0, bytes.length);
+    }
+
     fun lexNumber(): SyntaxToken {
         Int start = this.position;
         var hasDecimalPoint = false;
@@ -143,6 +194,18 @@ export class Lexer {
             }
             this.position += 1;
         }
+        // CCMEL's exponent: e or E, a sign maybe, digits (1e3, 2.5e-3). "1em" stays a number and a unit.
+        var hasExponent = false;
+        if (ccmelExtensions() && (this.current() == 101 || this.current() == 69)) {          // 'e', 'E'
+            Int signLength = if (this.peek(1) == 43 || this.peek(1) == 45) 1 else 0;         // '+', '-'
+            if (isDigit(this.peek(1 + signLength))) {
+                hasExponent = true;
+                this.position += 1 + signLength;
+                while (isDigit(this.current())) {
+                    this.position += 1;
+                }
+            }
+        }
 
         Int numericEnd = this.position;
         String numberText = this.source.getText(TextSpan.fromBounds(start, numericEnd));
@@ -151,7 +214,7 @@ export class Lexer {
             this.position += suffix.unit.length;
         }
 
-        if (hasDecimalPoint) {
+        if (hasDecimalPoint || hasExponent) {
             Float? floatValue = tryParseFloat(numberText);
             if (floatValue != null && isFinite(floatValue)) {
                 return this.createNumericToken(start, numberText, suffix, floatValue);
@@ -171,7 +234,7 @@ export class Lexer {
 
     fun createNumericToken(start: Int, numberText: String, suffix: UnitSuffix?, originalValue: Float): SyntaxToken {
         if (suffix == null) {
-            if (numberText.indexOf(".") >= 0) {
+            if (numberText.indexOf(".") >= 0 || numberText.indexOf("e") >= 0 || numberText.indexOf("E") >= 0) {
                 return SyntaxToken(SyntaxKind.NumberToken, start, numberText, originalValue);
             }
 
@@ -361,6 +424,18 @@ export class Lexer {
                     escaped = "\"";
                 } else if (c == 92) {                                     // '\\'
                     escaped = "\\";
+                } else if (c == 48 && ccmelExtensions()) {                // '0': CCMEL's \0
+                    escaped = Lexer.codePointText(0);
+                } else if (c == 117 && this.peek(1) == 123 && ccmelExtensions()) {   // 'u', '{': CCMEL's \u{X...}
+                    Int? codePoint = this.lexUnicodeEscape();
+                    if (codePoint == null) {
+                        this.diagnostics.report("FLET1003", "A \\u{...} escape takes 1 to 6 hexadecimal digits naming a Unicode scalar value.", this.source,
+                            TextSpan.fromBounds(escapeStart, this.position));
+                        continue;
+                    }
+                    escaped = Lexer.codePointText(codePoint);
+                    // The code below steps over the escape's last character, the closing brace.
+                    this.position -= 1;
                 }
 
                 if (escaped == null) {
@@ -444,6 +519,9 @@ export class Lexer {
         } else if (c == 63 && next == 63) {                         // '?' '?'
             kind = SyntaxKind.QuestionQuestionToken;
             this.position += 2;
+        } else if (c == 63 && next == 58 && ccmelExtensions()) {    // '?' ':': CCMEL's Elvis, the same operator as ??
+            kind = SyntaxKind.QuestionQuestionToken;
+            this.position += 2;
         } else if (c == 63 && next == 46) {                         // '?' '.'
             kind = SyntaxKind.QuestionDotToken;
             this.position += 2;
@@ -492,6 +570,10 @@ export class Lexer {
         } else if (c == 46 && next == 46) {                         // '.' '.'
             kind = SyntaxKind.DotDotToken;
             this.position += 2;
+        } else if (ccmelExtensions() && (c == 38 || c == 124 || c == 94 || c == 126)) {   // CCMEL's '&' '|' '^' '~'
+            kind = if (c == 38) SyntaxKind.AmpersandToken else if (c == 124) SyntaxKind.PipeToken
+                else if (c == 94) SyntaxKind.CaretToken else SyntaxKind.TildeToken;
+            this.position += 1;
         } else {
             kind = match (c) {
                 43 => SyntaxKind.PlusToken,                         // '+'

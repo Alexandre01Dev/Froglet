@@ -52,6 +52,41 @@ export fun tryParseFloat(text: String): Float? {
     List<Int> digits = [];
     var fractionDigits = 0;
     var seenPoint = false;
+    // CCMEL's exponent (D12): e or E, a sign maybe, digits; it moves the decimal point.
+    var mantissaEnd = codes.length;
+    for (i in 0..codes.length) {
+        if (codes[i] == 101 || codes[i] == 69) {
+            mantissaEnd = i;
+            break;
+        }
+    }
+    var exponent = 0;
+    if (mantissaEnd < codes.length) {
+        var at = mantissaEnd + 1;
+        var negative = false;
+        if (at < codes.length && (codes[at] == 43 || codes[at] == 45)) {
+            negative = codes[at] == 45;
+            at += 1;
+        }
+        if (at >= codes.length) {
+            return null;
+        }
+        while (at < codes.length) {
+            Int code = codes[at];
+            if (code < 48 || code > 57) {
+                return null;
+            }
+            // Past 400 the value is already 0 or infinite; stop there so the big integers stay small.
+            if (exponent < 1000) {
+                exponent = exponent * 10 + (code - 48);
+            }
+            at += 1;
+        }
+        if (negative) {
+            exponent = -exponent;
+        }
+        codes = codes[0:mantissaEnd];
+    }
     for (code in codes) {
         if (code == 46) {
             if (seenPoint) {
@@ -68,6 +103,14 @@ export fun tryParseFloat(text: String): Float? {
         } else {
             return null;
         }
+    }
+    fractionDigits -= exponent;
+    if (digits.length == 0) {
+        return 0.0;
+    }
+    while (fractionDigits < 0) {
+        digits.add(0);
+        fractionDigits += 1;
     }
     return decimalToFloat(digits, fractionDigits);
 }

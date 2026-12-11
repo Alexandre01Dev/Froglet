@@ -9,6 +9,7 @@ import CompileDriver.{compileSource, CompiledSource};
 import Dump.ModuleDump.{writeModuleDump};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Ccmel.BytecodeWriter.{writeBytecode};
+import Syntax.CcmelLanguage.{enableCcmelExtensions};
 
 /// Compiles `inputPath` against the host surface at `surfacePath` and writes the module to `outputPath` (and its
 /// dump to `dumpPath` when given). Prints what went wrong and returns false when it cannot.
@@ -24,6 +25,8 @@ export fun compileFile(inputPath: String, outputPath: String, surfacePath: Strin
         return false;
     }
     SourceText source = SourceText.fromCodes(file.text, file.codes, inputPath);
+    // CCMEL compiles its own language, the C# compiler's and more (DECISIONS.md D12).
+    enableCcmelExtensions();
     CompiledSource compiled = compileSource(source, host as FletHost);
     // Errors one per line; warnings counted (CCMEL_WARNINGS=1 prints them too).
     Bool showWarnings = (environmentVariable("CCMEL_WARNINGS") ?? "") == "1";

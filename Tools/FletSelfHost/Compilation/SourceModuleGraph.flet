@@ -56,6 +56,7 @@ import ProjectSystem.FletCapabilities.{FletCapabilities};
 import Compilation.FletSourceSynthesisDetection.{FletSourceSynthesisDetection};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Host.Files.{readAllText, FileText};
+import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, isPathRooted, endsWithIgnoreCase, lastIndexOf};
 import Host.Ordinal.{orderByOrdinal};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
@@ -781,6 +782,10 @@ export class SourceModuleGraphBuilder {
         for (symbolName in symbols) {
             FletConstantExport? constant = target.constantExports.get(symbolName);
             if (constant != null) {
+                if (importValue.renames.containsKey(symbolName)) {
+                    this.report("FLET1301", "An imported const cannot be renamed yet; import '${symbolName}' under its own name.", module, importValue.span());
+                    continue;
+                }
                 this.addConstantImport(module, importValue.span(), constant, target, importedNames);
                 continue;
             }
@@ -789,7 +794,7 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
 
-            this.addResolvedImport(module, importValue.span(), symbolName, target, symbolName, null, null, importedNames, false);
+            this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, target, symbolName, null, null, importedNames, false);
         }
     }
 
@@ -1518,7 +1523,7 @@ export class SourceModuleGraphBuilder {
                 return false;
             }
 
-            this.addResolvedImport(module, importValue.span(), importValue.importedName(), null, null, resolved, null, importedNames, false);
+            this.addResolvedImport(module, importValue.span(), importValue.renames.get(importValue.importedName()) ?? importValue.importedName(), null, null, resolved, null, importedNames, false);
             return true;
         }
 
@@ -1551,7 +1556,7 @@ export class SourceModuleGraphBuilder {
                 continue;
             }
 
-            this.addResolvedImport(module, importValue.span(), symbolName, null, null, found, null, importedNames, false);
+            this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, null, null, found, null, importedNames, false);
         }
         return true;
     }
@@ -1797,6 +1802,8 @@ export class SourceModuleGraphBuilder {
                 text = selected;
             }
         }
+        // CCMEL's helpers this module asked for (Syntax/CcmelLanguage.flet).
+        text = withCcmelHelpers(text);
         SyntaxTree? parsed = null;
         EmptyExtensionPipeline? extensions = this.extensions;
         if (extensions == null) {
