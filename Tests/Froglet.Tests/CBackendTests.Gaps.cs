@@ -196,6 +196,26 @@ public sealed partial class CBackendTests
         print(any > 2, 2 < any, any == 2, any >= 2.5, any < 3.0, any + 1 > 3);
         """);
 
+    /// <summary>
+    /// toFixed is a String on every tier: what it gives, and a concatenation with it, goes where only a String
+    /// goes (a Map&lt;String, String&gt;, a List&lt;String&gt;, a typed local, a String parameter, a String method)
+    /// natively too, where it was an Any the C backend refused to store (FLETC1512, Kassina's settings view).
+    /// </summary>
+    [Fact]
+    public void ToFixedIsAStringInTypedPlacesOnEveryTier() => AssertTiersAgree("""
+        fun width(f: Float): Float { return f * 2.0; }
+        fun count(): Int { return 7; }
+        fun px(text: String): String { return text + "px"; }
+        Map<String, String> out = {};
+        out.set("left", width(1.25).toFixed(4) + "px");
+        out["top"] = count().toFixed(1);
+        out.set("right", px(width(0.5).toFixed(2)));
+        List<String> parts = [];
+        parts.add(width(3.0).toFixed(0) + "%");
+        String alone = count().toFixed(2);
+        print(out["left"], out["top"], out["right"], parts[0], alone, width(1.0).toFixed(3).length);
+        """);
+
     [Fact]
     public void CoalescingGivesTheSameValuesOnEveryTier() => AssertTiersAgree("""
         SortedMap<Int, String> checkpoints = SortedMap<Int, String>();

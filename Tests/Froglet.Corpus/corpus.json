@@ -983,6 +983,14 @@
       "expected": "expected/structs-value-copy.out",
       "source": "FROGLET_SPEC.md (backend parity: a struct is a value)",
       "il": "match"
+    },
+    {
+      "id": "store-accessor-typed-places",
+      "path": "programs/store-accessor-typed-places.flet",
+      "entry": "script",
+      "expected": "expected/store-accessor-typed-places.out",
+      "source": "Kassina settings.fletx:216 (FLETC1512, a store's Float through toFixed into a Map<String, String>)",
+      "il": "match"
     }
   ]
 }
