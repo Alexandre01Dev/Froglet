@@ -1,0 +1,8 @@
+ok    pond › census
+ok    pond › split
+ok    pond › average
+ok    pond › errors
+FAIL  pond › on purpose: the census of the small pond: expected 4, got 3
+1 of 5 failed
+ok    pond › snapshot again
+FAIL  pond › snapshot changed: snapshot report differs at line 2: expected "reed: 30", got "reed: 31" (CANON_UPDATE_SNAPSHOTS=1 records the new text)

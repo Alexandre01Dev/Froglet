@@ -1,34 +1,41 @@
 // covers: docs-tooling.guide.collections-objects-errors
 include std.dom;
-import site.{Page, Example, Note, Warning, Term, Xref};
+import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/10-null-and-optional"]}>
-        <p>
-            A <code>{"List<T>"}</code> is Froglet's ordered, growable sequence: an array that can change size. It is
-            also Froglet's stack, and the collection to reach for first, since a contiguous array beats a linked
-            structure for almost every use (Froglet has no linked list). This chapter covers lists completely; the
-            next one covers maps, sets and the other collections, which follow the same rules.
-        </p>
+        <Lead>
+            The players of a game, the scores of a round, the price of each item: you rarely hold one value, you hold
+            a bunch of them. Reach for a list first. When you look things up by name, keep them unique or take the
+            most urgent first, Froglet has a collection for that too, and they all follow the same rules.
+        </Lead>
 
-        <h2>Creating and reading a list</h2>
+        <h2>A list holds values in order</h2>
         <p>
-            A list literal writes the elements between brackets. Elements are numbered from 0,
-            and <code>list[i]</code> reads or writes one; <code>length</code> counts them; <code>add</code> appends one.
+            A <code>{"List<T>"}</code> is an ordered sequence that can grow: an array that changes size. A literal writes
+            the elements between brackets. <code>list[i]</code> reads or writes one, <code>length</code> counts them,
+            and <code>add</code> appends one.
         </p>
         <Example id="book/11-collections/basics"/>
+        <Margin kind="new">
+            Each element has a position, its index, and counting starts at 0: the first element
+            is <code>list[0]</code>, the last of three is <code>list[2]</code>.
+        </Margin>
 
-        <h2>The element type</h2>
+        <h2>One element type</h2>
         <p>
             A list has an element type. A literal whose elements share a type infers it: <code>[12, 7, 30]</code> is
             a <code>{"List<Int>"}</code>. Every element that goes in is checked against it, at compile time when its
             type is known:
         </p>
         <Example id="book/11-collections/typed"/>
+
+        <h2>Mixing types</h2>
         <p>
-            Integers and floats together give a <code>{"List<Float>"}</code>, which accepts an <code>Int</code> since an
-            Int widens to a Float. Unrelated types together give a <code>{"List<Any>"}</code>, which takes anything;
-            write <code>{"List<Any>"}</code> or <code>{"List<Number>"}</code> yourself to choose a wider type than the
+            Integers and floats together give a <code>{"List<Float>"}</code>, which accepts an <code>Int</code>, since an
+            Int widens to a Float. Unrelated types together give a <code>{"List<Any>"}</code>, which takes anything.
+            Write <code>{"List<Any>"}</code> or <code>{"List<Number>"}</code> yourself to choose a wider type than the
             literal's.
         </p>
         <Example id="book/11-collections/mixed"/>
@@ -36,27 +43,34 @@ export fun App(): Node {
             Floats that are whole numbers display without a decimal point, so the <code>2</code> added to the first
             list prints as <code>2</code>. Lists are invariant: a <code>{"List<Int>"}</code> is not
             a <code>{"List<Number>"}</code> (<code>FLET1215</code>), because code holding it as
-            a <code>{"List<Number>"}</code> could add a <code>Float</code> to it. Read-only views, below, are the way
-            around this.
+            a <code>{"List<Number>"}</code> could add a <code>Float</code> to it. Read-only views, further down, are
+            the way around this.
         </p>
 
-        <h2>Indexes, from both ends</h2>
+        <h2>Counting from the end</h2>
         <p>
             A negative index counts from the end: <code>-1</code> is the last element, <code>-2</code> the one before.
             This works for reading, writing and <code>removeAt</code>.
         </p>
         <Example id="book/11-collections/indexes"/>
+
+        <h2>Past the end</h2>
         <p>
-            An index past either end stops the program with <code>FLET2501</code>. An index must be
-            an <code>Int</code>: <code>list[1.5]</code> is refused at compile time (<code>FLET1227</code>). Test
-            against <code>length</code> before reading when the index may be out of range.
+            An index past either end stops the program with <code>FLET2501</code>. A list's length can change, so
+            only the running program can see it. Test against <code>length</code> when the index may be out of
+            range. An index must be an <code>Int</code>: <code>list[1.5]</code> is refused at compile
+            time (<code>FLET1227</code>).
         </p>
         <Example id="book/11-collections/out-of-range"/>
+        <p>
+            Errors raised by lists can be caught with <code>try</code> and <code>catch</code> and read
+            through <code>error.code</code> (<Xref page="book/17-errors">chapter 17</Xref>).
+        </p>
 
         <h2>Slices</h2>
         <p>
-            <code>list[start:end:step]</code> makes a new list from part of one, as Python does: <code>start</code> is
-            included, <code>end</code> is not, each bound may be left out or negative, and a negative step walks
+            <code>list[start:end:step]</code> makes a new list from part of one, as Python does. The start is included,
+            the end is not, each bound may be left out or negative, and a negative step walks
             backwards. <code>list[::-1]</code> is the list reversed and <code>list[:]</code> a copy. A step of 0
             is <code>FLET2506</code>.
         </p>
@@ -79,13 +93,17 @@ export fun App(): Node {
         </table>
         <Example id="book/11-collections/methods"/>
         <p>
-            That is the whole list: there is no <code>insert</code>, no <code>isEmpty</code> (compare
-            with <code>length</code> 0 instead) and no <code>map</code> or <code>filter</code> method (write the loop, or a
-            function that takes a function value, as <Xref page="book/12-lambdas">Closures and function
-            values</Xref> shows). <code>contains</code> and <code>indexOf</code> compare with <code>==</code>.
+            There is no <code>insert</code> and no <code>isEmpty</code>: compare <code>length</code> with 0. Both
+            of <code>contains</code> and <code>indexOf</code> compare with <code>==</code>. To keep or turn the
+            elements, the words <code>filter</code> and <code>map</code> come in <Xref page="book/13-iterators">chapter 13</Xref>.
         </p>
+        <Margin kind="hood">
+            Reading or writing by index, <code>add</code> at the end, <code>pop</code> and <code>last</code> take constant
+            time; <code>removeAt</code> moves every later element; <code>contains</code> and <code>indexOf</code> look at
+            each element in turn. A list keeps about 25 bytes per element on the virtual machine.
+        </Margin>
 
-        <h2>A list as a stack</h2>
+        <h2>A list is also a stack</h2>
         <p>
             <code>add</code> pushes, <code>pop()</code> removes the last element, and <code>last</code> reads it. Both
             fail with <code>FLET2507</code> on an empty list, so test <code>length</code> first. There is no separate
@@ -96,30 +114,30 @@ export fun App(): Node {
         <h2>Sorting</h2>
         <p>
             <code>sort()</code> puts numbers in increasing order (an <code>Int</code> and a <code>Float</code> compare
-            by value) and strings in ordinal order, by UTF-16 code unit: capitals before lower case, no language rules.
-            A list mixing numbers and strings, or holding anything else, needs a
-            comparator: <code>sort(compare)</code> calls a function of two elements that answers a negative <code>Int</code> when the first goes first, a
-            positive one when the second does, and 0 for a tie. Sorting is stable: equal elements keep their order,
-            as Kat and Lily do below.
+            by value) and strings in ordinal order, by UTF-16 code unit: capitals before lower case, no language
+            rules. Anything else needs a comparator: <code>sort(compare)</code> calls a function of two elements that
+            answers a negative <code>Int</code> when the first goes first, a positive one when the second does, and 0
+            for a tie.
         </p>
         <Example id="book/11-collections/sorting"/>
         <p>
-            Every tier runs the same merge sort, so a comparator is called with the same pairs, in the same order, on
-            the virtual machine, typed IL, native C and the web. A list the comparator cannot order
-            is <code>FLET2508</code> at run time; an element type that cannot be ordered at all is refused at compile time
-            (<code>FLET1249</code>).
+            Sorting is stable: equal elements keep their order, as Kat and Lily do. Every tier runs the same merge
+            sort, so a comparator is called with the same pairs, in the same order, everywhere. A list the comparator
+            cannot order is <code>FLET2508</code> at run time; an element type that cannot be ordered at all is
+            refused at compile time (<code>FLET1249</code>).
         </p>
 
-        <h2>Going through a list</h2>
+        <h2>Walking a list</h2>
         <p>
-            <code>for (x in list)</code> visits the elements in order; <code>for (i in 0..list.length)</code> visits the
-            indexes, for when the position matters. The list is evaluated once, before the loop starts.
+            <code>for (x in list)</code> visits the elements in order; <code>for (i in 0..list.length)</code> visits
+            the indexes, for when the position matters. The list is evaluated once, before the loop starts.
         </p>
         <Example id="book/11-collections/iterate"/>
+
+        <h2>Not while you walk it</h2>
         <p>
-            A list cannot change its contents while a <code>for</code> loop goes through it: adding, removing, sorting
-            or writing an element there stops the program with <code>FLET2504</code>, instead of skipping or repeating
-            elements silently.
+            Adding, removing, sorting or writing an element of a list while a <code>for</code> goes through it stops
+            the program with <code>FLET2504</code>, instead of skipping or repeating elements silently.
         </p>
         <Example id="book/11-collections/modify-while-iterating"/>
         <p>
@@ -129,28 +147,28 @@ export fun App(): Node {
 
         <h2>Lists are shared</h2>
         <p>
-            A list is an object: assigning it to another variable, passing it to a function or storing it in a field
-            shares the same list, and a change through one name is seen through all. Copy it with a slice
-            (<code>list[:]</code>) when you need your own. <code>==</code> on two lists compares identity, not
-            contents: two lists holding the same values are different lists.
+            A list is an object. Assigning it to another variable, passing it to a function or storing it in a field
+            shares the same list, and a change through one name is seen through all. Copy it with a
+            slice, <code>list[:]</code>, when you need your own. <code>==</code> on two lists compares identity: two lists
+            holding the same values are different lists.
         </p>
         <Example id="book/11-collections/shared"/>
+
+        <h2>What a list holds</h2>
         <p>
-            What a list holds follows the rules
-            of <Xref page="book/14-shared-or-copied">Values, references and memory</Xref>: a list
-            of <Xref page="book/07-structs">structs</Xref> holds copies, so taking an element out gives a copy,
-            while writing through an index changes the element in place; a list of class instances holds references
-            to the objects themselves.
+            A list of <Xref page="book/07-structs">structs</Xref> holds copies: taking an element out gives a copy,
+            while writing through an index changes the element in place. A list of class instances holds the objects
+            themselves. <Xref page="book/14-shared-or-copied">Chapter 14</Xref> draws the whole rule.
         </p>
         <Example id="book/11-collections/values-and-objects"/>
 
-        <h2>Read-only views</h2>
+        <h2>Handing out a list to read</h2>
         <p>
             A parameter typed <code>{"ReadList<T>"}</code> accepts a <code>{"List<T>"}</code> and promises not to change
-            it: reading, indexing, slicing and <code>for</code> work, and <code>add</code>, <code>removeAt</code>, <code>pop</code>, <code>sort</code>, <code>clear</code> and
-            writes through an index are refused at compile
-            time (<code>FLET1289</code>). Because nothing is written through it, a view is covariant:
-            a <code>{"List<Int>"}</code> can be passed as a <code>{"ReadList<Number>"}</code>.
+            it. Reading, indexing, slicing and <code>for</code> work; <code>add</code>, <code>removeAt</code>, <code>pop</code>,
+            the calls <code>sort</code> and <code>clear</code>, and writes through an index are refused at compile
+            time (<code>FLET1289</code>). Since nothing is written through it, a view is covariant: a <code>{"List<Int>"}</code> can
+            be passed as a <code>{"ReadList<Number>"}</code>.
         </p>
         <Example id="book/11-collections/read-only"/>
         <p>
@@ -158,11 +176,11 @@ export fun App(): Node {
             change. It is never assignable back to <code>List</code>; <code>view[:]</code> makes a list of your own.
         </p>
 
-        <h2>The empty list</h2>
+        <h2>The empty list needs a type</h2>
         <p>
-            <code>[]</code> has no elements to infer a type from. A declaration gives it one
-            (<code>{"List<Int> scores = []"}</code>, or <code>{"List<Int> scores"}</code> alone, which starts empty),
-            but an argument does not: an empty literal passed to a <code>{"List<Int>"}</code> parameter is
+            <code>[]</code> has no elements to infer a type from. A declaration gives it
+            one: <code>{"List<Int> scores = []"}</code>, or <code>{"List<Int> scores"}</code> alone, which starts empty. An
+            argument does not: an empty literal passed to a <code>{"List<Int>"}</code> parameter is
             a <code>{"List<Any>"}</code>, refused because lists are invariant.
         </p>
         <Example id="book/11-collections/empty-argument"/>
@@ -170,185 +188,166 @@ export fun App(): Node {
             Declare a typed variable first and pass it, or give the parameter a nullable type with
             a <code>null</code> default.
         </p>
-        <Warning>
-            <code>print</code> refuses a nullable value with <code>FLET1216</code>, and so do other functions taking
-            an <code>Any</code>. A list read never gives <code>T?</code> (it fails instead), but the <code>get</code> of
-            a map does; interpolate such a value (<code>{"\"\${value}\""}</code>) or give it a fallback.
-        </Warning>
 
-        <h2>On each tier</h2>
+        <h2>Find a value by its key</h2>
         <p>
-            The virtual machine and typed IL run every list of this page alike. The native C backend stores a list's
-            elements by type, without boxing, and refuses today, before any C compiler runs, some of what the virtual
-            machine accepts: lists of structs or of enum values, a <code>{"List<Number>"}</code> check, passing
-            a <code>{"List<Int>"}</code> as a <code>{"ReadList<Number>"}</code>, and <code>resize</code> with a fill
-            value (<code>FLETC1510</code>, which names the construct).
-        </p>
-        <Note>
-            Costs: reading or writing by index, <code>add</code> at the end, <code>pop</code> and <code>last</code> take
-            constant time; <code>removeAt</code> moves every later element; <code>contains</code> and <code>indexOf</code> look
-            at each element in turn. A list keeps about 25 bytes per element on the virtual
-            machine. Errors raised by lists, such as <code>FLET2501</code>, can be caught
-            with <code>try</code>/<code>catch</code> and read through <code>error.code</code> (see
-            the chapter <Xref page="book/17-errors">Errors, try and catch</Xref>).
-        </Note>
-
-        <h2>What you learned</h2>
-        <ul>
-            <li><code>[a, b, c]</code> makes a <code>{"List<T>"}</code> of the elements' type; elements are checked.</li>
-            <li>Indexes start at 0, negative ones count from the end; slices copy a part.</li>
-            <li><code>add</code>, <code>removeAt</code>, <code>pop</code>, <code>last</code>, <code>sort</code> and the
-                rest change the list in place; nothing may change it during a <code>for</code> over it.</li>
-            <li>Lists are shared objects compared by identity; <code>{"ReadList<T>"}</code> hands one out read-only.</li>
-            <li>An empty <code>[]</code> argument is a <code>{"List<Any>"}</code>: declare a typed variable first.</li>
-        </ul>
-        <p>
-            Reference: <Xref page="reference/types/collections">List, Map, Set and the other collections</Xref>, <Xref page="reference/expressions/collections">Collection
-            literals and indexing</Xref>, <Xref page="std/collections">Collections</Xref>.
-        </p>
-        <h2>Maps, sets and other collections</h2>
-        <p>
-            Lists find a value by its position. The other collections find it by a key, keep it unique, take it from
-            the front or by priority, keep it sorted, or never change at all. They all follow the rules of the
-            previous chapter: an element type checked on the way in, one shared object behind every name (except the
-            persistent collections, which are values), and no change while a <code>for</code> goes through them.
-        </p>
-
-        <h2>Maps</h2>
-        <p>
-            A <code>{"Map<K, V>"}</code> associates keys with values. A literal lists <code>key: value</code> pairs
-            between braces; a key written as a bare name is a string (<code>{"{apples: 12}"}</code> has the
-            key <code>"apples"</code>), and any other expression can be a
-            key: <code>{"{1: \"one\", \"two words\": 2}"}</code>. <code>{"{}"}</code> is the empty map.
+            A list finds a value by its position. A <code>{"Map<K, V>"}</code> finds it by a key of your choice, as a
+            dictionary finds a definition by its word. A literal lists <code>key: value</code> pairs between braces. A
+            key written as a bare name is a string (<code>{"{apples: 12}"}</code> has the key <code>"apples"</code>), and
+            any other expression can be a key: <code>{"{1: \"one\", \"two words\": 2}"}</code>. <code>{"{}"}</code> is
+            the empty map.
         </p>
         <Example id="book/11-collections/map-basics"/>
         <p>
             <code>map[key] = value</code> and <code>set(key, value)</code> add or replace; <code>remove(key)</code> answers
-            whether the key was there. Reading <code>map[key]</code> for a key that is not there stops the
-            program:
+            whether the key was there.
+        </p>
+
+        <h2>A key that is not there</h2>
+        <p>
+            Reading <code>map[key]</code> for a key the map does not hold stops the program
+            with <code>FLET2502</code>:
         </p>
         <Example id="book/11-collections/missing-key"/>
+        <Margin kind="js">
+            There is no <code>undefined</code>. Where JavaScript answers it for a missing index or key, Froglet stops
+            with an error that names the line.
+        </Margin>
         <p>
             When a key may be missing, ask with <code>get</code>. <code>get(key, fallback)</code> returns the fallback
             for a missing key; <code>get(key)</code> alone returns a <code>V?</code>, null when the key is missing,
-            which the checker then makes you handle (<Xref page="book/10-null-and-optional">Nullability</Xref>):
+            which the checker then makes you handle (<Xref page="book/10-null-and-optional">chapter 10</Xref>):
         </p>
         <Example id="book/11-collections/get"/>
+        <p>
+            So <code>print(map.get(key))</code> is refused (<code>FLET1216</code>), as is any <code>T?</code> given to a
+            function that takes an <code>Any</code>. Give a fallback with <code>??</code> or interpolate the value.
+        </p>
+
+        <h2>Maps check both sides</h2>
         <p>
             Like a list, a typed map checks what goes in, keys and values both:
         </p>
         <Example id="book/11-collections/typed-map"/>
 
-        <h2>Order and iteration</h2>
+        <h2>Walking a map</h2>
         <p>
             A map keeps its keys in the order they were first inserted. <code>for (key in map)</code> visits the keys
             in that order, and <code>for (key, value in map)</code> visits each key with its value, read in place
-            without looking the key up again. Neither allocates, so both are allowed in real-time code; changing the
-            map inside the loop stops it with FLET2504. Two names over a list or a set are FLET1473: they yield one
-            item per step. Removing a key and adding it again puts it at the end. Removal takes constant time and
-            never reorders the others.
+            without looking the key up again. Neither allocates, so both are allowed in real-time code.
         </p>
         <Example id="book/11-collections/map-iterate"/>
         <p>
-            No change is allowed during the loop, not even a new value for an existing key:
+            Removing a key and adding it again puts it at the end. Removal takes constant time and never reorders the
+            others. Two names over a list or a set are <code>FLET1473</code>: they yield one item per step.
+        </p>
+
+        <h2>Not while you walk it, either</h2>
+        <p>
+            No change is allowed during the loop, not even a new value for an existing key (<code>FLET2504</code>):
         </p>
         <Example id="book/11-collections/map-modify-oops"/>
         <p>
-            Collect the keys in a list first (<code>{"List<String> keys = []"}</code>, then a loop that adds each key),
-            and update the map in a loop over that list. A map has no <code>keys</code> or <code>values</code> member.
+            Collect the keys in a list first, then update the map in a loop over that list. A map has
+            no <code>keys</code> or <code>values</code> member.
         </p>
 
         <h2>What can be a key</h2>
         <p>
             Keys are compared and hashed by content for numbers, strings, records, enum values and persistent
             collections, so a record built again with the same fields finds the same entry. Class instances and the
-            mutable collections are keys by identity: the same object, not an equal one. Since changing an object
-            never changes its identity, mutating a key object can never lose its entry.
+            mutable collections are keys by identity: the same object, not an equal one. Changing an object never
+            changes its identity, so mutating a key object can never lose its entry.
         </p>
         <Example id="book/11-collections/keys"/>
 
-        <h2>Sets</h2>
+        <h2>Each value once: Set</h2>
         <p>
-            A <code>{"Set<T>"}</code> holds each value once. <code>add</code> answers whether the value was new;
-            <code>remove</code>, <code>contains</code>, <code>length</code> and <code>clear</code> do what they say. A
-            set keeps insertion order like a map, and compares members as a map compares keys. There is no literal
-            (<code>{"{}"}</code> is a map): <code>{"Set<String>()"}</code> makes an empty one, as does a declaration
-            without a value (<code>{"Set<String> seen"}</code>). It cannot be built from a list in one call; add the
-            elements in a loop.
+            A <code>{"Set<T>"}</code> holds each value once. <code>add</code> answers whether the value was
+            new; <code>remove</code>, <code>contains</code>, <code>length</code> and <code>clear</code> do what they say.
+            A set keeps insertion order like a map, and compares members as a map compares keys.
         </p>
         <Example id="book/11-collections/set"/>
-
-        <h2>Queues: Deque and PriorityQueue</h2>
         <p>
-            A <code>{"Deque<T>"}</code> adds and removes at both ends in constant
-            time: <code>pushBack</code>, <code>pushFront</code>, <code>popFront</code>, <code>popBack</code>,
-            and <code>front</code> and <code>back</code> to look. It is also indexed like a list. <code>pushBack</code> with <code>popFront</code> is
-            a first-in, first-out queue; Froglet has no separate queue type.
+            There is no literal, since <code>{"{}"}</code> is a map: <code>{"Set<String>()"}</code> makes an empty one,
+            as does a declaration without a value, <code>{"Set<String> seen"}</code>. A set cannot be built from a list
+            in one call; add the elements in a loop.
+        </p>
+
+        <h2>Both ends: Deque</h2>
+        <p>
+            A <code>{"Deque<T>"}</code> adds and removes at both ends in constant time: <code>pushBack</code>,
+            then <code>pushFront</code>, <code>popFront</code> and <code>popBack</code>, with <code>front</code> and <code>back</code> to
+            look. It is also indexed like a list. <code>pushBack</code> with <code>popFront</code> is a first-in,
+            first-out queue; Froglet has no separate queue type.
         </p>
         <Example id="book/11-collections/deque"/>
+
+        <h2>Most urgent first: PriorityQueue</h2>
         <p>
-            A <code>{"PriorityQueue<T>"}</code> pops the element with the lowest priority
-            first: <code>push(item, priority)</code> takes an <code>Int</code> or <code>Float</code> priority, <code>pop()</code> removes
-            the next one and <code>peek()</code> reads it. Equal priorities come
-            out in the order they went in, so the order is the same on every run. A priority queue cannot be iterated
-            (<code>FLET1219</code>): its storage order is not its pop order.
+            A <code>{"PriorityQueue<T>"}</code> pops the element with the lowest priority first. <code>push(item, priority)</code> takes
+            an <code>Int</code> or <code>Float</code> priority, <code>pop()</code> removes the next one
+            and <code>peek()</code> reads it. Equal priorities come out in the order they went in, so the order is the
+            same on every run.
         </p>
         <Example id="book/11-collections/priority-queue"/>
         <p>
-            <code>pop</code>, <code>popFront</code>, <code>popBack</code>, <code>peek</code>, <code>front</code> and <code>back</code> on
-            an empty collection are <code>FLET2507</code>, as <code>pop</code> on a list is.
+            A priority queue cannot be iterated (<code>FLET1219</code>): its storage order is not its pop order. Taking
+            from an empty deque or priority queue is <code>FLET2507</code>, as <code>pop</code> on a list is.
         </p>
 
-        <h2>Sorted collections</h2>
+        <h2>Keys in order</h2>
         <p>
-            <code>{"SortedSet<T>"}</code> and <code>{"SortedMap<K, V>"}</code> keep their keys in increasing order
-            (a B+tree inside). Besides the members of a set or a map they
-            have <code>first</code>, <code>last</code>, <code>floor(k)</code> (the greatest key not
-            above <code>k</code>), <code>ceiling(k)</code> (the least key not below it) and <code>range(from, to)</code>, the keys
-            from <code>from</code> included to <code>to</code> excluded, returned as a persistent list. Keys are all
-            numbers or all strings, compared as <code>sort()</code> compares them.
+            <code>{"SortedSet<T>"}</code> and <code>{"SortedMap<K, V>"}</code> keep their keys in increasing order, in a
+            B+tree. Besides the members of a set or a map they have <code>first</code>, <code>last</code>,
+            then <code>floor(k)</code>, the greatest key not above <code>k</code>, and <code>ceiling(k)</code>, the
+            least key not below it. <code>range(from, to)</code> gives the keys from <code>from</code> included
+            to <code>to</code> excluded, as a persistent list.
         </p>
         <Example id="book/11-collections/sorted"/>
         <p>
-            <code>floor</code> and <code>ceiling</code> return <code>null</code> when there is no such key, so their
-            type is <code>T?</code>.
+            Keys are all numbers or all strings, compared as <code>sort()</code> compares them. The
+            calls <code>floor</code> and <code>ceiling</code> return <code>null</code> when there is no such key, so their type
+            is <code>T?</code>.
         </p>
 
-        <h2>SlotMap: handles that know when they are stale</h2>
+        <h2>Handles that know when they are stale</h2>
         <p>
             A <code>{"SlotMap<T>"}</code> stores values that are created and destroyed while other code holds on to
             them, such as the enemies of a game. <code>insert</code> returns a handle, an <code>Int</code> that is
             never 0; <code>get</code>, <code>set</code>, <code>contains</code> and <code>remove</code> take it, in
-            constant time. Removing a value makes every handle to it stale: <code>get</code> returns
-            null, <code>contains</code> false, and <code>slots[handle]</code> stops the program
-            with <code>FLET2509</code>. A stale handle never reaches the value that later reuses its slot.
+            constant time.
         </p>
         <Example id="book/11-collections/slotmap"/>
         <p>
-            Values are kept packed, so iteration is fast and has no holes; a removal moves the last value into the
-            hole, so the order is insertion order only until the first removal.
+            Removing a value makes every handle to it stale: <code>get</code> returns null, <code>contains</code> false,
+            and <code>slots[handle]</code> stops the program with <code>FLET2509</code>. A stale handle never reaches the
+            value that later reuses its slot. Values are kept packed, so iteration has no holes; a removal moves the
+            last value into the hole, so the order is insertion order only until the first removal.
         </p>
 
-        <h2>Persistent collections</h2>
+        <h2>Collections that never change</h2>
         <p>
-            <code>{"PersistentList<T>"}</code> and <code>{"PersistentMap<K, V>"}</code> never change. An
-            update (<code>add</code>, <code>set</code>, <code>removeLast</code>, <code>remove</code>) returns a new
-            collection that shares every unchanged part with the old one, so keeping every version (an undo history,
-            a snapshot per frame) costs only what changed. They are values: two with the same contents are equal and
-            hash alike, they can be record fields and map keys, and they are covariant.
+            <code>{"PersistentList<T>"}</code> and <code>{"PersistentMap<K, V>"}</code> never change. An update
+            (<code>add</code>, <code>set</code>, <code>removeLast</code>, <code>remove</code>) returns a new collection
+            that shares every unchanged part with the old one, so keeping every version, an undo history or a
+            snapshot per frame, costs only what changed.
         </p>
         <Example id="book/11-collections/persistent"/>
         <p>
-            Since an update leaves the original as it was, an update whose result is thrown away is a mistake the
-            compiler catches:
-        </p>
-        <Example id="book/11-collections/persistent-dropped"/>
-        <p>
-            A persistent map iterates in an order fixed by its keys' hashes, the same on every run, not in insertion
-            order.
+            They are values: two with the same contents are equal and hash alike, they can be record fields and map
+            keys, and they are covariant. A persistent map iterates in an order fixed by its keys' hashes, the same
+            on every run, not in insertion order.
         </p>
 
-        <h2>Read-only maps</h2>
+        <h2>An update you drop is a mistake</h2>
+        <p>
+            An update leaves the original as it was, so an update whose result is thrown away does nothing. The
+            compiler catches it:
+        </p>
+        <Example id="book/11-collections/persistent-dropped"/>
+
+        <h2>Handing out a map to read</h2>
         <p>
             <code>{"ReadMap<K, V>"}</code> is to a map what <code>{"ReadList<T>"}</code> is to a list: the map itself,
             with <code>set</code>, <code>remove</code>, <code>clear</code> and writes refused at compile time. It is
@@ -375,37 +374,33 @@ export fun App(): Node {
         <p>
             Every collection can be built without its type arguments when the context gives
             them: <code>{"Set<Int> seen = Set()"}</code>, <code>{"PersistentList([1, 2])"}</code>. The bare names
-            (<code>Set</code>, <code>Map</code>) without arguments are the untyped, gradual forms.
+            without arguments, such as <code>Set</code> and <code>Map</code>, are the untyped, gradual forms.
         </p>
 
-        <h2>On each tier</h2>
+        <h2>The native backend, today</h2>
         <p>
-            Every collection of this page runs alike on the virtual machine and on typed IL, with the same iteration
-            order, the same handles and the same order of ties. The native C backend compiles all of them, stores
-            their elements by declared type, and reproduces the same order and errors; it refuses today the bare
-            untyped forms, sorted and persistent keys other than <code>Int</code> or <code>String</code>, and reading
-            a map as a map of another type, such as a <code>{"Map<String, Int>"}</code> passed as
-            a <code>{"ReadMap<String, Number>"}</code> (<code>FLETC1512</code>).
+            Every collection of this chapter runs alike on the virtual machine and on typed IL, with the same
+            iteration order, the same handles and the same order of ties. The native C backend compiles all of them,
+            stores their elements by type without boxing, and reproduces the same order and errors.
         </p>
-        <Warning>
-            <code>print(map.get(key))</code> is refused (<code>FLET1216</code>): <code>get</code> returns
-            a <code>V?</code> and <code>print</code> takes only non-null values. The same goes
-            for <code>floor</code>, <code>ceiling</code> and a slot map's <code>get</code>. Give a fallback
-            with <code>??</code> or interpolate the value.
-        </Warning>
+        <p>
+            It refuses today, before any C compiler runs: lists of structs or of enum values,
+            a <code>{"List<Number>"}</code> check, a <code>{"List<Int>"}</code> passed as
+            a <code>{"ReadList<Number>"}</code>, and <code>resize</code> with a fill value (<code>FLETC1510</code>,
+            which names the construct); the bare untyped forms; sorted and persistent keys other
+            than <code>Int</code> or <code>String</code>; and a map read as a map of another type, such as
+            a <code>{"Map<String, Int>"}</code> passed as a <code>{"ReadMap<String, Number>"}</code> (<code>FLETC1512</code>).
+        </p>
 
-        <h2>What you learned</h2>
-        <ul>
-            <li><code>{"{key: value}"}</code> makes a map; <code>map[key]</code> fails on a missing
-                key, <code>get</code> does not.</li>
-            <li>Maps and sets keep insertion order; records and enums are keys by content, objects by identity.</li>
-            <li><code>Deque</code> is the queue, <code>PriorityQueue</code> pops the lowest priority first, the sorted
-                collections answer nearest-key questions, <code>SlotMap</code> detects stale handles.</li>
-            <li>Persistent collections are values: updates return new versions and must be kept.</li>
-        </ul>
-        <p>
-            Reference: <Xref page="reference/types/collections">List, Map, Set and the other collections</Xref>, <Xref page="reference/types/persistent">Persistent
-            collections</Xref>, <Xref page="std/collections">Collections</Xref>.
-        </p>
+        <Recap>
+            <ul>
+                <li><code>[a, b, c]</code> makes a <code>{"List<T>"}</code>; indexes start at 0 and negative ones count from the end.</li>
+                <li>Nothing may change a list or a map while a <code>for</code> walks it.</li>
+                <li>Lists and maps are shared and compared by identity; <code>ReadList</code> and <code>ReadMap</code> hand them out to read.</li>
+                <li><code>map[key]</code> fails on a missing key, <code>get</code> does not.</li>
+                <li>Set, Deque, PriorityQueue, the sorted collections and SlotMap each answer one need; persistent collections are values.</li>
+            </ul>
+            <Try>Count how many times each word appears in a sentence, with a map and <code>get(word, 0)</code>.</Try>
+        </Recap>
     </Page>;
 }

@@ -1,0 +1,14 @@
+// project.pad — the canon.image example of Froglet Canon: a picture drawn pixel by pixel, written as PNG, read back and measured.
+project pond.image {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a picture drawn pixel by pixel, written as PNG, read back and measured"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.image      = "^0.1.0"
+    }
+}

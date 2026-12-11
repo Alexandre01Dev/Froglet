@@ -1,0 +1,59 @@
+/// A pond journal in a temporary folder: written, appended to, read back line by line, copied, renamed, its folder
+/// walked and its sizes read; then every trace of it removed.
+
+import canon.fs.{File, Dir, TextReader, TextWriter, FileInfo, FileKind, FsError, stat, exists, isDir, rename, remove,
+    removeAll, createTempDir, describeError};
+import canon.path.{join, relativeTo, toPortable, fileName};
+import canon.text.{compare};
+
+fun journal(folder: String): Result<Int, FsError> {
+    String path = join(folder, "journal.txt");
+    using var writer = File.createText(path)? {
+        writer.writeLine("monday: 12 frogs")?;
+        writer.writeLine("tuesday: 30 frogs")?;
+    }
+    File.appendText(path, "wednesday: rain\n")?;
+    Int count = 0;
+    using var reader = File.openText(path)? {
+        while (true) {
+            String? line = reader.readLine()?;
+            if (line == null) {
+                break;
+            }
+            count = count + 1;
+            print("${count}. ${line}");
+        }
+    }
+    FileInfo info = stat(path)?;
+    print("size:", info.size, "file:", info.kind == FileKind.File);
+    return Ok(count);
+}
+
+fun archive(folder: String): Result<List<String>, FsError> {
+    String old = join(folder, "old");
+    Bool made = Dir.create(join(old, "2024"))?;
+    File.copy(join(folder, "journal.txt"), join(old, "2024/journal.txt"))?;
+    rename(join(folder, "journal.txt"), join(folder, "journal-1.txt"))?;
+    print("renamed:", exists(join(folder, "journal.txt")), exists(join(folder, "journal-1.txt")), isDir(old));
+    List<String> found = [];
+    for (path in Dir.walk(folder)?) {
+        found.add(toPortable(relativeTo(path, folder) ?? fileName(path)));
+    }
+    found.sort(fun(a: String, b: String): Int { return compare(a, b); });
+    return Ok(found);
+}
+
+fun main() {
+    match (createTempDir("pond")) {
+        Ok(folder) => {
+            print(journal(folder));
+            print(archive(folder));
+            match (File.readText(join(folder, "nothing-here.txt"))) {
+                Ok(text) => print(text),
+                Err(error) => print("missing:", describeError(error).length > 0)
+            }
+            print("removed:", removeAll(folder), exists(folder));
+        },
+        Err(error) => print(describeError(error))
+    }
+}

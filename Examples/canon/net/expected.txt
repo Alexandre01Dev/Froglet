@@ -1,0 +1,11 @@
+COUNT lily -> 12
+COUNT reed -> 30
+COUNT moon -> ERR unknown pond
+after close: end of stream
+Ok(ping/pong, from the right port: true)
+10.0.0.7 -> v4 private true loopback false
+127.0.0.1 -> v4 private false loopback true
+8.8.8.8 -> v4 private false loopback false
+::1 -> v6 private false loopback true
+fe80::1 -> v6 private false loopback false
+1.2.3 -> the address '1.2.3': not valid

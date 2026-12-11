@@ -12,7 +12,13 @@ import canon.sys.{fsys_parse_float, fsys_format_float, fsys_format_float_fixed};
 /// (`1.5`, `-2e10`, `.5`, `7.`), or `inf`, `infinity`, `nan` in any case. No space, no `_`, no hexadecimal.
 ///
 /// ```froglet
-/// print(parseFloat("0.1"), parseFloat("-2.5e3"), parseFloat("1,5"));   // Ok(0.1) Ok(-2500.0) Err(InvalidAt(0))
+/// import canon.text.number.{parseFloat};
+///
+/// print(parseFloat("0.1"), parseFloat("-2.5e3"), parseFloat("1,5"));
+/// ```
+///
+/// ```output
+/// Ok(0.1) Ok(-2500) Err(InvalidAt(1))
 /// ```
 export fun parseFloat(text: String): Result<Float, TextError> {
     List<UInt8> bytes = toUtf8(text);
@@ -47,7 +53,13 @@ export fun parseFloatOrNull(text: String): Float? {
 /// The shortest decimal text that reads back as `value`: `0.1`, `1`, `1e300`, `-0`, `NaN`, `inf`.
 ///
 /// ```froglet
-/// print(formatFloat(0.1 + 0.2), formatFloat(2.0), formatFloat(1e21));   // 0.30000000000000004 2 1000000000000000000000
+/// import canon.text.number.{formatFloat};
+///
+/// print(formatFloat(0.1 + 0.2), formatFloat(2.0), formatFloat(1000000000000000000000.0));
+/// ```
+///
+/// ```output
+/// 0.30000000000000004 2 1000000000000000000000
 /// ```
 export fun formatFloat(value: Float): String {
     return fsys_format_float(value) ?? str(value);
@@ -57,7 +69,13 @@ export fun formatFloat(value: Float): String {
 /// exact binary value.
 ///
 /// ```froglet
-/// print(formatFixed(3.14159, 2), formatFixed(2.5, 0), formatFixed(-1.0, 3));   // 3.14 2 -1.000
+/// import canon.text.number.{formatFixed};
+///
+/// print(formatFixed(3.14159, 2), formatFixed(2.5, 0), formatFixed(-1.0, 3));
+/// ```
+///
+/// ```output
+/// 3.14 2 -1.000
 /// ```
 export fun formatFixed(value: Float, digits: Int): String {
     Int32 count = if (digits < 0) 0 else (if (digits > 100) 100 else digits);

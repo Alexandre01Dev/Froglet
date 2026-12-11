@@ -1,0 +1,49 @@
+/// Exact arithmetic for a pond's accounts and games: a loan repaid in decimals (no 0.1 + 0.2 surprise), a number of
+/// orderings too big for an Int, dice that roll the same on every run, an identifier read and checked, bits turned.
+
+import canon.math.{MathError, gcd, lcm, powMod, isqrt, floorMod, floorDiv, describeError};
+import canon.math.bigint.{BigInt, factorial};
+import canon.math.decimal.{Decimal, Rounding};
+import canon.math.random.{Random};
+import canon.math.uuid.{Uuid};
+import canon.math.bits.{Bits, rotl32};
+include canon.math.decimal as dec;
+
+/// The monthly payment of a loan: principal × r / (1 − (1 + r)^−n), rounded to cents.
+fun payment(principal: Decimal, yearlyPercent: Decimal, months: Int): Result<Decimal, MathError> {
+    Decimal rate = yearlyPercent.divide(Decimal.of(1200), 12, Rounding.HalfEven)?;
+    Decimal growth = Decimal.of(1);
+    for (i in 0..months) {
+        growth = growth.times(rate.plus(Decimal.of(1))).setScale(12, Rounding.HalfEven);
+    }
+    Decimal top = principal.times(rate).times(growth);
+    return top.divide(growth.minus(Decimal.of(1)), 2, Rounding.HalfEven);
+}
+
+fun main() {
+    print("integers:", gcd(84, 36), lcm(4, 6), powMod(3, 200, 1000000007), isqrt(99), floorMod(-7, 3), floorDiv(-7, 3));
+    print("float sum:", 0.1 + 0.2 == 0.3, "decimal sum:", dec.parseOrZero("0.1").plus(dec.parseOrZero("0.2")).toString());
+    match (payment(dec.parseOrZero("1200.00"), dec.parseOrZero("6"), 12)) {
+        Ok(monthly) => print("loan: 12 ×", monthly.toString()),
+        Err(error) => print(describeError(error))
+    }
+    match (Decimal.of(1).divide(Decimal.of(0), 2, Rounding.HalfEven)) {
+        Ok(value) => print(value.toString()),
+        Err(error) => print("1 / 0:", describeError(error))
+    }
+    BigInt orders = factorial(25);
+    print("25 frogs line up in", orders.toString(), "ways,", orders.digitCount(), "digits");
+    print("2^100 =", BigInt.of(2).pow(100).toString());
+    var dice = Random.seeded(2024);
+    List<Int> rolls = [];
+    for (i in 0..10) {
+        rolls.add(dice.nextInt(6) + 1);
+    }
+    print("dice:", rolls);
+    match (Uuid.parse("0193B5C2-7D4E-7A1C-9F3E-2B8C41D0E6F7")) {
+        Ok(id) => print("uuid:", id.toString(), "version", id.version()),
+        Err(error) => print(describeError(error))
+    }
+    var bits = Bits();
+    print("bits:", bits.and32(61680, 4080), bits.or32(61680, 4080), rotl32(1, 31));
+}

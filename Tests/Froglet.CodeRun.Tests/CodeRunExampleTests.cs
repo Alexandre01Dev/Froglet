@@ -222,6 +222,14 @@ public sealed class CodeRunExampleReaderTests : IDisposable
             print(2);
             ```
 
+            ```froglet run tiers=vm,il
+            print(4);
+            ```
+
+            ```froglet run tiers=vm,gpu
+            print(5);
+            ```
+
             ```froglet run teleport=yes
             print(3);
             ```
@@ -231,7 +239,7 @@ public sealed class CodeRunExampleReaderTests : IDisposable
             ```
             """;
         IReadOnlyList<CodeRunExampleRead> reads = CodeRunExampleReader.ReadMarkdown("guide.md", markdown);
-        Assert.Equal(5, reads.Count);
+        Assert.Equal(7, reads.Count);
         CodeRunExample first = reads[0].Example!;
         Assert.Equal("guide.md:3", first.Id);
         Assert.Equal("a", first.Expect.Stdout);
@@ -244,7 +252,10 @@ public sealed class CodeRunExampleReaderTests : IDisposable
         Assert.Equal(500, third.Budget);
         Assert.False(third.Runs);
         Assert.False(reads[3].Example!.Run);
-        Assert.Contains("Unknown word", reads[4].Error);
+        Assert.Equal(["vm"], first.Tiers);
+        Assert.Equal(["vm", "il"], reads[4].Example!.Tiers);
+        Assert.Contains("The tiers are vm, il and native", reads[5].Error);
+        Assert.Contains("Unknown word", reads[6].Error);
     }
 
     [Fact]

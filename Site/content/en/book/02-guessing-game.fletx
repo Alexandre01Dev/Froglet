@@ -1,24 +1,30 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref};
+import site.{Page, Lead, Example, Code, Margin, Recap, Try};
+import site.{Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/01-hello"]}>
-        <p>
-            This chapter builds a small program quickly, to show how Froglet code looks before the next chapters
-            explain each part. The classic exercise is a guessing game: the program picks a secret number, a player
-            guesses, and the program answers "too small", "too big" or "correct".
-        </p>
+        <Lead>
+            The quickest way to learn how a language looks is to build something small in it before studying each
+            part. Here it is the classic guessing game: the program picks a secret number, a player guesses, and the
+            program answers "too small", "too big" or "correct". The next chapters explain every piece you meet.
+        </Lead>
+
+        <h2>A game that plays itself</h2>
         <p>
             Two things the classic version needs are missing from Froglet's standard library today: a source of random
             numbers, and a function that reads a line typed in the terminal. So this game makes its own numbers
-            from a fixed starting point, and its player is written in the program. The program is therefore
-            deterministic: it prints the same thing on every run, which is also what lets this page check its output.
+            from a fixed starting point, and its player is written in the program.
+        </p>
+        <p>
+            The program is therefore deterministic: it prints the same thing on every run, which is also what lets
+            this page check its output. Start a project and replace the contents of <code>main.flet</code> with each
+            stage below as you go:
         </p>
         <Code text={"frog new guessing\ncd guessing"}/>
-        <p>Replace the contents of <code>main.flet</code> with each stage below as you go.</p>
 
-        <h2>A secret number</h2>
+        <h2>A secret number from a formula</h2>
         <p>
             A linear congruential generator is the simplest source of numbers that look random: each number is
             computed from the previous one by a multiplication, an addition and a remainder. These constants are those
@@ -32,8 +38,8 @@ export fun App(): Node {
             </li>
             <li>
                 <code>fun nextRandom(limit: Int): Int</code> declares a function with one parameter of
-                type <code>Int</code> that returns an <code>Int</code>. Parameter and return types are optional in Froglet;
-                where they are written, the compiler checks them.
+                type <code>Int</code> that returns an <code>Int</code>. Parameter and return types are optional in
+                Froglet; where they are written, the compiler checks them.
             </li>
             <li>
                 <code>%</code> is the remainder, and <code>/</code> between two <code>Int</code>s divides and drops the
@@ -46,32 +52,44 @@ export fun App(): Node {
                 assigned again.
             </li>
         </ul>
-        <Note>
+        <Margin kind="new">
+            In <code>seed = …</code> the single equal sign does not mean "is equal to": it means "work out the right
+            side, then put it in this name". Comparing is <code>==</code>, with two signs.
+        </Margin>
+        <p>
             Seeding from the clock (the standard function <code>now()</code> returns the time) would give a different
             secret on each run. The examples of this book keep a fixed seed so that what they print can be checked.
-        </Note>
+        </p>
 
-        <h2>Judging a guess</h2>
+        <h2>One function holds the rule</h2>
         <p>
             The rule of the game fits in a function that compares two numbers and returns a string. The
             parentheses around a condition are required, and so are the braces of each branch.
         </p>
         <Example id="book/02-guessing-game/judge"/>
+        <Margin kind="python">
+            Conditions go in parentheses and every block in braces, even a block of one line; indentation means
+            nothing. <code>elif</code> is <code>else if</code>.
+        </Margin>
 
-        <h2>Several guesses</h2>
+        <h2>A list stands for the player</h2>
         <p>
-            A list of guesses stands for the player. <code>for (guess in guesses)</code> visits each element in
-            order; <code>break</code> leaves the loop once the answer is right. A string between double quotes may
-            hold <code>{"\${…}"}</code>: the expression inside is computed and inserted, as <code>print</code> would show
-            it.
+            A list of guesses plays the part of the player. <code>for (guess in guesses)</code> visits each element
+            in order, and <code>break</code> leaves the loop once the answer is right.
         </p>
         <Example id="book/02-guessing-game/fixed-guesses"/>
         <p>
-            <code>{"List<Int>"}</code> is the type of a list of integers. Written in front of the name, it declares the
-            variable with that type; adding a string to that list would be refused before the program runs.
+            A string between double quotes may hold <code>{"\${…}"}</code>: the expression inside is computed and
+            inserted, as <code>print</code> would show it. <code>{"List<Int>"}</code> is the type of a list of
+            integers. Written in front of the name, it declares the variable with that type; adding a string to that
+            list would be refused before the program runs.
         </p>
+        <Margin kind="js">
+            Every string literal interpolates <code>{"\${…}"}</code>, with no backticks. There is no <code>++</code>, so
+            the game writes <code>attempts += 1</code>.
+        </Margin>
 
-        <h2>A player that thinks</h2>
+        <h2>A player that halves the interval</h2>
         <p>
             A better player halves the interval that can still hold the secret: it guesses the middle, and keeps the
             lower or the upper half according to the answer. It never needs more than seven guesses for a number from
@@ -86,7 +104,8 @@ export fun App(): Node {
             </li>
             <li>
                 <code>for (game in 1..games + 1)</code> counts with a range: <code>a..b</code> starts
-                at <code>a</code> and stops before <code>b</code>. Ranges exist only in <code>for</code> loops and allocate nothing.
+                at <code>a</code> and stops before <code>b</code>. Ranges exist only in <code>for</code> loops and
+                allocate nothing.
             </li>
             <li>
                 <code>Float(total) / games</code> converts the total to a <code>Float</code> first, so the division
@@ -95,15 +114,18 @@ export fun App(): Node {
             </li>
         </ul>
 
-        <h2>When it goes wrong</h2>
+        <h2>A typed mistake never runs</h2>
         <p>
             In the real game the guesses would arrive as text. Comparing text with a number is a mistake the compiler
             sees when both types are written:
         </p>
         <Example id="book/02-guessing-game/compare-text"/>
+
+        <h2>An untyped mistake waits for its line</h2>
         <p>
-            Without types, the same mistake is found only when the line runs. Here the list has no type, so it may hold
-            anything; the first guess works, and the second stops the program with a runtime error (exit code 2):
+            Without types, the same mistake is found only when the line runs. Here the list has no type, so it may
+            hold anything; the first guess works, and the second stops the program with a runtime error (exit
+            code 2):
         </p>
         <Example id="book/02-guessing-game/mixed-list"/>
         <p>
@@ -111,14 +133,31 @@ export fun App(): Node {
             program runs, and what you leave open is checked as it runs, with the same message codes. Annotate what
             crosses a boundary (a parameter, a return value, a collection) and most mistakes are caught early.
         </p>
+        <Margin kind="new">
+            A code that starts with <code>FLET1</code> was found before running, and nothing ran. A code that starts
+            with <code>FLET2</code> was found while running: the program stopped at that line, after printing what came
+            before it.
+        </Margin>
 
-        <h2>What you used</h2>
-        <ul>
-            <li><code>var</code> and <code>const</code>: <Xref page="book/03-values">Variables, constants and scope</Xref>.</li>
-            <li><code>Int</code>, <code>Float</code>, <code>String</code>, conversions: <Xref page="book/03-values">Data types</Xref>.</li>
-            <li><code>fun</code>, parameters and return types: <Xref page="book/04-functions">Functions</Xref>.</li>
-            <li><code>if</code>, <code>while</code>, <code>for</code>, <code>break</code>: <Xref page="book/05-deciding-and-repeating">Control flow</Xref>.</li>
-            <li>Lists: <Xref page="book/11-collections">Lists</Xref>; interpolation: <Xref page="book/03-values">Strings and text</Xref>.</li>
-        </ul>
-            </Page>;
+        <h2>Where each piece comes back</h2>
+        <p>
+            <code>var</code>, <code>const</code>, <code>Int</code>, <code>Float</code>, <code>String</code>, conversions
+            and interpolation are the subject of <Xref page="book/03-values">chapter 3</Xref>. Functions, their
+            parameters and return types are <Xref page="book/04-functions">chapter 4</Xref>. The
+            words <code>if</code>, <code>while</code>, <code>for</code> and <code>break</code> are the subject
+            of <Xref page="book/05-deciding-and-repeating">chapter 5</Xref>, and lists
+            of <Xref page="book/11-collections">chapter 11</Xref>.
+        </p>
+
+        <Recap>
+            <ul>
+                <li>A top-level <code>var</code> is visible in the functions below it, and they can change it.</li>
+                <li><code>fun</code> declares a function; written parameter and return types are checked.</li>
+                <li><code>for (x in list)</code> walks a list, <code>a..b</code> counts from <code>a</code> to just before <code>b</code>, <code>break</code> leaves.</li>
+                <li>An <code>Int</code> divided by an <code>Int</code> drops the fraction; <code>Float(n)</code> keeps it.</li>
+                <li>A mistake in typed code is refused before running; in untyped code it stops the program at its line.</li>
+            </ul>
+            <Try>Make the player guess a quarter of the way up the interval instead of the middle, and compare the average.</Try>
+        </Recap>
+    </Page>;
 }

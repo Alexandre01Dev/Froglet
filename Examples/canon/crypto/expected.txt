@@ -1,0 +1,8 @@
+stored: 28e33a0761d66c00ff325e6e467fd4ba
+Ok(right true, wrong false)
+same secret: true
+sealed: 36 bytes
+wrong header: does not authenticate: the message does not authenticate
+Ok(meet at the lily pad)
+Ok(signature 64 bytes; genuine true; tampered false)
+hmac: 114412c418b59eafe1c5aa6970e93aa255653a170a9c4a6ebbecaed8da17b042 false

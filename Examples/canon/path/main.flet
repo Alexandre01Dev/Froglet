@@ -1,0 +1,28 @@
+/// Paths taken apart and put together in both styles, as text: nothing here touches the disk, so the answers are
+/// the same on every system. A program that passes no style gets the style of the system it runs on.
+
+import canon.path.{PathStyle, separator, root, isAbsolute, segments, normalize, join, joinAll, fileName, parent,
+    extension, stem, withExtension, relativeTo, toPortable};
+
+fun describe(path: String, style: PathStyle) {
+    print(path);
+    print("  root '" + root(path, style) + "', absolute " + str(isAbsolute(path, style)) + ", segments " +
+        str(segments(path, style)));
+    print("  name " + fileName(path, style) + ", stem " + stem(path, style) + ", extension '" + extension(path, style) +
+        "', parent " + (parent(path, style) ?? "(none)"));
+}
+
+fun main() {
+    describe("/home/kassina/pond/../notes/frogs.tar.gz", PathStyle.Posix);
+    describe("C:\\Users\\Kassina\\notes\\frogs.txt", PathStyle.Windows);
+    describe("\\\\server\\share\\pond\\lily.png", PathStyle.Windows);
+
+    print(separator(PathStyle.Posix), separator(PathStyle.Windows));
+    print(normalize("a/./b/../../c//d/", PathStyle.Posix), normalize("..\\x\\.\\y", PathStyle.Windows));
+    print(join("pond", "/etc/passwd", PathStyle.Posix), join("C:\\pond", "D:\\data", PathStyle.Windows));
+    print(joinAll(["pond", "lily", "pads.txt"], PathStyle.Posix), joinAll(["pond", "lily", "pads.txt"], PathStyle.Windows));
+    print(withExtension("notes/frogs.txt", "md", PathStyle.Posix), withExtension("notes/frogs", "csv", PathStyle.Posix));
+    print(relativeTo("/pond/lily/pad.txt", "/pond/reed", PathStyle.Posix) ?? "-",
+        relativeTo("C:\\pond\\x", "D:\\pond", PathStyle.Windows) ?? "different drives");
+    print(toPortable("pond\\lily\\pad.txt", PathStyle.Windows));
+}

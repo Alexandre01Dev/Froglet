@@ -4,19 +4,32 @@ HTTP/1.1 in Froglet over canon.net: URLs, headers, requests and responses, the w
 and a server. Failures are `HttpError` values.
 
 ```froglet
-import canon.http.{Client, describeError};
+import canon.http.{Client, Url, Request, Response, Fields, describeError};
 import canon.http.server.{Server};
 
-match (Client().get("http://127.0.0.1:8080/frogs")) {
+// A client: Client().get(url) gives the Response, or why there is none.
+match (Client().get("http://")) {
     Ok(response) => print(response.status, response.text()),
     Err(error) => print(describeError(error))
 }
+match (Url.parse("https://frog.example:8443/pond/lily%20pad?depth=3#north")) {
+    Ok(url) => print(url.scheme, url.hostName(), url.effectivePort(), url.target(), url.queryParameters().get("depth") ?? "-"),
+    Err(error) => print(describeError(error))
+}
 
+// A server: routes are functions; server.listen("127.0.0.1", 8080) serves them, server.handle answers one request.
 var server = Server();
-server.get("/hello/{name}", fun(request: Request, response: Response) {
-    response.setText("Hello, ${request.params["name"]}!");
+server.get("/hello/{name}", fun(request: Request, response: Response): Void {
+    response.setText("Hello, ${request.params.get("name") ?? "frog"}!");
 });
-server.listen("127.0.0.1", 8080);
+Response answer = server.handle(Request.of("GET", "/hello/Kassina"));
+print(answer.status, answer.text());
+```
+
+```output
+not a URL: 'http://' has no host
+https frog.example 8443 /pond/lily%20pad?depth=3 3
+200 Hello, Kassina!
 ```
 
 - `Url.parse`, `resolve` (RFC 3986 with dot segments), `percentEncode`/`percentDecode`, `parseQuery`/`formatQuery`.

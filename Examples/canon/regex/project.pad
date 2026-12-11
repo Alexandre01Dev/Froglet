@@ -1,0 +1,14 @@
+// project.pad — the canon.regex example of Froglet Canon: log lines parsed with named groups, then rewritten.
+project pond.regex {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "log lines parsed with named groups, then rewritten"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.regex      = "^0.1.0"
+    }
+}

@@ -8,3 +8,5 @@ Froglet.Packages/FrogTemplates.cs text eol=lf
 Tools/Ccmel/host-surface.txt text eol=lf
 # Data files of the site's examples are read byte by byte by their programs (a C fgetc counts a CR): LF on every checkout.
 Site/examples/**/*.txt text eol=lf
+# The sample files of the Canon examples: counted byte for byte, so checked out as they are on every system.
+Examples/canon/**/sample/** -text

@@ -1,0 +1,16 @@
+start: 2024-01-31 Wednesday day 31 leap true
+  +1 month: 2024-02-29
+  +2 month: 2024-03-31
+  +3 month: 2024-04-30
+days to spring: 49 | February has 29 days
+  feed 1 07:45 | UTC 06:45
+  feed 2 09:15 | UTC 08:15
+  feed 3 10:45 | UTC 09:45
+2024-12-10T07:45:00+01:00 = 2024-12-10T06:45:00Z = 1733813100000
+Tuesday 10 December 2024, 7:45 AM | Wed 11/12/24
+PT2H15M -PT1M30S 172800000
+full moon after first feed: true P5DT2H16M
+Ok(3)
+2023-02 has no day 29
+24:0:0.0 is not a time of day
+a stopwatch never runs backwards: true

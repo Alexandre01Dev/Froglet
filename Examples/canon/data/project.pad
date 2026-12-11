@@ -1,0 +1,14 @@
+// project.pad — the canon.data example of Froglet Canon: a configuration read from TOML, checked, and written as JSON and INI.
+project pond.data {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a configuration read from TOML, checked, and written as JSON and INI"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.data       = "^0.1.0"
+    }
+}

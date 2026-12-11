@@ -1,0 +1,8 @@
+last id: 5
+rolled back: constraint failed: UNIQUE constraint failed: frog.name
+reed frog 2 30
+toad 1 12
+tree frog 1 25
+unknown 1 0
+name='Pipa', jumps=12
+Ok(5)

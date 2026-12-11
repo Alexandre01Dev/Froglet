@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Froglet : compute fun en WebAssembly</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 24px; background: #0f1115; color: #e6e6e6; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { color: #9aa0a6; margin: 0 0 16px; max-width: 820px; }
+  .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  button { font: inherit; padding: 8px 18px; border-radius: 6px; border: 1px solid #3a3f4b; background: #1c2028; color: #e6e6e6; cursor: pointer; }
+  button:hover { background: #262b36; }
+  button.js { border-color: #d6a400; } button.wasm { border-color: #5b8def; }
+  label { color: #9aa0a6; }
+  input { width: 60px; font: inherit; background: #1c2028; color: #e6e6e6; border: 1px solid #3a3f4b; border-radius: 4px; padding: 4px; }
+  table { border-collapse: collapse; margin-bottom: 14px; }
+  td, th { padding: 4px 14px; text-align: left; border-bottom: 1px solid #262b36; }
+  td.t { font-variant-numeric: tabular-nums; font-weight: 600; }
+  canvas { background: #151820; border-radius: 8px; display: block; }
+  .page { display: flex; gap: 24px; align-items: flex-start; }
+  .left { flex: 0 0 auto; }
+  .right { flex: 1 1 auto; min-width: 420px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 0; }
+  .tabs button { border-radius: 6px 6px 0 0; padding: 6px 14px; border-bottom: none; color: #9aa0a6; }
+  .tabs button.on { background: #151820; color: #e6e6e6; border-color: #5b8def; }
+  .info { color: #9aa0a6; font-size: 13px; padding: 8px 12px; background: #151820; border-left: 1px solid #3a3f4b; border-right: 1px solid #3a3f4b; }
+  pre.code { margin: 0; background: #151820; border: 1px solid #3a3f4b; border-top: none; border-radius: 0 0 8px 8px; padding: 12px 14px;
+    font: 12.5px/1.45 ui-monospace, Consolas, monospace; height: calc(100vh - 150px); min-height: 500px; overflow: auto; white-space: pre; color: #cfd3da; }
+  .kw { color: #c792ea; } .cm { color: #6a737d; font-style: italic; } .nb { color: #f78c6c; } .ty { color: #82aaff; }
+  .compute { color: #0f1115; background: #ffcb6b; border-radius: 3px; padding: 0 3px; font-weight: 700; }
+  .op { color: #89ddff; } .ctl { color: #c792ea; font-weight: 600; } .fn { color: #ffcb6b; font-weight: 700; } .off { color: #6a737d; }
+  #status { color: #9aa0a6; }
+</style>
+<div class="page"><div class="left">
+<h1>Froglet&nbsp;: <code>compute fun</code> compilé en WebAssembly</h1>
+<p>Layout par forces d'un graphe de <b id="n">2000</b> nœuds (répulsion O(n²) + ressorts). Une seule fonction,
+<code>compute fun layout</code>&nbsp;: le bouton WASM l'appelle en WebAssembly ; le bouton JS met
+<code>globalThis.frogletCompute.wasm = false</code> et le même appel passe par sa version JavaScript, que le module garde.
+Chaque bouton repart du même graphe, lance les rounds et mesure le temps.</p>
+<div class="bar">
+  <button class="js" id="js">JS</button>
+  <button class="wasm" id="wasm">WASM</button>
+  <label>nœuds <input id="nodes" type="number" value="2000" min="10" max="5000"></label>
+  <label>rounds <input id="rounds" type="number" value="10" min="1" max="200"></label>
+  <span id="status"></span>
+</div>
+<table>
+  <tr><th></th><th>temps</th><th>énergie finale</th></tr>
+  <tr><td>JS</td><td class="t" id="tjs">–</td><td id="ejs">–</td></tr>
+  <tr><td>WASM</td><td class="t" id="twasm">–</td><td id="ewasm">–</td></tr>
+  <tr><td>gain</td><td class="t" id="gain">–</td><td id="same">–</td></tr>
+</table>
+<canvas id="c" width="760" height="560"></canvas>
+</div>
+<div class="right">
+  <div class="tabs">
+    <button id="t-wat" class="on">WebAssembly (WAT)</button>
+    <button id="t-hex">Octets .wasm</button>
+    <button id="t-flet">Source Froglet</button>
+    <button id="t-js">JS généré</button>
+  </div>
+  <div class="info" id="info"></div>
+  <pre class="code" id="code"></pre>
+</div>
+</div>
+<script type="module">
+import * as g from './graph.js';
+const $ = id => document.getElementById(id);
+const times = {}, energies = {};
+if (typeof WebAssembly !== 'object') $('status').textContent = 'WebAssembly absent : la version wasm retombe sur JS.';
+
+function draw(color) {
+  const c = $('c'), ctx = c.getContext('2d'), n = g.count(), m = g.edges();
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const px = new Float64Array(n), py = new Float64Array(n);
+  for (let i = 0; i < n; i++) { px[i] = g.x(i); py[i] = g.y(i);
+    minX = Math.min(minX, px[i]); maxX = Math.max(maxX, px[i]); minY = Math.min(minY, py[i]); maxY = Math.max(maxY, py[i]); }
+  const s = Math.min((c.width - 40) / (maxX - minX || 1), (c.height - 40) / (maxY - minY || 1));
+  const X = v => 20 + (v - minX) * s, Y = v => 20 + (v - minY) * s;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = 'rgba(160,170,190,0.18)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let e = 0; e < m; e++) { const a = g.edgeA(e), b = g.edgeB(e); ctx.moveTo(X(px[a]), Y(py[a])); ctx.lineTo(X(px[b]), Y(py[b])); }
+  ctx.stroke();
+  ctx.fillStyle = color;
+  for (let i = 0; i < n; i++) ctx.fillRect(X(px[i]) - 1.5, Y(py[i]) - 1.5, 3, 3);
+}
+
+function run(kind) {
+  const n = +$('nodes').value, rounds = +$('rounds').value;
+  $('n').textContent = n;
+  $('status').textContent = `${kind.toUpperCase()} : calcul en cours…`;
+  setTimeout(() => {
+    g.reset(n);
+    const t = performance.now();
+    globalThis.frogletCompute.wasm = kind === 'wasm';
+    const energy = g.step(rounds);
+    times[kind] = performance.now() - t; energies[kind] = energy;
+    $('t' + kind).textContent = times[kind].toFixed(0) + ' ms';
+    $('e' + kind).textContent = energy.toPrecision(10);
+    if (times.js && times.wasm) {
+      $('gain').textContent = '× ' + (times.js / times.wasm).toFixed(1);
+      $('same').textContent = energies.js === energies.wasm ? 'résultats identiques' : 'résultats différents (autres paramètres ?)';
+    }
+    $('status').textContent = `${kind.toUpperCase()} : ${n} nœuds, ${rounds} rounds`;
+    draw(kind === 'wasm' ? '#5b8def' : '#d6a400');
+  }, 30);
+}
+$('js').onclick = () => run('js');
+$('wasm').onclick = () => run('wasm');
+g.reset(+$('nodes').value); draw('#888');
+import('./panel.mjs');
+</script>
+</html>

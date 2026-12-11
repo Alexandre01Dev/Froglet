@@ -43,7 +43,13 @@ export enum FsError {
 /// The text of an [`FsError`], for a person.
 ///
 /// ```froglet
-/// print(describeError(FsError.NotFound("a.txt")));   // a.txt: not found
+/// import canon.fs.{FsError, describeError};
+///
+/// print(describeError(FsError.NotFound("a.txt")));
+/// ```
+///
+/// ```output
+/// a.txt: not found
 /// ```
 export fun describeError(error: FsError): String {
     return match (error) {
@@ -127,8 +133,34 @@ fun decodeText(bytes: List<UInt8>): String {
 /// Whole files in one call.
 ///
 /// ```froglet
-/// File.writeText("notes.txt", "one\ntwo\n")?;
-/// print(File.readText("notes.txt")?);   // one, two (two lines)
+/// import canon.fs.{File, FsError, createTempDir, removeAll, describeError};
+/// import canon.path.{join};
+///
+/// fun notes(folder: String): Result<List<String>, FsError> {
+///     String path = join(folder, "notes.txt");
+///     File.writeText(path, "one\ntwo\n")?;
+///     File.appendText(path, "three\n")?;
+///     String text = File.readText(path)?;
+///     List<UInt8> bytes = File.readBytes(path)?;
+///     print(text.length, bytes.length);
+///     return File.readLines(path);
+/// }
+///
+/// match (createTempDir("notes")) {
+///     Ok(folder) => {
+///         match (notes(folder)) {
+///             Ok(lines) => print(lines),
+///             Err(error) => print(describeError(error))
+///         }
+///         removeAll(folder);
+///     },
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 14 14
+/// [one, two, three]
 /// ```
 export class File {
     /// Every byte of the file.
@@ -241,13 +273,39 @@ export class File {
     /// Opens the file to read its text line by line, without reading it whole.
     ///
     /// ```froglet
-    /// using var reader = File.openText("big.log")? {
-    ///     while (true) {
-    ///         String? line = reader.readLine()?;
-    ///         if (line == null) { break; }
-    ///         print(line);
+    /// import canon.fs.{File, TextReader, FsError, createTempFile, remove, describeError};
+    ///
+    /// fun numbered(path: String): Result<Int, FsError> {
+    ///     Int count = 0;
+    ///     using var reader = File.openText(path)? {
+    ///         while (true) {
+    ///             String? line = reader.readLine()?;
+    ///             if (line == null) { break; }
+    ///             count = count + 1;
+    ///             print("${count}: ${line}");
+    ///         }
     ///     }
+    ///     return Ok(count);
     /// }
+    ///
+    /// match (createTempFile("big", ".log")) {
+    ///     Ok(path) => {
+    ///         File.writeText(path, "started\r\nworking\nstopped");
+    ///         match (numbered(path)) {
+    ///             Ok(count) => print(count, "lines"),
+    ///             Err(error) => print(describeError(error))
+    ///         }
+    ///         remove(path);
+    ///     },
+    ///     Err(error) => print(describeError(error))
+    /// }
+    /// ```
+    ///
+    /// ```output
+    /// 1: started
+    /// 2: working
+    /// 3: stopped
+    /// 3 lines
     /// ```
     static fun openText(path: String): Result<TextReader, FsError> {
         var stream = File.open(path, OpenMode.Read)?;

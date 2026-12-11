@@ -1,0 +1,14 @@
+// project.pad — the canon.db example of Froglet Canon: a pond census kept in SQLite: a schema, parameters, a transaction, a report.
+project pond.db {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "a pond census kept in SQLite: a schema, parameters, a transaction, a report"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.db         = "^0.1.0"
+    }
+}

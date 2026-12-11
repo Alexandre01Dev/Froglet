@@ -7,11 +7,27 @@
 ///
 /// ```froglet
 /// include canon.data.json as json;
+/// import canon.data.{Value, describeError};
 ///
 /// match (json.parse("{\"name\": \"frog\", \"legs\": 4, \"tags\": [\"green\"]}")) {
 ///     Ok(value) => print(value.get("legs")?.asInt() ?? 0, json.pretty(value)),
 ///     Err(error) => print(describeError(error))
 /// }
+/// match (json.parse("{\"legs\": 4,}")) {
+///     Ok(value) => print(json.stringify(value)),
+///     Err(error) => print(describeError(error))
+/// }
+/// ```
+///
+/// ```output
+/// 4 {
+///   "name": "frog",
+///   "legs": 4,
+///   "tags": [
+///     "green"
+///   ]
+/// }
+/// 1:12: expected a key in double quotes
 /// ```
 
 import canon.data.{Value, Kind, DataError};

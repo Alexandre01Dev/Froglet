@@ -1,0 +1,14 @@
+// project.pad — the canon.math example of Froglet Canon: exact arithmetic: a loan in decimals, big factorials, reproducible dice.
+project pond.math {
+    version     = "0.1.0"
+    froglet     = "0.1"
+    description = "exact arithmetic: a loan in decimals, big factorials, reproducible dice"
+    license     = "MIT OR Apache-2.0"
+
+    include std
+    startup { file = "main.flet", function = main }
+
+    dependencies {
+        canon.math       = "^0.1.0"
+    }
+}

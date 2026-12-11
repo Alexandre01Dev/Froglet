@@ -1,0 +1,6 @@
+GET /frogs/Kassina -> 200 {"name":"Kassina","jumps":42}
+GET /frogs/Rana -> 404 no frog called Rana
+POST /flies -> 200 fed 12 flies to Pipa
+DELETE /frogs/Pipa -> 405 Method Not Allowed
+GET /toads -> 404 Not Found
+frog.example 8080 lily pad

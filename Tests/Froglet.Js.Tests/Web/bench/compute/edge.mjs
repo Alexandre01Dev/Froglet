@@ -16,6 +16,13 @@ const port = server.address().port;
 const debug = 9400 + Math.floor(Math.random() * 400);
 const profile = fs.mkdtempSync(path.join(process.env.FROG_BENCH_TMP || dir, 'edge-'));
 const browser = spawn(exe, ['--headless=new', `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+// Close Edge and its children on every exit (normal end, error, Ctrl+C): kill() alone leaves the children running.
+{ const { spawnSync } = await import('node:child_process');
+  // Edge's spawned process is a launcher that exits at once: the browser is found by its profile, not by its parent.
+  const killTree = () => { try { spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${profile}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { stdio: 'ignore' }); } catch {} };
+  globalThis.killEdge = killTree; process.on('exit', killTree); process.on('SIGINT', () => process.exit(130)); process.on('SIGTERM', () => process.exit(143));
+  process.on('uncaughtException', e => { console.error(e); process.exit(1); }); process.on('unhandledRejection', e => { console.error(e); process.exit(1); }); }
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let targets = [];
 for (let i = 0; i < 100 && !targets.length; i++) { try { targets = (await (await fetch(`http://127.0.0.1:${debug}/json`)).json()).filter(t => t.type === 'page'); } catch {} await sleep(100); }
@@ -31,5 +38,5 @@ const version = (await send('Runtime.evaluate', { expression: 'navigator.userAge
 const r = await send('Runtime.evaluate', { expression: `import('/bench.js').then(m => { m.run(${+n}, ${+rounds}); return 'ok'; }, e => String(e))`, awaitPromise: true, returnByValue: true, timeout: 600000 });
 console.log(version.match(/Edg\/[\d.]+|Chrome\/[\d.]+/)?.[0] ?? version);
 console.log(lines.join('\n') || JSON.stringify(r));
-ws.close(); browser.kill(); server.close();
+ws.close(); killEdge(); server.close();
 await sleep(500); try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}

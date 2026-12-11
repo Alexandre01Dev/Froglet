@@ -1,0 +1,12 @@
+pond      frogs   depth
+-----------------------
+lily         12    1.50
+reed         30    0.75
+moss          7    2.00
+total        49
+bad line: invalid character at byte 0
+Lily < lily < moss < reed
+49 frogs in 3 ponds, 25% tagged
+ff 11111111 Ok(255) Ok(-42)
+UGlwYSAmIEthc3NpbmEg8J+QuA== 66726f67
+Pipa & Kassina 🐸

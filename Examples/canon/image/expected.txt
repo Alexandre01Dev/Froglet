@@ -1,0 +1,6 @@
+png opaque: false
+24 × 16, 384 pixels the same
+eye #fadc00ff pad #28aa3cff water #1496a0ff corner #00000000
+Ok(grey eye #cbcbcbff)
+limit: 67108864
+corrupt image: a chunk of 10 bytes runs past the end

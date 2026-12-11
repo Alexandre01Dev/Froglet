@@ -6,15 +6,30 @@
 /// compressing each entry only when that makes it smaller.
 ///
 /// ```froglet
-/// import canon.compress.{CompressError};
-/// import canon.compress.zip.{ZipWriter, ZipArchive};
+/// import canon.compress.{CompressError, describeError};
+/// import canon.compress.zip.{ZipWriter, ZipArchive, safePath};
 ///
 /// fun pack(): Result<List<String>, CompressError> {
 ///     var writer = ZipWriter();
 ///     writer.add("notes/frog.txt", toUtf8("ribbit"))?;
+///     writer.add("notes/toad.txt", toUtf8("croak croak croak croak croak croak"))?;
 ///     ZipArchive archive = ZipArchive.read(writer.finish())?;
+///     List<UInt8> toad = archive.extractNamed("notes/toad.txt")?;
+///     print(fromUtf8(toad));
 ///     return Ok(archive.names());
 /// }
+///
+/// match (pack()) {
+///     Ok(names) => print(names),
+///     Err(error) => print(describeError(error))
+/// }
+/// print(safePath("notes/frog.txt"), safePath("../etc/passwd"), safePath("C:/x"));
+/// ```
+///
+/// ```output
+/// croak croak croak croak croak croak
+/// [notes/frog.txt, notes/toad.txt]
+/// true false false
 /// ```
 ///
 /// An entry's name is the archive's word, not a safe path: [`safePath`] says whether it stays inside the folder it

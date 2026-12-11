@@ -1,0 +1,64 @@
+/// A tiny line protocol over TCP — the client asks how many frogs a pond holds, the server answers — and a UDP ping,
+/// both on loopback in one program (port 0: the system picks a free port). Then a few IP addresses read and judged.
+
+import canon.net.{TcpServer, TcpStream, UdpEndpoint, Datagram, SocketAddress, IpAddress, NetError, describeError};
+
+fun answer(question: String): String {
+    return if (question == "COUNT lily") "12" else if (question == "COUNT reed") "30" else "ERR unknown pond";
+}
+
+fun conversation(): Result<List<String>, NetError> {
+    List<String> heard = [];
+    using var server = TcpServer.listen("127.0.0.1", 0)? {
+        using var client = TcpStream.connect("127.0.0.1", server.port(), 5000)? {
+            client.setTimeouts(5000, 5000)?;
+            using var peer = server.accept(5000)? {
+                for (question in ["COUNT lily", "COUNT reed", "COUNT moon"]) {
+                    client.writeText(question + "\n")?;
+                    String asked = peer.readLine()? ?? "";
+                    peer.writeText(answer(asked) + "\n")?;
+                    String? answered = client.readLine()?;
+                    heard.add(question + " -> " + (answered ?? "(nothing)"));
+                }
+            }
+            // The server's end is closed: the client reads the end of the stream.
+            String? after = client.readLine()?;
+            heard.add("after close: " + (after ?? "end of stream"));
+        }
+    }
+    return Ok(heard);
+}
+
+fun ping(): Result<String, NetError> {
+    using var a = UdpEndpoint.bind("127.0.0.1", 0)? {
+        using var b = UdpEndpoint.bind("127.0.0.1", 0)? {
+            SocketAddress toB = b.address()?;
+            SocketAddress toA = a.address()?;
+            a.sendTo(toUtf8("ping"), toB.host, toB.port)?;
+            b.setTimeout(5000)?;
+            Datagram got = b.receive()?;
+            b.sendTo(toUtf8("pong"), got.from.host, got.from.port)?;
+            a.setTimeout(5000)?;
+            Datagram back = a.receive()?;
+            return Ok(fromUtf8(got.data) + "/" + fromUtf8(back.data) + ", from the right port: " + str(got.from.port == toA.port));
+        }
+    }
+}
+
+fun main() {
+    match (conversation()) {
+        Ok(lines) => {
+            for (line in lines) {
+                print(line);
+            }
+        },
+        Err(error) => print(describeError(error))
+    }
+    print(ping());
+    for (text in ["10.0.0.7", "127.0.0.1", "8.8.8.8", "::1", "fe80::1", "1.2.3"]) {
+        match (IpAddress.parse(text)) {
+            Ok(address) => print(text, "-> v" + str(address.version()), "private", address.isPrivate(), "loopback", address.isLoopback()),
+            Err(error) => print(text, "->", describeError(error))
+        }
+    }
+}

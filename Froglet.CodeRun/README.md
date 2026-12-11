@@ -72,7 +72,8 @@ diagnostics, timings, values? }`). Numbers out of range are clamped, then refuse
   `packages`, `command`; an unknown field is an error);
 - a `coderun-examples/1` manifest, what a site's build writes for the examples it embeds;
 - Markdown: a ```` ```froglet run ```` fence and its ```` ```output ```` block, with the words of
-  Docs/PUBLISHING.md (`exit=`, `expect=`, `caps=`, `budget=`, `norun`, `values=off`, and `frog=`, `file=`).
+  Docs/PUBLISHING.md (`exit=`, `expect=`, `caps=`, `budget=`, `norun`, `values=off`, `tiers=vm,il` as in
+  `example.json`, and `frog=`, `file=`).
 
 `CodeRunExpectation` says what is wrong with a result: not run, a runner failure, a missing expected code, another
 exit code (0 when nothing else is said), another output (line ends and trailing blanks aside).
