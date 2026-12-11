@@ -59,6 +59,8 @@ internal sealed partial class Cli
         // One code base for every platform (FROGLET_SPEC.md §15.4.4): logic.android.flet, logic.mobile.flet or
         // logic.native.flet, when there is one, is the build's.
         entry = FletPlatforms.ResolveSourceFile(entry, platform ?? FletPlatforms.DefaultFor(FletBuildTarget.Native));
+        if (RefuseWebPage(entry) is { } refused)
+            return refused;
         // A site's library is named after its application's file, the name the host looks it up by (scalpel.fletx's
         // library is .lily/froglet/libscalpel.so, scalpel.native.fletx's too).
         FletProjectManifest? manifest = project?.Manifest;
@@ -195,6 +197,35 @@ internal sealed partial class Cli
         }
         return $"{DisplayPath(site)}  the site, with {FrogFormat.Count(total, "public file", "public files")} " +
             $"({copied} copied)";
+    }
+
+    /// <summary>
+    /// A --page that a web build wrote (a module script, froglet-page.js, and no application/froglet script) is refused
+    /// before anything is compiled: it would get the templates and a native host would still run nothing in it, which
+    /// shows only as an empty page. Answers the exit code, or null when the page is fine (or absent, or generated).
+    /// </summary>
+    private int? RefuseWebPage(string entry)
+    {
+        if (_args.Value("page") is not { } given || Path.GetFullPath(given) is not { } page || !File.Exists(page))
+            return null;
+        // A page a build generated is written again whole, as a native page (WritePage): only a merged one is refused.
+        string html = File.ReadAllText(page, Encoding.UTF8);
+        if (FletPage.IsGenerated(html) || !FletPage.IsWebOnlyPage(html))
+            return null;
+        // The source page beside the entry that runs it natively, when there is one, is the page to give instead.
+        string? source = Directory.EnumerateFiles(Path.GetDirectoryName(entry)!, "*.html")
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault(candidate => !FletPage.IsWebOnlyPage(File.ReadAllText(candidate, Encoding.UTF8)) &&
+                File.ReadAllText(candidate, Encoding.UTF8).Contains(Path.GetFileName(entry), StringComparison.Ordinal));
+        Fail($"--page {DisplayPath(page)} is a web page, not a native one",
+            "It loads its logic with <script type=\"module\"> (the web build's froglet-page.js) and has no " +
+            "<script type=\"application/froglet\">, the script a native host runs the library for: " +
+            "built into it, the library would run nothing.",
+            source is not null
+                ? $"Native page expected, module script found: use {DisplayPath(source)}, the source page."
+                : $"Native page expected, module script found: use the source page (src/index.html), whose script is " +
+                  $"<script type=\"application/froglet\" src=\"{Path.GetFileName(entry)}\">.");
+        return FailureExitCode;
     }
 
     private string? WritePage(string entry, FletCompilationResult compiled, FletProjectManifest? manifest, string? site)
