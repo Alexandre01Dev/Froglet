@@ -7,6 +7,10 @@
  * The library's exports are FletModuleTier.cs's (ABI 2): flet_tier_abi, flet_tier_count, flet_tier_entries and
  * flet_tier_release. An entry reads argument k from ints[k] (Int, Bool) or floats[k] (Float) and writes its result
  * to ints[0] or floats[0]; it returns 0, or 1 when the function failed (the machine then runs the call itself).
+ *
+ * A build is stopped with everything it started (fletvm_tier_stop): a page runner stops the build of a bytecode a
+ * newer one replaced. On Windows the build runs in a job object of its own, elsewhere in a process group of its own;
+ * a build nobody stops outlives the machine that started it, and fills the cache for the next run.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -25,6 +29,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #define FLETVM_TIER_API __attribute__((visibility("default")))
 #endif
@@ -42,6 +47,34 @@ typedef struct FletVmTierLibrary {
 FLETVM_TIER_API int64_t fletvm_tier_version(void) {
     return 1;
 }
+
+/* Milliseconds from a fixed point (the boot), which only moves forward: when to look at a build, how long it took. */
+FLETVM_TIER_API int64_t fletvm_tier_millis(void) {
+#if defined(_WIN32)
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return 0;
+    return (int64_t)now.tv_sec * 1000 + (int64_t)(now.tv_nsec / 1000000);
+#endif
+}
+
+#if defined(_WIN32)
+/* A build started on Windows: its process, and the job that holds it and every process it starts (NULL when the
+ * process could not be put in one: stopping it then stops the process alone). */
+typedef struct FletVmTierBuild {
+    HANDLE process;
+    HANDLE job;
+} FletVmTierBuild;
+
+static void end_build(FletVmTierBuild *build) {
+    CloseHandle(build->process);
+    if (build->job != NULL)
+        CloseHandle(build->job);
+    free(build);
+}
+#endif
 
 static void *open_library(const char *path) {
 #if defined(_WIN32)
@@ -189,19 +222,37 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
         return 0;
     }
     memcpy(line, command, length + 1);
-    BOOL started = CreateProcessA(NULL, line, NULL, NULL, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL,
-        NULL, &startup, &process);
+    FletVmTierBuild *build = (FletVmTierBuild *)calloc(1, sizeof(FletVmTierBuild));
+    if (build == NULL) {
+        free(line);
+        CloseHandle(log);
+        return 0;
+    }
+    /* Suspended until it is in its job, so that nothing it starts escapes the job. */
+    BOOL started = CreateProcessA(NULL, line, NULL, NULL, TRUE,
+        CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | CREATE_SUSPENDED, NULL, NULL, &startup, &process);
     free(line);
     CloseHandle(log);
-    if (!started)
+    if (!started) {
+        free(build);
         return 0;
+    }
+    build->process = process.hProcess;
+    build->job = CreateJobObjectA(NULL, NULL);
+    if (build->job != NULL && !AssignProcessToJobObject(build->job, process.hProcess)) {
+        CloseHandle(build->job);
+        build->job = NULL;
+    }
+    ResumeThread(process.hThread);
     CloseHandle(process.hThread);
-    return (int64_t)(intptr_t)process.hProcess;
+    return (int64_t)(intptr_t)build;
 #else
     pid_t child = fork();
     if (child < 0)
         return 0;
     if (child == 0) {
+        /* A group of its own: fletvm_tier_stop stops the compiler it starts with it. */
+        setpgid(0, 0);
         int log = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (log >= 0) {
             dup2(log, 1);
@@ -212,6 +263,8 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
         execl("/bin/sh", "sh", "-c", command, (char *)NULL);
         _exit(127);
     }
+    /* Also from this side: a stop that comes before the child ran setpgid still finds its group. */
+    setpgid(child, child);
     return (int64_t)child;
 #endif
 }
@@ -221,12 +274,12 @@ FLETVM_TIER_API int64_t fletvm_tier_poll(int64_t process) {
     if (process == 0)
         return 1;
 #if defined(_WIN32)
-    HANDLE handle = (HANDLE)(intptr_t)process;
-    if (WaitForSingleObject(handle, 0) == WAIT_TIMEOUT)
+    FletVmTierBuild *build = (FletVmTierBuild *)(intptr_t)process;
+    if (WaitForSingleObject(build->process, 0) == WAIT_TIMEOUT)
         return -1;
     DWORD code = 1;
-    GetExitCodeProcess(handle, &code);
-    CloseHandle(handle);
+    GetExitCodeProcess(build->process, &code);
+    end_build(build);
     return (int64_t)code;
 #else
     int status = 0;
@@ -244,11 +297,11 @@ FLETVM_TIER_API int64_t fletvm_tier_wait(int64_t process) {
     if (process == 0)
         return 1;
 #if defined(_WIN32)
-    HANDLE handle = (HANDLE)(intptr_t)process;
-    WaitForSingleObject(handle, INFINITE);
+    FletVmTierBuild *build = (FletVmTierBuild *)(intptr_t)process;
+    WaitForSingleObject(build->process, INFINITE);
     DWORD code = 1;
-    GetExitCodeProcess(handle, &code);
-    CloseHandle(handle);
+    GetExitCodeProcess(build->process, &code);
+    end_build(build);
     return (int64_t)code;
 #else
     int status = 0;
@@ -257,5 +310,32 @@ FLETVM_TIER_API int64_t fletvm_tier_wait(int64_t process) {
             return 1;
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+#endif
+}
+
+/*
+ * Stops the process started by fletvm_tier_start and what it started (the C compiler), then waits for it: 0 once it
+ * is gone, 1 when `process` is not one. The number is then spent, as after a poll that answered its exit code.
+ */
+FLETVM_TIER_API int64_t fletvm_tier_stop(int64_t process) {
+    if (process == 0)
+        return 1;
+#if defined(_WIN32)
+    FletVmTierBuild *build = (FletVmTierBuild *)(intptr_t)process;
+    if (build->job != NULL)
+        TerminateJobObject(build->job, 1);
+    else
+        TerminateProcess(build->process, 1);
+    WaitForSingleObject(build->process, 5000);
+    end_build(build);
+    return 0;
+#else
+    kill(-(pid_t)process, SIGKILL);
+    int status = 0;
+    while (waitpid((pid_t)process, &status, 0) < 0) {
+        if (errno != EINTR)
+            return 1;
+    }
+    return 0;
 #endif
 }

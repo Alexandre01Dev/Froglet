@@ -6,10 +6,15 @@
 // the runner's own std.dom (StandardLibrary/PageDomModule.flet), so to the same page. Opening the next version in a new
 // runtime is how FrogLight's --watch reloads a page script's logic without compiling native code.
 //
+// Each page gets FletVm's native tier (Host/NativeTier.flet, FLETVM_TIER, auto by default): the functions of its
+// bytecode that may leave the machine are compiled to a library in the background, and its calls move there once
+// the library is built, the page still running; opening a newer bytecode stops the build of the one it replaces.
+//
 // A failure of the page's code is the call's: `start`, a listener or a timer fails with the page's error code and
 // message, as the page's own native library would.
 include std.dom;
 import Host.Files.{readAllBytes};
+import Host.NativeTier.{FletNativeTier, prepareNativeTierAfter};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
@@ -20,6 +25,9 @@ import StandardLibrary.PageDomModule.{PageDomModule};
 
 /// The page's machine, once `open` ran its top level.
 var page: FletVirtualMachine? = null;
+
+/// The page's native tier, when some of its functions may leave the machine.
+var tier: FletNativeTier? = null;
 
 /// What `open` read, for the failures' messages.
 var pagePath = "";
@@ -37,26 +45,40 @@ fun failureText(error: FletRuntimeError?): String {
 export fun open(path: String): String {
     page = null;
     pagePath = path;
+    // The tier of the page this one replaces: its build is this page's when the bytes are the same, else stopped.
+    FletNativeTier? previous = tier;
+    tier = null;
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
+        stopTier(previous);
         return "cannot read " + path;
     }
     var module: BytecodeModule? = null;
     try {
         module = readBytecode(bytes);
     } catch (error: Error) {
+        stopTier(previous);
         return error.code + ": " + error.message;
     }
     if (module == null) {
+        stopTier(previous);
         return path + " is not a bytecode file";
     }
     FletVirtualMachine machine = FletVirtualMachine(module, PageDomModule(StandardFletModule()));
+    tier = prepareNativeTierAfter(machine, bytes, previous);
     FletExecutionResult result = machine.execute();
     if (!result.isSuccess) {
         return failureText(result.error);
     }
     page = machine;
     return "";
+}
+
+/// Stops the build of a replaced page's tier, when there is one.
+fun stopTier(replaced: FletNativeTier?) {
+    if (replaced != null) {
+        replaced.abandon();
+    }
 }
 
 fun functionOf(machine: FletVirtualMachine, name: String): Int {

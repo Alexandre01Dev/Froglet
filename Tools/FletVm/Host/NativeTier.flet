@@ -13,6 +13,11 @@
 // Only a call with a return point and no instruction budget leaves the machine. A function that fails natively (a
 // runtime error, the stack guard) is run again by the machine, which reports the error: what may leave is pure, so
 // running it twice changes nothing the program sees. After eight failures a function stays on the machine.
+//
+// A page runner (PageLogic.flet, PageDom.flet) opens each new bytecode of a page in a new machine: it hands the tier of
+// the page it replaces to prepareNativeTierAfter, which keeps that tier's build when the bytes are the same, and stops
+// it otherwise (a stale build: its library would be for an IL no machine runs). The library of a replaced page stays
+// loaded, for a listener of the old page that may still call it.
 import Host.Files.{readAllBytes, writeAllBytes, fileExists, environmentVariable};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -27,6 +32,8 @@ extern "fletvm_tier" fun fletvm_tier_make_folder(path: String): Int
 extern "fletvm_tier" fun fletvm_tier_start(command: String, logPath: String): Int
 extern "fletvm_tier" fun fletvm_tier_poll(process: Int): Int
 extern "fletvm_tier" fun fletvm_tier_wait(process: Int): Int
+extern "fletvm_tier" fun fletvm_tier_stop(process: Int): Int
+extern "fletvm_tier" fun fletvm_tier_millis(): Int
 
 /// The native tier of one machine: what its library holds, by function id, and the build it waits for.
 export class FletNativeTier : FletCallRedirect {
@@ -50,11 +57,18 @@ export class FletNativeTier : FletCallRedirect {
     /// The folder of this module's library, and the build running for it (0: none).
     var folder: String = "";
     var process: Int = 0;
-    var countdown: Int = 0;
+    /// When the build started and when it was last looked at (fletvm_tier_millis).
+    var buildStarted: Int = 0;
+    var lastLook: Int = 0;
+    /// How long the build took, from its start to the library bound (-1: no build, or not bound yet).
+    var buildMillis: Int = 0;
+    /// How many functions the library took.
+    var nativeCount: Int = 0;
     var verbose: Bool = false;
 
     init(vm: FletVirtualMachine) {
         this.vm = vm;
+        this.buildMillis = -1;
         Int count = vm.module.functions.length;
         for (id in 0..count) {
             this.entryOf.add(-1);
@@ -80,11 +94,11 @@ export class FletNativeTier : FletCallRedirect {
         Int entry = this.entryOf[functionId];
         if (entry < 0) {
             if (this.process != 0) {
-                this.countdown -= 1;
-                // A call from the top level is rare by nature (a program's entry calls, a page's handlers): it
-                // always looks, so a module called a handful of times still switches once its build is done.
-                if (this.countdown <= 0 || vm.frameCount == 0) {
-                    this.countdown = 64; // calls between two looks at the build (a system call each)
+                // Every 20 ms at most (a look is a system call; the clock is not): a function called a handful of
+                // times, by a page's handler or a program's entry, switches at its first call after the build.
+                Int now = fletvm_tier_millis();
+                if (now - this.lastLook >= 20 || vm.frameCount == 0) {
+                    this.lastLook = now;
                     this.poll();
                 }
                 entry = this.entryOf[functionId];
@@ -202,6 +216,20 @@ export class FletNativeTier : FletCallRedirect {
         this.unwatch();
     }
 
+    /// Stops the build this tier waits for, if any: the machine it serves was replaced by one running other bytes.
+    /// Its functions get their fast paths back; what the library already took stays native.
+    fun abandon() {
+        if (this.process == 0) {
+            return;
+        }
+        fletvm_tier_stop(this.process);
+        this.process = 0;
+        if (this.verbose) {
+            print("#fletvm-tier stale build stopped after ${fletvm_tier_millis() - this.buildStarted} ms (${this.folder})");
+        }
+        this.unwatch();
+    }
+
     /// Loads `folder`/tier.txt and its library, and binds every entry that matches this module.
     fun load(): Bool {
         List<UInt8>? manifest = readAllBytes("${this.folder}/tier.txt");
@@ -249,8 +277,16 @@ export class FletNativeTier : FletCallRedirect {
                 bound += 1;
             }
         }
+        this.nativeCount = bound;
+        if (this.buildStarted > 0) {
+            this.buildMillis = fletvm_tier_millis() - this.buildStarted;
+        }
         if (this.verbose) {
-            print("#fletvm-tier ${bound} function(s) native from ${this.folder}");
+            if (this.buildMillis >= 0) {
+                print("#fletvm-tier ${bound} function(s) native from ${this.folder}, ${this.buildMillis} ms after the build started");
+            } else {
+                print("#fletvm-tier ${bound} function(s) native from ${this.folder}");
+            }
         }
         return true;
     }
@@ -283,8 +319,15 @@ export class FletNativeTier : FletCallRedirect {
 
 /// Sets up `vm`'s native tier for the module whose bytes are `bytes` (FLETVM_TIER): null when nothing may leave.
 export fun prepareNativeTier(vm: FletVirtualMachine, bytes: List<UInt8>): FletNativeTier? {
+    return prepareNativeTierAfter(vm, bytes, null);
+}
+
+/// The same for a machine that replaces the one `previous` served (a page runner's next bytecode): the build
+/// `previous` waits for goes on for `vm` when the bytes are the same (the same cache folder), and is stopped otherwise.
+export fun prepareNativeTierAfter(vm: FletVirtualMachine, bytes: List<UInt8>, previous: FletNativeTier?): FletNativeTier? {
     String mode = environmentVariable("FLETVM_TIER") ?? "auto";
     if (mode == "off" || mode == "0") {
+        abandonTier(previous);
         return null;
     }
     var shim = 0;
@@ -305,14 +348,27 @@ export fun prepareNativeTier(vm: FletVirtualMachine, bytes: List<UInt8>): FletNa
         }
     }
     if (candidates == 0) {
+        abandonTier(previous);
         return null;
     }
     String? root = cacheRoot();
     if (root == null) {
+        abandonTier(previous);
         return null;
     }
     FletNativeTier tier = FletNativeTier(vm);
     tier.folder = "${root}/fletvm-${cacheKey(bytes)}";
+    if (previous != null) {
+        if (previous.folder == tier.folder && previous.process != 0) {
+            // The same bytes opened again: their build goes on, for this machine.
+            Int adopted = previous.process;
+            tier.buildStarted = previous.buildStarted;
+            previous.process = 0;
+            previous.unwatch();
+            return waitOrWatch(vm, tier, adopted, mode);
+        }
+        previous.abandon();
+    }
     if (fileExists("${tier.folder}/tier.txt")) {
         if (!tier.load()) {
             return null;
@@ -335,6 +391,7 @@ export fun prepareNativeTier(vm: FletVirtualMachine, bytes: List<UInt8>): FletNa
     }
     String frog = environmentVariable("FLETVM_FROG") ?? "frog";
     String command = "${frog} tier \"${input}\" -o \"${tier.folder}\"";
+    tier.buildStarted = fletvm_tier_millis();
     Int process = fletvm_tier_start(command, "${tier.folder}/tier.log");
     if (process == 0) {
         if (tier.verbose) {
@@ -342,6 +399,12 @@ export fun prepareNativeTier(vm: FletVirtualMachine, bytes: List<UInt8>): FletNa
         }
         return null;
     }
+    return waitOrWatch(vm, tier, process, mode);
+}
+
+/// With the build `process` running for `tier`: waits for it (eager) or routes the functions it may take while it
+/// runs (auto), and makes the tier `vm`'s redirect; null when an eager build failed.
+fun waitOrWatch(vm: FletVirtualMachine, tier: FletNativeTier, process: Int, mode: String): FletNativeTier? {
     if (mode == "eager") {
         if (fletvm_tier_wait(process) != 0 || !tier.load()) {
             if (tier.verbose) {
@@ -353,10 +416,17 @@ export fun prepareNativeTier(vm: FletVirtualMachine, bytes: List<UInt8>): FletNa
         return tier;
     }
     tier.process = process;
-    tier.countdown = 64;
+    tier.lastLook = fletvm_tier_millis();
     tier.watch();
     vm.callRedirect = tier;
     return tier;
+}
+
+/// Stops the build of a tier whose machine was replaced, when there is one.
+fun abandonTier(tier: FletNativeTier?) {
+    if (tier != null) {
+        tier.abandon();
+    }
 }
 
 /// Whether function `id` could be in a library: a top-level function whose parameters and result are Int, Float or
