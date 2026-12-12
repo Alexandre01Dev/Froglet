@@ -2664,6 +2664,22 @@ static inline void froglet_display_entry_part(FrogletDisplay *display, uint8_t k
 }
 
 /* Any value the native runtime holds, visited here: the one function `str` of a dynamic value comes down to. */
+static inline FrogletValue froglet_text_from_cstr(const char *source, FrogletStatus *status);
+
+/* A C string of the runtime's — an Error's code or message, UTF-8 — counted in UTF-16 units as the interpreter counts
+ * the characters it displays. */
+static inline void froglet_display_cstr(FrogletDisplay *display, const char *source) {
+    if (display->limited)
+        return;
+    FrogletValue text = froglet_text_from_cstr(source, display->status);
+    if (froglet_failed(display->status)) {
+        display->limited = true;
+        return;
+    }
+    froglet_display_append_text(display, froglet_as_text(text));
+    froglet_release(&text);
+}
+
 FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, FrogletValue value, int depth) {
     if (!froglet_display_visit(display, depth)) {
         froglet_display_limit(display);
@@ -2798,6 +2814,21 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             /* native-objects: FletValue.ToDisplayString of any function value. */
             froglet_display_append(display, "<function>", 10);
             return;
+        case FROGLET_ERROR: {
+            /* A boxed Error — the payload of an Err, an Any — is FormatError's `Error(<code>): <message>`. A runtime
+             * failure whose message the interpreter writes otherwise (froglet_message_is_exact) has no exact
+             * rendering here, and stops the program as any value the runtime cannot display does. */
+            froglet_error_value error = ((const FrogletErrorCell *)(const void *)froglet_as_record(value))->error;
+            if (!error.exact) {
+                froglet_fail(display->status, FROGLET_DISPLAY_FAILED, "The native runtime cannot display this value.");
+                return;
+            }
+            froglet_display_append(display, "Error(", 6);
+            froglet_display_cstr(display, error.code);
+            froglet_display_append(display, "): ", 3);
+            froglet_display_cstr(display, error.message);
+            return;
+        }
         case FROGLET_HANDLE: {
             /* A page value shows its type, as a browser's console names a node: <Element>. */
             const char *name = froglet_handle_type_name(value.auxiliary);
