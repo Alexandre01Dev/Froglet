@@ -207,6 +207,11 @@ internal sealed partial class DynamicMethodEmitter(
             generatedType.GetField(definitionField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
                 .SetValue(null, enumLayout.Definition);
         }
+        foreach ((string typeName, FieldBuilder checkerField) in _typeCheckerFields)
+        {
+            generatedType.GetField(checkerField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, module.GetTypeChecker(typeName));
+        }
         foreach ((string text, FieldBuilder stringField) in _stringConstantFields)
         {
             generatedType.GetField(stringField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
@@ -2252,14 +2257,43 @@ internal sealed partial class DynamicMethodEmitter(
             Label accepted = il.DefineLabel();
             if (TryEmitInlineContract(il, expectedName))
                 il.Emit(OpCodes.Brtrue, accepted);
-            il.Emit(OpCodes.Ldstr, expectedName);
-            il.Emit(OpCodes.Ldsfld, contextField);
-            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+            if (_moduleTypeBuilder is null)
+            {
+                il.Emit(OpCodes.Ldstr, expectedName);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+            }
+            else
+            {
+                // As many IL bytes as the name would take: a frame near the bound must not grow past it.
+                il.Emit(OpCodes.Ldsfld, TypeCheckerField(expectedName));
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, CheckTypeWithMethod);
+            }
             il.MarkLabel(accepted);
             EmitConversion(il, IlValueType.Dynamic, expectedType);
             return;
         }
         EmitConversion(il, state.Stack[^1], expectedType);
+    }
+
+    private readonly Dictionary<string, FieldBuilder> _typeCheckerFields = new(StringComparer.Ordinal);
+
+    private static readonly MethodInfo CheckTypeWithMethod = typeof(IlDynamicOperations).GetMethod(
+        nameof(IlDynamicOperations.CheckTypeWith), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>A static field of the module holding the checker of a contract, set once the module is built.</summary>
+    private FieldBuilder TypeCheckerField(string typeName)
+    {
+        if (!_typeCheckerFields.TryGetValue(typeName, out FieldBuilder? field))
+        {
+            field = _moduleTypeBuilder!.DefineField(
+                $"TypeChecker_{_typeCheckerFields.Count}",
+                typeof(FletTypeChecker),
+                FieldAttributes.Private | FieldAttributes.Static);
+            _typeCheckerFields.Add(typeName, field);
+        }
+        return field;
     }
 
     /// <summary>
