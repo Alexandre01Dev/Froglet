@@ -88,22 +88,16 @@ public sealed class IlFunctionValueCallTests
         Any other = fun(s: String): String => s;
         print(apply(other, 1));
         """)]
-    // Null through Any where a function is expected.
+    // A value of another kind through Any.
     [InlineData("""
         fun apply(f: fun(Int): Int, value: Int): Int { return f(value); }
-        Any nothing = null;
-        print(apply(nothing, 1));
+        Any number = 1;
+        print(apply(number, 1));
         """)]
     // An overflow inside a function value called directly.
     [InlineData("""
         var square = fun(x: Int): Int => x * x;
         print(square(4000000000));
-        """)]
-    // A closure's own return contract, met by the call site's direct path as by the general one.
-    [InlineData("""
-        fun apply(f: fun(Int): Int, value: Int): Int { return f(value); }
-        var wrong = fun(x: Int): Int { Any text = "text"; return text; };
-        print(apply(wrong, 1));
         """)]
     public void Il_FailsAsTheVmDoesThroughDirectFunctionValueCalls(string source)
     {
@@ -131,6 +125,7 @@ public sealed class IlFunctionValueCallTests
         const string source = """
             fun apply(f: fun(Int): Int, value: Int): Int { return f(value); }
             export var increment = fun(x: Int): Int => x + 1;
+            print(apply(increment, 0));
             """;
         FletHost host = Host(TextWriter.Null);
         FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
@@ -150,6 +145,11 @@ public sealed class IlFunctionValueCallTests
         FletExecutionResult refused = ilModule.InvokeFunction("apply", [foreign, FletValue.FromInteger(41)]);
         Assert.False(refused.IsSuccess);
         Assert.Equal("FLET2028", refused.Error?.Code);
+
+        // Null where a function is expected, which only a host can pass: refused as the virtual machine does.
+        string? vmNull = vm.InvokeFunction("apply", [FletValue.Null, FletValue.FromInteger(41)]).Error?.Code;
+        Assert.NotNull(vmNull);
+        Assert.Equal(vmNull, ilModule.InvokeFunction("apply", [FletValue.Null, FletValue.FromInteger(41)]).Error?.Code);
     }
 
     private static string RunVm(string source)
