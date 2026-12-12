@@ -685,6 +685,14 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CopyValue)));
                 EmitConversion(il, IlValueType.Dynamic, state.Stack[^1]);
                 break;
+            // Error("CODE", "message") of typed Strings: one call rather than an array built in place, which keeps the
+            // throw block of the function small.
+            case FletOpCode.CreateError when instruction.Operand == 2 && state.Stack[^2].IsString && state.Stack[^1].IsString:
+                il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.CreateStringError)));
+                break;
+            case FletOpCode.CreateError when instruction.Operand == 1 && state.Stack[^1].IsString:
+                il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.CreateMessageError)));
+                break;
             case FletOpCode.CreateError:
                 EmitDynamicArray(il, state, instruction.Operand);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateError)));
@@ -1018,8 +1026,11 @@ internal sealed partial class DynamicMethodEmitter(
                 }
                 // A typed String, Bool or number receiver is boxed into the Froglet value the member takes.
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
-                if (TryEmitIntrinsicProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField))
+                if (TryEmitIntrinsicProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField) ||
+                    TryEmitErrorProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField))
+                {
                     break;
+                }
                 EmitNativeProperty(il, instruction, contextField);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
