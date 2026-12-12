@@ -53,7 +53,7 @@ public sealed class FletVmSpeedBenchTests(ITestOutputHelper log)
             {
                 output.GetStringBuilder().Clear();
                 long start = Stopwatch.GetTimestamp();
-                FletExecutionResult result = machine.Execute();
+                FletExecutionResult result = machine.Execute(Unbounded);
                 double milliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 Assert.True(result.Error is null, file + ": " + result.Error?.Code + " " + result.Error?.Message);
                 if (run >= warmups)
@@ -88,6 +88,9 @@ public sealed class FletVmSpeedBenchTests(ITestOutputHelper log)
         }
         log.WriteLine($"{written} programs written to {folder}.");
     }
+
+    /// <summary>No instruction budget, as <c>frog run</c> runs a program.</summary>
+    private static readonly FletExecutionOptions Unbounded = new() { InstructionBudget = long.MaxValue };
 
     private static int ReadCount(string name, int fallback) =>
         int.TryParse(Environment.GetEnvironmentVariable(name), out int value) && value >= 0 ? value : fallback;
