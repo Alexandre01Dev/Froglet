@@ -77,6 +77,7 @@ they meant. The latest committed report is [`Reports/suite-2026-11-20.md`](Repor
 | `--report PATH` | `froglet-suite-<date>.md` | Where the report goes. |
 | `--rustc PATH` | `FROGLET_RUSTC`, else `rustc` on the path or in `~/.cargo/bin` | The Rust compiler for the Rust columns. |
 | `--cxx PATH` | `FROGLET_CXX`, else `clang++`, `g++`, `c++` | The C++ compiler for the C++ (STL) column. |
+| `--columns LIST` | all | The columns to run beside C#: `vm`, `il`, `c`, `hand`, `rust`, `cpp`. `--columns il` compares the IL tier with C# alone and writes only the `.tsv` beside the report's path. |
 
 What it covers, by aspect: scalars and control flow (`integer`, `control`, `widths`, `float`, `units`),
 functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `nested`, `allocation`), collections

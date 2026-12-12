@@ -50,6 +50,7 @@ public enum BenchmarkKernel
 /// <param name="ReportPath">Where the suite writes its Markdown report.</param>
 /// <param name="Rustc">The rustc for the suite's Rust columns, or null to look for one.</param>
 /// <param name="CppCompiler">The C++ compiler for the suite's C++ column, or null to look for one.</param>
+/// <param name="Columns">The suite's columns to run beside C#, or null for all of them.</param>
 public sealed record BenchmarkOptions(
     int Iterations,
     int WarmupCount,
@@ -63,13 +64,14 @@ public sealed record BenchmarkOptions(
     double Scale = 1.0,
     string? ReportPath = null,
     string? Rustc = null,
-    string? CppCompiler = null)
+    string? CppCompiler = null,
+    IReadOnlySet<string>? Columns = null)
 {
     public const string Usage =
         "Usage: dotnet run -c Release --project Tools/FrogletBenchmarks -- " +
         "[--kernel integer|allocation|record|state|step|list|particles|all|NAME[,NAME...]] " +
         "[--iterations N] [--warmups N] [--repeats N] [--runs N] [--scale X] [--report PATH] " +
-        "[--python PATH] [--cc PATH] [--rustc PATH] [--cxx PATH]";
+        "[--python PATH] [--cc PATH] [--rustc PATH] [--cxx PATH] [--columns vm,il,c,hand,rust,cpp]";
 
     /// <summary>The kernels with a single-kernel table of their own, which the README's figures come from.</summary>
     private static readonly Dictionary<string, BenchmarkKernel> SingleKernels = new(StringComparer.Ordinal)
@@ -98,6 +100,7 @@ public sealed record BenchmarkOptions(
         string? compiler = Environment.GetEnvironmentVariable("FROGLET_CC");
         string? rustc = Environment.GetEnvironmentVariable("FROGLET_RUSTC");
         string? cxx = Environment.GetEnvironmentVariable("FROGLET_CXX");
+        HashSet<string>? columns = null;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -145,6 +148,12 @@ public sealed record BenchmarkOptions(
                 case "--cxx":
                     cxx = value;
                     break;
+                case "--columns":
+                    columns = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .ToHashSet(StringComparer.Ordinal);
+                    if (columns.Except(["vm", "il", "c", "hand", "rust", "cpp"]).FirstOrDefault() is { } unknown)
+                        throw new ArgumentException($"Unknown column '{unknown}' after '--columns'.");
+                    break;
                 case "--kernel":
                     if (SingleKernels.TryGetValue(value, out BenchmarkKernel single))
                     {
@@ -163,7 +172,7 @@ public sealed record BenchmarkOptions(
 
         return new BenchmarkOptions(
             iterations, warmups, repeats, python, kernel, compiler, suiteKernels, iterationsSpecified, runs, scale,
-            report, rustc, cxx);
+            report, rustc, cxx, columns);
     }
 
     private static string[] ParseSuiteKernels(string value)

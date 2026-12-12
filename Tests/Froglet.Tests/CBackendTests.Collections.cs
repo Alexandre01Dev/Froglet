@@ -86,6 +86,13 @@ public sealed partial class CBackendTests
         var d = Deque<Int>();
         print(d.front);
         """)]
+    // The bare gradual form holds any value, as the virtual machine's does.
+    [InlineData("""
+        var d = Deque();
+        d.pushBack(1); d.pushBack("x"); d.pushFront(2.5); d.pushBack(true);
+        print(d, d.length, d.front, d.popFront(), d.popBack(), d[0]);
+        for (v in d) { print(v); }
+        """)]
     public void DequesGiveTheVirtualMachinesAnswerNatively(string source) => AssertProgramMatches(source);
 
     [Theory]
@@ -555,6 +562,12 @@ public sealed partial class CBackendTests
         var d = names.insert("d");
         print(d, names[d]);
         print(names[a]);
+        """)]
+    // The bare gradual form holds any value, with the same handles.
+    [InlineData("""
+        var s = SlotMap();
+        var a = s.insert(5); var b = s.insert("y"); s.remove(a); var c = s.insert(2.5);
+        print(s, s.length, a, b, c, s.get(a) == null, s[b], s.contains(c));
         """)]
     public void SlotMapsGiveTheVirtualMachinesAnswerNatively(string source) => AssertProgramMatches(source);
 

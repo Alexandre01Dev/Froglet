@@ -178,10 +178,26 @@ public static partial class IlDynamicOperations
             if (_ownedScheduler is null && !clock.IsVirtual)
             {
                 IFletScheduler scheduler = Scheduler;
-                timer.HostTimer = new Timer(_ => scheduler.Post(() => FireTimersDueBy(Clock.Now)), null, delay,
-                    Timeout.InfiniteTimeSpan);
+                timer.HostTimer = new Timer(_ => scheduler.Post(() => FireHostTimer(timer)), null,
+                    FletClock.WaitFor(delay), Timeout.InfiniteTimeSpan);
             }
             return future;
+        }
+
+        // A real timer armed for a host scheduler is due: fire it, with every timer due no later than it, in order.
+        // Woken before its deadline on the clock, it is armed again for the rest, so a sleep neither ends before its
+        // duration nor is lost (it fired nothing then, and nothing armed it again).
+        private void FireHostTimer(IlTimer timer)
+        {
+            if (timer.IsDone)
+                return;
+            TimeSpan now = Clock.Now;
+            if (timer.Deadline > now)
+            {
+                timer.HostTimer?.Change(FletClock.WaitFor(timer.Deadline - now), Timeout.InfiniteTimeSpan);
+                return;
+            }
+            FireTimersDueBy(now);
         }
 
         private bool CancelTimer(IlTimer timer)
@@ -227,9 +243,9 @@ public static partial class IlDynamicOperations
             }
             else
             {
-                TimeSpan wait = next.Deadline - clock.Now;
-                if (wait > TimeSpan.Zero)
-                    Thread.Sleep(wait);
+                // Until the clock reaches the deadline: a sleep never ends before its duration has passed on it.
+                for (TimeSpan wait = next.Deadline - clock.Now; wait > TimeSpan.Zero; wait = next.Deadline - clock.Now)
+                    Thread.Sleep(FletClock.WaitFor(wait));
             }
             TimeSpan now = clock.Now;
             FireTimersDueBy(next.Deadline > now ? next.Deadline : now);

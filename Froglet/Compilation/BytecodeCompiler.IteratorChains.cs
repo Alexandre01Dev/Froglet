@@ -145,13 +145,16 @@ internal sealed partial class BytecodeCompiler
         string outerName = outerMember.NameToken.Text;
         if (!s_chainAdapters.Contains(outerName) && !s_chainTerminals.Contains(outerName))
             return false;
+        // `v.count()` on an included constant module names its constant `count` (FLET1285 when called), not a chain.
+        if (IsConstantModuleMember(outerMember))
+            return false;
 
         // Every link from the outermost in; the innermost receiver that is a source starts the chain, so a class's own
         // map (or anything else that is not a collection) stays an ordinary call and may itself be a chain's source.
         List<ChainLink> links = [new ChainLink(outerName, call, outerMember)];
         ExpressionSyntax receiver = outerMember.Receiver;
         while (receiver is CallExpressionSyntax { Target: MemberAccessExpressionSyntax { IsSafe: false } member } inner &&
-               s_chainAdapters.Contains(member.NameToken.Text))
+               s_chainAdapters.Contains(member.NameToken.Text) && !IsConstantModuleMember(member))
         {
             links.Add(new ChainLink(member.NameToken.Text, inner, member));
             receiver = member.Receiver;
