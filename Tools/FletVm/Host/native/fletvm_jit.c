@@ -1070,6 +1070,13 @@ static int int_truth(int cmp, int cc, int64_t x, int64_t y) {
 static int fold_ir(Ir *ir) {
     Opnd a = ir->a, b = ir->b;
     int64_t out;
+    if (ir->op == IR_SUB && a.kind == O_INT && a.i == 0 && b.kind == O_VREG) {
+        /* 0 - x is -x: both fail for the smallest Int. */
+        ir->op = IR_NEG;
+        ir->a = b;
+        ir->b = null_opnd();
+        return 1;
+    }
     switch (ir->op) {
     case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_REM:
         if (a.kind == O_INT && b.kind == O_INT && fold_int(ir->op, a.i, b.i, &out)) {
