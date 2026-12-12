@@ -56,8 +56,6 @@ const $fr=(a,b)=>b==0?$E("FLET2002","Division by zero."):a%b;
 const $fq=(a,b)=>{const x=$fn(a),y=$fn(b);return x!==undefined&&y!==undefined&&(x==y||Number.isNaN(x)&&Number.isNaN(y))};
 //# fs
 const $fs=f=>{if(Number.isNaN(f))return"NaN";if(f===Infinity)return"Infinity";if(f===-Infinity)return"-Infinity";if(f===0)return 1/f<0?"-0":"0";const g=f<0?"-":"",a=Math.abs(f);
-// Two doubles .NET writes with one digit fewer than the shortest round trip (its own rounding), kept as it writes them.
-if(a===2**-25)return g+"2.980232238769531E-08";if(a===2**-958)return g+"4.104536801298376E-289";
 const x=a.toExponential(),p=x.indexOf("e"),d=x.slice(0,p).replace(".",""),e=+x.slice(p+1),s=e+1;
 return g+(s>17||s<-3?d[0]+(d.length>1?"."+d.slice(1):"")+"E"+(e<0?"-":"+")+String(Math.abs(e)).padStart(2,"0"):s<=0?"0."+"0".repeat(-s)+d:s>=d.length?d+"0".repeat(s-d.length):d.slice(0,s)+"."+d.slice(s))};
 //# fI fn fs B E tn
