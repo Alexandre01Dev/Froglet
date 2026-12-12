@@ -315,7 +315,6 @@ export class FletVirtualMachine {
     var typedEntries: Int = 0;
     /// Set by the slow loop when executeFast starts in translated code: executeFast then runs one superinstruction and
     /// gives the ip back, so that the register code goes on from there.
-    var fastSingle: Bool = false;
     /// Set by executeTyped when an instruction it ran in place failed: the slow loop reports typedError (or abortError)
     /// as the error of the instruction it gets back.
     var typedFailed: Bool = false;
@@ -1448,7 +1447,8 @@ export class FletVirtualMachine {
         var fid = 0;
         var lcount = 0;
         var ok = false;
-        Bool single = this.fastSingle;
+        // Inside translated code executeFast runs one superinstruction and gives the next ip back to the register code.
+        Bool single = this.typedEnabled && this.typedProgram.covered[startIp] == 1;
 
         while (ip >= 0 && ip < count) {
             if (single && ip != startIp) {
@@ -2902,6 +2902,20 @@ export class FletVirtualMachine {
         return -1;
     }
 
+    /// executeTyped from `ip` with the machine's own lists, for the slow loop: the ip it continues at. An entry that
+    /// gave its ip straight back 16 times in a row is not tried there again.
+    fun runTyped(ip: Int, countOps: Bool): Int {
+        TypedProgram tp = this.typedProgram;
+        if (tp.misses[ip] >= 16) {
+            return ip;
+        }
+        if (countOps) { this.typedEntries += 1; }
+        this.typedFailed = false;
+        Int stop = this.executeTyped(ip, tp, this.constKinds, this.constInts, this.constFloats, this.constRefs, this.constMemberKind, this.stackKinds, this.stackInts, this.stackFloats, this.stackRefs, this.frameReturnIps, this.frameBases, this.frameLocalCounts, this.frameFuncIds, this.frameHasCells, this.funcEntries, this.funcLocalCounts, this.funcReturnKind, this.funcFastFlags, this.funcParamCounts, this.funcParamKind0, this.funcParamKind1);
+        this.countTypedMiss(ip, stop);
+        return stop;
+    }
+
     /// executeTyped entered at `start` and gave `stop` back: an entry that ran nothing counts as a miss there, past 16
     /// in a row the slow loop stops entering at that instruction.
     fun countTypedMiss(start: Int, stop: Int) {
@@ -3085,41 +3099,26 @@ export class FletVirtualMachine {
         // executeFast is entered once per loop turn instead of once for each instruction it does not run.
         var tryFast = true;
         while (ip < count) {
-            if (typedOn && tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0 && typedEntry[ip] >= 0 && this.typedProgram.misses[ip] < 16) {
-                this.stackPointer = sp;
-                sEnd = ip;
-                if (countOps) { this.typedEntries += 1; }
-                ip = this.executeTyped(ip, this.typedProgram, constKinds, constInts, constFloats, constRefs, constMemberKind, stackKinds, stackInts, stackFloats, stackRefs, frameReturnIps, frameBases, frameLocalCounts, frameFuncIds, frameHasCells, funcEntries, funcLocalCounts, funcReturnKind, funcFastFlags, funcParamCounts, funcParamKind0, funcParamKind1);
-                sp = this.stackPointer;
-                typedFail = this.typedFailed;
-                this.typedFailed = false;
-                this.countTypedMiss(sEnd, ip);
-                if (this.frameCount > 0) {
-                    fc = this.frameCount - 1;
-                    base = frameBases[fc];
-                    curLocalCount = frameLocalCounts[fc];
-                    hasCells = frameHasCells[fc];
-                } else {
-                    base = 0;
-                    curLocalCount = 0;
-                    hasCells = 0;
-                }
-                if (ip >= count) {
-                    break;
-                }
-            }
-            if (tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0 && fastOp[ip] != 0 && fastMisses[ip] < 16) {
+            if (tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0) {
                 this.stackPointer = sp;
                 Int fastStart = ip;
-                this.fastSingle = typedOn && this.typedProgram.covered[ip] == 1;
-                if (countOps) { this.fastEntries += 1; }
-                ip = this.executeFast(ip, moduleConstants, fastOp, fastA, fastB, fastC, fastD, fastE, fastNext, constKinds, constInts, constFloats, constRefs, smallIntStrings, stackKinds, stackInts, stackFloats, stackRefs, frameReturnIps, frameBases, frameLocalCounts, frameFuncIds, frameHasCells, funcEntries, funcParamCounts, funcLocalCounts, funcFastFlags, funcParamKind0, funcParamKind1, funcReturnKind, methodCacheClassId, methodCacheFuncId, leafKind, leafSlotA, leafSlotB, leafConstHi, leafConstLo, leafClassId);
-                sp = this.stackPointer;
-                if (ip == fastStart) {
-                    fastMisses[ip] = fastMisses[ip] + 1;
-                } else {
-                    fastMisses[fastStart] = 0;
+                if (typedOn && typedEntry[ip] >= 0) {
+                    // The register code of Runtime/TypedProgram.flet; executeFast takes the superinstruction it may
+                    // give back.
+                    ip = this.runTyped(ip, countOps);
+                    typedFail = this.typedFailed;
                 }
+                if (!typedFail && fastOp[ip] != 0 && fastMisses[ip] < 16 && frameHasCells[this.frameCount - 1] == 0) {
+                    Int fastIp = ip;
+                    if (countOps) { this.fastEntries += 1; }
+                    ip = this.executeFast(ip, moduleConstants, fastOp, fastA, fastB, fastC, fastD, fastE, fastNext, constKinds, constInts, constFloats, constRefs, smallIntStrings, stackKinds, stackInts, stackFloats, stackRefs, frameReturnIps, frameBases, frameLocalCounts, frameFuncIds, frameHasCells, funcEntries, funcParamCounts, funcLocalCounts, funcFastFlags, funcParamKind0, funcParamKind1, funcReturnKind, methodCacheClassId, methodCacheFuncId, leafKind, leafSlotA, leafSlotB, leafConstHi, leafConstLo, leafClassId);
+                    if (ip == fastIp) {
+                        fastMisses[ip] = fastMisses[ip] + 1;
+                    } else {
+                        fastMisses[fastIp] = 0;
+                    }
+                }
+                sp = this.stackPointer;
                 if (this.frameCount > 0) {
                     Int topF = this.frameCount - 1;
                     base = frameBases[topF];
@@ -3133,8 +3132,8 @@ export class FletVirtualMachine {
                 if (ip >= count) {
                     break;
                 }
-                if (typedOn && ip != fastStart && hasCells == 0 && this.frameCount > 0 && typedEntry[ip] >= 0 && this.typedProgram.misses[ip] < 16) {
-                    // One superinstruction in translated code: the register code goes on after it.
+                if (ip != fastStart && !typedFail) {
+                    // Progress in a frame without cells: the register code or executeFast may go on from there.
                     continue;
                 }
             }
@@ -4022,7 +4021,7 @@ export class FletVirtualMachine {
                 error = null;
                 errReset = false;
             }
-            tryFast = next != ip + 1 || (typedOn && next >= 0 && next < count && typedEntry[next] >= 0);
+            tryFast = next != ip + 1;
             ip = next;
         }
         this.executedInstructionCount = executed;
