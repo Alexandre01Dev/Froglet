@@ -311,6 +311,7 @@ public sealed partial class FletVirtualMachine
         private readonly BytecodeModule _module;
         private readonly string _name;
         private readonly FletRuntimeTypeCheck _resolved;
+        private readonly bool _widensIntegers;
         private readonly sbyte[] _kindAnswers = new sbyte[32];
         private readonly bool _enumNameDecides;
         private readonly bool _isFunctionType;
@@ -335,6 +336,7 @@ public sealed partial class FletVirtualMachine
             _module = module;
             _name = name;
             _resolved = unresolvedOnly ? FletRuntimeTypeCheck.Unresolved : module.GetRuntimeTypeCheck(name);
+            _widensIntegers = _resolved.WidensIntegers;
 
             if (!FletTypeFacts.IsNullableType(name) &&
                 FletTypeFacts.TryGetResultTypes(name, out string successType, out string errorType))
@@ -369,6 +371,21 @@ public sealed partial class FletVirtualMachine
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Accepts(in FletValue value) =>
             _resolved.Shape != FletRuntimeTypeCheck.Kind.Unresolved ? _resolved.Accepts(value) : AcceptsUnresolved(value);
+
+        /// <summary>
+        /// <see cref="Accepts"/> for a value on its way into a place declared with this name, which it then
+        /// becomes what the place holds: an Int under a floating-point type turns into its Float, as
+        /// <see cref="StoreAs(BytecodeModule, FletValue, string)"/> does on the reference path.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Admits(ref FletValue value)
+        {
+            if (!Accepts(value))
+                return false;
+            if (_widensIntegers && value.Kind == FletValueKind.Integer)
+                value = FletValue.FromFloat(value.AsInteger());
+            return true;
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private bool AcceptsUnresolved(FletValue value)
@@ -989,13 +1006,16 @@ public sealed partial class FletVirtualMachine
                     !TryLoadReference(argument, stack, sp, out FletValue referenced))
                     return false;
                 argument = referenced;
+                // The frame keeps the ref: its target is typed as the parameter is (refs are invariant).
+                FastTypeCheck? referenceCheck = parameterChecks[index];
+                if (referenceCheck is not null && !referenceCheck.Accepts(argument))
+                    return false;
+                continue;
             }
-            else if (argument.Kind == FletValueKind.Reference)
-            {
+            if (argument.Kind == FletValueKind.Reference)
                 return false;
-            }
             FastTypeCheck? check = parameterChecks[index];
-            if (check is not null && !check.Accepts(argument))
+            if (check is not null && !check.Admits(ref stack[basePointer + index]))
                 return false;
         }
         return true;
@@ -1035,7 +1055,7 @@ public sealed partial class FletVirtualMachine
         {
             ref FletValue argument = ref stack[targetIndex + 1 + index];
             FastTypeCheck? check = parameterChecks[index];
-            if (argument.Kind == FletValueKind.Reference || (check is not null && !check.Accepts(argument)))
+            if (argument.Kind == FletValueKind.Reference || (check is not null && !check.Admits(ref argument)))
                 return -1;
         }
 
@@ -1124,7 +1144,7 @@ public sealed partial class FletVirtualMachine
                 if (!ReferenceEquals(site.Class, target.ClassDefinition))
                     LearnFieldSite(site, target.ClassDefinition, instruction.A, instruction.B);
                 FletValue value = stack[sp - 1];
-                if (!site.Valid || site.IsConst || (site.Check is not null && !site.Check.Accepts(value)))
+                if (!site.Valid || site.IsConst || (site.Check is not null && !site.Check.Admits(ref value)))
                     return -1;
                 target.SetField(instruction.A, value);
                 stack[sp - 1] = default;
@@ -1173,7 +1193,7 @@ public sealed partial class FletVirtualMachine
                                 return -1;
                             LearnReferenceFieldSite(site, target.ClassDefinition, (int)slot);
                         }
-                        if (!site.Valid || site.IsConst || (site.Check is not null && !site.Check.Accepts(value)))
+                        if (!site.Valid || site.IsConst || (site.Check is not null && !site.Check.Admits(ref value)))
                             return -1;
                         stack[sp - 1] = default;
                         stack[sp - 2] = default;
@@ -1239,7 +1259,7 @@ public sealed partial class FletVirtualMachine
                 for (int index = 0; index < payloadCount; index++)
                 {
                     FastTypeCheck? check = payloadChecks[index];
-                    if (check is not null && !check.Accepts(stack[start + index]))
+                    if (check is not null && !check.Admits(ref stack[start + index]))
                         return -1;
                 }
                 if (payloadCount == 0)
@@ -1266,7 +1286,7 @@ public sealed partial class FletVirtualMachine
                 for (int index = 0; index < fieldCount; index++)
                 {
                     FastTypeCheck? check = fieldChecks[index];
-                    if (check is not null && !check.Accepts(stack[start + index]))
+                    if (check is not null && !check.Admits(ref stack[start + index]))
                         return -1;
                 }
                 // Up to four fields held in the record itself: one object, not an object and an array.
@@ -1287,7 +1307,7 @@ public sealed partial class FletVirtualMachine
                 FletRecordValue record = (FletRecordValue)receiver.RawReference!;
                 FletValue value = stack[sp - 1];
                 if (!ReferenceEquals(record.Definition, site.Record) ||
-                    (site.Check is not null && !site.Check.Accepts(value)))
+                    (site.Check is not null && !site.Check.Admits(ref value)))
                     return -1;
                 stack[sp - 1] = default;
                 receiver = FletValue.FromRecordValue(record.WithField(instruction.A, value));
@@ -1848,7 +1868,7 @@ public sealed partial class FletVirtualMachine
                 }
 
                 case FastOp.CheckType:
-                    if (sp == 0 || !_fastChecks[instruction.B].Accepts(stack[sp - 1]))
+                    if (sp == 0 || !_fastChecks[instruction.B].Admits(ref stack[sp - 1]))
                         goto Exit;
                     break;
 
@@ -2001,7 +2021,7 @@ public sealed partial class FletVirtualMachine
                     if (returnPointer < 0 || frameBase > sp - 1)
                         goto Exit;
                     FastTypeCheck? returnCheck = _fastFunctions[frame.FunctionId].ReturnCheck;
-                    if (returnCheck is not null && !returnCheck.Accepts(stack[sp - 1]))
+                    if (returnCheck is not null && !returnCheck.Admits(ref stack[sp - 1]))
                         goto Exit;
 
                     // The reference loop removes this frame's handlers before anything else; nothing above can
@@ -2199,7 +2219,7 @@ public sealed partial class FletVirtualMachine
                 {
                     int destination = instruction.C;
                     if (sp == 0 || (uint)destination >= (uint)localCount ||
-                        !_fastChecks[instruction.B].Accepts(stack[sp - 1]))
+                        !_fastChecks[instruction.B].Admits(ref stack[sp - 1]))
                         goto Exit;
                     FletValue value = stack[--sp];
                     stack[sp] = default;
@@ -2257,7 +2277,7 @@ public sealed partial class FletVirtualMachine
                     {
                         ref FletValue argument = ref stack[basePointer + index];
                         FastTypeCheck? check = parameterChecks[index];
-                        if (argument.Kind == FletValueKind.Reference || (check is not null && !check.Accepts(argument)))
+                        if (argument.Kind == FletValueKind.Reference || (check is not null && !check.Admits(ref argument)))
                             goto InvokeHandler;
                     }
                 }

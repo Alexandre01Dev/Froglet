@@ -45,6 +45,8 @@ public readonly struct FletFieldHandle
                 $"but received '{FletTypeFacts.GetTypeName(value)}'.",
                 nameof(value));
         }
+        if (field.TypeName is not null)
+            value = _owner.Runtime.StoreAs(value, field.RuntimeTypeName ?? field.TypeName);
 
         _owner.Value.SetField(_slot, _owner.Runtime.CopyBoundaryValue(value));
     }

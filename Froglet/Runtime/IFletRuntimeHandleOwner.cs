@@ -16,6 +16,13 @@ internal interface IFletRuntimeHandleOwner
 
     bool IsRuntimeValueAssignableTo(FletValue value, string typeName);
 
+    /// <summary>
+    /// The value a field declared <paramref name="typeName"/> holds once it accepted <paramref name="value"/>. The
+    /// virtual machine widens an Int under a floating-point type to its Float; a runtime whose typed fields
+    /// convert on their own keeps the value.
+    /// </summary>
+    FletValue StoreAs(FletValue value, string typeName) => value;
+
     FletValue GetStaticFieldValue(FletStaticField field);
 
     void SetStaticFieldValue(FletStaticField field, FletValue value);

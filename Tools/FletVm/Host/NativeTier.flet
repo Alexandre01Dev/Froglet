@@ -132,10 +132,13 @@ export class FletNativeTier : FletCallRedirect {
         for (k in 0..argumentCount) {
             Int slot = basePointer + k;
             Int kind = stackKinds[slot];
-            if (kind != this.paramKinds[start + k]) {
+            Int expected = this.paramKinds[start + k];
+            if (kind == 2 && expected == 3) {
+                // An Int argument of a Float parameter is its Float, as enterFunction stores it.
+                floats[k] = Float(vm.stackInts[slot]);
+            } else if (kind != expected) {
                 return false;
-            }
-            if (kind == 3) {
+            } else if (kind == 3) {
                 floats[k] = vm.stackFloats[slot];
             } else {
                 ints[k] = vm.stackInts[slot];
