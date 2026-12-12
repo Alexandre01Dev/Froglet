@@ -26,8 +26,8 @@ for bc in "$dir"/*.fletbc; do
     mark=""
     [[ "$(head -n "$lines" <<<"$printed")" == "$expected" ]] || mark="  OUTPUT DIFFERS"
     grep -q '^#fletvm-error' <<<"$out" && mark="  $(grep -m1 '^#fletvm-error' <<<"$out")"
-    ratio=$(awk -v a="$fvm" -v b="$cs" 'BEGIN{ if (b>0 && a>0) printf "%.2f", a/b; else print "nan" }')
-    printf "%-16s %10.1f %10.1f %8s%s\n" "$name" "$cs" "$fvm" "$ratio" "$mark"
+    ratio=$(awk -v a="$fvm" -v b="$cs" 'BEGIN{ if (b>0 && a>0) printf "%.4f", a/b; else print "nan" }')
+    printf "%-16s %10.1f %10.3f %8s%s\n" "$name" "$cs" "$fvm" "$ratio" "$mark"
     if [[ "$ratio" != nan && -z "$mark" ]]; then logsum=$(awk -v s="$logsum" -v r="$ratio" 'BEGIN{print s+log(r)}'); n=$((n+1)); fi
 done
 awk -v s="$logsum" -v n="$n" 'BEGIN{ if (n>0) printf "geometric mean FletVm/C# VM over %d programs: %.3f\n", n, exp(s/n) }'

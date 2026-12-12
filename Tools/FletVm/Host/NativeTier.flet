@@ -81,7 +81,9 @@ export class FletNativeTier : FletCallRedirect {
         if (entry < 0) {
             if (this.process != 0) {
                 this.countdown -= 1;
-                if (this.countdown <= 0) {
+                // A call from the top level is rare by nature (a program's entry calls, a page's handlers): it
+                // always looks, so a module called a handful of times still switches once its build is done.
+                if (this.countdown <= 0 || vm.frameCount == 0) {
                     this.countdown = 64; // calls between two looks at the build (a system call each)
                     this.poll();
                 }
