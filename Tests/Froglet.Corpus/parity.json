@@ -209,6 +209,13 @@
     "ccmel": "ok",
     "fletvm": "ok"
   },
+  "example-internal-modules": {
+    "il": "ok",
+    "c": "ok",
+    "web": "ok",
+    "ccmel": "ok",
+    "fletvm": "ok"
+  },
   "example-modules": {
     "il": "ok",
     "c": "ok",
