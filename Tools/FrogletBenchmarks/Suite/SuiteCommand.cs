@@ -23,7 +23,8 @@ internal static class SuiteCommand
             options.IterationsSpecified ? options.Iterations : null,
             options.CCompiler,
             options.Rustc,
-            options.CppCompiler);
+            options.CppCompiler,
+            options.Columns);
         SuiteRunner runner = new(settings, Console.Out);
         string workingDirectory = Directory.GetCurrentDirectory();
         string? repositoryRoot = FindRepositoryRoot(workingDirectory);
