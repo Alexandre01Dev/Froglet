@@ -8,7 +8,8 @@
 //                       priority, while the machine runs, and the functions it holds move as soon as it is there;
 //   eager               a missing library is built before the program starts;
 //   off                 nothing leaves the machine.
-// FLETVM_FROG is the command that starts frog (default `frog`), FLETVM_TIER_VERBOSE=1 prints `#fletvm-tier` lines.
+// FLETVM_FROG is the command that starts frog (default `frog`), FLETVM_TIER_VERBOSE=1 writes `#fletvm-tier` lines to the
+// standard error.
 //
 // Only a call with a return point and no instruction budget leaves the machine. A function that fails natively (a
 // runtime error, the stack guard) is run again by the machine, which reports the error: what may leave is pure, so
@@ -34,6 +35,7 @@ extern "fletvm_tier" fun fletvm_tier_poll(process: Int): Int
 extern "fletvm_tier" fun fletvm_tier_wait(process: Int): Int
 extern "fletvm_tier" fun fletvm_tier_stop(process: Int): Int
 extern "fletvm_tier" fun fletvm_tier_millis(): Int
+extern "fletvm_tier" fun fletvm_tier_say(line: String)
 
 /// The native tier of one machine: what its library holds, by function id, and the build it waits for.
 export class FletNativeTier : FletCallRedirect {
@@ -211,7 +213,7 @@ export class FletNativeTier : FletCallRedirect {
         if (code == 0) {
             this.load();
         } else if (this.verbose) {
-            print("#fletvm-tier build failed (exit ${code}), see ${this.folder}/tier.log");
+            say("#fletvm-tier build failed (exit ${code}), see ${this.folder}/tier.log");
         }
         this.unwatch();
     }
@@ -225,7 +227,7 @@ export class FletNativeTier : FletCallRedirect {
         fletvm_tier_stop(this.process);
         this.process = 0;
         if (this.verbose) {
-            print("#fletvm-tier stale build stopped after ${fletvm_tier_millis() - this.buildStarted} ms (${this.folder})");
+            say("#fletvm-tier stale build stopped after ${fletvm_tier_millis() - this.buildStarted} ms (${this.folder})");
         }
         this.unwatch();
     }
@@ -248,7 +250,7 @@ export class FletNativeTier : FletCallRedirect {
         }
         if (!any) {
             if (this.verbose) {
-                print("#fletvm-tier no function leaves the machine");
+                say("#fletvm-tier no function leaves the machine");
             }
             return true;
         }
@@ -283,9 +285,9 @@ export class FletNativeTier : FletCallRedirect {
         }
         if (this.verbose) {
             if (this.buildMillis >= 0) {
-                print("#fletvm-tier ${bound} function(s) native from ${this.folder}, ${this.buildMillis} ms after the build started");
+                say("#fletvm-tier ${bound} function(s) native from ${this.folder}, ${this.buildMillis} ms after the build started");
             } else {
-                print("#fletvm-tier ${bound} function(s) native from ${this.folder}");
+                say("#fletvm-tier ${bound} function(s) native from ${this.folder}");
             }
         }
         return true;
@@ -378,7 +380,7 @@ export fun prepareNativeTierAfter(vm: FletVirtualMachine, bytes: List<UInt8>, pr
     }
     if (fileExists("${tier.folder}/tier.failed")) {
         if (tier.verbose) {
-            print("#fletvm-tier refused earlier, see ${tier.folder}/tier.failed");
+            say("#fletvm-tier refused earlier, see ${tier.folder}/tier.failed");
         }
         return null;
     }
@@ -395,7 +397,7 @@ export fun prepareNativeTierAfter(vm: FletVirtualMachine, bytes: List<UInt8>, pr
     Int process = fletvm_tier_start(command, "${tier.folder}/tier.log");
     if (process == 0) {
         if (tier.verbose) {
-            print("#fletvm-tier could not start: ${command}");
+            say("#fletvm-tier could not start: ${command}");
         }
         return null;
     }
@@ -408,7 +410,7 @@ fun waitOrWatch(vm: FletVirtualMachine, tier: FletNativeTier, process: Int, mode
     if (mode == "eager") {
         if (fletvm_tier_wait(process) != 0 || !tier.load()) {
             if (tier.verbose) {
-                print("#fletvm-tier build failed, see ${tier.folder}/tier.log");
+                say("#fletvm-tier build failed, see ${tier.folder}/tier.log");
             }
             return null;
         }
@@ -420,6 +422,11 @@ fun waitOrWatch(vm: FletVirtualMachine, tier: FletNativeTier, process: Int, mode
     tier.watch();
     vm.callRedirect = tier;
     return tier;
+}
+
+/// A `#fletvm-tier` line (FLETVM_TIER_VERBOSE), on the standard error at once: a page runner's host reads it as it comes.
+fun say(line: String) {
+    fletvm_tier_say(line);
 }
 
 /// Stops the build of a tier whose machine was replaced, when there is one.

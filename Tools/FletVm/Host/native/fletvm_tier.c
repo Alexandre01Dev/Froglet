@@ -17,6 +17,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -62,6 +63,18 @@ FLETVM_TIER_API int64_t fletvm_tier_millis(void) {
         return 0;
     return (int64_t)now.tv_sec * 1000 + (int64_t)(now.tv_nsec / 1000000);
 #endif
+}
+
+/*
+ * Writes one line of FLETVM_TIER_VERBOSE's to the standard error at once: in a library (a page runner) the standard
+ * output is buffered when the host's is a pipe, and its lines would only come when the host ends.
+ */
+FLETVM_TIER_API void fletvm_tier_say(const char *line) {
+    if (line == NULL)
+        return;
+    fputs(line, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
 }
 
 #if defined(_WIN32)
