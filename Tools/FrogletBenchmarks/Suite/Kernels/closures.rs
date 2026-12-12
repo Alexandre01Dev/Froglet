@@ -1,6 +1,6 @@
-// closures, Rust: `apply` takes a `&dyn Fn`, so every call through it is indirect, as a call through a Froglet
-// function value is; the loop-local capture is a fresh `move` closure per iteration and the accumulator an
-// `FnMut` borrowing `total`. No closure escapes, so all of them live on the stack, as the optimised C has them.
+// closures, Rust: `apply` takes a `&dyn Fn`, Rust's type-erased function value, as Froglet's function type is; the
+// loop-local capture is a fresh `move` closure per iteration and the accumulator an `FnMut` borrowing `total`. No
+// closure escapes, so all of them live on the stack, as the optimised C has them, and rustc may inline them.
 
 fn apply(f: &dyn Fn(i64) -> i64, value: i64) -> i64 {
     f(value)
