@@ -47,7 +47,7 @@ public sealed partial class FletVirtualMachine : IFletTimerRuntime
             timer.HostTimer = new Timer(
                 _ => scheduler.Post(() => FireHostTimer(timer)),
                 null,
-                delay,
+                FletClock.WaitFor(delay),
                 Timeout.InfiniteTimeSpan);
         }
 
@@ -62,13 +62,19 @@ public sealed partial class FletVirtualMachine : IFletTimerRuntime
         return true;
     }
 
-    // A real timer armed for a host scheduler is due: fire it, with every timer due no later than it, in order.
+    // A real timer armed for a host scheduler is due: fire it, with every timer due no later than it, in order. Woken
+    // before its deadline on the clock, it is armed again for the rest: a sleep never ends before its duration.
     private void FireHostTimer(FletTimer timer)
     {
         if (_isDisposed || timer.IsDone)
             return;
         TimeSpan now = _host.Clock.Now;
-        FireTimersDueBy(timer.Deadline > now ? timer.Deadline : now);
+        if (timer.Deadline > now)
+        {
+            timer.HostTimer?.Change(FletClock.WaitFor(timer.Deadline - now), Timeout.InfiniteTimeSpan);
+            return;
+        }
+        FireTimersDueBy(now);
     }
 
     private int FireTimersDueBy(TimeSpan upTo)
@@ -127,9 +133,9 @@ public sealed partial class FletVirtualMachine : IFletTimerRuntime
         }
         else
         {
-            TimeSpan wait = next.Deadline - clock.Now;
-            if (wait > TimeSpan.Zero)
-                Thread.Sleep(wait);
+            // Until the clock reaches the deadline: a sleep never ends before its duration has passed on it.
+            for (TimeSpan wait = next.Deadline - clock.Now; wait > TimeSpan.Zero; wait = next.Deadline - clock.Now)
+                Thread.Sleep(FletClock.WaitFor(wait));
         }
 
         TimeSpan now = clock.Now;
