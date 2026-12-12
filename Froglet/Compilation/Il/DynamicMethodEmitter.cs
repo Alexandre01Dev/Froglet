@@ -542,8 +542,21 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeCellReference)));
                 break;
             case FletOpCode.FreshLocalCell:
-                il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
-                EmitFreshCell(il);
+                if (IsOverwrittenAtOnce(function, instructionIndex))
+                {
+                    // The store right after replaces the value the fresh cell would copy, and cannot fail: the cell
+                    // starts empty, which saves reading the old cell and a write barrier on every loop pass.
+                    LocalBuilder empty = il.DeclareLocal(typeof(FletValue));
+                    il.Emit(OpCodes.Ldloca, empty);
+                    il.Emit(OpCodes.Initobj, typeof(FletValue));
+                    il.Emit(OpCodes.Ldloc, empty);
+                    il.Emit(OpCodes.Newobj, CellConstructor);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
+                    EmitFreshCell(il);
+                }
                 il.Emit(OpCodes.Stloc, locals[instruction.Operand]!);
                 break;
             case FletOpCode.FreshGlobalCell:
@@ -2824,6 +2837,8 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitConversion(il, held, target, narrowing);
                 return;
             }
+            if (narrowing.Returned is { } returned && narrowing.DeferredFailure is null)
+                EmitReturnKindGuard(il, target, returned.Function, returned.DeclaredType);
             string unboxMethod = target switch
             {
                 { IsBoolean: true } => nameof(IlDynamicOperations.UnboxBoolean),
@@ -2955,6 +2970,41 @@ internal sealed partial class DynamicMethodEmitter(
         il.MarkLabel(fits);
     }
 
+    /// <summary>
+    /// A returned dynamic value of a kind the scalar return type cannot read fails the return's contract (FLET2006),
+    /// as the virtual machine checks it, rather than the unboxing's type contract. The value stays on the stack.
+    /// </summary>
+    private static void EmitReturnKindGuard(ILGenerator il, IlValueType target, string function, string declaredType)
+    {
+        FletValueKind[] accepted = target switch
+        {
+            { IsBoolean: true } => [FletValueKind.Bool],
+            { IsString: true } => [FletValueKind.String, FletValueKind.Null],
+            { IsNull: true } => [FletValueKind.Null],
+            { NumericType.IsFloatingPoint: true } => [FletValueKind.Float, FletValueKind.Integer],
+            { IsNumeric: true } => [FletValueKind.Integer],
+            _ => []
+        };
+        if (accepted.Length == 0)
+            return;
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        Label fits = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, value);
+        foreach (FletValueKind kind in accepted)
+        {
+            il.Emit(OpCodes.Ldloca, value);
+            il.Emit(OpCodes.Call, FletValueKindGetter);
+            il.Emit(OpCodes.Ldc_I4, (int)kind);
+            il.Emit(OpCodes.Beq, fits);
+        }
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Ldstr, function);
+        il.Emit(OpCodes.Ldstr, declaredType);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.FailReturnType)));
+        il.MarkLabel(fits);
+        il.Emit(OpCodes.Ldloc, value);
+    }
+
     /// <summary>Whether every value of <paramref name="source"/> is a value of <paramref name="target"/>.</summary>
     private static bool IsLosslessInteger(FletNumericType source, FletNumericType target) =>
         source.IsSigned == target.IsSigned
@@ -2987,11 +3037,18 @@ internal sealed partial class DynamicMethodEmitter(
     {
         private readonly Func<string, string, string>? _describe;
 
-        private Narrowing(Func<string, string, string>? describe, LocalBuilder? deferredFailure)
+        private Narrowing(
+            Func<string, string, string>? describe,
+            LocalBuilder? deferredFailure,
+            (string Function, string DeclaredType)? returned = null)
         {
             _describe = describe;
             DeferredFailure = deferredFailure;
+            Returned = returned;
         }
+
+        /// <summary>The function and declared type of a return's contract; null for any other narrowing.</summary>
+        public (string Function, string DeclaredType)? Returned { get; }
 
         /// <summary>An arithmetic result outside its own type: overflow, as <c>checked</c> reports it.</summary>
         public static Narrowing Overflow { get; } = new(null, null);
@@ -3018,7 +3075,8 @@ internal sealed partial class DynamicMethodEmitter(
             new(
                 (_, found) => $"FLET2006: Function '{functionName}' expects return type '{declaredType}', " +
                     $"but returned '{found}'.",
-                deferredFailure);
+                deferredFailure,
+                (functionName, declaredType));
 
         public bool IsOverflow => _describe is null;
 
@@ -3103,6 +3161,27 @@ internal sealed partial class DynamicMethodEmitter(
             : [.. parameterTypes, typeof(FletReferenceCell[])];
     }
 
+    /// <summary>
+    /// Whether the fresh cell of a loop local made at <paramref name="instructionIndex"/> is filled at once by the
+    /// next instruction, a store into the same slot whose conversion to the cell's dynamic value cannot fail.
+    /// </summary>
+    private bool IsOverwrittenAtOnce(TypedFunction function, int instructionIndex)
+    {
+        int slot = module.Instructions[instructionIndex].Operand;
+        int next = instructionIndex + 1;
+        // A budget check at the store could fail between the two and leave the cell empty.
+        if (options.BudgetMode != FletIlBudgetMode.Off || next >= function.EndPoint ||
+            module.Instructions[next] is not { OpCode: FletOpCode.StoreLocal } store || store.Operand != slot ||
+            function.States[next - function.Function.EntryPoint] is not { Stack.Count: > 0 } state ||
+            function.LocalTypes[slot] is not { IsDynamic: true, Nominal: null })
+        {
+            return false;
+        }
+        IlValueType stored = state.Stack[^1];
+        return !stored.IsReference && !stored.IsManagedReference && !stored.IsNominalReference &&
+            !stored.IsElementReference;
+    }
+
     private static bool IsCapturedLocal(TypedFunction function, int slot) =>
         function.Function.CapturedLocals.Contains(slot);
 
@@ -3178,8 +3257,7 @@ internal sealed partial class DynamicMethodEmitter(
             il.Emit(OpCodes.Stelem_Ref);
         }
         il.Emit(OpCodes.Newobj, ClosureConstructor);
-        il.Emit(OpCodes.Call, typeof(FletValue).GetMethod(
-            nameof(FletValue.FromClosure), BindingFlags.NonPublic | BindingFlags.Static)!);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.NewClosureValue)));
     }
 
     private static readonly ConstructorInfo ClosureConstructor = typeof(FletClosure).GetConstructor(

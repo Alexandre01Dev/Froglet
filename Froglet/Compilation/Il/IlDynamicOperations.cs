@@ -193,6 +193,14 @@ public static partial class IlDynamicOperations
         throw new InvalidOperationException(
             $"FLET2005: Expected a value of type '{typeName}', but received '{FletTypeFacts.GetTypeName(value)}'.");
 
+    /// <summary>A returned value of a kind its scalar return type cannot read: the return contract's failure.</summary>
+    [DoesNotReturn]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static void FailReturnType(FletValue value, string functionName, string declaredType) =>
+        throw new InvalidOperationException(
+            $"FLET2006: Function '{functionName}' expects return type '{declaredType}', " +
+            $"but returned '{FletTypeFacts.GetTypeName(value)}'.");
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static FletValue RequireInteger(FletValue value) =>
         RequireKind(value, FletValueKind.Integer, FletTypeFacts.Int);
@@ -589,6 +597,18 @@ public static partial class IlDynamicOperations
                 ? functionId
                 : -1;
     }
+
+    /// <summary>
+    /// The function value of a closure typed IL just built: FletValue.FromClosure without its null test, whose throw
+    /// kept the JIT from inlining it, so building a closure paid a call.
+    /// </summary>
+    /// <remarks>Typed as object only because FletClosure is internal: generated code passes the closure it built.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue NewClosureValue(object closure) =>
+        NewFletValue(FletValueKind.Function, 0, closure, 0);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
+    private static extern FletValue NewFletValue(FletValueKind kind, long bits, object? reference, byte auxiliary);
 
     /// <summary>The captured cells of a function value <see cref="OwnFunctionId"/> accepted.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
