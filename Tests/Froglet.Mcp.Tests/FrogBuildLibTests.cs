@@ -101,7 +101,7 @@ public sealed class FrogBuildLibTests : IDisposable
         if (NoCompiler(exitCode, error))
             return;
         Assert.True(exitCode == 0, output + error);
-        string[] files = Directory.EnumerateFiles(_folder.Full("build")).Select(Path.GetFileName).Order().ToArray()!;
+        string[] files = Directory.EnumerateFiles(_folder.Full("build")).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray()!;
         Assert.Equal(OperatingSystem.IsWindows() ? ["points.h", "points_static.lib"] : ["libpoints.a", "points.h"], files);
         Assert.Contains("points_status points_score(points_runtime *runtime", File.ReadAllText(_folder.Full("build/points.h")));
     }
@@ -385,6 +385,26 @@ public sealed class FrogBuildLibTests : IDisposable
                                                name.StartsWith("libwinpthread", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// On Windows, with LLVM for Windows' clang (it builds for MSVC): the library is built for MSVC with Visual C++'s
+    /// headers, as frog run --native builds a program. Forced to MinGW's target it looked for MinGW's headers, which
+    /// LLVM does not ship, and stopped at 'math.h' file not found.
+    /// </summary>
+    [Fact]
+    public async Task OnWindows_LlvmClangBuildsTheDllForMsvc()
+    {
+        if (!OperatingSystem.IsWindows() || await MsvcClang() is not { } compiler)
+            return;
+        _folder.Write("words.flet", WordCount);
+        (int exitCode, string output, string error) = await RunFrog("build", "--lib", "words.flet", "--shared",
+            "--cc", compiler, "--plain");
+        Assert.True(exitCode == 0, output + error);
+        string build = _folder.Full("build");
+        IReadOnlyList<string> imports = PeImports.Read(Path.Combine(build, "words.dll"));
+        Assert.DoesNotContain(imports, name => name.StartsWith("libgcc", StringComparison.OrdinalIgnoreCase) ||
+                                               name.StartsWith("libwinpthread", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>The import reader itself, on a PE file every machine has: this test assembly, which imports mscoree.dll.</summary>
     [Fact]
     public void PeImports_ReadsTheDllsAFileImports()
@@ -430,6 +450,19 @@ public sealed class FrogBuildLibTests : IDisposable
         string target = await process.StandardOutput.ReadToEndAsync();
         await process.WaitForExitAsync();
         return target.Contains("mingw", StringComparison.OrdinalIgnoreCase) ? candidate : null;
+    }
+
+    /// <summary>clang on PATH when it builds for MSVC (LLVM for Windows), else null.</summary>
+    private static async Task<string?> MsvcClang()
+    {
+        string? candidate = Find("clang.exe");
+        if (candidate is null || !File.Exists(candidate))
+            return null;
+        ProcessStartInfo start = new(candidate, "-dumpmachine") { RedirectStandardOutput = true, UseShellExecute = false };
+        using Process process = Process.Start(start)!;
+        string target = await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return target.Contains("windows-msvc", StringComparison.OrdinalIgnoreCase) ? candidate : null;
     }
 
     private static bool NoCompiler(int exitCode, string error) =>

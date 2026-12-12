@@ -401,7 +401,10 @@ internal sealed partial class Cli
                 await File.WriteAllTextAsync(Path.Combine(staging, "bindings", file.Name), file.Content);
             }
 
-            string[] flags = [.. LibraryCompilerFlags(sources, windows, dev, compiler), .. allocatorFlags];
+            // The machine the compiler builds for by itself: LLVM for Windows' clang answers MSVC's, whose headers and
+            // libraries Ensure above set; clang for MinGW, or gcc, answer MinGW's.
+            string? compilerTarget = windows ? await FrogNativeTools.TargetAsync(compiler) : null;
+            string[] flags = [.. LibraryCompilerFlags(sources, windows, dev, compiler, compilerTarget), .. allocatorFlags];
             NativeBuildReport? partsReport = null;
             List<string> produced = [library.HeaderFileName];
             if (wantStatic)
@@ -444,7 +447,11 @@ internal sealed partial class Cli
                 if (android)
                     arguments.Add("-Wl,-z,max-page-size=16384");
                 // A MinGW toolchain's runtime is linked in, so the DLL needs only the system's (FrogNativeTools.LinkArguments).
-                arguments.AddRange(FrogNativeTools.LinkArguments(await FrogNativeTools.TargetAsync(compiler), linker));
+                arguments.AddRange(FrogNativeTools.LinkArguments(compilerTarget ?? await FrogNativeTools.TargetAsync(compiler), linker));
+                // Visual C++'s linker stamps the DLL with the time it ran; /Brepro (link.exe and lld-link) puts a hash of
+                // the contents there instead, so two builds of the same module are the same bytes.
+                if (compilerTarget is not null && compilerTarget.Contains("-windows-msvc", StringComparison.OrdinalIgnoreCase))
+                    arguments.Add("-Wl,/Brepro");
                 // In parts compiled side by side and cached, as frog run --native builds a program, when the unit can be
                 // cut: one compiler process on Tadpole's unit took 14 minutes at -O2.
                 if (foreign.Any(file => file.Name.EndsWith(".c", StringComparison.Ordinal)) || NativeProgramBuild.Jobs() < 2 ||
@@ -511,17 +518,27 @@ internal sealed partial class Cli
     /// The flags a library is compiled with: optimised, position independent, every symbol hidden but the exports,
     /// and the build folder mapped away so no absolute path reaches the output.
     /// </summary>
-    internal static string[] LibraryCompilerFlags(string sources, bool windows, bool dev = false, string? compiler = null)
+    /// <param name="target">On Windows, what the compiler builds for by itself (<c>-dumpmachine</c>), when known.</param>
+    internal static string[] LibraryCompilerFlags(string sources, bool windows, bool dev = false, string? compiler = null,
+        string? target = null)
     {
         List<string> flags = ["-std=c11", dev ? "-O1" : "-O2", "-fvisibility=hidden", "-ffile-prefix-map=" + sources + "=."];
-        // clang.exe from an LLVM for Windows defaults to the MSVC target and refuses -fPIC; give it the MinGW
-        // target so the same flags work (gcc/clang in a GNU toolchain already report a GNU target).
+        // clang.exe from an LLVM for Windows builds for MSVC: it keeps that target, with the headers and libraries of
+        // Visual C++ and the Windows SDK that FletMsvcEnvironment.Ensure set, as frog run --native builds a program.
+        // Forced to MinGW's, it looked for MinGW's headers, which LLVM for Windows does not ship (math.h not found).
+        // A DLL needs no -fPIC, which the MSVC target refuses. A compiler of a GNU toolchain (gcc, clang for MinGW)
+        // and one whose target is unknown keep MinGW's target and -fPIC, as before.
         bool windowsClang = windows && compiler is not null &&
             Path.GetFileName(compiler).StartsWith("clang", StringComparison.OrdinalIgnoreCase);
-        if (windowsClang)
+        bool msvc = windows && target is not null && target.Contains("-windows-msvc", StringComparison.OrdinalIgnoreCase);
+        if (windowsClang && !msvc)
             flags.Add("--target=x86_64-w64-windows-gnu");
-        if (!windows || windowsClang)
+        if (!windows || (windowsClang && !msvc))
             flags.Add("-fPIC");
+        // For MSVC clang stamps each object with the time it ran, for Visual C++'s incremental linker: without, an
+        // archive built twice is the same bytes.
+        if (windowsClang && msvc)
+            flags.Add("-mno-incremental-linker-compatible");
         return [.. flags];
     }
 
