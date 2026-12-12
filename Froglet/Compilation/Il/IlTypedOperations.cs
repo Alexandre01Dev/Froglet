@@ -208,7 +208,6 @@ internal static class IlTypedOperations
         return code != int.MinValue;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     /// <summary>What <see cref="AcceptsCoded"/> answers for any value of one kind, known when the code is emitted.</summary>
     internal static bool CodeAcceptsKind(int code, FletValueKind kind) => code switch
     {
@@ -218,6 +217,7 @@ internal static class IlTypedOperations
         _ => kind == (FletValueKind)code
     };
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool AcceptsCoded(FletValue value, int code, bool nullable)
     {
         if (value.Kind == FletValueKind.Null)

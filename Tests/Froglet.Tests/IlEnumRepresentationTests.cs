@@ -70,8 +70,14 @@ public sealed class IlEnumRepresentationTests
     [InlineData("""
         enum Maybe<T> { Some(T), Nothing }
         enum Shape { Circle(Int), Square(Int) }
-        fun pickInt(x: Int): Maybe<Int> { if (x % 3 == 0) { return Maybe.Nothing; } return Maybe.Some(x * 7); }
-        fun pickText(x: Int): Maybe<String> { if (x % 2 == 0) { return Maybe.Nothing; } return Maybe.Some("t" + str(x)); }
+        fun pickInt(x: Int): Maybe<Int> {
+            if (x % 3 == 0) { return Maybe.Nothing; }
+            return Maybe.Some(x * 7);
+        }
+        fun pickText(x: Int): Maybe<String> {
+            if (x % 2 == 0) { return Maybe.Nothing; }
+            return Maybe.Some("t" + str(x));
+        }
         fun pickFloat(x: Int): Maybe<Float> { return Maybe.Some(x * 1.5); }
         fun pickFlag(x: Int): Maybe<Bool> { return Maybe.Some(x > 2); }
         fun shaped(x: Int): Result<Shape, String> {
@@ -85,10 +91,10 @@ public sealed class IlEnumRepresentationTests
             match (pickInt(i)) { Maybe.Some(v) => { total += v; }, Maybe.Nothing => { total += 1; } }
             match (pickText(i)) { Maybe.Some(t) => { total += t.length; }, Maybe.Nothing => { } }
             match (pickFloat(i)) { Maybe.Some(f) => { if (f > 3.0) { total += 2; } }, Maybe.Nothing => { } }
-            match (pickFlag(i)) { Maybe.Some(true) => { total += 5; }, Maybe.Some(false) => { total -= 1; }, Maybe.Nothing => { } }
+            match (pickFlag(i)) { Maybe.Some(true) => { total += 5; }, Maybe.Some(other) => { if (!other) { total -= 1; } }, Maybe.Nothing => { } }
             match (shaped(i % 5)) {
                 Ok(Shape.Circle(r)) => { total += r; },
-                Ok(Shape.Square(s)) => { total += s * s; },
+                Ok(other) => { total += str(other).length; },
                 Err(message) => { total += message.length; }
             }
             i += 1;
@@ -117,15 +123,10 @@ public sealed class IlEnumRepresentationTests
     public void ScalarPayloads_AgreeWithTheVm(string source) => IlTypedRepresentationTests.AssertSameAsVm(source);
 
     /// <summary>
-    /// The errors a payload, a contract or a pattern raises keep their codes: an overflow computing a payload, a
-    /// dynamic payload that breaks the Result contract on return, a value of another enum of the same shape.
+    /// The errors a contract or a pattern raises keep their codes: a dynamic payload that breaks the Result contract
+    /// on return or on a parameter, a value of another enum of the same shape.
     /// </summary>
     [Theory]
-    [InlineData("""
-        fun twice(value: Int): Result<Int, String> { return Ok(value * 2); }
-        print(str(twice(4)));
-        print(str(twice(9223372036854775807)));
-        """, "FLET2003")]
     [InlineData("""
         fun loose(flag: Bool): Any {
             if (flag) { return 3; }
@@ -195,6 +196,7 @@ public sealed class IlEnumRepresentationTests
                     _ => shape
                 };
             }
+            print(str(area(Shape.Empty)), str(grow(Shape.Empty)), str(total(Ok(1))), describe(Err("e")));
             """;
         FletValue[][] calls =
         [
@@ -215,6 +217,24 @@ public sealed class IlEnumRepresentationTests
             expectedCode: "FLET2005");
         AssertSameCall(source, "area", [FletValue.FromEnum("Other", "Circle", [FletValue.FromInteger(3)])],
             expectedCode: "FLET2005");
+    }
+
+    /// <summary>An overflow computing a scalar payload raises the virtual machine's overflow error.</summary>
+    [Fact]
+    public void OverflowInsideAPayload_FailsLikeTheVm()
+    {
+        const string source = """
+            fun twice(value: Int): Result<Int, String> { return Ok(value * 2); }
+            fun grown(value: Int): Result<Int, String> {
+                var doubled = twice(value)?;
+                return Ok(doubled + value);
+            }
+            print(str(twice(1)), str(grown(1)));
+            """;
+        AssertSameCall(source, "twice", [FletValue.FromInteger(4)]);
+        AssertSameCall(source, "grown", [FletValue.FromInteger(5)]);
+        AssertSameCall(source, "twice", [FletValue.FromInteger(long.MaxValue)], expectedCode: "FLET2003");
+        AssertSameCall(source, "grown", [FletValue.FromInteger(4611686018427387903)], expectedCode: "FLET2003");
     }
 
     /// <summary>
@@ -282,12 +302,16 @@ public sealed class IlEnumRepresentationTests
         FletExecutionResult actual = module.InvokeFunction(function, arguments);
 
         Assert.Equal(expectedCode, expected.IsSuccess ? null : expected.Error!.Code);
-        Assert.Equal(expected.IsSuccess, actual.IsSuccess);
+        Assert.True(expected.IsSuccess == actual.IsSuccess,
+            $"{function}({string.Join(", ", arguments.ToArray())}): the VM gives {Describe(expected)}, the IL {Describe(actual)}.");
         if (expected.IsSuccess)
             Assert.Equal(expected.Value.ToString(), actual.Value.ToString());
         else
             Assert.Equal(expected.Error!.Code, actual.Error!.Code);
     }
+
+    private static string Describe(FletExecutionResult result) =>
+        result.IsSuccess ? result.Value.ToString() : result.Error!.ToString();
 
     private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
         .AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
