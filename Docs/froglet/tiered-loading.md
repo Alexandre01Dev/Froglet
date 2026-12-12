@@ -219,7 +219,7 @@ changed nothing the program sees.
 - **When it builds.** The library is cached by the module's bytes, under `FLETVM_TIER_CACHE`, else
   `$FROG_HOME/cache/native-tier`, else `~/.frog/cache/native-tier`, one folder per module (`fletvm-2-<length>-<hash>`).
   `FLETVM_TIER` picks the mode. `auto`, the default, uses a cached library at once; on a miss it starts the build in
-  the background and routes the candidates through `enterFunction` meanwhile, looking at the build every 1024 calls.
+  the background and routes the candidates through `enterFunction` meanwhile, looking at the build every 64 calls.
   `eager` builds before the program starts. `off` moves nothing. `FLETVM_FROG` is the command that starts frog
   (`frog` by default), and `FLETVM_TIER_VERBOSE=1` prints `#fletvm-tier` lines.
 - **Limits.** Only a call with no instruction budget leaves the machine; the budget's fuel is not counted natively.
