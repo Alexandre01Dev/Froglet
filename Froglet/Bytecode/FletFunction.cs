@@ -27,4 +27,14 @@ public sealed record FletFunction(
 
     /// <summary>The same declared type for each capture of this function (by capture index), or null where unknown.</summary>
     internal IReadOnlyList<string?>? CaptureTypeNames { get; init; }
+
+    /// <summary>
+    /// The declared type of every local slot that has one, by slot: a typed parameter's (not a ref one), `this` of a
+    /// class method, a typed variable's, a const's inferred type; every store into the slot is checked against it.
+    /// <see cref="CellTypeNames"/> is its captured part. A bytecode file carries it in its optional section
+    /// <c>0x83</c>, so that a tier reading the file (FletVm's own C) sees the types the compiler saw. A declared type
+    /// is a contract, not a representation: a local declared Float may hold an Int, as the virtual machine's
+    /// CheckType lets it. Null when the function declares none, or when it was read from a file without the section.
+    /// </summary>
+    internal IReadOnlyDictionary<int, string>? LocalTypeNames { get; init; }
 }

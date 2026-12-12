@@ -265,7 +265,9 @@ class TierFlow {
                     return this.next(ip + 1, state);
                 }
                 Int kind = kindOfTypeName(text);
-                if (kind >= 1 && kind <= 3 && kind == top) {
+                // A Float check passes an Int, which stays an Int (FletVirtualMachine.typeAccepts: Float contains
+                // every Int), so `Float y = i` leaves y an Int.
+                if (kind >= 1 && kind <= 3 && (kind == top || (kind == 3 && top == 2))) {
                     return this.next(ip + 1, state);
                 }
                 return this.refuse("a check of a ${kindLetter(top)} against ${text}");

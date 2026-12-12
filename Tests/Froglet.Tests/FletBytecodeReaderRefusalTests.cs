@@ -205,6 +205,40 @@ public sealed class FletBytecodeReaderRefusalTests
     }
 
     [Fact]
+    public void TheLocalTypesSectionTypesEachSlotOnceInOrderWithinItsFunction()
+    {
+        File file = File.Of(Write(Tiny(locals: 3, localTypes: new Dictionary<int, string> { [2] = "Float", [0] = "Int" })));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, FletBytecodeFile.SectionDebug, FletBytecodeFile.SectionLocalTypes],
+            file.Sections.Select(section => (int)section.Tag));
+        List<string> strings = file.Strings();
+        byte integer = (byte)strings.IndexOf("Int");
+        byte real = (byte)strings.IndexOf("Float");
+        // Layout 1, one function, two typed slots (written as three), each slot ascending with its type.
+        Assert.Equal<byte[]>([1, 1, 3, 0, integer, 2, real], file.Sections[12].Payload);
+        BytecodeModule read = FletBytecodeFile.Read(file.Bytes(), Host);
+        Assert.Equal([(0, "Int"), (2, "Float")],
+            read.Functions[0].LocalTypeNames!.OrderBy(pair => pair.Key).Select(pair => (pair.Key, pair.Value)));
+
+        long types = file.PayloadOffsetOf(12);
+        File Types(byte[] payload) => file.With(sections => sections[12] = (FletBytecodeFile.SectionLocalTypes, payload));
+        AssertRefused(Types([2, 1, 3, 0, integer, 2, real]).Bytes(), "local types of layout 2; this Froglet reads layout 1.", types);
+        AssertRefused(Types([1, 2, 3, 0, integer, 2, real]).Bytes(), "local types for 2 functions of 1.", types + 1);
+        AssertRefused(Types([1, 1, 2, 3, integer]).Bytes(), "function 0 types local 3 of 3 after local -1.", types + 3);
+        AssertRefused(Types([1, 1, 3, 2, real, 0, integer]).Bytes(), "function 0 types local 0 of 3 after local 2.", types + 5);
+        AssertRefused(Types([1, 1, 3, 0, integer, 0, real]).Bytes(), "function 0 types local 0 of 3 after local 0.", types + 5);
+        AssertRefused(Types([1, 1, 2, 0, integer, 9]).Bytes(), "1 unread byte(s) at the end of a section.", types + 5);
+        AssertRefused(file.With(sections => sections.Add(sections[12])).Bytes(),
+            "section 131 where the end of the file was expected.", file.Bytes().Length);
+        AssertRefused(file.With(sections => sections.Insert(10, sections[12])).Bytes(),
+            "section 131 where section 11 was expected.", file.OffsetOf(10));
+
+        // A function without types is written as 0; a file without the section (minor 1) reads with none.
+        Assert.Null(FletBytecodeFile.Read(Types([1, 1, 0]).Bytes(), Host).Functions[0].LocalTypeNames);
+        Assert.Null(FletBytecodeFile.Read(file.With(sections => sections.RemoveAt(12)).Bytes(), Host).Functions[0].LocalTypeNames);
+        Assert.Equal(12, File.Of(Write(Tiny(locals: 3))).Sections.Count);
+    }
+
+    [Fact]
     public void ANativeReadAsTheOtherKindIsNamed()
     {
         FletHost asFunction = new FletHostBuilder().AddModule(new TwoFaced(global: false)).Build();
@@ -309,9 +343,12 @@ public sealed class FletBytecodeReaderRefusalTests
 
     /// <summary>One source, code [Halt] (or the given code), no constant or global, one function 'f' at 0.</summary>
     private static BytecodeModule Tiny(Instruction[]? code = null, IReadOnlyDictionary<int, string>? cells = null,
-        IReadOnlyList<string?>? captureTypes = null) =>
+        IReadOnlyList<string?>? captureTypes = null, int locals = 0, IReadOnlyDictionary<int, string>? localTypes = null) =>
         new([SourceText.From("", "main.flet")], [], code ?? [new Instruction(OpCode.Halt, 0, 0, default)], [], [],
-            [new FletFunction("f", 0, [], 0, null) { CellTypeNames = cells, CaptureTypeNames = captureTypes }], [], [], [], []);
+            [new FletFunction("f", 0, [], locals, null)
+            {
+                CellTypeNames = cells, CaptureTypeNames = captureTypes, LocalTypeNames = localTypes
+            }], [], [], [], []);
 
     private static Instruction[] Call(FletHost host)
     {

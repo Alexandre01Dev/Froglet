@@ -7420,7 +7420,12 @@ internal sealed partial class BytecodeCompiler
                         .Select(index => CaptureTypeNames.TryGetValue(index, out string? captureType)
                             ? normalizeTypeName(Module, captureType)
                             : null)
-                        .ToArray()
+                        .ToArray(),
+                LocalTypeNames = DeclaredLocalTypes.Count == 0
+                    ? null
+                    : DeclaredLocalTypes.ToDictionary(
+                        local => local.Key,
+                        local => normalizeTypeName(Module, EraseReadViews(local.Value)))
             };
         }
 
