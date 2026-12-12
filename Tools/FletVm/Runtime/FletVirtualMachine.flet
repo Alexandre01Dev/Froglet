@@ -1082,6 +1082,7 @@ export class FletVirtualMachine {
     /// CopyValue, Duplicate, IsEnumVariant, GetEnumPayload or GetRecordField as the slow loop runs them in place, on
     /// a frame without cells. The new stack pointer, or -1 when the slow loop must run the instruction.
     fun fastSimpleOp(op: Int, operand: Int, operand2: Int, sp: Int, base: Int, localCount: Int): Int {
+        this.stackPointer = sp;
         if (op == 10) {
             if (this.fastLoadReference(sp)) {
                 return sp;
@@ -2515,66 +2516,16 @@ export class FletVirtualMachine {
                         // Jump
                         next = operands[ip];
                     } else if (op == 33) {
-                        // CallFlet
+                        // CallFlet: a frame opened here when the arguments meet the contracts (acceptedCallBase).
                         operand = operands[ip];
                         operand2 = operands2[ip];
-                        ok = false;
-                        if (operand >= 0 && operand < funcFastFlags.length && funcFastFlags[operand] == 1 && operand2 == funcParamCounts[operand] && sp >= operand2) {
-                            bp = sp - operand2;
-                            ok = true;
-                            if (operand2 >= 1) {
-                                lk = funcParamKind0[operand];
-                                rk = stackKinds[bp];
-                                if (lk == 98) {
-                                    if (rk == 0 || rk == 4) { ok = false; }
-                                } else if (lk == -2) {
-                                    if (rk != 4 || !(stackRefs[bp] is FletObject)) { ok = false; }
-                                } else if (rk != lk) {
-                                    ok = false;
-                                }
-                                if (ok && operand2 == 2) {
-                                    lk = funcParamKind1[operand];
-                                    rk = stackKinds[bp + 1];
-                                    if (lk == 98) {
-                                        if (rk == 0 || rk == 4) { ok = false; }
-                                    } else if (lk != rk) {
-                                        ok = false;
-                                    }
-                                }
-                            }
-                        } else if (operand >= 0 && operand < funcPlanCalls.length && funcPlanCalls[operand] == 1 && operand2 == funcParamCounts[operand] && sp >= operand2) {
-                            // Any other function without captures or ref parameters: its parameter contracts through
-                            // the type plans, the frame as above.
-                            bp = sp - operand2;
-                            ok = this.planArgumentsAccepted(operand, bp, operand2);
-                        }
+                        bp = this.acceptedCallBase(operand, operand2, sp);
+                        ok = bp >= 0;
                         if (ok) {
-                            lcount = funcLocalCounts[operand];
-                            if (bp + lcount > stackKinds.length) {
-                                this.stackPointer = sp;
-                                this.ensureStackLength(bp + lcount + 256);
-                            }
-                            sIdx = bp + operand2;
-                            sEnd = bp + lcount;
-                            while (sIdx < sEnd) {
-                                if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
-                                stackKinds[sIdx] = 0;
-                                sIdx += 1;
-                            }
-                            fc = this.frameCount;
-                            if (fc >= frameReturnIps.length) {
-                                this.ensureFrameCapacity(fc + 256);
-                            }
-                            frameReturnIps[fc] = ip;
-                            frameBases[fc] = bp;
-                            frameLocalCounts[fc] = lcount;
-                            frameFuncIds[fc] = operand;
-                            frameHasCells[fc] = 0;
-                            this.frameCount = fc + 1;
+                            sp = this.pushPlainFrame(operand, bp, operand2, ip, sp);
                             base = bp;
-                            curLocalCount = lcount;
+                            curLocalCount = funcLocalCounts[operand];
                             hasCells = 0;
-                            sp = sEnd;
                             next = funcEntries[operand];
                         }
                         if (!ok) {
@@ -2871,39 +2822,17 @@ export class FletVirtualMachine {
                         sp = this.stackPointer;
                         executed = this.executedInstructionCount;
                     }
-                } else if (op == 15) {
-                    // CopyValue
-                    if (sp >= 1 && stackKinds[sp - 1] <= 3) {
-                        // Primitive/Null copy is identity.
+                } else if (op == 15 || op == 7 || op == 10 || op == 11 || op == 12 || (op == 5 && hasCells == 0)) {
+                    // CopyValue, CreateObjectFieldReference, LoadReference, StoreReference(Discard), CreateLocalReference: in place through
+                    // fastSimpleOp (a local ref of a frame without cells is a kind-7 stack slot), else the slow path.
+                    sIdx = this.fastSimpleOp(op, operands[ip], operands2[ip], sp, base, curLocalCount);
+                    if (sIdx >= 0) {
+                        sp = sIdx;
                     } else {
                         this.executedInstructionCount = executed;
                         this.stackPointer = sp;
                         this.syncSpan(ip);
-                        this.push(this.copyValue(this.pop()));
-                        sp = this.stackPointer;
-                        executed = this.executedInstructionCount;
-                    }
-                } else if (op == 5 && hasCells == 0 && operands[ip] >= 0 && operands[ip] < curLocalCount && this.frameCount > 0) {
-                    // CreateLocalReference of a frame without cells: a local ref on the stack (kind 7, the absolute
-                    // slot in stackInts), which readSlot turns into the FletReference the slow path pushes.
-                    if (sp >= stackKinds.length) {
-                        this.stackPointer = sp;
-                        this.ensureStackLength(sp + 256);
-                    }
-                    stackKinds[sp] = 7;
-                    stackInts[sp] = base + operands[ip];
-                    sp += 1;
-                } else if (op == 10 && this.fastLoadReference(sp)) {
-                    // LoadReference of a field ref or a local ref, in place.
-                } else if (op == 7) {
-                    // CreateObjectFieldReference
-                    operand = operands[ip];
-                    operand2 = operands2[ip];
-                    this.stackPointer = sp;
-                    if (!this.tryFastCreateObjectFieldRef(operand, operand2, sp)) {
-                        this.executedInstructionCount = executed;
-                        this.syncSpan(ip);
-                        error = this.executeCreateObjectFieldReference(operand, operand2);
+                        error = this.executeSlowOp(op, operands[ip], operands2[ip]);
                         sp = this.stackPointer;
                         executed = this.executedInstructionCount;
                     }
@@ -2917,19 +2846,6 @@ export class FletVirtualMachine {
                         this.executedInstructionCount = executed;
                         this.syncSpan(ip);
                         error = this.executeCreateIndexReference();
-                        sp = this.stackPointer;
-                        executed = this.executedInstructionCount;
-                    }
-                } else if (op == 11 || op == 12) {
-                    // StoreReference / StoreReferenceDiscard
-                    this.stackPointer = sp;
-                    sIdx = this.tryFastStoreRef(op == 11, sp);
-                    if (sIdx >= 0) {
-                        sp = sIdx;
-                    } else {
-                        this.executedInstructionCount = executed;
-                        this.syncSpan(ip);
-                        error = this.executeStoreReference(op == 11);
                         sp = this.stackPointer;
                         executed = this.executedInstructionCount;
                     }
@@ -3050,23 +2966,16 @@ export class FletVirtualMachine {
                     sp = this.stackPointer;
                 }
             } else if (op == 68 || op == 69 || op == 72) {
-                // IsEnumVariant, GetEnumPayload, GetRecordField on the top of the stack, in place; the slow path when
-                // the value is not the enum or record the instruction names.
-                operand = operands[ip];
-                operand2 = operands2[ip];
-                ok = false;
-                if (op == 68) {
-                    ok = this.fastIsEnumVariant(operand, operand2, sp);
-                } else if (op == 69) {
-                    ok = this.fastEnumPayload(operand, sp);
+                // IsEnumVariant, GetEnumPayload, GetRecordField in place through
+                // fastSimpleOp; the slow path when the value is not what the instruction names.
+                sIdx = this.fastSimpleOp(op, operands[ip], operands2[ip], sp, base, curLocalCount);
+                if (sIdx >= 0) {
+                    sp = sIdx;
                 } else {
-                    ok = this.fastRecordField(operand, operand2, sp);
-                }
-                if (!ok) {
                     this.executedInstructionCount = executed;
                     this.stackPointer = sp;
                     this.syncSpan(ip);
-                    error = this.executeSlowOp(op, operand, operand2);
+                    error = this.executeSlowOp(op, operands[ip], operands2[ip]);
                     sp = this.stackPointer;
                     executed = this.executedInstructionCount;
                 }
@@ -4381,6 +4290,76 @@ export class FletVirtualMachine {
     /// isRuntimeValueAssignableTo(value, the slot's name), answered by the slot's plan.
     /// Whether the `count` arguments from stack slot `bp` meet function `functionId`'s parameter contracts, as
     /// enterFunction checks them. A field or index ref among them is refused here, for enterFunction to report.
+    /// The base of the frame CallFlet opens for `functionId` with `count` arguments on the stack, when the arguments
+    /// meet the parameter contracts: the kinds of a fast function's first two parameters, else the type plans. -1
+    /// when enterFunction must run.
+    fun acceptedCallBase(functionId: Int, count: Int, sp: Int): Int {
+        if (functionId < 0 || functionId >= this.funcFastFlags.length || count != this.funcParamCounts[functionId] || sp < count) {
+            return -1;
+        }
+        Int bp = sp - count;
+        if (this.funcFastFlags[functionId] == 1) {
+            var ok = true;
+            if (count >= 1) {
+                Int lk = this.funcParamKind0[functionId];
+                Int rk = this.stackKinds[bp];
+                if (lk == 98) {
+                    if (rk == 0 || rk == 4) { ok = false; }
+                } else if (lk == -2) {
+                    if (rk != 4 || !(this.stackRefs[bp] is FletObject)) { ok = false; }
+                } else if (rk != lk) {
+                    ok = false;
+                }
+                if (ok && count == 2) {
+                    lk = this.funcParamKind1[functionId];
+                    rk = this.stackKinds[bp + 1];
+                    if (lk == 98) {
+                        if (rk == 0 || rk == 4) { ok = false; }
+                    } else if (lk != rk) {
+                        ok = false;
+                    }
+                }
+            }
+            if (ok) {
+                return bp;
+            }
+        }
+        if (functionId < this.funcPlanCalls.length && this.funcPlanCalls[functionId] == 1 && this.planArgumentsAccepted(functionId, bp, count)) {
+            return bp;
+        }
+        return -1;
+    }
+
+    /// Opens the frame of a call acceptedCallBase let through: clears the locals past the arguments and records the
+    /// frame. The new stack pointer.
+    fun pushPlainFrame(functionId: Int, bp: Int, count: Int, returnIp: Int, sp: Int): Int {
+        Int lcount = this.funcLocalCounts[functionId];
+        if (bp + lcount > this.stackKinds.length) {
+            this.stackPointer = sp;
+            this.ensureStackLength(bp + lcount + 256);
+        }
+        List<Int> kinds = this.stackKinds;
+        List<Any?> refs = this.stackRefs;
+        var index = bp + count;
+        Int end = bp + lcount;
+        while (index < end) {
+            if (kinds[index] >= 4) { refs[index] = null; }
+            kinds[index] = 0;
+            index += 1;
+        }
+        Int fc = this.frameCount;
+        if (fc >= this.frameReturnIps.length) {
+            this.ensureFrameCapacity(fc + 256);
+        }
+        this.frameReturnIps[fc] = returnIp;
+        this.frameBases[fc] = bp;
+        this.frameLocalCounts[fc] = lcount;
+        this.frameFuncIds[fc] = functionId;
+        this.frameHasCells[fc] = 0;
+        this.frameCount = fc + 1;
+        return end;
+    }
+
     fun planArgumentsAccepted(functionId: Int, bp: Int, count: Int): Bool {
         Int start = this.funcParamSlotStarts[functionId];
         for (index in 0..count) {
