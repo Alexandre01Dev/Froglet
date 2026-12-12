@@ -42,6 +42,14 @@ import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition};
 // 23 CHECK_TYPE    a = type name constant, c = its type slot once known, else -1 (CheckType of any other type)
 // 24 BRANCH_VARIANT a = subject slot, b = target when not the variant, c = enum id, d = variant index: a match arm's
 //                  Duplicate, IsEnumVariant and JumpIfFalse, which leave the subject where it is
+// The ops of two Ints, chosen once the code is built (quicken): BINARY or BRANCH_COMPARE whose left operand is a slot
+// and whose right one a slot or an Int constant, their value in e. A value of another kind runs the general op.
+// 30 INT_BINARY    right operand a slot     31 INT_BINARY_CONSTANT
+// 32 INT_BRANCH    right operand a slot     33 INT_BRANCH_CONSTANT
+//
+// executeTyped reads the ops from `code`, eight Ints an op: op, a, b, c, d, resumeIp, resumeDepth, e. Fields one
+// list holds cost one list header where seven lists cost seven. CALL keeps in d the stack its callee's frame needs
+// (locals, deepest stack and one) and in e the callee's entry pc, or -1.
 
 export class TypedProgram {
     var op: List<Int> = [];
@@ -65,6 +73,47 @@ export class TypedProgram {
     /// Per function: the deepest stack above its locals.
     var maxDepth: List<Int> = [];
     var translatedFunctions: Int = 0;
+    /// The ops as executeTyped runs them, eight Ints an op (see above).
+    var code: List<Int> = [];
+}
+
+/// Fills program.code from the op lists, with the Int ops of quicken and the callee facts of CALL.
+fun packTypedProgram(program: TypedProgram, module: BytecodeModule, constKinds: List<Int>) {
+    List<Int> code = program.code;
+    for (pc in 0..program.op.length) {
+        var op = program.op[pc];
+        Int a = program.a[pc];
+        Int b = program.b[pc];
+        var d = program.d[pc];
+        var e = 0;
+        if ((op == 2 || op == 3) && a >= 0 && ((d >= 17 && d <= 21) || (d >= 24 && d <= 29))) {
+            if (b >= 0) {
+                op = op * 2 + 26;
+            } else if (-1 - b < constKinds.length && constKinds[-1 - b] == 2) {
+                Any? constant = module.constants[-1 - b];
+                if (constant is Int value) {
+                    op = op * 2 + 27;
+                    e = value;
+                }
+            }
+        } else if (op == 9) {
+            FletFunction callee = module.functions[a];
+            d = callee.localCount + program.maxDepth[a] + 1;
+            e = -1;
+            Int entryIp = callee.entryPoint;
+            if (entryIp >= 0 && entryIp < program.entry.length && program.owner[entryIp] == a) {
+                e = program.entry[entryIp];
+            }
+        }
+        code.add(op);
+        code.add(a);
+        code.add(b);
+        code.add(program.c[pc]);
+        code.add(d);
+        code.add(program.resumeIp[pc]);
+        code.add(program.resumeDepth[pc]);
+        code.add(e);
+    }
 }
 
 /// How many values the instruction takes from the stack (FletBytecodeVerifier's table); -1 when the translation does
@@ -644,5 +693,6 @@ export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, co
             program.c[at] = resolved;
         }
     }
+    packTypedProgram(program, module, constKinds);
     return program;
 }
