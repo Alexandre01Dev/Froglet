@@ -91,9 +91,20 @@ export class FletMap {
     var intSlots: Map<Int, Int> = {};
     var floatKeys: Int = 0;
     var version: Int = 0;
+    /// Whether the three indexes are shared with another table (FletPersistentMap.cloneTable copies the entries but
+    /// shares the indexes, whose positions are the same): the first change to them (ownIndex) files the entries again
+    /// into indexes of this table's own. A table that only replaces values never pays for its indexes.
+    var indexShared: Bool = false;
 
     init(identity: Int) {
         this.identity = identity;
+    }
+
+    /// Before a change to the indexes: indexes of this table's own.
+    fun ownIndex() {
+        if (this.indexShared) {
+            this.refile();
+        }
     }
 
     fun getStringSlot(key: String): Int {
@@ -149,6 +160,7 @@ export class FletMap {
     /// Appends a new entry (the caller has checked the key is absent) and files it in its index. `hash` is the key's
     /// hash text; a String or a small Int key does not need it. Moves no version: Set does that.
     fun appendEntry(key: Any?, value: Any?, hash: String) {
+        this.ownIndex();
         Int position = this.keys.length;
         this.keys.add(key);
         this.values.add(value);
@@ -159,6 +171,7 @@ export class FletMap {
 
     /// Fast append for a String key (avoids hashText allocation when only stringSlots is used).
     fun appendStringEntry(key: String, value: Any?) {
+        this.ownIndex();
         Int position = this.keys.length;
         this.keys.add(key);
         this.values.add(value);
@@ -169,6 +182,7 @@ export class FletMap {
 
     /// Fast append for an Int key under 10^15.
     fun appendIntEntry(key: Int, value: Any?) {
+        this.ownIndex();
         Int position = this.keys.length;
         this.keys.add(key);
         this.values.add(value);
@@ -230,6 +244,7 @@ export class FletMap {
     /// compacts once the tombstones outnumber the live entries (no hook runs again). The last entry simply goes. Moves
     /// the version.
     fun removeEntry(position: Int) {
+        this.ownIndex();
         Any? key = this.keys[position];
         var smallInt = false;
         if (key is Int i) {
@@ -327,6 +342,7 @@ export class FletMap {
         this.stringSlots = stringSlots;
         this.intSlots = intSlots;
         this.floatKeys = 0;
+        this.indexShared = false;
         for (position in 0..this.keys.length) {
             if (this.live[position] != 0) {
                 this.file(this.keys[position], this.hashes[position], position);
@@ -1123,40 +1139,103 @@ export class FletSortedMap {
     }
 }
 
-/// FletPersistentList: immutable value list.
+/// FletPersistentList: an immutable value list. Its items sit in leaves of 32, every leaf full but the last, under one
+/// list of leaves: a set or an add copies the list of leaves and one leaf, where copying every item made each change
+/// cost the whole list (C# shares a 32-way trie, FletPersistent.cs). Readers by position call getAt; a reader of all
+/// the items in one list calls toItems, built once.
 export class FletPersistentList {
-    var items: List<Any?>;
+    var leaves: List<List<Any?>> = [];
+    var size: Int = 0;
     var serial: Int;
+    var flat: List<Any?>? = null;
 
     init(items: List<Any?>, serial: Int) {
-        this.items = items;
         this.serial = serial;
+        Int count = items.length;
+        var start = 0;
+        while (start < count) {
+            var end = start + 32;
+            if (end > count) {
+                end = count;
+            }
+            this.leaves.add(items[start:end]);
+            start = end;
+        }
+        this.size = count;
     }
 
     fun count(): Int {
-        return this.items.length;
+        return this.size;
     }
 
-    /// The copies are slices: one block copy in native code, where adding the items one by one grew the list and
-    /// stored each item on its own.
+    /// The item at `index`, from 0 to count() - 1.
+    fun getAt(index: Int): Any? {
+        return this.leaves[index / 32][index % 32];
+    }
+
+    /// Every item, in order, in one list kept for the next reader: the list is immutable.
+    fun toItems(): List<Any?> {
+        List<Any?>? cached = this.flat;
+        if (cached != null) {
+            return cached;
+        }
+        List<Any?> items = [];
+        for (leaf in this.leaves) {
+            for (item in leaf) {
+                items.add(item);
+            }
+        }
+        this.flat = items;
+        return items;
+    }
+
+    /// A list of `size` items in `leaves`.
+    fun withLeaves(leaves: List<List<Any?>>, size: Int, newSerial: Int): FletPersistentList {
+        List<Any?> none = [];
+        FletPersistentList result = FletPersistentList(none, newSerial);
+        result.leaves = leaves;
+        result.size = size;
+        return result;
+    }
+
+    /// The copies are slices: one block copy in native code.
     fun withAdded(value: Any?, newSerial: Int): FletPersistentList {
-        List<Any?> items = this.items;
-        List<Any?> copy = items[0:items.length];
-        copy.add(value);
-        return FletPersistentList(copy, newSerial);
+        List<List<Any?>> leaves = this.leaves;
+        Int leafCount = leaves.length;
+        List<List<Any?>> copy = leaves[0:leafCount];
+        if (this.size % 32 == 0) {
+            List<Any?> leaf = [value];
+            copy.add(leaf);
+        } else {
+            List<Any?> last = leaves[leafCount - 1];
+            List<Any?> grown = last[0:last.length];
+            grown.add(value);
+            copy[leafCount - 1] = grown;
+        }
+        return this.withLeaves(copy, this.size + 1, newSerial);
     }
 
     fun withSet(index: Int, value: Any?, newSerial: Int): FletPersistentList {
-        List<Any?> items = this.items;
-        List<Any?> copy = items[0:items.length];
-        copy[index] = value;
-        return FletPersistentList(copy, newSerial);
+        List<List<Any?>> leaves = this.leaves;
+        List<List<Any?>> copy = leaves[0:leaves.length];
+        Int leafIndex = index / 32;
+        List<Any?> leaf = leaves[leafIndex];
+        List<Any?> changed = leaf[0:leaf.length];
+        changed[index % 32] = value;
+        copy[leafIndex] = changed;
+        return this.withLeaves(copy, this.size, newSerial);
     }
 
     fun withRemovedLast(newSerial: Int): FletPersistentList {
-        List<Any?> items = this.items;
-        List<Any?> copy = items[0:items.length - 1];
-        return FletPersistentList(copy, newSerial);
+        List<List<Any?>> leaves = this.leaves;
+        Int leafCount = leaves.length;
+        List<Any?> last = leaves[leafCount - 1];
+        if (last.length == 1) {
+            return this.withLeaves(leaves[0:leafCount - 1], this.size - 1, newSerial);
+        }
+        List<List<Any?>> copy = leaves[0:leafCount];
+        copy[leafCount - 1] = last[0:last.length - 1];
+        return this.withLeaves(copy, this.size - 1, newSerial);
     }
 }
 
@@ -1174,18 +1253,23 @@ export class FletPersistentMap {
         return this.table.count();
     }
 
-    /// The table's entries in a new table: its lists as slices (block copies in native code), its indexes filed
-    /// again, as appending each entry would file them.
+    /// The table's entries in a new table: its lists as slices (block copies in native code), tombstones included, so
+    /// that every position stays and both tables share the indexes until one of them changes them (ownIndex).
     fun cloneTable(newIdentity: Int): FletMap {
         FletMap table = this.table;
-        table.compact();
         Int count = table.keys.length;
         FletMap copy = FletMap(newIdentity);
         copy.keys = table.keys[0:count];
         copy.values = table.values[0:count];
         copy.hashes = table.hashes[0:count];
         copy.live = table.live[0:count];
-        copy.refile();
+        copy.dead = table.dead;
+        copy.buckets = table.buckets;
+        copy.stringSlots = table.stringSlots;
+        copy.intSlots = table.intSlots;
+        copy.floatKeys = table.floatKeys;
+        copy.indexShared = true;
+        table.indexShared = true;
         return copy;
     }
 }
