@@ -25,6 +25,8 @@ internal sealed partial class Cli
         string? platform = TargetPlatform();
         if (_args.Flag("print-native-files"))
             return PrintNativeFiles(platform);
+        if (_args.Flag("bytecode"))
+            return await BuildBytecode();
         if (_args.Flag("mod"))
         {
             if (_args.Flag("lib") || platform is not null)

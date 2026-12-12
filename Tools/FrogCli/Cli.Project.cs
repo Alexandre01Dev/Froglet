@@ -585,6 +585,13 @@ internal sealed partial class Cli
             "    not by its value (FROGLET_MOSS_CLASSES=stable): an edited value changes the",
             "    style sheet alone, and FrogLight's --watch restyles the page without reloading",
             "    its logic. For development; atomic (the default) shares identical declarations.",
+            "",
+            "  build --bytecode [file.flet] [-o <file.fletbc>] [--strip]",
+            "      The module as Froglet bytecode (.fletbc), its sources kept unless --strip, for",
+            "      a machine that runs bytecode: FletVm, and FrogLight in development, which runs",
+            "      a page's logic from it and reloads it at each build (Tools/FletVm/PageLogic.flet).",
+            "      Default: <site>/.lily/froglet/<name>.fletbc in a project with a site (its page",
+            "      and public files written too, as frog build writes them), else build/<name>.fletbc.",
         ]),
         ["doc"] = ("doc [folder] [--json] [--output path]",
         [
