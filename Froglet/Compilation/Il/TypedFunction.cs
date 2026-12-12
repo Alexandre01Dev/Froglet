@@ -149,6 +149,64 @@ internal sealed class IlElementReferenceType() : IlNominalType("Ref")
 }
 
 /// <summary>
+/// <c>Int?</c>, <c>Float?</c> or <c>Bool?</c> in the refined lowering: a .NET <see cref="Nullable{T}"/> of the
+/// scalar, where the uniform lowering holds a <see cref="FletValue"/>. A nominal type in every other respect —
+/// introduced only where the virtual machine checks the contract (a parameter, a return, a <c>CheckType</c>),
+/// boxed for any opcode that does not know it — so it needs no generated type: one shared instance per scalar.
+/// </summary>
+internal sealed class IlNullableScalarType : IlNominalType
+{
+    private IlNullableScalarType(string name, IlValueType underlying)
+        : base(name)
+    {
+        Underlying = underlying;
+        SlotType = typeof(Nullable<>).MakeGenericType(underlying.ClrType);
+    }
+
+    public static IlNullableScalarType Int { get; } =
+        new(FletTypeFacts.Int + "?", IlValueType.FromNumeric(RequiredNumeric(FletTypeFacts.Int)));
+
+    public static IlNullableScalarType Float { get; } =
+        new(FletTypeFacts.Float + "?", IlValueType.FromNumeric(RequiredNumeric(FletTypeFacts.Float)));
+
+    public static IlNullableScalarType Bool { get; } = new(FletTypeFacts.Bool + "?", IlValueType.Boolean);
+
+    /// <summary>The scalar a present value is: what a test against null narrows this to.</summary>
+    public IlValueType Underlying { get; }
+
+    public override Type SlotType { get; }
+
+    /// <summary>
+    /// The nullable scalar a written type name denotes. Only the exact names: a newtype, a unit or a narrower
+    /// width has a contract of its own that the fast acceptance test of these three does not repeat.
+    /// </summary>
+    public static bool TryResolve(string? typeName, out IlValueType type)
+    {
+        IlNullableScalarType? resolved = typeName switch
+        {
+            FletTypeFacts.Int + "?" => Int,
+            FletTypeFacts.Float + "?" => Float,
+            FletTypeFacts.Bool + "?" => Bool,
+            _ => null
+        };
+        type = resolved is null ? default : IlValueType.FromNominal(resolved);
+        return resolved is not null;
+    }
+
+    /// <summary>Whether <paramref name="type"/> is a value of a nullable scalar type, not a reference to one.</summary>
+    public static bool Is(IlValueType type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IlNullableScalarType? nullable)
+    {
+        nullable = type.IsNominal ? type.Nominal as IlNullableScalarType : null;
+        return nullable is not null;
+    }
+
+    private static FletNumericType RequiredNumeric(string name) =>
+        FletTypeFacts.TryGetNumericType(name, out FletNumericType? numeric)
+            ? numeric!
+            : throw new InvalidOperationException($"Missing built-in numeric type '{name}'.");
+}
+
+/// <summary>
 /// A user-defined Froglet type the IL tier represents with a .NET type it generates. One instance per type per
 /// compilation, so reference equality is type identity.
 /// </summary>

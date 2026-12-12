@@ -921,6 +921,141 @@ public sealed class IlTypedRepresentationTests
         AssertSameAsVm(source);
     }
 
+    private const string ShowNullable = """
+        fun showI(v: Int?): String {
+            if (v == null) { return "null"; }
+            return str(v ?? 0);
+        }
+        fun showB(v: Bool?): String {
+            if (v == null) { return "null"; }
+            return str(v ?? false);
+        }
+        fun showF(v: Float?): String {
+            if (v == null) { return "null"; }
+            return str(v ?? 0.0);
+        }
+        """;
+
+    /// <summary>
+    /// Int?, Float? and Bool? held as .NET nullables: returns, parameters, Int widened into Float?, presence tests
+    /// on either side, <c>??</c>, values read out of lists, maps and record fields, a referenced local (kept
+    /// uniform) and a captured one.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        fun half(value: Float?): Float { return (value ?? 1.5) / 2; }
+        fun flip(flag: Bool?): Bool? {
+            if (flag == null) { return null; }
+            return !(flag ?? false);
+        }
+        fun describe(value: Int?): String {
+            if (value != null) { return "some " + showI(value); }
+            return "none";
+        }
+        print(describe(4), describe(null));
+        print(half(3.0), half(null), half(4));
+        print(showB(flip(true)), showB(flip(false)), showB(flip(null)));
+        Int? a = 5;
+        Int? b = null;
+        print(showI(a), showI(b), a == null, b == null, a != null, null != b);
+        a = b;
+        print(showI(a));
+        Float? f = 3;
+        print(showF(f));
+        List<Int?> xs = [1, null, 3];
+        Int? first = xs[0];
+        Int? second = xs[1];
+        print(showI(first), showI(second), (first ?? 0) + (second ?? 10));
+        Map<String, Int?> m = {"a": 1, "b": null};
+        Int? ma = m["a"];
+        print(showI(ma), showI(m["b"]));
+        """)]
+    [InlineData("""
+        record Box { value: Int? }
+        fun unwrap(box: Box): Int { return box.value ?? -1; }
+        print(unwrap(Box(value: 3)), unwrap(Box(value: null)));
+        fun same(a: Int?, b: Int?): Bool { return a == b; }
+        print(same(1, 1), same(null, null), same(1, null), same(null, 2));
+        fun take(value: Int?): Int { return value ?? -1; }
+        Any ok = 7;
+        Any? none = null;
+        print(take(ok), take(none));
+        """)]
+    [InlineData("""
+        fun bump(ref value: Int?): Void { value = (value ?? 0) + 1; }
+        Int? counter = null;
+        bump(ref counter);
+        bump(ref counter);
+        print(showI(counter));
+        fun makeCounter(): fun(): Int {
+            Int? seen = null;
+            return fun(): Int {
+                seen = (seen ?? 0) + 1;
+                return seen ?? 0;
+            };
+        }
+        var next = makeCounter();
+        next();
+        print(next());
+        """)]
+    [InlineData("""
+        fun count(limit: Int): Int {
+            Int? best = null;
+            Int i = 0;
+            while (i < limit) {
+                if (best == null || (best ?? 0) < i % 7) { best = i % 7; }
+                i += 1;
+            }
+            return best ?? -1;
+        }
+        print(count(0), count(20));
+        fun twice(v: Int): Int { return v * 2; }
+        fun scaled(v: Float): Float { return v * 1.5; }
+        Int? maybe = 21;
+        if (maybe != null) { print(twice(maybe), scaled(maybe)); }
+        Bool? flag = true;
+        if (flag ?? false) { print("flag"); }
+        Float? ratio = 0.5;
+        print((ratio ?? 0.0) * 4);
+        """)]
+    public void NullableScalars_AgreeWithTheVm(string source) => AssertSameAsVm(ShowNullable + "\n" + source);
+
+    [Theory]
+    [InlineData("""
+        Any wrong = "x";
+        Int? n = wrong;
+        """, "FLET2005")]
+    [InlineData("""
+        fun take(value: Int?): Int { return value ?? -1; }
+        Any wrong = 2.5;
+        print(take(wrong));
+        """, "FLET2005")]
+    public void NullableScalarContracts_FailLikeTheVm(string source, string code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
+    [Fact]
+    public void NullableScalars_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""
+        fun lookup(index: Int): Int? {
+            if (index % 3 == 0) { return null; }
+            return index % 97;
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int i = 0;
+            while (i < iterations) {
+                Int? found = lookup(i);
+                total += found ?? 5;
+                if (found != null) { total += 1; }
+                i += 1;
+            }
+            return total;
+        }
+        """);
+
     /// <summary>
     /// Enums as generated variant classes and Result through its inline contract: construction, matching,
     /// payloads, equality, map keys, display, and the contracts' errors.
