@@ -228,6 +228,10 @@ int main(void) {
         printf("ok   floats(1.25, 1000) = %.17g\n", floats[0]);
     }
     fletvm_jit_free(unit);
+    started = now_micros();
+    for (int k = 0; k < 200; k++)
+        fletvm_jit_free(fletvm_jit_compile(program, length, float_pool, float_pool_count));
+    printf("     compile: %.1f us per unit of 4 functions (200 runs)\n", (now_micros() - started) / 200.0);
     printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures != 0;
 }

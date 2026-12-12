@@ -14,7 +14,7 @@
 import Host.Files.{environmentVariable};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
-import Bytecode.FletFunction.{FletFunction};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
@@ -216,8 +216,8 @@ export fun prepareJitTier(vm: FletVirtualMachine): FletJitTier? {
         }
         FletFunction function = module.functions[id];
         tier.paramStart[id] = tier.paramKinds.length;
-        for (parameter in function.parameters) {
-            tier.paramKinds.add(kindOfTypeName(parameter.typeName));
+        for (k in 0..function.parameters.length) {
+            tier.paramKinds.add(kindOfTypeName(function.parameters[k].typeName));
         }
         Int result = kindOfTypeName(function.returnTypeName);
         if (result == 4) {
@@ -251,9 +251,11 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
     if (ips.length == 0 || ips[0] != function.entryPoint) {
         return false;
     }
-    List<Int> out = [flow.id, function.parameters.length];
-    for (parameter in function.parameters) {
-        out.add(kindOfTypeName(parameter.typeName));
+    List<Int> out = [];
+    out.add(flow.id);
+    out.add(function.parameters.length);
+    for (k in 0..function.parameters.length) {
+        out.add(kindOfTypeName(function.parameters[k].typeName));
     }
     out.add(kindOfTypeName(function.returnTypeName));
     out.add(flow.localCount);
@@ -265,17 +267,17 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
             return false;
         }
         Int op = module.ops[ip];
-        var a = module.operands[ip];
+        Int a = module.operands[ip];
         Int b = module.operands2[ip];
-        var top = 0;
-        var left = 0;
+        Int top = 0;
+        Int left = 0;
         if (depth > 0) {
             top = state[depth];
         }
         if (depth > 1) {
             left = state[depth - 1];
         }
-        var extra = 0;
+        Int extra = 0;
         if (op == 0) {
             Any? constant = module.constants[a];
             if (constant == null) {
@@ -305,8 +307,8 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
                 }
             }
         }
-        var classes = 0;
-        var weight = 1;
+        Int classes = 0;
+        Int weight = 1;
         for (k in 1..(depth + 1)) {
             Int kind = state[k];
             if (kind == 3) {
