@@ -289,11 +289,11 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
                 }
             } else if (constant is Int number) {
                 a = 2;
-                extra = number;
+                extra = intOf(number);
             } else if (constant is Float real) {
                 a = 3;
                 extra = floatConstants.length;
-                floatConstants.add(real);
+                addFloat(floatConstants, real);
             } else {
                 return false;
             }
@@ -333,4 +333,14 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
         program.add(value);
     }
     return true;
+}
+
+// The C backend files a value narrowed from Any? into a typed list or variable only through a parameter of the
+// declared type (FLETC1510).
+fun intOf(value: Int): Int {
+    return value;
+}
+
+fun addFloat(list: List<Float>, value: Float) {
+    list.add(value);
 }
