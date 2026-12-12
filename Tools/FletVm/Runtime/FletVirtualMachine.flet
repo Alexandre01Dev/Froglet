@@ -124,6 +124,107 @@ fun kindName(value: Any?): String {
 
 /// Maps a simple Froglet type name to a fast-call kind tag:
 /// 0=Void, 1=Bool, 2=Int, 3=Float, 98=Any/untyped, -1=complex (slow path).
+/// The tag of a member name the machine may answer in place (tryFastNativeMethod, tryFastNativeLength), 0 for any
+/// other: 1 length, 2 add, 3 get, 4 set (FastProgram's superinstructions read these four), 5 pushBack, 6 pushFront,
+/// 7 popFront, 8 popBack, 9 containsKey, 10 contains, 11 remove, 12 push, 13 pop, 14 insert, 15 peek, 16 floor,
+/// 17 ceiling, 18 indexOf, 19 substring, 20 startsWith, 21 endsWith, 22 trim, 23 toUpper, 24 toLower, 25 replace,
+/// 26 removeAt, 27 clear. The typed program sends a method call tagged 2 or more to tryFastNativeMethod first.
+fun memberKindOf(name: String): Int {
+    match (name) {
+        "length" => { return 1; }
+        "add" => { return 2; }
+        "get" => { return 3; }
+        "set" => { return 4; }
+        "pushBack" => { return 5; }
+        "pushFront" => { return 6; }
+        "popFront" => { return 7; }
+        "popBack" => { return 8; }
+        "containsKey" => { return 9; }
+        "contains" => { return 10; }
+        "remove" => { return 11; }
+        "push" => { return 12; }
+        "pop" => { return 13; }
+        "insert" => { return 14; }
+        "peek" => { return 15; }
+        "floor" => { return 16; }
+        "ceiling" => { return 17; }
+        "indexOf" => { return 18; }
+        "substring" => { return 19; }
+        "startsWith" => { return 20; }
+        "endsWith" => { return 21; }
+        "trim" => { return 22; }
+        "toUpper" => { return 23; }
+        "toLower" => { return 24; }
+        "replace" => { return 25; }
+        "removeAt" => { return 26; }
+        "clear" => { return 27; }
+        _ => { return 0; }
+    }
+}
+
+/// An Int index into `count` values, negative counting from the end (TryGetListIndex): its position, or -1 out of
+/// bounds.
+fun indexWithin(value: Int, count: Int): Int {
+    var index = value;
+    if (index < 0) {
+        index += count;
+    }
+    if (index >= 0 && index < count) {
+        return index;
+    }
+    return -1;
+}
+
+/// The `length` property of a String or a collection, as the host's member answers it; -1 for any other value.
+fun nativeLengthOf(value: Any?): Int {
+    if (value is FletMap) {
+        if (value is FletMap map) {
+            return map.count();
+        }
+    }
+    if (value is FletSet) {
+        if (value is FletSet setValue) {
+            return setValue.count();
+        }
+    }
+    if (value is FletDeque) {
+        if (value is FletDeque deque) {
+            return deque.count;
+        }
+    }
+    if (value is FletPriorityQueue) {
+        if (value is FletPriorityQueue pq) {
+            return pq.count();
+        }
+    }
+    if (value is FletSlotMap) {
+        if (value is FletSlotMap slotMap) {
+            return slotMap.count();
+        }
+    }
+    if (value is FletSortedMap) {
+        if (value is FletSortedMap smap) {
+            return smap.count();
+        }
+    }
+    if (value is FletSortedSet) {
+        if (value is FletSortedSet ss) {
+            return ss.count();
+        }
+    }
+    if (value is FletPersistentList) {
+        if (value is FletPersistentList pl) {
+            return pl.count();
+        }
+    }
+    if (value is FletPersistentMap) {
+        if (value is FletPersistentMap pm) {
+            return pm.count();
+        }
+    }
+    return -1;
+}
+
 fun simpleTypeKind(typeName: String?): Int {
     if (typeName == null) { return 98; }
     if (typeName == "Void") { return 0; }
@@ -257,7 +358,7 @@ export class FletVirtualMachine {
     /// What numberHash writes after an Int's digits, when it writes the Int's own digits for every whole Float under
     /// 10^15 (checked once, intHashSuffixOf): an Int key is then hashed without formatting a Float. Null: it does not.
     var intHashSuffix: String? = null;
-    // Pre-computed constant member tags (1="length", 2="add", 3="get", 4="set"), simple type tags, field kind cache, and std.str index.
+    // Pre-computed constant member tags (memberKindOf), simple type tags, field kind cache, and std.str index.
     var constMemberKind: List<Int> = [];
     var constSimpleType: List<Int> = [];
     var opFieldKind: List<Int> = [];
@@ -774,10 +875,7 @@ export class FletVirtualMachine {
         var mk = 0;
         var st = -1;
         if (value is String s) {
-            if (s == "length") { mk = 1; }
-            else if (s == "add") { mk = 2; }
-            else if (s == "get") { mk = 3; }
-            else if (s == "set") { mk = 4; }
+            mk = memberKindOf(s);
             st = simpleTypeKind(s);
             if (s == "Any?") { st = 97; }
             else if (s == "String") { st = 4; }
@@ -807,67 +905,588 @@ export class FletVirtualMachine {
         list.version += 1;
     }
 
+    /// CallNativeMethod in place, without the host, for the member names memberKindOf tags (constMemberKind): the
+    /// receiver at `bp`, its `argCount` arguments above it. The new stack pointer (bp + 1, the result at bp), or -1
+    /// with nothing changed when the receiver, the arguments or the state (an empty Deque popped, an index out of
+    /// bounds) call for the host's member, which reports what C# reports. A key must be null, a Bool, a number or a
+    /// String (isPlainKey): an object key's hashCode or equals hook runs program code, which only the slow loop starts.
     fun tryFastNativeMethod(km: Int, bp: Int, argCount: Int): Int {
+        if (this.stackKinds[bp] != 4) {
+            return -1;
+        }
+        Any? receiver = this.stackRefs[bp];
+        if (receiver is FletList) {
+            if (receiver is FletList list) {
+                return this.fastListMember(km, list, bp, argCount);
+            }
+        }
+        if (receiver is FletMap) {
+            if (receiver is FletMap map) {
+                return this.fastMapMember(km, map, bp, argCount);
+            }
+        }
+        if (receiver is String) {
+            if (receiver is String text) {
+                return this.fastStringMember(km, text, bp, argCount);
+            }
+        }
+        if (receiver is FletDeque) {
+            if (receiver is FletDeque deque) {
+                return this.fastDequeMember(km, deque, bp, argCount);
+            }
+        }
+        if (receiver is FletSet) {
+            if (receiver is FletSet setValue) {
+                return this.fastSetMember(km, setValue, bp, argCount);
+            }
+        }
+        if (receiver is FletPriorityQueue) {
+            if (receiver is FletPriorityQueue pq) {
+                return this.fastPriorityQueueMember(km, pq, bp, argCount);
+            }
+        }
+        if (receiver is FletSlotMap) {
+            if (receiver is FletSlotMap slotMap) {
+                return this.fastSlotMapMember(km, slotMap, bp, argCount);
+            }
+        }
+        if (receiver is FletSortedMap) {
+            if (receiver is FletSortedMap smap) {
+                return this.fastSortedMapMember(km, smap, bp, argCount);
+            }
+        }
+        if (receiver is FletSortedSet) {
+            if (receiver is FletSortedSet ss) {
+                return this.fastSortedSetMember(km, ss, bp, argCount);
+            }
+        }
+        if (receiver is FletPersistentList) {
+            if (receiver is FletPersistentList pl) {
+                return this.fastPersistentListMember(km, pl, bp, argCount);
+            }
+        }
+        if (receiver is FletPersistentMap) {
+            if (receiver is FletPersistentMap pm) {
+                return this.fastPersistentMapMember(km, pm, bp, argCount);
+            }
+        }
+        return -1;
+    }
+
+    /// The end of a member answered in place: its arguments leave the stack, its result stays at `bp`. The new stack
+    /// pointer.
+    fun dropMemberArguments(bp: Int, argCount: Int): Int {
+        if (argCount == 0) {
+            return bp + 1;
+        }
+        List<Int> kinds = this.stackKinds;
+        List<Any?> refs = this.stackRefs;
+        var index = bp + 1;
+        Int end = bp + argCount;
+        while (index <= end) {
+            if (kinds[index] >= 4) {
+                refs[index] = null;
+            }
+            kinds[index] = 0;
+            index += 1;
+        }
+        return bp + 1;
+    }
+
+    /// A member's Bool result, at `bp` over its receiver.
+    fun answerBool(bp: Int, argCount: Int, value: Bool): Int {
+        this.stackRefs[bp] = null;
+        this.stackKinds[bp] = 1;
+        if (value) {
+            this.stackInts[bp] = 1;
+        } else {
+            this.stackInts[bp] = 0;
+        }
+        return this.dropMemberArguments(bp, argCount);
+    }
+
+    /// A member's Int result, at `bp` over its receiver.
+    fun answerInt(bp: Int, argCount: Int, value: Int): Int {
+        this.stackRefs[bp] = null;
+        this.stackKinds[bp] = 2;
+        this.stackInts[bp] = value;
+        return this.dropMemberArguments(bp, argCount);
+    }
+
+    /// A member's result, at `bp` over its receiver.
+    fun answerValue(bp: Int, argCount: Int, value: Any?): Int {
+        this.writeSlot(bp, value);
+        return this.dropMemberArguments(bp, argCount);
+    }
+
+    /// A member that answers its argument at `slot` (Map.set, a default of get), as the slow loop pushes it.
+    fun answerArgument(bp: Int, argCount: Int, slot: Int): Int {
+        if (this.stackKinds[slot] <= 4) {
+            this.copyStackSlot(bp, slot);
+        } else {
+            this.writeSlot(bp, this.readSlot(slot));
+        }
+        return this.dropMemberArguments(bp, argCount);
+    }
+
+    /// Whether the value at `slot` is a key whose lookup runs no program code: null, a Bool, a number or a String.
+    fun isPlainKey(slot: Int): Bool {
+        Int k = this.stackKinds[slot];
+        if (k <= 3) {
+            return true;
+        }
+        return k == 4 && this.stackRefs[slot] is String;
+    }
+
+    /// mapFind of the plain key (isPlainKey) at `slot`: an Int or a String without boxing it.
+    fun mapFindAt(map: FletMap, slot: Int): Int {
+        Int k = this.stackKinds[slot];
+        if (k == 2) {
+            Int i = this.stackInts[slot];
+            if (i < 1000000000000000 && i > -1000000000000000) {
+                Int pos = map.getIntSlot(i);
+                if (pos >= 0 || map.floatKeys == 0) {
+                    return pos;
+                }
+            }
+        } else if (k == 4) {
+            if (this.stackRefs[slot] is String s) {
+                return map.getStringSlot(s);
+            }
+        }
+        return this.mapFind(map, this.readSlot(slot));
+    }
+
+    /// mapSet of the plain key (isPlainKey) at `slot`.
+    fun mapSetAt(map: FletMap, slot: Int, value: Any?) {
+        if (this.stackKinds[slot] == 2) {
+            Int i = this.stackInts[slot];
+            if (i < 1000000000000000 && i > -1000000000000000 && map.floatKeys == 0) {
+                Int pos = map.getIntSlot(i);
+                if (pos >= 0) {
+                    map.values[pos] = value;
+                } else {
+                    map.appendIntEntry(i, value);
+                }
+                map.version += 1;
+                return;
+            }
+        }
+        this.mapSet(map, this.readSlot(slot), value);
+    }
+
+    /// List.add, pop, removeAt and clear in place (StandardFletModule.listMember).
+    fun fastListMember(km: Int, list: FletList, bp: Int, argCount: Int): Int {
+        if (km == 2 && argCount == 1) {
+            this.fastListAppend(list, this.readSlot(bp + 1));
+            return this.answerValue(bp, 1, null);
+        }
+        if (km == 13 && argCount == 0) {
+            Int count = list.items.length;
+            if (count == 0) {
+                return -1;
+            }
+            return this.answerValue(bp, 0, list.removeAtIndex(count - 1));
+        }
+        if (km == 26 && argCount == 1 && this.stackKinds[bp + 1] == 2) {
+            Int position = indexWithin(this.stackInts[bp + 1], list.items.length);
+            if (position < 0) {
+                return -1;
+            }
+            return this.answerValue(bp, 1, list.removeAtIndex(position));
+        }
+        if (km == 27 && argCount == 0) {
+            list.clearAll();
+            return this.answerValue(bp, 0, null);
+        }
+        return -1;
+    }
+
+    /// Map.containsKey, get, set, remove and clear in place (StandardFletModule.mapMember).
+    fun fastMapMember(km: Int, map: FletMap, bp: Int, argCount: Int): Int {
+        if (argCount == 0) {
+            if (km == 27) {
+                map.clearAll();
+                return this.answerValue(bp, 0, null);
+            }
+            return -1;
+        }
+        if (!this.isPlainKey(bp + 1)) {
+            return -1;
+        }
+        if (km == 9 && argCount == 1) {
+            return this.answerBool(bp, 1, this.mapFindAt(map, bp + 1) >= 0);
+        }
+        if (km == 3 && argCount <= 2) {
+            Int pos = this.mapFindAt(map, bp + 1);
+            if (pos >= 0) {
+                return this.answerValue(bp, argCount, map.values[pos]);
+            }
+            if (argCount == 2) {
+                return this.answerArgument(bp, 2, bp + 2);
+            }
+            return this.answerValue(bp, 1, null);
+        }
+        if (km == 4 && argCount == 2) {
+            this.mapSetAt(map, bp + 1, this.readSlot(bp + 2));
+            return this.answerArgument(bp, 2, bp + 2);
+        }
+        if (km == 11 && argCount == 1) {
+            Int pos = this.mapFindAt(map, bp + 1);
+            if (pos >= 0) {
+                map.removeEntry(pos);
+            }
+            return this.answerBool(bp, 1, pos >= 0);
+        }
+        return -1;
+    }
+
+    /// Set.add, contains, remove and clear in place (StandardFletModule.setMember).
+    fun fastSetMember(km: Int, setValue: FletSet, bp: Int, argCount: Int): Int {
+        if (argCount == 0) {
+            if (km == 27) {
+                setValue.clearAll();
+                return this.answerValue(bp, 0, null);
+            }
+            return -1;
+        }
+        if (argCount != 1 || (km != 2 && km != 10 && km != 11) || !this.isPlainKey(bp + 1)) {
+            return -1;
+        }
+        FletMap table = setValue.table;
+        Int pos = this.mapFindAt(table, bp + 1);
+        if (km == 10) {
+            return this.answerBool(bp, 1, pos >= 0);
+        }
+        if (km == 11) {
+            if (pos >= 0) {
+                table.removeEntry(pos);
+            }
+            return this.answerBool(bp, 1, pos >= 0);
+        }
+        if (pos >= 0) {
+            return this.answerBool(bp, 1, false);
+        }
+        if (this.stackKinds[bp + 1] == 2) {
+            Int i = this.stackInts[bp + 1];
+            if (i < 1000000000000000 && i > -1000000000000000) {
+                table.appendIntEntry(i, null);
+                table.version += 1;
+                return this.answerBool(bp, 1, true);
+            }
+        }
+        Any? value = this.readSlot(bp + 1);
+        if (value is String s) {
+            table.appendStringEntry(s, null);
+        } else {
+            table.appendEntry(value, null, this.filingHash(value));
+        }
+        table.version += 1;
+        return this.answerBool(bp, 1, true);
+    }
+
+    /// Deque.pushBack, pushFront, popFront, popBack and clear in place (StandardFletModule.dequeMember).
+    fun fastDequeMember(km: Int, deque: FletDeque, bp: Int, argCount: Int): Int {
+        if (argCount == 1) {
+            if (km == 5) {
+                deque.pushBack(this.readSlot(bp + 1));
+                return this.answerValue(bp, 1, null);
+            }
+            if (km == 6) {
+                deque.pushFront(this.readSlot(bp + 1));
+                return this.answerValue(bp, 1, null);
+            }
+            return -1;
+        }
+        if (argCount != 0) {
+            return -1;
+        }
+        if (km == 27) {
+            deque.clearAll();
+            return this.answerValue(bp, 0, null);
+        }
+        if (deque.count == 0) {
+            return -1;
+        }
+        if (km == 7) {
+            return this.answerValue(bp, 0, deque.popFront());
+        }
+        if (km == 8) {
+            return this.answerValue(bp, 0, deque.popBack());
+        }
+        return -1;
+    }
+
+    /// PriorityQueue.push, pop, peek and clear in place (StandardFletModule.priorityQueueMember).
+    fun fastPriorityQueueMember(km: Int, pq: FletPriorityQueue, bp: Int, argCount: Int): Int {
+        if (km == 12 && argCount == 2) {
+            Int pk = this.stackKinds[bp + 2];
+            var priority = 0.0;
+            if (pk == 2) {
+                priority = Float(this.stackInts[bp + 2]);
+            } else if (pk == 3) {
+                priority = this.stackFloats[bp + 2];
+                if (isNaN(priority)) {
+                    return -1;
+                }
+            } else {
+                return -1;
+            }
+            pq.push(this.readSlot(bp + 1), priority);
+            return this.answerValue(bp, 2, null);
+        }
+        if (argCount != 0) {
+            return -1;
+        }
+        if (km == 27) {
+            pq.clearAll();
+            return this.answerValue(bp, 0, null);
+        }
+        if (pq.count() == 0) {
+            return -1;
+        }
+        if (km == 13) {
+            return this.answerValue(bp, 0, pq.pop());
+        }
+        if (km == 15) {
+            return this.answerValue(bp, 0, pq.peek());
+        }
+        return -1;
+    }
+
+    /// SlotMap.insert, get, contains, set, remove and clear in place (StandardFletModule.slotMapMember): a handle that
+    /// is not an Int finds nothing.
+    fun fastSlotMapMember(km: Int, slotMap: FletSlotMap, bp: Int, argCount: Int): Int {
+        if (argCount == 0) {
+            if (km == 27) {
+                slotMap.clearAll();
+                return this.answerValue(bp, 0, null);
+            }
+            return -1;
+        }
+        if (km == 14 && argCount == 1) {
+            return this.answerInt(bp, 1, slotMap.insert(this.readSlot(bp + 1)));
+        }
+        Bool isHandle = this.stackKinds[bp + 1] == 2;
+        Int handle = this.stackInts[bp + 1];
+        if (argCount == 1) {
+            if (km == 3) {
+                if (isHandle) {
+                    Any? value = slotMap.tryGetHandle(handle);
+                    if (slotMap.lastFound) {
+                        return this.answerValue(bp, 1, value);
+                    }
+                }
+                return this.answerValue(bp, 1, null);
+            }
+            if (km == 10) {
+                return this.answerBool(bp, 1, isHandle && slotMap.containsHandle(handle));
+            }
+            if (km == 11) {
+                return this.answerBool(bp, 1, isHandle && slotMap.removeHandle(handle));
+            }
+            return -1;
+        }
+        if (km == 4 && argCount == 2) {
+            if (isHandle) {
+                return this.answerBool(bp, 2, slotMap.setHandle(handle, this.readSlot(bp + 2)));
+            }
+            return this.answerBool(bp, 2, false);
+        }
+        return -1;
+    }
+
+    /// SortedMap.containsKey, get, set, remove, floor, ceiling and clear in place (StandardFletModule.sortedMapMember).
+    fun fastSortedMapMember(km: Int, smap: FletSortedMap, bp: Int, argCount: Int): Int {
+        if (argCount == 0) {
+            if (km == 27) {
+                smap.clearAll();
+                return this.answerValue(bp, 0, null);
+            }
+            return -1;
+        }
+        if (!this.isPlainKey(bp + 1)) {
+            return -1;
+        }
+        Any? key = this.readSlot(bp + 1);
+        if (km == 3 && argCount <= 2) {
+            Any? found = smap.tryGet(key);
+            if (smap.lastFound) {
+                return this.answerValue(bp, argCount, found);
+            }
+            if (argCount == 2) {
+                return this.answerArgument(bp, 2, bp + 2);
+            }
+            return this.answerValue(bp, 1, null);
+        }
+        if (km == 4 && argCount == 2) {
+            if (!smap.tryAccept(key)) {
+                return -1;
+            }
+            smap.setEntry(key, this.readSlot(bp + 2));
+            return this.answerArgument(bp, 2, bp + 2);
+        }
+        if (argCount != 1) {
+            return -1;
+        }
+        if (km == 9) {
+            return this.answerBool(bp, 1, smap.containsKey(key));
+        }
+        if (km == 11) {
+            return this.answerBool(bp, 1, smap.remove(key));
+        }
+        if (km == 16 || km == 17) {
+            var found: Any? = null;
+            if (km == 16) {
+                found = smap.tryFloor(key);
+            } else {
+                found = smap.tryCeiling(key);
+            }
+            if (smap.lastFound) {
+                return this.answerValue(bp, 1, found);
+            }
+            return this.answerValue(bp, 1, null);
+        }
+        return -1;
+    }
+
+    /// SortedSet.add, contains, remove, floor, ceiling and clear in place (StandardFletModule.sortedSetMember).
+    fun fastSortedSetMember(km: Int, ss: FletSortedSet, bp: Int, argCount: Int): Int {
+        if (argCount == 0) {
+            if (km == 27) {
+                ss.clearAll();
+                return this.answerValue(bp, 0, null);
+            }
+            return -1;
+        }
+        if (argCount != 1 || !this.isPlainKey(bp + 1)) {
+            return -1;
+        }
+        Any? key = this.readSlot(bp + 1);
         if (km == 2) {
-            if (argCount == 1 && this.stackKinds[bp] == 4) {
-                if (this.stackRefs[bp] is FletList list) {
-                    this.fastListAppend(list, this.readSlot(bp + 1));
-                    this.stackRefs[bp] = null;
-                    this.stackKinds[bp] = 0;
-                    if (this.stackKinds[bp + 1] >= 4) { this.stackRefs[bp + 1] = null; }
-                    this.stackKinds[bp + 1] = 0;
-                    return bp + 1;
-                }
+            if (!ss.tryAccept(key)) {
+                return -1;
+            }
+            return this.answerBool(bp, 1, ss.add(key));
+        }
+        if (km == 10) {
+            return this.answerBool(bp, 1, ss.contains(key));
+        }
+        if (km == 11) {
+            return this.answerBool(bp, 1, ss.remove(key));
+        }
+        if (km == 16 || km == 17) {
+            var found: Any? = null;
+            if (km == 16) {
+                found = ss.tryFloor(key);
+            } else {
+                found = ss.tryCeiling(key);
+            }
+            if (ss.lastFound) {
+                return this.answerValue(bp, 1, found);
+            }
+            return this.answerValue(bp, 1, null);
+        }
+        return -1;
+    }
+
+    /// PersistentList.add and set in place (StandardFletModule.persistentListMember).
+    fun fastPersistentListMember(km: Int, pl: FletPersistentList, bp: Int, argCount: Int): Int {
+        if (km == 2 && argCount == 1) {
+            return this.answerValue(bp, 1, pl.withAdded(this.readSlot(bp + 1), this.takeIdentity()));
+        }
+        if (km == 4 && argCount == 2 && this.stackKinds[bp + 1] == 2) {
+            Int position = indexWithin(this.stackInts[bp + 1], pl.items.length);
+            if (position < 0) {
+                return -1;
+            }
+            return this.answerValue(bp, 2, pl.withSet(position, this.readSlot(bp + 2), this.takeIdentity()));
+        }
+        return -1;
+    }
+
+    /// PersistentMap.containsKey, get, set and remove in place (StandardFletModule.persistentMapMember).
+    fun fastPersistentMapMember(km: Int, pm: FletPersistentMap, bp: Int, argCount: Int): Int {
+        if (argCount == 0 || !this.isPlainKey(bp + 1)) {
+            return -1;
+        }
+        if (km == 9 && argCount == 1) {
+            return this.answerBool(bp, 1, this.mapFindAt(pm.table, bp + 1) >= 0);
+        }
+        if (km == 3 && argCount <= 2) {
+            Int pos = this.mapFindAt(pm.table, bp + 1);
+            if (pos >= 0) {
+                return this.answerValue(bp, argCount, pm.table.values[pos]);
+            }
+            if (argCount == 2) {
+                return this.answerArgument(bp, 2, bp + 2);
+            }
+            return this.answerValue(bp, 1, null);
+        }
+        if (km == 4 && argCount == 2) {
+            return this.answerValue(bp, 2, this.persistentMapSet(pm, this.readSlot(bp + 1), this.readSlot(bp + 2)));
+        }
+        if (km == 11 && argCount == 1) {
+            return this.answerValue(bp, 1, this.persistentMapRemove(pm, this.readSlot(bp + 1)));
+        }
+        return -1;
+    }
+
+    /// String.contains, startsWith, endsWith, indexOf, substring, replace, trim, toUpper and toLower in place
+    /// (StandardFletModule.stringMember); an argument of another type goes to the host, which reports it.
+    fun fastStringMember(km: Int, text: String, bp: Int, argCount: Int): Int {
+        if (argCount == 0) {
+            if (km == 22) {
+                return this.answerValue(bp, 0, text.trim());
+            }
+            if (km == 23) {
+                return this.answerValue(bp, 0, text.toUpper());
+            }
+            if (km == 24) {
+                return this.answerValue(bp, 0, text.toLower());
             }
             return -1;
         }
-        if (km == 3) {
-            if ((argCount == 1 || argCount == 2) && this.stackKinds[bp] == 4 && this.stackKinds[bp + 1] == 4) {
-                if (this.stackRefs[bp] is FletMap map) {
-                    Any? r1 = this.stackRefs[bp + 1];
-                    if (r1 is String keyText) {
-                        Int pos = map.getStringSlot(keyText);
-                        if (pos >= 0) {
-                            this.writeSlot(bp, map.values[pos]);
-                        } else if (argCount == 2) {
-                            this.copyStackSlot(bp, bp + 2);
-                        } else {
-                            this.stackRefs[bp] = null;
-                            this.stackKinds[bp] = 0;
-                        }
-                        this.stackRefs[bp + 1] = null;
-                        this.stackKinds[bp + 1] = 0;
-                        if (argCount == 2) {
-                            if (this.stackKinds[bp + 2] >= 4) { this.stackRefs[bp + 2] = null; }
-                            this.stackKinds[bp + 2] = 0;
-                        }
-                        return bp + 1;
+        Int k = this.stackKinds[bp + 1];
+        if (k == 4) {
+            if (this.stackRefs[bp + 1] is String search) {
+                if (argCount == 1) {
+                    if (km == 10) {
+                        return this.answerBool(bp, 1, text.contains(search));
+                    }
+                    if (km == 20) {
+                        return this.answerBool(bp, 1, text.startsWith(search));
+                    }
+                    if (km == 21) {
+                        return this.answerBool(bp, 1, text.endsWith(search));
+                    }
+                    if (km == 18) {
+                        return this.answerInt(bp, 1, text.indexOf(search));
+                    }
+                    return -1;
+                }
+                if (km == 25 && argCount == 2 && search.length > 0 && this.stackKinds[bp + 2] == 4) {
+                    if (this.stackRefs[bp + 2] is String replacement) {
+                        return this.answerValue(bp, 2, text.replace(search, replacement));
                     }
                 }
             }
             return -1;
         }
-        if (km == 4) {
-            if (argCount == 2 && this.stackKinds[bp] == 4 && this.stackKinds[bp + 1] == 4) {
-                if (this.stackRefs[bp] is FletMap map) {
-                    Any? r1 = this.stackRefs[bp + 1];
-                    if (r1 is String keyText) {
-                        Any? val = this.readSlot(bp + 2);
-                        Int pos = map.getStringSlot(keyText);
-                        if (pos >= 0) {
-                            map.values[pos] = val;
-                        } else {
-                            map.appendStringEntry(keyText, val);
-                        }
-                        map.version += 1;
-                        this.copyStackSlot(bp, bp + 2);
-                        this.stackRefs[bp + 1] = null;
-                        this.stackKinds[bp + 1] = 0;
-                        if (this.stackKinds[bp + 2] >= 4) { this.stackRefs[bp + 2] = null; }
-                        this.stackKinds[bp + 2] = 0;
-                        return bp + 1;
-                    }
+        if (km == 19 && k == 2) {
+            Int start = this.stackInts[bp + 1];
+            if (start < 0 || start > 2147483647 || start > text.length) {
+                return -1;
+            }
+            if (argCount == 1) {
+                return this.answerValue(bp, 1, text.substring(start));
+            }
+            if (argCount == 2 && this.stackKinds[bp + 2] == 2) {
+                Int length = this.stackInts[bp + 2];
+                if (length < 0 || length > 2147483647 || length > text.length - start) {
+                    return -1;
                 }
+                return this.answerValue(bp, 2, text.substring(start, length));
             }
         }
         return -1;
@@ -951,6 +1570,9 @@ export class FletVirtualMachine {
                     }
                 }
             }
+            if (sp >= 2 && this.stackKinds[sp - 2] == 4) {
+                return this.fastReadIndex(sp);
+            }
             return -1;
         }
         if (op == 44) {
@@ -966,6 +1588,9 @@ export class FletVirtualMachine {
                         return sp - 2;
                     }
                 }
+            }
+            if (sp >= 3 && this.stackKinds[sp - 3] == 4) {
+                return this.fastWriteIndex(sp);
             }
             return -1;
         }
@@ -1008,6 +1633,131 @@ export class FletVirtualMachine {
             }
         }
         return -1;
+    }
+
+    /// GetIndex in place (readIndex) on a collection other than a List of a non-negative index, the receiver at
+    /// sp - 2 and a key that runs no program code (isPlainKey) at sp - 1: the new stack pointer, or -1 with nothing
+    /// changed when the key is absent or out of bounds, which readIndex reports.
+    fun fastReadIndex(sp: Int): Int {
+        Int slot = sp - 1;
+        if (!this.isPlainKey(slot)) {
+            return -1;
+        }
+        Any? receiver = this.stackRefs[sp - 2];
+        if (receiver is FletMap map) {
+            Int pos = this.mapFindAt(map, slot);
+            if (pos < 0) {
+                return -1;
+            }
+            return this.answerIndexRead(sp, map.values[pos]);
+        }
+        Bool isInt = this.stackKinds[slot] == 2;
+        Int i = this.stackInts[slot];
+        if (receiver is FletSlotMap slotMap) {
+            if (isInt) {
+                Any? value = slotMap.tryGetHandle(i);
+                if (slotMap.lastFound) {
+                    return this.answerIndexRead(sp, value);
+                }
+            }
+            return -1;
+        }
+        if (receiver is FletPersistentList pl) {
+            if (isInt) {
+                Int position = indexWithin(i, pl.items.length);
+                if (position >= 0) {
+                    return this.answerIndexRead(sp, pl.items[position]);
+                }
+            }
+            return -1;
+        }
+        if (receiver is FletList list) {
+            if (isInt) {
+                Int position = indexWithin(i, list.items.length);
+                if (position >= 0) {
+                    return this.answerIndexRead(sp, list.items[position]);
+                }
+            }
+            return -1;
+        }
+        if (receiver is FletPersistentMap pm) {
+            Int pos = this.mapFindAt(pm.table, slot);
+            if (pos < 0) {
+                return -1;
+            }
+            return this.answerIndexRead(sp, pm.table.values[pos]);
+        }
+        if (receiver is FletDeque deque) {
+            if (isInt) {
+                Int position = indexWithin(i, deque.count);
+                if (position >= 0) {
+                    return this.answerIndexRead(sp, deque.getAt(position));
+                }
+            }
+            return -1;
+        }
+        if (receiver is FletSortedMap smap) {
+            Any? value = smap.tryGet(this.readSlot(slot));
+            if (smap.lastFound) {
+                return this.answerIndexRead(sp, value);
+            }
+        }
+        return -1;
+    }
+
+    /// The end of a GetIndex run in place: `value` replaces the receiver at sp - 2, the key leaves.
+    fun answerIndexRead(sp: Int, value: Any?): Int {
+        this.writeSlot(sp - 2, value);
+        if (this.stackKinds[sp - 1] >= 4) {
+            this.stackRefs[sp - 1] = null;
+        }
+        this.stackKinds[sp - 1] = 0;
+        return sp - 1;
+    }
+
+    /// SetIndex in place (writeIndex) on a Map, a SlotMap, a Deque or a SortedMap, the receiver at sp - 3, a key that
+    /// runs no program code at sp - 2 and a plain value at sp - 1, which stays as the result: the new stack pointer,
+    /// or -1 with nothing changed when writeIndex would fail.
+    fun fastWriteIndex(sp: Int): Int {
+        Int slot = sp - 2;
+        if (this.stackKinds[sp - 1] > 4 || !this.isPlainKey(slot)) {
+            return -1;
+        }
+        Any? receiver = this.stackRefs[sp - 3];
+        if (receiver is FletMap map) {
+            this.mapSetAt(map, slot, this.readSlot(sp - 1));
+        } else if (receiver is FletSlotMap slotMap) {
+            if (this.stackKinds[slot] != 2 || !slotMap.setHandle(this.stackInts[slot], this.readSlot(sp - 1))) {
+                return -1;
+            }
+        } else if (receiver is FletDeque deque) {
+            if (this.stackKinds[slot] != 2) {
+                return -1;
+            }
+            Int position = indexWithin(this.stackInts[slot], deque.count);
+            if (position < 0) {
+                return -1;
+            }
+            deque.setAt(position, this.readSlot(sp - 1));
+        } else if (receiver is FletSortedMap smap) {
+            Any? key = this.readSlot(slot);
+            if (!smap.tryAccept(key)) {
+                return -1;
+            }
+            smap.setEntry(key, this.readSlot(sp - 1));
+        } else {
+            return -1;
+        }
+        this.copyStackSlot(sp - 3, sp - 1);
+        if (this.stackKinds[sp - 1] >= 4) {
+            this.stackRefs[sp - 1] = null;
+        }
+        this.stackKinds[sp - 1] = 0;
+        if (this.stackKinds[slot] >= 4) {
+            this.stackRefs[slot] = null;
+        }
+        this.stackKinds[slot] = 0;
+        return sp - 2;
     }
 
     fun tryFastCallValue(argCount: Int, ip: Int, sp: Int): Int {
@@ -1118,9 +1868,13 @@ export class FletVirtualMachine {
         return false;
     }
 
+    /// CreateIndexReference in place for an Int index or key: the ref stays on the stack as kind 6 (the receiver, the
+    /// Int), which readSlot turns into the FletReference executeCreateIndexReference makes, should it leave the stack.
+    /// The new stack pointer, or -1 with nothing changed for another index or a receiver that takes no indexed store.
     fun tryFastCreateIndexRef(sp: Int): Int {
         if (sp >= 2 && this.stackKinds[sp - 2] == 4 && this.stackKinds[sp - 1] == 2) {
-            if (this.stackRefs[sp - 2] is FletList) {
+            Any? receiver = this.stackRefs[sp - 2];
+            if (receiver is FletList || receiver is FletMap || receiver is FletDeque || receiver is FletSlotMap || receiver is FletSortedMap) {
                 this.stackKinds[sp - 2] = 6;
                 this.stackInts[sp - 2] = this.stackInts[sp - 1];
                 this.stackKinds[sp - 1] = 0;
@@ -1130,11 +1884,119 @@ export class FletVirtualMachine {
         return -1;
     }
 
+    /// LoadReference in place through the index ref (kind 6) at the top of the stack, as readIndex reads it: false,
+    /// with nothing changed, when the index is out of bounds or the key absent (readIndex reports it).
+    fun fastLoadIndexRef(sp: Int): Bool {
+        Any? receiver = this.stackRefs[sp - 1];
+        Int i = this.stackInts[sp - 1];
+        if (receiver is FletList list) {
+            Int position = indexWithin(i, list.items.length);
+            if (position < 0) {
+                return false;
+            }
+            this.writeSlot(sp - 1, list.items[position]);
+            return true;
+        }
+        if (receiver is FletMap map) {
+            if (i < 1000000000000000 && i > -1000000000000000 && map.floatKeys == 0) {
+                Int pos = map.getIntSlot(i);
+                if (pos >= 0) {
+                    this.writeSlot(sp - 1, map.values[pos]);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (receiver is FletSlotMap slotMap) {
+            Any? value = slotMap.tryGetHandle(i);
+            if (slotMap.lastFound) {
+                this.writeSlot(sp - 1, value);
+                return true;
+            }
+            return false;
+        }
+        if (receiver is FletDeque deque) {
+            Int position = indexWithin(i, deque.count);
+            if (position < 0) {
+                return false;
+            }
+            this.writeSlot(sp - 1, deque.getAt(position));
+            return true;
+        }
+        if (receiver is FletSortedMap smap) {
+            Any? value = smap.tryGet(i);
+            if (smap.lastFound) {
+                this.writeSlot(sp - 1, value);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// StoreReference in place through the index ref (kind 6) at sp - 2 of the value at sp - 1, as writeIndex stores
+    /// it: the new stack pointer, or -1 with nothing changed when writeIndex would fail.
+    fun fastStoreIndexRef(preserve: Bool, sp: Int): Int {
+        Any? receiver = this.stackRefs[sp - 2];
+        Int i = this.stackInts[sp - 2];
+        if (receiver is FletList list) {
+            if (i < 0 || i >= list.items.length) {
+                return -1;
+            }
+            this.fastSetListItem(list, i, this.readSlot(sp - 1));
+        } else if (receiver is FletMap map) {
+            if (i >= 1000000000000000 || i <= -1000000000000000 || map.floatKeys > 0 || this.stackKinds[sp - 1] > 4) {
+                return -1;
+            }
+            Int pos = map.getIntSlot(i);
+            if (pos >= 0) {
+                map.values[pos] = this.readSlot(sp - 1);
+            } else {
+                map.appendIntEntry(i, this.readSlot(sp - 1));
+            }
+            map.version += 1;
+        } else if (receiver is FletSlotMap slotMap) {
+            if (this.stackKinds[sp - 1] > 4 || !slotMap.setHandle(i, this.readSlot(sp - 1))) {
+                return -1;
+            }
+        } else if (receiver is FletDeque deque) {
+            Int position = indexWithin(i, deque.count);
+            if (position < 0 || this.stackKinds[sp - 1] > 4) {
+                return -1;
+            }
+            deque.setAt(position, this.readSlot(sp - 1));
+        } else if (receiver is FletSortedMap smap) {
+            if (this.stackKinds[sp - 1] > 4 || !smap.tryAccept(i)) {
+                return -1;
+            }
+            smap.setEntry(i, this.readSlot(sp - 1));
+        } else {
+            return -1;
+        }
+        if (preserve) {
+            this.copyStackSlot(sp - 2, sp - 1);
+            if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+            this.stackKinds[sp - 1] = 0;
+            return sp - 1;
+        }
+        this.stackRefs[sp - 2] = null;
+        this.stackKinds[sp - 2] = 0;
+        if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+        this.stackKinds[sp - 1] = 0;
+        return sp - 2;
+    }
+
     /// executeFast's FOP_SIMPLE_OP: CreateLocalReference, CreateObjectFieldReference, LoadReference, StoreReference,
     /// CopyValue, Duplicate, IsEnumVariant, GetEnumPayload or GetRecordField as the slow loop runs them in place, on
     /// a frame without cells. The new stack pointer, or -1 when the slow loop must run the instruction.
     fun fastSimpleOp(op: Int, operand: Int, operand2: Int, sp: Int, base: Int, localCount: Int): Int {
         this.stackPointer = sp;
+        if (op == 69) {
+            // GetEnumPayload, a match arm's first step.
+            if (this.fastEnumPayload(operand, sp)) {
+                return sp;
+            }
+            return -1;
+        }
         if (op == 10) {
             if (this.fastLoadReference(sp)) {
                 return sp;
@@ -1190,8 +2052,6 @@ export class FletVirtualMachine {
         var done = false;
         if (op == 68) {
             done = this.fastIsEnumVariant(operand, operand2, sp);
-        } else if (op == 69) {
-            done = this.fastEnumPayload(operand, sp);
         } else if (op == 72) {
             done = this.fastRecordField(operand, operand2, sp);
         }
@@ -1208,6 +2068,9 @@ export class FletVirtualMachine {
             return false;
         }
         Int k = this.stackKinds[sp - 1];
+        if (k == 6) {
+            return this.fastLoadIndexRef(sp);
+        }
         if (k == 7) {
             Int target = this.stackInts[sp - 1];
             if (target >= 0 && target < sp - 1 && this.stackKinds[target] <= 4) {
@@ -1308,23 +2171,7 @@ export class FletVirtualMachine {
             return -1;
         }
         if (rk == 6) {
-            if (this.stackRefs[sp - 2] is FletList list) {
-                Int idx = this.stackInts[sp - 2];
-                if (idx >= 0 && idx < list.items.length) {
-                    this.fastSetListItem(list, idx, this.readSlot(sp - 1));
-                    if (preserve) {
-                        this.copyStackSlot(sp - 2, sp - 1);
-                        if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
-                        this.stackKinds[sp - 1] = 0;
-                        return sp - 1;
-                    }
-                    this.stackRefs[sp - 2] = null;
-                    this.stackKinds[sp - 2] = 0;
-                    if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
-                    this.stackKinds[sp - 1] = 0;
-                    return sp - 2;
-                }
-            }
+            return this.fastStoreIndexRef(preserve, sp);
         }
         return -1;
     }
@@ -2312,13 +3159,7 @@ export class FletVirtualMachine {
     /// an instruction back: the ip the slow loop continues at, with the stack pointer set as the stack machine has it
     /// there. Entered only where executeFast would be: no instruction budget, a frame without cells.
     fun executeTyped(startIp: Int, tp: TypedProgram, constKinds: List<Int>, constInts: List<Int>, constFloats: List<Float>, constRefs: List<Any?>, constMemberKind: List<Int>, stackKinds: List<Int>, stackInts: List<Int>, stackFloats: List<Float>, stackRefs: List<Any?>, frameReturnIps: List<Int>, frameBases: List<Int>, frameLocalCounts: List<Int>, frameFuncIds: List<Int>, frameHasCells: List<Int>, funcEntries: List<Int>, funcLocalCounts: List<Int>, funcReturnKind: List<Int>, funcFastFlags: List<Int>, funcParamCounts: List<Int>, funcParamKind0: List<Int>, funcParamKind1: List<Int>): Int {
-        List<Int> tOp = tp.op;
-        List<Int> tA = tp.a;
-        List<Int> tB = tp.b;
-        List<Int> tC = tp.c;
-        List<Int> tD = tp.d;
-        List<Int> tResumeIp = tp.resumeIp;
-        List<Int> tResumeDepth = tp.resumeDepth;
+        List<Int> code = tp.code;
         List<Int> tEntry = tp.entry;
         List<Int> tDepth = tp.depth;
         List<Int> tOwner = tp.owner;
@@ -2353,15 +3194,98 @@ export class FletVirtualMachine {
         var resultKind = 0;
         var retIp = 0;
         var called = false;
+        var q = 0;
         Any? rv = null;
+        // Negative literals, once: natively each is a negation checked for overflow wherever it appears.
+        Int minusOne = 0 - 1;
+        Int minusTwo = 0 - 2;
+        Int addLow = 0 - 4000000000000000000;
+        Int mulLow = 0 - 3000000000;
+        Int exactLow = 0 - 9007199254740992;
+        Int intMin = minusOne - 9223372036854775807;
 
         while (pc >= 0) {
-            op = tOp[pc];
+            q = pc * 8;
+            op = code[q];
+            if (op >= 30) {
+                // The ops of two Ints (30, 31 BINARY, 32, 33 BRANCH_COMPARE): any other kind, an overflow or a
+                // compare past 2^53 runs the general op.
+                sIdx = base + code[q + 1];
+                ok = false;
+                if (stackKinds[sIdx] == 2) {
+                    ia = stackInts[sIdx];
+                    if (op == 30 || op == 32) {
+                        sIdx = base + code[q + 2];
+                        if (stackKinds[sIdx] == 2) {
+                            ib = stackInts[sIdx];
+                            ok = true;
+                        }
+                    } else {
+                        ib = code[q + 7];
+                        ok = true;
+                    }
+                }
+                if (ok) {
+                    bop = code[q + 4];
+                    resultKind = 1;
+                    if (bop == 17 || bop == 18) {
+                        resultKind = 2;
+                        ok = ia > addLow && ia < 4000000000000000000 && ib > addLow && ib < 4000000000000000000;
+                        if (ok) {
+                            if (bop == 17) { ia = ia + ib; } else { ia = ia - ib; }
+                        }
+                    } else if (bop >= 26) {
+                        ok = ia > exactLow && ia < 9007199254740992 && ib > exactLow && ib < 9007199254740992;
+                        k = 0;
+                        if (bop == 26) { if (ia < ib) { k = 1; } }
+                        else if (bop == 27) { if (ia <= ib) { k = 1; } }
+                        else if (bop == 28) { if (ia > ib) { k = 1; } }
+                        else { if (ia >= ib) { k = 1; } }
+                        ia = k;
+                    } else if (bop == 24) {
+                        if (ia == ib) { ia = 1; } else { ia = 0; }
+                    } else if (bop == 25) {
+                        if (ia != ib) { ia = 1; } else { ia = 0; }
+                    } else if (bop == 19) {
+                        resultKind = 2;
+                        ok = ia > mulLow && ia < 3000000000 && ib > mulLow && ib < 3000000000;
+                        if (ok) { ia = ia * ib; }
+                    } else {
+                        resultKind = 2;
+                        ok = ib != 0 && !(ia == intMin && ib == minusOne);
+                        if (ok) {
+                            if (bop == 20) { ia = ia / ib; } else { ia = ia % ib; }
+                        }
+                    }
+                }
+                if (ok) {
+                    if (op <= 31) {
+                        dst = base + code[q + 3];
+                        if (stackKinds[dst] >= 4) { stackRefs[dst] = null; }
+                        stackKinds[dst] = resultKind;
+                        stackInts[dst] = ia;
+                        pc += 1;
+                    } else if (ia != 0) {
+                        pc += 1;
+                    } else {
+                        x = code[q + 3];
+                        if (x >= 0) {
+                            pc = x;
+                        } else {
+                            ip = minusOne - x;
+                            sp = base + lc + tDepth[ip];
+                            pc = minusOne;
+                        }
+                    }
+                    continue;
+                }
+                if (op <= 31) { op = 2; } else { op = 3; }
+            }
             if (op <= 3) {
                 if (op == 1) {
                     // MOVE
-                    dst = base + tA[pc];
-                    x = tB[pc];
+                    dst = base + code[q + 1];
+                    x = code[q + 2];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
@@ -2375,14 +3299,14 @@ export class FletVirtualMachine {
                             stackRefs[dst] = stackRefs[sIdx];
                             if (lk > 4) { stackInts[dst] = stackInts[sIdx]; }
                         }
-                        x = tC[pc];
+                        x = code[q + 3];
                         if (x >= 0) {
                             sIdx = base + x;
                             if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
                             stackKinds[sIdx] = 0;
                         }
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         if (stackKinds[dst] >= 4 && lk < 4) { stackRefs[dst] = null; }
                         stackKinds[dst] = lk;
@@ -2397,52 +3321,52 @@ export class FletVirtualMachine {
                     pc += 1;
                 } else {
                     // BINARY (2) and BRANCH_COMPARE (3): the slow loop's fast paths, a value of another kind leaves.
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                         ia = stackInts[sIdx];
                         fa = stackFloats[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         ia = constInts[k];
                         fa = constFloats[k];
                     }
-                    x = tB[pc];
+                    x = code[q + 2];
                     if (x >= 0) {
                         sIdx = base + x;
                         rk = stackKinds[sIdx];
                         ib = stackInts[sIdx];
                         fb = stackFloats[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         rk = constKinds[k];
                         ib = constInts[k];
                         fb = constFloats[k];
                     }
-                    bop = tD[pc];
+                    bop = code[q + 4];
                     ok = false;
                     resultKind = 1;
                     if (lk == 2 && rk == 2) {
                         if (bop <= 21) {
                             resultKind = 2;
                             if (bop == 17) {
-                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                if (ia > addLow && ia < 4000000000000000000 && ib > addLow && ib < 4000000000000000000) {
                                     ia = ia + ib;
                                     ok = true;
                                 }
                             } else if (bop == 18) {
-                                if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
+                                if (ia > addLow && ia < 4000000000000000000 && ib > addLow && ib < 4000000000000000000) {
                                     ia = ia - ib;
                                     ok = true;
                                 }
                             } else if (bop == 19) {
-                                if (ia > -3000000000 && ia < 3000000000 && ib > -3000000000 && ib < 3000000000) {
+                                if (ia > mulLow && ia < 3000000000 && ib > mulLow && ib < 3000000000) {
                                     ia = ia * ib;
                                     ok = true;
                                 }
-                            } else if (ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+                            } else if (ib != 0 && !(ia == intMin && ib == minusOne)) {
                                 if (bop == 20) { ia = ia / ib; } else { ia = ia % ib; }
                                 ok = true;
                             }
@@ -2452,7 +3376,7 @@ export class FletVirtualMachine {
                         } else if (bop == 25) {
                             if (ia != ib) { ia = 1; } else { ia = 0; }
                             ok = true;
-                        } else if (ia > -9007199254740992 && ia < 9007199254740992 && ib > -9007199254740992 && ib < 9007199254740992) {
+                        } else if (ia > exactLow && ia < 9007199254740992 && ib > exactLow && ib < 9007199254740992) {
                             k = 0;
                             if (bop == 26) { if (ia < ib) { k = 1; } }
                             else if (bop == 27) { if (ia <= ib) { k = 1; } }
@@ -2489,9 +3413,9 @@ export class FletVirtualMachine {
                         ok = true;
                     } else if (bop == 17 && op == 2 && lk == 4 && rk == 4) {
                         // String + String, as the slow loop's fast path.
-                        rv = this.typedOperandValue(tA[pc], base);
+                        rv = this.typedOperandValue(code[q + 1], base);
                         if (rv is String ls) {
-                            Any? right = this.typedOperandValue(tB[pc], base);
+                            Any? right = this.typedOperandValue(code[q + 2], base);
                             if (right is String rs) {
                                 rv = ls + rs;
                                 resultKind = 4;
@@ -2501,17 +3425,17 @@ export class FletVirtualMachine {
                         if (!ok) { rv = null; }
                     } else if ((bop == 24 || bop == 25) && lk <= 4 && rk <= 4) {
                         // Equality of any other plain values: valuesEqual, as the slow loop asks it.
-                        if (this.valuesEqual(this.typedOperandValue(tA[pc], base), this.typedOperandValue(tB[pc], base))) { k = 1; } else { k = 0; }
+                        if (this.valuesEqual(this.typedOperandValue(code[q + 1], base), this.typedOperandValue(code[q + 2], base))) { k = 1; } else { k = 0; }
                         if (bop == 25) { k = 1 - k; }
                         ia = k;
                         ok = this.abortError == null;
                     }
                     if (!ok) {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     } else if (op == 2) {
-                        dst = base + tC[pc];
+                        dst = base + code[q + 3];
                         if (resultKind == 4) {
                             stackRefs[dst] = rv;
                             rv = null;
@@ -2524,36 +3448,36 @@ export class FletVirtualMachine {
                     } else if (ia != 0) {
                         pc += 1;
                     } else {
-                        x = tC[pc];
+                        x = code[q + 3];
                         if (x >= 0) {
                             pc = x;
                         } else {
-                            ip = -1 - x;
+                            ip = minusOne - x;
                             sp = base + lc + tDepth[ip];
-                            pc = -1;
+                            pc = minusOne;
                         }
                     }
                 }
             } else if (op <= 6) {
                 if (op == 4) {
                     // JUMP
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         pc = x;
                     } else {
-                        ip = -1 - x;
+                        ip = minusOne - x;
                         sp = base + lc + tDepth[ip];
-                        pc = -1;
+                        pc = minusOne;
                     }
                 } else if (op == 5) {
                     // BRANCH: JumpIfFalse on a Bool or an Int.
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                         ia = stackInts[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         ia = constInts[k];
                     }
@@ -2561,39 +3485,39 @@ export class FletVirtualMachine {
                         if (ia != 0) {
                             pc += 1;
                         } else {
-                            x = tB[pc];
+                            x = code[q + 2];
                             if (x >= 0) {
                                 pc = x;
                             } else {
-                                ip = -1 - x;
+                                ip = minusOne - x;
                                 sp = base + lc + tDepth[ip];
-                                pc = -1;
+                                pc = minusOne;
                             }
                         }
                     } else {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     }
                 } else {
                     // UNARY: Negate, Not, ToBoolean.
-                    x = tB[pc];
+                    x = code[q + 2];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                         ia = stackInts[sIdx];
                         fa = stackFloats[sIdx];
                     } else {
-                        k = -1 - x;
+                        k = minusOne - x;
                         lk = constKinds[k];
                         ia = constInts[k];
                         fa = constFloats[k];
                     }
-                    bop = tD[pc];
+                    bop = code[q + 4];
                     ok = false;
                     resultKind = 1;
                     if (bop == 22) {
-                        if (lk == 2 && ia != (-9223372036854775807 - 1)) {
+                        if (lk == 2 && ia != intMin) {
                             ia = -ia;
                             resultKind = 2;
                             ok = true;
@@ -2609,23 +3533,23 @@ export class FletVirtualMachine {
                         ok = true;
                     }
                     if (ok) {
-                        dst = base + tA[pc];
+                        dst = base + code[q + 1];
                         if (stackKinds[dst] >= 4) { stackRefs[dst] = null; }
                         stackKinds[dst] = resultKind;
                         if (resultKind == 3) { stackFloats[dst] = fa; } else { stackInts[dst] = ia; }
                         pc += 1;
                     } else {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     }
                 }
             } else if (op <= 10) {
                 if (op == 7) {
                     // CHECK: CheckType of Bool, Int, Float, Any or Any?.
-                    x = tA[pc];
-                    if (x >= 0) { lk = stackKinds[base + x]; } else { lk = constKinds[-1 - x]; }
-                    k = tB[pc];
+                    x = code[q + 1];
+                    if (x >= 0) { lk = stackKinds[base + x]; } else { lk = constKinds[minusOne - x]; }
+                    k = code[q + 2];
                     if (k <= 3) {
                         ok = lk == k;
                     } else if (k == 98) {
@@ -2636,20 +3560,20 @@ export class FletVirtualMachine {
                     if (ok) {
                         pc += 1;
                     } else {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     }
                 } else if (op == 8) {
                     // POP
-                    sIdx = base + tA[pc];
+                    sIdx = base + code[q + 1];
                     if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
                     pc += 1;
                 } else if (op == 9) {
                     // CALL: CallFlet as the slow loop opens it (acceptedCallBase, pushPlainFrame), the common case inline.
-                    sp = base + lc + tResumeDepth[pc];
-                    x = tA[pc];
-                    k = tB[pc];
+                    sp = base + lc + code[q + 6];
+                    x = code[q + 1];
+                    k = code[q + 2];
                     sIdx = sp - k;
                     ok = funcFastFlags[x] == 1 && k == funcParamCounts[x];
                     if (ok && k >= 1) {
@@ -2657,7 +3581,7 @@ export class FletVirtualMachine {
                         rk = stackKinds[sIdx];
                         if (lk == 98) {
                             if (rk == 0 || rk == 4) { ok = false; }
-                        } else if (lk == -2) {
+                        } else if (lk == minusTwo) {
                             if (rk != 4 || !(stackRefs[sIdx] is FletObject)) { ok = false; }
                         } else if (rk != lk) {
                             ok = false;
@@ -2678,19 +3602,19 @@ export class FletVirtualMachine {
                     }
                     if (!ok) {
                         // enterFunction in place: the slow loop's CallFlet when the arguments need its checks.
-                        k = this.typedSlowStep(tResumeIp[pc], sp);
+                        k = this.typedSlowStep(code[q + 5], sp);
                         if (k == 1) {
                             called = true;
                         } else {
-                            ip = tResumeIp[pc];
+                            ip = code[q + 5];
                             if (k < 0) {
                                 sp = this.stackPointer;
                             }
-                            pc = -1;
+                            pc = minusOne;
                         }
                     } else {
                         lc = funcLocalCounts[x];
-                        dst = sIdx + lc + tMaxDepth[x] + 1;
+                        dst = sIdx + code[q + 4];
                         if (dst > stackKinds.length) {
                             this.stackPointer = sp;
                             this.ensureStackLength(dst + 256);
@@ -2705,7 +3629,7 @@ export class FletVirtualMachine {
                         if (fc >= frameReturnIps.length) {
                             this.ensureFrameCapacity(fc + 256);
                         }
-                        frameReturnIps[fc] = tC[pc];
+                        frameReturnIps[fc] = code[q + 3];
                         frameBases[fc] = sIdx;
                         frameLocalCounts[fc] = lc;
                         frameFuncIds[fc] = x;
@@ -2714,21 +3638,23 @@ export class FletVirtualMachine {
                         base = sIdx;
                         fid = x;
                         sp = base + lc;
-                        ip = funcEntries[x];
-                        pc = tEntry[ip];
+                        pc = code[q + 7];
+                        if (pc < 0) {
+                            ip = funcEntries[x];
+                        }
                     }
                 } else {
                     // RETURN, as the slow loop's fast Return.
                     fc = this.frameCount - 1;
                     retIp = frameReturnIps[fc];
                     fid = frameFuncIds[fc];
-                    x = tA[pc];
+                    x = code[q + 1];
                     if (x >= 0) {
                         sIdx = base + x;
                         lk = stackKinds[sIdx];
                     } else {
-                        sIdx = -1;
-                        k = -1 - x;
+                        sIdx = minusOne;
+                        k = minusOne - x;
                         lk = constKinds[k];
                     }
                     rk = funcReturnKind[fid];
@@ -2743,12 +3669,19 @@ export class FletVirtualMachine {
                         } else if (lk <= 4 && sIdx >= 0) {
                             dst = this.funcReturnSlots[fid];
                             ok = dst < 0 || this.stackAccepts(sIdx, dst);
+                            // stackAccepts stores an Int under a floating-point type as its Float, in the slot.
+                            lk = stackKinds[sIdx];
+                        } else if (lk <= 4) {
+                            // A constant, such as the null of an optional: the value returnFromFunction checks; an
+                            // Int it would store as a Float takes its path.
+                            dst = this.funcReturnSlots[fid];
+                            ok = dst < 0 || ((lk != 2 || !this.typePlanWidens[dst]) && this.typeAccepts(this.module.constants[k], dst));
                         }
                     }
                     if (!ok) {
-                        ip = tResumeIp[pc];
-                        sp = base + lc + tResumeDepth[pc];
-                        pc = -1;
+                        ip = code[q + 5];
+                        sp = base + lc + code[q + 6];
+                        pc = minusOne;
                     } else {
                         if (sIdx >= 0) {
                             ia = stackInts[sIdx];
@@ -2764,7 +3697,7 @@ export class FletVirtualMachine {
                         }
                         if (this.frameUpvalues[fc] != null) { this.frameUpvalues[fc] = null; }
                         this.frameCount = fc;
-                        sp = base + lc + tB[pc];
+                        sp = base + lc + code[q + 2];
                         if (lk == 4) {
                             stackRefs[base] = rv;
                             rv = null;
@@ -2786,7 +3719,7 @@ export class FletVirtualMachine {
                         sp = base + 1;
                         ip = retIp + 1;
                         fc -= 1;
-                        pc = -1;
+                        pc = minusOne;
                         if (fc >= 0 && frameHasCells[fc] == 0) {
                             base = frameBases[fc];
                             lc = frameLocalCounts[fc];
@@ -2797,60 +3730,83 @@ export class FletVirtualMachine {
                         }
                     }
                 }
+            } else if (op == 24) {
+                // BRANCH_VARIANT: the subject stays in its slot; a field or index ref leaves for the slow loop.
+                k = this.typedVariantTest(base + code[q + 1], code[q + 3], code[q + 4]);
+                if (k == 1) {
+                    pc += 1;
+                } else if (k == 0) {
+                    x = code[q + 2];
+                    if (x >= 0) {
+                        pc = x;
+                    } else {
+                        ip = minusOne - x;
+                        sp = base + lc + tDepth[ip];
+                        pc = minusOne;
+                    }
+                } else {
+                    ip = code[q + 5];
+                    sp = base + lc + code[q + 6];
+                    pc = minusOne;
+                }
             } else {
                 // The machine's helpers, on the stack as the stack machine has it before the instruction: its fast
                 // path, else (d = 1) its slow loop handler in place, else (EXIT) the slow loop.
-                sp = base + lc + tResumeDepth[pc];
+                sp = base + lc + code[q + 6];
                 this.stackPointer = sp;
                 ok = false;
-                if (op == 11) {
-                    x = this.pushCachedMethodFrame(tC[pc], tB[pc], sp);
+                if (op == 23) {
+                    ok = this.typedCheckType(q + 3, code[q + 1], code, sp);
+                } else if (op == 22) {
+                    ok = this.fastMakeEnum(code[q + 1], code[q + 2], sp);
+                } else if (op == 11) {
+                    x = this.pushCachedMethodFrame(code[q + 3], code[q + 2], sp);
                     if (x >= 0) {
                         this.stackPointer = x;
                         this.entryPoint = funcEntries[frameFuncIds[this.frameCount - 1]];
                         called = true;
                     }
                 } else if (op == 12) {
-                    ok = this.fastSimpleOp(tA[pc], tB[pc], tC[pc], sp, base, lc) >= 0;
+                    ok = this.fastSimpleOp(code[q + 1], code[q + 2], code[q + 3], sp, base, lc) >= 0;
                 } else if (op == 13) {
-                    ok = this.tryFastGetObjectField(tA[pc], tB[pc], sp);
+                    ok = this.tryFastGetObjectField(code[q + 1], code[q + 2], sp);
                 } else if (op == 14) {
-                    ok = this.tryFastSetObjectField(tC[pc], tA[pc], tB[pc], sp) >= 0;
+                    ok = this.tryFastSetObjectField(code[q + 3], code[q + 1], code[q + 2], sp) >= 0;
                 } else if (op == 15) {
-                    ok = this.tryFastListOp(tA[pc], sp) >= 0;
+                    ok = this.tryFastListOp(code[q + 1], sp) >= 0;
                 } else if (op == 16) {
-                    k = tB[pc];
-                    ok = this.tryFastNativeMethod(constMemberKind[tA[pc]], sp - k - 1, k) >= 0;
+                    k = code[q + 2];
+                    ok = this.tryFastNativeMethod(constMemberKind[code[q + 1]], sp - k - 1, k) >= 0;
                 } else if (op == 17) {
                     ok = this.tryFastNativeLength(sp);
                 } else if (op == 18) {
-                    x = this.tryFastCallValue(tB[pc], tC[pc], sp);
+                    x = this.tryFastCallValue(code[q + 2], code[q + 3], sp);
                     if (x >= 0) {
                         this.stackPointer = x;
                         called = true;
                     }
                 } else if (op == 19) {
-                    ok = this.tryFastLoadUpvalue(tA[pc], sp) >= 0;
+                    ok = this.tryFastLoadUpvalue(code[q + 1], sp) >= 0;
                 } else if (op == 21) {
                     ok = this.tryFastCreateIndexRef(sp) >= 0;
                 }
-                if (!ok && !called && tD[pc] != 0) {
-                    k = this.typedSlowStep(tResumeIp[pc], sp);
+                if (!ok && !called && code[q + 4] != 0) {
+                    k = this.typedSlowStep(code[q + 5], sp);
                     if (k == 0) {
                         ok = true;
                     } else if (k == 1) {
                         called = true;
                     } else if (k < 0) {
-                        ip = tResumeIp[pc];
+                        ip = code[q + 5];
                         sp = this.stackPointer;
-                        pc = -2;
+                        pc = minusTwo;
                     }
                 }
                 if (ok) {
                     pc += 1;
                 } else if (!called && pc >= 0) {
-                    ip = tResumeIp[pc];
-                    pc = -1;
+                    ip = code[q + 5];
+                    pc = minusOne;
                 }
             }
             if (called) {
@@ -2862,7 +3818,7 @@ export class FletVirtualMachine {
                 lc = frameLocalCounts[fc];
                 fid = frameFuncIds[fc];
                 ip = this.entryPoint;
-                pc = -1;
+                pc = minusOne;
                 if (frameHasCells[fc] == 0 && ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
                     pc = tEntry[ip];
                 }
@@ -3007,6 +3963,20 @@ export class FletVirtualMachine {
         return result;
     }
 
+    /// CHECK_TYPE: executeTypeCheck's test on the plain value at the top of the stack, the type slot resolved once and
+    /// kept in the op (code[at]); a refused value goes to the slow loop, which reports it.
+    fun typedCheckType(at: Int, typeConstant: Int, code: List<Int>, sp: Int): Bool {
+        var slot = code[at];
+        if (slot < 0) {
+            if (!this.isConstantString(typeConstant)) {
+                return false;
+            }
+            slot = this.constantTypeSlot(typeConstant);
+            code[at] = slot;
+        }
+        return sp >= 1 && this.stackKinds[sp - 1] <= 4 && this.stackAccepts(sp - 1, slot);
+    }
+
     /// An operand of executeTyped as a value: frame slot `operand` from `base`, or constant -1 - operand.
     fun typedOperandValue(operand: Int, base: Int): Any? {
         if (operand >= 0) {
@@ -3015,20 +3985,27 @@ export class FletVirtualMachine {
         return this.module.constants[-1 - operand];
     }
 
-    /// GetNativeProperty `length` of a List or a String at the top of the stack, in place, as the slow loop runs it;
-    /// false, with nothing changed, for any other value.
+    /// GetNativeProperty `length` of a String or a collection at the top of the stack, in place, as the host's member
+    /// answers it (nativeLengthOf); false, with nothing changed, for any other value.
     fun tryFastNativeLength(sp: Int): Bool {
         if (sp >= 1 && this.stackKinds[sp - 1] == 4) {
             Int index = sp - 1;
-            if (this.stackRefs[index] is FletList list) {
-                this.stackKinds[index] = 2;
-                this.stackInts[index] = list.items.length;
-                this.stackRefs[index] = null;
-                return true;
+            Any? value = this.stackRefs[index];
+            var count = -1;
+            if (value is FletList) {
+                if (value is FletList list) {
+                    count = list.items.length;
+                }
+            } else if (value is String) {
+                if (value is String text) {
+                    count = text.length;
+                }
+            } else {
+                count = nativeLengthOf(value);
             }
-            if (this.stackRefs[index] is String text) {
+            if (count >= 0) {
                 this.stackKinds[index] = 2;
-                this.stackInts[index] = text.length;
+                this.stackInts[index] = count;
                 this.stackRefs[index] = null;
                 return true;
             }
@@ -4637,6 +5614,9 @@ export class FletVirtualMachine {
         if (!this.isConstantString(nameConstant)) {
             return this.error("FLET9014", "Native member bytecode contains an invalid member name.");
         }
+        if (isProperty && argumentCount == 0 && this.constMemberKind[nameConstant] == 1 && this.tryFastNativeLength(this.stackPointer)) {
+            return null;
+        }
         Int receiverIndex = this.stackPointer - valueCount;
         Any? receiver = this.readSlot(receiverIndex);
         String receiverType = typeNameOf(receiver);
@@ -5250,6 +6230,10 @@ export class FletVirtualMachine {
                 }
                 checked = this.stackInts[bp + index];
                 if (checked < 0 || checked >= bp + count || this.stackKinds[checked] >= 5) {
+                    return false;
+                }
+                // stackAccepts would store an Int target as its Float; a ref's target keeps its type.
+                if (slot >= 0 && this.stackKinds[checked] == 2 && this.typePlanWidens[slot]) {
                     return false;
                 }
             } else if (k >= 5) {
@@ -7640,6 +8624,69 @@ export class FletVirtualMachine {
         built.variantIndex = variantIndex;
         this.push(built);
         return null;
+    }
+
+    /// executeMakeEnum in place, when every payload value meets its type plan (stackAccepts stores an Int under a
+    /// floating-point type as its Float, as storedAs does): false otherwise, for the slow loop's handler to report it.
+    /// The translation checked the ids.
+    fun fastMakeEnum(enumId: Int, variantIndex: Int, sp: Int): Bool {
+        FletEnumDefinition definition = this.module.enums[enumId];
+        FletEnumVariantDefinition variant = definition.variants[variantIndex];
+        Int payloadCount = variant.payloadTypes.length;
+        Int start = sp - payloadCount;
+        if (start < 0) {
+            return false;
+        }
+        List<Int> kinds = this.stackKinds;
+        Int slotStart = this.variantPayloadStarts[this.enumVariantStarts[enumId] + variantIndex];
+        for (k in 0..payloadCount) {
+            // A field or index ref takes the handler's path.
+            if (kinds[start + k] > 4 || !this.stackAccepts(start + k, this.payloadSlots[slotStart + k])) {
+                return false;
+            }
+        }
+        List<Any?> payload = [];
+        for (k in 0..payloadCount) {
+            payload.add(this.readSlot(start + k));
+        }
+        FletEnumValue built = FletEnumValue(definition.name, variant.name, payload, this.takeSerial());
+        built.enumId = enumId;
+        built.variantIndex = variantIndex;
+        List<Any?> refs = this.stackRefs;
+        for (k in 1..payloadCount) {
+            if (kinds[start + k] >= 4) {
+                refs[start + k] = null;
+            }
+            kinds[start + k] = 0;
+        }
+        kinds[start] = 4;
+        refs[start] = built;
+        return true;
+    }
+
+    /// IsEnumVariant of the value in stack slot `slot`, left there: 1 when it is that variant, 0 when not, -1 for a
+    /// field or index ref, which the slow loop reads.
+    fun typedVariantTest(slot: Int, enumId: Int, variantIndex: Int): Int {
+        Int k = this.stackKinds[slot];
+        if (k < 4) {
+            return 0;
+        }
+        if (k > 4) {
+            return -1;
+        }
+        if (this.stackRefs[slot] is FletEnumValue enumValue) {
+            if (enumValue.enumId == enumId) {
+                if (enumValue.variantIndex == variantIndex) {
+                    return 1;
+                }
+                return 0;
+            }
+            FletEnumDefinition definition = this.module.enums[enumId];
+            if (enumValue.enumName == definition.name && enumValue.variantName == definition.variants[variantIndex].name) {
+                return 1;
+            }
+        }
+        return 0;
     }
 
     /// executeIsEnumVariant on the value at the top of stack slot sp - 1, without popping it: false, with nothing
