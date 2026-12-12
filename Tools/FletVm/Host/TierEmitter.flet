@@ -14,6 +14,7 @@
 // ABI and the manifest of `frog tier` (FletModuleTier.cs, ABI 2), so loading it is the same.
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Bytecode.FletEnum.{FletRecordDefinition, FletRecordFieldDefinition};
 import Host.Floats.{isNaN, isFiniteFloat};
 import Bytecode.OpCode.{opCodeName};
 
@@ -70,6 +71,47 @@ export fun scalarCandidate(module: BytecodeModule, id: Int): Bool {
     return result >= 1 && result <= 4;
 }
 
+/// The kind of a record whose fields are all Int, Float or Bool: 100 plus its id, for the JIT, which keeps such a
+/// record as its fields; 0 for any other type, or a name two records share.
+export fun recordKindOf(module: BytecodeModule, name: String?): Int {
+    if (name == null) {
+        return 0;
+    }
+    var found = -1;
+    for (k in 0..module.records.length) {
+        FletRecordDefinition definition = module.records[k];
+        if (definition.name == name) {
+            if (found >= 0) {
+                return 0;
+            }
+            found = k;
+        }
+    }
+    if (found < 0 || module.records[found].fields.length == 0 || module.records[found].fields.length > 8) {
+        return 0;
+    }
+    FletRecordDefinition record = module.records[found];
+    for (k in 0..record.fields.length) {
+        FletRecordFieldDefinition field = record.fields[k];
+        Int kind = kindOfTypeName(field.typeName);
+        if (kind < 1 || kind > 3) {
+            return 0;
+        }
+    }
+    return 100 + found;
+}
+
+/// The kinds of a record kind's fields, in order.
+export fun recordFieldKinds(module: BytecodeModule, kind: Int): List<Int> {
+    List<Int> kinds = [];
+    FletRecordDefinition record = module.records[kind - 100];
+    for (k in 0..record.fields.length) {
+        FletRecordFieldDefinition field = record.fields[k];
+        kinds.add(kindOfTypeName(field.typeName));
+    }
+    return kinds;
+}
+
 /// The abstract run of one function: per instruction, the stack and the locals' kinds on entry.
 export class TierFlow {
     var module: BytecodeModule;
@@ -83,6 +125,8 @@ export class TierFlow {
     var maxDepth: Int = 0;
     /// Per ip: 1 when a jump goes there (it needs a label).
     var targets: List<Int>;
+    /// Records of scalars as kinds of their own (100 + record id): the JIT takes them, the C writer does not.
+    var records: Bool = false;
 
     init(module: BytecodeModule, id: Int, states: List<List<Int>>, targets: List<Int>) {
         this.module = module;
@@ -146,6 +190,20 @@ export class TierFlow {
         return false;
     }
 
+    /// The kind of a declared type: a scalar's, or with `records` a record of scalars'.
+    fun kindOfType(name: String?): Int {
+        Int kind = kindOfTypeName(name);
+        if (kind == 0 && this.records) {
+            return recordKindOf(this.module, name);
+        }
+        return kind;
+    }
+
+    /// Whether a value of `kind` may go where `wanted` is declared: the same kind, or an Int for a Float.
+    fun fits(kind: Int, wanted: Int): Bool {
+        return kind == wanted || (kind == 2 && wanted == 3);
+    }
+
     /// Runs the function abstractly; false with a reason when it cannot be written. `writable` says which functions
     /// a call may go to.
     fun run(writable: List<Bool>): Bool {
@@ -156,7 +214,7 @@ export class TierFlow {
         List<Int> entry = [0];
         for (k in 0..this.localCount) {
             if (k < function.parameters.length) {
-                entry.add(kindOfTypeName(function.parameters[k].typeName));
+                entry.add(this.kindOfType(function.parameters[k].typeName));
             } else {
                 entry.add(0);
             }
@@ -164,7 +222,7 @@ export class TierFlow {
         if (!this.reach(function.entryPoint, entry)) {
             return false;
         }
-        Int returnKind = kindOfTypeName(function.returnTypeName);
+        Int returnKind = this.kindOfType(function.returnTypeName);
         while (this.work.length > 0) {
             Int ip = this.work[this.work.length - 1];
             this.work.removeAt(this.work.length - 1);
@@ -242,8 +300,8 @@ export class TierFlow {
             return this.next(ip + 1, this.push(state, top));
         }
         if (op == 15) {
-            // CopyValue: a scalar is its own copy.
-            if (depth < 1 || top < 1 || top > 3) {
+            // CopyValue: a scalar is its own copy, and so is a record (a value nothing changes in place).
+            if (depth < 1 || ((top < 1 || top > 3) && top < 100)) {
                 return this.refuse("a copy of a value that is not an Int, a Float or a Bool");
             }
             return this.next(ip + 1, state);
@@ -263,6 +321,12 @@ export class TierFlow {
             if (name is String text) {
                 if (text == "Any" || text == "Any?") {
                     return this.next(ip + 1, state);
+                }
+                if (top >= 100) {
+                    if (this.kindOfType(text) == top) {
+                        return this.next(ip + 1, state);
+                    }
+                    return this.refuse("a check of a record against ${text}");
                 }
                 Int kind = kindOfTypeName(text);
                 if (kind >= 1 && kind <= 3 && kind == top) {
@@ -365,13 +429,20 @@ export class TierFlow {
             }
             for (k in 0..operand2) {
                 Int argument = state[depth - operand2 + 1 + k];
-                Int parameter = kindOfTypeName(callee.parameters[k].typeName);
+                Int parameter = this.kindOfType(callee.parameters[k].typeName);
                 // An Int argument of a Float parameter is its Float, as enterFunction stores it.
                 if (argument != parameter && !(argument == 2 && parameter == 3)) {
                     return this.refuse("a call whose argument ${k} is not of its parameter's kind");
                 }
             }
-            return this.next(ip + 1, this.push(this.pop(state, operand2), kindOfTypeName(callee.returnTypeName)));
+            Int result = this.kindOfType(callee.returnTypeName);
+            if (result == 0) {
+                return this.refuse("a call to a function of another result");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, operand2), result));
+        }
+        if (this.records && op >= 70 && op <= 73) {
+            return this.recordStep(ip, op, operand, operand2, state);
         }
         if (op == 56) {
             // An Int returned as a Float is its Float, as returnFromFunction stores it.
@@ -384,6 +455,54 @@ export class TierFlow {
             return this.refuse("a call to the native ${module.nativeNames[operand]}");
         }
         return this.refuse("instruction ${opCodeName(op)}");
+    }
+
+    /// MakeRecord (record id, field count), CopyRecord (record id), GetRecordField and UpdateRecordField (field
+    /// index, record id) on records of scalars.
+    fun recordStep(ip: Int, op: Int, operand: Int, operand2: Int, state: List<Int>): Bool {
+        Int depth = state[0];
+        Int recordId = operand;
+        if (op == 72 || op == 73) {
+            recordId = operand2;
+        }
+        if (recordId < 0 || recordId >= this.module.records.length) {
+            return this.refuse("a record outside the module");
+        }
+        Int kind = 100 + recordId;
+        if (recordKindOf(this.module, this.module.records[recordId].name) != kind) {
+            return this.refuse("a record that is not made of Ints, Floats and Bools");
+        }
+        List<Int> fields = recordFieldKinds(this.module, kind);
+        if (op == 70) {
+            if (operand2 != fields.length || depth < operand2) {
+                return this.refuse("a record made of another number of fields");
+            }
+            for (k in 0..operand2) {
+                if (!this.fits(state[depth - operand2 + 1 + k], fields[k])) {
+                    return this.refuse("a record field of another kind");
+                }
+            }
+            return this.next(ip + 1, this.push(this.pop(state, operand2), kind));
+        }
+        if (op == 71) {
+            if (depth < 1 || state[depth] != kind) {
+                return this.refuse("a copy of another record");
+            }
+            return this.next(ip + 1, state);
+        }
+        if (operand < 0 || operand >= fields.length) {
+            return this.refuse("a record field outside the record");
+        }
+        if (op == 72) {
+            if (depth < 1 || state[depth] != kind) {
+                return this.refuse("a field read of another record");
+            }
+            return this.next(ip + 1, this.push(this.pop(state, 1), fields[operand]));
+        }
+        if (depth < 2 || state[depth - 1] != kind || !this.fits(state[depth], fields[operand])) {
+            return this.refuse("a field update of another record or kind");
+        }
+        return this.next(ip + 1, this.push(this.pop(state, 2), kind));
     }
 
     fun next(ip: Int, state: List<Int>): Bool {
