@@ -1,0 +1,3001 @@
+/*
+ * FletVm's copy-and-patch JIT (Host/JitTier.flet): turns the scalar functions of a module into x86-64 machine code in
+ * microseconds, by copying the machine code of precompiled stencils (fletvm_jit_stencils.h, written by
+ * Host/jit/stencils.py from clang's output) and patching their holes.
+ *
+ * Unlike a plain copy-and-patch tier, values do not go through a stack in memory: each stencil is a preserve_none
+ * function whose arguments are the registers (the "slots": 11 Int, 8 Float), so a value stays in its register from one
+ * stencil to the next, and a stencil exists for each combination of registers it reads and writes. This file is the
+ * compiler around them:
+ *
+ *   1. lowering: the stack code of a function, with the kind of every stack slot at every instruction (TierFlow's
+ *      abstract run, sent by JitTier.flet), becomes a three-address code over virtual registers; the stack is kept
+ *      symbolic inside a block, constants are folded, a comparison followed by JumpIfFalse becomes one branch;
+ *   2. liveness and linear-scan register allocation over the slots, with hints that coalesce moves (a two-address
+ *      operation's result takes its left operand's register when that one dies there, a call's arguments go to the
+ *      argument registers, a result to the return register);
+ *   3. selection: one stencil per operation in the common case (a constant operand picks the immediate or pool form,
+ *      a division by a constant the multiply-by-magic form); values live across a call are saved in the frame and
+ *      reloaded after it;
+ *   4. stitching: the stencils are copied in order, a trailing jump to the next stencil is dropped, `jcc next; jmp X`
+ *      becomes `j!cc X`, and the holes are patched (branch targets, immediates, the constant pool, callees).
+ *
+ * Semantics are the machine's (FletVirtualMachine.flet), as TierEmitter.flet's C has them: checked Int arithmetic,
+ * a division or remainder by zero fails, two Ints compare as doubles, Float equality holds for two NaNs. A failure
+ * (also a frame that does not fit the shadow stack) leaves through the bail stub, and the machine runs the call again.
+ *
+ * Frames live on a shadow stack of 1 MiB per thread, aligned on its size, whose first word holds the machine stack
+ * pointer the entry trampoline returns to on a bail. A call costs the machine stack 16 bytes (return address, saved
+ * frame register), and every frame is at least 64 bytes, so the machine stack needs at most 256 KiB.
+ */
+#if defined(_WIN32) && !defined(_CRT_SECURE_NO_WARNINGS)
+#define _CRT_SECURE_NO_WARNINGS /* getenv */
+#endif
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if !defined(__clang__)
+#error "fletvm_jit.c needs clang: the entry trampolines are called through sysv_abi."
+#endif
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#define FLETVM_JIT_API __declspec(dllexport)
+#define JIT_THREAD __declspec(thread)
+#else
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+#define FLETVM_JIT_API __attribute__((visibility("default")))
+#define JIT_THREAD __thread
+#endif
+
+typedef struct JitStencil {
+    uint32_t code_offset, code_length, data_offset, data_length, reloc_offset, reloc_count, flags;
+} JitStencil;
+
+typedef struct JitReloc {
+    uint32_t offset;
+    uint32_t hole;
+    uint32_t type;
+    int64_t addend;
+} JitReloc;
+
+#include "fletvm_jit_stencils.h"
+
+enum { HOLE_CONTINUE = 1, HOLE_TARGET, HOLE_FAIL, HOLE_CALLEE, HOLE_IMM, HOLE_POOLI, HOLE_POOLF, HOLE_DATA, HOLE_SHIFT };
+enum { R_64 = 1, R_PC32 = 2, R_PLT32 = 4, R_32 = 10, R_32S = 11, R_8 = 14 };
+
+#define NI FLETVM_JIT_INT_SLOTS
+#define NF FLETVM_JIT_FLOAT_SLOTS
+/* The scratch slots: never allocated; SA/XA always reserved, SB/XB only in a function that spills. */
+#define SA 9
+#define SB 8
+#define XA 7
+#define XB 6
+/* Where a JIT function returns its result. */
+#define RET_I 10
+#define RET_F 0
+/* A vreg nothing reads has no location. */
+#define LOC_NONE (-1000000)
+#define TARGET_NONE_IR (-2)
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Small growable arrays
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+#define VEC(T) struct { T *items; int count, capacity; }
+#define VEC_PUSH(v, value) \
+    do { \
+        if ((v).count == (v).capacity) { \
+            int grown = (v).capacity ? (v).capacity * 2 : 16; \
+            void *more = realloc((v).items, sizeof(*(v).items) * (size_t)grown); \
+            if (more == NULL) \
+                abort(); \
+            (v).items = more; \
+            (v).capacity = grown; \
+        } \
+        (v).items[(v).count++] = (value); \
+    } while (0)
+#define VEC_FREE(v) (free((v).items), (v).items = NULL, (v).count = (v).capacity = 0)
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * The program JitTier.flet sends: one record of ten Ints per reachable instruction.
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+enum { F_IP, F_OP, F_A, F_B, F_DEPTH, F_TOP, F_LEFT, F_EXTRA, F_FLAGS, F_STACK, RECORD };
+/* Kinds, as TierFlow has them. */
+enum { K_BOOL = 1, K_INT = 2, K_FLOAT = 3, K_NULL = 4 };
+/* Classes of a value: what register it needs. */
+enum { C_INT = 0, C_FLOAT = 1, C_NULL = 2 };
+
+typedef struct JitFunctionInput {
+    int id;
+    int param_count;
+    int param_kinds[32];
+    int return_kind;
+    int local_count;
+    int record_count;
+    const int64_t *records;
+} JitFunctionInput;
+
+static int class_of_kind(int kind) {
+    return kind == K_FLOAT ? C_FLOAT : kind == K_NULL ? C_NULL : C_INT;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Three-address code
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+enum { O_VREG, O_INT, O_FLOAT, O_NULL };
+
+typedef struct Opnd {
+    uint8_t kind;
+    int vreg;
+    int64_t i;
+    double f;
+} Opnd;
+
+enum {
+    IR_MOV, IR_ADD, IR_SUB, IR_MUL, IR_DIV, IR_REM, IR_NEG, IR_NOT, IR_BOOL,
+    IR_FADD, IR_FSUB, IR_FMUL, IR_FDIV, IR_FNEG, IR_I2F,
+    IR_CMP, IR_JMP, IR_BR, IR_BRZ, IR_CHECKNZ, IR_CALL, IR_RET, IR_BAIL, IR_NOP
+};
+/* Comparison codes, and how the operands compare: two Ints as doubles, two Ints exactly (equality), two Floats, two
+ * Ints exactly in order (narrow_compares proved it gives the same answer as doubles). */
+enum { CC_LT, CC_LE, CC_GT, CC_GE, CC_EQ, CC_NE };
+enum { CMP_II_D, CMP_II, CMP_FF, CMP_II_X };
+
+typedef struct Ir {
+    uint8_t op, cc, cmp;
+    int dst;
+    Opnd a, b;
+    int target;
+    int callee;
+    int arg_start, arg_count;
+    int call_index;
+} Ir;
+
+typedef struct Block {
+    int first_ir, end_ir;
+    int ip;
+    int succ[2], succ_count;
+    uint64_t *live_in, *live_out, *use, *def;
+} Block;
+
+typedef struct Function Function;
+
+typedef struct Unit Unit;
+
+typedef struct Inst {
+    uint16_t stencil;
+    int8_t pool_kind; /* 0 none, 1 Int, 2 Float */
+    int8_t elide;     /* a jump to the instruction right after it: no code */
+    int target;       /* a block of the function, -1 the bail stub, -2 none */
+    int callee;       /* a function index of the unit, -1 none */
+    int64_t imm;
+    int64_t pool_bits;
+    int shift;
+} Inst;
+
+struct Function {
+    JitFunctionInput in;
+    VEC(Ir) ir;
+    VEC(Opnd) args;
+    VEC(Block) blocks;
+    /* Per vreg: its class, its location (a slot, or -1 - spill index), a register hint, the vreg it would share a
+     * register with, and its interval. */
+    VEC(uint8_t) vclass;
+    int *loc, *hint, *hint_vreg, *start, *end, *save_slot;
+    int vreg_count;
+    int spill_count;
+    int has_spills;
+    int frame_size;
+    /* Per local and class: its vreg (-1 until used); per stack depth and class at block entries. */
+    int *local_vreg;
+    int *stack_vreg;
+    int max_depth;
+    /* Per call: the vregs live after it (bitset of the function's vregs). */
+    VEC(uint64_t *) call_live;
+    VEC(Inst) insts;
+    int *block_inst; /* first instruction of each block */
+    int entry_offset;
+    int failed;
+};
+
+struct Unit {
+    unsigned char *memory;
+    size_t size;
+    int function_count;
+    /* Per module function id: the unit's function index, or -1. */
+    int *index_of_id;
+    int id_count;
+    Function *functions;
+    unsigned char **entry;
+    unsigned char *enter_i, *enter_f;
+    const double *floats;
+    int64_t float_count;
+    int64_t compile_micros;
+    int64_t code_bytes;
+    int refused;
+};
+
+static int words(int bits) {
+    return (bits + 63) / 64;
+}
+
+static int new_vreg(Function *fn, int cls) {
+    VEC_PUSH(fn->vclass, (uint8_t)cls);
+    return fn->vclass.count - 1;
+}
+
+static Opnd vreg_opnd(int vreg) {
+    Opnd o;
+    memset(&o, 0, sizeof o);
+    o.kind = O_VREG;
+    o.vreg = vreg;
+    return o;
+}
+
+static Opnd int_opnd(int64_t value) {
+    Opnd o;
+    memset(&o, 0, sizeof o);
+    o.kind = O_INT;
+    o.vreg = -1;
+    o.i = value;
+    return o;
+}
+
+static Opnd float_opnd(double value) {
+    Opnd o;
+    memset(&o, 0, sizeof o);
+    o.kind = O_FLOAT;
+    o.vreg = -1;
+    o.f = value;
+    return o;
+}
+
+static Opnd null_opnd(void) {
+    Opnd o;
+    memset(&o, 0, sizeof o);
+    o.kind = O_NULL;
+    o.vreg = -1;
+    return o;
+}
+
+static int opnd_class(Function *fn, Opnd o) {
+    if (o.kind == O_VREG)
+        return fn->vclass.items[o.vreg];
+    return o.kind == O_FLOAT ? C_FLOAT : o.kind == O_NULL ? C_NULL : C_INT;
+}
+
+static Ir *emit(Function *fn, int op) {
+    Ir ir;
+    memset(&ir, 0, sizeof ir);
+    ir.op = (uint8_t)op;
+    ir.dst = -1;
+    ir.target = -2;
+    ir.callee = -1;
+    ir.a = null_opnd();
+    ir.b = null_opnd();
+    VEC_PUSH(fn->ir, ir);
+    return &fn->ir.items[fn->ir.count - 1];
+}
+
+static int local_vreg(Function *fn, int local, int cls) {
+    int *slot = &fn->local_vreg[local * 2 + cls];
+    if (*slot < 0)
+        *slot = new_vreg(fn, cls);
+    return *slot;
+}
+
+static int stack_vreg(Function *fn, int depth, int cls) {
+    int *slot = &fn->stack_vreg[depth * 2 + cls];
+    if (*slot < 0)
+        *slot = new_vreg(fn, cls);
+    return *slot;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Lowering
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+typedef struct Lowering {
+    Function *fn;
+    Opnd stack[64];
+    int depth;
+    int *block_of_ip; /* ip - min_ip -> block, -1 */
+    int min_ip, ip_span;
+    int block;
+} Lowering;
+
+static int block_at(Lowering *lw, int64_t ip) {
+    if (ip < lw->min_ip || ip >= lw->min_ip + lw->ip_span)
+        return -1;
+    return lw->block_of_ip[ip - lw->min_ip];
+}
+
+static void push(Lowering *lw, Opnd o) {
+    if (lw->depth >= 64) {
+        lw->fn->failed = 1;
+        return;
+    }
+    lw->stack[lw->depth++] = o;
+}
+
+static Opnd pop(Lowering *lw) {
+    if (lw->depth <= 0) {
+        lw->fn->failed = 1;
+        return null_opnd();
+    }
+    return lw->stack[--lw->depth];
+}
+
+static int mov_into(Function *fn, int dst, Opnd src) {
+    Ir *ir = emit(fn, IR_MOV);
+    ir->dst = dst;
+    ir->a = src;
+    return dst;
+}
+
+/* An Int operand as a Float one: a constant is converted here, a vreg by an i2f. */
+static Opnd to_float(Function *fn, Opnd o) {
+    if (o.kind == O_INT)
+        return float_opnd((double)o.i);
+    if (o.kind == O_VREG && fn->vclass.items[o.vreg] == C_INT) {
+        int t = new_vreg(fn, C_FLOAT);
+        Ir *ir = emit(fn, IR_I2F);
+        ir->dst = t;
+        ir->a = o;
+        return vreg_opnd(t);
+    }
+    return o;
+}
+
+/* Gives the stack entries that read vreg `v` a copy of their own, before `v` is written. */
+static void detach(Lowering *lw, int v) {
+    int copy = -1;
+    for (int k = 0; k < lw->depth; k++) {
+        if (lw->stack[k].kind == O_VREG && lw->stack[k].vreg == v) {
+            if (copy < 0)
+                copy = mov_into(lw->fn, new_vreg(lw->fn, lw->fn->vclass.items[v]), vreg_opnd(v));
+            lw->stack[k] = vreg_opnd(copy);
+        }
+    }
+}
+
+/*
+ * Moves the stack into the canonical vregs of the block entries (one per depth and class), as a parallel move. The
+ * operands in `keep` (a branch's condition) that a move would overwrite are copied first.
+ */
+static void materialize(Lowering *lw, Opnd *keep, int keep_count) {
+    Function *fn = lw->fn;
+    int dst[64];
+    Opnd src[64];
+    int n = 0;
+    for (int k = 0; k < lw->depth; k++) {
+        Opnd o = lw->stack[k];
+        int cls = opnd_class(fn, o);
+        if (cls == C_NULL)
+            continue;
+        int d = stack_vreg(fn, k, cls);
+        if (o.kind == O_VREG && o.vreg == d)
+            continue;
+        dst[n] = d;
+        src[n] = o;
+        n++;
+    }
+    for (int j = 0; j < keep_count; j++) {
+        if (keep[j].kind != O_VREG)
+            continue;
+        for (int k = 0; k < n; k++) {
+            if (dst[k] == keep[j].vreg) {
+                keep[j] = vreg_opnd(mov_into(fn, new_vreg(fn, fn->vclass.items[keep[j].vreg]), keep[j]));
+                break;
+            }
+        }
+    }
+    int done[64] = {0};
+    int left = n;
+    while (left > 0) {
+        int progressed = 0;
+        for (int k = 0; k < n; k++) {
+            if (done[k])
+                continue;
+            int blocked = 0;
+            for (int j = 0; j < n; j++) {
+                if (!done[j] && j != k && src[j].kind == O_VREG && src[j].vreg == dst[k]) {
+                    blocked = 1;
+                    break;
+                }
+            }
+            if (blocked)
+                continue;
+            mov_into(fn, dst[k], src[k]);
+            done[k] = 1;
+            left--;
+            progressed = 1;
+        }
+        if (!progressed) {
+            /* A cycle: copy one source aside. */
+            for (int k = 0; k < n; k++) {
+                if (!done[k] && src[k].kind == O_VREG) {
+                    int saved = mov_into(fn, new_vreg(fn, fn->vclass.items[src[k].vreg]), src[k]);
+                    int old = src[k].vreg;
+                    for (int j = 0; j < n; j++)
+                        if (!done[j] && src[j].kind == O_VREG && src[j].vreg == old)
+                            src[j] = vreg_opnd(saved);
+                    break;
+                }
+            }
+        }
+    }
+    for (int k = 0; k < lw->depth; k++) {
+        int cls = opnd_class(fn, lw->stack[k]);
+        if (cls != C_NULL)
+            lw->stack[k] = vreg_opnd(stack_vreg(fn, k, cls));
+    }
+}
+
+static int fits32(int64_t v) {
+    return v >= INT32_MIN && v <= INT32_MAX;
+}
+
+static int compare_doubles(int cc, double x, double y) {
+    switch (cc) {
+    case CC_LT: return x < y;
+    case CC_LE: return x <= y;
+    case CC_GT: return x > y;
+    case CC_GE: return x >= y;
+    case CC_EQ: return x == y || (x != x && y != y);
+    default: return !(x == y || (x != x && y != y));
+    }
+}
+
+static int swap_cc(int cc) {
+    switch (cc) {
+    case CC_LT: return CC_GT;
+    case CC_LE: return CC_GE;
+    case CC_GT: return CC_LT;
+    case CC_GE: return CC_LE;
+    default: return cc;
+    }
+}
+
+/* Folds two Int constants: 1 with the result, 0 when the machine would fail (left to the code at run time). */
+static int fold_int(int op, int64_t x, int64_t y, int64_t *out) {
+    switch (op) {
+    case IR_ADD: return !__builtin_add_overflow(x, y, out);
+    case IR_SUB: return !__builtin_sub_overflow(x, y, out);
+    case IR_MUL: return !__builtin_mul_overflow(x, y, out);
+    case IR_DIV:
+        if (y == 0 || (x == INT64_MIN && y == -1))
+            return 0;
+        *out = x / y;
+        return 1;
+    case IR_REM:
+        if (y == 0 || (x == INT64_MIN && y == -1))
+            return 0;
+        *out = x % y;
+        return 1;
+    }
+    return 0;
+}
+
+static void lower_arith(Lowering *lw, int bop, int left_kind, int top_kind) {
+    Function *fn = lw->fn;
+    Opnd b = pop(lw);
+    Opnd a = pop(lw);
+    static const int int_ops[] = {IR_ADD, IR_SUB, IR_MUL, IR_DIV, IR_REM};
+    static const int float_ops[] = {IR_FADD, IR_FSUB, IR_FMUL, IR_FDIV, -1};
+    if (left_kind == K_INT && top_kind == K_INT) {
+        int op = int_ops[bop];
+        int64_t folded;
+        if (a.kind == O_INT && b.kind == O_INT && fold_int(op, a.i, b.i, &folded)) {
+            push(lw, int_opnd(folded));
+            return;
+        }
+        int t = new_vreg(fn, C_INT);
+        Ir *ir = emit(fn, op);
+        ir->dst = t;
+        ir->a = a;
+        ir->b = b;
+        push(lw, vreg_opnd(t));
+        return;
+    }
+    if (float_ops[bop] < 0) {
+        fn->failed = 1;
+        return;
+    }
+    a = to_float(fn, a);
+    b = to_float(fn, b);
+    if (a.kind == O_FLOAT && b.kind == O_FLOAT && !(bop == 3 && b.f == 0.0)) {
+        double x = a.f, y = b.f;
+        push(lw, float_opnd(bop == 0 ? x + y : bop == 1 ? x - y : bop == 2 ? x * y : x / y));
+        return;
+    }
+    int t = new_vreg(fn, C_FLOAT);
+    Ir *ir = emit(fn, float_ops[bop]);
+    ir->dst = t;
+    ir->a = a;
+    ir->b = b;
+    push(lw, vreg_opnd(t));
+}
+
+/*
+ * A comparison (op 24..29). When `fuse` is set, the next instruction is a JumpIfFalse to block `target`: the branch is
+ * emitted here (after the stack moves of the block's end) and 1 is answered.
+ */
+static int lower_compare(Lowering *lw, int op, int left_kind, int top_kind, int fuse, int target) {
+    Function *fn = lw->fn;
+    Opnd b = pop(lw);
+    Opnd a = pop(lw);
+    int cc = op == 24 ? CC_EQ : op == 25 ? CC_NE : op == 26 ? CC_LT : op == 27 ? CC_LE : op == 28 ? CC_GT : CC_GE;
+    int cmp;
+    if (cc == CC_EQ || cc == CC_NE) {
+        int fl = left_kind == K_FLOAT || top_kind == K_FLOAT;
+        int any_bool = left_kind == K_BOOL || top_kind == K_BOOL;
+        if (fl && !any_bool) {
+            cmp = CMP_FF;
+        } else if (!fl && left_kind == top_kind) {
+            cmp = CMP_II;
+        } else {
+            /* Values of two kinds are never equal. */
+            Opnd result = int_opnd(cc == CC_NE);
+            if (fuse) {
+                materialize(lw, NULL, 0);
+                if (!result.i) {
+                    Ir *ir = emit(fn, IR_JMP);
+                    ir->target = target;
+                }
+                return 1;
+            }
+            push(lw, result);
+            return 0;
+        }
+    } else {
+        cmp = left_kind == K_INT && top_kind == K_INT ? CMP_II_D : CMP_FF;
+    }
+    if (cmp == CMP_FF) {
+        a = to_float(fn, a);
+        b = to_float(fn, b);
+    }
+    /* Both constant: folded. */
+    if (a.kind != O_VREG && b.kind != O_VREG) {
+        int truth;
+        if (cmp == CMP_II)
+            truth = cc == CC_EQ ? a.i == b.i : a.i != b.i;
+        else if (cmp == CMP_II_D)
+            truth = compare_doubles(cc, (double)a.i, (double)b.i);
+        else
+            truth = compare_doubles(cc, a.f, b.f);
+        if (fuse) {
+            materialize(lw, NULL, 0);
+            if (!truth) {
+                Ir *ir = emit(fn, IR_JMP);
+                ir->target = target;
+            }
+            return 1;
+        }
+        push(lw, int_opnd(truth));
+        return 0;
+    }
+    /* A constant on the left goes right. */
+    if (a.kind != O_VREG) {
+        Opnd t = a;
+        a = b;
+        b = t;
+        cc = swap_cc(cc);
+    }
+    if (fuse) {
+        Opnd keep[2] = {a, b};
+        materialize(lw, keep, 2);
+        Ir *ir = emit(fn, IR_BR);
+        ir->cc = (uint8_t)cc;
+        ir->cmp = (uint8_t)cmp;
+        ir->a = keep[0];
+        ir->b = keep[1];
+        ir->target = target;
+        return 1;
+    }
+    int t = new_vreg(fn, C_INT);
+    Ir *ir = emit(fn, IR_CMP);
+    ir->cc = (uint8_t)cc;
+    ir->cmp = (uint8_t)cmp;
+    ir->dst = t;
+    ir->a = a;
+    ir->b = b;
+    push(lw, vreg_opnd(t));
+    return 0;
+}
+
+static int record_is_leader(const int64_t *r) {
+    return (r[F_FLAGS] & 1) != 0;
+}
+
+static int ends_block(int op) {
+    return op == 31 || op == 32 || op == 56;
+}
+
+static Function *find_function(Unit *unit, int64_t id) {
+    if (id < 0 || id >= unit->id_count || unit->index_of_id[id] < 0)
+        return NULL;
+    return &unit->functions[unit->index_of_id[id]];
+}
+
+/* The successors of every block, from its last instructions (NOPs skipped): a block ends in a jump, a return, a bail, a
+ * conditional branch (then it falls through too), a conditional branch then a jump (jump threading makes those), or
+ * falls into the next block. */
+static void compute_succ(Function *fn) {
+    int block_count = fn->blocks.count;
+    for (int b = 0; b < block_count; b++) {
+        Block *block = &fn->blocks.items[b];
+        block->succ_count = 0;
+        int falls = 1;
+        int last = -1, before = -1;
+        for (int i = block->end_ir - 1; i >= block->first_ir; i--) {
+            if (fn->ir.items[i].op == IR_NOP)
+                continue;
+            if (last < 0) {
+                last = i;
+            } else {
+                before = i;
+                break;
+            }
+        }
+        if (last >= 0) {
+            Ir *ir = &fn->ir.items[last];
+            if (ir->op == IR_JMP) {
+                Ir *br = before >= 0 ? &fn->ir.items[before] : NULL;
+                if (br != NULL && (br->op == IR_BR || br->op == IR_BRZ))
+                    block->succ[block->succ_count++] = br->target;
+                if (block->succ_count == 0 || block->succ[0] != ir->target)
+                    block->succ[block->succ_count++] = ir->target;
+                falls = 0;
+            } else if (ir->op == IR_BR || ir->op == IR_BRZ) {
+                block->succ[block->succ_count++] = ir->target;
+            } else if (ir->op == IR_RET || ir->op == IR_BAIL) {
+                falls = 0;
+            }
+        }
+        if (falls && b + 1 < block_count && (block->succ_count == 0 || block->succ[0] != b + 1))
+            block->succ[block->succ_count++] = b + 1;
+        for (int k = 0; k < block->succ_count; k++)
+            if (block->succ[k] < 0 || block->succ[k] >= block_count)
+                fn->failed = 1;
+    }
+}
+
+static void lower_function(Unit *unit, Function *fn) {
+    JitFunctionInput *in = &fn->in;
+    int n = in->record_count;
+    const int64_t *rec = in->records;
+    if (n == 0) {
+        fn->failed = 1;
+        return;
+    }
+    Lowering lw;
+    memset(&lw, 0, sizeof lw);
+    lw.fn = fn;
+    int64_t min_ip = rec[F_IP], max_ip = rec[F_IP];
+    for (int k = 0; k < n; k++) {
+        int64_t ip = rec[k * RECORD + F_IP];
+        if (ip < min_ip)
+            min_ip = ip;
+        if (ip > max_ip)
+            max_ip = ip;
+        if (rec[k * RECORD + F_DEPTH] > 31 || rec[k * RECORD + F_DEPTH] < 0)
+            fn->failed = 1;
+    }
+    if (fn->failed || max_ip - min_ip > 1000000)
+        return;
+    lw.min_ip = (int)min_ip;
+    lw.ip_span = (int)(max_ip - min_ip + 1);
+    lw.block_of_ip = (int *)malloc(sizeof(int) * (size_t)lw.ip_span);
+    for (int k = 0; k < lw.ip_span; k++)
+        lw.block_of_ip[k] = -1;
+    fn->local_vreg = (int *)malloc(sizeof(int) * (size_t)(in->local_count * 2 + 2));
+    for (int k = 0; k < in->local_count * 2 + 2; k++)
+        fn->local_vreg[k] = -1;
+    fn->stack_vreg = (int *)malloc(sizeof(int) * 64 * 2);
+    for (int k = 0; k < 128; k++)
+        fn->stack_vreg[k] = -1;
+
+    /* Blocks: a record starts one when a jump goes there, when it is the first, or when the one before ended one or
+     * is not the instruction just before it. */
+    int *first_record = (int *)malloc(sizeof(int) * (size_t)(n + 1));
+    int block_count = 0;
+    for (int k = 0; k < n; k++) {
+        const int64_t *r = rec + k * RECORD;
+        int leader = k == 0 || record_is_leader(r) || ends_block((int)rec[(k - 1) * RECORD + F_OP]) ||
+            rec[(k - 1) * RECORD + F_IP] != r[F_IP] - 1;
+        if (leader) {
+            first_record[block_count++] = k;
+            lw.block_of_ip[r[F_IP] - lw.min_ip] = block_count - 1;
+        }
+    }
+    first_record[block_count] = n;
+    /* The entry must be the first block: the function's entry point is its lowest reachable ip only when the
+     * compiler put it first, which JitTier.flet checks. */
+    for (int b = 0; b < block_count; b++) {
+        Block block;
+        memset(&block, 0, sizeof block);
+        block.ip = (int)rec[first_record[b] * RECORD + F_IP];
+        VEC_PUSH(fn->blocks, block);
+    }
+
+    /* Parameters arrive as locals 0..param_count-1. */
+    for (int p = 0; p < in->param_count; p++)
+        local_vreg(fn, p, class_of_kind(in->param_kinds[p]));
+
+    for (int b = 0; b < block_count && !fn->failed; b++) {
+        Block *block = &fn->blocks.items[b];
+        block->first_ir = fn->ir.count;
+        lw.block = b;
+        const int64_t *head = rec + first_record[b] * RECORD;
+        lw.depth = (int)head[F_DEPTH];
+        for (int k = 0; k < lw.depth; k++) {
+            int cls = (int)((head[F_STACK] >> (2 * k)) & 3);
+            lw.stack[k] = cls == C_NULL ? null_opnd() : vreg_opnd(stack_vreg(fn, k, cls));
+        }
+        int terminated = 0;
+        for (int k = first_record[b]; k < first_record[b + 1] && !fn->failed; k++) {
+            const int64_t *r = rec + k * RECORD;
+            int op = (int)r[F_OP];
+            int64_t a = r[F_A], bb = r[F_B], extra = r[F_EXTRA];
+            int top = (int)r[F_TOP], left = (int)r[F_LEFT];
+            const int64_t *next = k + 1 < first_record[b + 1] ? rec + (k + 1) * RECORD : NULL;
+            switch (op) {
+            case 0: /* LoadConstant: a = kind, extra = the value (an Int, a Bool, or a Float's index in the floats) */
+                if (a == K_FLOAT) {
+                    if (extra < 0 || extra >= unit->float_count) {
+                        fn->failed = 1;
+                        break;
+                    }
+                    push(&lw, float_opnd(unit->floats[extra]));
+                } else if (a == K_NULL) {
+                    push(&lw, null_opnd());
+                } else {
+                    push(&lw, int_opnd(a == K_BOOL ? extra != 0 : extra));
+                }
+                break;
+            case 3: { /* LoadLocal: extra = the local's kind */
+                int cls = class_of_kind((int)extra);
+                if (a < 0 || a >= in->local_count || cls == C_NULL) {
+                    fn->failed = 1;
+                    break;
+                }
+                push(&lw, vreg_opnd(local_vreg(fn, (int)a, cls)));
+                break;
+            }
+            case 4: { /* StoreLocal */
+                Opnd v = pop(&lw);
+                int cls = opnd_class(fn, v);
+                if (a < 0 || a >= in->local_count || cls == C_NULL) {
+                    fn->failed = 1;
+                    break;
+                }
+                int dst = local_vreg(fn, (int)a, cls);
+                detach(&lw, dst);
+                /* The value just computed into a temporary nobody else reads: computed into the local instead. */
+                Ir *last = fn->ir.count > block->first_ir ? &fn->ir.items[fn->ir.count - 1] : NULL;
+                int shared = 0;
+                for (int j = 0; j < lw.depth; j++)
+                    if (lw.stack[j].kind == O_VREG && v.kind == O_VREG && lw.stack[j].vreg == v.vreg)
+                        shared = 1;
+                if (v.kind == O_VREG && last != NULL && last->dst == v.vreg && !shared && last->op != IR_CALL &&
+                    v.vreg != dst) {
+                    int is_local = 0;
+                    for (int j = 0; j < in->local_count * 2; j++)
+                        if (fn->local_vreg[j] == v.vreg)
+                            is_local = 1;
+                    for (int j = 0; j < 128; j++)
+                        if (fn->stack_vreg[j] == v.vreg)
+                            is_local = 1;
+                    if (!is_local) {
+                        last->dst = dst;
+                        break;
+                    }
+                }
+                mov_into(fn, dst, v);
+                break;
+            }
+            case 13:
+            case 80: /* CheckType, CastType: extra = the kind checked; a Float check of an Int converts it */
+                if (extra == K_FLOAT && top == K_INT) {
+                    Opnd v = pop(&lw);
+                    push(&lw, to_float(fn, v));
+                }
+                break;
+            case 15: /* CopyValue: a scalar is its own copy */
+                break;
+            case 16: { /* Duplicate */
+                if (lw.depth < 1) {
+                    fn->failed = 1;
+                    break;
+                }
+                push(&lw, lw.stack[lw.depth - 1]);
+                break;
+            }
+            case 17: case 18: case 19: case 20: case 21:
+                lower_arith(&lw, op - 17, left, top);
+                break;
+            case 22: { /* Negate */
+                Opnd v = pop(&lw);
+                if (top == K_FLOAT) {
+                    if (v.kind == O_FLOAT) {
+                        push(&lw, float_opnd(-v.f));
+                        break;
+                    }
+                    int t = new_vreg(fn, C_FLOAT);
+                    Ir *ir = emit(fn, IR_FNEG);
+                    ir->dst = t;
+                    ir->a = v;
+                    push(&lw, vreg_opnd(t));
+                } else {
+                    if (v.kind == O_INT && v.i != INT64_MIN) {
+                        push(&lw, int_opnd(-v.i));
+                        break;
+                    }
+                    int t = new_vreg(fn, C_INT);
+                    Ir *ir = emit(fn, IR_NEG);
+                    ir->dst = t;
+                    ir->a = v;
+                    push(&lw, vreg_opnd(t));
+                }
+                break;
+            }
+            case 23: /* Not */
+            case 30: { /* ToBoolean */
+                if (op == 23 && next != NULL && next[F_OP] == 32 && !record_is_leader(next)) {
+                    /* `!x` then JumpIfFalse: jump when x is not 0. */
+                    Opnd v = pop(&lw);
+                    int target = block_at(&lw, next[F_A]);
+                    if (v.kind == O_INT) {
+                        materialize(&lw, NULL, 0);
+                        if (v.i != 0) {
+                            Ir *ir = emit(fn, IR_JMP);
+                            ir->target = target;
+                        }
+                    } else {
+                        Opnd keep[1] = {v};
+                        materialize(&lw, keep, 1);
+                        Ir *ir = emit(fn, IR_BR);
+                        ir->cc = CC_EQ;
+                        ir->cmp = CMP_II;
+                        ir->a = keep[0];
+                        ir->b = int_opnd(0);
+                        ir->target = target;
+                    }
+                    k++;
+                    terminated = 1;
+                    break;
+                }
+                Opnd v = pop(&lw);
+                if (v.kind == O_INT) {
+                    push(&lw, int_opnd(op == 23 ? v.i == 0 : v.i != 0));
+                    break;
+                }
+                int t = new_vreg(fn, C_INT);
+                Ir *ir = emit(fn, op == 23 ? IR_NOT : IR_BOOL);
+                ir->dst = t;
+                ir->a = v;
+                push(&lw, vreg_opnd(t));
+                break;
+            }
+            case 24: case 25: case 26: case 27: case 28: case 29: {
+                int fuse = next != NULL && next[F_OP] == 32 && !record_is_leader(next);
+                int target = fuse ? block_at(&lw, next[F_A]) : -1;
+                if (lower_compare(&lw, op, left, top, fuse, target)) {
+                    k++;
+                    terminated = 1;
+                }
+                break;
+            }
+            case 31: { /* Jump */
+                materialize(&lw, NULL, 0);
+                int target = block_at(&lw, a);
+                if (target < 0)
+                    fn->failed = 1;
+                if (target != b + 1) {
+                    Ir *ir = emit(fn, IR_JMP);
+                    ir->target = target;
+                }
+                terminated = 1;
+                break;
+            }
+            case 32: { /* JumpIfFalse */
+                Opnd v = pop(&lw);
+                int target = block_at(&lw, a);
+                if (target < 0) {
+                    fn->failed = 1;
+                    break;
+                }
+                if (v.kind == O_INT) {
+                    materialize(&lw, NULL, 0);
+                    if (v.i == 0) {
+                        Ir *ir = emit(fn, IR_JMP);
+                        ir->target = target;
+                    }
+                } else {
+                    Opnd keep[1] = {v};
+                    materialize(&lw, keep, 1);
+                    Ir *ir = emit(fn, IR_BRZ);
+                    ir->a = keep[0];
+                    ir->target = target;
+                }
+                terminated = 1;
+                break;
+            }
+            case 33: { /* CallFlet: a = callee id, b = argument count */
+                Function *callee = find_function(unit, a);
+                if (callee == NULL || bb != callee->in.param_count || bb > lw.depth) {
+                    fn->failed = 1;
+                    break;
+                }
+                Opnd argv[32];
+                for (int j = (int)bb - 1; j >= 0; j--)
+                    argv[j] = pop(&lw);
+                int arg_start = fn->args.count;
+                for (int j = 0; j < bb; j++) {
+                    Opnd o = argv[j];
+                    if (callee->in.param_kinds[j] == K_FLOAT)
+                        o = to_float(fn, o);
+                    VEC_PUSH(fn->args, o);
+                }
+                int rk = callee->in.return_kind;
+                Ir *ir = emit(fn, IR_CALL);
+                ir->callee = unit->index_of_id[a];
+                ir->arg_start = arg_start;
+                ir->arg_count = (int)bb;
+                if (rk == K_NULL) {
+                    push(&lw, null_opnd());
+                } else {
+                    int t = new_vreg(fn, class_of_kind(rk));
+                    ir->dst = t;
+                    push(&lw, vreg_opnd(t));
+                }
+                break;
+            }
+            case 49: { /* CheckRangeStep: a step of 0 fails */
+                Opnd v = lw.depth > 0 ? lw.stack[lw.depth - 1] : null_opnd();
+                if (v.kind == O_INT) {
+                    if (v.i == 0)
+                        emit(fn, IR_BAIL);
+                } else {
+                    Ir *ir = emit(fn, IR_CHECKNZ);
+                    ir->a = v;
+                }
+                break;
+            }
+            case 56: { /* Return */
+                Opnd v = pop(&lw);
+                if (in->return_kind == K_FLOAT)
+                    v = to_float(fn, v);
+                Ir *ir = emit(fn, IR_RET);
+                ir->a = in->return_kind == K_NULL ? null_opnd() : v;
+                terminated = 1;
+                break;
+            }
+            case 57: /* Pop */
+                pop(&lw);
+                break;
+            default:
+                fn->failed = 1;
+                break;
+            }
+            if (terminated)
+                break;
+        }
+        if (!terminated && !fn->failed) {
+            /* Falls into the next block. */
+            materialize(&lw, NULL, 0);
+            if (b + 1 >= block_count)
+                fn->failed = 1;
+        }
+        block = &fn->blocks.items[b];
+        block->end_ir = fn->ir.count;
+    }
+    if (!fn->failed)
+        compute_succ(fn);
+    free(first_record);
+    free(lw.block_of_ip);
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Liveness and register allocation
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+static void bit_set(uint64_t *set, int k) {
+    set[k >> 6] |= 1ULL << (k & 63);
+}
+
+static void bit_clear(uint64_t *set, int k) {
+    set[k >> 6] &= ~(1ULL << (k & 63));
+}
+
+static int bit_has(const uint64_t *set, int k) {
+    return (int)((set[k >> 6] >> (k & 63)) & 1);
+}
+
+/* Calls `visit(fn, vreg, context)` for every vreg instruction `ir` reads. */
+#define FOR_USES(fn, ir, v, BODY) \
+    do { \
+        if ((ir)->a.kind == O_VREG) { int v = (ir)->a.vreg; BODY; } \
+        if ((ir)->b.kind == O_VREG) { int v = (ir)->b.vreg; BODY; } \
+        if ((ir)->op == IR_CALL) \
+            for (int u_ = 0; u_ < (ir)->arg_count; u_++) \
+                if ((fn)->args.items[(ir)->arg_start + u_].kind == O_VREG) { \
+                    int v = (fn)->args.items[(ir)->arg_start + u_].vreg; BODY; \
+                } \
+    } while (0)
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Simplification: constant and copy propagation, folding, jump threading, dead code
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+static void block_liveness(Function *fn);
+static void free_block_sets(Function *fn);
+
+static int pure_op(int op) {
+    return op == IR_MOV || op == IR_CMP || op == IR_NOT || op == IR_BOOL || op == IR_I2F || op == IR_FADD ||
+           op == IR_FSUB || op == IR_FMUL || op == IR_FNEG;
+}
+
+static void make_nop(Ir *ir) {
+    ir->op = IR_NOP;
+    ir->dst = -1;
+    ir->a = null_opnd();
+    ir->b = null_opnd();
+}
+
+static void make_mov_int(Ir *ir, int64_t value) {
+    ir->op = IR_MOV;
+    ir->a = int_opnd(value);
+    ir->b = null_opnd();
+}
+
+static int int_truth(int cmp, int cc, int64_t x, int64_t y) {
+    if (cmp == CMP_II)
+        return cc == CC_EQ ? x == y : x != y;
+    return compare_doubles(cc, (double)x, (double)y);
+}
+
+/* Folds an instruction whose operands are Int constants: 1 when it changed. */
+static int fold_ir(Ir *ir) {
+    Opnd a = ir->a, b = ir->b;
+    int64_t out;
+    if (ir->op == IR_SUB && a.kind == O_INT && a.i == 0 && b.kind == O_VREG) {
+        /* 0 - x is -x: both fail for the smallest Int. */
+        ir->op = IR_NEG;
+        ir->a = b;
+        ir->b = null_opnd();
+        return 1;
+    }
+    switch (ir->op) {
+    case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_REM:
+        if (a.kind == O_INT && b.kind == O_INT && fold_int(ir->op, a.i, b.i, &out)) {
+            make_mov_int(ir, out);
+            return 1;
+        }
+        return 0;
+    case IR_NEG:
+        if (a.kind == O_INT && a.i != INT64_MIN) {
+            make_mov_int(ir, -a.i);
+            return 1;
+        }
+        return 0;
+    case IR_NOT: case IR_BOOL:
+        if (a.kind == O_INT) {
+            make_mov_int(ir, ir->op == IR_NOT ? a.i == 0 : a.i != 0);
+            return 1;
+        }
+        return 0;
+    case IR_CMP:
+        if (ir->cmp != CMP_FF && a.kind == O_INT && b.kind == O_INT) {
+            make_mov_int(ir, int_truth(ir->cmp, ir->cc, a.i, b.i));
+            return 1;
+        }
+        return 0;
+    case IR_BR:
+        if (ir->cmp != CMP_FF && a.kind == O_INT && b.kind == O_INT) {
+            /* Jumps when the condition is false. */
+            if (int_truth(ir->cmp, ir->cc, a.i, b.i))
+                make_nop(ir);
+            else
+                ir->op = IR_JMP;
+            return 1;
+        }
+        return 0;
+    case IR_BRZ:
+        if (a.kind == O_INT) {
+            if (a.i == 0)
+                ir->op = IR_JMP;
+            else
+                make_nop(ir);
+            return 1;
+        }
+        return 0;
+    case IR_CHECKNZ:
+        if (a.kind == O_INT && a.i != 0) {
+            make_nop(ir);
+            return 1;
+        }
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+/* The only non-NOP instruction of block `b`, or -1. */
+static int sole_ir(Function *fn, int b) {
+    Block *block = &fn->blocks.items[b];
+    int found = -1;
+    for (int i = block->first_ir; i < block->end_ir; i++) {
+        if (fn->ir.items[i].op == IR_NOP)
+            continue;
+        if (found >= 0)
+            return -1;
+        found = i;
+    }
+    return found;
+}
+
+/* A range `for` and an `if` both leave a Bool for a block that holds a lone `brz`: B ends `v = cmp ...; s = v; jmp C`
+ * and C is `brz s -> T`, falling into C+1. When s is not live into T nor C+1, B branches itself: `br cmp -> T; jmp C+1`.
+ * Needs the block sets of block_liveness. */
+static int thread_jumps(Function *fn) {
+    int changed = 0;
+    for (int b = 0; b < fn->blocks.count; b++) {
+        Block *block = &fn->blocks.items[b];
+        int jmp = -1, mov = -1;
+        for (int i = block->end_ir - 1; i >= block->first_ir; i--) {
+            if (fn->ir.items[i].op == IR_NOP)
+                continue;
+            if (jmp < 0) {
+                jmp = i;
+            } else {
+                mov = i;
+                break;
+            }
+        }
+        if (jmp < 0 || mov < 0 || fn->ir.items[jmp].op != IR_JMP || fn->ir.items[mov].op != IR_MOV)
+            continue;
+        int c = fn->ir.items[jmp].target;
+        if (c <= 0 || c + 1 >= fn->blocks.count)
+            continue;
+        int brz = sole_ir(fn, c);
+        if (brz < 0 || fn->ir.items[brz].op != IR_BRZ)
+            continue;
+        Ir *m = &fn->ir.items[mov];
+        Ir *z = &fn->ir.items[brz];
+        if (z->a.kind != O_VREG || z->a.vreg != m->dst || m->a.kind != O_VREG)
+            continue;
+        int s = m->dst, t = z->target;
+        if (bit_has(fn->blocks.items[t].live_in, s) || bit_has(fn->blocks.items[c + 1].live_in, s))
+            continue;
+        /* The comparison that made the value, in B, with its operands unchanged since. */
+        int cmp = -1;
+        for (int i = mov - 1; i >= block->first_ir; i--) {
+            if (fn->ir.items[i].dst == m->a.vreg) {
+                cmp = i;
+                break;
+            }
+        }
+        if (cmp < 0 || fn->ir.items[cmp].op != IR_CMP)
+            continue;
+        Ir *k = &fn->ir.items[cmp];
+        int clobbered = 0;
+        for (int i = cmp + 1; i < mov; i++) {
+            int d = fn->ir.items[i].dst;
+            if (d >= 0 && ((k->a.kind == O_VREG && k->a.vreg == d) || (k->b.kind == O_VREG && k->b.vreg == d)))
+                clobbered = 1;
+        }
+        if (clobbered)
+            continue;
+        Ir br = *k;
+        br.op = IR_BR;
+        br.dst = -1;
+        br.target = t;
+        *m = br;
+        fn->ir.items[jmp].target = c + 1;
+        changed = 1;
+    }
+    return changed;
+}
+
+/* Runs after lowering, before liveness: the machine's code keeps constants in locals (a range's step and end), so
+ * propagating them lets the branches on them fold away. */
+static void simplify(Function *fn) {
+    int n = fn->vreg_count;
+    if (n == 0 || fn->blocks.count == 0)
+        return;
+    int *defs = (int *)malloc(sizeof(int) * (size_t)n);
+    int *def_at = (int *)malloc(sizeof(int) * (size_t)n);
+    int *uses = (int *)malloc(sizeof(int) * (size_t)n);
+    Opnd *repl = (Opnd *)malloc(sizeof(Opnd) * (size_t)n);
+    uint8_t *reach = (uint8_t *)malloc((size_t)fn->blocks.count);
+    int *work = (int *)malloc(sizeof(int) * (size_t)fn->blocks.count);
+    for (int round = 0; round < 8 && !fn->failed; round++) {
+        int changed = 0;
+        memset(defs, 0, sizeof(int) * (size_t)n);
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->dst >= 0) {
+                defs[ir->dst]++;
+                def_at[ir->dst] = i;
+            }
+        }
+        block_liveness(fn);
+        const uint64_t *entry = fn->blocks.items[0].live_in;
+        /* A vreg defined once and not live on entry: that definition reaches every use. */
+        for (int v = 0; v < n; v++) {
+            repl[v].kind = O_NULL;
+            if (defs[v] != 1 || bit_has(entry, v) || fn->vclass.items[v] != C_INT)
+                continue;
+            Ir *d = &fn->ir.items[def_at[v]];
+            if (d->op != IR_MOV)
+                continue;
+            if (d->a.kind == O_INT)
+                repl[v] = d->a;
+            else if (d->a.kind == O_VREG && d->a.vreg >= 0 && d->a.vreg != v && defs[d->a.vreg] == 0)
+                repl[v] = d->a; /* a copy of a parameter that is never assigned */
+        }
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->a.kind == O_VREG && ir->a.vreg >= 0 && repl[ir->a.vreg].kind != O_NULL) {
+                ir->a = repl[ir->a.vreg];
+                changed = 1;
+            }
+            if (ir->b.kind == O_VREG && ir->b.vreg >= 0 && repl[ir->b.vreg].kind != O_NULL) {
+                ir->b = repl[ir->b.vreg];
+                changed = 1;
+            }
+        }
+        changed |= thread_jumps(fn);
+        free_block_sets(fn);
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            changed |= fold_ir(ir);
+            /* A constant on the left of a comparison goes right. */
+            if ((ir->op == IR_CMP || ir->op == IR_BR) && ir->a.kind == O_INT && ir->b.kind == O_VREG) {
+                Opnd t = ir->a;
+                ir->a = ir->b;
+                ir->b = t;
+                ir->cc = (uint8_t)swap_cc(ir->cc);
+            }
+        }
+        /* Blocks no longer reached lose their code. */
+        compute_succ(fn);
+        memset(reach, 0, (size_t)fn->blocks.count);
+        int top = 0;
+        work[top++] = 0;
+        reach[0] = 1;
+        while (top > 0) {
+            Block *block = &fn->blocks.items[work[--top]];
+            for (int k = 0; k < block->succ_count; k++)
+                if (!reach[block->succ[k]]) {
+                    reach[block->succ[k]] = 1;
+                    work[top++] = block->succ[k];
+                }
+        }
+        for (int b = 0; b < fn->blocks.count; b++) {
+            if (reach[b])
+                continue;
+            Block *block = &fn->blocks.items[b];
+            for (int i = block->first_ir; i < block->end_ir; i++)
+                if (fn->ir.items[i].op != IR_NOP) {
+                    make_nop(&fn->ir.items[i]);
+                    changed = 1;
+                }
+        }
+        /* Pure definitions nobody reads. */
+        int removed = 1;
+        while (removed) {
+            removed = 0;
+            memset(uses, 0, sizeof(int) * (size_t)n);
+            for (int i = 0; i < fn->ir.count; i++) {
+                Ir *ir = &fn->ir.items[i];
+                FOR_USES(fn, ir, v, if (v >= 0) uses[v]++);
+            }
+            for (int i = 0; i < fn->ir.count; i++) {
+                Ir *ir = &fn->ir.items[i];
+                if (ir->dst >= 0 && uses[ir->dst] == 0 && pure_op(ir->op)) {
+                    make_nop(ir);
+                    removed = 1;
+                    changed = 1;
+                }
+            }
+        }
+        if (!changed)
+            break;
+    }
+    compute_succ(fn);
+    free(defs);
+    free(def_at);
+    free(uses);
+    free(repl);
+    free(reach);
+    free(work);
+}
+
+/* Two Ints compare as doubles on the machine. When one of them stays below 2^53 in magnitude its double is exact, and
+ * the rounding of the other cannot change the order (rounding is monotone, and a value at or past 2^53 rounds to a
+ * double at or past it): the comparison is an exact Int one, which costs no conversion. A vreg stays that small when
+ * every definition is a constant of 32 bits, a copy of such a vreg, one plus or minus a constant of at most 8, a
+ * remainder by a constant of 32 bits, a comparison, Not or Bool, and it is not live on entry (a parameter). Growing
+ * past 2^53 by steps of 8 takes 2^50 executed instructions, days of running: never seen. */
+static int small_step(Opnd o) {
+    return o.kind == O_INT && o.i >= -8 && o.i <= 8;
+}
+
+static void narrow_compares(Function *fn) {
+    int n = fn->vreg_count;
+    if (n == 0 || fn->blocks.count == 0)
+        return;
+    uint8_t *small = (uint8_t *)calloc((size_t)n, 1);
+    const uint64_t *entry_live = fn->blocks.items[0].live_in;
+    for (int v = 0; v < n; v++)
+        small[v] = fn->vclass.items[v] == C_INT && !bit_has(entry_live, v);
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->dst < 0 || !small[ir->dst])
+                continue;
+            Opnd a = ir->a, b = ir->b;
+            int va = a.kind == O_VREG && a.vreg >= 0 && small[a.vreg];
+            int vb = b.kind == O_VREG && b.vreg >= 0 && small[b.vreg];
+            int ok;
+            switch (ir->op) {
+            case IR_MOV: ok = (a.kind == O_INT && fits32(a.i)) || va; break;
+            case IR_ADD: ok = (va && small_step(b)) || (vb && small_step(a)); break;
+            case IR_SUB: ok = va && small_step(b); break;
+            case IR_REM: ok = b.kind == O_INT && b.i != 0 && fits32(b.i); break;
+            case IR_CMP: case IR_NOT: case IR_BOOL: ok = 1; break;
+            default: ok = 0; break;
+            }
+            if (!ok) {
+                small[ir->dst] = 0;
+                changed = 1;
+            }
+        }
+    }
+    const int64_t exact = (int64_t)1 << 53;
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if ((ir->op != IR_CMP && ir->op != IR_BR) || ir->cmp != CMP_II_D)
+            continue;
+        Opnd a = ir->a, b = ir->b;
+        int na = (a.kind == O_VREG && a.vreg >= 0 && small[a.vreg]) || (a.kind == O_INT && a.i > -exact && a.i < exact);
+        int nb = (b.kind == O_VREG && b.vreg >= 0 && small[b.vreg]) || (b.kind == O_INT && b.i > -exact && b.i < exact);
+        if (na || nb)
+            ir->cmp = CMP_II_X;
+    }
+    free(small);
+}
+
+static void free_block_sets(Function *fn) {
+    for (int b = 0; b < fn->blocks.count; b++) {
+        Block *block = &fn->blocks.items[b];
+        free(block->live_in);
+        free(block->live_out);
+        free(block->use);
+        free(block->def);
+        block->live_in = block->live_out = block->use = block->def = NULL;
+    }
+}
+
+/* Live-in and live-out sets of every block (a backward fixpoint). */
+static void block_liveness(Function *fn) {
+    int nw = words(fn->vreg_count);
+    int nb = fn->blocks.count;
+    for (int b = 0; b < nb; b++) {
+        Block *block = &fn->blocks.items[b];
+        block->live_in = (uint64_t *)calloc((size_t)nw, 8);
+        block->live_out = (uint64_t *)calloc((size_t)nw, 8);
+        block->use = (uint64_t *)calloc((size_t)nw, 8);
+        block->def = (uint64_t *)calloc((size_t)nw, 8);
+        for (int i = block->first_ir; i < block->end_ir; i++) {
+            Ir *ir = &fn->ir.items[i];
+            FOR_USES(fn, ir, v, if (!bit_has(block->def, v)) bit_set(block->use, v));
+            if (ir->dst >= 0)
+                bit_set(block->def, ir->dst);
+        }
+    }
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int b = nb - 1; b >= 0; b--) {
+            Block *block = &fn->blocks.items[b];
+            for (int s = 0; s < block->succ_count; s++) {
+                uint64_t *in = fn->blocks.items[block->succ[s]].live_in;
+                for (int w = 0; w < nw; w++)
+                    block->live_out[w] |= in[w];
+            }
+            for (int w = 0; w < nw; w++) {
+                uint64_t value = block->use[w] | (block->live_out[w] & ~block->def[w]);
+                if (value != block->live_in[w]) {
+                    block->live_in[w] = value;
+                    changed = 1;
+                }
+            }
+        }
+    }
+}
+
+static void liveness(Function *fn) {
+    int nb = fn->blocks.count;
+    int nw = words(fn->vreg_count);
+    block_liveness(fn);
+    /* Intervals, and what is live after each call. */
+    fn->start = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
+    fn->end = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
+    for (int v = 0; v < fn->vreg_count; v++) {
+        fn->start[v] = INT32_MAX;
+        fn->end[v] = -1;
+    }
+#define TOUCH(v, pos) \
+    do { \
+        if ((pos) < fn->start[v]) fn->start[v] = (pos); \
+        if ((pos) > fn->end[v]) fn->end[v] = (pos); \
+    } while (0)
+    for (int p = 0; p < fn->in.param_count; p++) {
+        int v = fn->local_vreg[p * 2 + class_of_kind(fn->in.param_kinds[p])];
+        if (v >= 0 && bit_has(fn->blocks.items[0].live_in, v))
+            TOUCH(v, -1);
+    }
+    uint64_t *live = (uint64_t *)calloc((size_t)nw, 8);
+    for (int b = 0; b < nb; b++) {
+        Block *block = &fn->blocks.items[b];
+        int first = 2 * block->first_ir, last = 2 * block->end_ir;
+        for (int v = 0; v < fn->vreg_count; v++) {
+            if (bit_has(block->live_in, v))
+                TOUCH(v, first);
+            if (bit_has(block->live_out, v))
+                TOUCH(v, last);
+        }
+        memcpy(live, block->live_out, (size_t)nw * 8);
+        for (int i = block->end_ir - 1; i >= block->first_ir; i--) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->dst >= 0) {
+                TOUCH(ir->dst, 2 * i + 1);
+                bit_clear(live, ir->dst);
+            }
+            if (ir->op == IR_CALL) {
+                uint64_t *after = (uint64_t *)malloc((size_t)nw * 8);
+                memcpy(after, live, (size_t)nw * 8);
+                ir->call_index = fn->call_live.count;
+                VEC_PUSH(fn->call_live, after);
+            }
+            FOR_USES(fn, ir, v, { TOUCH(v, 2 * i); bit_set(live, v); });
+        }
+    }
+    free(live);
+#undef TOUCH
+}
+
+static void set_hints(Function *fn) {
+    fn->hint = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
+    fn->hint_vreg = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
+    for (int v = 0; v < fn->vreg_count; v++) {
+        fn->hint[v] = -1;
+        fn->hint_vreg[v] = -1;
+    }
+    int ints = 0, floats = 0;
+    for (int p = 0; p < fn->in.param_count; p++) {
+        int cls = class_of_kind(fn->in.param_kinds[p]);
+        int v = fn->local_vreg[p * 2 + cls];
+        int slot = cls == C_FLOAT ? floats++ : ints++;
+        if (v >= 0)
+            fn->hint[v] = slot;
+    }
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if (ir->op == IR_CALL) {
+            int ai = 0, af = 0;
+            for (int k = 0; k < ir->arg_count; k++) {
+                Opnd o = fn->args.items[ir->arg_start + k];
+                int cls = opnd_class(fn, o);
+                int slot = cls == C_FLOAT ? af++ : ai++;
+                if (o.kind == O_VREG && fn->hint[o.vreg] < 0)
+                    fn->hint[o.vreg] = slot;
+            }
+            if (ir->dst >= 0 && fn->hint[ir->dst] < 0)
+                fn->hint[ir->dst] = fn->vclass.items[ir->dst] == C_FLOAT ? RET_F : RET_I;
+        } else if (ir->op == IR_RET) {
+            if (ir->a.kind == O_VREG && fn->hint[ir->a.vreg] < 0)
+                fn->hint[ir->a.vreg] = fn->vclass.items[ir->a.vreg] == C_FLOAT ? RET_F : RET_I;
+        } else if (ir->dst >= 0 && ir->a.kind == O_VREG && fn->vclass.items[ir->a.vreg] == fn->vclass.items[ir->dst]) {
+            if (fn->hint_vreg[ir->dst] < 0)
+                fn->hint_vreg[ir->dst] = ir->a.vreg;
+            /* The operand may also come to the result's register. */
+            if (fn->hint_vreg[ir->a.vreg] < 0 && ir->a.vreg != ir->dst)
+                fn->hint_vreg[ir->a.vreg] = ir->dst;
+        }
+    }
+}
+
+/* Linear scan over one class. Answers 1 when a vreg was spilled. */
+static int scan(Function *fn, int cls, int reserve_b) {
+    int count = 0;
+    int *order = (int *)malloc(sizeof(int) * (size_t)(fn->vreg_count + 1));
+    for (int v = 0; v < fn->vreg_count; v++)
+        if (fn->vclass.items[v] == cls && fn->end[v] >= 0)
+            order[count++] = v;
+    /* Insertion sort by start: a function has a few hundred vregs at most. */
+    for (int k = 1; k < count; k++) {
+        int v = order[k], j = k - 1;
+        while (j >= 0 && fn->start[order[j]] > fn->start[v]) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = v;
+    }
+    int slots = cls == C_FLOAT ? NF : NI;
+    int owner[16];
+    int usable[16];
+    for (int r = 0; r < slots; r++) {
+        owner[r] = -1;
+        usable[r] = 1;
+    }
+    if (cls == C_FLOAT) {
+        usable[XA] = 0;
+        if (reserve_b)
+            usable[XB] = 0;
+    } else {
+        usable[SA] = 0;
+        if (reserve_b)
+            usable[SB] = 0;
+    }
+    int spilled = 0;
+    for (int k = 0; k < count; k++) {
+        int v = order[k];
+        int here = fn->start[v];
+        /* A use is at 2i and a definition at 2i + 1: an operand whose last use is this result's instruction leaves
+         * its register to the result. */
+        for (int r = 0; r < slots; r++)
+            if (owner[r] >= 0 && fn->end[owner[r]] < here)
+                owner[r] = -1;
+        int chosen = -1;
+        int hv = fn->hint_vreg[v];
+        if (hv >= 0 && fn->loc[hv] >= 0 && fn->vclass.items[hv] == cls && usable[fn->loc[hv]] &&
+            owner[fn->loc[hv]] < 0)
+            chosen = fn->loc[hv];
+        if (chosen < 0 && fn->hint[v] >= 0 && fn->hint[v] < slots && usable[fn->hint[v]] && owner[fn->hint[v]] < 0)
+            chosen = fn->hint[v];
+        if (chosen < 0) {
+            /* Registers no argument takes first, and rdx and rax (I5, I10) last: a division needs them. */
+            static const int INT_ORDER[NI] = {7, 8, 6, 4, 3, 2, 1, 0, 9, 5, 10};
+            static const int FLOAT_ORDER[NF] = {7, 6, 5, 4, 3, 2, 1, 0};
+            for (int k = 0; k < slots; k++) {
+                int r = cls == C_FLOAT ? FLOAT_ORDER[k] : INT_ORDER[k];
+                if (usable[r] && owner[r] < 0) {
+                    chosen = r;
+                    break;
+                }
+            }
+        }
+        if (chosen < 0) {
+            /* Spill whichever ends last. */
+            int victim = -1;
+            for (int r = 0; r < slots; r++)
+                if (usable[r] && (victim < 0 || fn->end[owner[r]] > fn->end[owner[victim]]))
+                    victim = r;
+            spilled = 1;
+            if (victim >= 0 && fn->end[owner[victim]] > fn->end[v]) {
+                int old = owner[victim];
+                fn->loc[old] = -1 - fn->spill_count++;
+                chosen = victim;
+            } else {
+                fn->loc[v] = -1 - fn->spill_count++;
+                continue;
+            }
+        }
+        fn->loc[v] = chosen;
+        owner[chosen] = v;
+    }
+    free(order);
+    return spilled;
+}
+
+static void allocate(Function *fn) {
+    fn->loc = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
+    fn->save_slot = (int *)malloc(sizeof(int) * (size_t)fn->vreg_count);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        for (int v = 0; v < fn->vreg_count; v++) {
+            fn->loc[v] = LOC_NONE;
+            fn->save_slot[v] = -1;
+        }
+        fn->spill_count = 0;
+        fn->has_spills = attempt;
+        int spilled = scan(fn, C_INT, attempt) | scan(fn, C_FLOAT, attempt);
+        if (!spilled || attempt == 1)
+            break;
+    }
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Selection: stencils with their registers
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+#define TARGET_NONE (-2)
+#define TARGET_BAIL (-1)
+/* Inst.imm of a call or of the entry check: the frame size, known once the function's selection is done. */
+#define IMM_FRAME INT64_MIN
+
+static Inst *put(Function *fn, int stencil) {
+    Inst inst;
+    memset(&inst, 0, sizeof inst);
+    inst.stencil = (uint16_t)stencil;
+    inst.target = TARGET_NONE;
+    inst.callee = -1;
+    VEC_PUSH(fn->insts, inst);
+    return &fn->insts.items[fn->insts.count - 1];
+}
+
+static int64_t bits_of(double value) {
+    int64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+
+static int spill_offset(Function *fn, int v) {
+    return (-1 - fn->loc[v]) * 8;
+}
+
+static int save_offset(Function *fn, int v) {
+    if (fn->save_slot[v] < 0)
+        fn->save_slot[v] = fn->spill_count++;
+    return fn->save_slot[v] * 8;
+}
+
+static int is_reg(Function *fn, int v) {
+    return fn->loc[v] >= 0;
+}
+
+static int is_spilled(Function *fn, int v) {
+    return fn->loc[v] < 0 && fn->loc[v] != LOC_NONE;
+}
+
+static void load_int_const(Function *fn, int slot, int64_t value) {
+    if (fits32(value)) {
+        put(fn, JIT_LDK_I + slot)->imm = value;
+    } else {
+        Inst *inst = put(fn, JIT_LDP_I + slot);
+        inst->pool_kind = 1;
+        inst->pool_bits = value;
+    }
+}
+
+static void load_float_const(Function *fn, int slot, double value) {
+    Inst *inst = put(fn, JIT_LDP_F + slot);
+    inst->pool_kind = 2;
+    inst->pool_bits = bits_of(value);
+}
+
+/* The slot holding operand `o` (an Int class), loading it into `scratch` when it is a constant or spilled. */
+static int use_int(Function *fn, Opnd o, int scratch) {
+    if (o.kind == O_INT) {
+        load_int_const(fn, scratch, o.i);
+        return scratch;
+    }
+    if (o.kind != O_VREG)
+        return scratch;
+    if (is_reg(fn, o.vreg))
+        return fn->loc[o.vreg];
+    put(fn, JIT_LD_I + scratch)->imm = spill_offset(fn, o.vreg);
+    return scratch;
+}
+
+static int use_float(Function *fn, Opnd o, int scratch) {
+    if (o.kind == O_FLOAT) {
+        load_float_const(fn, scratch, o.f);
+        return scratch;
+    }
+    if (o.kind != O_VREG)
+        return scratch;
+    if (is_reg(fn, o.vreg))
+        return fn->loc[o.vreg];
+    put(fn, JIT_LD_F + scratch)->imm = spill_offset(fn, o.vreg);
+    return scratch;
+}
+
+/* Where the result of an instruction is computed: its register, else a scratch one (stored back by finish_def). */
+static int def_slot(Function *fn, int v) {
+    if (v >= 0 && is_reg(fn, v))
+        return fn->loc[v];
+    int cls = v >= 0 ? fn->vclass.items[v] : C_INT;
+    if (cls == C_FLOAT)
+        return fn->has_spills ? XB : XA;
+    return fn->has_spills ? SB : SA;
+}
+
+static void finish_def(Function *fn, int v, int slot) {
+    if (v < 0 || !is_spilled(fn, v))
+        return;
+    if (fn->vclass.items[v] == C_FLOAT)
+        put(fn, JIT_ST_F + slot)->imm = spill_offset(fn, v);
+    else
+        put(fn, JIT_ST_I + slot)->imm = spill_offset(fn, v);
+}
+
+static void move_int(Function *fn, int to, int from) {
+    if (to != from)
+        put(fn, JIT_MOV_I + to * NI + from);
+}
+
+static void move_float(Function *fn, int to, int from) {
+    if (to != from)
+        put(fn, JIT_MOV_F + to * NF + from);
+}
+
+/* Brings Int operand `o` into slot `to`. */
+static void load_int_into(Function *fn, int to, Opnd o) {
+    if (o.kind == O_INT)
+        load_int_const(fn, to, o.i);
+    else if (o.kind == O_VREG && is_reg(fn, o.vreg))
+        move_int(fn, to, fn->loc[o.vreg]);
+    else if (o.kind == O_VREG)
+        put(fn, JIT_LD_I + to)->imm = spill_offset(fn, o.vreg);
+}
+
+static void load_float_into(Function *fn, int to, Opnd o) {
+    if (o.kind == O_FLOAT)
+        load_float_const(fn, to, o.f);
+    else if (o.kind == O_VREG && is_reg(fn, o.vreg))
+        move_float(fn, to, fn->loc[o.vreg]);
+    else if (o.kind == O_VREG)
+        put(fn, JIT_LD_F + to)->imm = spill_offset(fn, o.vreg);
+}
+
+static int reg_of(Function *fn, Opnd o) {
+    return o.kind == O_VREG && is_reg(fn, o.vreg) ? fn->loc[o.vreg] : -1;
+}
+
+/* The magic number and shift of a signed division by d >= 2 (Hacker's Delight, figure 10-1, 64 bits). */
+static void magic_of(int64_t d, int64_t *magic, int *shift) {
+    const uint64_t two63 = 1ULL << 63;
+    uint64_t ad = (uint64_t)d;
+    uint64_t t = two63;
+    uint64_t anc = t - 1 - t % ad;
+    int p = 63;
+    uint64_t q1 = two63 / anc, r1 = two63 - q1 * anc;
+    uint64_t q2 = two63 / ad, r2 = two63 - q2 * ad;
+    uint64_t delta;
+    do {
+        p++;
+        q1 = 2 * q1;
+        r1 = 2 * r1;
+        if (r1 >= anc) {
+            q1++;
+            r1 -= anc;
+        }
+        q2 = 2 * q2;
+        r2 = 2 * r2;
+        if (r2 >= ad) {
+            q2++;
+            r2 -= ad;
+        }
+        delta = ad - r2;
+    } while (q1 < delta || (q1 == delta && r1 == 0));
+    *magic = (int64_t)(q2 + 1);
+    *shift = p - 64;
+}
+
+static void select_binary_int(Function *fn, Ir *ir) {
+    int op = ir->op;
+    int commutative = op == IR_ADD || op == IR_MUL;
+    Opnd a = ir->a, b = ir->b;
+    if (a.kind != O_VREG && b.kind == O_VREG && commutative) {
+        Opnd t = a;
+        a = b;
+        b = t;
+    }
+    int d = def_slot(fn, ir->dst);
+    if ((op == IR_DIV || op == IR_REM) && b.kind == O_INT && b.i >= 1 && b.i <= INT32_MAX) {
+        if (b.i == 1) {
+            if (op == IR_DIV)
+                load_int_into(fn, d, a);
+            else
+                load_int_const(fn, d, 0);
+            finish_def(fn, ir->dst, d);
+            return;
+        }
+        load_int_into(fn, d, a);
+        if ((b.i & (b.i - 1)) == 0 && b.i <= ((int64_t)1 << 30)) {
+            int k = 0;
+            while (((int64_t)1 << k) < b.i)
+                k++;
+            Inst *inst = put(fn, (op == IR_DIV ? JIT_DIV2_I : JIT_REM2_I) + d);
+            inst->imm = b.i - 1;
+            inst->shift = k;
+            finish_def(fn, ir->dst, d);
+            return;
+        }
+        int64_t magic;
+        int shift;
+        magic_of(b.i, &magic, &shift);
+        int add = magic < 0;
+        int base = op == IR_DIV ? (add ? JIT_DIVMA_I : JIT_DIVM_I) : (add ? JIT_REMMA_I : JIT_REMM_I);
+        Inst *inst = put(fn, base + d);
+        inst->pool_kind = 1;
+        inst->pool_bits = magic;
+        inst->shift = shift;
+        inst->imm = b.i;
+        finish_def(fn, ir->dst, d);
+        return;
+    }
+    int rb = reg_of(fn, b);
+    int same = a.kind == O_VREG && b.kind == O_VREG && a.vreg == b.vreg;
+    if (rb == d && !same) {
+        if (commutative) {
+            Opnd t = a;
+            a = b;
+            b = t;
+            rb = reg_of(fn, b);
+        } else {
+            move_int(fn, SA, rb);
+            b = vreg_opnd(-1);
+            rb = SA;
+        }
+    }
+    if ((op == IR_DIV || op == IR_REM) && same) {
+        /* x / x: the stencil needs two registers. */
+        load_int_into(fn, SA, b);
+        rb = SA;
+        b = vreg_opnd(-1);
+        same = 0;
+    }
+    load_int_into(fn, d, a);
+    int k_base = op == IR_ADD ? JIT_ADDK_I : op == IR_SUB ? JIT_SUBK_I : op == IR_MUL ? JIT_MULK_I : -1;
+    int r_base = op == IR_ADD ? JIT_ADD_I : op == IR_SUB ? JIT_SUB_I : op == IR_MUL ? JIT_MUL_I :
+        op == IR_DIV ? JIT_DIV_I : JIT_REM_I;
+    if (b.kind == O_INT && k_base >= 0 && fits32(b.i)) {
+        put(fn, k_base + d)->imm = b.i;
+    } else {
+        if (b.kind == O_INT || (b.kind == O_VREG && b.vreg >= 0 && !is_reg(fn, b.vreg)))
+            rb = use_int(fn, b, SA);
+        else if (same)
+            rb = d;
+        put(fn, r_base + d * NI + rb);
+    }
+    finish_def(fn, ir->dst, d);
+}
+
+static void select_binary_float(Function *fn, Ir *ir) {
+    int op = ir->op;
+    int commutative = op == IR_FADD || op == IR_FMUL;
+    Opnd a = ir->a, b = ir->b;
+    if (a.kind != O_VREG && b.kind == O_VREG && commutative) {
+        Opnd t = a;
+        a = b;
+        b = t;
+    }
+    int d = def_slot(fn, ir->dst);
+    int rb = reg_of(fn, b);
+    int same = a.kind == O_VREG && b.kind == O_VREG && a.vreg == b.vreg;
+    if (rb == d && !same) {
+        if (commutative) {
+            Opnd t = a;
+            a = b;
+            b = t;
+            rb = reg_of(fn, b);
+        } else {
+            move_float(fn, XA, rb);
+            b = vreg_opnd(-1);
+            rb = XA;
+        }
+    }
+    load_float_into(fn, d, a);
+    int p_base = op == IR_FADD ? JIT_ADDP_F : op == IR_FSUB ? JIT_SUBP_F : op == IR_FMUL ? JIT_MULP_F : JIT_DIVP_F;
+    int r_base = op == IR_FADD ? JIT_ADD_F : op == IR_FSUB ? JIT_SUB_F : op == IR_FMUL ? JIT_MUL_F : JIT_DIV_F;
+    if (b.kind == O_FLOAT && !(op == IR_FDIV && b.f == 0.0)) {
+        Inst *inst = put(fn, p_base + d);
+        inst->pool_kind = 2;
+        inst->pool_bits = bits_of(b.f);
+    } else {
+        if (b.kind == O_FLOAT || (b.kind == O_VREG && b.vreg >= 0 && !is_reg(fn, b.vreg)))
+            rb = use_float(fn, b, XA);
+        else if (same)
+            rb = d;
+        put(fn, r_base + d * NF + rb);
+    }
+    finish_def(fn, ir->dst, d);
+}
+
+static const int CMP_II_FAMILIES[4] = {JIT_CMPLT_II, JIT_CMPLE_II, JIT_CMPGT_II, JIT_CMPGE_II};
+static const int CMPP_II_FAMILIES[4] = {JIT_CMPLTP_II, JIT_CMPLEP_II, JIT_CMPGTP_II, JIT_CMPGEP_II};
+static const int ICMP_II_FAMILIES[4] = {JIT_ICMPLT_II, JIT_ICMPLE_II, JIT_ICMPGT_II, JIT_ICMPGE_II};
+static const int ICMPK_II_FAMILIES[4] = {JIT_ICMPLTK_II, JIT_ICMPLEK_II, JIT_ICMPGTK_II, JIT_ICMPGEK_II};
+static const int IBRN_II_FAMILIES[4] = {JIT_IBRNLT_II, JIT_IBRNLE_II, JIT_IBRNGT_II, JIT_IBRNGE_II};
+static const int IBRNK_II_FAMILIES[4] = {JIT_IBRNLTK_II, JIT_IBRNLEK_II, JIT_IBRNGTK_II, JIT_IBRNGEK_II};
+static const int CMP_FF_FAMILIES[6] = {JIT_CMPLT_FF, JIT_CMPLE_FF, JIT_CMPGT_FF, JIT_CMPGE_FF, JIT_CMPEQ_FF, JIT_CMPNE_FF};
+static const int CMPP_FF_FAMILIES[6] = {JIT_CMPLTP_FF, JIT_CMPLEP_FF, JIT_CMPGTP_FF, JIT_CMPGEP_FF, JIT_CMPEQP_FF,
+    JIT_CMPNEP_FF};
+static const int BRN_II_FAMILIES[4] = {JIT_BRNLT_II, JIT_BRNLE_II, JIT_BRNGT_II, JIT_BRNGE_II};
+static const int BRNP_II_FAMILIES[4] = {JIT_BRNLTP_II, JIT_BRNLEP_II, JIT_BRNGTP_II, JIT_BRNGEP_II};
+static const int BRN_FF_FAMILIES[6] = {JIT_BRNLT_FF, JIT_BRNLE_FF, JIT_BRNGT_FF, JIT_BRNGE_FF, JIT_BRNEQ_FF, JIT_BRNNE_FF};
+static const int BRNP_FF_FAMILIES[6] = {JIT_BRNLTP_FF, JIT_BRNLEP_FF, JIT_BRNGTP_FF, JIT_BRNGEP_FF, JIT_BRNEQP_FF,
+    JIT_BRNNEP_FF};
+
+static void select_compare(Function *fn, Ir *ir) {
+    Opnd a = ir->a, b = ir->b;
+    int cc = ir->cc;
+    int d = def_slot(fn, ir->dst);
+    int same = a.kind == O_VREG && b.kind == O_VREG && a.vreg == b.vreg;
+    if (ir->cmp == CMP_FF) {
+        int xa = use_float(fn, a, XA);
+        if (b.kind == O_FLOAT) {
+            Inst *inst = put(fn, CMPP_FF_FAMILIES[cc] + d * NF + xa);
+            inst->pool_kind = 2;
+            inst->pool_bits = bits_of(b.f);
+        } else {
+            int xb = same ? xa : use_float(fn, b, xa == XA ? XB : XA);
+            put(fn, CMP_FF_FAMILIES[cc] + (d * NF + xa) * NF + xb);
+        }
+        finish_def(fn, ir->dst, d);
+        return;
+    }
+    if (ir->cmp == CMP_II && same) {
+        load_int_const(fn, d, cc == CC_EQ);
+        finish_def(fn, ir->dst, d);
+        return;
+    }
+    int rb = reg_of(fn, b);
+    if (rb == d && !same) {
+        move_int(fn, SA, rb);
+        rb = SA;
+        b = vreg_opnd(-1);
+    }
+    load_int_into(fn, d, a);
+    if (ir->cmp == CMP_II) {
+        if (b.kind == O_INT && fits32(b.i)) {
+            put(fn, (cc == CC_EQ ? JIT_CMPEQK_II : JIT_CMPNEK_II) + d)->imm = b.i;
+            finish_def(fn, ir->dst, d);
+            return;
+        }
+        if (b.kind == O_INT || (b.kind == O_VREG && b.vreg >= 0 && !is_reg(fn, b.vreg)))
+            rb = use_int(fn, b, SA);
+        put(fn, (cc == CC_EQ ? JIT_CMPEQ_II : JIT_CMPNE_II) + d * NI + rb);
+        finish_def(fn, ir->dst, d);
+        return;
+    }
+    if (ir->cmp == CMP_II_X) {
+        if (b.kind == O_INT && fits32(b.i)) {
+            put(fn, ICMPK_II_FAMILIES[cc] + d)->imm = b.i;
+        } else {
+            if (b.kind == O_INT || (b.kind == O_VREG && b.vreg >= 0 && !is_reg(fn, b.vreg)))
+                rb = use_int(fn, b, SA);
+            else if (same)
+                rb = d;
+            put(fn, ICMP_II_FAMILIES[cc] + d * NI + rb);
+        }
+        finish_def(fn, ir->dst, d);
+        return;
+    }
+    if (b.kind == O_INT) {
+        Inst *inst = put(fn, CMPP_II_FAMILIES[cc] + d);
+        inst->pool_kind = 2;
+        inst->pool_bits = bits_of((double)b.i);
+    } else {
+        if (b.kind == O_VREG && b.vreg >= 0 && !is_reg(fn, b.vreg))
+            rb = use_int(fn, b, SA);
+        else if (same)
+            rb = d;
+        put(fn, CMP_II_FAMILIES[cc] + d * NI + rb);
+    }
+    finish_def(fn, ir->dst, d);
+}
+
+static void select_branch(Function *fn, Ir *ir) {
+    Opnd a = ir->a, b = ir->b;
+    int cc = ir->cc;
+    int same = a.kind == O_VREG && b.kind == O_VREG && a.vreg == b.vreg;
+    Inst *inst = NULL;
+    if (ir->cmp == CMP_FF) {
+        int xa = use_float(fn, a, XA);
+        if (b.kind == O_FLOAT) {
+            inst = put(fn, BRNP_FF_FAMILIES[cc] + xa);
+            inst->pool_kind = 2;
+            inst->pool_bits = bits_of(b.f);
+        } else {
+            int xb = use_float(fn, b, xa == XA ? XB : XA);
+            if (xb == xa) {
+                xb = xa == XA ? XB : XA;
+                move_float(fn, xb, xa);
+            }
+            inst = put(fn, BRN_FF_FAMILIES[cc] + xa * NF + xb);
+        }
+    } else if (same) {
+        /* x compared with itself (Ints, as doubles or exactly): never NaN. */
+        int truth = cc == CC_LE || cc == CC_GE || cc == CC_EQ;
+        if (!truth)
+            inst = put(fn, JIT_JMP);
+    } else {
+        int ra = use_int(fn, a, SA);
+        if (ir->cmp == CMP_II && b.kind == O_INT && fits32(b.i)) {
+            if (b.i == 0 && cc == CC_NE)
+                inst = put(fn, JIT_BRZ + ra);
+            else if (b.i == 0)
+                inst = put(fn, JIT_BRNZ + ra);
+            else
+                inst = put(fn, (cc == CC_EQ ? JIT_BRNEQK_II : JIT_BRNNEK_II) + ra);
+            inst->imm = b.i;
+        } else if (ir->cmp == CMP_II_X && b.kind == O_INT && fits32(b.i)) {
+            inst = put(fn, IBRNK_II_FAMILIES[cc] + ra);
+            inst->imm = b.i;
+        } else if (ir->cmp == CMP_II_D && b.kind == O_INT) {
+            inst = put(fn, BRNP_II_FAMILIES[cc] + ra);
+            inst->pool_kind = 2;
+            inst->pool_bits = bits_of((double)b.i);
+        } else {
+            int rb = use_int(fn, b, ra == SA ? (fn->has_spills ? SB : SA) : SA);
+            if (rb == ra) {
+                /* Two scratch values in one register: only without SB, impossible (a constant b was handled). */
+                fn->failed = 1;
+                return;
+            }
+            if (ir->cmp == CMP_II)
+                inst = put(fn, (cc == CC_EQ ? JIT_BRNEQ_II : JIT_BRNNE_II) + ra * NI + rb);
+            else if (ir->cmp == CMP_II_X)
+                inst = put(fn, IBRN_II_FAMILIES[cc] + ra * NI + rb);
+            else
+                inst = put(fn, BRN_II_FAMILIES[cc] + ra * NI + rb);
+        }
+    }
+    if (inst != NULL)
+        inst->target = ir->target;
+}
+
+/* A parallel move of registers (from[k] -> to[k], one class), breaking cycles through `scratch`. */
+static void parallel_move(Function *fn, int *to, int *from, int n, int cls, int scratch) {
+    int done[32] = {0};
+    int left = n;
+    for (int k = 0; k < n; k++) {
+        if (to[k] == from[k]) {
+            done[k] = 1;
+            left--;
+        }
+    }
+    while (left > 0) {
+        int progressed = 0;
+        for (int k = 0; k < n; k++) {
+            if (done[k])
+                continue;
+            int blocked = 0;
+            for (int j = 0; j < n; j++)
+                if (!done[j] && j != k && from[j] == to[k])
+                    blocked = 1;
+            if (blocked)
+                continue;
+            if (cls == C_FLOAT)
+                move_float(fn, to[k], from[k]);
+            else
+                move_int(fn, to[k], from[k]);
+            done[k] = 1;
+            left--;
+            progressed = 1;
+        }
+        if (!progressed) {
+            for (int k = 0; k < n; k++) {
+                if (done[k])
+                    continue;
+                if (cls == C_FLOAT)
+                    move_float(fn, scratch, from[k]);
+                else
+                    move_int(fn, scratch, from[k]);
+                int old = from[k];
+                for (int j = 0; j < n; j++)
+                    if (!done[j] && from[j] == old)
+                        from[j] = scratch;
+                break;
+            }
+        }
+    }
+}
+
+static void select_call(Unit *unit, Function *fn, Ir *ir) {
+    Function *callee = &unit->functions[ir->callee];
+    uint64_t *live = fn->call_live.items[ir->call_index];
+    /* Values live after the call, in registers: saved now, reloaded after it. */
+    int saved[256];
+    int saved_count = 0;
+    for (int v = 0; v < fn->vreg_count; v++) {
+        if (bit_has(live, v) && is_reg(fn, v) && v != ir->dst) {
+            if (saved_count == 256) {
+                fn->failed = 1;
+                return;
+            }
+            saved[saved_count++] = v;
+            int offset = save_offset(fn, v);
+            if (fn->vclass.items[v] == C_FLOAT)
+                put(fn, JIT_ST_F + fn->loc[v])->imm = offset;
+            else
+                put(fn, JIT_ST_I + fn->loc[v])->imm = offset;
+        }
+    }
+    /* Arguments: register to register first (they read registers), then loads and constants. */
+    int to_i[16], from_i[16], ni = 0, to_f[16], from_f[16], nf = 0;
+    int ai = 0, af = 0;
+    for (int k = 0; k < ir->arg_count; k++) {
+        Opnd o = fn->args.items[ir->arg_start + k];
+        int cls = opnd_class(fn, o);
+        int slot = cls == C_FLOAT ? af++ : ai++;
+        int r = reg_of(fn, o);
+        if (r < 0)
+            continue;
+        if (cls == C_FLOAT) {
+            to_f[nf] = slot;
+            from_f[nf++] = r;
+        } else {
+            to_i[ni] = slot;
+            from_i[ni++] = r;
+        }
+    }
+    parallel_move(fn, to_i, from_i, ni, C_INT, SA);
+    parallel_move(fn, to_f, from_f, nf, C_FLOAT, XA);
+    ai = af = 0;
+    for (int k = 0; k < ir->arg_count; k++) {
+        Opnd o = fn->args.items[ir->arg_start + k];
+        int cls = opnd_class(fn, o);
+        int slot = cls == C_FLOAT ? af++ : ai++;
+        if (reg_of(fn, o) >= 0)
+            continue;
+        if (cls == C_FLOAT)
+            load_float_into(fn, slot, o);
+        else
+            load_int_into(fn, slot, o);
+    }
+    Inst *inst = put(fn, callee->in.return_kind == K_FLOAT ? JIT_CALL_F : JIT_CALL_I);
+    inst->callee = ir->callee;
+    inst->imm = IMM_FRAME;
+    if (ir->dst >= 0) {
+        if (fn->vclass.items[ir->dst] == C_FLOAT) {
+            if (is_reg(fn, ir->dst))
+                move_float(fn, fn->loc[ir->dst], RET_F);
+            else if (is_spilled(fn, ir->dst))
+                put(fn, JIT_ST_F + RET_F)->imm = spill_offset(fn, ir->dst);
+        } else {
+            if (is_reg(fn, ir->dst))
+                move_int(fn, fn->loc[ir->dst], RET_I);
+            else if (is_spilled(fn, ir->dst))
+                put(fn, JIT_ST_I + RET_I)->imm = spill_offset(fn, ir->dst);
+        }
+    }
+    for (int k = 0; k < saved_count; k++) {
+        int v = saved[k];
+        if (fn->vclass.items[v] == C_FLOAT)
+            put(fn, JIT_LD_F + fn->loc[v])->imm = save_offset(fn, v);
+        else
+            put(fn, JIT_LD_I + fn->loc[v])->imm = save_offset(fn, v);
+    }
+}
+
+static void select_function(Unit *unit, Function *fn) {
+    put(fn, JIT_CHECK)->imm = IMM_FRAME;
+    /* Parameters, from the registers they arrive in to their own. */
+    int to_i[16], from_i[16], ni = 0, to_f[16], from_f[16], nf = 0;
+    int ints = 0, floats = 0;
+    for (int p = 0; p < fn->in.param_count; p++) {
+        int cls = class_of_kind(fn->in.param_kinds[p]);
+        int slot = cls == C_FLOAT ? floats++ : ints++;
+        int v = fn->local_vreg[p * 2 + cls];
+        if (v < 0 || fn->loc[v] == LOC_NONE)
+            continue;
+        if (is_spilled(fn, v)) {
+            if (cls == C_FLOAT)
+                put(fn, JIT_ST_F + slot)->imm = spill_offset(fn, v);
+            else
+                put(fn, JIT_ST_I + slot)->imm = spill_offset(fn, v);
+            continue;
+        }
+        if (cls == C_FLOAT) {
+            to_f[nf] = fn->loc[v];
+            from_f[nf++] = slot;
+        } else {
+            to_i[ni] = fn->loc[v];
+            from_i[ni++] = slot;
+        }
+    }
+    parallel_move(fn, to_i, from_i, ni, C_INT, SA);
+    parallel_move(fn, to_f, from_f, nf, C_FLOAT, XA);
+    fn->block_inst = (int *)malloc(sizeof(int) * (size_t)(fn->blocks.count + 1));
+    for (int b = 0; b < fn->blocks.count && !fn->failed; b++) {
+        Block *block = &fn->blocks.items[b];
+        fn->block_inst[b] = fn->insts.count;
+        for (int i = block->first_ir; i < block->end_ir && !fn->failed; i++) {
+            Ir *ir = &fn->ir.items[i];
+            switch (ir->op) {
+            case IR_MOV: {
+                int cls = fn->vclass.items[ir->dst];
+                if (fn->loc[ir->dst] == LOC_NONE)
+                    break;
+                if (is_spilled(fn, ir->dst)) {
+                    int slot = cls == C_FLOAT ? use_float(fn, ir->a, XA) : use_int(fn, ir->a, SA);
+                    finish_def(fn, ir->dst, slot);
+                } else if (cls == C_FLOAT) {
+                    load_float_into(fn, fn->loc[ir->dst], ir->a);
+                } else {
+                    load_int_into(fn, fn->loc[ir->dst], ir->a);
+                }
+                break;
+            }
+            case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_REM:
+                select_binary_int(fn, ir);
+                break;
+            case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV:
+                select_binary_float(fn, ir);
+                break;
+            case IR_NEG: case IR_NOT: case IR_BOOL: {
+                int d = def_slot(fn, ir->dst);
+                load_int_into(fn, d, ir->a);
+                put(fn, (ir->op == IR_NEG ? JIT_NEG_I : ir->op == IR_NOT ? JIT_NOT_I : JIT_BOOL_I) + d);
+                finish_def(fn, ir->dst, d);
+                break;
+            }
+            case IR_FNEG: {
+                int d = def_slot(fn, ir->dst);
+                load_float_into(fn, d, ir->a);
+                put(fn, JIT_NEG_F + d);
+                finish_def(fn, ir->dst, d);
+                break;
+            }
+            case IR_I2F: {
+                int d = def_slot(fn, ir->dst);
+                int r = use_int(fn, ir->a, SA);
+                put(fn, JIT_I2F + d * NI + r);
+                finish_def(fn, ir->dst, d);
+                break;
+            }
+            case IR_CMP:
+                select_compare(fn, ir);
+                break;
+            case IR_BR:
+                select_branch(fn, ir);
+                break;
+            case IR_BRZ: {
+                int r = use_int(fn, ir->a, SA);
+                put(fn, JIT_BRZ + r)->target = ir->target;
+                break;
+            }
+            case IR_CHECKNZ: {
+                int r = use_int(fn, ir->a, SA);
+                put(fn, JIT_BRZ + r)->target = TARGET_BAIL;
+                break;
+            }
+            case IR_BAIL:
+                put(fn, JIT_JMP)->target = TARGET_BAIL;
+                break;
+            case IR_JMP:
+                put(fn, JIT_JMP)->target = ir->target;
+                break;
+            case IR_CALL:
+                select_call(unit, fn, ir);
+                break;
+            case IR_NOP:
+                break;
+            case IR_RET:
+                if (fn->in.return_kind == K_NULL)
+                    put(fn, JIT_RET_V);
+                else if (fn->in.return_kind == K_FLOAT)
+                    put(fn, JIT_RET_F + use_float(fn, ir->a, XA));
+                else
+                    put(fn, JIT_RET_I + use_int(fn, ir->a, SA));
+                break;
+            default:
+                fn->failed = 1;
+            }
+        }
+    }
+    fn->block_inst[fn->blocks.count] = fn->insts.count;
+    for (int k = 0; k < fn->insts.count && !fn->failed; k++) {
+        Inst *inst = &fn->insts.items[k];
+        if (inst->stencil == JIT_JMP && inst->target >= 0 && fn->block_inst[inst->target] == k + 1)
+            inst->elide = 1;
+    }
+    int bytes = fn->spill_count * 8;
+    bytes = (bytes + 15) & ~15;
+    fn->frame_size = bytes < 64 ? 64 : bytes;
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Stitching
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+static int inst_size(const Inst *inst) {
+    if (inst->elide)
+        return 0;
+    const JitStencil *s = &jit_stencils[inst->stencil];
+    return (int)s->code_length - (s->flags ? 5 : 0);
+}
+
+typedef struct Pool {
+    VEC(int64_t) values;
+} Pool;
+
+static int pool_index(Pool *pool, int64_t bits) {
+    for (int k = 0; k < pool->values.count; k++)
+        if (pool->values.items[k] == bits)
+            return k;
+    VEC_PUSH(pool->values, bits);
+    return pool->values.count - 1;
+}
+
+/* Writes `value` into a field of relocation type `type`: 0 when it does not fit. */
+static int patch(unsigned char *at, uint32_t type, int64_t value) {
+    switch (type) {
+    case R_PC32:
+    case R_PLT32:
+    case R_32S:
+        if (value < INT32_MIN || value > INT32_MAX)
+            return 0;
+        {
+            int32_t v = (int32_t)value;
+            memcpy(at, &v, 4);
+        }
+        return 1;
+    case R_32:
+        if (value < 0 || value > (int64_t)UINT32_MAX)
+            return 0;
+        {
+            uint32_t v = (uint32_t)value;
+            memcpy(at, &v, 4);
+        }
+        return 1;
+    case R_8:
+        if (value < 0 || value > 255)
+            return 0;
+        *at = (unsigned char)value;
+        return 1;
+    case R_64:
+        memcpy(at, &value, 8);
+        return 1;
+    }
+    return 0;
+}
+
+static void *alloc_code(size_t size) {
+#if defined(_WIN32)
+    return VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#else
+    void *memory = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return memory == MAP_FAILED ? NULL : memory;
+#endif
+}
+
+static int seal_code(void *memory, size_t size) {
+#if defined(_WIN32)
+    DWORD old;
+    if (!VirtualProtect(memory, size, PAGE_EXECUTE_READ, &old))
+        return 0;
+    FlushInstructionCache(GetCurrentProcess(), memory, size);
+    return 1;
+#else
+    return mprotect(memory, size, PROT_READ | PROT_EXEC) == 0;
+#endif
+}
+
+static void free_code(void *memory, size_t size) {
+    if (memory == NULL)
+        return;
+#if defined(_WIN32)
+    (void)size;
+    VirtualFree(memory, 0, MEM_RELEASE);
+#else
+    munmap(memory, size);
+#endif
+}
+
+/* Lays out and writes the unit: the bail stub and the entry trampolines, every function, the stencils' data, the
+ * constant pool. 0 on failure. */
+static int stitch(Unit *unit) {
+    Pool pool;
+    memset(&pool, 0, sizeof pool);
+    /* Code offsets. */
+    int64_t offset = 0;
+    int64_t bail_at = offset;
+    offset += jit_stencils[JIT_BAIL].code_length;
+    offset = (offset + 15) & ~15;
+    int64_t enter_i_at = offset;
+    offset += jit_stencils[JIT_ENTER_I].code_length;
+    offset = (offset + 15) & ~15;
+    int64_t enter_f_at = offset;
+    offset += jit_stencils[JIT_ENTER_F].code_length;
+    int64_t **inst_at = (int64_t **)calloc((size_t)unit->function_count, sizeof(int64_t *));
+    for (int f = 0; f < unit->function_count; f++) {
+        Function *fn = &unit->functions[f];
+        if (fn->failed)
+            continue;
+        offset = (offset + 15) & ~15;
+        fn->entry_offset = (int)offset;
+        inst_at[f] = (int64_t *)malloc(sizeof(int64_t) * (size_t)(fn->insts.count + 1));
+        for (int k = 0; k < fn->insts.count; k++) {
+            inst_at[f][k] = offset;
+            offset += inst_size(&fn->insts.items[k]);
+        }
+        inst_at[f][fn->insts.count] = offset;
+    }
+    int64_t code_size = offset;
+    /* Data of the stencils used, once each; then the pool. */
+    /* Only a few stencils have data (a sign mask): where each one's goes, found by a short search. */
+    VEC(int) with_data;
+    VEC(int64_t) with_data_at;
+    memset(&with_data, 0, sizeof with_data);
+    memset(&with_data_at, 0, sizeof with_data_at);
+#define DATA_AT(stencil, out) \
+    do { \
+        (out) = -1; \
+        for (int d_ = 0; d_ < with_data.count; d_++) \
+            if (with_data.items[d_] == (stencil)) \
+                (out) = with_data_at.items[d_]; \
+    } while (0)
+    offset = (offset + 15) & ~15;
+    for (int f = 0; f < unit->function_count; f++) {
+        Function *fn = &unit->functions[f];
+        if (fn->failed)
+            continue;
+        for (int k = 0; k < fn->insts.count; k++) {
+            Inst *inst = &fn->insts.items[k];
+            const JitStencil *s = &jit_stencils[inst->stencil];
+            if (s->data_length > 0) {
+                int64_t known;
+                DATA_AT(inst->stencil, known);
+                if (known < 0) {
+                    offset = (offset + 15) & ~15;
+                    VEC_PUSH(with_data, (int)inst->stencil);
+                    VEC_PUSH(with_data_at, offset);
+                    offset += s->data_length;
+                }
+            }
+            if (inst->pool_kind)
+                pool_index(&pool, inst->pool_bits);
+        }
+    }
+    offset = (offset + 15) & ~15;
+    int64_t pool_at = offset;
+    offset += 8 * (int64_t)pool.values.count;
+    size_t size = (size_t)offset;
+    if (size == 0)
+        size = 16;
+    unsigned char *memory = (unsigned char *)alloc_code(size);
+    if (memory == NULL) {
+        VEC_FREE(with_data);
+        VEC_FREE(with_data_at);
+        for (int f = 0; f < unit->function_count; f++)
+            free(inst_at[f]);
+        free(inst_at);
+        VEC_FREE(pool.values);
+        return 0;
+    }
+    memset(memory, 0xCC, (size_t)code_size);
+    memcpy(memory + bail_at, jit_code + jit_stencils[JIT_BAIL].code_offset, jit_stencils[JIT_BAIL].code_length);
+    memcpy(memory + enter_i_at, jit_code + jit_stencils[JIT_ENTER_I].code_offset,
+        jit_stencils[JIT_ENTER_I].code_length);
+    memcpy(memory + enter_f_at, jit_code + jit_stencils[JIT_ENTER_F].code_offset,
+        jit_stencils[JIT_ENTER_F].code_length);
+    for (int k = 0; k < with_data.count; k++) {
+        const JitStencil *s = &jit_stencils[with_data.items[k]];
+        memcpy(memory + with_data_at.items[k], jit_data + s->data_offset, s->data_length);
+    }
+    for (int k = 0; k < pool.values.count; k++)
+        memcpy(memory + pool_at + 8 * k, &pool.values.items[k], 8);
+    int ok = 1;
+    for (int f = 0; f < unit->function_count && ok; f++) {
+        Function *fn = &unit->functions[f];
+        if (fn->failed)
+            continue;
+        for (int k = 0; k < fn->insts.count && ok; k++) {
+            Inst *inst = &fn->insts.items[k];
+            const JitStencil *s = &jit_stencils[inst->stencil];
+            unsigned char *at = memory + inst_at[f][k];
+            int size_here = inst_size(inst);
+            memcpy(at, jit_code + s->code_offset, (size_t)size_here);
+            int64_t next = inst_at[f][k + 1];
+            int64_t imm = inst->imm == IMM_FRAME ? fn->frame_size : inst->imm;
+            /* `jcc next; jmp X` -> `j!cc X`: the jcc takes the jmp's hole. */
+            int invert_hole = 0;
+            int64_t invert_addend = 0;
+            if (s->flags == 2) {
+                at[s->code_length - 10] ^= 1;
+                for (uint32_t r = 0; r < s->reloc_count; r++) {
+                    const JitReloc *reloc = &jit_relocs[s->reloc_offset + r];
+                    if (reloc->offset == s->code_length - 4) {
+                        invert_hole = (int)reloc->hole;
+                        invert_addend = reloc->addend;
+                    }
+                }
+            }
+            for (uint32_t r = 0; r < s->reloc_count && ok; r++) {
+                const JitReloc *reloc = &jit_relocs[s->reloc_offset + r];
+                if ((int)reloc->offset >= size_here)
+                    continue;
+                uint32_t hole = reloc->hole;
+                int64_t addend = reloc->addend;
+                if (s->flags == 2 && reloc->offset == s->code_length - 9) {
+                    hole = (uint32_t)invert_hole;
+                    addend = invert_addend;
+                }
+                int64_t place = inst_at[f][k] + reloc->offset;
+                int64_t value;
+                int relative = reloc->type == R_PC32 || reloc->type == R_PLT32;
+                switch (hole) {
+                case HOLE_CONTINUE:
+                    value = next;
+                    break;
+                case HOLE_TARGET:
+                    if (inst->target == TARGET_BAIL)
+                        value = bail_at;
+                    else if (inst->target >= 0 && inst->target < fn->blocks.count)
+                        value = inst_at[f][fn->block_inst[inst->target]];
+                    else
+                        value = -1, ok = 0;
+                    break;
+                case HOLE_FAIL:
+                    value = bail_at;
+                    break;
+                case HOLE_CALLEE:
+                    value = inst->callee >= 0 ? unit->functions[inst->callee].entry_offset : -1;
+                    if (inst->callee < 0 || unit->functions[inst->callee].failed)
+                        ok = 0;
+                    break;
+                case HOLE_IMM:
+                    value = imm;
+                    relative = 0;
+                    break;
+                case HOLE_SHIFT:
+                    value = inst->shift;
+                    relative = 0;
+                    break;
+                case HOLE_POOLI:
+                case HOLE_POOLF:
+                    value = pool_at + 8 * pool_index(&pool, inst->pool_bits);
+                    break;
+                case HOLE_DATA:
+                    DATA_AT(inst->stencil, value);
+                    break;
+                default:
+                    value = 0;
+                    ok = 0;
+                }
+                if (!ok)
+                    break;
+                int64_t field;
+                if (relative)
+                    field = value + addend - place;
+                else if (hole == HOLE_IMM || hole == HOLE_SHIFT)
+                    field = value + addend;
+                else
+                    field = (int64_t)(intptr_t)memory + value + addend;
+                if (!patch(at + reloc->offset, reloc->type, field))
+                    ok = 0;
+            }
+        }
+    }
+    VEC_FREE(with_data);
+    VEC_FREE(with_data_at);
+#undef DATA_AT
+    for (int f = 0; f < unit->function_count; f++)
+        free(inst_at[f]);
+    free(inst_at);
+    VEC_FREE(pool.values);
+    if (!ok || !seal_code(memory, size)) {
+        free_code(memory, size);
+        return 0;
+    }
+    unit->memory = memory;
+    unit->size = size;
+    unit->code_bytes = code_size;
+    unit->enter_i = memory + enter_i_at;
+    unit->enter_f = memory + enter_f_at;
+    for (int f = 0; f < unit->function_count; f++)
+        unit->entry[f] = unit->functions[f].failed ? NULL : memory + unit->functions[f].entry_offset;
+    return 1;
+}
+
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * FLETVM_JIT_DUMP=1: the three-address code, the registers and the stencils of every function, on the standard error.
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+#include <stdio.h>
+
+static const char *const IR_NAMES[] = {"mov", "add", "sub", "mul", "div", "rem", "neg", "not", "bool", "fadd", "fsub",
+    "fmul", "fdiv", "fneg", "i2f", "cmp", "jmp", "br", "brz", "checknz", "call", "ret", "bail", "nop"};
+static const char *const CC_NAMES[] = {"lt", "le", "gt", "ge", "eq", "ne"};
+
+static void dump_opnd(Function *fn, Opnd o) {
+    if (o.kind == O_VREG) {
+        int l = fn->loc != NULL ? fn->loc[o.vreg] : LOC_NONE;
+        if (l >= 0)
+            fprintf(stderr, " v%d(%s%d)", o.vreg, fn->vclass.items[o.vreg] == C_FLOAT ? "x" : "i", l);
+        else if (l == LOC_NONE)
+            fprintf(stderr, " v%d(-)", o.vreg);
+        else
+            fprintf(stderr, " v%d([%d])", o.vreg, (-1 - l) * 8);
+    } else if (o.kind == O_INT) {
+        fprintf(stderr, " #%lld", (long long)o.i);
+    } else if (o.kind == O_FLOAT) {
+        fprintf(stderr, " #%g", o.f);
+    } else {
+        fprintf(stderr, " null");
+    }
+}
+
+static void dump_function(Function *fn) {
+    fprintf(stderr, "#fletvm-jit function %d: %d vregs, frame %d%s\n", fn->in.id, fn->vreg_count, fn->frame_size,
+        fn->failed ? " FAILED" : "");
+    for (int b = 0; b < fn->blocks.count; b++) {
+        Block *block = &fn->blocks.items[b];
+        fprintf(stderr, "  block %d (ip %d):\n", b, block->ip);
+        for (int i = block->first_ir; i < block->end_ir; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->op == IR_NOP)
+                continue;
+            fprintf(stderr, "    %3d %s", i, IR_NAMES[ir->op]);
+            if (ir->op == IR_CMP || ir->op == IR_BR)
+                fprintf(stderr, ".%s%s", CC_NAMES[ir->cc], ir->cmp == CMP_FF ? "f" : ir->cmp == CMP_II_D ? "d" : ir->cmp == CMP_II_X ? "x" : "");
+            if (ir->dst >= 0) {
+                dump_opnd(fn, vreg_opnd(ir->dst));
+                fprintf(stderr, " <-");
+            }
+            if (ir->op == IR_CALL) {
+                fprintf(stderr, " f%d(", ir->callee);
+                for (int k = 0; k < ir->arg_count; k++)
+                    dump_opnd(fn, fn->args.items[ir->arg_start + k]);
+                fprintf(stderr, " )");
+            } else {
+                if (ir->a.kind != O_NULL || ir->op == IR_RET)
+                    dump_opnd(fn, ir->a);
+                if (ir->b.kind != O_NULL)
+                    dump_opnd(fn, ir->b);
+            }
+            if (ir->target != TARGET_NONE_IR)
+                fprintf(stderr, " -> block %d", ir->target);
+            fprintf(stderr, "\n");
+        }
+    }
+    for (int k = 0; k < fn->insts.count; k++) {
+        Inst *inst = &fn->insts.items[k];
+        int family = 0;
+        for (int f = 0; f < JIT_FAMILY_COUNT; f++)
+            if (jit_family_bases[f] <= inst->stencil)
+                family = f;
+        for (int b = 0; b < fn->blocks.count; b++)
+            if (fn->block_inst != NULL && fn->block_inst[b] == k)
+                fprintf(stderr, "  L%d:\n", b);
+        fprintf(stderr, "    %s+%d", jit_family_names[family], inst->stencil - jit_family_bases[family]);
+        if (inst->imm != 0)
+            fprintf(stderr, " imm=%lld", inst->imm == IMM_FRAME ? (long long)fn->frame_size : (long long)inst->imm);
+        if (inst->pool_kind)
+            fprintf(stderr, " pool=%llx", (unsigned long long)inst->pool_bits);
+        if (inst->target != TARGET_NONE)
+            fprintf(stderr, " -> L%d", inst->target);
+        if (inst->callee >= 0)
+            fprintf(stderr, " call f%d", inst->callee);
+        fprintf(stderr, " (%d bytes)\n", inst_size(inst));
+    }
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * The host's interface (Host/JitTier.flet)
+ * ---------------------------------------------------------------------------------------------------------------- */
+
+static int64_t micros_now(void) {
+#if defined(_WIN32)
+    LARGE_INTEGER count, frequency;
+    QueryPerformanceCounter(&count);
+    QueryPerformanceFrequency(&frequency);
+    return (int64_t)(count.QuadPart * 1000000 / frequency.QuadPart);
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+#endif
+}
+
+static void free_function(Function *fn) {
+    VEC_FREE(fn->ir);
+    VEC_FREE(fn->args);
+    for (int b = 0; b < fn->blocks.count; b++) {
+        free(fn->blocks.items[b].live_in);
+        free(fn->blocks.items[b].live_out);
+        free(fn->blocks.items[b].use);
+        free(fn->blocks.items[b].def);
+    }
+    VEC_FREE(fn->blocks);
+    VEC_FREE(fn->vclass);
+    free(fn->loc);
+    free(fn->hint);
+    free(fn->hint_vreg);
+    free(fn->start);
+    free(fn->end);
+    free(fn->save_slot);
+    free(fn->local_vreg);
+    free(fn->stack_vreg);
+    for (int k = 0; k < fn->call_live.count; k++)
+        free(fn->call_live.items[k]);
+    VEC_FREE(fn->call_live);
+    VEC_FREE(fn->insts);
+    free(fn->block_inst);
+}
+
+/* The version of this file's functions; JitTier.flet checks it before it uses any other. */
+FLETVM_JIT_API int64_t fletvm_jit_version(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+static int int_params(const JitFunctionInput *in, int *floats) {
+    int ints = 0;
+    *floats = 0;
+    for (int p = 0; p < in->param_count; p++) {
+        if (in->param_kinds[p] == K_FLOAT)
+            (*floats)++;
+        else
+            ints++;
+    }
+    return ints;
+}
+
+/*
+ * Compiles a module's program (JitTier.flet writes it: a header [1, function count, id count], then per function
+ * [id, parameter count, parameter kinds..., return kind, local count, record count, records of ten Ints]), whose Float
+ * constants are in `floats`. A unit,
+ * or NULL when nothing could be compiled. A function that calls one that failed fails too.
+ */
+FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, const double *floats,
+    int64_t float_count) {
+    int64_t started = micros_now();
+    if (program == NULL || length < 3 || program[0] != 1 || program[1] < 0 || program[2] < 0 || program[2] > 10000000)
+        return NULL;
+    Unit *unit = (Unit *)calloc(1, sizeof(Unit));
+    unit->floats = floats;
+    unit->float_count = floats == NULL ? 0 : float_count;
+    unit->function_count = (int)program[1];
+    unit->id_count = (int)program[2];
+    unit->functions = (Function *)calloc((size_t)(unit->function_count + 1), sizeof(Function));
+    unit->entry = (unsigned char **)calloc((size_t)(unit->function_count + 1), sizeof(unsigned char *));
+    unit->index_of_id = (int *)malloc(sizeof(int) * (size_t)(unit->id_count + 1));
+    for (int k = 0; k < unit->id_count; k++)
+        unit->index_of_id[k] = -1;
+    int64_t at = 3;
+    int bad = 0;
+    for (int f = 0; f < unit->function_count && !bad; f++) {
+        Function *fn = &unit->functions[f];
+        JitFunctionInput *in = &fn->in;
+        if (at + 2 > length) {
+            bad = 1;
+            break;
+        }
+        in->id = (int)program[at++];
+        in->param_count = (int)program[at++];
+        if (in->param_count < 0 || in->param_count > 32 || at + in->param_count + 3 > length || in->id < 0 ||
+            in->id >= unit->id_count) {
+            bad = 1;
+            break;
+        }
+        for (int p = 0; p < in->param_count; p++)
+            in->param_kinds[p] = (int)program[at++];
+        in->return_kind = (int)program[at++];
+        in->local_count = (int)program[at++];
+        in->record_count = (int)program[at++];
+        if (in->local_count < in->param_count || in->local_count > 100000 || in->record_count < 0 ||
+            at + (int64_t)in->record_count * RECORD > length) {
+            bad = 1;
+            break;
+        }
+        in->records = program + at;
+        at += (int64_t)in->record_count * RECORD;
+        unit->index_of_id[in->id] = f;
+        int floats;
+        int ints = int_params(in, &floats);
+        if (ints > 8 || floats > 6)
+            fn->failed = 1;
+    }
+    if (bad) {
+        free(unit->functions);
+        free(unit->entry);
+        free(unit->index_of_id);
+        free(unit);
+        return NULL;
+    }
+    for (int f = 0; f < unit->function_count; f++) {
+        Function *fn = &unit->functions[f];
+        if (fn->failed)
+            continue;
+        lower_function(unit, fn);
+        fn->vreg_count = fn->vclass.count;
+        if (fn->failed)
+            continue;
+        simplify(fn);
+        if (fn->failed)
+            continue;
+        liveness(fn);
+        narrow_compares(fn);
+        set_hints(fn);
+        allocate(fn);
+        select_function(unit, fn);
+    }
+    const char *dump = getenv("FLETVM_JIT_DUMP");
+    if (dump != NULL && dump[0] == '1')
+        for (int f = 0; f < unit->function_count; f++)
+            dump_function(&unit->functions[f]);
+    /* A function that calls one that failed fails too, until nothing changes. */
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int f = 0; f < unit->function_count; f++) {
+            Function *fn = &unit->functions[f];
+            if (fn->failed)
+                continue;
+            for (int k = 0; k < fn->insts.count; k++) {
+                int callee = fn->insts.items[k].callee;
+                if (callee >= 0 && unit->functions[callee].failed) {
+                    fn->failed = 1;
+                    changed = 1;
+                    break;
+                }
+            }
+        }
+    }
+    int compiled = 0;
+    for (int f = 0; f < unit->function_count; f++) {
+        if (unit->functions[f].failed)
+            unit->refused++;
+        else
+            compiled++;
+    }
+    if (compiled == 0 || !stitch(unit)) {
+        for (int f = 0; f < unit->function_count; f++)
+            free_function(&unit->functions[f]);
+        free(unit->functions);
+        free(unit->entry);
+        free(unit->index_of_id);
+        free(unit);
+        return NULL;
+    }
+    for (int f = 0; f < unit->function_count; f++) {
+        Function *fn = &unit->functions[f];
+        int frame = fn->frame_size;
+        JitFunctionInput keep = fn->in;
+        free_function(fn);
+        memset(fn, 0, sizeof *fn);
+        fn->in = keep;
+        fn->in.records = NULL;
+        fn->frame_size = frame;
+        fn->failed = unit->entry[f] == NULL;
+    }
+    unit->floats = NULL;
+    unit->float_count = 0;
+    unit->compile_micros = micros_now() - started;
+    return unit;
+}
+
+/* One `#fletvm-jit` line on the standard error at once (FLETVM_JIT_VERBOSE). */
+FLETVM_JIT_API void fletvm_jit_say(const char *line) {
+    if (line == NULL)
+        return;
+    fputs(line, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+/* 1 when function `id` has machine code in the unit. */
+FLETVM_JIT_API int64_t fletvm_jit_has(void *handle, int64_t id) {
+    Unit *unit = (Unit *)handle;
+    if (unit == NULL || id < 0 || id >= unit->id_count || unit->index_of_id[id] < 0)
+        return 0;
+    return unit->entry[unit->index_of_id[id]] != NULL;
+}
+
+/* 0 code bytes, 1 compile microseconds, 2 functions compiled, 3 functions refused. */
+FLETVM_JIT_API int64_t fletvm_jit_stat(void *handle, int64_t what) {
+    Unit *unit = (Unit *)handle;
+    if (unit == NULL)
+        return 0;
+    if (what == 0)
+        return unit->code_bytes;
+    if (what == 1)
+        return unit->compile_micros;
+    if (what == 2)
+        return unit->function_count - unit->refused;
+    if (what == 3)
+        return unit->refused;
+    return 0;
+}
+
+typedef __attribute__((sysv_abi)) int64_t (*JitEnterInt)(void *fn, const int64_t *ints, const double *floats,
+    int64_t *out, char *fp0);
+typedef __attribute__((sysv_abi)) int64_t (*JitEnterFloat)(void *fn, const int64_t *ints, const double *floats,
+    double *out, char *fp0);
+
+static JIT_THREAD char *shadow_block;
+
+static char *shadow_stack(void) {
+    if (shadow_block == NULL) {
+        size_t size = (size_t)1 << FLETVM_JIT_SHADOW_SHIFT;
+#if defined(_WIN32)
+        shadow_block = (char *)_aligned_malloc(size, size);
+#else
+        void *memory = NULL;
+        if (posix_memalign(&memory, size, size) != 0)
+            memory = NULL;
+        shadow_block = (char *)memory;
+#endif
+        if (shadow_block != NULL)
+            memset(shadow_block, 0, 64);
+    }
+    return shadow_block;
+}
+
+/*
+ * Calls function `id` with argument k in ints[k] (Int, Bool) or floats[k] (Float), as the native tier's entries take
+ * them: 0 with the result in ints[0] or floats[0], 1 when the call failed (the machine runs it again), 2 when the
+ * function has no machine code.
+ */
+FLETVM_JIT_API int64_t fletvm_jit_call(void *handle, int64_t id, int64_t *ints, double *floats) {
+    Unit *unit = (Unit *)handle;
+    if (unit == NULL || id < 0 || id >= unit->id_count || unit->index_of_id[id] < 0)
+        return 2;
+    int f = unit->index_of_id[id];
+    unsigned char *entry = unit->entry[f];
+    if (entry == NULL)
+        return 2;
+    char *shadow = shadow_stack();
+    if (shadow == NULL)
+        return 1;
+    JitFunctionInput *in = &unit->functions[f].in;
+    int64_t a[NI];
+    double b[NF];
+    memset(a, 0, sizeof a);
+    memset(b, 0, sizeof b);
+    int ni = 0, nf = 0;
+    for (int p = 0; p < in->param_count; p++) {
+        if (in->param_kinds[p] == K_FLOAT)
+            b[nf++] = floats[p];
+        else if (in->param_kinds[p] == K_BOOL)
+            a[ni++] = ints[p] != 0;
+        else
+            a[ni++] = ints[p];
+    }
+    char *fp0 = shadow + 64;
+    if (in->return_kind == K_FLOAT) {
+        double out = 0.0;
+        if (((JitEnterFloat)(void *)unit->enter_f)(entry, a, b, &out, fp0) != 0)
+            return 1;
+        floats[0] = out;
+        return 0;
+    }
+    int64_t out = 0;
+    if (((JitEnterInt)(void *)unit->enter_i)(entry, a, b, &out, fp0) != 0)
+        return 1;
+    if (in->return_kind == K_BOOL)
+        ints[0] = out != 0;
+    else if (in->return_kind == K_NULL)
+        ints[0] = 0;
+    else
+        ints[0] = out;
+    return 0;
+}
+
+/* Frees the unit and its machine code. */
+FLETVM_JIT_API void fletvm_jit_free(void *handle) {
+    Unit *unit = (Unit *)handle;
+    if (unit == NULL)
+        return;
+    free_code(unit->memory, unit->size);
+    free(unit->functions);
+    free(unit->entry);
+    free(unit->index_of_id);
+    free(unit);
+}

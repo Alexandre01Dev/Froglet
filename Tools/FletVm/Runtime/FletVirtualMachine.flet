@@ -298,6 +298,10 @@ export class FletVirtualMachine {
     // Monomorphic inline cache for CallObjectMethod (per IP).
     var methodCacheClassId: List<Int> = [];
     var methodCacheFuncId: List<Int> = [];
+    /// The cache's second entry per IP (pushCachedMethodFrame), for a call site that sees two receiver classes; filled
+    /// by executeObjectMethodCall, sized on its first use.
+    var methodCacheClassId2: List<Int> = [];
+    var methodCacheFuncId2: List<Int> = [];
     /// The host's member id for a native member call, by member-name constant (slot nameConstant * 2, + 1 for a
     /// property) and the receiver type it was resolved for: a call site nearly always sees one type, and resolving
     /// again compared the type name and the member name against the host's tables on every call.
@@ -1406,7 +1410,7 @@ export class FletVirtualMachine {
             return this.answerValue(bp, 1, pl.withAdded(this.readSlot(bp + 1), this.takeIdentity()));
         }
         if (km == 4 && argCount == 2 && this.stackKinds[bp + 1] == 2) {
-            Int position = indexWithin(this.stackInts[bp + 1], pl.items.length);
+            Int position = indexWithin(this.stackInts[bp + 1], pl.count());
             if (position < 0) {
                 return -1;
             }
@@ -1674,9 +1678,9 @@ export class FletVirtualMachine {
         }
         if (receiver is FletPersistentList pl) {
             if (isInt) {
-                Int position = indexWithin(i, pl.items.length);
+                Int position = indexWithin(i, pl.count());
                 if (position >= 0) {
-                    return this.answerIndexRead(sp, pl.items[position]);
+                    return this.answerIndexRead(sp, pl.getAt(position));
                 }
             }
             return -1;
@@ -3844,45 +3848,61 @@ export class FletVirtualMachine {
         return ip;
     }
 
-    /// CallObjectMethod through the slow loop's monomorphic cache: the frame it opens, and the new stack pointer; -1,
-    /// with nothing changed, when the receiver or the argument is not what the cache holds.
+    /// CallObjectMethod through the slow loop's inline cache (two receiver classes per call site): the frame it opens,
+    /// and the new stack pointer; -1, with nothing changed, when the receiver or an argument is not what the cache or
+    /// the method's parameters take. A method the fast flags refuse (more than one argument, a parameter of a class
+    /// type) is checked through its parameters' type plans, as acceptedCallBase does for CallFlet.
     fun pushCachedMethodFrame(callIp: Int, argCount: Int, sp: Int): Int {
         if (argCount < 0 || sp < argCount + 1) {
             return -1;
         }
         Int bp = sp - argCount - 1;
-        if (this.stackKinds[bp] != 4) {
+        List<Int> stackKinds = this.stackKinds;
+        if (stackKinds[bp] != 4) {
             return -1;
         }
         if (this.stackRefs[bp] is FletObject recv) {
-            if (recv.classDefinition.id != this.methodCacheClassId[callIp]) {
+            Int cid = recv.classDefinition.id;
+            var fid = -1;
+            if (cid == this.methodCacheClassId[callIp]) {
+                fid = this.methodCacheFuncId[callIp];
+            } else {
+                List<Int> second = this.methodCacheClassId2;
+                if (callIp < second.length && cid == second[callIp]) {
+                    fid = this.methodCacheFuncId2[callIp];
+                }
+            }
+            if (fid < 0 || fid >= this.funcFastFlags.length || argCount + 1 != this.funcParamCounts[fid]) {
                 return -1;
             }
-            Int fid = this.methodCacheFuncId[callIp];
-            if (fid < 0 || fid >= this.funcFastFlags.length || this.funcFastFlags[fid] != 1 || argCount + 1 != this.funcParamCounts[fid]) {
-                return -1;
-            }
-            if (argCount == 1) {
+            var ok = this.funcFastFlags[fid] == 1;
+            if (ok && argCount == 1) {
                 Int lk = this.funcParamKind1[fid];
-                Int rk = this.stackKinds[bp + 1];
+                Int rk = stackKinds[bp + 1];
                 if (lk == 98) {
                     if (rk == 0 || rk == 4) {
-                        return -1;
+                        ok = false;
                     }
                 } else if (lk != rk) {
+                    ok = false;
+                }
+            }
+            if (!ok) {
+                if (this.funcPlanCalls[fid] != 1 || !this.planArgumentsAccepted(fid, bp, argCount + 1)) {
                     return -1;
                 }
             }
             Int lcount = this.funcLocalCounts[fid];
-            if (bp + lcount > this.stackKinds.length) {
+            if (bp + lcount > stackKinds.length) {
                 this.stackPointer = sp;
                 this.ensureStackLength(bp + lcount + 256);
             }
+            List<Any?> stackRefs = this.stackRefs;
             var index = bp + argCount + 1;
             Int end = bp + lcount;
             while (index < end) {
-                if (this.stackKinds[index] >= 4) { this.stackRefs[index] = null; }
-                this.stackKinds[index] = 0;
+                if (stackKinds[index] >= 4) { stackRefs[index] = null; }
+                stackKinds[index] = 0;
                 index += 1;
             }
             Int fc = this.frameCount;
@@ -5653,6 +5673,27 @@ export class FletVirtualMachine {
         return null;
     }
 
+    /// Records what the call at `ip` resolved to: the first entry while it is free or holds the class, else the
+    /// second (which a third class takes over), so a site that alternates two classes hits on both.
+    fun cacheMethod(ip: Int, classId: Int, functionId: Int) {
+        List<Int> first = this.methodCacheClassId;
+        if (first[ip] == -1 || first[ip] == classId) {
+            first[ip] = classId;
+            this.methodCacheFuncId[ip] = functionId;
+            return;
+        }
+        List<Int> second = this.methodCacheClassId2;
+        if (second.length < first.length) {
+            List<Int> secondFunctions = this.methodCacheFuncId2;
+            while (second.length < first.length) {
+                second.add(-1);
+                secondFunctions.add(-1);
+            }
+        }
+        second[ip] = classId;
+        this.methodCacheFuncId2[ip] = functionId;
+    }
+
     fun executeObjectMethodCall(nameConstant: Int, argumentCount: Int, instructionPointer: Int): FletRuntimeError? {
         if (!this.isConstantString(nameConstant)) {
             return this.error("FLET9017", "Method-call bytecode contains an invalid member name.");
@@ -5671,8 +5712,7 @@ export class FletVirtualMachine {
                 return this.error("FLET2405", "Abstract method '${receiver.classDefinition.name}.${methodName}' has no implementation.");
             }
             if (instructionPointer >= 0 && instructionPointer < this.methodCacheClassId.length) {
-                this.methodCacheClassId[instructionPointer] = receiver.classDefinition.id;
-                this.methodCacheFuncId[instructionPointer] = method.functionId;
+                this.cacheMethod(instructionPointer, receiver.classDefinition.id, method.functionId);
             }
             return this.enterFunction(method.functionId, argumentCount + 1, instructionPointer, null);
         }
@@ -7026,11 +7066,11 @@ export class FletVirtualMachine {
                 if (leftPl.serial == rightPl.serial) {
                     return true;
                 }
-                if (leftPl.items.length != rightPl.items.length) {
+                if (leftPl.count() != rightPl.count()) {
                     return false;
                 }
-                for (index in 0..leftPl.items.length) {
-                    if (!this.valuesEqual(leftPl.items[index], rightPl.items[index])) {
+                for (index in 0..leftPl.count()) {
+                    if (!this.valuesEqual(leftPl.getAt(index), rightPl.getAt(index))) {
                         return false;
                     }
                 }
@@ -7264,7 +7304,7 @@ export class FletVirtualMachine {
             return this.formatEntries("smap${smap.identity}", "SortedMap{", smap.keys, smap.values, context, depth);
         }
         if (value is FletPersistentList pl) {
-            return this.formatSequence("pl${pl.serial}", "PersistentList[", pl.items, "]", context, depth);
+            return this.formatSequence("pl${pl.serial}", "PersistentList[", pl.toItems(), "]", context, depth);
         }
         if (value is FletPersistentMap pm) {
             pm.table.compact();
@@ -7563,7 +7603,7 @@ export class FletVirtualMachine {
             return "smap${smap.identity}";
         }
         if (key is FletPersistentList pl) {
-            return "PL${pl.items.length}";
+            return "PL${pl.count()}";
         }
         if (key is FletPersistentMap pm) {
             return "PM${pm.count()}";
@@ -8313,11 +8353,11 @@ export class FletVirtualMachine {
             return this.error("FLET2509", "SlotMap has no live value for handle '${this.toDisplayString(index)}': it was removed, or never issued.");
         }
         if (receiver is FletPersistentList pl) {
-            Int position = this.listIndex(index, pl.items.length);
+            Int position = this.listIndex(index, pl.count());
             if (position < 0) {
                 return this.error("FLET2501", "PersistentList index must be an Int within bounds.");
             }
-            this.push(pl.items[position]);
+            this.push(pl.getAt(position));
             return null;
         }
         if (receiver is FletPersistentMap pm) {
@@ -8416,6 +8456,18 @@ export class FletVirtualMachine {
             } else {
                 sliceStart = normalizeReverse(startValue, count, count - 1);
                 sliceEnd = normalizeReverse(endValue, count, -1);
+            }
+            if (step == 1) {
+                // One block copy in native code; the bounds are within the list, and a slice of a start past its
+                // end is empty, as the loop below makes it.
+                List<Any?> sourceItems = source.items;
+                if (sliceStart >= sliceEnd) {
+                    List<Any?> none = [];
+                    this.push(this.newList(none));
+                } else {
+                    this.push(this.newList(sourceItems[sliceStart:sliceEnd]));
+                }
+                return null;
             }
             List<Any?> items = [];
             if (step > 0) {
@@ -8558,7 +8610,7 @@ export class FletVirtualMachine {
         } else if (collection is FletSortedMap smap) {
             this.push(smap.keys[index]);
         } else if (collection is FletPersistentList pl) {
-            this.push(pl.items[index]);
+            this.push(pl.getAt(index));
         } else if (collection is FletPersistentMap pm) {
             pm.table.compact();
             this.push(pm.table.keys[index]);

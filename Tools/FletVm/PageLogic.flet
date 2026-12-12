@@ -14,6 +14,7 @@
 // keeps running. A page that does not have an entry point answers no effect for it, as its library would not export it.
 import Host.Files.{readAllBytes};
 import Host.NativeTier.{prepareNativeTierForPage, retireNativeTierBuilds};
+import Host.JitTier.{prepareJitTier};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
@@ -63,6 +64,7 @@ export fun open(path: String): String {
     FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
     // (Its tier stops the builds of the pages replaced, and hands this page the build of the same bytes.)
     prepareNativeTierForPage(machine, bytes);
+    prepareJitTier(machine);
     FletExecutionResult result = machine.execute();
     if (!result.isSuccess) {
         return failureText(result.error);
