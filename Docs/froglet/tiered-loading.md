@@ -219,7 +219,8 @@ changed nothing the program sees.
 - **When it builds.** The library is cached by the module's bytes, under `FLETVM_TIER_CACHE`, else
   `$FROG_HOME/cache/native-tier`, else `~/.frog/cache/native-tier`, one folder per module (`fletvm-2-<length>-<hash>`).
   `FLETVM_TIER` picks the mode. `auto`, the default, uses a cached library at once; on a miss it starts the build in
-  the background and routes the candidates through `enterFunction` meanwhile, looking at the build every 64 calls.
+  the background and routes the candidates through `enterFunction` meanwhile, looking at the build every 64 calls
+  and at every call from the top level.
   `eager` builds before the program starts. `off` moves nothing. `FLETVM_FROG` is the command that starts frog
   (`frog` by default), and `FLETVM_TIER_VERBOSE=1` prints `#fletvm-tier` lines.
 - **Limits.** Only a call with no instruction budget leaves the machine; the budget's fuel is not counted natively.
@@ -253,6 +254,17 @@ question, not done here:
     stays on the VM with the compiler's message as its reason.
   - Linux (`dlopen`/`dlclose`, `/proc/self/maps`) is written and tested by the same tests but has not been run yet.
 - The native tests return early on a machine with no C compiler, as the C backend's own tests do.
+- FletVm's native tier, 2026-12-12:
+  - Windows, clang with the MSVC headers: `FletModuleTierTests` builds a module's library and calls every entry
+    against the machine, the stack guard included; FletVm runs `calls` natively end to end.
+  - Linux (Debian 13, clang 19, the agents machine): the corpus (124 programs, `bench/parity.sh`) prints the same
+    with `FLETVM_TIER` off, eager and auto: 120 identical, and the two that already differ on main
+    (`async-sleep-timers`, `streams-pipeline`). All 32 bench programs have their `kernel` native.
+  - On the 31 bench programs the benchmark suite also times (its report of a1e5b5b8 gives the hand-written C#, IL and
+    native C figures), FletVm with its tier built runs at **0.43x** hand-written C# (geometric mean), against 0.37x
+    for Froglet native C, 3.23x for IL and 37.5x for the C# machine; FletVm without it is near 130x. The slowest
+    against C# are the ones native C is slow on too: `calls` 2.35x (native C 1.86x), `dispatch` 2.0x (1.32x).
+  - The first run of a module pays its build, about 0.45 s a module (`frog tier`: the C backend, then clang).
 
 ## Version 1 at a glance
 
