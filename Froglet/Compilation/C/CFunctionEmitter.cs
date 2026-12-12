@@ -501,6 +501,10 @@ internal sealed partial class CFunctionEmitter(
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" :
+                    // A string buffer is written whole by the operation that builds a string in it
+                    // (froglet_text_allocate_in), and nothing reads it before: zeroing its 112 bytes on every
+                    // call showed in the profile of FletVm's executeNativeMember, which declares several.
+                    cType == "froglet_text_buffer_value" ? ";" :
                     IsStructType(cType) || cType.EndsWith("_entry", StringComparison.Ordinal) ? " = {0};" : " = 0;");
         }
 
@@ -3813,6 +3817,11 @@ internal sealed partial class CFunctionEmitter(
             return;
         }
 
+        // The same for a counted slot: `froglet_assign(&s0, s0)` took a count and gave it back, and giving it
+        // back made the cell a cycle candidate, after every value checked against a contract in place. An owned
+        // slot name is never a borrowed one (CTypeNames.StackName), so the slot already holds its count.
+        if (!owned && string.Equals(slot, expression, StringComparison.Ordinal))
+            return;
         _body.Append("    froglet_").Append(owned ? "move" : "assign").Append("(&").Append(slot)
             .Append(", ").Append(expression).AppendLine(");");
         _ = movedFrom;
