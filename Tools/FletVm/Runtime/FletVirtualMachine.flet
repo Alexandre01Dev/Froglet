@@ -1017,6 +1017,12 @@ export class FletVirtualMachine {
         return this.dropMemberArguments(bp, argCount);
     }
 
+    /// A member's String result, at `bp` over its receiver (a reference already).
+    fun answerText(bp: Int, argCount: Int, value: String): Int {
+        this.stackRefs[bp] = value;
+        return this.dropMemberArguments(bp, argCount);
+    }
+
     /// A member's result, at `bp` over its receiver.
     fun answerValue(bp: Int, argCount: Int, value: Any?): Int {
         this.writeSlot(bp, value);
@@ -1441,13 +1447,13 @@ export class FletVirtualMachine {
     fun fastStringMember(km: Int, text: String, bp: Int, argCount: Int): Int {
         if (argCount == 0) {
             if (km == 22) {
-                return this.answerValue(bp, 0, text.trim());
+                return this.answerText(bp, 0, text.trim());
             }
             if (km == 23) {
-                return this.answerValue(bp, 0, text.toUpper());
+                return this.answerText(bp, 0, text.toUpper());
             }
             if (km == 24) {
-                return this.answerValue(bp, 0, text.toLower());
+                return this.answerText(bp, 0, text.toLower());
             }
             return -1;
         }
@@ -1471,7 +1477,7 @@ export class FletVirtualMachine {
                 }
                 if (km == 25 && argCount == 2 && search.length > 0 && this.stackKinds[bp + 2] == 4) {
                     if (this.stackRefs[bp + 2] is String replacement) {
-                        return this.answerValue(bp, 2, text.replace(search, replacement));
+                        return this.answerText(bp, 2, text.replace(search, replacement));
                     }
                 }
             }
@@ -1483,14 +1489,14 @@ export class FletVirtualMachine {
                 return -1;
             }
             if (argCount == 1) {
-                return this.answerValue(bp, 1, text.substring(start));
+                return this.answerText(bp, 1, text.substring(start));
             }
             if (argCount == 2 && this.stackKinds[bp + 2] == 2) {
                 Int length = this.stackInts[bp + 2];
                 if (length < 0 || length > 2147483647 || length > text.length - start) {
                     return -1;
                 }
-                return this.answerValue(bp, 2, text.substring(start, length));
+                return this.answerText(bp, 2, text.substring(start, length));
             }
         }
         return -1;
