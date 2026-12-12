@@ -999,10 +999,13 @@ launchers.
 **Short names.** `frog tools install hyla` (`tools` reads as `tool`) searches the registry and installs the one
 package whose own name is `hyla`, `frogengine.hyla`, printing `hyla is frogengine.hyla` before the consent above. Only
 the package's name counts, never a command of the same name; none, or two owners (`alice.hyla`, `frogengine.hyla`),
-is a refusal that names them, and a short name never picks one. `frog tool update hyla` and `frog tool uninstall hyla`
-take an installed tool's short name, or one of its commands. Once installed, `hyla check` runs it from any folder, and
-so does `frog x hyla check`: outside a project, or in one that has no `hyla` command, `frog x` runs the tool installed
-for your account, as its launcher would.
+is a refusal that names them, and a short name never picks one. A search answers at most 50 packages: a full answer
+is refused as well, since it may have left the right owner out. An old name without owner (`hyla` itself) installs as
+before, or where it moved. `frog tool update hyla` and `frog tool uninstall hyla` take an installed tool's short name,
+or one of its commands, and say which package it is. Once installed, `hyla check` runs it from any folder, and so does
+`frog x hyla check`: outside a project, or in one that has no `hyla` command, `frog x` runs the tool installed for your
+account, as its launcher would, and says so. It never does while a dependency of the project is not installed yet, nor
+for `frog x <package>:hyla` when that package is one of the project's.
 
 **Names that would hide something are refused**, all listed at once: a program on `PATH` (`PATHEXT` on Windows, an
 executable file on Unix; frog's own `bin` is left out), a word shells answer themselves (builtins and keywords of sh,
