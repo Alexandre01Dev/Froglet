@@ -110,8 +110,9 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         return new FletValue(FletValueKind.LengthUnit, bits: (long)value);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue FromString(string value) =>
-        new(FletValueKind.String, reference: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.String, reference: value ?? ThrowNullArgument<string>(nameof(value)));
 
     public static FletValue FromNativeObject(string typeName, long handle)
     {
@@ -177,8 +178,9 @@ public readonly partial struct FletValue : IEquatable<FletValue>
             ownedPayload.Length == 0 ? [] : ownedPayload));
 
     /// <summary>Wraps an enum value that already exists, where <see cref="FromEnum"/> would rebuild it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static FletValue FromEnumValue(FletEnumValue value) =>
-        new(FletValueKind.Enum, reference: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.Enum, reference: value ?? ThrowNullArgument<FletEnumValue>(nameof(value)));
 
     internal static FletValue FromRecord(FletRecordDefinition definition, IReadOnlyList<FletValue> fields) =>
         new(FletValueKind.Record, reference: FletRecordValue.Create(definition, fields));
@@ -201,9 +203,10 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         ? (FletRecordValue)_reference!
         : throw new InvalidOperationException($"Expected Record, found {Kind}.");
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal FletEnumValue AsEnum() => Kind == FletValueKind.Enum
         ? (FletEnumValue)_reference!
-        : throw new InvalidOperationException($"Expected Enum, found {Kind}.");
+        : ThrowExpected<FletEnumValue>("Enum", Kind);
 
     internal static FletValue FromClosure(FletClosure value) =>
         new(FletValueKind.Function, reference: value ?? throw new ArgumentNullException(nameof(value)));
@@ -270,13 +273,15 @@ public readonly partial struct FletValue : IEquatable<FletValue>
             reference: new FletIndexReference(receiver, index),
             auxiliary: (byte)FletReferenceKind.Index);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long AsInteger() => Kind == FletValueKind.Integer
         ? _bits
-        : throw new InvalidOperationException($"Expected Integer, found {Kind}.");
+        : ThrowExpected<long>("Integer", Kind);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool AsBoolean() => Kind == FletValueKind.Bool
         ? _bits != 0
-        : throw new InvalidOperationException($"Expected Bool, found {Kind}.");
+        : ThrowExpected<bool>("Bool", Kind);
 
     public double AsFloat() => Kind switch
     {
@@ -285,9 +290,20 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         _ => throw new InvalidOperationException($"Expected a number, found {Kind}.")
     };
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string AsString() => Kind == FletValueKind.String
         ? ReferenceText!
-        : throw new InvalidOperationException($"Expected String, found {Kind}.");
+        : ThrowExpected<string>("String", Kind);
+
+    // Kept out of line so that the accessors above stay small enough to inline into generated code.
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static T ThrowExpected<T>(string expected, FletValueKind found) =>
+        throw new InvalidOperationException($"Expected {expected}, found {found}.");
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static T ThrowNullArgument<T>(string name) => throw new ArgumentNullException(name);
 
     /// <summary>Gets the inline Length struct carried by this value.</summary>
     public Length AsLength() => Kind == FletValueKind.Length
