@@ -71,10 +71,14 @@ export fun scalarCandidate(module: BytecodeModule, id: Int): Bool {
     return result >= 1 && result <= 4;
 }
 
-/// The kind of a record whose fields are all Int, Float or Bool: 100 plus its id, for the JIT, which keeps such a
-/// record as its fields; 0 for any other type, or a name two records share.
+/// The kind of a record whose fields are Ints, Floats, Bools or such records (sixteen values at most, once flattened):
+/// 100 plus its id, for the JIT, which keeps such a record as its fields; 0 for any other type.
 export fun recordKindOf(module: BytecodeModule, name: String?): Int {
-    if (name == null) {
+    return recordKindAt(module, name, 0);
+}
+
+fun recordKindAt(module: BytecodeModule, name: String?, depth: Int): Int {
+    if (name == null || depth > 4) {
         return 0;
     }
     var found = -1;
@@ -87,29 +91,69 @@ export fun recordKindOf(module: BytecodeModule, name: String?): Int {
             found = k;
         }
     }
-    if (found < 0 || module.records[found].fields.length == 0 || module.records[found].fields.length > 8) {
+    if (found < 0) {
+        FletRecordDefinition? definition = module.findRecordDefinition(name);
+        if (definition != null) {
+            found = definition.id;
+        }
+    }
+    if (found < 0 || found >= module.records.length || module.records[found].id != found) {
         return 0;
     }
     FletRecordDefinition record = module.records[found];
+    if (record.fields.length == 0) {
+        return 0;
+    }
+    var width = 0;
     for (k in 0..record.fields.length) {
         FletRecordFieldDefinition field = record.fields[k];
         Int kind = kindOfTypeName(field.typeName);
-        if (kind < 1 || kind > 3) {
-            return 0;
+        if (kind >= 1 && kind <= 3) {
+            width += 1;
+        } else {
+            Int inner = recordKindAt(module, field.typeName, depth + 1);
+            if (inner == 0) {
+                return 0;
+            }
+            width += flatKinds(module, inner).length;
         }
+    }
+    if (width > 16) {
+        return 0;
     }
     return 100 + found;
 }
 
-/// The kinds of a record kind's fields, in order.
+/// The kinds of a record kind's fields, in order: scalar kinds, or record kinds for records inside it.
 export fun recordFieldKinds(module: BytecodeModule, kind: Int): List<Int> {
     List<Int> kinds = [];
     FletRecordDefinition record = module.records[kind - 100];
     for (k in 0..record.fields.length) {
         FletRecordFieldDefinition field = record.fields[k];
-        kinds.add(kindOfTypeName(field.typeName));
+        Int scalar = kindOfTypeName(field.typeName);
+        if (scalar >= 1 && scalar <= 3) {
+            kinds.add(scalar);
+        } else {
+            kinds.add(recordKindOf(module, field.typeName));
+        }
     }
     return kinds;
+}
+
+/// The scalar kinds a value of `kind` takes once flattened: a scalar's own, a record's fields' (records inside it
+/// flattened in place).
+export fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
+    List<Int> flat = [];
+    if (kind < 100) {
+        flat.add(kind);
+        return flat;
+    }
+    for (field in recordFieldKinds(module, kind)) {
+        for (inner in flatKinds(module, field)) {
+            flat.add(inner);
+        }
+    }
+    return flat;
 }
 
 /// The abstract run of one function: per instruction, the stack and the locals' kinds on entry.

@@ -36,6 +36,7 @@
 #endif
 #include <stdint.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #if !defined(__clang__)
@@ -111,7 +112,7 @@ enum { R_64 = 1, R_PC32 = 2, R_PLT32 = 4, R_32 = 10, R_32S = 11, R_8 = 14 };
 enum { F_IP, F_OP, F_A, F_B, F_DEPTH, F_TOP, F_LEFT, F_EXTRA, F_FLAGS, F_STACK, RECORD };
 /* Kinds, as TierFlow has them; K_VALUES is a return of several values (a record, flattened by JitTier.flet). */
 enum { K_BOOL = 1, K_INT = 2, K_FLOAT = 3, K_NULL = 4, K_VALUES = 5 };
-#define MAX_RETURNS 8
+#define MAX_RETURNS 16
 /* Classes of a value: what register it needs. */
 enum { C_INT = 0, C_FLOAT = 1, C_NULL = 2 };
 
@@ -1015,23 +1016,30 @@ static void lower_function(Unit *unit, Function *fn) {
                 pop(&lw);
                 break;
             /* JitTier.flet's stack moves for records it flattens into their fields. */
-            case 200: { /* PICK: of the top a values keep the b-th */
-                if (a < 1 || bb < 0 || bb >= a || a > lw.depth) {
+            case 200: { /* PICK: of the top a values keep the extra (at least one) from the b-th on */
+                int w = extra < 1 ? 1 : (int)extra;
+                if (a < 1 || bb < 0 || bb + w > a || a > lw.depth) {
                     fn->failed = 1;
                     break;
                 }
-                Opnd keep = lw.stack[lw.depth - a + bb];
+                Opnd keep[32];
+                for (int j = 0; j < w; j++)
+                    keep[j] = lw.stack[lw.depth - a + bb + j];
                 lw.depth -= (int)a;
-                push(&lw, keep);
+                for (int j = 0; j < w; j++)
+                    push(&lw, keep[j]);
                 break;
             }
-            case 201: { /* REPLACE: the value on top becomes the b-th of the a values under it */
-                if (a < 1 || bb < 0 || bb >= a || a + 1 > lw.depth) {
+            case 201: { /* REPLACE: the extra (at least one) values on top become the b-th on of the a values under them */
+                int w = extra < 1 ? 1 : (int)extra;
+                if (a < 1 || bb < 0 || bb + w > a || a + w > lw.depth) {
                     fn->failed = 1;
                     break;
                 }
-                Opnd v = pop(&lw);
-                lw.stack[lw.depth - a + bb] = v;
+                int base = lw.depth - w - (int)a + (int)bb;
+                for (int j = 0; j < w; j++)
+                    lw.stack[base + j] = lw.stack[lw.depth - w + j];
+                lw.depth -= w;
                 break;
             }
             case 202: /* DUPN: the top a values again */
@@ -1060,6 +1068,16 @@ static void lower_function(Unit *unit, Function *fn) {
                 break;
             default:
                 fn->failed = 1;
+                break;
+            }
+            if (fn->failed && getenv("FLETVM_JIT_DUMP") != NULL) {
+                fprintf(stderr, "#fletvm-jit lowering failed: function %d record %d op %d a %lld b %lld depth %d\n",
+                    in->id, k, op, (long long)a, (long long)bb, lw.depth);
+                for (int j = first_record[b]; j <= k; j++)
+                    fprintf(stderr, "  record %d: op %lld a %lld b %lld depth %lld extra %lld\n", j,
+                        (long long)rec[j * RECORD + F_OP], (long long)rec[j * RECORD + F_A],
+                        (long long)rec[j * RECORD + F_B], (long long)rec[j * RECORD + F_DEPTH],
+                        (long long)rec[j * RECORD + F_EXTRA]);
                 break;
             }
             if (terminated)
@@ -2667,6 +2685,9 @@ static int stitch(Unit *unit) {
                     field = (int64_t)(intptr_t)memory + value + addend;
                 if (!patch(at + reloc->offset, reloc->type, field))
                     ok = 0;
+                if (!ok && getenv("FLETVM_JIT_DUMP") != NULL)
+                    fprintf(stderr, "#fletvm-jit stitch failed: function %d inst %d stencil %d hole %d type %d\n", f, k,
+                        inst->stencil, hole, (int)reloc->type);
             }
         }
     }

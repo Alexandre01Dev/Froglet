@@ -94,7 +94,8 @@ same = lambda *slots: len(slots) == 2 and slots[0] == slots[1]
 # Moves, constants and the frame.
 family("mov_i", "RR", "{0} = {1}; NEXT;", skip=same)
 family("mov_f", "FF", "{0} = {1}; NEXT;", skip=same)
-family("ldk_i", "R", "{0} = IMM; NEXT;")
+# movq, not the movl clang may pick for a symbol's address: the constant may be negative (R_X86_64_32S, not _32).
+family("ldk_i", "R", "i64 k_; __asm__(\"movq $_JIT_IMM, %0\" : \"=r\"(k_)); {0} = k_; NEXT;")
 family("ldp_i", "R", "{0} = _JIT_POOLI; NEXT;")
 family("ldp_f", "F", "{0} = _JIT_POOLF; NEXT;")
 family("st_i", "R", "*(i64 *)(fp + IMM) = {0}; NEXT;")

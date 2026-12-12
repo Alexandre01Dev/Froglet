@@ -20,7 +20,7 @@ import Host.Files.{environmentVariable};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
-import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds};
+import Host.TierEmitter.{TierFlow, scalarCandidate, kindOfTypeName, recordKindOf, recordFieldKinds, flatKinds};
 
 extern "fletvm_jit" fun fletvm_jit_version(): Int
 extern "fletvm_jit" fun fletvm_jit_compile(ref program: List<Int>, length: Int, ref floats: List<Float>, floatCount: Int): Pointer?
@@ -286,14 +286,14 @@ fun jitCandidate(module: BytecodeModule, id: Int): Bool {
     return result >= 1;
 }
 
-/// The kinds a value of `kind` takes once flattened: a scalar's own, a record's fields'.
-fun flatKinds(module: BytecodeModule, kind: Int): List<Int> {
-    if (kind >= 100) {
-        return recordFieldKinds(module, kind);
+/// Where field `field` of a record kind starts among its flattened values, and how many it takes.
+fun fieldOffset(module: BytecodeModule, kind: Int, field: Int): Int {
+    List<Int> fields = recordFieldKinds(module, kind);
+    var offset = 0;
+    for (k in 0..field) {
+        offset += flatKinds(module, fields[k]).length;
     }
-    List<Int> one = [];
-    one.add(kind);
-    return one;
+    return offset;
 }
 
 fun kindOfDeclared(module: BytecodeModule, name: String?): Int {
@@ -523,24 +523,33 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
             // MakeRecord: the fields are on the stack already; an Int for a Float field becomes its Float.
             List<Int> fields = recordFieldKinds(module, 100 + a);
             var converted = false;
-            for (k in 0..b) {
-                if (fields[k] == 3 && state[depth - b + 1 + k] == 2) {
-                    w.add(204, b - 1 - k, 0, 0);
+            var below = 0;
+            var k = b - 1;
+            while (k >= 0) {
+                Int given = state[depth - b + 1 + k];
+                if (fields[k] == 3 && given == 2) {
+                    w.add(204, below, 0, 0);
                     converted = true;
                 }
+                below += flatKinds(module, given).length;
+                k -= 1;
             }
             if (!converted) {
                 w.add(205, 0, 0, 0);
             }
         } else if (op == 72) {
-            w.add(200, recordFieldKinds(module, 100 + b).length, a, 0);
+            Int kind = 100 + b;
+            Int width = flatKinds(module, recordFieldKinds(module, kind)[a]).length;
+            w.add(200, flatKinds(module, kind).length, fieldOffset(module, kind, a), width);
         } else if (op == 73) {
-            List<Int> fields = recordFieldKinds(module, 100 + b);
+            Int kind = 100 + b;
+            List<Int> fields = recordFieldKinds(module, kind);
             if (fields[a] == 3 && top == 2) {
                 w.add(204, 0, 0, 0);
                 w.stack[w.stack.length - 1] = 3;
             }
-            w.add(201, fields.length, a, 0);
+            Int width = flatKinds(module, fields[a]).length;
+            w.add(201, flatKinds(module, kind).length, fieldOffset(module, kind, a), width);
         } else if (op == 33) {
             Int width = 0;
             for (k in 0..b) {
@@ -572,7 +581,7 @@ fun writeFunction(module: BytecodeModule, flow: TierFlow, program: List<Int>, fl
     }
     Int result = kindOfDeclared(module, function.returnTypeName);
     if (result >= 100) {
-        List<Int> fields = recordFieldKinds(module, result);
+        List<Int> fields = flatKinds(module, result);
         program.add(5);
         program.add(fields.length);
         for (kind in fields) {
