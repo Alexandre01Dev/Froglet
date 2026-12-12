@@ -108,9 +108,19 @@ internal static partial class IlCollectionOperations
 
     // The slow ends of the Int forms stay out of line: inlined, the general path they take grew every List<Int>
     // index of generated code tenfold, and its FletValue temporaries were zeroed on every entry to the function.
+    // A Map with an Int key is what reaches the slow ends most: an element reference (map[key] = value) knows no
+    // receiver type, so it comes here, and is answered without a dynamic value in between.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static long GetInt64Slow(FletValue receiver, long index) =>
-        IlDynamicOperations.UnboxInt64(GetIndex(receiver, index));
+    private static long GetInt64Slow(FletValue receiver, long index)
+    {
+        if (receiver.Kind == FletValueKind.Map &&
+            FletValueAccess.Map(receiver).TryGetIntegerValue(index, out FletValue value) &&
+            value.Kind == FletValueKind.Integer)
+        {
+            return value.RawBits;
+        }
+        return IlDynamicOperations.UnboxInt64(GetIndex(receiver, index));
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long SetInt64(FletValue receiver, long index, long value)
@@ -128,8 +138,15 @@ internal static partial class IlCollectionOperations
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static long SetInt64Slow(FletValue receiver, long index, long value) =>
-        IlDynamicOperations.UnboxInt64(SetIndex(receiver, index, FletValue.FromInteger(value)));
+    private static long SetInt64Slow(FletValue receiver, long index, long value)
+    {
+        if (receiver.Kind == FletValueKind.Map)
+        {
+            FletValueAccess.Map(receiver).SetInteger(index, FletValue.FromInteger(value));
+            return value;
+        }
+        return IlDynamicOperations.UnboxInt64(SetIndex(receiver, index, FletValue.FromInteger(value)));
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long GetIterationInt64(FletValue collection, long index, long expectedVersion)
@@ -160,7 +177,13 @@ internal static partial class IlCollectionOperations
     public static long StoreElementInt64(IlElementReference reference, long value)
     {
         if (reference.Index.Kind == FletValueKind.Integer)
-            return SetInt64(reference.Receiver, FletValueAccess.Integer(reference.Index), value);
+        {
+            // map[key] = value is a statement, so it is an element reference too: a Map stores in place.
+            if (reference.Receiver.Kind != FletValueKind.Map)
+                return SetInt64(reference.Receiver, FletValueAccess.Integer(reference.Index), value);
+            FletValueAccess.Map(reference.Receiver).SetInteger(reference.Index.RawBits, FletValue.FromInteger(value));
+            return value;
+        }
         return IlDynamicOperations.UnboxInt64(
             IlDynamicOperations.SetIndex(reference.Receiver, reference.Index, FletValue.FromInteger(value)));
     }

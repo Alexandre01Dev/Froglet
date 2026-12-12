@@ -26,11 +26,12 @@ export fun formatMajor(): Int {
 
 /// FletBytecodeFile.FormatMinor.
 export fun formatMinor(): Int {
-    return 0;
+    return 2;
 }
 
 // Section tags (FletBytecodeFile.Section*): 1 strings, 2 sources, 3 natives, 4 constants, 5 code, 6 globals,
-// 7 functions, 8 classes, 9 enums, 10 records, 11 events; 129 (0x80 | 1) debug; a tag with 128 set is optional.
+// 7 functions, 8 classes, 9 enums, 10 records, 11 events; 129 (0x80 | 1) debug, 131 (0x80 | 3) declared local
+// types; a tag with 128 set is optional.
 // Header flags: 1 has debug information, 2 has source text.
 // Constant tags: 0 null, 1 false, 2 true, 3 Int, 4 Float, 5 String, 6 Length, 7 LengthUnit.
 // Table sizes: 81 opcodes, 26 value kinds, 7 length units, 3 capture sources, 9 field defaults, 3 value points.
@@ -90,6 +91,7 @@ export class FletBytecodeReader {
 
         var next = 1;
         var sawDebug = false;
+        var sawLocalTypes = false;
         while (!file.atEnd()) {
             Int tagOffset = file.offset();
             Int tag = file.readByte();
@@ -102,7 +104,11 @@ export class FletBytecodeReader {
             } else if (tag == 129 && next == 12 && hasDebug && !sawDebug) {
                 sawDebug = true;
                 this.readDebug(section, this.ops.length, this.functions.length, this.globalNames.length);
-            } else if (tag >= 128 && tag != 129 && next == 12) {
+            } else if (tag == 131 && next == 12 && !sawLocalTypes) {
+                sawLocalTypes = true;
+                this.readLocalTypes(section);
+                section.expectEnd();
+            } else if (tag >= 128 && tag != 129 && tag != 131 && next == 12) {
                 // An optional section of a later minor version: skipped.
             } else {
                 String expected = if (next <= 11) "section ${next}" else "the end of the file";
@@ -375,6 +381,43 @@ export class FletBytecodeReader {
                 }
             }
             this.functions.add(FletFunction(name, entry, parameters, localCount, returnType, runtimeReturnType, capturedLocals, captures));
+        }
+    }
+
+    /// Section 131 (FletBytecodeReader.ReadLocalTypes): the layout (1), the function count, then per function its
+    /// typed slots plus one (0: none), each slot ascending with its type.
+    fun readLocalTypes(source: ByteSource) {
+        Int layoutOffset = source.offset();
+        Int layout = source.readIndex();
+        if (layout != 1) {
+            throw formatError("FLET6001", "local types of layout ${layout}; this Froglet reads layout 1.", layoutOffset);
+        }
+        Int countOffset = source.offset();
+        Int count = source.readCount();
+        if (count != this.functions.length) {
+            throw formatError("FLET6001", "local types for ${count} functions of ${this.functions.length}.", countOffset);
+        }
+        for (index in 0..count) {
+            Int typed = source.readCountPlusOne();
+            if (typed < 0) {
+                continue;
+            }
+            FletFunction function = this.functions[index];
+            List<Int> slots = [];
+            List<String> types = [];
+            var previous = -1;
+            for (local in 0..typed) {
+                Int offset = source.offset();
+                Int slot = source.readIndex();
+                if (slot <= previous || slot >= function.localCount) {
+                    throw formatError("FLET6001", "function ${index} types local ${slot} of ${function.localCount} after local ${previous}.", offset);
+                }
+                previous = slot;
+                slots.add(slot);
+                types.add(this.str(source));
+            }
+            function.localTypeSlots = slots;
+            function.localTypeNames = types;
         }
     }
 

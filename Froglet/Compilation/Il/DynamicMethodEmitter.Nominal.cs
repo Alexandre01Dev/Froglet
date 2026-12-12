@@ -65,7 +65,8 @@ internal sealed partial class DynamicMethodEmitter
         if (source.IsNominal && target.IsNominal)
         {
             // The same type, or a class read as its base: the reference already has the target's .NET type.
-            if (!ReferenceEquals(source.Nominal, target.Nominal) && !TypedBytecodeLowerer.IsClassUpcast(source, target))
+            if (!ReferenceEquals(source.Nominal, target.Nominal) && !TypedBytecodeLowerer.IsClassUpcast(source, target) &&
+                !TypedBytecodeLowerer.IsEnumWidening(source, target))
                 throw new InvalidOperationException(
                     $"Typed IL accepted a conversion from '{source.DisplayName}' to '{target.DisplayName}'.");
             return;
@@ -100,6 +101,9 @@ internal sealed partial class DynamicMethodEmitter
             case IlNullableScalarType nullable:
                 il.Emit(OpCodes.Call, NullableScalarMethod("Box", nullable));
                 return;
+            case IlEnumType:
+                il.Emit(OpCodes.Call, FromEnumValueMethod);
+                return;
             default:
                 throw new InvalidOperationException($"No boxing for nominal type '{nominal.Name}'.");
         }
@@ -121,6 +125,9 @@ internal sealed partial class DynamicMethodEmitter
             case IlNullableScalarType nullable:
                 il.Emit(OpCodes.Call, NullableScalarMethod("Unbox", nullable));
                 return;
+            case IlEnumType:
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.UnboxEnum)));
+                return;
             default:
                 throw new InvalidOperationException($"No unboxing for nominal type '{nominal.Name}'.");
         }
@@ -132,6 +139,9 @@ internal sealed partial class DynamicMethodEmitter
         IlClassLayout layout => layout.IsBoxedMethod!,
         IlStructLayout structLayout => structLayout.IsBoxedMethod,
         IlNullableScalarType nullable => NullableScalarMethod("Is", nullable),
+        // Only the enum's own name is proven by the class: an instantiation of Result checks its payload.
+        IlEnumType { IsWholeEnum: true } enumType => enumType.Layout.IsBoxedMethod,
+        IlEnumType => IlTypedOperations.Method(nameof(IlTypedOperations.NeverProven)),
         _ => throw new InvalidOperationException($"No box test for nominal type '{nominal.Name}'.")
     };
 
@@ -184,12 +194,17 @@ internal sealed partial class DynamicMethodEmitter
     /// other value goes through <paramref name="emitContractCheck"/>, which receives it as a dynamic value on
     /// the stack, must consume it, and either throws the virtual machine's own error or accepts it.
     /// </summary>
-    private static void EmitCheckedToNominal(
+    private void EmitCheckedToNominal(
         ILGenerator il,
         IlValueType source,
         IlValueType target,
         Action<ILGenerator> emitContractCheck)
     {
+        if (target.Nominal is IlEnumType enumTarget)
+        {
+            EmitCheckedToEnum(il, source, enumTarget, emitContractCheck);
+            return;
+        }
         if (source.IsNominal && (ReferenceEquals(source.Nominal, target.Nominal) ||
                                  TypedBytecodeLowerer.IsClassUpcast(source, target)))
             return;
@@ -232,7 +247,8 @@ internal sealed partial class DynamicMethodEmitter
         // A nominal-aware opcode keeps its nominal operands; an element reference is kept only by the
         // opcodes that load or store through it, and becomes the runtime's reference object for any other.
         bool nominalAware = !force && (TypedBytecodeLowerer.IsNominalAware(module, types, instruction) ||
-                                       TypedBytecodeLowerer.IsNullableScalarAware(module, instruction, state.Stack));
+                                       TypedBytecodeLowerer.IsNullableScalarAware(module, instruction, state.Stack) ||
+                                       TypedBytecodeLowerer.IsEnumAware(instruction, state.Stack));
         bool elementAware = !force && TypedBytecodeLowerer.IsElementReferenceAware(instruction);
         bool MustBox(IlValueType operand) =>
             (!nominalAware && (operand.IsNominal || operand.IsNominalReference)) ||
@@ -536,7 +552,7 @@ internal sealed partial class DynamicMethodEmitter
     }
 
     /// <summary>Converts a returned value to the function's return type, repeating the return contract.</summary>
-    private static void EmitReturnConversion(
+    private void EmitReturnConversion(
         ILGenerator il,
         TypedFunction function,
         IlValueType source,

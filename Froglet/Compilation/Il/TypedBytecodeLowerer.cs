@@ -317,7 +317,8 @@ internal sealed partial class TypedBytecodeLowerer(
     {
         successors = [];
         failureReason = null;
-        if (Refined && !IsNominalAware(instruction) && !IsNullableScalarAware(_module, instruction, state.Stack))
+        if (Refined && !IsNominalAware(instruction) && !IsNullableScalarAware(_module, instruction, state.Stack) &&
+            !IsEnumAware(instruction, state.Stack))
             WidenNominalOperands(state, GetOperandCount(instruction));
         else if (Refined && !IsElementReferenceAware(instruction))
             WidenElementReferences(state, GetOperandCount(instruction));
@@ -876,12 +877,17 @@ internal sealed partial class TypedBytecodeLowerer(
                         function, instruction);
                     return false;
                 }
+                if (Refined && payloadCount == 1 && IsAnyPayload(enumDefinition.Variants[instruction.Operand2]))
+                    types!.GetSpecializedVariant(instruction.Operand, instruction.Operand2, state.Stack[^1]);
                 for (int index = 0; index < payloadCount; index++)
                 {
                     if (!TryPop(function, instruction, state, out _, out failureReason))
                         return false;
                 }
-                state.Stack.Add(IlValueType.FromDynamic(enumDefinition.Name));
+                // Built here, so a value of the enum: refined, it stays the enum object it is built as.
+                state.Stack.Add(Refined && types!.GetEnumType(instruction.Operand, enumDefinition.Name) is { } built
+                    ? IlValueType.FromNominal(built)
+                    : IlValueType.FromDynamic(enumDefinition.Name));
                 break;
             case OpCode.IsEnumVariant:
                 if ((uint)instruction.Operand >= (uint)_module.Enums.Count ||
@@ -893,16 +899,21 @@ internal sealed partial class TypedBytecodeLowerer(
                 }
                 // Matching only compares the enum and variant names, exactly as the VM does, so a payload
                 // changes nothing here.
-                if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
+                if (!TryPopEnumSubject(function, instruction, state, out failureReason))
                     return false;
                 state.Stack.Add(IlValueType.Boolean);
                 break;
             case OpCode.GetEnumPayload:
-                if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
+                bool enumSubject = state.Stack.Count > 0 && IsEnumValue(state.Stack[^1]);
+                if (!TryPopEnumSubject(function, instruction, state, out failureReason))
                     return false;
                 // The opcode carries only the payload index, as in the VM, so the extracted value stays
-                // dynamic rather than claiming the declared payload type of a variant it does not name.
-                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
+                // dynamic rather than claiming the declared payload type of a variant it does not name — unless
+                // the check that follows says what it must be (TryGetCheckedPayloadType).
+                state.Stack.Add(Refined && enumSubject &&
+                                TryGetCheckedPayloadType(function, instructionIndex, endPoint, out IlValueType checkedPayload)
+                    ? checkedPayload
+                    : IlValueType.FromDynamic(FletTypeFacts.Any));
                 break;
             case OpCode.MakeRecord:
             case OpCode.CopyRecord:
@@ -2574,9 +2585,11 @@ internal sealed partial class TypedBytecodeLowerer(
         {
             if (source.IsNominal && target.IsNominal)
                 return ReferenceEquals(source.Nominal, target.Nominal) || IsClassUpcast(source, target) ||
+                    IsEnumWidening(source, target) ||
                     // Down to a derived class only where the virtual machine checks the contract (an argument, a
-                    // return), as a smart cast or an `is` binding leaves it: the emitter checks it there too.
-                    (isChecked && IsClassUpcast(target, source));
+                    // return), as a smart cast or an `is` binding leaves it: the emitter checks it there too. An
+                    // enum value meets another contract of its enum the same way.
+                    (isChecked && (IsClassUpcast(target, source) || IsSameEnum(source, target)));
             if (source.IsNominal)
                 return target.IsDynamic;
             return isChecked && source.IsDynamic;

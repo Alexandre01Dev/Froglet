@@ -432,7 +432,8 @@ internal sealed class FletBytecodeLinker
                 ? capture with { Slot = global(capture.Slot) }
                 : capture)],
             CellTypeNames = function.CellTypeNames?.ToDictionary(pair => pair.Key, pair => TypeName(pair.Value)!),
-            CaptureTypeNames = function.CaptureTypeNames?.Select(TypeName).ToArray()
+            CaptureTypeNames = function.CaptureTypeNames?.Select(TypeName).ToArray(),
+            LocalTypeNames = function.LocalTypeNames?.ToDictionary(pair => pair.Key, pair => TypeName(pair.Value)!)
         };
 
     private FletParameterInfo Parameter(FletParameterInfo parameter) =>

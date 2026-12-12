@@ -61,6 +61,68 @@ public sealed class PersistentCollectionTests
     }
 
     [Fact]
+    public void List_MixingIntsAndOtherValues_KeepsEveryVersionAndEqualsItsBulkCopy()
+    {
+        // Leaves hold longs while all their elements are Ints: a String, a Float or null set or added into one
+        // copies it into values, and the older versions keep their Int leaves.
+        Random random = new(12);
+        FletPersistentList list = FletPersistentList.Empty;
+        List<FletValue> model = [];
+        List<(FletPersistentList Version, FletValue[] Expected)> snapshots = [];
+        for (int step = 0; step < 20_000; step++)
+        {
+            int kind = random.Next(40);
+            FletValue value = kind switch
+            {
+                0 => FletValue.FromString($"s{step}"),
+                1 => FletValue.FromFloat(step + 0.5),
+                2 => FletValue.Null,
+                3 => FletValue.FromFloat(step),
+                _ => FletValue.FromInteger(step % 2 == 0 ? step : -(long)step * 1_000_000_007)
+            };
+            int operation = random.Next(100);
+            if (operation < 55 || model.Count == 0)
+            {
+                list = list.Add(value);
+                model.Add(value);
+            }
+            else if (operation < 70)
+            {
+                list = list.RemoveLast();
+                model.RemoveAt(model.Count - 1);
+            }
+            else
+            {
+                int index = random.Next(model.Count);
+                list = list.Set(index, value);
+                model[index] = value;
+            }
+
+            if (step % 1_000 == 0 || model.Count is 32 or 33 or 1_024 or 1_025)
+                snapshots.Add((list, [.. model]));
+        }
+
+        snapshots.Add((list, [.. model]));
+        foreach ((FletPersistentList version, FletValue[] expected) in snapshots)
+        {
+            Assert.Equal(expected, version);
+            for (int index = 0; index < expected.Length; index++)
+            {
+                Assert.Equal(expected[index].Kind, version[index].Kind);
+                Assert.Equal(expected[index], version.GetUnchecked(index));
+                bool integer = version.TryGetIntegerUnchecked(index, out long read);
+                Assert.Equal(expected[index].Kind == FletValueKind.Integer, integer);
+                if (integer)
+                    Assert.Equal(expected[index].AsInteger(), read);
+            }
+            FletPersistentList bulk = FletPersistentList.Create(expected);
+            Assert.Equal(FletValue.FromPersistentList(bulk), FletValue.FromPersistentList(version));
+            Assert.Equal(FletValue.FromPersistentList(bulk).GetHashCode(),
+                FletValue.FromPersistentList(version).GetHashCode());
+        }
+    }
+
+    [Fact]
     public void List_BuiltInBulkEqualsTheListBuiltByAppending()
     {
         foreach (int size in new[] { 0, 1, 31, 32, 33, 64, 65, 1_023, 1_024, 1_025, 1_056, 1_057, 33_000 })

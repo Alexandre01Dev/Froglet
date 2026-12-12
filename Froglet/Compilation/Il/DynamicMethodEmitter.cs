@@ -859,23 +859,31 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObject)));
                 break;
             case FletOpCode.MakeEnum:
-                if (TryEmitTypedMakeEnum(il, instruction, state, contextField))
+                if (TryEmitTypedMakeEnum(il, instruction, state, contextField,
+                        TypedBytecodeLowerer.IsEnumValue(GetNextStackType(function, instructionIndex))))
                     break;
                 EmitMakeEnum(il, instruction, state, contextField, module);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
-            case FletOpCode.GetEnumPayload when TryEmitTypedEnumPayload(il, instruction):
+            case FletOpCode.GetEnumPayload when !GetNextStackType(function, instructionIndex).IsDynamic:
+                EmitCheckedEnumPayload(il, instruction, state, GetNextStackType(function, instructionIndex),
+                    module.Instructions[instructionIndex + 1], contextField);
+                break;
+            case FletOpCode.GetEnumPayload when TryEmitTypedEnumPayload(il, instruction, state):
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.GetEnumPayload:
                 // The subject is already on the stack, so the index goes on top of it and the argument
                 // order matches the helper: no stack swap, and nothing to get backwards.
+                EmitConversion(il, state.Stack[^1], state.Stack[^1].Widen());
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetEnumPayload)));
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
-            case FletOpCode.IsEnumVariant when TryEmitTypedEnumTest(il, instruction, contextField):
+            case FletOpCode.IsEnumVariant when TryEmitTypedEnumTest(il, instruction, state, contextField):
                 break;
             case FletOpCode.IsEnumVariant:
+                EmitConversion(il, state.Stack[^1], state.Stack[^1].Widen());
                 il.Emit(OpCodes.Ldsfld, contextField);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
@@ -1390,6 +1398,8 @@ internal sealed partial class DynamicMethodEmitter(
     /// </summary>
     private static void EmitSetIndex(ILGenerator il, FlowState state, IlValueType resultType)
     {
+        if (TryEmitCollectionSetIndex(il, state, resultType))
+            return;
         if (IsInt64(state.Stack[^1]) && IsInt64(state.Stack[^2]) && IsInt64(resultType))
         {
             il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.SetInt64)));

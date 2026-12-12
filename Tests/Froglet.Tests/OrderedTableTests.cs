@@ -68,6 +68,153 @@ public sealed class OrderedTableTests
         AssertSameOrder(modelOrder, modelValues, map);
     }
 
+    [Theory]
+    [InlineData(4, 64, -1)]
+    [InlineData(5, 3_000, -1)]
+    [InlineData(6, 3_000, 30_000)]
+    public void IntKeyedMap_AgreesWithTheModelInEitherForm(int seed, int keySpace, int stringKeyStep)
+    {
+        // Int keys only, so the table keeps its Int form, until a String key arrives at stringKeyStep and converts it.
+        Random random = new(seed);
+        FletMap map = new(1, []);
+        Dictionary<FletValue, FletValue> modelValues = [];
+        List<FletValue> modelOrder = [];
+        long[] extremes = [long.MinValue, long.MaxValue, long.MinValue + 1, -1, 0, 1L << 53, (1L << 53) + 1];
+        FletValue[] keys = Enumerable.Range(0, keySpace)
+            .Select(index => FletValue.FromInteger(index < extremes.Length
+                ? extremes[index]
+                : (index * 2_654_435_761L) ^ -(index % 7)))
+            .ToArray();
+
+        for (int step = 0; step < 60_000; step++)
+        {
+            FletValue key = keys[random.Next(keys.Length)];
+            if (step == stringKeyStep)
+            {
+                Assert.True(map.HoldsIntegerKeys);
+                key = FletValue.FromString("late");
+            }
+            int operation = random.Next(100);
+            if (operation < 50 || step == stringKeyStep)
+            {
+                FletValue value = FletValue.FromInteger(step);
+                map.Set(key, value);
+                if (!modelValues.ContainsKey(key))
+                    modelOrder.Add(key);
+                modelValues[key] = value;
+            }
+            else if (operation < 80)
+            {
+                bool removed = map.Remove(key);
+                Assert.Equal(modelValues.Remove(key), removed);
+                if (removed)
+                    modelOrder.Remove(key);
+            }
+            else if (operation < 99)
+            {
+                // A Float equal to a small Int key finds it, as the model's FletValue equality does.
+                long integer = key.AsInteger();
+                FletValue probe = integer > -(1L << 53) && integer < 1L << 53 && random.Next(4) == 0
+                    ? FletValue.FromFloat(integer)
+                    : key;
+                Assert.Equal(modelValues.TryGetValue(probe, out FletValue expected),
+                    map.TryGetValue(probe, out FletValue actual));
+                Assert.Equal(expected, actual);
+                Assert.Equal(modelValues.ContainsKey(probe), map.ContainsKey(probe));
+            }
+            else
+            {
+                AssertSameOrder(modelOrder, modelValues, map);
+                if (random.Next(10) == 0)
+                {
+                    map.Clear();
+                    modelValues.Clear();
+                    modelOrder.Clear();
+                }
+            }
+
+            Assert.Equal(modelValues.Count, map.Count);
+            Assert.Equal(stringKeyStep < 0 || step < stringKeyStep, map.HoldsIntegerKeys);
+            Assert.True(map.UsedSlots - map.Count <= map.Count + 1);
+            Assert.True(map.Count <= map.IndexCapacity - map.IndexCapacity / 8 || map.IndexCapacity == 0);
+        }
+
+        AssertSameOrder(modelOrder, modelValues, map);
+    }
+
+    [Fact]
+    public void IntForm_AnswersEveryOtherKeyAsTheGeneralFormDoes()
+    {
+        FletSet set = new(1);
+        foreach (long value in new[] { 3L, -7, 0, long.MinValue, long.MaxValue, 1L << 53 })
+            Assert.True(set.Add(FletValue.FromInteger(value)));
+
+        // Equal Floats are found, and never stored beside the Int; nothing else equals an Int.
+        Assert.True(set.Contains(FletValue.FromFloat(3.0)));
+        Assert.True(set.Contains(FletValue.FromFloat(-0.0)));
+        Assert.True(set.Contains(FletValue.FromFloat(-7.0)));
+        Assert.False(set.Contains(FletValue.FromFloat(3.5)));
+        Assert.False(set.Contains(FletValue.FromFloat(double.NaN)));
+        Assert.False(set.Contains(FletValue.FromFloat(double.PositiveInfinity)));
+        Assert.False(set.Contains(FletValue.FromFloat(-1e300)));
+        Assert.False(set.Contains(FletValue.FromString("3")));
+        Assert.False(set.Contains(FletValue.Null));
+        Assert.False(set.Contains(FletValue.True));
+        Assert.True(set.HoldsIntegerKeys);
+        Assert.True(set.Remove(FletValue.FromFloat(-7.0)));
+        Assert.False(set.ContainsInteger(-7));
+        Assert.False(set.Add(FletValue.FromFloat(3.0)));
+        Assert.Equal(5, set.Count);
+
+        // A Float that several Ints round to (2^53 + 1 rounds to 2^53) is looked up in the general form.
+        Assert.True(set.Contains(FletValue.FromFloat(9007199254740992.0)));
+        Assert.True(set.Contains(FletValue.FromFloat(9223372036854775808.0)));
+        Assert.False(set.HoldsIntegerKeys);
+        Assert.Equal(
+            new[] { 3L, 0, long.MinValue, long.MaxValue, 1L << 53 },
+            set.Values.Select(value => value.AsInteger()));
+        Assert.True(set.ContainsInteger(long.MinValue));
+        Assert.True(set.RemoveInteger(0));
+        Assert.True(set.AddInteger(0));
+        Assert.Equal(0, set.GetKeyAt(set.Count - 1).AsInteger());
+    }
+
+    [Fact]
+    public void IntForm_RemovalAndReinsertionKeepInsertionOrderAndVersions()
+    {
+        FletMap map = new(1, []);
+        for (long key = -50; key < 50; key++)
+            map.SetInteger(key * 1_000_003, FletValue.FromInteger(key));
+        int version = map.Version;
+
+        Assert.True(map.RemoveInteger(-50 * 1_000_003L));
+        Assert.Equal(++version, map.Version);
+        Assert.False(map.RemoveInteger(12345));
+        Assert.Equal(version, map.Version);
+        map.SetInteger(-50 * 1_000_003L, FletValue.FromString("back"));
+        Assert.Equal(++version, map.Version);
+        map.SetInteger(0, FletValue.FromString("replaced"));
+        Assert.Equal(++version, map.Version);
+
+        Assert.Equal(-49 * 1_000_003L, map.GetKeyAt(0).AsInteger());
+        Assert.Equal(-50 * 1_000_003L, map.GetKeyAt(map.Count - 1).AsInteger());
+        Assert.Equal("back", map.GetValueAt(map.Count - 1).AsString());
+        Assert.True(map.TryGetIntegerValue(0, out FletValue replaced));
+        Assert.Equal("replaced", replaced.AsString());
+        Assert.Equal(version, map.Version);
+        Assert.Equal(100, map.Count);
+
+        // Draining and refilling keeps the Int form, and the order is the new insertion order.
+        for (long key = -50; key < 50; key++)
+            Assert.True(map.RemoveInteger(key * 1_000_003));
+        Assert.Equal(0, map.Count);
+        Assert.Equal(0, map.UsedSlots);
+        map.SetInteger(7, FletValue.Null);
+        map.SetInteger(long.MinValue, FletValue.Null);
+        Assert.True(map.HoldsIntegerKeys);
+        Assert.Equal(new[] { 7L, long.MinValue }, map.Entries.Select(entry => entry.Key.AsInteger()));
+    }
+
     [Fact]
     public void Set_FindsEqualMembersAcrossKindsAsMapKeysDo()
     {

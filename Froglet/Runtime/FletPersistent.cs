@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Froglet.Runtime;
 
@@ -26,17 +27,19 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
     private const int Width = 1 << Bits;
     private const int Mask = Width - 1;
 
-    // A branch is an object[Width] of branches or leaves; a leaf is a FletValue[Width]. Absent children are null.
+    // A branch is an object[Width] of branches or leaves. A leaf, and the tail, is a long[] while every element in it
+    // is an Int and a FletValue[] otherwise: a PersistentList<Int> copies a quarter of the bytes on every set, and
+    // nothing the collector must scan. Absent children are null.
     private static readonly object[] EmptyBranch = new object[Width];
 
-    public static FletPersistentList Empty { get; } = new(0, Bits, EmptyBranch, []);
+    public static FletPersistentList Empty { get; } = new(0, Bits, EmptyBranch, Array.Empty<long>());
 
     private readonly int _count;
     private readonly int _shift;
     private readonly object[] _root;
-    private readonly FletValue[] _tail;
+    private readonly object _tail;
 
-    private FletPersistentList(int count, int shift, object[] root, FletValue[] tail)
+    private FletPersistentList(int count, int shift, object[] root, object tail)
     {
         _count = count;
         _shift = shift;
@@ -52,11 +55,28 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
         {
             if ((uint)index >= (uint)_count)
                 throw new ArgumentOutOfRangeException(nameof(index));
-            return LeafFor(index)[index & Mask];
+            return Read(LeafFor(index), index & Mask);
         }
     }
 
     public FletValue Last => this[_count - 1];
+
+    /// <summary>The element at an index the caller has checked against <see cref="Count"/>.</summary>
+    internal FletValue GetUnchecked(int index) => Read(LeafFor(index), index & Mask);
+
+    /// <summary>An element known to be in range, when it is an Int.</summary>
+    internal bool TryGetIntegerUnchecked(int index, out long value)
+    {
+        object leaf = LeafFor(index);
+        if (leaf is long[] integers)
+        {
+            value = integers[index & Mask];
+            return true;
+        }
+        ref FletValue item = ref Unsafe.As<FletValue[]>(leaf)[index & Mask];
+        value = item.RawBits;
+        return item.Kind == FletValueKind.Integer;
+    }
 
     /// <summary>Builds a list from values in order, leaf by leaf rather than element by element.</summary>
     public static FletPersistentList Create(IReadOnlyList<FletValue> values)
@@ -69,32 +89,19 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
         object[] root = EmptyBranch;
         int shift = Bits;
         for (int start = 0; start < treeCount; start += Width)
-        {
-            FletValue[] leaf = new FletValue[Width];
-            for (int offset = 0; offset < Width; offset++)
-                leaf[offset] = values[start + offset];
-            (root, shift) = PushLeaf(root, shift, start, leaf);
-        }
+            (root, shift) = PushLeaf(root, shift, start, CreateLeaf(values, start, Width));
 
-        FletValue[] tail = new FletValue[tailLength];
-        for (int offset = 0; offset < tailLength; offset++)
-            tail[offset] = values[treeCount + offset];
-        return new FletPersistentList(values.Count, shift, root, tail);
+        return new FletPersistentList(values.Count, shift, root, CreateLeaf(values, treeCount, tailLength));
     }
 
     /// <summary>A new list with <paramref name="value"/> appended; this one is unchanged.</summary>
     public FletPersistentList Add(FletValue value)
     {
         if (_count - TailOffset < Width)
-        {
-            FletValue[] tail = new FletValue[_tail.Length + 1];
-            Array.Copy(_tail, tail, _tail.Length);
-            tail[^1] = value;
-            return new FletPersistentList(_count + 1, _shift, _root, tail);
-        }
+            return new FletPersistentList(_count + 1, _shift, _root, Append(_tail, value));
 
         (object[] root, int shift) = PushLeaf(_root, _shift, TailOffset, _tail);
-        return new FletPersistentList(_count + 1, shift, root, [value]);
+        return new FletPersistentList(_count + 1, shift, root, Append(Array.Empty<long>(), value));
     }
 
     /// <summary>A new list with index <paramref name="index"/> replaced. The caller checks the bounds.</summary>
@@ -103,11 +110,7 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
         if ((uint)index >= (uint)_count)
             throw new ArgumentOutOfRangeException(nameof(index));
         if (index >= TailOffset)
-        {
-            FletValue[] tail = (FletValue[])_tail.Clone();
-            tail[index & Mask] = value;
-            return new FletPersistentList(_count, _shift, _root, tail);
-        }
+            return new FletPersistentList(_count, _shift, _root, WithElement(_tail, index & Mask, value));
 
         return new FletPersistentList(_count, _shift, AssociateBranch(_shift, _root, index, value), _tail);
     }
@@ -120,10 +123,13 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
         if (_count == 1)
             return Empty;
         if (_count - TailOffset > 1)
-            return new FletPersistentList(_count - 1, _shift, _root, _tail[..^1]);
+        {
+            object shorter = _tail is long[] integers ? integers[..^1] : Unsafe.As<FletValue[]>(_tail)[..^1];
+            return new FletPersistentList(_count - 1, _shift, _root, shorter);
+        }
 
         // The tail held one element: the last leaf of the trie becomes the tail.
-        FletValue[] tail = LeafFor(_count - 2);
+        object tail = LeafFor(_count - 2);
         object[] root = PopTail(_shift, _root) ?? EmptyBranch;
         int shift = _shift;
         if (shift > Bits && root[1] is null)
@@ -149,10 +155,10 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
         // Leaves start on multiples of 32, the tail included, so the walk is one leaf lookup per 32 elements.
         for (int start = 0; start < _count; start += Width)
         {
-            FletValue[] leaf = LeafFor(start);
+            object leaf = LeafFor(start);
             int end = Math.Min(Width, _count - start);
             for (int offset = 0; offset < end; offset++)
-                yield return leaf[offset];
+                yield return Read(leaf, offset);
         }
     }
 
@@ -160,18 +166,92 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
 
     private int TailOffset => _count < Width ? 0 : ((_count - 1) >> Bits) << Bits;
 
-    private FletValue[] LeafFor(int index)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static FletValue Read(object leaf, int offset) =>
+        leaf is long[] integers ? FletValue.FromInteger(integers[offset]) : Unsafe.As<FletValue[]>(leaf)[offset];
+
+    // A leaf of values[start..start + length]: a long[] when they are all Ints.
+    private static object CreateLeaf(IReadOnlyList<FletValue> values, int start, int length)
+    {
+        bool integers = true;
+        for (int offset = 0; offset < length && integers; offset++)
+            integers = values[start + offset].Kind == FletValueKind.Integer;
+        if (integers)
+        {
+            long[] leaf = new long[length];
+            for (int offset = 0; offset < length; offset++)
+                leaf[offset] = values[start + offset].RawBits;
+            return leaf;
+        }
+        FletValue[] general = new FletValue[length];
+        for (int offset = 0; offset < length; offset++)
+            general[offset] = values[start + offset];
+        return general;
+    }
+
+    private static FletValue[] ToValues(long[] integers, int length)
+    {
+        FletValue[] values = new FletValue[length];
+        for (int offset = 0; offset < integers.Length; offset++)
+            values[offset] = FletValue.FromInteger(integers[offset]);
+        return values;
+    }
+
+    // A copy of a leaf one element longer, the new element last.
+    private static object Append(object leaf, FletValue value)
+    {
+        if (leaf is long[] integers)
+        {
+            if (value.Kind == FletValueKind.Integer)
+            {
+                long[] longer = new long[integers.Length + 1];
+                Array.Copy(integers, longer, integers.Length);
+                longer[^1] = value.RawBits;
+                return longer;
+            }
+            FletValue[] converted = ToValues(integers, integers.Length + 1);
+            converted[^1] = value;
+            return converted;
+        }
+        FletValue[] values = Unsafe.As<FletValue[]>(leaf);
+        FletValue[] copy = new FletValue[values.Length + 1];
+        Array.Copy(values, copy, values.Length);
+        copy[^1] = value;
+        return copy;
+    }
+
+    // A copy of a leaf with one element replaced.
+    private static object WithElement(object leaf, int offset, FletValue value)
+    {
+        if (leaf is long[] integers)
+        {
+            if (value.Kind == FletValueKind.Integer)
+            {
+                long[] copy = (long[])integers.Clone();
+                copy[offset] = value.RawBits;
+                return copy;
+            }
+            FletValue[] converted = ToValues(integers, integers.Length);
+            converted[offset] = value;
+            return converted;
+        }
+        FletValue[] values = (FletValue[])Unsafe.As<FletValue[]>(leaf).Clone();
+        values[offset] = value;
+        return values;
+    }
+
+    private object LeafFor(int index)
     {
         if (index >= TailOffset)
             return _tail;
         object node = _root;
         for (int level = _shift; level > 0; level -= Bits)
-            node = ((object[])node)[(index >> level) & Mask];
-        return (FletValue[])node;
+            node = Unsafe.As<object[]>(node)[(index >> level) & Mask];
+        return node;
     }
 
     // Moves a full 32-element leaf into a trie holding treeCount elements, growing a level when the root is full.
-    private static (object[] Root, int Shift) PushLeaf(object[] root, int shift, int treeCount, FletValue[] leaf)
+    private static (object[] Root, int Shift) PushLeaf(object[] root, int shift, int treeCount, object leaf)
     {
         int count = treeCount + Width;
         if ((count >> Bits) > (1 << shift))
@@ -184,7 +264,7 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
         return (PushTail(count, shift, root, leaf), shift);
     }
 
-    private static object[] PushTail(int count, int level, object[] parent, FletValue[] leaf)
+    private static object[] PushTail(int count, int level, object[] parent, object leaf)
     {
         int child = ((count - 1) >> level) & Mask;
         object[] copy = (object[])parent.Clone();
@@ -201,7 +281,7 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
         return copy;
     }
 
-    private static object NewPath(int level, FletValue[] leaf)
+    private static object NewPath(int level, object leaf)
     {
         if (level == 0)
             return leaf;
@@ -214,16 +294,9 @@ internal sealed class FletPersistentList : IReadOnlyList<FletValue>
     {
         object[] copy = (object[])branch.Clone();
         int child = (index >> level) & Mask;
-        if (level == Bits)
-        {
-            FletValue[] leaf = (FletValue[])((FletValue[])branch[child]).Clone();
-            leaf[index & Mask] = value;
-            copy[child] = leaf;
-        }
-        else
-        {
-            copy[child] = AssociateBranch(level - Bits, (object[])branch[child], index, value);
-        }
+        copy[child] = level == Bits
+            ? WithElement(branch[child], index & Mask, value)
+            : AssociateBranch(level - Bits, (object[])branch[child], index, value);
         return copy;
     }
 

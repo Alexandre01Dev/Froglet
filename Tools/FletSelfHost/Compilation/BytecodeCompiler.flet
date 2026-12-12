@@ -21027,6 +21027,13 @@ class FunctionBuilder {
             }
             function.captureTypeNames = captureTypes;
         }
+        if (this.declaredLocalTypes.length > 0) {
+            Map<Int, String> locals = {};
+            for (slot in this.declaredLocalTypes) {
+                locals[slot] = normalizeTypeName(this.module, this.declaredLocalTypes[slot] as String);
+            }
+            function.localTypeNames = locals;
+        }
         return function;
     }
 
