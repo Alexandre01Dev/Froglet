@@ -13,6 +13,12 @@
  * it, and fills the cache for the next run. The builds of the process are listed here, so that a page runner stops
  * the build of a page it replaced even when that page's machine went with its world (FrogLight opens each version of
  * a page in a new one), and so that a number is checked before it is used.
+ *
+ * Version 2 adds the warm frog (fletvm_tier_request, fletvm_tier_warm): one `frog tier --serve` a process, started on
+ * the first request and kept, which reads a module and a folder a line. A request is a build like the others for
+ * poll, wait, stop and retire; it ends when its folder holds tier.txt (0) or tier.failed (1). When that frog goes away
+ * with a request unanswered, the request starts the one-shot command it was given, and later requests are refused
+ * (0) once it has gone twice, so that FletVm starts its builds itself as before.
  */
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 /* POSIX and XSI under -std=c11: kill, clock_gettime, setpriority. */
@@ -53,7 +59,7 @@ typedef struct FletVmTierLibrary {
 
 /* The version of this shim's functions; FletVm checks it before it uses any other. */
 FLETVM_TIER_API int64_t fletvm_tier_version(void) {
-    return 1;
+    return 2;
 }
 
 /* Milliseconds from a fixed point (the boot), which only moves forward: when to look at a build, how long it took. */
@@ -90,6 +96,11 @@ typedef struct FletVmTierBuild {
     /* Its exit code once seen (ended), kept: a POSIX child is reaped once. */
     int ended;
     int64_t code;
+    /* A request to the warm frog: done when `folder` holds tier.txt or tier.failed; else `fallback`, the one-shot
+     * command, runs it as a process of its own when that frog goes away first. */
+    int served;
+    char *folder;
+    char *fallback;
 #if defined(_WIN32)
     HANDLE process;
     /* The job holding it and what it starts; NULL when it could not be put in one (stopping it stops it alone). */
@@ -127,18 +138,291 @@ static void forget_build(FletVmTierBuild *build) {
         }
     }
 #if defined(_WIN32)
-    CloseHandle(build->process);
+    if (build->process != NULL)
+        CloseHandle(build->process);
     if (build->job != NULL)
         CloseHandle(build->job);
 #endif
     free(build->log_path);
+    free(build->folder);
+    free(build->fallback);
     free(build);
+}
+
+static char *copy_text(const char *text) {
+    size_t length = strlen(text);
+    char *copy = (char *)malloc(length + 1);
+    if (copy != NULL)
+        memcpy(copy, text, length + 1);
+    return copy;
+}
+
+/* `folder` + `name` (a "/name"), or NULL. */
+static char *joined(const char *folder, const char *name) {
+    size_t folder_length = strlen(folder), name_length = strlen(name);
+    char *path = (char *)malloc(folder_length + name_length + 1);
+    if (path != NULL) {
+        memcpy(path, folder, folder_length);
+        memcpy(path + folder_length, name, name_length + 1);
+    }
+    return path;
+}
+
+static int path_exists(const char *folder, const char *name) {
+    char *path = joined(folder, name);
+    if (path == NULL)
+        return 0;
+#if defined(_WIN32)
+    int exists = GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+#else
+    struct stat status;
+    int exists = stat(path, &status) == 0;
+#endif
+    free(path);
+    return exists;
+}
+
+static void sleep_millis(int millis) {
+#if defined(_WIN32)
+    Sleep((DWORD)millis);
+#else
+    struct timespec pause = {0, (long)millis * 1000000L};
+    while (nanosleep(&pause, &pause) != 0 && errno == EINTR) {
+    }
+#endif
+}
+
+/* ───── The warm frog: its process and the write end of its standard input; the builds' lock guards them. ───── */
+#if defined(_WIN32)
+static HANDLE serve_process = NULL;
+static HANDLE serve_input = NULL;
+#else
+static pid_t serve_pid = 0;
+static int serve_input = -1;
+#endif
+/* How many times it went away: from two on, requests are refused. */
+static int serve_losses = 0;
+
+/* Closes this side of the warm frog: it reads the end of its input and ends after the build in hand. */
+static void serve_drop(void) {
+#if defined(_WIN32)
+    if (serve_input != NULL)
+        CloseHandle(serve_input);
+    if (serve_process != NULL)
+        CloseHandle(serve_process);
+    serve_input = NULL;
+    serve_process = NULL;
+#else
+    if (serve_input >= 0)
+        close(serve_input);
+    serve_input = -1;
+    if (serve_pid > 0) {
+        int status = 0;
+        waitpid(serve_pid, &status, WNOHANG);
+    }
+    serve_pid = 0;
+#endif
+}
+
+/* Whether the warm frog runs; when it has ended, it is dropped and counted as gone. */
+static int serve_alive(void) {
+#if defined(_WIN32)
+    if (serve_process == NULL)
+        return 0;
+    if (WaitForSingleObject(serve_process, 0) == WAIT_TIMEOUT)
+        return 1;
+#else
+    if (serve_pid <= 0)
+        return 0;
+    int status = 0;
+    pid_t done;
+    do {
+        done = waitpid(serve_pid, &status, WNOHANG);
+    } while (done < 0 && errno == EINTR);
+    if (done == 0)
+        return 1;
+    serve_pid = 0;
+#endif
+    serve_drop();
+    serve_losses++;
+    return 0;
+}
+
+/* Starts `command` as the warm frog, its output appended to `log_path`: 1 when it started. */
+static int serve_start(const char *command, const char *log_path) {
+#if defined(_WIN32)
+    SECURITY_ATTRIBUTES inherit = {sizeof inherit, NULL, TRUE};
+    HANDLE read_end = NULL, write_end = NULL;
+    if (!CreatePipe(&read_end, &write_end, &inherit, 0))
+        return 0;
+    /* Only the read end goes to the child: the write end it inherited would keep its own input open forever. */
+    SetHandleInformation(write_end, HANDLE_FLAG_INHERIT, 0);
+    HANDLE log = CreateFileA(log_path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        &inherit, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (log == INVALID_HANDLE_VALUE) {
+        CloseHandle(read_end);
+        CloseHandle(write_end);
+        return 0;
+    }
+    STARTUPINFOA startup;
+    memset(&startup, 0, sizeof startup);
+    startup.cb = sizeof startup;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = read_end;
+    startup.hStdOutput = log;
+    startup.hStdError = log;
+    PROCESS_INFORMATION process;
+    memset(&process, 0, sizeof process);
+    char *line = copy_text(command);
+    BOOL started = line != NULL && CreateProcessA(NULL, line, NULL, NULL, TRUE,
+        CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL, NULL, &startup, &process);
+    free(line);
+    CloseHandle(read_end);
+    CloseHandle(log);
+    if (!started) {
+        CloseHandle(write_end);
+        return 0;
+    }
+    CloseHandle(process.hThread);
+    serve_process = process.hProcess;
+    serve_input = write_end;
+    return 1;
+#else
+    int ends[2];
+    if (pipe(ends) != 0)
+        return 0;
+    /* Not into the builds and compilers started later: they would hold the warm frog's input open. */
+    fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+    pid_t child = fork();
+    if (child < 0) {
+        close(ends[0]);
+        close(ends[1]);
+        return 0;
+    }
+    if (child == 0) {
+        setpgid(0, 0);
+        dup2(ends[0], 0);
+        close(ends[0]);
+        close(ends[1]);
+        int log = open(log_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (log >= 0) {
+            dup2(log, 1);
+            dup2(log, 2);
+            close(log);
+        }
+        setpriority(PRIO_PROCESS, 0, 10);
+        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+        _exit(127);
+    }
+    setpgid(child, child);
+    close(ends[0]);
+    serve_pid = child;
+    serve_input = ends[1];
+    return 1;
+#endif
+}
+
+/* Writes `text` to the warm frog's input: 1 when all of it went. A frog gone gives no SIGPIPE to the host. */
+static int serve_write(const char *text) {
+    size_t length = strlen(text), done = 0;
+#if defined(_WIN32)
+    while (done < length) {
+        DWORD wrote = 0;
+        if (!WriteFile(serve_input, text + done, (DWORD)(length - done), &wrote, NULL) || wrote == 0)
+            return 0;
+        done += wrote;
+    }
+    return 1;
+#else
+    sigset_t pipe_signal, previous;
+    sigemptyset(&pipe_signal);
+    sigaddset(&pipe_signal, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe_signal, &previous);
+    int ok = 1, failure = 0;
+    while (done < length) {
+        ssize_t wrote = write(serve_input, text + done, length - done);
+        if (wrote < 0 && errno == EINTR)
+            continue;
+        if (wrote <= 0) {
+            ok = 0;
+            failure = errno;
+            break;
+        }
+        done += (size_t)wrote;
+    }
+    if (!ok && failure == EPIPE && !sigismember(&previous, SIGPIPE)) {
+        struct timespec none = {0, 0};
+        while (sigtimedwait(&pipe_signal, NULL, &none) < 0 && errno == EINTR) {
+        }
+    }
+    pthread_sigmask(SIG_SETMASK, &previous, NULL);
+    return ok;
+#endif
+}
+
+/* Writes `first`, a tab, `second` and a new line to the warm frog, starting it with `command` when it does not run:
+ * 1 when the line went. The lock is held. */
+static int serve_send(const char *command, const char *log_path, const char *first, const char *second) {
+    size_t first_length = strlen(first), second_length = strlen(second);
+    char *line = (char *)malloc(first_length + second_length + 3);
+    if (line == NULL)
+        return 0;
+    memcpy(line, first, first_length);
+    line[first_length] = '\t';
+    memcpy(line + first_length + 1, second, second_length);
+    memcpy(line + first_length + 1 + second_length, "\n", 2);
+    int sent = 0;
+    for (int attempt = 0; attempt < 2 && !sent && serve_losses < 2; attempt++) {
+        if (!serve_alive() && (command == NULL || !serve_start(command, log_path)))
+            break;
+        sent = serve_write(line);
+        if (!sent) {
+            serve_drop();
+            serve_losses++;
+        }
+    }
+    free(line);
+    return sent;
+}
+
+static int spawn_build(FletVmTierBuild *build, const char *command, const char *log_path);
+
+/* -1 while a request waits, else 0 or 1 as its folder says; -2 when it now runs as a process of its own (its
+ * fallback). `block` waits. The lock is held. */
+static int64_t served_code(FletVmTierBuild *build, int block) {
+    for (;;) {
+        if (path_exists(build->folder, "/tier.txt"))
+            return 0;
+        if (path_exists(build->folder, "/tier.failed"))
+            return 1;
+        if (!serve_alive()) {
+            if (path_exists(build->folder, "/tier.txt"))
+                return 0;
+            build->served = 0;
+            return build->fallback != NULL && spawn_build(build, build->fallback, build->log_path) ? -2 : 1;
+        }
+        if (!block)
+            return -1;
+        sleep_millis(2);
+    }
 }
 
 /* -1 while `build` runs, else its exit code; `block` waits for it. The lock is held. */
 static int64_t exit_code(FletVmTierBuild *build, int block) {
     if (build->ended)
         return build->code;
+    if (build->served) {
+        int64_t code = served_code(build, block);
+        if (code == -1)
+            return -1;
+        if (code >= 0) {
+            build->ended = 1;
+            build->code = code;
+            return code;
+        }
+        if (!block)
+            return -1;
+    }
 #if defined(_WIN32)
     if (WaitForSingleObject(build->process, block ? INFINITE : 0) == WAIT_TIMEOUT)
         return -1;
@@ -163,6 +447,14 @@ static int64_t exit_code(FletVmTierBuild *build, int block) {
 static void kill_build(FletVmTierBuild *build) {
     if (build->ended)
         return;
+    if (build->served) {
+        /* The warm frog drops it if it has not begun it; one it builds ends there and only fills the cache. */
+        if (serve_alive())
+            serve_send(NULL, NULL, "cancel", build->folder);
+        build->ended = 1;
+        build->code = 1;
+        return;
+    }
 #if defined(_WIN32)
     /* Not waited for: on a loaded machine the end of the processes held a page's reload 20 to 700 ms, and nothing reads
      * the folder of a build stopped before its library was written. */
@@ -306,26 +598,81 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
     if (command == NULL || log_path == NULL)
         return 0;
     FletVmTierBuild *build = (FletVmTierBuild *)calloc(1, sizeof(FletVmTierBuild));
-    size_t log_length = strlen(log_path);
-    char *log_copy = (char *)malloc(log_length + 1);
+    char *log_copy = copy_text(log_path);
     if (build == NULL || log_copy == NULL) {
         free(build);
         free(log_copy);
         return 0;
     }
-    memcpy(log_copy, log_path, log_length + 1);
     build->log_path = log_copy;
     build->started = fletvm_tier_millis();
+    if (!spawn_build(build, command, log_path)) {
+        free(log_copy);
+        free(build);
+        return 0;
+    }
+    LOCK_BUILDS();
+    build->next = builds;
+    builds = build;
+    UNLOCK_BUILDS();
+    return (int64_t)(intptr_t)build;
+}
+
+/*
+ * Hands the build of `folder` from `file` to the warm frog (`serve_command`, its output appended to `serve_log`),
+ * starting it when it does not run; `fallback` is the one-shot command that builds it when that frog goes away
+ * first. A number for poll, wait, stop and retire, as fletvm_tier_start's, or 0 when the warm frog cannot take it.
+ */
+FLETVM_TIER_API int64_t fletvm_tier_request(const char *serve_command, const char *serve_log, const char *folder,
+    const char *file, const char *fallback) {
+    if (serve_command == NULL || serve_log == NULL || folder == NULL || file == NULL || fallback == NULL)
+        return 0;
+    FletVmTierBuild *build = (FletVmTierBuild *)calloc(1, sizeof(FletVmTierBuild));
+    if (build == NULL)
+        return 0;
+    build->log_path = joined(folder, "/tier.log");
+    build->folder = copy_text(folder);
+    build->fallback = copy_text(fallback);
+    build->served = 1;
+    build->started = fletvm_tier_millis();
+    LOCK_BUILDS();
+    int sent = build->log_path != NULL && build->folder != NULL && build->fallback != NULL &&
+        serve_send(serve_command, serve_log, file, folder);
+    if (sent) {
+        build->next = builds;
+        builds = build;
+    }
+    UNLOCK_BUILDS();
+    if (!sent) {
+        free(build->log_path);
+        free(build->folder);
+        free(build->fallback);
+        free(build);
+        return 0;
+    }
+    return (int64_t)(intptr_t)build;
+}
+
+/* Starts the warm frog when it does not run and has it read `file` (no build): its first request then finds .NET's
+ * code compiled. 0 when the line went. */
+FLETVM_TIER_API int64_t fletvm_tier_warm(const char *serve_command, const char *serve_log, const char *file) {
+    if (serve_command == NULL || serve_log == NULL || file == NULL)
+        return 1;
+    LOCK_BUILDS();
+    int sent = serve_send(serve_command, serve_log, "warm", file);
+    UNLOCK_BUILDS();
+    return sent ? 0 : 1;
+}
+
+/* Starts `command` for `build`, its output to `log_path`: 1 when it started. */
+static int spawn_build(FletVmTierBuild *build, const char *command, const char *log_path) {
 #if defined(_WIN32)
     SECURITY_ATTRIBUTES inherit = {sizeof inherit, NULL, TRUE};
     /* Shared for writing too: a build stopped a moment ago for the same folder may still be ending, its log open. */
     HANDLE log = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit,
         CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (log == INVALID_HANDLE_VALUE) {
-        free(log_copy);
-        free(build);
+    if (log == INVALID_HANDLE_VALUE)
         return 0;
-    }
     STARTUPINFOA startup;
     memset(&startup, 0, sizeof startup);
     startup.cb = sizeof startup;
@@ -339,8 +686,6 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
     char *line = (char *)malloc(length + 1);
     if (line == NULL) {
         CloseHandle(log);
-        free(log_copy);
-        free(build);
         return 0;
     }
     memcpy(line, command, length + 1);
@@ -349,11 +694,8 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
         CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | CREATE_SUSPENDED, NULL, NULL, &startup, &process);
     free(line);
     CloseHandle(log);
-    if (!started) {
-        free(log_copy);
-        free(build);
+    if (!started)
         return 0;
-    }
     build->process = process.hProcess;
     build->job = CreateJobObjectA(NULL, NULL);
     if (build->job != NULL && !AssignProcessToJobObject(build->job, process.hProcess)) {
@@ -364,11 +706,8 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
     CloseHandle(process.hThread);
 #else
     pid_t child = fork();
-    if (child < 0) {
-        free(log_copy);
-        free(build);
+    if (child < 0)
         return 0;
-    }
     if (child == 0) {
         /* A group of its own: a stop ends the compiler it starts with it. */
         setpgid(0, 0);
@@ -386,11 +725,7 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
     setpgid(child, child);
     build->pid = child;
 #endif
-    LOCK_BUILDS();
-    build->next = builds;
-    builds = build;
-    UNLOCK_BUILDS();
-    return (int64_t)(intptr_t)build;
+    return 1;
 }
 
 /* -1 while the build runs, else its exit code (1 for a spent number); once it answered the code, the number is spent. */

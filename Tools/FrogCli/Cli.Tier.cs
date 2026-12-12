@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using Froglet.Bytecode;
 using Froglet.Bytecode.Serialization;
@@ -21,6 +23,8 @@ internal sealed partial class Cli
     /// </summary>
     private int Tier()
     {
+        if (_args.Flag("serve"))
+            return ServeTier(Console.In, Console.Out);
         string argument = _args.Positionals.FirstOrDefault()
                           ?? throw new CliUsageException("frog tier needs a bytecode file: frog tier game.fletbc -o build/tier");
         string path = Path.GetFullPath(argument);
@@ -98,5 +102,109 @@ internal sealed partial class Cli
             : $"{FrogFormat.Count(plan.Entries.Count, "function", "functions")} in {DisplayPath(Path.Combine(Path.GetFullPath(output), FletModuleTier.LibraryFileName))}";
         Succeed(title, lines);
         return 0;
+    }
+
+    /// <summary>
+    /// <c>frog tier --serve</c>: the build of <c>frog tier &lt;file&gt; -o &lt;folder&gt;</c> for each line
+    /// <c>&lt;file.fletbc&gt;\t&lt;folder&gt;</c> of <paramref name="input"/>, in this one process. FletVm keeps it
+    /// running beside a page (Host/NativeTier.flet, FLETVM_TIER_SERVE), so that a save does not pay .NET's start and
+    /// the C backend's first compilation again: about 600 ms of a small module's 850 on a loaded Linux machine.
+    /// </summary>
+    /// <remarks>
+    /// A request ends as a separate frog tier ends it, with the folder's tier.txt or tier.failed, which is what FletVm
+    /// watches; <paramref name="output"/> gets one line a request, for the log. Requests are built in order, one at a
+    /// time; <c>cancel\t&lt;folder&gt;</c> drops the queued requests for that folder (a page replaced before its
+    /// build began), not one being built, and <c>warm\t&lt;file.fletbc&gt;</c> reads and plans a module without building
+    /// it, so that the first real request finds the reader and the C backend compiled. The process ends when its input
+    /// does.
+    /// </remarks>
+    private int ServeTier(TextReader input, TextWriter output)
+    {
+        using HttpFletModule http = new(new FletEventLoop(), TextWriter.Null);
+        FletHost host = CreateHost(TextWriter.Null, [], http);
+        string? compiler = _args.Value("cc");
+        List<(string File, string Folder)> queue = [];
+        bool ended = false;
+        object gate = new();
+        Thread reader = new(() =>
+        {
+            while (input.ReadLine() is { } line)
+            {
+                int tab = line.IndexOf('\t');
+                if (tab <= 0 || tab == line.Length - 1)
+                    continue;
+                string first = line[..tab], folder = line[(tab + 1)..];
+                lock (gate)
+                {
+                    if (first == "cancel")
+                        queue.RemoveAll(request => request.Folder == folder);
+                    else if (first == "warm")
+                        queue.Add((folder, ""));
+                    else
+                        queue.Add((first, folder));
+                    Monitor.PulseAll(gate);
+                }
+            }
+            lock (gate)
+            {
+                ended = true;
+                Monitor.PulseAll(gate);
+            }
+        }) { IsBackground = true, Name = "frog tier --serve input" };
+        reader.Start();
+
+        while (true)
+        {
+            (string File, string Folder) request;
+            lock (gate)
+            {
+                while (queue.Count == 0 && !ended)
+                    Monitor.Wait(gate);
+                if (queue.Count == 0)
+                    return 0;
+                request = queue[0];
+                queue.RemoveAt(0);
+            }
+            Stopwatch watch = Stopwatch.StartNew();
+            string outcome;
+            try
+            {
+                BytecodeModule module = FletBytecodeFile.Read(File.ReadAllBytes(request.File), host);
+                FletModuleTier.Plan plan = FletModuleTier.Prepare(module, host);
+                if (request.Folder.Length == 0)
+                {
+                    output.WriteLine($"warmed in {watch.ElapsedMilliseconds} ms: {request.File}");
+                    output.Flush();
+                    continue;
+                }
+                outcome = FletModuleTier.TryBuild(plan, request.Folder, compiler, out string? failure)
+                    ? $"built {plan.Entries.Count}"
+                    : "failed " + (failure ?? "").ReplaceLineEndings(" ");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+                                                  FletBytecodeFormatException or InvalidOperationException or
+                                                  ArgumentException or NotSupportedException)
+            {
+                // What a separate frog tier would have died of: the folder says so, and the next request is built.
+                outcome = "failed " + exception.Message.ReplaceLineEndings(" ");
+                if (request.Folder.Length == 0)
+                {
+                    output.WriteLine($"{outcome}: {request.File}");
+                    output.Flush();
+                    continue;
+                }
+                try
+                {
+                    Directory.CreateDirectory(request.Folder);
+                    File.WriteAllText(Path.Combine(request.Folder, FletModuleTier.FailureFileName), outcome + "\n");
+                }
+                catch (Exception written) when (written is IOException or UnauthorizedAccessException)
+                {
+                    outcome += "; " + written.Message;
+                }
+            }
+            output.WriteLine($"{outcome} in {watch.ElapsedMilliseconds} ms: {request.Folder}");
+            output.Flush();
+        }
     }
 }
