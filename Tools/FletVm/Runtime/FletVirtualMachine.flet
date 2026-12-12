@@ -425,6 +425,16 @@ export class FletVirtualMachine {
     /// The register code executeTyped runs (Runtime/TypedProgram.flet), and whether the slow loop enters it
     /// (FLETVM_TYPED=0 in Driver.flet turns it off, for the bench's comparison).
     var typedProgram: TypedProgram;
+    /// Per type plan (typeSlotOf), for slotAccepts: 2 when it takes the Ints from typedIntLows to typedIntHighs as they
+    /// are, 1 when it does not take Ints as they are, 0 when not learnt yet (learnIntPlan).
+    var typedIntPlans: List<Int> = [];
+    var typedIntLows: List<Int> = [];
+    var typedIntHighs: List<Int> = [];
+    /// The module's enum named Result: 0 until resultAccepts first looks, 1 when there is none, else 2 + its index in
+    /// module.enums; its Ok and Err variants, 1 + their index, 0 when missing.
+    var resultEnumState: Int = 0;
+    var resultOkIndex: Int = 0;
+    var resultErrIndex: Int = 0;
     var typedEnabled: Bool = true;
     var typedEntries: Int = 0;
     /// Set by the slow loop when executeFast starts in translated code: executeFast then runs one superinstruction and
@@ -2034,7 +2044,7 @@ export class FletVirtualMachine {
         if (op == 13) {
             // CheckType: executeTypeCheck's test on a plain value; a refused value goes to the slow loop, which
             // reports it.
-            if (sp >= 1 && this.stackKinds[sp - 1] <= 4 && this.isConstantString(operand) && this.stackAccepts(sp - 1, this.constantTypeSlot(operand))) {
+            if (sp >= 1 && this.stackKinds[sp - 1] <= 4 && this.isConstantString(operand) && this.slotAccepts(sp - 1, this.constantTypeSlot(operand))) {
                 return sp;
             }
             return -1;
@@ -3668,7 +3678,7 @@ export class FletVirtualMachine {
                             ok = lk == 1 || lk == 2 || lk == 3;
                         } else if (lk <= 4 && sIdx >= 0) {
                             dst = this.funcReturnSlots[fid];
-                            ok = dst < 0 || this.stackAccepts(sIdx, dst);
+                            ok = dst < 0 || this.slotAccepts(sIdx, dst);
                             // stackAccepts stores an Int under a floating-point type as its Float, in the slot.
                             lk = stackKinds[sIdx];
                         } else if (lk <= 4) {
@@ -4003,6 +4013,131 @@ export class FletVirtualMachine {
         return true;
     }
 
+    /// stackAccepts, without boxing what it can answer from the slot: an Int in an integer plan (Int8 to Int64, their
+    /// optionals, Number, Any) against the plan's range, a Result MakeEnum built through resultAccepts.
+    fun slotAccepts(index: Int, slot: Int): Bool {
+        Int k = this.stackKinds[index];
+        if (k == 2) {
+            List<Int> states = this.typedIntPlans;
+            if (slot >= 0 && slot < states.length) {
+                Int state = states[slot];
+                if (state == 2) {
+                    Int v = this.stackInts[index];
+                    return v >= this.typedIntLows[slot] && v <= this.typedIntHighs[slot];
+                }
+                if (state == 1) {
+                    return this.stackAccepts(index, slot);
+                }
+            }
+            this.learnIntPlan(slot);
+            return this.stackAccepts(index, slot);
+        }
+        if (k == 4 && slot >= 0 && this.typePlanKinds[slot] == 11) {
+            Int answer = this.resultAccepts(this.stackRefs[index], slot);
+            if (answer >= 0) {
+                return answer == 1;
+            }
+        }
+        return this.stackAccepts(index, slot);
+    }
+
+    /// Fills typedIntPlans, typedIntLows and typedIntHighs for type plan `slot`: 2 with the range of the Ints it takes
+    /// as they are, 1 when it does not take them all as they are (a widening plan, a plan of another kind).
+    fun learnIntPlan(slot: Int) {
+        if (slot < 0) {
+            return;
+        }
+        List<Int> states = this.typedIntPlans;
+        while (states.length <= slot) {
+            states.add(0);
+            this.typedIntLows.add(0);
+            this.typedIntHighs.add(0);
+        }
+        Int largest = 9223372036854775807;
+        Int smallest = 0 - 9223372036854775807 - 1;
+        var state = 1;
+        Int planKind = this.typePlanKinds[slot];
+        if (planKind == 1 || planKind == 2 || planKind == 8) {
+            state = 2;
+            this.typedIntLows[slot] = smallest;
+            this.typedIntHighs[slot] = largest;
+        } else if (planKind == 3 && !this.typePlanWidens[slot]) {
+            FletNumericType? numeric = this.typePlanNumerics[slot];
+            if (numeric != null) {
+                if (numeric.isInteger) {
+                    state = 2;
+                    this.typedIntLows[slot] = numeric.minimum;
+                    this.typedIntHighs[slot] = numeric.maximum;
+                }
+            }
+        }
+        states[slot] = state;
+    }
+
+    /// typeAccepts' answer for Result plan `slot` (kind 11), by the ids MakeEnum keeps instead of the names: 1 or 0
+    /// for a value MakeEnum built of the module's Result, -1 for any other value, which typeAccepts decides.
+    fun resultAccepts(value: Any?, slot: Int): Int {
+        if (value is FletEnumValue result) {
+            if (this.resultEnumState == 0) {
+                this.findResultEnum();
+            }
+            if (result.enumId < 0 || result.enumId + 2 != this.resultEnumState) {
+                return -1;
+            }
+            if (result.payload.length != 1) {
+                return 0;
+            }
+            var payloadSlot = -1;
+            if (result.variantIndex + 1 == this.resultOkIndex) {
+                payloadSlot = this.typePlanResultOk[slot];
+            } else if (result.variantIndex + 1 == this.resultErrIndex) {
+                payloadSlot = this.typePlanResultErr[slot];
+            } else {
+                return 0;
+            }
+            Any? payload = result.payload[0];
+            if (payloadSlot < 0) {
+                return -1;
+            }
+            if (payload is Int i) {
+                if (payloadSlot >= this.typedIntPlans.length || this.typedIntPlans[payloadSlot] == 0) {
+                    this.learnIntPlan(payloadSlot);
+                }
+                if (this.typedIntPlans[payloadSlot] == 2) {
+                    if (i >= this.typedIntLows[payloadSlot] && i <= this.typedIntHighs[payloadSlot]) {
+                        return 1;
+                    }
+                    return 0;
+                }
+            }
+            if (this.typeAccepts(payload, payloadSlot)) {
+                return 1;
+            }
+            return 0;
+        }
+        return -1;
+    }
+
+    /// The module's enum named Result and its Ok and Err variants, for resultAccepts (resultEnumState).
+    fun findResultEnum() {
+        this.resultEnumState = 1;
+        List<FletEnumDefinition> enums = this.module.enums;
+        for (i in 0..enums.length) {
+            if (enums[i].name == "Result") {
+                List<FletEnumVariantDefinition> variants = enums[i].variants;
+                for (v in 0..variants.length) {
+                    if (variants[v].name == "Ok") {
+                        this.resultOkIndex = v + 1;
+                    } else if (variants[v].name == "Err") {
+                        this.resultErrIndex = v + 1;
+                    }
+                }
+                this.resultEnumState = i + 2;
+                return;
+            }
+        }
+    }
+
     /// CHECK_TYPE: executeTypeCheck's test on the plain value at the top of the stack, the type slot resolved once and
     /// kept in the op (code[at]); a refused value goes to the slow loop, which reports it.
     fun typedCheckType(at: Int, typeConstant: Int, code: List<Int>, sp: Int): Bool {
@@ -4014,7 +4149,7 @@ export class FletVirtualMachine {
             slot = this.constantTypeSlot(typeConstant);
             code[at] = slot;
         }
-        return sp >= 1 && this.stackKinds[sp - 1] <= 4 && this.stackAccepts(sp - 1, slot);
+        return sp >= 1 && this.stackKinds[sp - 1] <= 4 && this.slotAccepts(sp - 1, slot);
     }
 
     /// An operand of executeTyped as a value: frame slot `operand` from `base`, or constant -1 - operand.
@@ -6279,7 +6414,7 @@ export class FletVirtualMachine {
             } else if (k >= 5) {
                 return false;
             }
-            if (slot >= 0 && !this.stackAccepts(checked, slot)) {
+            if (slot >= 0 && !this.slotAccepts(checked, slot)) {
                 return false;
             }
         }
@@ -8681,7 +8816,7 @@ export class FletVirtualMachine {
         Int slotStart = this.variantPayloadStarts[this.enumVariantStarts[enumId] + variantIndex];
         for (k in 0..payloadCount) {
             // A field or index ref takes the handler's path.
-            if (kinds[start + k] > 4 || !this.stackAccepts(start + k, this.payloadSlots[slotStart + k])) {
+            if (kinds[start + k] > 4 || !this.slotAccepts(start + k, this.payloadSlots[slotStart + k])) {
                 return false;
             }
         }
