@@ -1175,8 +1175,11 @@ static int scan(Function *fn, int cls, int reserve_b) {
         if (chosen < 0 && fn->hint[v] >= 0 && fn->hint[v] < slots && usable[fn->hint[v]] && owner[fn->hint[v]] < 0)
             chosen = fn->hint[v];
         if (chosen < 0) {
-            /* Prefer a register no hint asks for, so that hinted ones stay free for their owners. */
-            for (int r = slots - 1; r >= 0; r--) {
+            /* Registers no argument takes first, and rdx and rax (I5, I10) last: a division needs them. */
+            static const int INT_ORDER[NI] = {7, 8, 6, 4, 3, 2, 1, 0, 9, 5, 10};
+            static const int FLOAT_ORDER[NF] = {7, 6, 5, 4, 3, 2, 1, 0};
+            for (int k = 0; k < slots; k++) {
+                int r = cls == C_FLOAT ? FLOAT_ORDER[k] : INT_ORDER[k];
                 if (usable[r] && owner[r] < 0) {
                     chosen = r;
                     break;
