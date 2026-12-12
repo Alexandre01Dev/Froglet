@@ -586,6 +586,16 @@ internal sealed partial class Cli
             $"--json prints api.json alone (frog-docs' model, {FrogDocModel.Schema}).",
             "frog doc std.dom prints a package that ships with Froglet, offline.",
         ]),
+        ["api"] = ("api diff <old> [<new>] [--json]",
+        [
+            "What changed in a package's public API between two versions: the exported",
+            "declarations of the modules its dependents may import (its api block), internal",
+            "ones left out. Each side is a package folder, an api.json (frog doc --json) or a",
+            "package archive; the old side may be a version of this package, fetched from its",
+            "registry (frog api diff 1.3.0). A removed or changed symbol, or a method added to",
+            "an interface, breaks: it needs a major version (a minor one below 1.0.0). Exits",
+            "with 1 when the new version number says less than the changes need.",
+        ]),
         ["bundled"] = ("bundled list [--json] | bundled export --output DIR",
         [
             "The packages that ship with Froglet (std.*, froglet.*): nothing to install, nothing to",

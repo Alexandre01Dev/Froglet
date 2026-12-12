@@ -3221,6 +3221,26 @@ through the same linked type. Distinct imported types with the same declared nam
 event handlers belong to the entry file. Re-exports, exported variables from dependencies, online package
 dependencies, and native module type imports remain future work.
 
+**Internal declarations.** `internal` in place of `export` (`internal fun`, `internal class`, `internal struct`,
+`internal interface`, `internal enum`, `internal record`, `internal type`, `internal const`, `internal async fun`)
+crosses the file boundary like `export`, but only inside the package that declares it: the package's own modules
+import it, the project that depends on the package does not. An explicit import of an internal name from another
+package is `FLET1311`; a wildcard import, an `include` and an alias leave internal names out, so they stay
+undefined there. Outside a package (an application's own modules) `internal` is `export`. It compiles to the same
+code as `export` on every backend: it decides who may name a declaration, never how it runs. A native library
+(`frog build --lib`), a web module and `api.json` (`frog doc`) export only what is `export`. `internal` is a
+keyword only before a declaration: `var internal = 1;` stays a variable.
+
+```flet
+// dreamnet/core.flet (package dreamnet)
+import dreamnet.api.{Network};
+internal class LocalNetwork : Network { /* ... */ }
+internal fun createNetwork(): Network { return LocalNetwork(); }
+
+// a plugin depending on dreamnet
+import dreamnet.core.{createNetwork};   // FLET1311: internal to package 'dreamnet'
+```
+
 **Exported constants.** An imported module may export a constant: `export const NAME: Type = literal;`, where the
 type is `Int`, `Float`, `String` or `Bool` (written, or the literal's own) and the value a literal of that type, a
 number possibly negated (`-0.0` included); an Int literal is exact for a Float constant (`export const W: Float = 2;`
@@ -3552,6 +3572,23 @@ or the package folder for package modules), then, when its first segment names a
 package (`json` → `json.flet`, `json.lexer` → `json/lexer.flet`) — only if the importer declares that package: the
 project in its manifest, a package in its own (`FLET1734` otherwise). Package modules use their own manifest's
 auto-includes; one the host does not register is `FLET1735`. Projects without dependencies or lock are unaffected.
+
+**Public modules.** A package may list the modules other packages and projects can import, in an `api` block of
+its manifest (`api modules dreamnet dreamnet.api` in the line format):
+
+```text
+project dreamnet {
+    version = "1.0.0"
+    api { modules = ["dreamnet", "dreamnet.api"] }
+}
+```
+
+A name is a module of the package, written from the package name or relative to it (`"api"` is `dreamnet.api`).
+Importing or including any other module of the package from outside is `FLET1312`; the package's own modules still
+reach all of them. Without the block every module is public, as before. A malformed block, a name listed twice, a
+name that is not a module name or that belongs to another package, or the block in a manifest without a package
+name is `FLET1531`. `frog doc` describes only the listed modules, and `frog api diff` compares two descriptions to
+say whether a new version's API breaks its users (`Docs/PACKAGES.md`, "Public API").
 
 **Capabilities.** A package's code reaches outside the program only as far as its `capabilities` line declares
 and `frog.lock` grants it: `net`, `fs`, `process` and `env` for a host module whose `FletModuleInfo.Capability`

@@ -102,6 +102,9 @@ export class SourceModule {
     /// The constants this imported module exports (`export const NAME: Type = literal;`), by name. They are not in
     /// `exports`: each use is the literal itself, not a reference to a declaration.
     var constantExports: Map<String, FletConstantExport> = {};
+    /// The names among `exports` and `constantExports` declared `internal`: exported to the modules of the same
+    /// package only (SourceModuleGraphBuilder.samePackage).
+    var internalExports: Set<String>;
 
     init(syntaxTree: SyntaxTree, sourceIndex: Int, isEntry: Bool, package: FletInstalledPackage? = null) {
         this.syntaxTree = syntaxTree;
@@ -110,6 +113,7 @@ export class SourceModule {
         this.package = package;
         this.moduleAliases = Set<String>();
         this.excludedAutoIncludes = Set<String>();
+        this.internalExports = Set<String>();
     }
 }
 
@@ -658,7 +662,12 @@ export class SourceModuleGraphBuilder {
                             this.report("FLET1304", "Export '${exportName}' is already declared.", module, declaration.span());
                         } else {
                             module.exports[exportName] = declaration;
+                            if (exportValue.isInternal()) {
+                                module.internalExports.add(exportName);
+                            }
                         }
+                    } else if (exportValue.isInternal()) {
+                        module.internalExports.add(exportName);
                     }
                     continue;
                 }
@@ -680,6 +689,9 @@ export class SourceModuleGraphBuilder {
                             continue;
                         }
                         module.constantExports[constant.name] = constant;
+                        if (exportValue.isInternal()) {
+                            module.internalExports.add(constant.name);
+                        }
                         // The module's own code reads it by its name, as an includer without an alias does.
                         module.constantModules[constant.name] = ConstantModuleBinding.forConstant(constant, module.syntaxTree.text.filePath);
                         continue;
@@ -766,20 +778,29 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
+        Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         List<String> symbols = [];
         if (importValue.isWildcard()) {
             List<String> names = [];
             for (name in target.exports) {
-                names.add(name);
+                if (samePackage || !target.internalExports.contains(name)) {
+                    names.add(name);
+                }
             }
             for (name in target.constantExports) {
-                names.add(name);
+                if (samePackage || !target.internalExports.contains(name)) {
+                    names.add(name);
+                }
             }
             symbols = orderByOrdinal(names, fun(name: String): String => name);
         } else {
             symbols = SourceModuleGraphBuilder.getRequestedSymbols(importValue);
         }
         for (symbolName in symbols) {
+            if (!samePackage && target.internalExports.contains(symbolName)) {
+                this.reportInternal(module, target, moduleName, symbolName, importValue.span());
+                continue;
+            }
             FletConstantExport? constant = target.constantExports.get(symbolName);
             if (constant != null) {
                 if (importValue.renames.containsKey(symbolName)) {
@@ -796,6 +817,23 @@ export class SourceModuleGraphBuilder {
 
             this.addResolvedImport(module, importValue.span(), importValue.renames.get(symbolName) ?? symbolName, target, symbolName, null, null, importedNames, false);
         }
+    }
+
+    /// Whether two modules belong to the same package: both the project's own modules, or both modules of one
+    /// installed package (C#: SamePackage). An `internal` declaration is exported between such modules only.
+    static fun samePackage(importer: SourceModule, target: SourceModule): Bool {
+        String? importerPackage = importer.package?.name;
+        String? targetPackage = target.package?.name;
+        return importerPackage == targetPackage;
+    }
+
+    fun reportInternal(module: SourceModule, target: SourceModule, moduleName: String, symbolName: String, span: TextSpan) {
+        String owner = "the project";
+        FletInstalledPackage? package = target.package;
+        if (package != null) {
+            owner = "package '${package.name}'";
+        }
+        this.report("FLET1311", "'${symbolName}' of module '${moduleName}' is internal to " + owner + ": only that package's own modules can import it. Use the package's exported API.", module, span);
     }
 
     fun resolveInclude(module: SourceModule, includeValue: IncludeDeclarationSyntax, importedNames: Set<String>) {
@@ -865,7 +903,12 @@ export class SourceModuleGraphBuilder {
     }
 
     fun addSourceModuleExports(module: SourceModule, includeValue: IncludeDeclarationSyntax, alias: String?, target: SourceModule, importedNames: Set<String>) {
+        // An include from another package selects its public declarations: an internal one stays in its package.
+        Bool samePackage = SourceModuleGraphBuilder.samePackage(module, target);
         for (symbolName in SourceModuleGraphBuilder.orderedKeys(target.exports)) {
+            if (!samePackage && target.internalExports.contains(symbolName)) {
+                continue;
+            }
             this.addIncludedImport(module, includeValue.span(), alias, symbolName, target, symbolName, null, null, importedNames);
         }
 
@@ -876,13 +919,17 @@ export class SourceModuleGraphBuilder {
             // `alias.NAME` is the constant; the alias's other members are the module's functions and types.
             List<FletConstantExport> constants = [];
             for (constantName in target.constantExports) {
-                constants.add(target.constantExports[constantName]);
+                if (samePackage || !target.internalExports.contains(constantName)) {
+                    constants.add(target.constantExports[constantName]);
+                }
             }
             module.constantModules[alias] = ConstantModuleBinding.forSourceModule(alias, constants, target.syntaxTree.text.filePath, includeValue.span());
             return;
         }
         for (name in SourceModuleGraphBuilder.orderedConstantKeys(target.constantExports)) {
-            this.addConstantImport(module, includeValue.span(), target.constantExports[name], target, importedNames);
+            if (samePackage || !target.internalExports.contains(name)) {
+                this.addConstantImport(module, includeValue.span(), target.constantExports[name], target, importedNames);
+            }
         }
     }
 
@@ -1911,6 +1958,26 @@ export class SourceModuleGraphBuilder {
             }
             this.report("FLET1734", message, module, span);
             return null;
+        }
+
+        // A package whose manifest lists its API modules (`api { modules = [...] }`) lets its dependents import those
+        // and no other: the rest are its implementation.
+        List<String> apiModules = target.manifest.apiModules;
+        if (apiModules.length > 0) {
+            List<String> rest = [];
+            for (index in 1..segments.length) {
+                rest.add(segments[index]);
+            }
+            String inside = SourceModuleGraphBuilder.join(".", rest);
+            if (!apiModules.contains(inside)) {
+                List<String> names = [];
+                for (apiModule in apiModules) {
+                    names.add(if (apiModule.length == 0) target.name else target.name + "." + apiModule);
+                }
+                String moduleName = SourceModuleGraphBuilder.join(".", segments);
+                this.report("FLET1312", "Module '${moduleName}' is not part of package '${target.name}''s API: its manifest's 'api' block " + "lists ${SourceModuleGraphBuilder.join(", ", names)}.", module, reportSpan);
+                return null;
+            }
         }
 
         // A package's own 'platforms' line says where it works (FROGLET_SPEC.md §15.4.7): the program of a platform it

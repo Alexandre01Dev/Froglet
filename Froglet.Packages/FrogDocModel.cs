@@ -96,6 +96,11 @@ public sealed record FrogDocModel(
         !relative.Contains('/') && relative.StartsWith("README", StringComparison.OrdinalIgnoreCase) &&
         (relative.Length == 6 || relative[6] == '.');
 
+    /// <summary>Whether <paramref name="module"/> is one the package's dependents may import (its manifest's api block).</summary>
+    private static bool IsApiModule(FletProjectManifest manifest, string package, string module) =>
+        manifest.ApiModules.Count == 0 ||
+        manifest.ApiModules.Contains(module == package ? string.Empty : module[(package.Length + 1)..], StringComparer.Ordinal);
+
     /// <summary>The model from a package's files: '/'-separated relative paths to their text.</summary>
     public static FrogDocModel FromFiles(IReadOnlyDictionary<string, string> files)
     {
@@ -113,7 +118,8 @@ public sealed record FrogDocModel(
             string? module = path.StartsWith(sourcesPrefix, StringComparison.Ordinal)
                 ? ModuleName(name, path[sourcesPrefix.Length..])
                 : null;
-            if (module is null)
+            // With an api block, the documented API is the modules it lists: the others are the implementation.
+            if (module is null || !IsApiModule(manifest.Manifest, name, module))
                 continue;
             if (modules.Count >= MaxModules)
                 throw new FrogPackageException($"The package has more than {MaxModules} modules to document.");
@@ -367,7 +373,7 @@ public sealed record FrogDocModel(
         List<FrogDocItem> items = [];
         foreach (StatementSyntax statement in tree.Root.Statements)
         {
-            bool exported = statement is ExportDeclarationSyntax;
+            bool exported = statement is ExportDeclarationSyntax { IsInternal: false };
             StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
             FrogDocItem? item = Describe(text, declaration, statement.Span.Start, exported);
             if (item is not null)

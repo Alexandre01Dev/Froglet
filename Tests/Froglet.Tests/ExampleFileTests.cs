@@ -17,6 +17,7 @@ public sealed class ExampleFileTests
     [InlineData("control_flow.flet", "Score 5\nLoop complete\n")]
     [InlineData("functions.flet", "factorial(6) 720\n10 is even true\n")]
     [InlineData("qualified_modules/main.flet", "9 is odd true\n")]
+    [InlineData("internal_modules/main.flet", "Hello, frog #1\nHello, toad #2\nHello, pond!\nHello, newt #1 v2\nribbit...\n4\n")]
     [InlineData(
         "type_modules/main.flet",
         "frog player 12 8\nplayers created 1\n")]

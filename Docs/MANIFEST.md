@@ -95,6 +95,7 @@ B block, S statement.
 | `include std` | `include std, core` | S | repeatable |
 | `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only |
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
+| `api modules dreamnet dreamnet.api` | `api { modules = ["dreamnet", "dreamnet.api"] }` | B | a package's public modules: another package imports only these (`FLET1312`); a name is relative to the package or starts with it; without the block every module is public; `FLET1531`; FROGLET_SPEC.md §15.1.2 |
 | `startup main.flet root` | `startup = "main.flet"` | P | |
 | `startup s.flet function main` | `startup { file = "s.flet", function = main }` | B | `event = app.ready` for an event |
 | `dependency json ^1.2.0` | `dependencies { json = "^1.2.0" }` | B | Git: `lib = "git+https://…@v1.0.0"` or `"git+ssh://git@host/path@v1.0.0"`; a key may be dotted (`frogengine.gpu = "^0.3"`, owner.name), read as one name |

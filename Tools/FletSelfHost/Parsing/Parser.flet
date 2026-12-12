@@ -181,7 +181,7 @@ export class Parser {
             return this.parseExcludeDeclaration();
         }
 
-        if (this.current().kind == SyntaxKind.ExportKeyword) {
+        if (this.current().kind == SyntaxKind.ExportKeyword || this.isInternalDeclarationStart()) {
             return this.parseExportDeclaration();
         }
 
@@ -446,8 +446,26 @@ export class Parser {
             this.current().text == "compute" && this.peek(1).kind == SyntaxKind.FunKeyword;
     }
 
+    /// `internal` where a module-level statement starts, before a declaration: a contextual word (C#:
+    /// IsInternalDeclarationStart).
+    fun isInternalDeclarationStart(): Bool {
+        if (this.current().position != this.computeModifierAt || this.current().kind != SyntaxKind.IdentifierToken ||
+            this.current().text != "internal") {
+            return false;
+        }
+        SyntaxKind next = this.peek(1).kind;
+        if (next == SyntaxKind.FunKeyword || next == SyntaxKind.ClassKeyword || next == SyntaxKind.StructKeyword ||
+            next == SyntaxKind.AbstractKeyword || next == SyntaxKind.InterfaceKeyword || next == SyntaxKind.EnumKeyword ||
+            next == SyntaxKind.ConstKeyword) {
+            return true;
+        }
+        String word = this.peek(1).text;
+        return next == SyntaxKind.IdentifierToken &&
+            (word == "record" || word == "type" || word == "async" || word == "compute");
+    }
+
     fun parseExportDeclaration(): ExportDeclarationSyntax {
-        SyntaxToken exportKeyword = this.matchToken(SyntaxKind.ExportKeyword);
+        SyntaxToken exportKeyword = if (this.current().kind == SyntaxKind.ExportKeyword) this.matchToken(SyntaxKind.ExportKeyword) else this.nextToken();
         if (exportKeyword.position == this.computeModifierAt) {
             this.computeModifierAt = this.current().position;
         }
