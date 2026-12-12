@@ -103,6 +103,92 @@ internal sealed partial class TypedBytecodeLowerer
     }
 
     /// <summary>
+    /// Whether an opcode takes an enum value held as its enum object as it is: a variant test, a payload read.
+    /// Any other use boxes it.
+    /// </summary>
+    internal static bool IsEnumAware(Instruction instruction, List<IlValueType> stack) =>
+        instruction.OpCode is OpCode.IsEnumVariant or OpCode.GetEnumPayload &&
+        stack.Count >= 1 && IsEnumValue(stack[^1]);
+
+    internal static bool IsEnumValue(IlValueType type) => type.IsNominal && type.Nominal is IlEnumType;
+
+    /// <summary>An enum value read as its whole enum: every contract of an enum implies the enum's own name.</summary>
+    internal static bool IsEnumWidening(IlValueType source, IlValueType target) =>
+        IsSameEnum(source, target) && ((IlEnumType)target.Nominal!).IsWholeEnum;
+
+    /// <summary>Two contracts of one enum: one converts into the other where the virtual machine checks it.</summary>
+    internal static bool IsSameEnum(IlValueType source, IlValueType target) =>
+        IsEnumValue(source) && IsEnumValue(target) &&
+        ReferenceEquals(((IlEnumType)source.Nominal!).Layout, ((IlEnumType)target.Nominal!).Layout);
+
+    /// <summary>
+    /// Whether a variant's one payload takes any value, as Ok and Err do: a payload of a scalar IL type is then
+    /// built into the variant's specialized class, which holds it as that scalar.
+    /// </summary>
+    private bool IsAnyPayload(FletEnumVariantDefinition variant) =>
+        _module.GetRuntimeTypeCheck(variant.RuntimePayloadTypes?[0] ?? variant.PayloadTypes[0])
+            is { Shape: FletRuntimeTypeCheck.Kind.Any, Nullable: true };
+
+    /// <summary>
+    /// The scalar a payload read is checked against by the very next instruction, the binding of a pattern such as
+    /// <c>Ok(value)</c>: the read then yields that scalar, and the emitter performs the check itself on any value
+    /// that does not hold the payload as that scalar already. Only for a check nothing jumps to, so that the read
+    /// is the only way in.
+    /// </summary>
+    private bool TryGetCheckedPayloadType(FletFunction function, int instructionIndex, int endPoint, out IlValueType type)
+    {
+        type = default;
+        int next = instructionIndex + 1;
+        if (next >= endPoint || next >= _module.Instructions.Count ||
+            _module.Instructions[next] is not { OpCode: OpCode.CheckType } check ||
+            (uint)check.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[check.Operand].Kind != FletValueKind.String ||
+            !TryMapType(_module.Constants[check.Operand].AsString(), out IlValueType expected) ||
+            !IlEnumLayout.TryGetSpecializedPayload(expected, out IlValueType held) || held != expected ||
+            JumpTargets(function, endPoint).Contains(next))
+        {
+            return false;
+        }
+        type = expected;
+        return true;
+    }
+
+    private FletFunction? _jumpTargetsOf;
+    private HashSet<int> _jumpTargets = [];
+
+    /// <summary>The instructions of a function some jump, branch or handler lands on.</summary>
+    private HashSet<int> JumpTargets(FletFunction function, int endPoint)
+    {
+        if (ReferenceEquals(_jumpTargetsOf, function))
+            return _jumpTargets;
+        HashSet<int> targets = [];
+        for (int index = Math.Max(0, function.EntryPoint); index < endPoint && index < _module.Instructions.Count; index++)
+        {
+            if (_module.Instructions[index].OpCode is OpCode.Jump or OpCode.JumpIfFalse or OpCode.EnterTry)
+                targets.Add(_module.Instructions[index].Operand);
+        }
+        _jumpTargetsOf = function;
+        _jumpTargets = targets;
+        return targets;
+    }
+
+    /// <summary>The subject of a variant test or a payload read: a dynamic value, or an enum object.</summary>
+    private bool TryPopEnumSubject(
+        FletFunction function,
+        Instruction instruction,
+        FlowState state,
+        out FletIlFallbackReason? failureReason)
+    {
+        if (state.Stack.Count > 0 && IsEnumValue(state.Stack[^1]))
+        {
+            state.Stack.RemoveAt(state.Stack.Count - 1);
+            failureReason = null;
+            return true;
+        }
+        return TryPopDynamic(function, instruction, state, out _, out failureReason);
+    }
+
+    /// <summary>
     /// How many values an opcode takes off the stack (or reads in place, for the ones that peek). Only used to
     /// box nominal operands, so an opcode that takes none needs no entry.
     /// </summary>
