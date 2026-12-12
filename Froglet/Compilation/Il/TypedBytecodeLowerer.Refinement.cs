@@ -26,7 +26,9 @@ internal sealed partial class TypedBytecodeLowerer
 {
     /// <summary>Maps a written type name, to a nominal type first when refined.</summary>
     private bool MapRefinedType(string? typeName, out IlValueType type) =>
-        (types is not null && types.TryResolve(typeName, out type)) || TryMapType(typeName, out type);
+        (types is not null &&
+         (types.TryResolve(typeName, out type) || IlNullableScalarType.TryResolve(typeName, out type))) ||
+        TryMapType(typeName, out type);
 
     /// <summary>
     /// A parameter's IL type. A ref parameter keeps the unrefined element type: a reference to a nominal slot
@@ -72,9 +74,33 @@ internal sealed partial class TypedBytecodeLowerer
             OpCode.CheckType => types is not null &&
                 (uint)instruction.Operand < (uint)module.Constants.Count &&
                 module.Constants[instruction.Operand].Kind == FletValueKind.String &&
-                types.TryResolve(module.Constants[instruction.Operand].AsString(), out _),
+                (types.TryResolve(module.Constants[instruction.Operand].AsString(), out _) ||
+                 IlNullableScalarType.TryResolve(module.Constants[instruction.Operand].AsString(), out _)),
             _ => false
         };
+
+    /// <summary>
+    /// Whether an opcode takes a nullable scalar operand as it is, which depends on its operands: a comparison
+    /// with the null literal is a presence test, and a type check against the scalar itself — the narrowing
+    /// after such a test, <c>x ?? 0</c> — reads the value. Any other use boxes it.
+    /// </summary>
+    internal static bool IsNullableScalarAware(BytecodeModule module, Instruction instruction, List<IlValueType> stack)
+    {
+        switch (instruction.OpCode)
+        {
+            case OpCode.Equal or OpCode.NotEqual when stack.Count >= 2:
+                return (IlNullableScalarType.Is(stack[^1], out _) && stack[^2].IsNull) ||
+                    (stack[^1].IsNull && IlNullableScalarType.Is(stack[^2], out _));
+            case OpCode.CheckType when stack.Count >= 1 &&
+                                       IlNullableScalarType.Is(stack[^1], out IlNullableScalarType? nullable):
+                return (uint)instruction.Operand < (uint)module.Constants.Count &&
+                    module.Constants[instruction.Operand].Kind == FletValueKind.String &&
+                    TryMapType(module.Constants[instruction.Operand].AsString(), out IlValueType expected) &&
+                    expected == nullable.Underlying;
+            default:
+                return false;
+        }
+    }
 
     /// <summary>
     /// How many values an opcode takes off the stack (or reads in place, for the ones that peek). Only used to

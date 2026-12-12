@@ -128,6 +128,43 @@ internal sealed partial class DynamicMethodEmitter
         }
     }
 
+    private static readonly MethodInfo? StringifyMethod =
+        typeof(StandardFletModule).GetMethod("Stringify", BindingFlags.NonPublic | BindingFlags.Static);
+
+    /// <summary>
+    /// <c>str(x)</c> and <c>String(x)</c> of a typed String, Bool or number, when the native is the standard
+    /// library's: the value boxed as the native call boxes it, then displayed as the native displays it.
+    /// </summary>
+    private static bool TryEmitTypedStringify(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        NativeFunctionDescriptor descriptor)
+    {
+        if (instruction.Operand2 != 1 || state.Stack.Count < 1 || StringifyMethod is null ||
+            descriptor.Implementation.Method != StringifyMethod ||
+            !TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returned) || !returned.IsString)
+        {
+            return false;
+        }
+        IlValueType argument = state.Stack[^1];
+        if (IsInt64(argument))
+        {
+            il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.DisplayInt64)));
+            return true;
+        }
+        if (argument.IsString)
+        {
+            il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.DisplayString)));
+            return true;
+        }
+        if (!argument.IsBoolean && !argument.IsNumeric)
+            return false;
+        EmitConversion(il, argument, IlValueType.Dynamic);
+        il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.DisplayScalar)));
+        return true;
+    }
+
     private static string TypedClampName(Type operand) => operand switch
     {
         _ when operand == typeof(int) => nameof(IlStandardOperations.ClampInt32),

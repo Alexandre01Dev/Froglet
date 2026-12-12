@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -58,6 +59,63 @@ public static class IlStandardOperations
     public static long Length(FletValue value) => Unwrap(FletStandardFunctions.Length(value)).AsInteger();
 
     public static long StringLength(string value) => value.Length;
+
+    /// <summary>
+    /// <c>str</c> of a scalar, boxed as the native receives it: the native's own text, an active display context
+    /// included. Displaying a scalar cannot fail, so the native call's error wrapping has nothing to wrap.
+    /// </summary>
+    public static string DisplayScalar(FletValue value) => value.ToDisplayString();
+
+    /// <summary><see cref="DisplayScalar"/> of an Int: its digits, unless a display is under way somewhere.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string DisplayInt64(long value) =>
+        FletValue.NoDisplayUnderWay
+            ? value.ToString(CultureInfo.InvariantCulture)
+            : FletValue.FromInteger(value).ToDisplayString();
+
+    /// <summary><see cref="DisplayScalar"/> of a String: itself, unless null, long, or a display is under way.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string DisplayString(string? value) =>
+        value is not null && value.Length <= FletValue.TopLevelStringLimit && FletValue.NoDisplayUnderWay
+            ? value
+            : IlDynamicOperations.BoxString(value).ToDisplayString();
+
+    // The standard library's String members (StandardFletModule.RegisterStringMembers), for a receiver and
+    // arguments the emitter has already found non-null: the same ordinal comparisons, invariant casing and
+    // bounds. A null result is a refusal, which the general path turns into the member's own error.
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool StringContains(string value, string search) => value.Contains(search, StringComparison.Ordinal);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool StringStartsWith(string value, string prefix) =>
+        value.StartsWith(prefix, StringComparison.Ordinal);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool StringEndsWith(string value, string suffix) => value.EndsWith(suffix, StringComparison.Ordinal);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long StringIndexOf(string value, string search) => value.IndexOf(search, StringComparison.Ordinal);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string? StringSubstringFrom(string value, long start) =>
+        (ulong)start <= (ulong)value.Length ? value[(int)start..] : null;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string? StringSubstring(string value, long start, long length) =>
+        (ulong)start <= (ulong)value.Length && (ulong)length <= (ulong)(value.Length - start)
+            ? value.Substring((int)start, (int)length)
+            : null;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string? StringReplace(string value, string search, string replacement) =>
+        search.Length == 0 ? null : value.Replace(search, replacement, StringComparison.Ordinal);
+
+    public static string StringTrim(string value) => value.Trim();
+
+    public static string StringToUpper(string value) => value.ToUpperInvariant();
+
+    public static string StringToLower(string value) => value.ToLowerInvariant();
 
     public static string TypeOf(FletValue value) => FletStandardFunctions.TypeOf(value);
 

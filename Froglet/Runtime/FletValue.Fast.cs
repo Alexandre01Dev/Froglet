@@ -55,7 +55,7 @@ public readonly partial struct FletValue
                 text = FletFloatText.Shortest(FloatBits);
                 return true;
             case FletValueKind.String
-                when ReferenceText!.Length <= FletValueDisplayContext.MaximumCharacters - "<output-limit>".Length:
+                when ReferenceText!.Length <= TopLevelStringLimit:
                 text = ReferenceText;
                 return true;
             default:
@@ -63,6 +63,17 @@ public readonly partial struct FletValue
                 return false;
         }
     }
+
+    /// <summary>
+    /// Whether no thread is displaying a value, so this one has no display context and a top-level scalar displays
+    /// as <see cref="TryFormatTopLevelScalar"/> gives it: known without the thread-static read, which on every
+    /// <c>str(Int)</c> of typed IL cost as much as the formatting. A thread's own display is counted before any of
+    /// its code can run inside it.
+    /// </summary>
+    internal static bool NoDisplayUnderWay => Volatile.Read(ref _displaysUnderWay) == 0;
+
+    /// <summary>The longest String a top-level display returns as it is (<see cref="TryFormatTopLevelScalar"/>).</summary>
+    internal static int TopLevelStringLimit => FletValueDisplayContext.MaximumCharacters - "<output-limit>".Length;
 
     /// <summary>Whether this is a <see cref="FletReferenceKind.CompactIndex"/> reference.</summary>
     internal bool IsCompactIndexReference =>
