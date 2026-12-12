@@ -1,0 +1,139 @@
+// A page's logic run from its bytecode by this machine, behind the contract a host calls a page's native library by
+// (LilyFrame's docs/froglet-page-logic.md, ABI 1): `start`, `handle`, `handleEvent`, `timer` and `message`, each
+// returning the effects of the call as one text. Built as a library (`frog build --lib Tools/FletVm/PageLogic.flet
+// --name fletvm_page`), it is the one native library a host loads for every page in development: the page's logic is
+// its .fletbc (`frog build --bytecode`), which `open` reads, and opening the next version in the same process is how
+// FrogLight's --watch reloads a page's logic without starting again or compiling native code.
+//
+// A failure of the page's code is not the host's: it comes back as a `log` effect (the console's line), and the page
+// keeps running. A page that does not have an entry point answers no effect for it, as its library would not export it.
+import Host.Files.{readAllBytes};
+import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Bytecode.FletFunction.{FletFunction};
+import Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+
+/// The page's machine, once `open` ran its top level.
+var page: FletVirtualMachine? = null;
+
+/// What `open` read, for the effects' messages.
+var pagePath = "";
+
+/// A field of an effect: a backslash, a tab and a line break written as \\, \t and \n.
+fun field(text: String): String {
+    return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n");
+}
+
+fun failureText(error: FletRuntimeError?): String {
+    if (error == null) {
+        return "the page's logic failed";
+    }
+    return error.code + ": " + error.message;
+}
+
+/// Reads the bytecode at `path` and runs its top level, in place of the page opened before (its state let go). Answers
+/// "" when it ran, else why not, in one line.
+export fun open(path: String): String {
+    page = null;
+    pagePath = path;
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        return "cannot read " + path;
+    }
+    var module: BytecodeModule? = null;
+    try {
+        module = readBytecode(bytes);
+    } catch (error: Error) {
+        return error.code + ": " + error.message;
+    }
+    if (module == null) {
+        return path + " is not a bytecode file";
+    }
+    FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
+    FletExecutionResult result = machine.execute();
+    if (!result.isSuccess) {
+        return failureText(result.error);
+    }
+    page = machine;
+    return "";
+}
+
+/// Whether the opened page's logic has a function of this name (a top-level `export fun`).
+export fun has(name: String): Bool {
+    FletVirtualMachine? machine = page;
+    if (machine == null) {
+        return false;
+    }
+    return functionOf(machine, name) >= 0;
+}
+
+fun functionOf(machine: FletVirtualMachine, name: String): Int {
+    Int count = machine.module.functions.length;
+    var index = 0;
+    while (index < count) {
+        FletFunction candidate = machine.module.functions[index];
+        if (candidate.name == name) {
+            return index;
+        }
+        index = index + 1;
+    }
+    return -1;
+}
+
+/// The effects of the page's function `name` called with `arguments`: "" when the page has no such function, a `log`
+/// effect when its code failed or answered something other than a text.
+fun call(name: String, arguments: List<Any?>): String {
+    FletVirtualMachine? machine = page;
+    if (machine == null) {
+        return "log\t" + field("fletvm: no page logic is open (" + pagePath + ")") + "\n";
+    }
+    Int id = functionOf(machine, name);
+    if (id < 0) {
+        return "";
+    }
+    List<FletReferenceCell> cells = [];
+    FletExecutionResult result = machine.invokeClosure(FletClosure(id, cells, 0), arguments);
+    if (!result.isSuccess) {
+        return "log\t" + field("fletvm: " + name + ": " + failureText(result.error)) + "\n";
+    }
+    Any? value = result.value;
+    if (value is String effects) {
+        return effects;
+    }
+    return "log\t" + field("fletvm: " + name + " did not answer its effects as a String") + "\n";
+}
+
+/// The page is loaded.
+export fun start(): String {
+    List<Any?> arguments = [];
+    return call("start", arguments);
+}
+
+/// An event on an element that names a handler.
+export fun handle(kind: String, action: String, target: String): String {
+    List<Any?> arguments = [kind, action, target];
+    return call("handle", arguments);
+}
+
+/// The same with the event's detail: the page's own handleEvent when it has one, else its handle.
+export fun handleEvent(kind: String, action: String, target: String, detail: String): String {
+    if (has("handleEvent")) {
+        List<Any?> arguments = [kind, action, target, detail];
+        return call("handleEvent", arguments);
+    }
+    return handle(kind, action, target);
+}
+
+/// A timer the logic set is due.
+export fun timer(id: Int): String {
+    List<Any?> arguments = [id];
+    return call("timer", arguments);
+}
+
+/// A message from the host.
+export fun message(channel: String, payload: String): String {
+    List<Any?> arguments = [channel, payload];
+    return call("message", arguments);
+}

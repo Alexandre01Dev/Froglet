@@ -1,0 +1,12 @@
+import lobby.api.{Network};
+import lobby.core.{LocalNetwork};
+
+/// Opens a network under the given name.
+///
+/// ```
+/// var network = open("lobby-1");
+/// ```
+export fun open(name: String): Network { return LocalNetwork(name); }
+
+/// The version of the protocol.
+export const PROTOCOL = 3;

@@ -1,0 +1,24 @@
+/// Hears about the players who join.
+export interface Listener { fun onJoin(player: String): String; }
+
+/// Where a network is at.
+export enum Phase { Waiting, Playing(Int) }
+
+/// What a network says about itself.
+export record Info { name: String, size: Int }
+
+/// A network players join.
+export interface Network {
+    fun join(listener: Listener, player: String): String;
+    fun info(): Info;
+    fun phase(): Phase;
+}
+
+/// Counts what it is asked to; the count starts at a secret offset.
+export class Counter {
+    var count: Int = 0;
+    private var offset: Int = 40;
+    static var made: Int = 0;
+    init() { Counter.made = Counter.made + 1; }
+    fun bump(): Int { this.count = this.count + 1; return this.count + this.offset; }
+}

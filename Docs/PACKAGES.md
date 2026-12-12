@@ -249,6 +249,68 @@ pack frogengine.gamekit {
 The sample [Examples/FrogPackages/packs](../Examples/FrogPackages/packs/README.md) publishes a pack and runs an app
 that adds it. The design and its choices: [DESIGN-PACKS.md](DESIGN-PACKS.md).
 
+### Public API
+
+A library chooses what its users may name, at two levels. A declaration marked `internal` instead of `export` is
+seen by the package's own modules only; an `api` block in the manifest lists the modules other projects may import
+at all. Everything else is the package's own business and may change in any version.
+
+```text
+project dreamnet {
+    version = "1.4.0"
+    api { modules = ["dreamnet", "dreamnet.api"] }
+}
+```
+
+```flet
+// dreamnet/api.flet: what plugins program against
+export interface Network { fun join(player: String): String; }
+
+// dreamnet/core.flet: the implementation, not importable from outside (FLET1312)
+import dreamnet.api.{Network};
+internal class LocalNetwork : Network { fun join(player: String): String { return "lobby-1"; } }
+internal fun createNetwork(): Network { return LocalNetwork(); }
+```
+
+A plugin that depends on `dreamnet` imports `dreamnet.api`; `import dreamnet.core` is `FLET1312`, and importing an
+`internal` name of a module it may import is `FLET1311`. `frog doc` describes only the public modules and their
+`export`ed declarations, and that description is what `frog api diff` compares:
+
+```text
+$ frog api diff 1.4.0
+error: dreamnet 1.4.0 → 1.4.1: the version number does not say what the API does
+  ✗ added to an interface dreamnet.api.Network.leave
+  1 breaking change: needs a new major version.
+  → Publish it as 2.0.0, or keep what dependents use (an internal declaration, an api block, a new name beside the old one).
+```
+
+The rules are the semantic-versioning ones: a removed or changed declaration, or a method added to an interface
+(every implementation breaks), needs a new major version; a new declaration a new minor one; anything else a patch.
+Below 1.0.0 each level moves one step down. Changes inside `internal` declarations or non-public modules never
+count. Both are checked by the compiler on every backend (VM, typed IL, native C, web) and by the self-hosted
+compiler alike; `internal` compiles to the same code as `export`.
+
+### Precompiled packages
+
+A library can ship without its sources. `frog build --package`, inside the package, writes `build/package`: the
+manifest, the readme and licenses, a header for each public module (its exported declarations with their doc
+comments, every body replaced by a stub) and `<name>.fletbc`, the whole package compiled to stripped bytecode with a
+table of its exports. `frog publish` in that folder publishes it like any package.
+
+```
+$ frog build --package
+Precompiled lobby 1.0.0
+  build/package/lobby.fletbc  1.2 KiB, no sources
+  2 public modules: lobby.flet, lobby/api.flet
+  → frog publish inside build/package publishes it.
+```
+
+A program installs and imports it as usual; it compiles against the headers, and the compiler links the package's
+bytecode in before any backend runs, so `frog run`, `--il`, `--native` and the web build all run the package's own
+code. Its classes can be extended and its interfaces implemented. For now a precompiled package depends on the
+standard library only and has no `extern` function. `Examples/Froglet/precompiled_package` runs the same program
+against the sources and against the precompiled build; FROGLET_SPEC.md §15.5.4 has the rules.
+
 ### Version ranges
 
 Dependency ranges follow npm semantics (`FletVersionRange`):
@@ -714,7 +776,7 @@ natives".
 | `frog config [list\|get\|set\|unset\|add\|remove\|apply\|schema]` | Reads and changes a project's settings afterwards, advanced ones included, through the same model as `frog new`: your comments and layout stay. Without a verb in a terminal, a menu. `frog project` is the same command. See [PROJECTS.md](PROJECTS.md). |
 | `frog init [folder] [--template …]` | Makes a project of the current (or named) folder: one that already holds `.flet` files only gains a manifest and a `.gitignore`; an empty one gets the whole template. |
 | `frog check [file.flet…]` | Compiles without running: the project's entry points (the file `frog run` starts, `<name>.flet`, every test file) and all they import, or the files given. Prints each diagnostic with its source line. |
-| `frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]` | What the files declare, include and use, as the compiler resolves it, for tools that show how a project is linked (pond). Without a file: every `.flet` file of the project and the declarations of its installed packages. Nothing is installed, written or run. See [Facts for tools](#facts-for-tools). |
+| `frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]` | What the files declare, include and use, as the compiler resolves it, for tools that show how a project is linked (pond). Without a file: every `.flet` and `.fletx` file of the project and the declarations of its installed packages. Nothing is installed, written or run. See [Facts for tools](#facts-for-tools). |
 | `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
 | `frog trace [app] [--list]` | Prints the `resume.md` of the newest black box report the engine wrote (a slow frame, a crash, Ctrl+Alt+F12, `trace.report`), or of an app's newest; `--list` shows the five newest, name and time. Reads `FROG_TRACE_DIR`, else the engine's own folder (`%LOCALAPPDATA%\FrogEngine\traces`, `~/Library/Logs/FrogEngine/traces`, `$XDG_STATE_HOME` or `~/.local/state/FrogEngine/traces`); only folders holding `.frog-trace-report` count. |
@@ -730,6 +792,8 @@ natives".
 | `frog yank <package>@<version> [--undo]` | On frogpkg: ranges stop picking the version (projects whose lock holds it still install it); `--undo` restores it. Needs a token with the `yank` scope. |
 | `frog key generate \| show \| register [--label text]` | Your Ed25519 signing key (`~/.frog/keys/default.ed25519`, or `FROG_SIGNING_KEY`); `register` sends its public half to the registry (token scope `keys`). |
 | `frog doc [folder] [--json] [--output path]` | The documentation package of a library — what `frog publish` puts in the archive under `docs/` (`frogdoc.json`, the pages, `api.json`, examples) and frogpkg shows — written to `.frog/doc` after the registry's checks; `--json` prints its `api.json` (frog-docs' model, from the sources by the parser: nothing compiled or run). See [FROGPKG.md](FROGPKG.md#documentation-packages). |
+| `frog api diff <old> [<new>] [--json]` | Compares the public API of two versions of a library and says whether the version number says so: a removed or changed declaration, or a method added to an interface, needs a new major version (a new minor one below 1.0.0); an addition needs a new minor one. `<old>` and `<new>` are a project folder, an archive, an `api.json`, or a version of the current package on its registry (`frog api diff 1.2.0`); `<new>` is the current folder by default. Exits with 1 when the new version is too small. See [Public API](#public-api). |
+| `frog build --package [-o <folder>]` | Precompiles a library package for shipping without its sources: headers of its public modules and its stripped bytecode, in `build/package` by default. See [Precompiled packages](#precompiled-packages). |
 | `frog run [file.flet] [--vm\|--il\|--native [--dev]] [--entry F] [--port N] [--invoke E [--arg V]…] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog login [<url>] [--registry <url\|name>]`, `frog logout [<url>]` | Stores (removes) your token for one HTTP registry in `~/.frog/credentials.json`, under its exact address, readable by you only. The token is read from standard input, never from the command line. frog sends it to that address only ([Private libraries](#private-libraries)). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T] [--private] [--read-token T]` | Serves a folder registry over HTTP. Reading is open unless `--private`, `--read-token` (or `FROG_REGISTRY_READ_TOKEN`) is given or `tokens.json` holds a read token. |
@@ -837,8 +901,15 @@ fun run(): Int {
 - **Uses**: `to` is a declaration id, `host:<module.function>` for a host function (`host:std.print`), or
   `method:<name>` for a method call whose receiver is only known at run time. `kind` is `call`, `reference` (a
   function taken as a value), `host` or `method`.
-- **Imports**: `file` is the file an include resolved to (a package's file under `.frog/packages`); `host` is true
-  for a module the host provides (`std.math`).
+- **Imports**: `file` is the file an include resolved to, found as the compiler finds it: from the manifest's
+  `sources` folder (`include model.tree` in a project with `sources = "src"` is `src/model/tree.flet`), a component
+  file `.fletx` when there is no `.flet`, the project's own full name (`frogengine.heron.engine.graph` in
+  `frogengine.heron` is `src/heron/engine/graph.flet`), a package's file under `.frog/packages` (under its `sources`
+  folder and its short name); `package` names the package an include resolved to when its folder lies outside the
+  project (a path dependency), which then has no `file`; `host` is true for a module the host provides
+  (`std.math`).
+- **Files**: `.flet` and component files `.fletx`; a file's `module` is its path from the `sources` folder when it
+  lies in it (`src/model/tree.fletx` is `model.tree`), from the project's root otherwise.
 
 The schema is versioned by `$schema`; a field is only ever added. A file that does not compile is not an error: the
 command exits 0, 1 when a file given does not exist, 64 when the files given belong to different projects.

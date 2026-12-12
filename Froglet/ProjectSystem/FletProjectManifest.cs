@@ -177,6 +177,13 @@ public sealed class FletProjectManifest
     /// <summary>The folder whose files are copied as they are into the site (<c>public</c>), or null.</summary>
     public string? PublicFolder { get; init; }
 
+    /// <summary>
+    /// The modules of this package that its dependents may import (<c>api { modules = ["weather", "weather.model"] }</c>),
+    /// each relative to the package's name: <c>""</c> for the package's root module, <c>"model"</c> for
+    /// <c>weather.model</c>. Empty without an <c>api</c> block: every module may be imported, as before.
+    /// </summary>
+    public IReadOnlyList<string> ApiModules { get; init; } = [];
+
     /// <summary>The project's folder: the one that holds this manifest.</summary>
     public string ProjectDirectory => Path.GetDirectoryName(Path.GetFullPath(FilePath)) ?? Directory.GetCurrentDirectory();
 

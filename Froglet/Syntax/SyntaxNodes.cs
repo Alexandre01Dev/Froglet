@@ -190,6 +190,15 @@ public sealed class ExportDeclarationSyntax(
 
     public SyntaxToken ExportKeyword { get; } = exportKeyword;
 
+    /// <summary>
+    /// <c>internal fun f()</c>: the word <c>internal</c> stands where <c>export</c> does. The declaration is exported to
+    /// the modules of its own package (or of the project, for the project's modules) and to no other (FROGLET_SPEC.md §15).
+    /// </summary>
+    public bool IsInternal => ExportKeyword.Kind == SyntaxKind.IdentifierToken && ExportKeyword.Text == InternalWord;
+
+    /// <summary>The contextual word of an internal declaration.</summary>
+    public const string InternalWord = "internal";
+
     public StatementSyntax Declaration { get; } = declaration;
 
     public override TextSpan Span => TextSpan.FromBounds(ExportKeyword.Span.Start, Declaration.Span.End);

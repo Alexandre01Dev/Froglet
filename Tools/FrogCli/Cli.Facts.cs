@@ -23,7 +23,7 @@ internal sealed partial class Cli
         List<string> packageFiles = [];
         if (_args.Positionals.Count > 0)
         {
-            files = _args.Positionals.Select(ExistingFletFile).Distinct(StringComparer.Ordinal).ToList();
+            files = _args.Positionals.Select(ExistingFactsFile).Distinct(StringComparer.Ordinal).ToList();
             root = FrogProject.FindRoot(Path.GetDirectoryName(files[0])!) ?? Path.GetDirectoryName(files[0])!;
             if (files.FirstOrDefault(file => FrogFacts.Relative(root, file) is null) is { } outside)
                 throw new CliUsageException($"'{DisplayPath(outside)}' is not inside the project of '{DisplayPath(files[0])}': give files of one project.");
@@ -114,7 +114,7 @@ internal sealed partial class Cli
                     if (!name.StartsWith('.') && name is not ("build" or "node_modules" or "bin" or "obj" or "target"))
                         folders.Push(entry);
                 }
-                else if (name.EndsWith(".flet", StringComparison.Ordinal))
+                else if (name.EndsWith(".flet", StringComparison.Ordinal) || name.EndsWith(".fletx", StringComparison.Ordinal))
                 {
                     yield return Path.GetFullPath(entry);
                 }
@@ -122,7 +122,13 @@ internal sealed partial class Cli
         }
     }
 
-    /// <summary>The <c>.flet</c> files of the packages installed in <c>.frog/packages</c>.</summary>
+    /// <summary>A file named on the command line: a <c>.flet</c> file or a component file (<c>.fletx</c>).</summary>
+    private static string ExistingFactsFile(string argument) =>
+        argument.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.GetFullPath(argument))
+            ? Path.GetFullPath(argument)
+            : ExistingFletFile(argument);
+
+    /// <summary>The <c>.flet</c> and <c>.fletx</c> files of the packages installed in <c>.frog/packages</c>.</summary>
     internal static IEnumerable<string> PackageFletFiles(string root)
     {
         string packages = Path.Combine(root, ".frog", "packages");

@@ -44,6 +44,51 @@ internal sealed class FletBytecodeReader
         return imports;
     }
 
+    public static FletPackageExports? ReadPackageExportsOnly(ReadOnlySpan<byte> bytes)
+    {
+        FletBytecodeReader reader = new(bytes, host: null);
+        int functionCount = 0;
+        FletPackageExports? exports = null;
+        reader.ReadSections(
+            onFunctions: source =>
+            {
+                functionCount = source.Count();
+                source.Skip(source.Remaining);
+            },
+            onPackage: source => exports = reader.ReadPackage(source, functionCount));
+        return exports;
+    }
+
+    private FletPackageExports ReadPackage(ByteSource source, int functionCount)
+    {
+        long offset = source.Offset;
+        int layout = source.Index();
+        if (layout != FletPackageExports.Layout)
+            throw new FletBytecodeFormatException(Malformed, $"package exports of layout {layout}; this Froglet reads layout {FletPackageExports.Layout}.", offset);
+        string package = Str(source);
+        int moduleCount = source.Count();
+        string[] modules = new string[moduleCount];
+        for (int index = 0; index < moduleCount; index++)
+            modules[index] = Str(source);
+        int count = source.Count();
+        FletPackageExport[] functions = new FletPackageExport[count];
+        for (int index = 0; index < count; index++)
+        {
+            string module = Str(source);
+            string name = Str(source);
+            long idOffset = source.Offset;
+            int id = source.Index();
+            if ((uint)id >= (uint)functionCount)
+                throw new FletBytecodeFormatException(Malformed, $"the export '{name}' names function {id} of {functionCount}.", idOffset);
+            functions[index] = new FletPackageExport(module, name, id);
+        }
+        int typeCount = source.Count();
+        string[] types = new string[typeCount];
+        for (int index = 0; index < typeCount; index++)
+            types[index] = Str(source);
+        return new FletPackageExports(package, modules, functions, types);
+    }
+
     public BytecodeModule Read()
     {
         FletValue[] constants = [];
@@ -86,7 +131,8 @@ internal sealed class FletBytecodeReader
         Action<ByteSource>? onEnums = null,
         Action<ByteSource>? onRecords = null,
         Action<ByteSource>? onEvents = null,
-        Action<ByteSource>? onDebug = null)
+        Action<ByteSource>? onDebug = null,
+        Action<ByteSource>? onPackage = null)
     {
         ByteSource file = new(_data, 0, _data.Length);
         if (_data.Length < 12 || !_data.AsSpan(0, 4).SequenceEqual(FletBytecodeFile.Magic))
@@ -117,6 +163,7 @@ internal sealed class FletBytecodeReader
         ];
         int next = 0;
         bool sawDebug = false;
+        bool sawPackage = false;
         while (!file.AtEnd)
         {
             long tagOffset = file.Offset;
@@ -151,8 +198,17 @@ internal sealed class FletBytecodeReader
                 sawDebug = true;
                 onDebug?.Invoke(section);
             }
+            else if (tag == FletBytecodeFile.SectionPackage && next == required.Length && !sawPackage)
+            {
+                sawPackage = true;
+                if (onPackage is not null)
+                {
+                    onPackage(section);
+                    section.ExpectEnd();
+                }
+            }
             else if ((tag & FletBytecodeFile.OptionalSectionBit) != 0 && tag != FletBytecodeFile.SectionDebug &&
-                     next == required.Length)
+                     tag != FletBytecodeFile.SectionPackage && next == required.Length)
             {
                 // An optional section of a later minor version: skipped.
             }
@@ -708,7 +764,7 @@ internal sealed class ByteSource(byte[] data, int start, int end)
 
     public bool AtEnd => _position >= end;
 
-    private int Remaining => end - _position;
+    internal int Remaining => end - _position;
 
     private FletBytecodeFormatException Truncated() =>
         new("FLET6001", "the file ends in the middle of a value.", _position);

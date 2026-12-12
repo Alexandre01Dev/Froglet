@@ -453,6 +453,14 @@ public static class FrogDiagnosticCatalog
             "Add export in front of the declaration, or import a symbol the module does export.",
             "// file: tools.flet\nfun helper(): Int {\n    return 2;\n}\n// file: main.flet\nimport tools.{helper};\nprint(helper());\n",
             "// file: tools.flet\nexport fun helper(): Int {\n    return 2;\n}\n// file: main.flet\nimport tools.{helper};\nprint(helper());\n");
+        yield return Described("FLET1311", Families.Modules,
+            "An import or include names a declaration another package marks internal: internal fun, class, interface " +
+            "and the like are exported to the modules of their own package only, not to the packages that use it.",
+            "Use what the package exports (export), or move the code into that package if it is yours.");
+        yield return Described("FLET1312", Families.Modules,
+            "An import or include names a module of a package whose manifest lists its API modules (api { modules = " +
+            "[...] }): its other modules are its implementation, and the packages that use it cannot import them.",
+            "Import one of the modules the message lists, or, in the package, add the module to its api block.");
         yield return Compile("FLET1307", Families.Modules,
             "Only the entry file runs code at its top level; an imported module may only declare things (functions, " +
             "classes, records, enums, and variables of its own, which are set before the entry runs).",

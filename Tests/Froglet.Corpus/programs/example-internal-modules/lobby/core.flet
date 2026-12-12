@@ -1,0 +1,29 @@
+// The implementation: internal, so the project's own modules use it and another package cannot import it.
+import lobby.api.{Greeter};
+
+internal const PREFIX = "Hello, ";
+
+internal class FormalGreeter : Greeter {
+    var count: Int = 0;
+
+    fun greet(name: String): String {
+        this.count = this.count + 1;
+        return PREFIX + name + " #" + str(this.count);
+    }
+}
+
+internal fun makeGreeter(): Greeter {
+    return FormalGreeter();
+}
+
+internal fun shout(text: String): String {
+    return text + "!";
+}
+
+fun whisper(text: String): String {
+    return text + "...";
+}
+
+internal fun calm(text: String): String {
+    return whisper(text);
+}

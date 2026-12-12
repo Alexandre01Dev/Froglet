@@ -28,10 +28,12 @@ internal sealed class CliArguments
     {
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
         "allow-new", "allow-native", "static", "shared", "from-source", "prebuilt", "allow-network-build", "list", "tracy", "tracy-wait",
-        "no-sign", "no-source", "undo", "allow-signer-change", "print-native-files", "all", "mod", "strip",
+        "no-sign", "no-source", "undo", "allow-signer-change", "print-native-files", "all", "mod", "package", "strip",
         "yes", "self", "recursive", "check", "map", "no-install", "offline", "shim", "prune", "no-packages", "syntax-only",
         "ui", "no-ui", "wizard", "gui", "advanced", "from-json", "dev", "accept-findings",
-        "no-open", "catalog", "ides", "trust-generator", "trusted-form", "no-pond"
+        "no-open", "catalog", "ides", "trust-generator", "trusted-form", "no-pond",
+        // frog build --bytecode (Cli.BuildBytecode.cs).
+        "bytecode"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

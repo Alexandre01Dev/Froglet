@@ -122,7 +122,8 @@ public sealed record FletCLibraryExports(
             foreach ((StatementSyntax statement, IReadOnlyList<AnnotationStatementSyntax> annotations) in Annotated(statements))
             {
                 StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
-                bool exported = statement is ExportDeclarationSyntax;
+                // An internal declaration stays inside the package: only export crosses to C.
+                bool exported = statement is ExportDeclarationSyntax { IsInternal: false };
                 int anchor = annotations.Count > 0 ? annotations[0].Span.Start : statement.Span.Start;
                 string? documentation = DocumentationBefore(text, anchor);
                 (string? symbol, int symbolLine) = SymbolOf(annotations);

@@ -25,11 +25,19 @@ internal sealed partial class Cli
         string? platform = TargetPlatform();
         if (_args.Flag("print-native-files"))
             return PrintNativeFiles(platform);
+        if (_args.Flag("bytecode"))
+            return await BuildBytecode();
         if (_args.Flag("mod"))
         {
             if (_args.Flag("lib") || platform is not null)
                 throw new CliUsageException("--mod builds a .fletmod, which runs wherever the game runs: no --lib, no --target.");
             return BuildMod();
+        }
+        if (_args.Flag("package"))
+        {
+            if (_args.Flag("lib") || platform is not null)
+                throw new CliUsageException("--package precompiles a library for every target: no --lib, no --target.");
+            return BuildPackage();
         }
         FletBuildTarget target = platform is null ? FletBuildTarget.Native : FletPlatforms.TargetOf(platform);
         if (target == FletBuildTarget.Web)

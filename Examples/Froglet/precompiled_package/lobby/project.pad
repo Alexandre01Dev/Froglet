@@ -1,0 +1,4 @@
+project lobby {
+    version = "1.0.0"
+    api { modules = ["lobby", "lobby.api"] }
+}

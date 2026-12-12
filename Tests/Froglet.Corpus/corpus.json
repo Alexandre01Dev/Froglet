@@ -244,6 +244,14 @@
       "il": "match"
     },
     {
+      "id": "example-internal-modules",
+      "path": "programs/example-internal-modules/main.flet",
+      "entry": "multi-file",
+      "expected": "expected/example-internal-modules.out",
+      "source": "Examples/Froglet/internal_modules/",
+      "il": "match"
+    },
+    {
       "id": "example-modules",
       "path": "programs/example-modules/main.flet",
       "entry": "multi-file",
