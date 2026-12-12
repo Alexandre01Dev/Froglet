@@ -1339,12 +1339,18 @@ export class FletEnumValue {
     var variantName: String;
     var payload: List<Any?>;
     var serial: Int;
+    /// Where MakeEnum built it: the enum's index in the module's enums and the variant's in it, for the machine's
+    /// integer checks; -1 for a value built elsewhere (a Result the host completes), which the names decide.
+    var enumId: Int;
+    var variantIndex: Int;
 
     init(enumName: String, variantName: String, payload: List<Any?>, serial: Int) {
         this.enumName = enumName;
         this.variantName = variantName;
         this.payload = payload;
         this.serial = serial;
+        this.enumId = -1;
+        this.variantIndex = -1;
     }
 }
 

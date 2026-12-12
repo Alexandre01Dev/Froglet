@@ -176,6 +176,9 @@ export class FletVirtualMachine {
     var funcParamCounts: List<Int> = [];
     var funcLocalCounts: List<Int> = [];
     var funcFastFlags: List<Int> = [];
+    /// 1 for a function the loop may enter without enterFunction when the fast flags refuse it: a valid entry point, no
+    /// captures, no captured locals, no ref parameter. Its parameters are checked through their type plans.
+    var funcPlanCalls: List<Int> = [];
     var funcCaptureCounts: List<Int> = [];
     var funcParamKind0: List<Int> = [];
     var funcParamKind1: List<Int> = [];
@@ -199,6 +202,13 @@ export class FletVirtualMachine {
     var typePlanNullable: List<Bool> = [];
     var typePlanNumerics: List<FletNumericType?> = [];
     var typePlanRecords: List<Int> = [];
+    /// For a Result<A, B> plan (kind 11): the plans of A and B, which the Ok and Err payloads must meet.
+    /// Per plan, what it answered for the values of each enum (by index, as typePlanClassMemo); enumByName[enum] is 1
+    /// for an enum whose values a name check alone decides (not Result, not Optional).
+    var typePlanEnumMemo: List<List<Int>> = [];
+    var enumByName: List<Int> = [];
+    var typePlanResultOk: List<Int> = [];
+    var typePlanResultErr: List<Int> = [];
     /// Whether the unresolved answer depends on the value's shape alone: false for a name naming a Result (its
     /// payload is checked) or an Optional (a numeric range may follow).
     var typePlanByShape: List<Bool> = [];
@@ -213,6 +223,13 @@ export class FletVirtualMachine {
     var funcParamSlotStarts: List<Int> = [];
     var funcParamSlots: List<Int> = [];
     var funcReturnSlots: List<Int> = [];
+    /// The type plans of every record field (recordFieldSlots from recordFieldSlotStarts[record]) and of every enum
+    /// payload (payloadSlots from variantPayloadStarts[enumVariantStarts[enum] + variant]), resolved once.
+    var recordFieldSlotStarts: List<Int> = [];
+    var recordFieldSlots: List<Int> = [];
+    var enumVariantStarts: List<Int> = [];
+    var variantPayloadStarts: List<Int> = [];
+    var payloadSlots: List<Int> = [];
     /// What numberHash writes after an Int's digits, when it writes the Int's own digits for every whole Float under
     /// 10^15 (checked once, intHashSuffixOf): an Int key is then hashed without formatting a Float. Null: it does not.
     var intHashSuffix: String? = null;
@@ -347,6 +364,16 @@ export class FletVirtualMachine {
                 fast = 0;
             }
             this.funcFastFlags.add(fast);
+            var planCall = 1;
+            if (function.entryPoint < 0 || function.entryPoint >= module.ops.length || function.capturedLocals.length > 0 || function.captures.length > 0 || function.localCount < function.parameters.length) {
+                planCall = 0;
+            }
+            for (param in function.parameters) {
+                if (param.isReference) {
+                    planCall = 0;
+                }
+            }
+            this.funcPlanCalls.add(planCall);
             this.funcParamKind0.add(p0);
             this.funcParamKind1.add(p1);
             this.funcReturnKind.add(rk);
@@ -370,6 +397,31 @@ export class FletVirtualMachine {
         }
         for (c in module.constants) {
             this.constTypeSlots.add(-2);
+        }
+        for (record in module.records) {
+            this.recordFieldSlotStarts.add(this.recordFieldSlots.length);
+            for (field in record.fields) {
+                this.recordFieldSlots.add(this.typeSlotOf(this.recordFieldType(field)));
+            }
+        }
+        for (definition in module.enums) {
+            if (definition.name == "Result" || definition.name == "Optional") {
+                this.enumByName.add(0);
+            } else {
+                this.enumByName.add(1);
+            }
+            this.enumVariantStarts.add(this.variantPayloadStarts.length);
+            for (variant in definition.variants) {
+                this.variantPayloadStarts.add(this.payloadSlots.length);
+                for (index in 0..variant.payloadTypes.length) {
+                    var expectedType = variant.payloadTypes[index];
+                    List<String>? runtimeTypes = variant.runtimePayloadTypes;
+                    if (runtimeTypes != null && index < runtimeTypes.length) {
+                        expectedType = runtimeTypes[index];
+                    }
+                    this.payloadSlots.add(this.typeSlotOf(expectedType));
+                }
+            }
         }
         // Initialize monomorphic method inline cache and SetObjectField kind cache.
         var maxClassId = -1;
@@ -2070,6 +2122,7 @@ export class FletVirtualMachine {
         List<Int> funcParamCounts = this.funcParamCounts;
         List<Int> funcLocalCounts = this.funcLocalCounts;
         List<Int> funcFastFlags = this.funcFastFlags;
+        List<Int> funcPlanCalls = this.funcPlanCalls;
         List<Int> funcParamKind0 = this.funcParamKind0;
         List<Int> funcParamKind1 = this.funcParamKind1;
         List<Int> funcReturnKind = this.funcReturnKind;
@@ -2336,35 +2389,40 @@ export class FletVirtualMachine {
                                     }
                                 }
                             }
-                            if (ok) {
-                                lcount = funcLocalCounts[operand];
-                                if (bp + lcount > stackKinds.length) {
-                                    this.stackPointer = sp;
-                                    this.ensureStackLength(bp + lcount + 256);
-                                }
-                                sIdx = bp + operand2;
-                                sEnd = bp + lcount;
-                                while (sIdx < sEnd) {
-                                    if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
-                                    stackKinds[sIdx] = 0;
-                                    sIdx += 1;
-                                }
-                                fc = this.frameCount;
-                                if (fc >= frameReturnIps.length) {
-                                    this.ensureFrameCapacity(fc + 256);
-                                }
-                                frameReturnIps[fc] = ip;
-                                frameBases[fc] = bp;
-                                frameLocalCounts[fc] = lcount;
-                                frameFuncIds[fc] = operand;
-                                frameHasCells[fc] = 0;
-                                this.frameCount = fc + 1;
-                                base = bp;
-                                curLocalCount = lcount;
-                                hasCells = 0;
-                                sp = sEnd;
-                                next = funcEntries[operand];
+                        } else if (operand >= 0 && operand < funcPlanCalls.length && funcPlanCalls[operand] == 1 && operand2 == funcParamCounts[operand] && sp >= operand2) {
+                            // Any other function without captures or ref parameters: its parameter contracts through
+                            // the type plans, the frame as above.
+                            bp = sp - operand2;
+                            ok = this.planArgumentsAccepted(operand, bp, operand2);
+                        }
+                        if (ok) {
+                            lcount = funcLocalCounts[operand];
+                            if (bp + lcount > stackKinds.length) {
+                                this.stackPointer = sp;
+                                this.ensureStackLength(bp + lcount + 256);
                             }
+                            sIdx = bp + operand2;
+                            sEnd = bp + lcount;
+                            while (sIdx < sEnd) {
+                                if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
+                                stackKinds[sIdx] = 0;
+                                sIdx += 1;
+                            }
+                            fc = this.frameCount;
+                            if (fc >= frameReturnIps.length) {
+                                this.ensureFrameCapacity(fc + 256);
+                            }
+                            frameReturnIps[fc] = ip;
+                            frameBases[fc] = bp;
+                            frameLocalCounts[fc] = lcount;
+                            frameFuncIds[fc] = operand;
+                            frameHasCells[fc] = 0;
+                            this.frameCount = fc + 1;
+                            base = bp;
+                            curLocalCount = lcount;
+                            hasCells = 0;
+                            sp = sEnd;
+                            next = funcEntries[operand];
                         }
                         if (!ok) {
                             this.executedInstructionCount = executed;
@@ -2724,7 +2782,7 @@ export class FletVirtualMachine {
                 // Return
                 fc = this.frameCount;
                 ok = false;
-                if (fc > 0 && this.exceptionHandlers.length == 0 && sp > 0) {
+                if (fc > 0 && sp > 0) {
                     sEnd = fc - 1;
                     ia = frameReturnIps[sEnd];
                     if (!(stopOnRootReturn && ia == -1 && sEnd == rootCallFrameDepth)) {
@@ -2737,15 +2795,27 @@ export class FletVirtualMachine {
                             ok = lk == 0;
                         } else if (rk == 98) {
                             ok = lk == 1 || lk == 2 || lk == 3;
+                        } else if (lk <= 4) {
+                            // Any other return type: its contract through the type plan, as returnFromFunction.
+                            sIdx = this.funcReturnSlots[fid];
+                            ok = sIdx < 0 || this.stackAccepts(sp - 1, sIdx);
                         }
                         if (ok) {
                             ib = stackInts[sp - 1];
                             fa = stackFloats[sp - 1];
                             bp = frameBases[sEnd];
+                            if (this.exceptionHandlers.length > 0) {
+                                this.removeHandlersForCurrentFrame();
+                            }
                             if (hasCells != 0) { this.frameLocalCells[sEnd] = null; }
                             if (this.frameUpvalues[sEnd] != null) { this.frameUpvalues[sEnd] = null; }
                             this.frameCount = sEnd;
-                            sIdx = bp;
+                            if (lk == 4) {
+                                stackRefs[bp] = stackRefs[sp - 1];
+                            } else if (stackKinds[bp] >= 4) {
+                                stackRefs[bp] = null;
+                            }
+                            sIdx = bp + 1;
                             while (sIdx < sp) {
                                 if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
                                 stackKinds[sIdx] = 0;
@@ -2813,6 +2883,27 @@ export class FletVirtualMachine {
                     this.syncSpan(ip);
                     this.pop();
                     sp = this.stackPointer;
+                }
+            } else if (op == 68 || op == 69 || op == 72) {
+                // IsEnumVariant, GetEnumPayload, GetRecordField on the top of the stack, in place; the slow path when
+                // the value is not the enum or record the instruction names.
+                operand = operands[ip];
+                operand2 = operands2[ip];
+                ok = false;
+                if (op == 68) {
+                    ok = this.fastIsEnumVariant(operand, operand2, sp);
+                } else if (op == 69) {
+                    ok = this.fastEnumPayload(operand, sp);
+                } else {
+                    ok = this.fastRecordField(operand, operand2, sp);
+                }
+                if (!ok) {
+                    this.executedInstructionCount = executed;
+                    this.stackPointer = sp;
+                    this.syncSpan(ip);
+                    error = this.executeSlowOp(op, operand, operand2);
+                    sp = this.stackPointer;
+                    executed = this.executedInstructionCount;
                 }
             } else if (op == 55) {
                 // CallNativeMethod
@@ -4039,9 +4130,13 @@ export class FletVirtualMachine {
         this.typePlanNames.add(name);
         this.typePlanNumerics.add(null);
         this.typePlanRecords.add(-1);
+        this.typePlanResultOk.add(-1);
+        this.typePlanResultErr.add(-1);
         List<Int> byClass = [];
         List<Int> byFunction = [];
         List<Int> byKind = [];
+        List<Int> byEnum = [];
+        this.typePlanEnumMemo.add(byEnum);
         this.typePlanClassMemo.add(byClass);
         this.typePlanFunctionMemo.add(byFunction);
         this.typePlanKindMemo.add(byKind);
@@ -4089,6 +4184,18 @@ export class FletVirtualMachine {
         }
         this.typePlanKinds.add(kind);
         this.typePlanNullable.add(nullable);
+        if (kind == 0 && core.length > 0 && !isFunctionType(name)) {
+            List<String>? results = resultTypes(core);
+            if (results != null) {
+                // isRuntimeValueAssignableTo's Result step: Ok's payload against A, Err's against B. The plans of A
+                // and B come after this one's, so this one is complete before they are made.
+                this.typePlanKinds[slot] = 11;
+                Int okSlot = this.typeSlotOf(results[0]);
+                Int errSlot = this.typeSlotOf(results[1]);
+                this.typePlanResultOk[slot] = okSlot;
+                this.typePlanResultErr[slot] = errSlot;
+            }
+        }
         return slot;
     }
 
@@ -4104,6 +4211,51 @@ export class FletVirtualMachine {
     }
 
     /// isRuntimeValueAssignableTo(value, the slot's name), answered by the slot's plan.
+    /// Whether the `count` arguments from stack slot `bp` meet function `functionId`'s parameter contracts, as
+    /// enterFunction checks them. A field or index ref among them is refused here, for enterFunction to report.
+    fun planArgumentsAccepted(functionId: Int, bp: Int, count: Int): Bool {
+        Int start = this.funcParamSlotStarts[functionId];
+        for (index in 0..count) {
+            Int slot = this.funcParamSlots[start + index];
+            if (this.stackKinds[bp + index] >= 5) {
+                return false;
+            }
+            if (slot >= 0 && !this.stackAccepts(bp + index, slot)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// typeAccepts for the value in stack slot `index`, without boxing a Bool, an Int or a Float the plan answers.
+    fun stackAccepts(index: Int, slot: Int): Bool {
+        Int k = this.stackKinds[index];
+        if (k == 4) {
+            return this.typeAccepts(this.stackRefs[index], slot);
+        }
+        Int planKind = this.typePlanKinds[slot];
+        if (k == 0) {
+            if (planKind > 0) {
+                return this.typePlanNullable[slot];
+            }
+        } else if (planKind == 1) {
+            return true;
+        } else if (k == 2) {
+            if (planKind == 2 || planKind == 8) {
+                return true;
+            }
+        } else if (k == 3) {
+            if (planKind == 2 || planKind == 7) {
+                return true;
+            }
+        } else if (k == 1) {
+            if (planKind == 5) {
+                return true;
+            }
+        }
+        return this.typeAccepts(this.readSlot(index), slot);
+    }
+
     fun typeAccepts(value: Any?, slot: Int): Bool {
         Int kind = this.typePlanKinds[slot];
         if (kind > 0) {
@@ -4116,6 +4268,20 @@ export class FletVirtualMachine {
             if (kind == 4) {
                 if (value is FletRecordValue recordValue) {
                     return recordValue.definition.id == this.typePlanRecords[slot];
+                }
+                return false;
+            }
+            if (kind == 11) {
+                if (value is FletEnumValue result) {
+                    if (result.enumName != "Result" || result.payload.length != 1) {
+                        return false;
+                    }
+                    if (result.variantName == "Ok") {
+                        return this.typeAccepts(result.payload[0], this.typePlanResultOk[slot]);
+                    }
+                    if (result.variantName == "Err") {
+                        return this.typeAccepts(result.payload[0], this.typePlanResultErr[slot]);
+                    }
                 }
                 return false;
             }
@@ -4159,6 +4325,13 @@ export class FletVirtualMachine {
         }
         if (value is FletClosure closure) {
             return this.learnedAnswer(this.typePlanFunctionMemo[slot], closure.functionId, value, slot);
+        }
+        if (value is FletEnumValue enumValue) {
+            // An enum value other than a Result or an Optional is accepted by its enum's name alone.
+            Int enumId = enumValue.enumId;
+            if (enumId >= 0 && enumId < this.enumByName.length && this.enumByName[enumId] == 1) {
+                return this.learnedAnswer(this.typePlanEnumMemo[slot], enumId, value, slot);
+            }
         }
         Int shape = typeShapeKind(value);
         if (shape >= 0) {
@@ -6383,18 +6556,83 @@ export class FletVirtualMachine {
             payload.add(this.readSlot(start + k));
         }
         this.truncateStack(start);
+        Int slotStart = this.variantPayloadStarts[this.enumVariantStarts[enumId] + variantIndex];
         for (index in 0..payloadCount) {
-            var expectedType = variant.payloadTypes[index];
-            List<String>? runtimeTypes = variant.runtimePayloadTypes;
-            if (runtimeTypes != null) {
-                expectedType = runtimeTypes[index];
-            }
-            if (!this.typeAccepts(payload[index], this.typeSlotOf(expectedType))) {
+            if (!this.typeAccepts(payload[index], this.payloadSlots[slotStart + index])) {
                 return this.error("FLET2005", "Enum variant '${definition.name}.${variant.name}' expects '${variant.payloadTypes[index]}', found '${typeNameOf(payload[index])}'.");
             }
         }
-        this.push(FletEnumValue(definition.name, variant.name, payload, this.takeSerial()));
+        FletEnumValue built = FletEnumValue(definition.name, variant.name, payload, this.takeSerial());
+        built.enumId = enumId;
+        built.variantIndex = variantIndex;
+        this.push(built);
         return null;
+    }
+
+    /// executeIsEnumVariant on the value at the top of stack slot sp - 1, without popping it: false, with nothing
+    /// changed, when the bytecode is invalid or the value is a field or index ref.
+    fun fastIsEnumVariant(enumId: Int, variantIndex: Int, sp: Int): Bool {
+        if (sp < 1 || enumId < 0 || enumId >= this.module.enums.length) {
+            return false;
+        }
+        FletEnumDefinition definition = this.module.enums[enumId];
+        if (variantIndex < 0 || variantIndex >= definition.variants.length) {
+            return false;
+        }
+        Int k = this.stackKinds[sp - 1];
+        if (k >= 5) {
+            return false;
+        }
+        var matches = false;
+        if (k == 4) {
+            if (this.stackRefs[sp - 1] is FletEnumValue enumValue) {
+                if (enumValue.enumId == enumId) {
+                    matches = enumValue.variantIndex == variantIndex;
+                } else {
+                    matches = enumValue.enumName == definition.name && enumValue.variantName == definition.variants[variantIndex].name;
+                }
+            }
+            this.stackRefs[sp - 1] = null;
+        }
+        this.stackKinds[sp - 1] = 1;
+        if (matches) {
+            this.stackInts[sp - 1] = 1;
+        } else {
+            this.stackInts[sp - 1] = 0;
+        }
+        return true;
+    }
+
+    /// executeGetEnumPayload in place, when the top of the stack is an enum value with that payload.
+    fun fastEnumPayload(index: Int, sp: Int): Bool {
+        if (sp < 1 || this.stackKinds[sp - 1] != 4) {
+            return false;
+        }
+        if (this.stackRefs[sp - 1] is FletEnumValue enumValue) {
+            if (index >= 0 && index < enumValue.payload.length) {
+                this.writeSlot(sp - 1, enumValue.payload[index]);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// executeGetRecordField in place, when the top of the stack is a record of the record the bytecode names.
+    fun fastRecordField(fieldIndex: Int, recordId: Int, sp: Int): Bool {
+        if (sp < 1 || this.stackKinds[sp - 1] != 4) {
+            return false;
+        }
+        FletRecordDefinition? definition = this.recordDefinitionFor(recordId, fieldIndex);
+        if (definition == null) {
+            return false;
+        }
+        if (this.stackRefs[sp - 1] is FletRecordValue record) {
+            if (record.definition.id == definition.id) {
+                this.writeSlot(sp - 1, this.copyValue(record.fields[fieldIndex]));
+                return true;
+            }
+        }
+        return false;
     }
 
     fun executeIsEnumVariant(enumId: Int, variantIndex: Int): FletRuntimeError? {
@@ -6444,9 +6682,10 @@ export class FletVirtualMachine {
         for (k in 0..count) {
             fields.add(this.readSlot(start + k));
         }
+        Int slotStart = this.recordFieldSlotStarts[recordId];
         for (index in 0..count) {
             FletRecordFieldDefinition field = definition.fields[index];
-            if (!this.typeAccepts(fields[index], this.typeSlotOf(this.recordFieldType(field)))) {
+            if (!this.typeAccepts(fields[index], this.recordFieldSlots[slotStart + index])) {
                 return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', but found '${typeNameOf(fields[index])}'.");
             }
         }
@@ -6510,7 +6749,7 @@ export class FletVirtualMachine {
         if (receiver is FletRecordValue record) {
             if (record.definition.id == definition.id) {
                 FletRecordFieldDefinition field = definition.fields[fieldIndex];
-                if (!this.typeAccepts(value, this.typeSlotOf(this.recordFieldType(field)))) {
+                if (!this.typeAccepts(value, this.recordFieldSlots[this.recordFieldSlotStarts[recordId] + fieldIndex])) {
                     return this.error("FLET2005", "Record field '${definition.name}.${field.name}' expects '${field.typeName}', found '${typeNameOf(value)}'.");
                 }
                 List<Any?> fields = [];
