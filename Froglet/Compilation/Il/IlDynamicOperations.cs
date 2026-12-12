@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Froglet.Bytecode;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -160,7 +161,9 @@ public static partial class IlDynamicOperations
 
     public static int UnboxInt32(FletValue value) => checked((int)RequireInteger(value).AsInteger());
 
-    public static long UnboxInt64(FletValue value) => RequireInteger(value).AsInteger();
+    // The Int case answered first, small enough to inline: the general one's error message kept it a call.
+    public static long UnboxInt64(FletValue value) =>
+        value.Kind == FletValueKind.Integer ? value.RawBits : RequireInteger(value).AsInteger();
 
     public static byte UnboxUInt8(FletValue value) => checked((byte)RequireInteger(value).AsInteger());
 
@@ -557,6 +560,29 @@ public static partial class IlDynamicOperations
 
     public static FletValue MakeFunctionValue(int contextId, int functionId, FletReferenceCell[] cells) =>
         Contexts[contextId].MakeFunctionValue(functionId, cells);
+
+    /// <summary>
+    /// The id of a function value typed IL built from one of <paramref name="functions"/> (its module's functions),
+    /// which <see cref="IlExecutionContext.CallFunctionValue"/> would call through that id's method; -1 for any
+    /// other value, which takes the general path.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int OwnFunctionId(FletValue value, FletFunction[] functions)
+    {
+        if (value.Kind != FletValueKind.Function)
+            return -1;
+        // Only FletValue.FromClosure makes a Function: the kind tested, the reference is a closure.
+        FletClosure closure = Unsafe.As<FletClosure>(value.RawReference)!;
+        int functionId = closure.FunctionId;
+        return closure.Owner is null && (uint)functionId < (uint)functions.Length &&
+            ReferenceEquals(functions[functionId], closure.Function)
+                ? functionId
+                : -1;
+    }
+
+    /// <summary>The captured cells of a function value <see cref="OwnFunctionId"/> accepted.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletReferenceCell[] ClosureCells(FletValue value) => Unsafe.As<FletClosure>(value.RawReference)!.Cells;
 
     /// <summary>A ref to a shared cell, the value the VM pushes for a captured local, global or upvalue.</summary>
     public static FletValue MakeCellReference(FletReferenceCell cell) => FletValue.FromReferenceCell(cell);
