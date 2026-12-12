@@ -1223,40 +1223,7 @@ FROGLET_RT_API void froglet_pool_drain(void) {
 /* Every kind of cell keeps its count first, as an int32_t. */
 static int32_t *froglet_count_of(void *cell) { return (int32_t *)cell; }
 
-static uint8_t *froglet_state_of(void *cell, uint8_t type) {
-    switch (type) {
-        case FROGLET_RECORD:
-        case FROGLET_ENUM:
-        case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
-            return &((FrogletRecord *)cell)->header.collector;
-        case FROGLET_LIST:
-            return &((FrogletList *)cell)->collector;
-        case FROGLET_OBJECT:
-            return &((FrogletObject *)cell)->collector;
-        case FROGLET_FUNCTION:
-            return &((FrogletClosure *)cell)->collector;
-        case FROGLET_MAP:
-        case FROGLET_SET: /* a set is a map cell without values */
-            return &((FrogletMap *)cell)->collector;
-        case FROGLET_DEQUE:
-            return &((FrogletDeque *)cell)->collector;
-        case FROGLET_PRIORITY_QUEUE:
-            return &((FrogletPriorityQueue *)cell)->collector;
-        case FROGLET_SORTED_SET:
-        case FROGLET_SORTED_MAP:
-            return &((FrogletSortedTree *)cell)->collector;
-        /* Never on a cycle — the backend refuses a persistent collection whose type could be — but a cell all the
-         * same, with a colour byte of its own. */
-        case FROGLET_SLOT_MAP:
-            return &((FrogletSlotMap *)cell)->collector;
-        case FROGLET_PERSISTENT_LIST:
-            return &((FrogletPersistentList *)cell)->collector;
-        case FROGLET_PERSISTENT_MAP:
-            return &((FrogletPersistentMap *)cell)->collector;
-        default:
-            return &((FrogletCell *)cell)->collector;
-    }
-}
+static uint8_t *froglet_state_of(void *cell, uint8_t type) { return froglet_collector_state(cell, type); }
 
 static uint8_t froglet_color(void *cell, uint8_t type) { return *froglet_state_of(cell, type) & FROGLET_COLOR_MASK; }
 

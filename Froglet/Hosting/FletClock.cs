@@ -31,6 +31,16 @@ public abstract class FletClock
     internal virtual void AdvanceTo(TimeSpan time)
     {
     }
+
+    /// <summary>
+    /// What to wait on a real clock for <paramref name="remaining"/> to pass: whole milliseconds, rounded up.
+    /// <see cref="Thread.Sleep(TimeSpan)"/>, <see cref="Monitor.Wait(object, TimeSpan)"/> and <see cref="Timer"/>
+    /// drop the fraction, and on Linux they wake that much before the deadline (149 ms of a 149.6 ms wait), where a
+    /// sleep must never end before its duration has passed on this clock. A runtime still checks the clock when it
+    /// wakes, and waits again for what is left.
+    /// </summary>
+    internal static TimeSpan WaitFor(TimeSpan remaining) =>
+        TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds));
 }
 
 /// <summary>Real time from <see cref="Stopwatch"/>: monotonic, unaffected by changes to the wall clock.</summary>
