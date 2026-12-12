@@ -9,8 +9,13 @@ set -uo pipefail
 dir=$1; repeats=${2:-7}; out=${3:-/dev/stdout}
 here=$(cd "$(dirname "$0")" && pwd)
 kernels=$(cd "$here/../../../../FrogletBenchmarks/Suite/Kernels" && pwd)
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# FVX_KEEP=<folder>: build there and keep the binaries (<name>-llvm, <name>-cl), for compare.sh.
+if [[ -n "${FVX_KEEP:-}" ]]; then
+  work=$FVX_KEEP; mkdir -p "$work"
+else
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+fi
 median() { sort -g | awk '{a[NR]=$1} END {if (NR==0) print "nan"; else if (NR%2) print a[(NR+1)/2]; else print (a[NR/2]+a[NR/2+1])/2}'; }
 printf "kernel\tllvm_ms\tcranelift_ms\tchecksum\n" > "$out"
 for rs in "$kernels"/*.rs; do
