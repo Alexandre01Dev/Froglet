@@ -6,7 +6,9 @@ namespace Froglet.Packages;
 /// A tool named by its short name, as people say it: <c>frog tool install hyla</c> for <c>frogengine.hyla</c>. The
 /// registry is searched and only a package whose own name is the short one counts; a command of the same name does
 /// not (anyone may publish a package with a <c>hyla</c> command). One package is the answer, none or several a
-/// refusal that names them: a short name never picks between owners.
+/// refusal that names them: a short name never picks between owners. A search answers at most
+/// <see cref="SearchLimit"/> packages, ranked by how well their names match: a full answer may have left an owner
+/// out, so it is refused too (else fifty packages named <c>hyla…</c> could push the real one out of it).
 /// </summary>
 /// <example>
 /// <code>
@@ -16,6 +18,9 @@ namespace Froglet.Packages;
 /// </example>
 public static class FrogToolNames
 {
+    /// <summary>The most packages a registry's search answers (the folder registry and frogpkg both stop there).</summary>
+    public const int SearchLimit = 50;
+
     /// <summary>Whether <paramref name="spec"/> (a name, or <c>name@range</c>) is a short name: no owner.</summary>
     public static bool IsShort(string spec)
     {
@@ -38,9 +43,15 @@ public static class FrogToolNames
     /// <summary>The package of the registry a short name stands for, among what a search for it answered.</summary>
     public static FrogToolNameMatch FromRegistry(string shortName, IEnumerable<FrogSearchHit> hits)
     {
-        string[] packages = hits
+        FrogSearchHit[] all = hits.ToArray();
+        if (all.Length >= SearchLimit)
+        {
+            return new FrogToolNameMatch(null, [],
+                $"{shortName} matches too many packages of the registry to stand for one of them. Name the owner: <owner>.{shortName}.");
+        }
+        string[] packages = all
             .Select(hit => hit.Name)
-            .Where(name => FletPackageMetadata.IsValidName(name) && ShortOf(name) == shortName)
+            .Where(name => name.Contains('.') && FletPackageMetadata.IsValidName(name) && ShortOf(name) == shortName)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
@@ -54,12 +65,15 @@ public static class FrogToolNames
     }
 
     /// <summary>
-    /// The installed tool a short name stands for: the one whose package's own part it is, else the one that has a
-    /// command of that name (it is on the user's machine, under a name they accepted).
+    /// The installed tool a short name stands for: one installed under that very name (an old name without owner),
+    /// else the one whose package's own part it is, else the one that has a command of that name (it is on the user's
+    /// machine, under a name they accepted).
     /// </summary>
     public static FrogToolNameMatch Installed(string shortName, IEnumerable<FrogToolReceipt> receipts)
     {
         FrogToolReceipt[] all = receipts.ToArray();
+        if (all.Any(receipt => receipt.Package == shortName))
+            return new FrogToolNameMatch(shortName, [shortName], null);
         string[] byPackage = all.Where(receipt => ShortOf(receipt.Package) == shortName)
             .Select(receipt => receipt.Package).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         string[] packages = byPackage.Length > 0

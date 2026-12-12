@@ -67,6 +67,8 @@ internal sealed partial class Cli
     private async Task<int> ToolUpdate(string[] names)
     {
         _ = AllowedCapabilities();
+        // Each name resolved once, before any update changes what is installed.
+        (string Name, string? Range)[] specs = names.Select(InstalledSpec).ToArray();
         List<FrogToolReceipt> targets = [];
         if (names.Length == 0 || _args.Flag("all"))
         {
@@ -79,9 +81,8 @@ internal sealed partial class Cli
         }
         else
         {
-            foreach (string spec in names)
+            foreach ((string name, _) in specs)
             {
-                (string name, _) = InstalledSpec(spec);
                 targets.Add(FrogToolInstaller.ReadReceipt(ToolPaths, name) ??
                     throw new FrogPackageException($"{name} is not installed.", $"Install it: frog tool install {name}"));
             }
@@ -91,7 +92,7 @@ internal sealed partial class Cli
         int failures = 0;
         foreach (FrogToolReceipt receipt in targets)
         {
-            string? range = names.Select(InstalledSpec).FirstOrDefault(spec => spec.Name == receipt.Package).Range;
+            string? range = specs.FirstOrDefault(spec => spec.Name == receipt.Package).Range;
             using RegistryScope scope = new(OpenToolRegistry(receipt));
             try
             {
@@ -453,6 +454,14 @@ internal sealed partial class Cli
             throw new CliUsageException($"'{shortName}' is not a package name: owner.name, or its own part alone " +
                 "(lowercase letters, digits and _, starting with a letter).");
         }
+        // An old name without owner is still a package: it is installed as before, or where it moved.
+        if (await registry.GetIndexAsync(shortName) is { } exact)
+        {
+            if (exact.MovedTo is not { } moved)
+                return ParseSpec(spec);
+            _out.Line(_out.Dim($"  {shortName} moved to {moved}"));
+            return ParseSpec(range is null ? moved : moved + "@" + range);
+        }
         FrogToolNameMatch match = FrogToolNames.FromRegistry(shortName, await registry.SearchAsync(shortName));
         string package = match.Package ?? throw new FrogPackageException(match.Refusal!,
             match.Candidates.Count > 1
@@ -473,6 +482,8 @@ internal sealed partial class Cli
         (string shortName, string? range) = SplitRange(spec);
         FrogToolNameMatch match = FrogToolNames.Installed(shortName, FrogToolInstaller.Installed(ToolPaths));
         string package = match.Package ?? throw new FrogPackageException(match.Refusal!, "See them: frog tool list");
+        if (package != shortName)
+            _out.Line(_out.Dim($"  {shortName} is {package}"));
         return ParseSpec(range is null ? package : package + "@" + range);
     }
 
@@ -963,9 +974,13 @@ internal sealed partial class Cli
         string DependencyFolder(string name) => lockFile?.Find(name) is { } locked
             ? FletPackageLayout.PackageRoot(project.Directory, locked)
             : FletPackageLayout.PackageDirectory(project.Directory, name);
+        // A dependency not in place yet may have the command: no installed tool stands in for it.
+        List<string> notInPlace = [];
         foreach (FletProjectDependency dependency in project.Manifest.Dependencies)
         {
             string folder = DependencyFolder(dependency.Name);
+            if (!Directory.Exists(folder))
+                notInPlace.Add(dependency.Name);
             if (FletProjectManifest.FindIn(folder) is null)
                 continue;
             foreach (FletPackageCommand command in FrogToolInstaller.ReadPackage(folder).Commands)
@@ -989,7 +1004,16 @@ internal sealed partial class Cli
         }
         var matches = candidates.Where(candidate => candidate.Command.Name == commandName &&
             (owner is null || candidate.Package == owner)).ToList();
-        if (matches.Count == 0 && await XInstalled(wanted) is { } installedExit)
+        // The tools installed for the account come after the project's own commands, and only when the project
+        // cannot have the command: every dependency in place, and no `owner:` naming one of its packages.
+        bool ownerInProject = owner is not null && (declared.Any(tool => tool.Name == owner) ||
+            project.Manifest.Dependencies.Any(dependency => dependency.Name == owner));
+        if (matches.Count == 0 && notInPlace.Count > 0)
+        {
+            throw new FrogPackageException($"No package in place has a command '{wanted}', and {string.Join(", ", notInPlace)} " +
+                (notInPlace.Count == 1 ? "is" : "are") + " not installed yet.", "Run frog install, then frog x " + wanted + " again.");
+        }
+        if (matches.Count == 0 && !ownerInProject && await XInstalled(wanted) is { } installedExit)
             return installedExit;
         if (matches.Count == 0)
         {
@@ -1070,6 +1094,7 @@ internal sealed partial class Cli
         FrogToolReceipt receipt = found[0];
         FrogToolCommand command = FrogToolNames.CommandOf(receipt, commandName)!;
         string folder = ToolPaths.Tool(receipt.Package);
+        _out.Error(_out.Dim($"  {commandName}: {receipt.Package} {receipt.Version}, installed for you"));
         ExpectJsonRefusals(FletPackageLayout.PackageDirectory(folder, receipt.Package), "frog x " + wanted);
         if (!MayRun(receipt, folder, $"Accept it in a terminal (run {command.Name} there); if you did not change it, install it again: frog tool uninstall {receipt.Package}, then frog tool install {receipt.Package} --allow-native-tool {receipt.Package}"))
             return FailureExitCode;

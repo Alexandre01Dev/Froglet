@@ -827,6 +827,24 @@ public sealed class FrogToolTests : IDisposable
         Assert.Contains("carol.hyla, frogengine.hyla", two.Refusal);
     }
 
+    [Fact]
+    public void AShortNameIsNeverAnOwnerNorACommandAndAFullSearchStandsForNone()
+    {
+        static FrogSearchHit Hit(string name, params string[] commands) => new(name, "1.0.0", null, null, 1, Commands: commands);
+
+        // The search may answer a package by its owner, its command or an old name: only owner.<short> counts.
+        FrogToolNameMatch one = FrogToolNames.FromRegistry("hyla",
+            [Hit("hyla.tools", "hyla"), Hit("mallory.lint", "hyla"), Hit("hyla"), Hit("frogengine.hyla", "hyla")]);
+        Assert.Equal("frogengine.hyla", one.Package);
+
+        // A full answer may have left the real one out: fifty names that start with hyla push it past the cut.
+        List<FrogSearchHit> crowd = [.. Enumerable.Range(0, FrogToolNames.SearchLimit - 1).Select(i => Hit($"m{i}.hylax"))];
+        crowd.Add(Hit("aa.hyla"));
+        FrogToolNameMatch full = FrogToolNames.FromRegistry("hyla", crowd);
+        Assert.Null(full.Package);
+        Assert.Contains("<owner>.hyla", full.Refusal);
+    }
+
     [Theory(Timeout = Timeout)]
     [InlineData("hyla", true, true)]
     [InlineData("hyla@^0.1", true, true)]
@@ -861,6 +879,9 @@ public sealed class FrogToolTests : IDisposable
         Assert.Equal("alice.fmt", FrogToolNames.Installed("afmt", installed).Package);
         Assert.Equal("frogengine.pond", FrogToolNames.Installed("pond-view", installed).Package);
         Assert.Null(FrogToolNames.Installed("hyla", installed).Package);
+        // An old name without owner, installed as it is, is named by itself before any owner's package.
+        FrogToolReceipt old = installed.Single(receipt => receipt.Package == "alice.fmt") with { Package = "fmt" };
+        Assert.Equal("fmt", FrogToolNames.Installed("fmt", [.. installed, old]).Package);
 
         // frog x: the tools with that command, and the command itself.
         FrogToolReceipt pond = FrogToolNames.WithCommand("pond-view", installed).Single();
