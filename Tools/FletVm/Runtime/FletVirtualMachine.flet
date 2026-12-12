@@ -474,10 +474,10 @@ export class FletVirtualMachine {
             for (fld in cls.fields) {
                 // FletField.StoredDefaultValue: an Int literal under a floating-point type (`var size: Float = 2`)
                 // starts as its Float, as every typed store makes it.
-                if (fld.defaultKind == 0) {
+                String? fieldType = fld.typeName;
+                if (fld.defaultKind == 0 && fieldType != null) {
                     Any? literal = fld.defaultValue;
-                    String? fieldType = fld.typeName;
-                    if (literal is Int whole && fieldType != null) {
+                    if (literal is Int whole) {
                         FletNumericType? fieldNumeric = numericType(nonNullableTypeName(fieldType));
                         if (fieldNumeric != null) {
                             if (!fieldNumeric.isInteger) {
