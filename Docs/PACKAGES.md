@@ -290,6 +290,27 @@ Below 1.0.0 each level moves one step down. Changes inside `internal` declaratio
 count. Both are checked by the compiler on every backend (VM, typed IL, native C, web) and by the self-hosted
 compiler alike; `internal` compiles to the same code as `export`.
 
+### Precompiled packages
+
+A library can ship without its sources. `frog build --package`, inside the package, writes `build/package`: the
+manifest, the readme and licenses, a header for each public module (its exported declarations with their doc
+comments, every body replaced by a stub) and `<name>.fletbc`, the whole package compiled to stripped bytecode with a
+table of its exports. `frog publish` in that folder publishes it like any package.
+
+```
+$ frog build --package
+Precompiled lobby 1.0.0
+  build/package/lobby.fletbc  1.2 KiB, no sources
+  2 public modules: lobby.flet, lobby/api.flet
+  → frog publish inside build/package publishes it.
+```
+
+A program installs and imports it as usual; it compiles against the headers, and the compiler links the package's
+bytecode in before any backend runs, so `frog run`, `--il`, `--native` and the web build all run the package's own
+code. Its classes can be extended and its interfaces implemented. For now a precompiled package depends on the
+standard library only and has no `extern` function. `Examples/Froglet/precompiled_package` runs the same program
+against the sources and against the precompiled build; FROGLET_SPEC.md §15.5.4 has the rules.
+
 ### Version ranges
 
 Dependency ranges follow npm semantics (`FletVersionRange`):
@@ -772,6 +793,7 @@ natives".
 | `frog key generate \| show \| register [--label text]` | Your Ed25519 signing key (`~/.frog/keys/default.ed25519`, or `FROG_SIGNING_KEY`); `register` sends its public half to the registry (token scope `keys`). |
 | `frog doc [folder] [--json] [--output path]` | The documentation package of a library — what `frog publish` puts in the archive under `docs/` (`frogdoc.json`, the pages, `api.json`, examples) and frogpkg shows — written to `.frog/doc` after the registry's checks; `--json` prints its `api.json` (frog-docs' model, from the sources by the parser: nothing compiled or run). See [FROGPKG.md](FROGPKG.md#documentation-packages). |
 | `frog api diff <old> [<new>] [--json]` | Compares the public API of two versions of a library and says whether the version number says so: a removed or changed declaration, or a method added to an interface, needs a new major version (a new minor one below 1.0.0); an addition needs a new minor one. `<old>` and `<new>` are a project folder, an archive, an `api.json`, or a version of the current package on its registry (`frog api diff 1.2.0`); `<new>` is the current folder by default. Exits with 1 when the new version is too small. See [Public API](#public-api). |
+| `frog build --package [-o <folder>]` | Precompiles a library package for shipping without its sources: headers of its public modules and its stripped bytecode, in `build/package` by default. See [Precompiled packages](#precompiled-packages). |
 | `frog run [file.flet] [--vm\|--il\|--native [--dev]] [--entry F] [--port N] [--invoke E [--arg V]…] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog login [<url>] [--registry <url\|name>]`, `frog logout [<url>]` | Stores (removes) your token for one HTTP registry in `~/.frog/credentials.json`, under its exact address, readable by you only. The token is read from standard input, never from the command line. frog sends it to that address only ([Private libraries](#private-libraries)). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T] [--private] [--read-token T]` | Serves a folder registry over HTTP. Reading is open unless `--private`, `--read-token` (or `FROG_REGISTRY_READ_TOKEN`) is given or `tokens.json` holds a read token. |

@@ -4632,6 +4632,26 @@ game runs the calls in order. Calls that return nothing go in batches (`batch`, 
 failing call stops the mod with the game's error, and the calls queued after it are not run. A mod that exchanges
 other values with the game runs on the VM.
 
+#### 15.5.4 Precompiled packages
+
+A library package can ship without its sources. `FletPackageBuild` compiles every module of the package into one
+stripped bytecode module, `<short name>.fletbc`, and writes a header for each public module (§15.1.2; every module
+without an `api` block): the module's imports of the standard library and of the package's public modules, and its
+exported declarations that are not `internal`, with their doc comments, where each function, method and constructor
+body is a stub that throws `FLET1753`. The file carries the package's exports in the optional section `0x82`: the
+package's name, its public modules, the id of each function they declare, under its module, and the names of the
+types they declare. It stays a format 1 file, which a reader that does not know the section reads as before.
+
+A precompiled package installs like any other, with its headers where its modules' sources would be and its bytecode
+beside its manifest. A program compiles against the headers; then, before any backend sees the program, the compiler
+links the package's bytecode in: the package's tables follow the program's, the package's module initializer runs
+first, and every reference of the program to a function, class, interface, enum, record or static field of a header
+goes to the package's own, so a program's class can extend the package's classes and implement its interfaces. A
+header function the exports do not have, a type of the program with the name of a type of the package, and bytecode
+that cannot be read are `FLET1755`. The VM, the IL tier, the C backend, the web build and Tools/FletVm run the linked
+program as they run one compiled from the sources. A precompiled package depends on the standard library only, and
+has no `extern` function and no event handler (`FLET1754`).
+
 ## 16. Indicative Grammar
 
 ```ebnf

@@ -12,7 +12,7 @@ public sealed class FletCompilation
 {
     private readonly Dictionary<string, SourceText?> _texts = new(StringComparer.Ordinal);
 
-    private FletCompilation(SyntaxTree syntaxTree)
+    internal FletCompilation(SyntaxTree syntaxTree)
     {
         SyntaxTree = syntaxTree;
     }
@@ -24,6 +24,12 @@ public sealed class FletCompilation
     /// <c>readonly</c>). Off for a build; <c>frog check</c> turns it on.
     /// </summary>
     public bool ReportHints { get; set; }
+
+    /// <summary>
+    /// A file whose project the entry belongs to, when the entry itself is not a file on disk: the generated entry of
+    /// a package build (<see cref="FletPackageBuild"/>) names the package's own source file.
+    /// </summary>
+    internal string? ManifestAnchor { get; init; }
 
     public static FletCompilation Create(string text, string filePath = "<memory>") =>
         new(SyntaxTree.Parse(text, filePath));
@@ -61,7 +67,8 @@ public sealed class FletCompilation
         ref IReadOnlyList<Diagnostic> manifestWarnings)
     {
         FletProjectSettings projectSettings;
-        string entryPath = SyntaxTree.Text.FilePath;
+        FletInstalledPackageSet? installed = null;
+        string entryPath = ManifestAnchor ?? SyntaxTree.Text.FilePath;
         if (IsPhysicalSourceFile(entryPath))
         {
             FletProjectManifestResult manifestResult = FletProjectManifest.Discover(
@@ -73,7 +80,6 @@ public sealed class FletCompilation
             // Warnings (an ignored blackbox line) do not stop the build; they come first in its diagnostics.
             manifestWarnings = manifestResult.Diagnostics;
 
-            FletInstalledPackageSet? installed = null;
             if (manifest is not null)
             {
                 // Library packages come from frog.lock and .frog/packages; a missing or stale
@@ -127,8 +133,11 @@ public sealed class FletCompilation
         if (SyntaxTree.Diagnostics.Count > 0 && packageSet.Features.Count == 0)
             return new FletCompilationResult(null, SyntaxTree.Diagnostics);
 
-        return CompilePlatforms(host, manifest, projectSettings, packageSet, validationPolicy, ref providerModules)
-            .WithValidationPolicy(validationPolicy);
+        FletCompilationResult compiled = CompilePlatforms(
+            host, manifest, projectSettings, packageSet, validationPolicy, ref providerModules);
+        if (installed is not null)
+            compiled = FletPrecompiledPackages.Link(compiled, installed, host);
+        return compiled.WithValidationPolicy(validationPolicy);
     }
 
     /// <summary>

@@ -1,0 +1,24 @@
+// Runs the same with the lobby package's sources and with its precompiled build (frog build --package): the
+// precompiled one ships its public declarations and its stripped bytecode, which the compiler links in.
+import lobby.{open, PROTOCOL};
+import lobby.api.*;
+
+class Greeter : Listener {
+    fun onJoin(player: String): String { return "hi " + player; }
+}
+
+class Loud extends Counter {
+    fun shout(): String { return "count ${this.bump()}"; }
+}
+
+var network = open("lobby-1");
+print(network.join(Greeter(), "bob"));
+print(network.join(Greeter(), "amy"));
+print(network.info());
+var counter = Counter();
+print(counter.bump(), counter.bump(), Counter.made);
+print(Loud().shout(), Counter.made, PROTOCOL);
+match (network.phase()) {
+    Phase.Playing(players) -> print("playing with", players),
+    Phase.Waiting -> print("waiting")
+}

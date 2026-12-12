@@ -788,7 +788,7 @@ internal sealed class JsFunctionEmitter
             case OpCode.CreateUpvalueReference:
             {
                 string cell = "u" + instruction.Operand.ToString(CultureInfo.InvariantCulture);
-                Push(new Val("{g:()=>" + cell + ".v,s:x=>" + cell + ".v=x}", true, false));
+                Push(new Val("({g:()=>" + cell + ".v,s:x=>" + cell + ".v=x})", true, false));
                 break;
             }
             case OpCode.FreshLocalCell:
@@ -848,10 +848,13 @@ internal sealed class JsFunctionEmitter
         }
     }
 
-    /// <summary>A reference to a variable: a getter and a setter of dynamic values (a raw Float variable boxed out, unboxed in).</summary>
+    /// <summary>
+    /// A reference to a variable: a getter and a setter of dynamic values (a raw Float variable boxed out, unboxed in),
+    /// in parentheses, since a statement that starts with a brace is a block.
+    /// </summary>
     private string Reference(string variable, bool rawFloat) => rawFloat
-        ? "{g:()=>" + _context.Use("fb") + "(" + variable + "),s:x=>" + variable + "=" + _context.Use("fu") + "(x)}"
-        : "{g:()=>" + variable + ",s:x=>" + variable + "=x}";
+        ? "({g:()=>" + _context.Use("fb") + "(" + variable + "),s:x=>" + variable + "=" + _context.Use("fu") + "(x)})"
+        : "({g:()=>" + variable + ",s:x=>" + variable + "=x})";
 
     private static string WhatIsRefused(OpCode opCode) => opCode switch
     {
