@@ -1,5 +1,6 @@
 // The entry point of FletVm: runs the bytecode file named by FLETVM_FILE (Froglet gives a program no arguments,
-// GAPS.md §2) with Driver.flet's runFile, and FletVm's native tier (Host/NativeTier.flet, FLETVM_TIER).
+// GAPS.md §2) with Driver.flet's runFile, FletVm's native tier (Host/NativeTier.flet, FLETVM_TIER) and its JIT
+// (Host/JitTier.flet, FLETVM_JIT).
 //
 // The top level calls `start` rather than declaring a `main`: `frog run --native` takes a parameterless `main` of the
 // entry file as the program's entry function and runs it after the top level, printing its result, where the
@@ -7,12 +8,14 @@
 import Host.Files.{environmentVariable};
 import Driver.{runFileWithSetup, runFileTimedWithSetup, FletVmSetup};
 import Host.NativeTier.{prepareNativeTier};
+import Host.JitTier.{prepareJitTier};
 import Runtime.FletVirtualMachine.{FletVirtualMachine};
 
-/// Gives each machine its native tier.
+/// Gives each machine its native tier and its JIT, in front of it.
 class NativeTierSetup : FletVmSetup {
     fun prepare(vm: FletVirtualMachine, bytes: List<UInt8>) {
         prepareNativeTier(vm, bytes);
+        prepareJitTier(vm);
     }
 }
 
