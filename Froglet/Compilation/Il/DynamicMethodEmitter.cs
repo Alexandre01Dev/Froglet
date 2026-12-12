@@ -1369,6 +1369,8 @@ internal sealed partial class DynamicMethodEmitter(
     /// </summary>
     private static void EmitSetIndex(ILGenerator il, FlowState state, IlValueType resultType)
     {
+        if (TryEmitCollectionSetIndex(il, state, resultType))
+            return;
         if (IsInt64(state.Stack[^1]) && IsInt64(state.Stack[^2]) && IsInt64(resultType))
         {
             il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.SetInt64)));

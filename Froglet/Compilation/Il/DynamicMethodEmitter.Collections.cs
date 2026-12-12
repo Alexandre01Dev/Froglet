@@ -36,11 +36,12 @@ internal sealed partial class DynamicMethodEmitter
                 nameof(IlCollectionOperations.DequePopFront), Int64Result: nameof(IlCollectionOperations.DequePopFrontInt64)),
             [(FletTypeFacts.Deque, "popBack", 0)] = new(FletValueKind.Deque, "DequePopBack",
                 nameof(IlCollectionOperations.DequePopBack), Int64Result: nameof(IlCollectionOperations.DequePopBackInt64)),
-            [(FletTypeFacts.Set, "add", 1)] = new(FletValueKind.Set, "SetAdd", nameof(IlCollectionOperations.SetAdd)),
+            [(FletTypeFacts.Set, "add", 1)] = new(FletValueKind.Set, "SetAdd", nameof(IlCollectionOperations.SetAdd),
+                Int64Argument: nameof(IlCollectionOperations.SetAddInt64)),
             [(FletTypeFacts.Set, "contains", 1)] = new(FletValueKind.Set, "SetContains",
-                nameof(IlCollectionOperations.SetContains)),
+                nameof(IlCollectionOperations.SetContains), Int64Argument: nameof(IlCollectionOperations.SetContainsInt64)),
             [(FletTypeFacts.Set, "remove", 1)] = new(FletValueKind.Set, "SetRemove",
-                nameof(IlCollectionOperations.SetRemove)),
+                nameof(IlCollectionOperations.SetRemove), Int64Argument: nameof(IlCollectionOperations.SetRemoveInt64)),
             [(FletTypeFacts.SlotMap, "insert", 1)] = new(FletValueKind.SlotMap, "SlotMapInsert",
                 nameof(IlCollectionOperations.SlotMapInsert), Int64Argument: nameof(IlCollectionOperations.SlotMapInsertInt64)),
             [(FletTypeFacts.SlotMap, "get", 1)] = new(FletValueKind.SlotMap, "SlotMapGet",
@@ -59,9 +60,12 @@ internal sealed partial class DynamicMethodEmitter
                 Int64Result: nameof(IlCollectionOperations.PriorityQueuePopInt64)),
             [(FletTypeFacts.PriorityQueue, "peek", 0)] = new(FletValueKind.PriorityQueue, "PriorityQueuePeek",
                 nameof(IlCollectionOperations.PriorityQueuePeek)),
-            [(FletTypeFacts.Map, "get", 1)] = new(FletValueKind.Map, "MapGet", nameof(IlCollectionOperations.MapGet)),
+            [(FletTypeFacts.Map, "get", 1)] = new(FletValueKind.Map, "MapGet", nameof(IlCollectionOperations.MapGet),
+                Int64Argument: nameof(IlCollectionOperations.MapGetInt64)),
             [(FletTypeFacts.Map, "remove", 1)] = new(FletValueKind.Map, "MapRemove",
-                nameof(IlCollectionOperations.MapRemove)),
+                nameof(IlCollectionOperations.MapRemove), Int64Argument: nameof(IlCollectionOperations.MapRemoveInt64)),
+            [(FletTypeFacts.Map, "containsKey", 1)] = new(FletValueKind.Map, "MapContainsKey",
+                nameof(IlCollectionOperations.MapContainsKey), Int64Argument: nameof(IlCollectionOperations.MapContainsKeyInt64)),
             [(FletTypeFacts.SortedMap, "get", 1)] = new(FletValueKind.SortedMap, "SortedMapGet",
                 nameof(IlCollectionOperations.SortedMapGet)),
             [(FletTypeFacts.SortedMap, "containsKey", 1)] = new(FletValueKind.SortedMap, "SortedMapContainsKey",
@@ -270,6 +274,18 @@ internal sealed partial class DynamicMethodEmitter
         if (!receiverType.IsDynamic || !IsPlainOperand(indexType))
             return false;
         string? collection = GetCollectionName(receiverType.DynamicTypeName);
+        if (collection == FletTypeFacts.Map && IsInt64(indexType))
+        {
+            if (IsInt64(result))
+            {
+                il.Emit(OpCodes.Call,
+                    IlCollectionOperations.Method(nameof(IlCollectionOperations.MapGetIndexInt64ByInt64)));
+                return true;
+            }
+            il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.MapGetIndexByInt64)));
+            EmitConversion(il, IlValueType.Dynamic, result);
+            return true;
+        }
         if (collection == FletTypeFacts.Map)
         {
             EmitConversion(il, indexType, IlValueType.Dynamic);
@@ -279,6 +295,19 @@ internal sealed partial class DynamicMethodEmitter
                 return true;
             }
             il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.MapGetIndex)));
+            EmitConversion(il, IlValueType.Dynamic, result);
+            return true;
+        }
+        if (collection == FletTypeFacts.PersistentList && IsInt64(indexType))
+        {
+            if (IsInt64(result))
+            {
+                il.Emit(OpCodes.Call,
+                    IlCollectionOperations.Method(nameof(IlCollectionOperations.PersistentListGetIndexInt64)));
+                return true;
+            }
+            il.Emit(OpCodes.Call,
+                IlCollectionOperations.Method(nameof(IlCollectionOperations.PersistentListGetIndex)));
             EmitConversion(il, IlValueType.Dynamic, result);
             return true;
         }
@@ -295,5 +324,33 @@ internal sealed partial class DynamicMethodEmitter
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// <c>map[key] = value</c> on a value statically a Map with an Int key: the key reaches the table as a long, and
+    /// an Int value is stored without a dynamic value in between. Any other receiver takes the general store.
+    /// </summary>
+    private static bool TryEmitCollectionSetIndex(ILGenerator il, FlowState state, IlValueType result)
+    {
+        if (state.Stack.Count < 3)
+            return false;
+        IlValueType receiverType = state.Stack[^3];
+        IlValueType keyType = state.Stack[^2];
+        IlValueType valueType = state.Stack[^1];
+        if (!receiverType.IsDynamic || GetCollectionName(receiverType.DynamicTypeName) != FletTypeFacts.Map ||
+            !IsInt64(keyType) || !IsPlainOperand(valueType))
+        {
+            return false;
+        }
+        if (IsInt64(valueType) && IsInt64(result))
+        {
+            il.Emit(OpCodes.Call,
+                IlCollectionOperations.Method(nameof(IlCollectionOperations.MapSetIndexInt64ByInt64)));
+            return true;
+        }
+        EmitConversion(il, valueType, IlValueType.Dynamic);
+        il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.MapSetIndexByInt64)));
+        EmitConversion(il, IlValueType.Dynamic, result);
+        return true;
     }
 }

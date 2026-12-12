@@ -70,6 +70,15 @@ internal static partial class IlCollectionOperations
     public static bool SetRemove(FletValue receiver, FletValue value) => AsSet(receiver).Remove(value);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool SetAddInt64(FletValue receiver, long value) => AsSet(receiver).AddInteger(value);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool SetContainsInt64(FletValue receiver, long value) => AsSet(receiver).ContainsInteger(value);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool SetRemoveInt64(FletValue receiver, long value) => AsSet(receiver).RemoveInteger(value);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long SlotMapInsert(FletValue receiver, FletValue value) =>
         value.Kind == FletValueKind.Integer
             ? AsSlotMap(receiver).InsertInteger(value.RawBits)
@@ -154,6 +163,19 @@ internal static partial class IlCollectionOperations
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool MapRemove(FletValue receiver, FletValue key) => AsMap(receiver).Remove(key);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue MapGetInt64(FletValue receiver, long key) =>
+        AsMap(receiver).TryGetIntegerValue(key, out FletValue value) ? value : FletValue.Null;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool MapRemoveInt64(FletValue receiver, long key) => AsMap(receiver).RemoveInteger(key);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool MapContainsKey(FletValue receiver, FletValue key) => AsMap(receiver).ContainsKey(key);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool MapContainsKeyInt64(FletValue receiver, long key) => AsMap(receiver).ContainsInteger(key);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue SortedMapGet(FletValue receiver, FletValue key) =>
@@ -278,6 +300,86 @@ internal static partial class IlCollectionOperations
         AsMap(receiver).Set(key, FletValue.FromInteger(value));
         return value;
     }
+
+    // The forms of map[key] and map[key] = value with an Int key, which reaches the table as a long.
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue MapGetIndexByInt64(FletValue receiver, long key)
+    {
+        if (receiver.Kind == FletValueKind.Map && AsMap(receiver).TryGetIntegerValue(key, out FletValue value))
+            return value;
+        return IlDynamicOperations.GetIndex(receiver, FletValue.FromInteger(key));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long MapGetIndexInt64ByInt64(FletValue receiver, long key)
+    {
+        if (receiver.Kind == FletValueKind.Map && AsMap(receiver).TryGetIntegerValue(key, out FletValue value) &&
+            value.Kind == FletValueKind.Integer)
+        {
+            return value.RawBits;
+        }
+        return MapGetIndexInt64ByInt64Slow(receiver, key);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long MapGetIndexInt64ByInt64Slow(FletValue receiver, long key) =>
+        IlDynamicOperations.UnboxInt64(IlDynamicOperations.GetIndex(receiver, FletValue.FromInteger(key)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue MapSetIndexByInt64(FletValue receiver, long key, FletValue value)
+    {
+        if (receiver.Kind != FletValueKind.Map)
+            return IlDynamicOperations.SetIndex(receiver, FletValue.FromInteger(key), value);
+        AsMap(receiver).SetInteger(key, value);
+        return value;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long MapSetIndexInt64ByInt64(FletValue receiver, long key, long value)
+    {
+        if (receiver.Kind != FletValueKind.Map)
+            return MapSetIndexInt64ByInt64Slow(receiver, key, value);
+        AsMap(receiver).SetInteger(key, FletValue.FromInteger(value));
+        return value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long MapSetIndexInt64ByInt64Slow(FletValue receiver, long key, long value) =>
+        IlDynamicOperations.UnboxInt64(
+            IlDynamicOperations.SetIndex(receiver, FletValue.FromInteger(key), FletValue.FromInteger(value)));
+
+    /// <summary>
+    /// <c>list[index]</c> on a value statically a PersistentList with an Int index in range; a negative index, one
+    /// out of range or another receiver takes the general read, and its error.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue PersistentListGetIndex(FletValue receiver, long index)
+    {
+        if (receiver.Kind == FletValueKind.PersistentList)
+        {
+            FletPersistentList list = AsPersistentList(receiver);
+            if ((ulong)index < (ulong)list.Count)
+                return list.GetUnchecked((int)index);
+        }
+        return IlDynamicOperations.GetIndex(receiver, FletValue.FromInteger(index));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long PersistentListGetIndexInt64(FletValue receiver, long index)
+    {
+        if (receiver.Kind == FletValueKind.PersistentList)
+        {
+            FletPersistentList list = AsPersistentList(receiver);
+            if ((ulong)index < (ulong)list.Count && list.TryGetIntegerUnchecked((int)index, out long value))
+                return value;
+        }
+        return PersistentListGetIndexInt64Slow(receiver, index);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long PersistentListGetIndexInt64Slow(FletValue receiver, long index) =>
+        IlDynamicOperations.UnboxInt64(IlDynamicOperations.GetIndex(receiver, FletValue.FromInteger(index)));
 
     /// <summary><c>slots[handle]</c> on a value statically a SlotMap; a stale handle takes the general read and its error.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

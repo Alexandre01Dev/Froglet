@@ -210,6 +210,45 @@ public sealed class IlCollectionMemberTests
         var changed = more.set(-1, 30).set(0, 10);
         print(items.length, more, changed, changed.length, changed[2]);
         """)]
+    [InlineData("""
+        Int low = -9223372036854775807 - 1;
+        Int high = 9223372036854775807;
+        Set<Int> edges = Set<Int>();
+        print(edges.add(low), edges.add(high), edges.add(-1), edges.add(0), edges.add(low), edges.contains(low),
+            edges.contains(high), edges.contains(-2), edges.remove(-1), edges.remove(-1), edges.length);
+        edges.add(-1);
+        print(edges);
+        Map<Int, Int> scores = Map<Int, Int>();
+        scores[low] = 1;
+        scores[high] = 2;
+        scores[-5] = 3;
+        scores[low] += 10;
+        print(scores[low], scores.get(high) ?? 0, scores.containsKey(-5), scores.remove(low), scores.remove(low));
+        scores[low] = 4;
+        for (key, value in scores) { print(key, value); }
+        Map<Any, Int> later = Map<Any, Int>();
+        later[2] = 20;
+        later[1] = 10;
+        later[3] = 30;
+        later.remove(1);
+        print(later[2.0], later.containsKey(3.0), later.containsKey(2.5), later.get("2") ?? -1, later);
+        later[3.0] = 33;
+        later["two"] = 2;
+        later[1] = 11;
+        print(later, later[2], later["two"], later[3], later.length);
+        Set<Any> grown = Set<Any>();
+        Int i = 0;
+        while (i < 200) { grown.add(i * 1000003 - 100000000); i += 1; }
+        i = 0;
+        while (i < 200) {
+            if (i % 3 != 0) { grown.remove(i * 1000003 - 100000000); }
+            i += 1;
+        }
+        print(grown.length, grown.contains(-100000000.0), grown.add("text"), grown.contains(-100000000));
+        Int sum = 0;
+        for (value in grown) { if (value != "text") { sum += value; } }
+        print(sum);
+        """)]
     public void CollectionMembers_AgreeWithTheVm(string source) => IlTypedRepresentationTests.AssertSameAsVm(source);
 
     [Theory]
@@ -288,6 +327,18 @@ public sealed class IlCollectionMemberTests
         PersistentList<Int> items = PersistentList<Int>();
         print(items.add(1).set(-2, 2));
         """, "FLET2501")]
+    [InlineData("""
+        Set<Int> seen = Set<Int>();
+        seen.add(1);
+        seen.add(2);
+        for (value in seen) { seen.add(value + 10); }
+        """, "FLET2504")]
+    [InlineData("""
+        Map<Int, Int> counts = Map<Int, Int>();
+        counts[1] = 1;
+        counts[2] = 2;
+        for (key in counts) { counts.remove(2); }
+        """, "FLET2504")]
     public void CollectionMemberErrors_FailLikeTheVm(string source, string code)
     {
         Assert.Equal(code, RunVm(source, CreateHost(TextWriter.Null)));
