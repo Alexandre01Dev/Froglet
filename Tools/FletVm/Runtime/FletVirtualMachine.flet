@@ -1913,72 +1913,8 @@ export class FletVirtualMachine {
         return -1;
     }
 
-    /// LoadReference in place through an index FletReference whose key is a String, on a Map, as readIndex reads it:
-    /// false, with nothing changed, for any other reference or an absent key (the slow path reports it).
-    fun fastLoadKeyRef(sp: Int): Bool {
-        Any? value = this.stackRefs[sp - 1];
-        if (!(value is FletReference)) {
-            return false;
-        }
-        if (value is FletReference reference) {
-            if (reference.kind != referenceIndex()) {
-                return false;
-            }
-            Any? target = reference.receiver;
-            Any? key = reference.index;
-            if (target is FletMap) {
-                if (target is FletMap map) {
-                    if (key is String) {
-                        if (key is String text) {
-                            Int pos = map.getStringSlot(text);
-                            if (pos >= 0) {
-                                this.writeSlot(sp - 1, map.values[pos]);
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return false;
-    }
-
-    /// StoreReference in place through an index FletReference whose key is a String, on a Map, as writeIndex stores
-    /// it: the new stack pointer, or -1 for any other reference or value.
-    fun fastStoreKeyRef(preserve: Bool, sp: Int): Int {
-        Any? held = this.stackRefs[sp - 2];
-        if (!(held is FletReference) || this.stackKinds[sp - 1] > 4) {
-            return -1;
-        }
-        if (held is FletReference reference) {
-            if (reference.kind != referenceIndex()) {
-                return -1;
-            }
-            Any? target = reference.receiver;
-            Any? key = reference.index;
-            if (!(target is FletMap) || !(key is String)) {
-                return -1;
-            }
-            if (target is FletMap map) {
-                this.mapSet(map, key, this.readSlot(sp - 1));
-            }
-        }
-        if (preserve) {
-            this.copyStackSlot(sp - 2, sp - 1);
-            if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
-            this.stackKinds[sp - 1] = 0;
-            return sp - 1;
-        }
-        this.stackRefs[sp - 2] = null;
-        this.stackKinds[sp - 2] = 0;
-        if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
-        this.stackKinds[sp - 1] = 0;
-        return sp - 2;
-    }
-
-    /// LoadReference in place through the index ref (kind 6, or a FletReference of kind 4: fastLoadKeyRef) at the top
-    /// of the stack, as readIndex reads it: false, with nothing changed, when the index is out of bounds or the key
-    /// absent (readIndex reports it).
+    /// LoadReference in place through the index ref (kind 6) at the top of the stack, as readIndex reads it: false,
+    /// with nothing changed, when the index is out of bounds or the key absent (readIndex reports it).
     fun fastLoadIndexRef(sp: Int): Bool {
         Any? receiver = this.stackRefs[sp - 1];
         Int i = this.stackInts[sp - 1];
@@ -2023,15 +1959,11 @@ export class FletVirtualMachine {
                 return true;
             }
         }
-        if (this.stackKinds[sp - 1] == 4) {
-            return this.fastLoadKeyRef(sp);
-        }
         return false;
     }
 
-    /// StoreReference in place through the index ref (kind 6, or a FletReference of kind 4: fastStoreKeyRef) at sp - 2
-    /// of the value at sp - 1, as writeIndex stores it: the new stack pointer, or -1 with nothing changed when
-    /// writeIndex would fail.
+    /// StoreReference in place through the index ref (kind 6) at sp - 2 of the value at sp - 1, as writeIndex stores
+    /// it: the new stack pointer, or -1 with nothing changed when writeIndex would fail.
     fun fastStoreIndexRef(preserve: Bool, sp: Int): Int {
         Any? receiver = this.stackRefs[sp - 2];
         Int i = this.stackInts[sp - 2];
@@ -2067,9 +1999,6 @@ export class FletVirtualMachine {
             }
             smap.setEntry(i, this.readSlot(sp - 1));
         } else {
-            if (this.stackKinds[sp - 2] == 4) {
-                return this.fastStoreKeyRef(preserve, sp);
-            }
             return -1;
         }
         if (preserve) {
@@ -2168,7 +2097,7 @@ export class FletVirtualMachine {
             return false;
         }
         Int k = this.stackKinds[sp - 1];
-        if (k == 6 || k == 4) {
+        if (k == 6) {
             return this.fastLoadIndexRef(sp);
         }
         if (k == 7) {
@@ -2270,7 +2199,7 @@ export class FletVirtualMachine {
             }
             return -1;
         }
-        if (rk == 6 || rk == 4) {
+        if (rk == 6) {
             return this.fastStoreIndexRef(preserve, sp);
         }
         return -1;
