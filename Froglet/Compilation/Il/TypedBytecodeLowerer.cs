@@ -317,7 +317,7 @@ internal sealed partial class TypedBytecodeLowerer(
     {
         successors = [];
         failureReason = null;
-        if (Refined && !IsNominalAware(instruction))
+        if (Refined && !IsNominalAware(instruction) && !IsNullableScalarAware(_module, instruction, state.Stack))
             WidenNominalOperands(state, GetOperandCount(instruction));
         else if (Refined && !IsElementReferenceAware(instruction))
             WidenElementReferences(state, GetOperandCount(instruction));
@@ -488,6 +488,19 @@ internal sealed partial class TypedBytecodeLowerer(
                 {
                     state.Stack.Add(IlValueType.FromDynamicReference(IlValueType.Dynamic));
                     break;
+                }
+                // No reference path knows a .NET Nullable: a referenced nullable scalar local is kept uniform, by
+                // the retry a conflicting local starts.
+                if (Refined && IlNullableScalarType.Is(referencedLocal, out _))
+                {
+                    _conflictingLocal = instruction.Operand;
+                    failureReason = Fallback(
+                        FletIlFallbackCode.LocalTypeConflict,
+                        $"Local slot {instruction.Operand} holds a nullable scalar and is referenced inside " +
+                        $"'{function.Name}'.",
+                        function,
+                        instruction);
+                    return false;
                 }
                 state.Stack.Add(referencedLocal.IsReference
                     ? referencedLocal
@@ -2541,6 +2554,14 @@ internal sealed partial class TypedBytecodeLowerer(
     {
         if (source == target)
             return true;
+        // A scalar or null is a value of its nullable scalar. Where a contract is checked, a nullable scalar
+        // meets a scalar's as the dynamic value it stands for, null refused.
+        if (IlNullableScalarType.Is(target, out IlNullableScalarType? nullableTarget) &&
+            (source.IsNull ||
+             ((source.IsNumeric || source.IsBoolean) && CanConvert(source, nullableTarget.Underlying, isChecked))))
+            return true;
+        if (isChecked && IlNullableScalarType.Is(source, out _) && (target.IsNumeric || target.IsBoolean))
+            return CanConvert(IlValueType.Dynamic, target, isChecked);
         if (source.IsNominalReference || target.IsNominalReference)
         {
             // A struct's address and its value convert into each other: a load, or a spill to a temporary

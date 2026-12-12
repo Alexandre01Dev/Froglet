@@ -90,6 +90,12 @@ public sealed class BytecodeModule
             static (name, module) => FletRuntimeTypeCheck.Resolve(module, name),
             this);
 
+    private readonly ConcurrentDictionary<string, FletTypeChecker> _typeCheckers = new(StringComparer.Ordinal);
+
+    /// <summary>The checker of a written type name, built once, for any name the full check accepts.</summary>
+    internal FletTypeChecker GetTypeChecker(string typeName) =>
+        _typeCheckers.GetOrAdd(typeName, static (name, module) => new FletTypeChecker(module, name), this);
+
     internal bool TryGetRecordDefinition(string typeName, out FletRecordDefinition? definition)
     {
         int displaySeparator = typeName.IndexOf(FletRecordDefinition.RuntimeTypeDisplaySeparator);

@@ -665,7 +665,7 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsType)));
                 break;
             case FletOpCode.CopyValue:
-                if (state.Stack[^1].Nominal is IlRecordLayout)
+                if (state.Stack[^1].Nominal is IlRecordLayout or IlNullableScalarType)
                     break;
                 if (state.Stack[^1].Nominal is IlStructLayout copiedStruct)
                 {
@@ -1380,6 +1380,13 @@ internal sealed partial class DynamicMethodEmitter(
 
     private static void EmitSlice(ILGenerator il, FlowState state, FieldBuilder contextField)
     {
+        if (IsInt64(state.Stack[^3]) && IsInt64(state.Stack[^2]) && state.Stack[^1].IsNull)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldsfld, contextField);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SliceListRange)));
+            return;
+        }
         LocalBuilder[] parts = new LocalBuilder[3];
         for (int index = 2; index >= 0; index--)
         {
@@ -2218,6 +2225,24 @@ internal sealed partial class DynamicMethodEmitter(
             });
             return;
         }
+        if (types is not null && (IlNullableScalarType.TryResolve(expectedName, out IlValueType nullableType) ||
+                                  IlNullableScalarType.Is(state.Stack[^1], out _)))
+        {
+            void EmitGeneralCheck(ILGenerator generator)
+            {
+                generator.Emit(OpCodes.Ldstr, expectedName);
+                generator.Emit(OpCodes.Ldsfld, contextField);
+                generator.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+                generator.Emit(OpCodes.Pop);
+            }
+            // Either into a nullable scalar, or (the lowerer kept the operand unboxed) out of one into its scalar.
+            if (IlNullableScalarType.Is(state.Stack[^1], out IlNullableScalarType? narrowed) &&
+                !IlNullableScalarType.Is(nullableType, out _))
+                EmitNullableScalarToUnderlying(il, narrowed, expectedName, contextField);
+            else
+                EmitCheckedToNominal(il, state.Stack[^1], nullableType, EmitGeneralCheck);
+            return;
+        }
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expectedType))
             throw new InvalidOperationException($"Typed IL accepted unsupported type check '{expectedName}'.");
         if (expectedType.IsVoid)
@@ -2354,6 +2379,27 @@ internal sealed partial class DynamicMethodEmitter(
     {
         IlValueType left = state.Stack[^2];
         IlValueType right = state.Stack[^1];
+        // A nullable scalar compared with the null literal is a presence test.
+        if ((right.IsNull && IlNullableScalarType.Is(left, out IlNullableScalarType? nullable)) ||
+            (left.IsNull && IlNullableScalarType.Is(right, out nullable)))
+        {
+            if (right.IsNull)
+            {
+                il.Emit(OpCodes.Pop);
+            }
+            else
+            {
+                LocalBuilder present = il.DeclareLocal(nullable.SlotType);
+                il.Emit(OpCodes.Stloc, present);
+                il.Emit(OpCodes.Pop);
+                il.Emit(OpCodes.Ldloc, present);
+            }
+            il.Emit(OpCodes.Call, IlValueConversions.NullableGenericMethod(
+                nameof(IlValueConversions.HasValue), nullable.Underlying.ClrType));
+            if (opCode == FletOpCode.Equal)
+                EmitBooleanNot(il);
+            return;
+        }
         // A comparison with the null literal is a kind test.
         if ((left.IsDynamic && right.IsNull) || (left.IsNull && right.IsDynamic))
         {
@@ -2509,6 +2555,14 @@ internal sealed partial class DynamicMethodEmitter(
     {
         if (source == target)
             return;
+        // Into a scalar, a nullable scalar meets the scalar's contract as the dynamic value it stands for.
+        if (IlNullableScalarType.Is(source, out IlNullableScalarType? nullable) && !target.IsNominal &&
+            !target.IsDynamic)
+        {
+            EmitBox(il, nullable);
+            EmitConversion(il, IlValueType.Dynamic, target, narrowing);
+            return;
+        }
         if (source.IsNominal || target.IsNominal || source.IsNominalReference || source.IsElementReference)
         {
             EmitNominalConversion(il, source, target);
