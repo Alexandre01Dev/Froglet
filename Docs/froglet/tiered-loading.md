@@ -225,9 +225,10 @@ changed nothing the program sees.
   (`frog` by default), and `FLETVM_TIER_VERBOSE=1` writes `#fletvm-tier` lines to the standard error, flushed.
 - **Pages reloaded in development.** FletVm's page runners (`PageLogic.flet`, `PageDom.flet`, which FrogLight's
   `--watch` loads once and gives each new `.fletbc`) set up the tier of every page they open with
-  `prepareNativeTierAfter`, handing it the tier of the page replaced: the same bytes keep its build, other bytes stop
-  it (`fletvm_tier_stop` ends the build and the compiler it started: a job object on Windows, a process group
-  elsewhere) and their library is never loaded. A page runs interpreted at once, and its pure functions move to
+  `prepareNativeTierForPage`. FrogLight opens each version of a page in a new world, so the handover lives in the
+  shim, which lists the builds of the whole process: `fletvm_tier_retire` stops the builds of the pages replaced
+  (with the compiler they started: a job object on Windows, a process group elsewhere), whose library is then never
+  loaded, and hands the build of the same bytes, when one runs, to the new page's machine. A page runs interpreted at once, and its pure functions move to
   native code at their first call after the build, without a restart; `#fletvm-tier N function(s) native from
   <folder>, <ms> ms after the build started` says when. The library of a replaced page stays loaded, for a listener
   of the old page that might still run. The runners import `fletvm_tier`, which `frog build --lib` copies beside

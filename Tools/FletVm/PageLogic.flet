@@ -7,12 +7,13 @@
 //
 // Each page gets FletVm's native tier (Host/NativeTier.flet, FLETVM_TIER, auto by default): the functions of its
 // bytecode that may leave the machine are compiled to a library in the background, and its calls move there once
-// the library is built, the page still running; opening a newer bytecode stops the build of the one it replaces.
+// the library is built, the page still running; opening a newer bytecode stops the build of the one it replaces,
+// even when the host opened that one in another world.
 //
 // A failure of the page's code is not the host's: it comes back as a `log` effect (the console's line), and the page
 // keeps running. A page that does not have an entry point answers no effect for it, as its library would not export it.
 import Host.Files.{readAllBytes};
-import Host.NativeTier.{FletNativeTier, prepareNativeTierAfter};
+import Host.NativeTier.{prepareNativeTierForPage, retireNativeTierBuilds};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
@@ -22,9 +23,6 @@ import StandardLibrary.StandardFletModule.{StandardFletModule};
 
 /// The page's machine, once `open` ran its top level.
 var page: FletVirtualMachine? = null;
-
-/// The page's native tier, when some of its functions may leave the machine.
-var tier: FletNativeTier? = null;
 
 /// What `open` read, for the effects' messages.
 var pagePath = "";
@@ -46,27 +44,25 @@ fun failureText(error: FletRuntimeError?): String {
 export fun open(path: String): String {
     page = null;
     pagePath = path;
-    // The tier of the page this one replaces: its build is this page's when the bytes are the same, else stopped.
-    FletNativeTier? previous = tier;
-    tier = null;
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
-        stopTier(previous);
+        retireNativeTierBuilds();
         return "cannot read " + path;
     }
     var module: BytecodeModule? = null;
     try {
         module = readBytecode(bytes);
     } catch (error: Error) {
-        stopTier(previous);
+        retireNativeTierBuilds();
         return error.code + ": " + error.message;
     }
     if (module == null) {
-        stopTier(previous);
+        retireNativeTierBuilds();
         return path + " is not a bytecode file";
     }
     FletVirtualMachine machine = FletVirtualMachine(module, StandardFletModule());
-    tier = prepareNativeTierAfter(machine, bytes, previous);
+    // (Its tier stops the builds of the pages replaced, and hands this page the build of the same bytes.)
+    prepareNativeTierForPage(machine, bytes);
     FletExecutionResult result = machine.execute();
     if (!result.isSuccess) {
         return failureText(result.error);
@@ -82,13 +78,6 @@ export fun has(name: String): Bool {
         return false;
     }
     return functionOf(machine, name) >= 0;
-}
-
-/// Stops the build of a replaced page's tier, when there is one.
-fun stopTier(replaced: FletNativeTier?) {
-    if (replaced != null) {
-        replaced.abandon();
-    }
 }
 
 fun functionOf(machine: FletVirtualMachine, name: String): Int {
