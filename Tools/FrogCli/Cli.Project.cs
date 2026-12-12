@@ -231,6 +231,15 @@ internal sealed partial class Cli
             "comes from which source text. Languages are found in the project's",
             ".froglet/languages, its packages' languages, FROGLET_LANGUAGES and beside frog.",
         ]),
+        ["tier"] = ("tier <file.fletbc> [-o <folder>] [--cc <compiler>] [--json]",
+        [
+            "FletVm's native tier for one module (Docs/froglet/tiered-loading.md): every function",
+            "that may leave the virtual machine (pure, Int, Float and Bool in and out, recursion",
+            "allowed) is compiled by the C backend into one shared library in -o, with its",
+            "manifest tier.txt written last. FletVm starts this command in the background when a",
+            "module gets hot. Without -o, lists which functions would move and why the others",
+            "stay, and builds nothing.",
+        ]),
         ["examples"] = ("examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]",
         [
             "Runs every runnable example under the paths (the current folder by default) as a",

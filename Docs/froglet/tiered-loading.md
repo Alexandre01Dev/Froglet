@@ -183,26 +183,60 @@ Version 1 drives the native tier from a .NET host: the C backend is C#, and the 
 same mod again costs no C compiler. Two processes building the same library each build under a name of their own and
 move it into place.
 
-A host with no .NET — the Froglet VM written in Froglet, compiled natively (FletVm, `Tools/FletVm`) — reuses the same
-pieces:
+### FletVm's native tier
 
-- **The redirect.** Every FletVm call already goes through one function, `FletVirtualMachine.enterFunction(functionId,
-  argumentCount, returnIp, closure)` in `Runtime/FletVirtualMachine.flet`. That covers CallFlet, closure calls, method
-  calls, object hooks and the `runtime.error` handlers. A slot list indexed by function id, checked at the top of
-  `enterFunction`, is the redirect.
-- **Calling the library.** A FletVm program cannot call a C function pointer, `dlopen` or `LoadLibrary` today:
-  `CallExtern` is refused with FLETVM01, and Froglet's static `extern "c"` has no function pointers. The owner of
-  `flet_tier_call` is therefore FletVm's C host (its milestone 4: a C entry point and a static library to embed the
-  VM). The host would load the library and expose the call to the VM as an `IFletHostModule` function (`resolveFunction`,
-  `callFunction(vm, id, args)`). Calling it from Froglet directly would need a compiler feature: function-pointer
-  externs, or a `std.dlopen`.
-- **Values.** A FletVm value is an `Any?`. Compiled natively, that is CCMEL's tagged `FrogletValue` (a kind and a 64-bit
-  payload). An Int, Float or Bool maps onto the `FletTierValue` union once its kind is checked, exactly as
-  `FletTierValues.TryNormalize` does on .NET.
-- **The cache layout** is shared.
+FletVm, the Froglet VM written in Froglet and compiled natively (`Tools/FletVm`), has a native tier of its own, built
+on the same C backend. It is wider than version 1's: a function leaves the machine when its arguments and result are
+Int, Float or Bool (Void too for the result), and its body, with everything it reaches, touches nothing the machine
+shares with the rest of the program (`FletTierEligibility.SharedStateUse`):
 
-What it lacks is the C backend itself. Until the self-hosted compiler can emit C, such a host can only load libraries
-already in the cache (built ahead of time by `frog`) or ask a .NET tool to build them.
+- no global, no extern, no future, no display;
+- no host function but the pure ones (`std.math.*`, the conversions, `min`/`max`/`clamp`, `len`, `range`, UTF-8,
+  `assert`, `panic`; not `print`, the clock or the processor count).
+
+Lists, maps, objects, strings, closures and errors made inside the call are allowed: they live on the library's own
+heap and die with the call, since nothing but a scalar comes back. A call that fails natively (a runtime error, the
+stack guard) is run again by the machine, which reports its own error; the function is pure, so the failed attempt
+changed nothing the program sees.
+
+- **One library per module.** `frog tier <module.fletbc> -o <folder>` (`FletModuleTier.cs`) emits every such function
+  and all it calls as one C unit, with one entry per function (ABI 2, below), and builds `tier.dll` / `tier.so` /
+  `tier.dylib` with the C compiler. The manifest `tier.txt` is written last: `entry <index> <function id> <kinds>
+  <name>` per entry (kinds such as `II>I`), `refused <id> <name>: <reason>` for the rest. A failed build writes
+  `tier.failed` instead. Without `-o` the command lists what would move.
+- **The stack guard.** Every unit guards the C stack: each function entry compares its frame address with a floor the
+  library's entry sets 256 KiB below its own frame, and below it fails as above. Recursion is therefore allowed,
+  and a recursion deeper than the guard runs on the machine, whose frames live in a growing array.
+- **Calling the library.** Froglet's `extern` has no function pointers and starts no process, so a C shim does both:
+  `Tools/FletVm/Host/native/fletvm_tier.c`, a native library of FletVm's project (`native fletvm_tier` in its
+  `project.pad`). It opens a library and checks its ABI, calls entry *k* with the arguments in an Int array and a
+  Float array, and starts `frog tier` in the background at a lower priority.
+- **The redirect.** `FletVirtualMachine.callRedirect` (a `FletCallRedirect`) is asked at the top of `enterFunction`
+  for every call with a return point. `Host/NativeTier.flet` answers for the functions its library holds: it checks
+  each argument's kind, calls the entry, and writes the result where the call's frame would have returned it. A
+  bound function has its fast-call flags cleared, so its calls reach `enterFunction`; a function that fails eight
+  times gets them back and stays on the machine.
+- **When it builds.** The library is cached by the module's bytes, under `FLETVM_TIER_CACHE`, else
+  `$FROG_HOME/cache/native-tier`, else `~/.frog/cache/native-tier`, one folder per module (`fletvm-2-<length>-<hash>`).
+  `FLETVM_TIER` picks the mode. `auto`, the default, uses a cached library at once; on a miss it starts the build in
+  the background and routes the candidates through `enterFunction` meanwhile, looking at the build every 1024 calls.
+  `eager` builds before the program starts. `off` moves nothing. `FLETVM_FROG` is the command that starts frog
+  (`frog` by default), and `FLETVM_TIER_VERBOSE=1` prints `#fletvm-tier` lines.
+- **Limits.** Only a call with no instruction budget leaves the machine; the budget's fuel is not counted natively.
+  There is no on-stack replacement: a function already running when its library arrives finishes on the machine,
+  and its next call is native. The C backend that builds the library is still C# (`frog`). FletVm on the C# machine or
+  the IL tier has no shim, and so no native tier.
+
+The library's exports, which the shim reads:
+
+```c
+typedef int32_t (*FletTierEntry)(const int64_t *ints, const double *floats, int64_t *int_result,
+                                 double *float_result);
+int32_t flet_tier_abi(void);                  /* 2 */
+int32_t flet_tier_count(void);
+const FletTierEntry *flet_tier_entries(void);
+void flet_tier_release(void);                 /* before the library is unloaded */
+```
 
 **Embedding a compiler** (TCC, or libgccjit, or clang as a library) would remove the external `clang`. It is a later
 question, not done here:

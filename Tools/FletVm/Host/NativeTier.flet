@@ -1,0 +1,521 @@
+// FletVm's native tier (Docs/froglet/tiered-loading.md, "FletVm's native tier"): the functions of a module that may
+// leave the machine are compiled by the C backend into one shared library (`frog tier`, FletModuleTier.cs), which
+// this file loads and calls at the call boundary (FletCallRedirect). Not a port of a C# file.
+//
+// The library is cached by the module's bytes: FLETVM_TIER_CACHE, else $FROG_HOME/cache/native-tier, else
+// ~/.frog/cache/native-tier, one folder per module. FLETVM_TIER picks when it is built:
+//   auto (the default)  a cached library is used at once; else `frog tier` builds it in the background, at a lower
+//                       priority, while the machine runs, and the functions it holds move as soon as it is there;
+//   eager               a missing library is built before the program starts;
+//   off                 nothing leaves the machine.
+// FLETVM_FROG is the command that starts frog (default `frog`), FLETVM_TIER_VERBOSE=1 prints `#fletvm-tier` lines.
+//
+// Only a call with a return point and no instruction budget leaves the machine. A function that fails natively (a
+// runtime error, the stack guard) is run again by the machine, which reports the error: what may leave is pure, so
+// running it twice changes nothing the program sees. After eight failures a function stays on the machine.
+import Host.Files.{readAllBytes, writeAllBytes, fileExists, environmentVariable};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+
+extern "fletvm_tier" fun fletvm_tier_version(): Int
+extern "fletvm_tier" fun fletvm_tier_open(path: String): Pointer?
+extern "fletvm_tier" fun fletvm_tier_count(library: Pointer): Int
+extern "fletvm_tier" fun fletvm_tier_call(library: Pointer, index: Int, ref ints: List<Int>, ref floats: List<Float>): Int
+extern "fletvm_tier" fun fletvm_tier_close(library: Pointer)
+extern "fletvm_tier" fun fletvm_tier_make_folder(path: String): Int
+extern "fletvm_tier" fun fletvm_tier_start(command: String, logPath: String): Int
+extern "fletvm_tier" fun fletvm_tier_poll(process: Int): Int
+extern "fletvm_tier" fun fletvm_tier_wait(process: Int): Int
+
+/// The native tier of one machine: what its library holds, by function id, and the build it waits for.
+export class FletNativeTier : FletCallRedirect {
+    var vm: FletVirtualMachine;
+    var library: Pointer? = null;
+    /// Per function id: its entry in the library, -1 when it stays on the machine.
+    var entryOf: List<Int> = [];
+    /// Per function id: 1 while its calls go through enterFunction (bound, or watched while the library builds),
+    /// with the fast-call flags it had before.
+    var routed: List<Int> = [];
+    var savedFast: List<Int> = [];
+    var savedPlan: List<Int> = [];
+    var failures: List<Int> = [];
+    /// The stack kinds the entry takes, from paramStart[function id]: 1 Bool, 2 Int, 3 Float.
+    var paramStart: List<Int> = [];
+    var paramKinds: List<Int> = [];
+    /// The kind the result is written back as: 0 null (Void), 1 Bool, 2 Int, 3 Float.
+    var returnKind: List<Int> = [];
+    var ints: List<Int> = [];
+    var floats: List<Float> = [];
+    /// The folder of this module's library, and the build running for it (0: none).
+    var folder: String = "";
+    var process: Int = 0;
+    var countdown: Int = 0;
+    var verbose: Bool = false;
+
+    init(vm: FletVirtualMachine) {
+        this.vm = vm;
+        Int count = vm.module.functions.length;
+        for (id in 0..count) {
+            this.entryOf.add(-1);
+            this.routed.add(0);
+            this.savedFast.add(0);
+            this.savedPlan.add(0);
+            this.failures.add(0);
+            this.paramStart.add(0);
+            this.returnKind.add(0);
+        }
+        for (k in 0..16) {
+            this.ints.add(0);
+            this.floats.add(0.0);
+        }
+        String? flag = environmentVariable("FLETVM_TIER_VERBOSE");
+        this.verbose = flag != null && flag.length > 0 && flag != "0";
+    }
+
+    fun tryCall(vm: FletVirtualMachine, functionId: Int, basePointer: Int, argumentCount: Int): Bool {
+        if (functionId >= this.entryOf.length || vm.instructionBudget >= 0) {
+            return false;
+        }
+        Int entry = this.entryOf[functionId];
+        if (entry < 0) {
+            if (this.process != 0) {
+                this.countdown -= 1;
+                if (this.countdown <= 0) {
+                    this.countdown = 1024; // calls between two looks at the build
+                    this.poll();
+                }
+                entry = this.entryOf[functionId];
+            }
+            if (entry < 0) {
+                return false;
+            }
+        }
+        Pointer? library = this.library;
+        if (library == null || argumentCount > 16) {
+            return false;
+        }
+        if (argumentCount == 0) {
+            vm.ensureStackLength(basePointer + 1);
+        }
+        Int start = this.paramStart[functionId];
+        List<Int> stackKinds = vm.stackKinds;
+        List<Int> ints = this.ints;
+        List<Float> floats = this.floats;
+        for (k in 0..argumentCount) {
+            Int slot = basePointer + k;
+            Int kind = stackKinds[slot];
+            if (kind != this.paramKinds[start + k]) {
+                return false;
+            }
+            if (kind == 3) {
+                floats[k] = vm.stackFloats[slot];
+            } else {
+                ints[k] = vm.stackInts[slot];
+            }
+        }
+        Int status = fletvm_tier_call(library, entry, ref ints, ref floats);
+        if (status != 0) {
+            this.failures[functionId] += 1;
+            if (this.failures[functionId] >= 8) {
+                this.entryOf[functionId] = -1;
+                this.release(functionId);
+            }
+            return false;
+        }
+        Int result = this.returnKind[functionId];
+        stackKinds[basePointer] = result;
+        if (result == 3) {
+            vm.stackFloats[basePointer] = floats[0];
+        } else if (result != 0) {
+            vm.stackInts[basePointer] = ints[0];
+        }
+        // The arguments were scalars: no slot above the result holds a reference to clear.
+        var slot = basePointer + 1;
+        Int end = basePointer + argumentCount;
+        while (slot < end) {
+            stackKinds[slot] = 0;
+            slot += 1;
+        }
+        vm.stackPointer = basePointer + 1;
+        return true;
+    }
+
+    /// Makes calls of `functionId` reach enterFunction, where tryCall is asked: the fast paths skip it.
+    fun route(functionId: Int) {
+        if (this.routed[functionId] == 1) {
+            return;
+        }
+        this.routed[functionId] = 1;
+        this.savedFast[functionId] = this.vm.funcFastFlags[functionId];
+        this.savedPlan[functionId] = this.vm.funcPlanCalls[functionId];
+        this.vm.funcFastFlags[functionId] = 0;
+        this.vm.funcPlanCalls[functionId] = 0;
+    }
+
+    /// Gives `functionId` its fast paths back.
+    fun release(functionId: Int) {
+        if (this.routed[functionId] == 0) {
+            return;
+        }
+        this.routed[functionId] = 0;
+        this.vm.funcFastFlags[functionId] = this.savedFast[functionId];
+        this.vm.funcPlanCalls[functionId] = this.savedPlan[functionId];
+    }
+
+    /// Routes the functions a library could hold while it builds: top-level functions of Int, Float and Bool.
+    fun watch() {
+        BytecodeModule module = this.vm.module;
+        for (id in 0..module.functions.length) {
+            if (this.entryOf[id] < 0 && couldLeave(module, id)) {
+                this.route(id);
+            }
+        }
+    }
+
+    /// Ends the watch: functions the library did not take get their fast paths back.
+    fun unwatch() {
+        for (id in 0..this.entryOf.length) {
+            if (this.entryOf[id] < 0) {
+                this.release(id);
+            }
+        }
+    }
+
+    /// Looks at the background build: when it has finished, loads what it left and ends the watch.
+    fun poll() {
+        if (this.process == 0) {
+            return;
+        }
+        Int code = fletvm_tier_poll(this.process);
+        if (code < 0) {
+            return;
+        }
+        this.process = 0;
+        if (code == 0) {
+            this.load();
+        } else if (this.verbose) {
+            print("#fletvm-tier build failed (exit ${code}), see ${this.folder}/tier.log");
+        }
+        this.unwatch();
+    }
+
+    /// Loads `folder`/tier.txt and its library, and binds every entry that matches this module.
+    fun load(): Bool {
+        List<UInt8>? manifest = readAllBytes("${this.folder}/tier.txt");
+        if (manifest == null) {
+            return false;
+        }
+        List<List<String>> lines = manifestLines(manifest);
+        if (lines.length == 0 || lines[0].length < 2 || lines[0][0] != "fletvm-tier" || lines[0][1] != "2") {
+            return false;
+        }
+        Bool any = false;
+        for (line in lines) {
+            if (line.length == 5 && line[0] == "entry") {
+                any = true;
+            }
+        }
+        if (!any) {
+            if (this.verbose) {
+                print("#fletvm-tier no function leaves the machine");
+            }
+            return true;
+        }
+        String? path = libraryPath(this.folder);
+        if (path == null) {
+            return false;
+        }
+        Pointer? library = fletvm_tier_open(path);
+        if (library == null) {
+            return false;
+        }
+        Int count = fletvm_tier_count(library);
+        this.library = library;
+        BytecodeModule module = this.vm.module;
+        var bound = 0;
+        for (line in lines) {
+            if (line.length != 5 || line[0] != "entry") {
+                continue;
+            }
+            Int index = digits(line[1]);
+            Int id = digits(line[2]);
+            if (index < 0 || index >= count || id < 0 || id >= module.functions.length || module.functions[id].name != line[4]) {
+                continue;
+            }
+            if (this.bind(id, index, line[3])) {
+                bound += 1;
+            }
+        }
+        if (this.verbose) {
+            print("#fletvm-tier ${bound} function(s) native from ${this.folder}");
+        }
+        return true;
+    }
+
+    /// Binds function `id` to entry `index`, whose signature is `kinds` (II>I: two Ints to an Int; V: Void).
+    fun bind(id: Int, index: Int, kinds: String): Bool {
+        List<UInt8> codes = toUtf8(kinds);
+        Int parameterCount = this.vm.module.functions[id].parameters.length;
+        if (codes.length != parameterCount + 2 || codes[parameterCount] != 62) {
+            return false;
+        }
+        this.paramStart[id] = this.paramKinds.length;
+        for (k in 0..parameterCount) {
+            Int kind = kindOf(Int(codes[k]));
+            if (kind <= 0) {
+                return false;
+            }
+            this.paramKinds.add(kind);
+        }
+        Int result = kindOf(Int(codes[parameterCount + 1]));
+        if (result < 0) {
+            return false;
+        }
+        this.returnKind[id] = result;
+        this.entryOf[id] = index;
+        this.route(id);
+        return true;
+    }
+}
+
+/// Sets up `vm`'s native tier for the module whose bytes are `bytes` (FLETVM_TIER): null when nothing may leave.
+export fun prepareNativeTier(vm: FletVirtualMachine, bytes: List<UInt8>): FletNativeTier? {
+    String mode = environmentVariable("FLETVM_TIER") ?? "auto";
+    if (mode == "off" || mode == "0") {
+        return null;
+    }
+    var shim = 0;
+    try {
+        shim = fletvm_tier_version();
+    } catch (error: Error) {
+        // FletVm on a host without its shim (the C# machine, the IL tier): no native tier.
+        return null;
+    }
+    if (shim != 1) {
+        return null;
+    }
+    BytecodeModule module = vm.module;
+    var candidates = 0;
+    for (id in 0..module.functions.length) {
+        if (couldLeave(module, id)) {
+            candidates += 1;
+        }
+    }
+    if (candidates == 0) {
+        return null;
+    }
+    String? root = cacheRoot();
+    if (root == null) {
+        return null;
+    }
+    FletNativeTier tier = FletNativeTier(vm);
+    tier.folder = "${root}/fletvm-${cacheKey(bytes)}";
+    if (fileExists("${tier.folder}/tier.txt")) {
+        if (!tier.load()) {
+            return null;
+        }
+        vm.callRedirect = tier;
+        return tier;
+    }
+    if (fileExists("${tier.folder}/tier.failed")) {
+        if (tier.verbose) {
+            print("#fletvm-tier refused earlier, see ${tier.folder}/tier.failed");
+        }
+        return null;
+    }
+    if (fletvm_tier_make_folder(tier.folder) != 0) {
+        return null;
+    }
+    String input = "${tier.folder}/module.fletbc";
+    if (!fileExists(input) && !writeAllBytes(input, bytes)) {
+        return null;
+    }
+    String frog = environmentVariable("FLETVM_FROG") ?? "frog";
+    String command = "${frog} tier \"${input}\" -o \"${tier.folder}\"";
+    Int process = fletvm_tier_start(command, "${tier.folder}/tier.log");
+    if (process == 0) {
+        if (tier.verbose) {
+            print("#fletvm-tier could not start: ${command}");
+        }
+        return null;
+    }
+    if (mode == "eager") {
+        if (fletvm_tier_wait(process) != 0 || !tier.load()) {
+            if (tier.verbose) {
+                print("#fletvm-tier build failed, see ${tier.folder}/tier.log");
+            }
+            return null;
+        }
+        vm.callRedirect = tier;
+        return tier;
+    }
+    tier.process = process;
+    tier.countdown = 1024;
+    tier.watch();
+    vm.callRedirect = tier;
+    return tier;
+}
+
+/// Whether function `id` could be in a library: a top-level function whose parameters and result are Int, Float or
+/// Bool (and Void for the result), capturing nothing from outside. FletTierEligibility.cs decides; this only narrows the watch.
+fun couldLeave(module: BytecodeModule, id: Int): Bool {
+    FletFunction function = module.functions[id];
+    if (function.captures.length != 0 || function.entryPoint < 0) {
+        return false;
+    }
+    for (code in toUtf8(function.name)) {
+        if (code == 36 || code == 46) {
+            return false;
+        }
+    }
+    for (k in 0..function.parameters.length) {
+        FletParameterInfo parameter = function.parameters[k];
+        if (parameter.isReference || !scalarName(parameter.typeName, false)) {
+            return false;
+        }
+    }
+    return scalarName(function.returnTypeName, true);
+}
+
+fun scalarName(name: String?, voidAllowed: Bool): Bool {
+    if (name == null) {
+        return false;
+    }
+    return name == "Int" || name == "Float" || name == "Bool" || (voidAllowed && name == "Void");
+}
+
+/// The stack kind of a manifest letter: I Int 2, F Float 3, B Bool 1, V Void 0; -1 for anything else.
+fun kindOf(code: Int): Int {
+    if (code == 73) {
+        return 2;
+    }
+    if (code == 70) {
+        return 3;
+    }
+    if (code == 66) {
+        return 1;
+    }
+    if (code == 86) {
+        return 0;
+    }
+    return -1;
+}
+
+/// The words of each line of a manifest, split on spaces; a name is the rest of its line.
+fun manifestLines(bytes: List<UInt8>): List<List<String>> {
+    List<List<String>> lines = [];
+    List<String> words = [];
+    List<UInt8> word = [];
+    for (b in bytes) {
+        Int code = Int(b);
+        if (code == 13) {
+            continue;
+        }
+        if (code == 10) {
+            if (word.length > 0) {
+                words.add(fromUtf8(word));
+                word.clear();
+            }
+            lines.add(words);
+            List<String> fresh = [];
+            words = fresh;
+            continue;
+        }
+        // An entry line has four words before its name, which may hold anything but a line break.
+        if (code == 32 && !(words.length >= 4 && words[0] == "entry")) {
+            if (word.length > 0) {
+                words.add(fromUtf8(word));
+                word.clear();
+            }
+            continue;
+        }
+        word.add(b);
+    }
+    if (word.length > 0) {
+        words.add(fromUtf8(word));
+    }
+    if (words.length > 0) {
+        lines.add(words);
+    }
+    return lines;
+}
+
+/// The value of a run of decimal digits, or -1 when `text` is not one.
+fun digits(text: String): Int {
+    List<UInt8> codes = toUtf8(text);
+    if (codes.length == 0 || codes.length > 18) {
+        return -1;
+    }
+    var value = 0;
+    for (b in codes) {
+        Int code = Int(b);
+        if (code < 48 || code > 57) {
+            return -1;
+        }
+        value = value * 10 + code - 48;
+    }
+    return value;
+}
+
+/// Where libraries are cached: FLETVM_TIER_CACHE, else $FROG_HOME/cache/native-tier, else ~/.frog/cache/native-tier.
+fun cacheRoot(): String? {
+    String? explicit = environmentVariable("FLETVM_TIER_CACHE");
+    if (explicit != null && explicit.length > 0) {
+        return explicit;
+    }
+    String? frogHome = environmentVariable("FROG_HOME");
+    if (frogHome != null && frogHome.length > 0) {
+        return "${frogHome}/cache/native-tier";
+    }
+    String? home = environmentVariable("HOME");
+    if (home == null || home.length == 0) {
+        home = environmentVariable("USERPROFILE");
+    }
+    if (home == null || home.length == 0) {
+        return null;
+    }
+    return "${home}/.frog/cache/native-tier";
+}
+
+/// The cache key of a module: the ABI, the length of its bytes and two polynomial hashes of them, each kept below
+/// 2^32 (Froglet has no bitwise operators, and no product overflows an Int).
+fun cacheKey(bytes: List<UInt8>): String {
+    var first = 0;
+    var second = 0;
+    for (b in bytes) {
+        Int code = Int(b);
+        first = (first * 131 + code + 1) % 4294967291;
+        second = (second * 257 + code + 7) % 4294967279;
+    }
+    return "2-${bytes.length}-${hex8(first)}${hex8(second)}";
+}
+
+/// `value` (0 to 2^32 - 1) as eight lowercase hexadecimal digits.
+fun hex8(value: Int): String {
+    List<UInt8> letters = toUtf8("0123456789abcdef");
+    List<UInt8> reversed = [];
+    var rest = value;
+    for (k in 0..8) {
+        reversed.add(letters[rest % 16]);
+        rest = rest / 16;
+    }
+    List<UInt8> out = [];
+    var index = 7;
+    while (index >= 0) {
+        out.add(reversed[index]);
+        index -= 1;
+    }
+    return fromUtf8(out);
+}
+
+/// The library `frog tier` left in `folder`: tier.dll, tier.so or tier.dylib (FletModuleTier.LibraryFileName).
+fun libraryPath(folder: String): String? {
+    for (extension in [".dll", ".so", ".dylib"]) {
+        String path = "${folder}/tier${extension}";
+        if (fileExists(path)) {
+            return path;
+        }
+    }
+    return null;
+}

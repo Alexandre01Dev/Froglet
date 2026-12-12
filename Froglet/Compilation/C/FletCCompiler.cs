@@ -283,6 +283,54 @@ public sealed class FletCCompiler
         return EmitUnit(typedFunctions, rootFunctionId, program: false);
     }
 
+    /// <summary>
+    /// Emits one translation unit for several functions and everything they call: the native tier of a whole module,
+    /// which a host that is not .NET (FletVm, Docs/froglet/tiered-loading.md) loads as one library. The first root is
+    /// the unit's entry point; every other function has internal linkage, so the code that calls the roots is appended
+    /// to the same unit. A root's C name is <see cref="FunctionCName"/>.
+    /// </summary>
+    internal FletCCompilationResult CompileFunctions(IReadOnlyList<int> rootFunctionIds)
+    {
+        if (rootFunctionIds.Count == 0)
+            return FletCCompilationResult.Unsupported(new FletCFallbackReason("FLETC1507", "No Froglet function to emit."));
+        HashSet<int> reachable = [];
+        foreach (int rootFunctionId in rootFunctionIds)
+        {
+            if ((uint)rootFunctionId >= (uint)_module.Functions.Count)
+            {
+                return FletCCompilationResult.Unsupported(new FletCFallbackReason(
+                    "FLETC1507", $"Froglet function id {rootFunctionId} is outside the module."));
+            }
+            reachable.UnionWith(_loweredModule.CollectReachableFunctionIds(rootFunctionId));
+        }
+        if (RefuseWorkers(reachable, topLevel: false) is { } workers)
+            return FletCCompilationResult.Unsupported(workers);
+        TypedBytecodeLowerer lowerer = new(_loweredModule, _host, typedMaps: true, typedCells: true);
+        Dictionary<int, TypedFunction> typedFunctions = [];
+        foreach (int functionId in reachable.Order())
+        {
+            if (!lowerer.TryLower(_module.Functions[functionId], out TypedFunction? typed,
+                    out FletIlFallbackReason? reason))
+            {
+                return FletCCompilationResult.Unsupported(
+                    FletCFallbackReason.LoweringRefused(reason!.ToString()) with { FunctionName = reason.FunctionName });
+            }
+            typedFunctions.Add(functionId, typed!);
+        }
+
+        return EmitUnit(typedFunctions, rootFunctionIds[0], program: false);
+    }
+
+    /// <summary>The C name the unit gives the function with this id.</summary>
+    /// <summary>The functions a unit rooted at <paramref name="rootFunctionId"/> holds: the root and all it reaches.</summary>
+    internal IReadOnlySet<int> ReachableFunctionIds(int rootFunctionId) =>
+        _loweredModule.CollectReachableFunctionIds(rootFunctionId);
+
+    /// <summary>A native function's name as "module.name", or null when the host has none of that id.</summary>
+    internal string? NativeFunctionQualifiedName(int id) => NativeFunctionName(id);
+
+    internal string FunctionCName(int functionId) => CTypeNames.FunctionName(_module.Functions[functionId].Name, functionId);
+
     /// <summary>The event the virtual machine raises with an unhandled failure.</summary>
     internal const string RuntimeErrorEvent = "runtime.error";
 

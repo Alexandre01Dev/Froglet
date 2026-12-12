@@ -32,6 +32,14 @@ export interface IFletHostModule {
     fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any?
 }
 
+/// A way out of the machine for a call (Docs/froglet/tiered-loading.md, "FletVm's native tier"): enterFunction
+/// asks it before it opens a frame. tryCall runs function `functionId` on its `argumentCount` arguments, which start
+/// at stack slot `basePointer`, and returns true with the result in that slot and the stack pointer just above it; or
+/// returns false, having changed nothing, and the machine runs the call itself. Host/NativeTier.flet is one.
+export interface FletCallRedirect {
+    fun tryCall(vm: FletVirtualMachine, functionId: Int, basePointer: Int, argumentCount: Int): Bool
+}
+
 /// FletExecutionResult.
 export class FletExecutionResult {
     var isSuccess: Bool;
@@ -274,6 +282,8 @@ export class FletVirtualMachine {
     var liveTimerCount: Int = 0;
     var continuationFailures: List<FletRuntimeError> = [];
     var instructionBudget: Int;
+    /// Asked by enterFunction before a call with a return point opens a frame (FletCallRedirect); null: none.
+    var callRedirect: FletCallRedirect? = null;
     var inSettle: Bool = false;
     var fastOp: List<Int> = [];
     var fastA: List<Int> = [];
@@ -2536,10 +2546,17 @@ export class FletVirtualMachine {
                             sp = this.stackPointer;
                             executed = this.executedInstructionCount;
                             if (error == null) {
-                                fc = this.frameCount - 1;
-                                base = frameBases[fc];
-                                curLocalCount = frameLocalCounts[fc];
-                                hasCells = frameHasCells[fc];
+                                if (this.frameCount > 0) {
+                                    fc = this.frameCount - 1;
+                                    base = frameBases[fc];
+                                    curLocalCount = frameLocalCounts[fc];
+                                    hasCells = frameHasCells[fc];
+                                } else {
+                                    // A call from the top level that a FletCallRedirect ran opened no frame.
+                                    base = 0;
+                                    curLocalCount = 0;
+                                    hasCells = 0;
+                                }
                                 next = this.entryPoint;
                             }
                         }
@@ -2607,10 +2624,17 @@ export class FletVirtualMachine {
                             sp = this.stackPointer;
                             executed = this.executedInstructionCount;
                             if (error == null) {
-                                fc = this.frameCount - 1;
-                                base = frameBases[fc];
-                                curLocalCount = frameLocalCounts[fc];
-                                hasCells = frameHasCells[fc];
+                                if (this.frameCount > 0) {
+                                    fc = this.frameCount - 1;
+                                    base = frameBases[fc];
+                                    curLocalCount = frameLocalCounts[fc];
+                                    hasCells = frameHasCells[fc];
+                                } else {
+                                    // A call from the top level that a FletCallRedirect ran opened no frame.
+                                    base = 0;
+                                    curLocalCount = 0;
+                                    hasCells = 0;
+                                }
                                 next = this.entryPoint;
                             }
                         }
@@ -3110,10 +3134,17 @@ export class FletVirtualMachine {
                     sp = this.stackPointer;
                     executed = this.executedInstructionCount;
                     if (error == null) {
-                        fc = this.frameCount - 1;
-                        base = frameBases[fc];
-                        curLocalCount = frameLocalCounts[fc];
-                        hasCells = frameHasCells[fc];
+                        if (this.frameCount > 0) {
+                            fc = this.frameCount - 1;
+                            base = frameBases[fc];
+                            curLocalCount = frameLocalCounts[fc];
+                            hasCells = frameHasCells[fc];
+                        } else {
+                            // A call from the top level that a FletCallRedirect ran opened no frame.
+                            base = 0;
+                            curLocalCount = 0;
+                            hasCells = 0;
+                        }
                         next = this.entryPoint;
                     }
                 }
@@ -3549,6 +3580,11 @@ export class FletVirtualMachine {
             return this.error("FLET9010", "Function call requires more arguments than the stack contains.");
         }
         Int basePointer = this.stackPointer - argumentCount;
+        FletCallRedirect? redirect = this.callRedirect;
+        if (redirect != null && returnInstructionPointer >= 0 && redirect.tryCall(this, functionId, basePointer, argumentCount)) {
+            this.entryPoint = returnInstructionPointer + 1;
+            return null;
+        }
         for (index in 0..parameterCount) {
             FletParameterInfo parameter = function.parameters[index];
             var argument = this.readSlot(basePointer + index);

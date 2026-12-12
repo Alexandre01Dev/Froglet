@@ -277,7 +277,7 @@ internal static class FletNativeTier
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())))[..32].ToLowerInvariant();
     }
 
-    private static bool IsMinGw(string compiler)
+    internal static bool IsMinGw(string compiler)
     {
         try
         {
@@ -292,7 +292,7 @@ internal static class FletNativeTier
         }
     }
 
-    private static void TryDelete(string path)
+    internal static void TryDelete(string path)
     {
         try
         {
@@ -304,7 +304,7 @@ internal static class FletNativeTier
         }
     }
 
-    private static (int ExitCode, string Output, string Error) Run(string file, string[] arguments, string directory)
+    internal static (int ExitCode, string Output, string Error) Run(string file, string[] arguments, string directory)
     {
         FletMsvcEnvironment.Ensure();
         ProcessStartInfo info = new(file)

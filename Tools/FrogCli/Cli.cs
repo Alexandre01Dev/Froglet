@@ -113,6 +113,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "logout" => Logout(),
             "bind" => await Bind(),
             "lower" => Lower(),
+            "tier" => Tier(),
             "tool" => await Tool(),
             "x" => await X(),
             _ => throw new CliUsageException(SuggestCommand(command))
@@ -130,7 +131,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     [
         "new", "init", "config", "extension", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
         "search", "info", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "api", "bundled", "key", "yank", "setup", "doctor",
-        "help", "lower", "tool", "x"
+        "help", "lower", "tier", "tool", "x"
     ];
 
     public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project" or "ext";

@@ -18,6 +18,17 @@ export fun runFile(path: String): Int {
 
 /// Like runFile, but stops with FLET5001 if execution exceeds `budget` instructions (-1 for unlimited).
 export fun runFileWithBudget(path: String, budget: Int): Int {
+    return runFileWithSetup(path, budget, null);
+}
+
+/// What a runner does to a machine after it loads a module and before it runs it: main.flet gives the machine its
+/// native tier (Host/NativeTier.flet), which the parity test's driver, on the C# machine and the IL tier, leaves out.
+export interface FletVmSetup {
+    fun prepare(vm: FletVirtualMachine, bytes: List<UInt8>)
+}
+
+/// runFileWithBudget, with `setup` (when not null) given the machine before it runs.
+export fun runFileWithSetup(path: String, budget: Int, setup: FletVmSetup?): Int {
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         print("Cannot read ${path}.");
@@ -34,6 +45,9 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
         return 1;
     }
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    if (setup != null) {
+        setup.prepare(vm, bytes);
+    }
     FletExecutionResult result = vm.executeWithBudget(budget);
     FletRuntimeError? failure = result.error;
     if (!result.isSuccess && failure != null) {
@@ -47,6 +61,11 @@ export fun runFileWithBudget(path: String, budget: Int): Int {
 /// machine and prints `#fletvm-time <milliseconds>` after each execution, timing the execution alone as
 /// FletVmSpeedBenchTests times the C# machine. What the program prints is printed too.
 export fun runFileTimed(path: String, repeat: Int): Int {
+    return runFileTimedWithSetup(path, repeat, null);
+}
+
+/// runFileTimed, with `setup` (when not null) given the machine before its first execution.
+export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?): Int {
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         print("Cannot read ${path}.");
@@ -54,6 +73,9 @@ export fun runFileTimed(path: String, repeat: Int): Int {
     }
     BytecodeModule module = readBytecode(bytes);
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    if (setup != null) {
+        setup.prepare(vm, bytes);
+    }
     String? stats = environmentVariable("FLETVM_OPSTATS");
     Bool countOps = stats != null && stats.length > 0;
     if (countOps) {

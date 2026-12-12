@@ -180,6 +180,10 @@ public sealed class FrogNativeBuilder(FrogNativeBuildOptions options) : IFrogNat
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(staging);
+        // A compiler that targets MSVC finds no header outside a Developer Command Prompt: frog sets the variables
+        // vcvars64.bat gives, as it does before compiling a program (nothing elsewhere or when they are set).
+        if (request.Source.Kind != FletNativeSourceKind.Cargo)
+            Froglet.Tiering.FletMsvcEnvironment.Ensure();
         return request.Source.Kind == FletNativeSourceKind.Cargo
             ? await BuildCargoAsync(request, plan, staging, cancellationToken).ConfigureAwait(false)
             : await BuildCompiledAsync(request, plan, staging, cancellationToken).ConfigureAwait(false);
