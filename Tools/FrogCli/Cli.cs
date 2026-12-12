@@ -114,7 +114,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "bind" => await Bind(),
             "lower" => Lower(),
             "tier" => Tier(),
-            "tool" => await Tool(),
+            // `frog tools …` reads as people say it (`frog tools install hyla`).
+            "tool" or "tools" => await Tool(),
             "x" => await X(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
@@ -134,7 +135,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         "help", "lower", "tier", "tool", "x"
     ];
 
-    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project" or "ext";
+    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format" or "project" or "ext" or "tools";
 
     /// <summary>
     /// <c>frog fmt</c> has a name but no formatter yet: Froglet has none, not even in the language server,
