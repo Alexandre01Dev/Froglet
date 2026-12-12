@@ -680,8 +680,8 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CopyValue)));
                 EmitConversion(il, IlValueType.Dynamic, state.Stack[^1]);
                 break;
-            // Error("CODE", "message") of typed Strings: one call, so a function that only throws such an error now and
-            // then stays small enough for the JIT to inline into its caller, which saves the throw a frame to unwind.
+            // Error("CODE", "message") of typed Strings: one call rather than an array built in place, which keeps the
+            // throw block of the function small.
             case FletOpCode.CreateError when instruction.Operand == 2 && state.Stack[^2].IsString && state.Stack[^1].IsString:
                 il.Emit(OpCodes.Call, StandardOperation(nameof(IlStandardOperations.CreateStringError)));
                 break;
