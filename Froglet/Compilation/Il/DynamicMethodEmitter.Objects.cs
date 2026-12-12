@@ -822,8 +822,7 @@ internal sealed partial class DynamicMethodEmitter
         il.Emit(OpCodes.Ldloc, reference);
         il.Emit(OpCodes.Isinst, layout.Variants[instruction.Operand2].Type);
         il.Emit(OpCodes.Brtrue, yes);
-        il.Emit(OpCodes.Ldloc, reference);
-        il.Emit(OpCodes.Isinst, layout.BaseType);
+        EmitIsEnumLayout(il, reference, layout, instruction.Operand2);
         il.Emit(OpCodes.Brtrue, no);
         il.Emit(OpCodes.Ldloc, value);
         il.Emit(OpCodes.Ldsfld, contextField);
@@ -980,14 +979,48 @@ internal sealed partial class DynamicMethodEmitter
             return false;
         }
         LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(object));
         il.Emit(OpCodes.Dup);
         il.Emit(OpCodes.Stloc, value);
         il.Emit(OpCodes.Ldloca, value);
         il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
-        il.Emit(OpCodes.Isinst, layout.BaseType);
-        il.Emit(OpCodes.Ldnull);
-        il.Emit(OpCodes.Cgt_Un);
+        il.Emit(OpCodes.Stloc, reference);
+        EmitIsEnumLayout(il, reference, layout, -1);
         return true;
+    }
+
+    private const int MaximumInlineVariantTests = 8;
+
+    /// <summary>
+    /// Pushes whether <paramref name="reference"/> is a value of one of the enum's generated classes, the variant
+    /// <paramref name="skippedVariant"/> aside (the caller tested it already). The variant classes are sealed, so
+    /// each test is one method table comparison, where a test against their abstract base is a helper call.
+    /// </summary>
+    private static void EmitIsEnumLayout(ILGenerator il, LocalBuilder reference, IlEnumLayout layout, int skippedVariant)
+    {
+        if (layout.Variants.Length > MaximumInlineVariantTests)
+        {
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, layout.BaseType);
+            il.Emit(OpCodes.Ldnull);
+            il.Emit(OpCodes.Cgt_Un);
+            return;
+        }
+        Label found = il.DefineLabel();
+        Label done = il.DefineLabel();
+        foreach (IlEnumVariantLayout variant in layout.Variants)
+        {
+            if (variant.Index == skippedVariant)
+                continue;
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, variant.Type);
+            il.Emit(OpCodes.Brtrue, found);
+        }
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(found);
+        il.Emit(OpCodes.Ldc_I4_1);
+        il.MarkLabel(done);
     }
 
     private readonly Dictionary<NativeMemberDescriptor, FieldBuilder> _memberFields = [];

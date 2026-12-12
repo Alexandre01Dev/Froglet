@@ -1141,6 +1141,27 @@ public sealed class IlTypedRepresentationTests
         print(str(Box.Full(pick(true))));
         print(str(Box.Full(pick(false))));
         """, "FLET2005")]
+    [InlineData("""
+        enum Shape { Circle(Int), Rect(Int, Int), Empty }
+        enum Other { Circle(Int), Empty }
+        fun area(shape: Shape): Int {
+            return match (shape) {
+                Shape.Circle(radius) => radius,
+                Shape.Rect(width, height) => width * height,
+                Shape.Empty => 0
+            };
+        }
+        fun pick(index: Int): Any {
+            if (index == 0) { return Shape.Rect(2, 3); }
+            if (index == 1) { return Shape.Empty; }
+            return Other.Circle(5);
+        }
+        Shape first = pick(0);
+        Shape second = pick(1);
+        print(str(area(first) + area(second)));
+        Shape third = pick(2);
+        print(str(area(third)));
+        """, "FLET2005")]
     public void SumTypeContracts_FailLikeTheVm(string source, string code)
     {
         (_, string? vmCode) = RunVm(source);
