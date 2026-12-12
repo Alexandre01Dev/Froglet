@@ -755,7 +755,7 @@ natives".
 | `frog config [list\|get\|set\|unset\|add\|remove\|apply\|schema]` | Reads and changes a project's settings afterwards, advanced ones included, through the same model as `frog new`: your comments and layout stay. Without a verb in a terminal, a menu. `frog project` is the same command. See [PROJECTS.md](PROJECTS.md). |
 | `frog init [folder] [--template …]` | Makes a project of the current (or named) folder: one that already holds `.flet` files only gains a manifest and a `.gitignore`; an empty one gets the whole template. |
 | `frog check [file.flet…]` | Compiles without running: the project's entry points (the file `frog run` starts, `<name>.flet`, every test file) and all they import, or the files given. Prints each diagnostic with its source line. |
-| `frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]` | What the files declare, include and use, as the compiler resolves it, for tools that show how a project is linked (pond). Without a file: every `.flet` file of the project and the declarations of its installed packages. Nothing is installed, written or run. See [Facts for tools](#facts-for-tools). |
+| `frog facts [file.flet…] [--json] [--no-packages] [--syntax-only]` | What the files declare, include and use, as the compiler resolves it, for tools that show how a project is linked (pond). Without a file: every `.flet` and `.fletx` file of the project and the declarations of its installed packages. Nothing is installed, written or run. See [Facts for tools](#facts-for-tools). |
 | `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
 | `frog trace [app] [--list]` | Prints the `resume.md` of the newest black box report the engine wrote (a slow frame, a crash, Ctrl+Alt+F12, `trace.report`), or of an app's newest; `--list` shows the five newest, name and time. Reads `FROG_TRACE_DIR`, else the engine's own folder (`%LOCALAPPDATA%\FrogEngine\traces`, `~/Library/Logs/FrogEngine/traces`, `$XDG_STATE_HOME` or `~/.local/state/FrogEngine/traces`); only folders holding `.frog-trace-report` count. |
@@ -879,8 +879,15 @@ fun run(): Int {
 - **Uses**: `to` is a declaration id, `host:<module.function>` for a host function (`host:std.print`), or
   `method:<name>` for a method call whose receiver is only known at run time. `kind` is `call`, `reference` (a
   function taken as a value), `host` or `method`.
-- **Imports**: `file` is the file an include resolved to (a package's file under `.frog/packages`); `host` is true
-  for a module the host provides (`std.math`).
+- **Imports**: `file` is the file an include resolved to, found as the compiler finds it: from the manifest's
+  `sources` folder (`include model.tree` in a project with `sources = "src"` is `src/model/tree.flet`), a component
+  file `.fletx` when there is no `.flet`, the project's own full name (`frogengine.heron.engine.graph` in
+  `frogengine.heron` is `src/heron/engine/graph.flet`), a package's file under `.frog/packages` (under its `sources`
+  folder and its short name); `package` names the package an include resolved to when its folder lies outside the
+  project (a path dependency), which then has no `file`; `host` is true for a module the host provides
+  (`std.math`).
+- **Files**: `.flet` and component files `.fletx`; a file's `module` is its path from the `sources` folder when it
+  lies in it (`src/model/tree.fletx` is `model.tree`), from the project's root otherwise.
 
 The schema is versioned by `$schema`; a field is only ever added. A file that does not compile is not an error: the
 command exits 0, 1 when a file given does not exist, 64 when the files given belong to different projects.

@@ -3,7 +3,9 @@ using System.Text;
 using System.Text.Json;
 using Froglet.Bytecode;
 using Froglet.Compilation;
+using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.ProjectSystem;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -46,7 +48,9 @@ public sealed record FrogFactDeclaration(
 /// <param name="Line">Its line (from 1).</param>
 /// <param name="File">The file it resolved to, relative to the root, or null.</param>
 /// <param name="Host">Whether the host provides it (<c>std.process</c>), not a source file.</param>
-public sealed record FrogFactImport(string Module, string? Alias, int Line, string? File, bool Host);
+/// <param name="Package">The package it resolved to when that package's folder lies outside the root (a path
+/// dependency), whose file then has no relative path; else null.</param>
+public sealed record FrogFactImport(string Module, string? Alias, int Line, string? File, bool Host, string? Package = null);
 
 /// <summary>A use of something by code of the file, as the compiler resolved it.</summary>
 /// <param name="From">The declaration whose code makes the use (<c>file#</c> for top-level code).</param>
@@ -113,18 +117,21 @@ public static class FrogFacts
         Dictionary<string, FrogFactFile> wanted = new(StringComparer.Ordinal);
         List<FrogFactFile> result = [];
         SyntaxCache syntax = new(root);
+        Layout layout = Layout.Of(root);
         foreach (string file in files.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal))
         {
             string? relative = Relative(root, file);
             if (relative is null || !File.Exists(file))
                 continue;
             byte[] bytes = File.ReadAllBytes(file);
-            FileSyntax parsed = syntax.Get(file, Encoding.UTF8.GetString(bytes))!;
+            // As File.ReadAllText reads it, which the compiler does: without the UTF-8 byte order mark.
+            int start = bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0;
+            FileSyntax parsed = syntax.Get(file, Encoding.UTF8.GetString(bytes, start, bytes.Length - start))!;
             FrogFactFile facts = new()
             {
                 Path = relative,
                 Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
-                Module = ModuleName(relative),
+                Module = ModuleName(root, relative, layout.SourceRoot),
                 Package = PackageOf(relative),
                 Doc = parsed.ModuleDoc,
             };
@@ -164,7 +171,7 @@ public static class FrogFacts
         {
             string full = Path.Combine(root, facts.Path);
             foreach (FrogFactImport import in syntax.Get(full)!.Imports)
-                facts.Imports.Add(Resolve(import, root, facts, hostFor, syntax));
+                facts.Imports.Add(Resolve(import, root, facts, hostFor, layout));
         }
         return result;
     }
@@ -220,6 +227,7 @@ public static class FrogFacts
                 Optional(writer, "alias", import.Alias);
                 writer.WriteNumber("line", import.Line);
                 Optional(writer, "file", import.File);
+                Optional(writer, "package", import.Package);
                 writer.WriteBoolean("host", import.Host);
                 writer.WriteEndObject();
             }
@@ -357,7 +365,67 @@ public static class FrogFacts
 
     // ───────────────────────────── includes ─────────────────────────────
 
-    private static FrogFactImport Resolve(FrogFactImport import, string root, FrogFactFile from, Func<string, FletHost> hostFor, SyntaxCache syntax)
+    /// <summary>
+    /// Where a project's dotted includes resolve from, as the compiler reads them (SourceModuleGraph): the manifest's
+    /// <c>sources</c> folder, else the root (FROGLET_SPEC.md §15.1.3); the project's own package name, which its files
+    /// may include themselves by; the packages it depends on, path dependencies included.
+    /// </summary>
+    private sealed class Layout
+    {
+        public required string SourceRoot { get; init; }
+
+        public string? PackageName { get; init; }
+
+        public FletInstalledPackageSet Packages { get; init; } = FletInstalledPackageSet.Empty;
+
+        public static Layout Of(string root)
+        {
+            if (!FletProjectManifest.ExistsIn(root))
+                return new Layout { SourceRoot = root };
+            string path = FletProjectManifest.PathIn(root);
+            FletProjectManifestResult read;
+            try
+            {
+                read = FletProjectManifest.ParsePackageManifest(File.ReadAllText(path), path);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return new Layout { SourceRoot = root };
+            }
+            if (read.Manifest is not { } manifest)
+                return new Layout { SourceRoot = root };
+            FletInstalledPackageSet? packages = null;
+            try
+            {
+                packages = FletInstalledPackageSet.Load(manifest, new DiagnosticBag());
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // The packages are not installed, or the lock cannot be read: they resolve to nothing, as before.
+            }
+            return new Layout
+            {
+                SourceRoot = manifest.FullPathOf(manifest.SourcesFolder) ?? root,
+                PackageName = manifest.Package.Name,
+                Packages = packages ?? FletInstalledPackageSet.Empty,
+            };
+        }
+    }
+
+    /// <summary>The file of the module at <paramref name="stem"/> (a path without extension): <c>stem.flet</c>, else the
+    /// component file <c>stem.fletx</c>, as the compiler prefers them; null when neither exists.</summary>
+    private static string? ModuleFile(string stem)
+    {
+        foreach (string extension in new[] { ".flet", ".fletx" })
+        {
+            string full = Path.GetFullPath(stem + extension);
+            if (File.Exists(full))
+                return full;
+        }
+        return null;
+    }
+
+    private static FrogFactImport Resolve(FrogFactImport import, string root, FrogFactFile from, Func<string, FletHost> hostFor, Layout layout)
     {
         if (import.Module.Length == 0)
             return import;
@@ -370,16 +438,28 @@ public static class FrogFacts
             found = File.Exists(candidate) ? Relative(root, candidate) : null;
             return import with { File = found };
         }
-        string asPath = import.Module.Replace('.', '/') + ".flet";
-        // The project's own module, then a sibling of the file, then a file an installed package holds.
-        foreach (string candidate in new[] { Path.Combine(root, asPath), Path.Combine(fromFolder, asPath) })
+        string[] segments = import.Module.Split('.');
+        string stem = Path.Combine(segments);
+        // The project's own module (from its sources folder, then its root), then a sibling of the file.
+        foreach (string folder in new[] { layout.SourceRoot, root, fromFolder }.Distinct(StringComparer.Ordinal))
         {
-            string full = Path.GetFullPath(candidate);
-            if (File.Exists(full) && Relative(root, full) is { } relative)
+            if (ModuleFile(Path.Combine(folder, stem)) is { } full && Relative(root, full) is { } relative)
                 return import with { File = relative };
         }
+        // The project's own name, owner first: frogengine.heron's files include frogengine.heron.engine.graph.
+        if (FletPackageNaming.IsQualified(layout.PackageName) && segments.Length >= 2 &&
+            layout.PackageName == segments[0] + "." + segments[1] &&
+            ModuleFile(FletInstalledPackageSet.ModuleBasePath(layout.SourceRoot, layout.PackageName!, segments.Skip(2))) is { } own &&
+            Relative(root, own) is { } ownRelative)
+            return import with { File = ownRelative };
         if (PackageFile(root, import.Module) is { } packaged)
             return import with { File = packaged };
+        // A package the project depends on, wherever its folder is (a path dependency may lie outside the root).
+        if (layout.Packages.TryResolveImport(segments, out FletInstalledPackage? package, out int consumed) && package is not null &&
+            ModuleFile(FletInstalledPackageSet.ModuleBasePath(package.SourceDirectory, package.Name, segments.Skip(consumed))) is { } dependency)
+        {
+            return Relative(root, dependency) is { } inside ? import with { File = inside } : import with { Package = package.Name };
+        }
         // Not a file: a module of the host (std.process), or nothing the project has.
         bool host = IsHostModule(hostFor(Path.Combine(root, from.Path)), import.Module);
         return import with { Host = host };
@@ -394,15 +474,24 @@ public static class FrogFacts
         foreach (string folder in Directory.EnumerateDirectories(packages).OrderByDescending(path => path.Length))
         {
             string package = Path.GetFileName(folder);
-            string? inside = module == package ? package.Split('.')[^1] + ".flet"
-                : module.StartsWith(package + ".", StringComparison.Ordinal) ? module[(package.Length + 1)..].Replace('.', '/') + ".flet"
+            string[]? rest = module == package ? []
+                : module.StartsWith(package + ".", StringComparison.Ordinal) ? module[(package.Length + 1)..].Split('.')
                 : null;
-            if (inside is null)
+            if (rest is null)
                 continue;
-            foreach (string candidate in new[] { Path.Combine(folder, inside), Path.Combine(folder, package + ".flet") })
+            // Under its sources folder and its short name (frogengine.ribbit.core.buffer → ribbit/core/buffer.flet),
+            // then as packages were laid out before owners (core/buffer.flet, ribbit.flet).
+            string modules = FrogPackageSources.Folder(folder);
+            string[] stems =
+            [
+                FletInstalledPackageSet.ModuleBasePath(modules, package, rest),
+                rest.Length == 0 ? Path.Combine(folder, package.Split('.')[^1]) : Path.Combine([folder, .. rest]),
+                Path.Combine(folder, package),
+            ];
+            foreach (string stem in stems)
             {
-                if (File.Exists(candidate))
-                    return Relative(root, Path.GetFullPath(candidate));
+                if (ModuleFile(stem) is { } found)
+                    return Relative(root, found);
             }
         }
         return null;
@@ -414,14 +503,32 @@ public static class FrogFacts
     // ───────────────────────────── names and paths ─────────────────────────────
 
     /// <summary>The module name a project file is included by: <c>shop/price.flet</c> → <c>shop.price</c>.</summary>
-    internal static string ModuleName(string relative)
+    internal static string ModuleName(string relative) => ModuleName(null, relative, null);
+
+    /// <summary>
+    /// The module name a file is included by: <c>shop/price.flet</c> → <c>shop.price</c>; under the project's sources
+    /// folder, from it (<c>src/model/tree.fletx</c> → <c>model.tree</c>); in an installed package, from its sources
+    /// folder and its short name (<c>.frog/packages/frogengine.ribbit/ribbit/core/buffer.flet</c> →
+    /// <c>frogengine.ribbit.core.buffer</c>).
+    /// </summary>
+    internal static string ModuleName(string? root, string relative, string? sourceRoot)
     {
-        string path = relative.EndsWith(".flet", StringComparison.Ordinal) ? relative[..^5] : relative;
+        string path = relative.EndsWith(".fletx", StringComparison.Ordinal) ? relative[..^6]
+            : relative.EndsWith(".flet", StringComparison.Ordinal) ? relative[..^5] : relative;
         if (PackageOf(relative) is { } package)
         {
-            string inside = path[(".frog/packages/" + package + "/").Length..];
-            return inside == package.Split('.')[^1] || inside == package ? package : package + "." + inside.Replace('/', '.');
+            string prefix = ".frog/packages/" + package + "/";
+            string inside = path[prefix.Length..];
+            if (root is not null &&
+                Relative(FrogPackageSources.Folder(Path.Combine(root, ".frog", "packages", package)), Path.Combine(root, path)) is { } underSources)
+                inside = underSources;
+            string shortName = FletPackageNaming.ShortName(package);
+            if (inside.StartsWith(shortName + "/", StringComparison.Ordinal))
+                inside = inside[(shortName.Length + 1)..];
+            return inside == shortName || inside == package ? package : package + "." + inside.Replace('/', '.');
         }
+        if (root is not null && sourceRoot is not null && Relative(sourceRoot, Path.Combine(root, path)) is { } fromSources)
+            return fromSources.Replace('/', '.');
         return path.Replace('/', '.');
     }
 
@@ -447,9 +554,10 @@ public static class FrogFacts
         return relative.Replace('\\', '/');
     }
 
-    // A source the compiler made up (`<entry>`) never ends with ".flet".
+    // A source the compiler made up (`<entry>`) never ends with ".flet" or ".fletx".
     private static bool IsFile(string path) =>
-        path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) && File.Exists(path);
+        (path.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".fletx", StringComparison.OrdinalIgnoreCase)) &&
+        File.Exists(path);
 
     private static void Optional(Utf8JsonWriter writer, string name, string? value)
     {

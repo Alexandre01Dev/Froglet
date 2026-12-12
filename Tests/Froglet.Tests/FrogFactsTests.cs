@@ -219,6 +219,68 @@ public sealed class FrogFactsTests : IDisposable
     }
 
     [Fact]
+    public void A_file_that_starts_with_a_byte_order_mark_compiles()
+    {
+        Write("project.pad", "project {\n    include std\n}\n");
+        File.WriteAllText(Path.Combine(_root, "bom.flet"), "fun one(): Int {\n    return 1\n}\n\nprint(one())\n", new System.Text.UTF8Encoding(true));
+        FrogFactFile file = Collect("bom.flet").Single();
+        Assert.True(file.Compiled, file.Diagnostic);
+        Assert.Equal("one", Assert.Single(file.Declarations).Name);
+    }
+
+    [Fact]
+    public void Under_a_sources_folder_modules_are_named_and_resolved_from_it()
+    {
+        Write("project.pad", "project {\n    include std\n    sources = \"src\"\n}\n");
+        Write("src/model/tree.flet", "export fun leaf(): Int {\n    return 1\n}\n");
+        Write("src/main.flet", "include model.tree as tree;\nprint(tree.leaf())\n");
+        Write("tests/tree_test.flet", "include model.tree as tree;\nfun testLeaf() {\n    assert(tree.leaf() == 1, \"leaf\")\n}\n");
+        IReadOnlyList<FrogFactFile> facts = Collect("src/main.flet", "src/model/tree.flet", "tests/tree_test.flet");
+        Assert.Equal(["main", "model.tree", "tests.tree_test"], facts.Select(file => file.Module));
+        Assert.Equal("src/model/tree.flet", Assert.Single(facts[0].Imports).File);
+        Assert.Equal("src/model/tree.flet", Assert.Single(facts[2].Imports).File);
+        Assert.True(facts[0].Compiled, facts[0].Diagnostic);
+        Assert.Contains(facts[0].Uses, use => use.To == "src/model/tree.flet#leaf");
+    }
+
+    [Fact]
+    public void A_component_file_is_described_and_an_include_finds_it()
+    {
+        Write("project.pad", "project {\n    include std\n    sources = \"src\"\n}\n");
+        Write("src/views/badge.fletx", "/// The badge's text.\nexport fun label(n: Int): String {\n    return str(n)\n}\n");
+        Write("src/main.flet", "include views.badge as badge;\nprint(badge.label(3))\n");
+        IReadOnlyList<FrogFactFile> facts = Collect("src/main.flet", "src/views/badge.fletx");
+        Assert.Equal("src/views/badge.fletx", Assert.Single(facts[0].Imports).File);
+        Assert.Equal("views.badge", facts[1].Module);
+        Assert.Equal("label", Assert.Single(facts[1].Declarations).Name);
+        Assert.True(facts[1].Compiled, facts[1].Diagnostic);
+    }
+
+    [Fact]
+    public void A_package_includes_its_own_modules_by_its_full_name()
+    {
+        Write("project.pad", "project acme.rules {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n    sources = \"src\"\n}\n");
+        Write("src/rules/engine/graph.flet", "export fun size(): Int {\n    return 2\n}\n");
+        Write("src/rules.flet", "include acme.rules.engine.graph as g;\nprint(g.size())\n");
+        FrogFactFile main = Collect("src/rules.flet").Single();
+        Assert.Equal("src/rules/engine/graph.flet", Assert.Single(main.Imports).File);
+    }
+
+    [Fact]
+    public void An_installed_package_is_read_under_its_sources_folder_and_short_name()
+    {
+        Write("project.pad", "project {\n    include std\n}\n");
+        Write(".frog/packages/alice.text/project.pad", "project alice.text {\n    version = \"1.0.0\"\n    froglet = \"0.1\"\n    sources = \"src\"\n}\n");
+        Write(".frog/packages/alice.text/src/text/case/upper.flet", "export fun upper(s: String): String {\n    return s\n}\n");
+        Write("app.flet", "include alice.text.case.upper as up;\nprint(up.upper(\"a\"))\n");
+        FrogFactFile app = FrogFacts.Collect(_root, [Path.Combine(_root, "app.flet")], Host, compile: false).Single();
+        Assert.Equal(".frog/packages/alice.text/src/text/case/upper.flet", Assert.Single(app.Imports).File);
+        FrogFactFile upper = FrogFacts.Collect(_root, [Path.Combine(_root, ".frog/packages/alice.text/src/text/case/upper.flet")], Host,
+            compile: false).Single();
+        Assert.Equal("alice.text.case.upper", upper.Module);
+    }
+
+    [Fact]
     public void Json_follows_the_schema()
     {
         Shop();
