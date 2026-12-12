@@ -47,6 +47,25 @@ A mixed load, `bench/mixed.flet` (30,785,184 VM instructions): recursive `fib(24
 Wave 6 per-workload sub-benchmarks (Windows x64, best of 3 runs, each including process spawn + `.fletbc` load + `init`):
 `fib` `0.0170 s`, `particles` `0.0221 s`, `closures` `0.0245 s`, `words` `0.0267 s`, `sieve` `0.0331 s`.
 
+### The kernel suite
+
+`bench/README.md`: the 30 kernels of `Tools/FrogletBenchmarks/Suite/Kernels` at the suite's iteration counts plus
+`mixed.flet`, the same `.fletbc` on both sides, execution alone (median of 5 runs after 2 warm-ups), the agents
+machine (Linux x64, gcc). FletVm time / C# machine time, below 1 is faster:
+
+| Step (12/12) | Geometric mean |
+|---|---|
+| start | 5.39 |
+| type plans, superinstruction loop only after a jump, call or return, Floats in it | 3.37 |
+| FletMap/FletSet with tombstones and an Int index, as C#'s ordered table | 3.33 |
+| plan-checked calls and returns, Result and enum plans, records and enums in place | 3.03 |
+| local refs on the stack, refs, CheckType and enum ops inside the superinstruction loop | 2.69 |
+
+Faster than C#: calls 0.38, mixed 0.26. Slowest: sorted-map 8.9, objects 5.2, priority-queue 5.1, slices 5.0. What
+remains is the general loop's generic paths (values boxed to `Any?`, type names read again), the C backend's
+checks (bounds, overflow, fuel, reference counting across 17 units that do not inline into each other), and the
+collections beside List and Map, which go through the standard module.
+
 ## What the port changed in the compiler
 
 Three C backend fixes, each with its tests (CBackendTests.ErrorTexts, CBackendTests.NullableListMembers):
