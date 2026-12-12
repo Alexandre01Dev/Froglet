@@ -37,6 +37,7 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
         byte[] records = Section(WriteRecords);
         byte[] events = Section(WriteEvents);
         byte[]? debug = options.Strip ? null : Section(WriteDebug);
+        byte[]? package = options.Package is null ? null : Section(WritePackage);
         byte[] strings = Section(WriteStrings);
 
         ByteSink file = new();
@@ -58,7 +59,31 @@ internal sealed class FletBytecodeWriter(BytecodeModule module, FletHost host, F
         file.Section(FletBytecodeFile.SectionEvents, events);
         if (debug is not null)
             file.Section(FletBytecodeFile.SectionDebug, debug);
+        if (package is not null)
+            file.Section(FletBytecodeFile.SectionPackage, package);
         return file.ToArray();
+    }
+
+    private void WritePackage(ByteSink sink)
+    {
+        FletPackageExports exports = options.Package!;
+        sink.UInt(FletPackageExports.Layout);
+        Str(sink, exports.Package);
+        sink.UInt(exports.Modules.Count);
+        foreach (string name in exports.Modules)
+            Str(sink, name);
+        sink.UInt(exports.Functions.Count);
+        foreach (FletPackageExport function in exports.Functions)
+        {
+            if ((uint)function.FunctionId >= (uint)module.Functions.Count)
+                throw new InvalidOperationException($"The export '{function.Name}' names function {function.FunctionId} of {module.Functions.Count}.");
+            Str(sink, function.Module);
+            Str(sink, function.Name);
+            sink.UInt(function.FunctionId);
+        }
+        sink.UInt(exports.Types.Count);
+        foreach (string type in exports.Types)
+            Str(sink, type);
     }
 
     private static byte[] Section(Action<ByteSink> write)

@@ -145,7 +145,7 @@ public sealed class BackendParityMatrixTests(ITestOutputHelper log)
 
     // ───────────── IL ─────────────
 
-    private static string RunIl(string path, string expected)
+    internal static string RunIl(string path, string expected)
     {
         StringWriter output = new();
         FletHost host = StandardHost(output);
@@ -184,7 +184,7 @@ public sealed class BackendParityMatrixTests(ITestOutputHelper log)
 
     // ───────────── C ─────────────
 
-    private static string RunC(string path, string expected, string? compiler)
+    internal static string RunC(string path, string expected, string? compiler)
     {
         FletHost host = StandardHost(TextWriter.Null);
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(path), path).Compile(host);
@@ -269,7 +269,7 @@ public sealed class BackendParityMatrixTests(ITestOutputHelper log)
 
     // ───────────── web ─────────────
 
-    private static string RunWeb(string path, string expected)
+    internal static string RunWeb(string path, string expected)
     {
         FletWebCompilationResult result = FletWebCompiler.CompileSource(File.ReadAllText(path), path);
         if (!result.IsSuccess)
@@ -374,7 +374,7 @@ public sealed class BackendParityMatrixTests(ITestOutputHelper log)
 
     // ───────────── FletVm ─────────────
 
-    private static string RunFletVm(FletVmParityTests.PortOnIl port, string id, string path)
+    internal static string RunFletVm(FletVmParityTests.PortOnIl port, string id, string path)
     {
         (string expected, string bytecodePath) = FletVmParityTests.PrepareSource(id, File.ReadAllText(path), path);
         try

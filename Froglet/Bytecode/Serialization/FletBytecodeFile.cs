@@ -68,6 +68,13 @@ public static class FletBytecodeFile
     public static IReadOnlyList<string> ReadNativeImports(ReadOnlySpan<byte> bytes) =>
         FletBytecodeReader.ReadImportsOnly(bytes);
 
+    /// <summary>
+    /// The exports of a precompiled package's file (<see cref="FletPackageExports"/>), or null for a file without
+    /// them, such as a mod's or a program's.
+    /// </summary>
+    public static FletPackageExports? ReadPackageExports(ReadOnlySpan<byte> bytes) =>
+        FletBytecodeReader.ReadPackageExportsOnly(bytes);
+
     internal const byte SectionStrings = 1;
     internal const byte SectionSources = 2;
     internal const byte SectionNatives = 3;
@@ -82,6 +89,9 @@ public static class FletBytecodeFile
 
     /// <summary>Debug information: optional (its tag has the high bit), skipped by a reader that does not want it.</summary>
     internal const byte SectionDebug = 0x80 | 1;
+
+    /// <summary>The exports of a precompiled package (<see cref="FletPackageExports"/>); optional.</summary>
+    internal const byte SectionPackage = 0x80 | 2;
 
     /// <summary>A section whose tag has this bit may be skipped by a reader that does not know it.</summary>
     internal const byte OptionalSectionBit = 0x80;
@@ -179,6 +189,9 @@ public sealed record FletBytecodeWriteOptions
     /// folders. A path outside it keeps only its file name. Null keeps paths as they are.
     /// </summary>
     public string? SourceRoot { get; init; }
+
+    /// <summary>For a precompiled package: its exports, written as the optional section <c>0x82</c>.</summary>
+    public FletPackageExports? Package { get; init; }
 }
 
 /// <summary>A bytecode file that cannot be written or read, with its diagnostic code and, when reading, the offset.</summary>
