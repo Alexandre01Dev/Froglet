@@ -480,9 +480,6 @@ export class TierFlow {
                 }
             }
             Int result = this.kindOfType(callee.returnTypeName);
-            if (result == 0) {
-                return this.refuse("a call to a function of another result");
-            }
             return this.next(ip + 1, this.push(this.pop(state, operand2), result));
         }
         if (this.records && op >= 70 && op <= 73) {
