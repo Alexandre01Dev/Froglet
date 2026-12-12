@@ -39,8 +39,9 @@ explicit types or changing the permitted declaration style. Profiles combine add
 | `must-use-result` | A `Result` expression cannot be discarded as an expression statement |
 | `no-implicit-numeric-conversions` | Numeric assignments, arguments and returns require the same numeric type; write an explicit conversion such as `Float(value)` otherwise |
 
-The strict profile also forbids type-first variable declarations and null-skipping `for (... in collection?)`.
-Use `var name: Type`, and a null guard or `collection ?? throw Error(...)` instead.
+The strict profile also forbids type-first variable declarations, null-skipping `for (... in collection?)`
+and the `=>` lambda arrow alias (`fat-arrow-lambda`). Use `var name: Type`, a null guard or
+`collection ?? throw Error(...)`, and `x -> e`. Match and `when platform` arms keep `=>`.
 Ordinary nullable access and iteration diagnostics still apply. Result propagation remains available.
 The LSP keeps only permitted null-handling quick fixes and offers an explicit `var` declaration fix.
 
@@ -73,7 +74,7 @@ Reference that file with `extensions = ["rules.json"]` and enable
 `features { project.strict = [declarative] }` in the project block.
 Supported syntax restrictions are `class`, `inheritance`, `async`, `throw`, `try`, `lambda`,
 `wildcard-import`, `type-first-declaration`, `name-first-declaration`, `nullable-loop`,
-`safe-access` and `cast`. Unknown rule names, unknown syntax names and malformed lists
+`safe-access`, `cast` and `fat-arrow-lambda`. Unknown rule names, unknown syntax names and malformed lists
 are configuration errors. Validation features cannot also declare lowering syntax or annotations.
 
 ## Limits

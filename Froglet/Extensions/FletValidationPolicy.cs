@@ -21,6 +21,7 @@ public sealed class FletValidationPolicy
     {
         "class", "inheritance", "async", "throw", "try", "lambda", "wildcard-import",
         "type-first-declaration", "name-first-declaration", "nullable-loop", "safe-access", "cast",
+        "fat-arrow-lambda",
     });
 
     private readonly HashSet<string> _rules;
@@ -111,6 +112,11 @@ public sealed class FletValidationPolicy
             };
             if (syntax is not null && Forbids(syntax))
                 Report("FLINT1005", $"Syntax '{syntax}' is forbidden by this profile.", node.Span);
+            // `->` is the lambda arrow; `=>` stays an alias for older code (FROGLET_SPEC.md §10). Match and
+            // `when platform` arms keep `=>` and are other nodes, so only a function value's arrow is checked.
+            if (Forbids("fat-arrow-lambda") && node is AnonymousFunctionExpressionSyntax { ArrowToken: { Text: "=>" } fatArrow })
+                Report("FLINT1005", "Write the lambda arrow as '->': the '=>' alias is forbidden by this profile.",
+                    fatArrow.Span);
             if (Forbids("inheritance") && node is ClassDeclarationSyntax { BaseType: not null } inherited)
                 Report("FLINT1005", "Inheritance is forbidden by this profile.", inherited.BaseType.Span);
             if (Forbids("async") && (node is AwaitExpressionSyntax ||

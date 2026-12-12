@@ -197,6 +197,20 @@ public sealed class CodeActionRequestHandler(RequestContext context, WorkspaceIn
             return;
         }
 
+        if (diagnostic.Code?.String == "FLINT1005" &&
+            tree.Root.DescendantsAndSelf().OfType<AnonymousFunctionExpressionSyntax>().FirstOrDefault(lambda =>
+                lambda.ArrowToken is { Text: "=>" } arrow && arrow.Span.Start == offset) is { ArrowToken: { } fatArrow } fatLambda)
+        {
+            // After `->` a `{` opens a block, so an expression body that starts with one (a Map literal) is
+            // parenthesised to keep its value.
+            if (fatLambda.ExpressionBody is { } lambdaBody && document.Content[lambdaBody.Span.Start] == '{')
+                Add("Write the lambda arrow as '->'", TextSpan.FromBounds(fatArrow.Span.Start, lambdaBody.Span.End),
+                    $"-> ({document.Content[lambdaBody.Span.Start..lambdaBody.Span.End]})");
+            else
+                Add("Write the lambda arrow as '->'", fatArrow.Span, "->");
+            return;
+        }
+
         IReadOnlyList<SyntaxNode> path = SyntaxNavigator.PathTo(tree.Root, offset);
         if (diagnostic.Code?.String is "FLINT1003" or "FLINT1005" &&
             SyntaxNavigator.NearestAncestor<VariableDeclarationSyntax>(path) is { IsTypeFirst: true, Type: { } declaredType } variable)

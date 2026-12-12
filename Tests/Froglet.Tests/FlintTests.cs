@@ -84,6 +84,38 @@ public sealed class FlintTests : IDisposable
         Assert.True(Compile(producer + "var result: Result<Int, Error> = read();", ["must-use-result"]).IsSuccess);
     }
 
+    [Theory]
+    [InlineData("var twice = x => x * 2;", 14)]
+    [InlineData("var add = (a: Int, b: Int) => a + b;", 27)]
+    [InlineData("var zero = () => 0;", 14)]
+    [InlineData("var inc = fun(x: Int) => x + 1;", 22)]
+    [InlineData("var make = fun() => {\"a\": 1};", 17)]
+    public void FatArrowLambdaAliasIsRejectedOnlyWhenForbidden(string source, int arrowStart)
+    {
+        Assert.True(Compile(source, []).IsSuccess);
+        FletCompilationResult result = Compile(source, [], ["fat-arrow-lambda"]);
+        Assert.False(result.IsSuccess);
+        var finding = Assert.Single(result.Diagnostics, diagnostic => diagnostic.Code == "FLINT1005");
+        Assert.Equal(arrowStart, finding.Span.Start);
+        Assert.Equal(2, finding.Span.Length);
+    }
+
+    [Fact]
+    public void ThinArrowLambdasAndMatchArmsPassTheFatArrowRule()
+    {
+        FletCompilationResult result = Compile("""
+            var values: List<Int> = [1, 2, 3, 4];
+            var total: Int = values.filter(s -> s > 1).map((s: Int) -> s * 10).sum();
+            var block = fun(x: Int) -> { var t = x * 2; t > 3 };
+            var label: String = match (total) {
+                90 => "ninety",
+                _ => "other",
+            };
+            print(label);
+            """, [], ["fat-arrow-lambda"]);
+        Assert.True(result.IsSuccess, string.Join(Environment.NewLine, result.Diagnostics));
+    }
+
     [Fact]
     public void UnusedImportsAreBuildErrorsAndImportedProjectSourcesAreChecked()
     {

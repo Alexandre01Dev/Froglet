@@ -114,7 +114,7 @@
         },
         "forbiddenSyntax": {
           "type": "array", "maxItems": 64, "uniqueItems": true,
-          "items": { "enum": ["class", "inheritance", "async", "throw", "try", "lambda", "wildcard-import", "type-first-declaration", "name-first-declaration", "nullable-loop", "safe-access", "cast"] }
+          "items": { "enum": ["class", "inheritance", "async", "throw", "try", "lambda", "wildcard-import", "type-first-declaration", "name-first-declaration", "nullable-loop", "safe-access", "cast", "fat-arrow-lambda"] }
         },
         "syntaxes": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/syntax" } },
         "annotations": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/annotation" } }
