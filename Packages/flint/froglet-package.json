@@ -11,7 +11,7 @@
         "explicit-types", "no-any", "explicit-mutability", "no-ref",
         "unused-imports", "must-use-result", "no-implicit-numeric-conversions"
       ],
-      "forbiddenSyntax": ["type-first-declaration", "nullable-loop"]
+      "forbiddenSyntax": ["type-first-declaration", "nullable-loop", "fat-arrow-lambda"]
     },
     {
       "name": "flint.safe",

@@ -433,6 +433,29 @@ public sealed class AutoImportTests : IDisposable
     }
 
     [Theory]
+    [InlineData("var inc = fun(x: Int) => x + 1;", "var inc = fun(x: Int) -> x + 1;")]
+    [InlineData("var twice = x => x * 2;", "var twice = x -> x * 2;")]
+    [InlineData("var make = fun() => {\"a\": 1};", "var make = fun() -> ({\"a\": 1});")]
+    public async Task Flint_fat_arrow_fix_writes_the_thin_arrow_and_reanalyzes_cleanly(string source, string expected)
+    {
+        File.WriteAllText(Path.Combine(_workspace, "rules.json"), """
+            {"schemaVersion":1,"id":"test.flint","version":"0.1.0","features":[{
+              "name":"test.strict","validationRules":[],"forbiddenSyntax":["fat-arrow-lambda"]}]}
+            """);
+        File.WriteAllText(Path.Combine(_workspace, "project.pad"),
+            "project test {\ninclude std\nextensions = [\"rules.json\"]\nfeatures { test.strict = [declarative] }\n}");
+        (LspTestClient client, string uri, JsonElement[] diagnostics) = await SetupAsync(
+            "export fun greet(): String { return \"hello\"; }", source);
+        await using LspTestClient owned = client;
+        string updated = ApplyFix(source, uri, Assert.Single(await RequestFixesAsync(client, uri, diagnostics, "FLINT1005")));
+        Assert.Equal(expected, updated);
+        string filePath = Path.Combine(_workspace, "main.flet");
+        var result = new FrogletAnalyzer().Analyze(
+            new TextDocumentState(uri, filePath, "froglet", 2, updated, PositionEncoding.Utf16), CancellationToken.None);
+        Assert.DoesNotContain(result.DiagnosticsByFile[filePath], diagnostic => diagnostic.Severity == FletDiagnosticSeverity.Error);
+    }
+
+    [Theory]
     [InlineData("Int value = 1;", "var value: Int = 1;")]
     [InlineData("const Int value = 1;", "const value: Int = 1;")]
     [InlineData("var Int value = 1;", "var value: Int = 1;")]
