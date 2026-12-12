@@ -555,7 +555,10 @@ Integer arithmetic promotes to at least 32 bits. Signed/unsigned combinations us
 one exists, and otherwise have no safe typed promotion.
 
 The portable VM currently normalizes numeric payloads to signed 64-bit integer and 64-bit floating-point storage
-while enforcing exact-width contracts. Typed IL and future generated C# AOT use the descriptor's exact CLR type.
+while enforcing exact-width contracts. An integer stored in a place declared with a floating-point type — a local, a
+global, a parameter, a return, a field and its default, a record field, an enum payload — is stored as the Float it
+widens to, on every backend: `Float y = 7; y / 2` is `3.5`, and `y is Int` is false. The VM does not yet widen the
+elements of a collection: `List<Float> xs = [1, 2]` holds Ints there and Floats on typed IL. Typed IL and future generated C# AOT use the descriptor's exact CLR type.
 The VM therefore cannot construct `UInt64` values above `Int64.MaxValue` yet; typed IL parameters and returns support
 the complete `UInt64` range. Specialized typed collections remain required before narrow annotations reduce VM
 collection memory.

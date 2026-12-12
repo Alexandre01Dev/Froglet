@@ -1,0 +1,61 @@
+// An Int stored in a place declared Float is the Float it widens to, on every backend: a local, a global, a
+// parameter, a return, an assignment, a nullable, a field and its default, a static field, a record field (made and
+// updated), an enum payload and a function value's parameter.
+class Box {
+    var size: Float = 2;
+    static var scale: Float = 3;
+    fun half(): Float { return this.size / 4; }
+}
+record Pt { x: Float, y: Float }
+enum Shape { Circle(Float), Dot }
+fun area(s: Shape): Float {
+    match (s) {
+        Shape.Circle(r) => { return r / 2; }
+        Shape.Dot => { return 0.0; }
+    }
+}
+fun halve(x: Float): Float { return x / 2; }
+fun twice(f: fun(Float): Float, v: Int): Float { return f(v); }
+fun seven(): Float { return 7; }
+fun sum(): Float {
+    Float acc = 0;
+    for (i in 0..5) {
+        acc = acc + i;
+    }
+    acc += 1;
+    return acc / 4;
+}
+
+Float a = 7;
+print(a);
+print(a / 2);
+print(a is Int);
+print(halve(7));
+print(seven() / 2);
+Float b = 1;
+b = 5;
+print(b / 2);
+Float? c = 9;
+print((c ?? 0.0) / 2);
+Float? maybe = null;
+maybe = 3;
+print((maybe ?? 0.0) / 2);
+Float neg = -7;
+print(neg / 2);
+Float big = 9007199254740993;
+print(big);
+var box = Box();
+print(box.size / 4);
+box.size = 5;
+print(box.size / 2);
+print(box.half());
+print(Box.scale / 2);
+Box.scale = 9;
+print(Box.scale / 2);
+var p = Pt(x: 1, y: 3);
+print(p.x / 2);
+var q = p with { y: 7 };
+print(q.y / 2);
+print(area(Shape.Circle(5)));
+print(twice(halve, 9));
+print(sum());

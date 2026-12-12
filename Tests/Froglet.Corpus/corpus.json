@@ -1007,6 +1007,14 @@
       "expected": "expected/captured-scalar-record.out",
       "source": "Kassina Lines view (FLET2005 natively, a record of scalars passed by value and captured by a closure)",
       "il": "match"
+    },
+    {
+      "id": "float-stores",
+      "path": "programs/float-stores.flet",
+      "entry": "script",
+      "expected": "expected/float-stores.out",
+      "source": "FROGLET_SPEC.md \u00A75 (an Int stored in a Float place widens, as typed IL and native C hold it)",
+      "il": "match"
     }
   ]
 }

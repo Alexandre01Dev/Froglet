@@ -75,6 +75,21 @@ internal readonly struct FletRuntimeTypeCheck
 
     internal static readonly FletRuntimeTypeCheck Unresolved = new(Kind.Unresolved, false);
 
+    /// <summary>
+    /// True for a floating-point contract (<c>Float</c>, <c>Float32</c>, their nullable forms and newtypes over
+    /// them): an Int it accepts is stored as the Float it widens to, so <c>Float y = 7; y / 2</c> is 3.5 here as
+    /// in typed IL and native C, which hold the place as a double.
+    /// </summary>
+    internal bool WidensIntegers => Shape == Kind.Numeric && Numeric!.IsFloatingPoint;
+
+    /// <summary>
+    /// The value a place of this contract holds once <paramref name="value"/>, which the contract accepts, is
+    /// stored in it: the value itself, except an Int under a floating-point contract, which becomes its Float.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal FletValue Store(FletValue value) =>
+        value.Kind == FletValueKind.Integer && WidensIntegers ? FletValue.FromFloat(value.AsInteger()) : value;
+
     /// <summary>Answers the contract. Only valid when <see cref="Shape"/> is not <see cref="Kind.Unresolved"/>.</summary>
     internal bool Accepts(FletValue value)
     {
