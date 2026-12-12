@@ -9,10 +9,11 @@
 //   eager               a missing library is built before the program starts;
 //   off                 nothing leaves the machine.
 // FLETVM_FROG is the command that starts frog (default `frog`), FLETVM_TIER_VERBOSE=1 writes `#fletvm-tier` lines to the
-// standard error. frog's builds go to one `frog tier --serve` kept running for the process (FLETVM_TIER_SERVE=0 starts a
-// `frog tier` a build, as before): a build then skips .NET's start and the C backend's first compilation, 1.2 s of
-// 1.6 on Windows. A page warms it as it opens, so that the first save finds it ready; its output goes to
-// frog-serve.log in the cache.
+// standard error. A page's builds go to one `frog tier --serve` kept running for the process: a build then skips .NET's
+// start and the C backend's first compilation, 1.2 s of 1.6 on Windows. A page warms it as it opens, so that the first
+// save finds it ready; its output goes to frog-serve.log in the cache. A program builds once, and a warm frog started for
+// that one build costs it about 0.1 s more than a `frog tier`: it runs one. FLETVM_TIER_SERVE=1 sends every build to the
+// warm frog, 0 none.
 //
 // FLETVM_TIER_EMIT picks who writes the C (Host/TierEmitter.flet):
 //   auto (the default)  FletVm writes it itself when it can write every function that may leave, else frog does;
@@ -363,7 +364,7 @@ fun prepareTier(vm: FletVirtualMachine, bytes: List<UInt8>, page: Bool): FletNat
     if (shim < 1 || shim > 2) {
         return null;
     }
-    Bool served = shim >= 2 && serveFlag();
+    Bool served = shim >= 2 && serveFlag(page);
     BytecodeModule module = vm.module;
     var candidates = 0;
     for (id in 0..module.functions.length) {
@@ -492,10 +493,13 @@ fun serveCommand(): String {
     return "${frogCommand()} tier --serve";
 }
 
-/// Whether frog's builds go to the warm frog: unless FLETVM_TIER_SERVE is 0 or off.
-fun serveFlag(): Bool {
+/// Whether frog's builds go to the warm frog: a page's by default, every build with FLETVM_TIER_SERVE=1, none with 0.
+fun serveFlag(page: Bool): Bool {
     String? flag = environmentVariable("FLETVM_TIER_SERVE");
-    return flag == null || (flag != "0" && flag != "off");
+    if (flag == null || flag == "") {
+        return page;
+    }
+    return flag != "0" && flag != "off";
 }
 
 /// Starts the warm frog for a page whose library needs no frog now, and has it read the page's module, so that the
