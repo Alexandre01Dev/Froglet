@@ -26,7 +26,7 @@ export class TierUnit {
 }
 
 /// The kinds of the abstract run: 0 not set, 1 Bool, 2 Int, 3 Float, 4 the null of a Void return, -1 two kinds met.
-fun kindOfTypeName(name: String?): Int {
+export fun kindOfTypeName(name: String?): Int {
     if (name == "Bool") { return 1; }
     if (name == "Int") { return 2; }
     if (name == "Float") { return 3; }
@@ -49,7 +49,7 @@ fun cTypeOf(kind: Int): String {
 
 /// Whether function `id` may leave the machine: a top-level function with Int, Float or Bool parameters (no ref) and
 /// an Int, Float, Bool or Void result, capturing nothing (NativeTier.couldLeave, the same test).
-fun scalarCandidate(module: BytecodeModule, id: Int): Bool {
+export fun scalarCandidate(module: BytecodeModule, id: Int): Bool {
     FletFunction function = module.functions[id];
     if (function.captures.length != 0 || function.entryPoint < 0) {
         return false;
@@ -71,7 +71,7 @@ fun scalarCandidate(module: BytecodeModule, id: Int): Bool {
 }
 
 /// The abstract run of one function: per instruction, the stack and the locals' kinds on entry.
-class TierFlow {
+export class TierFlow {
     var module: BytecodeModule;
     var id: Int;
     var localCount: Int;
