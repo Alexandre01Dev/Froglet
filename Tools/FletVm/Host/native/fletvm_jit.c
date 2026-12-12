@@ -1430,6 +1430,7 @@ static void select_binary_int(Function *fn, Ir *ir) {
             Opnd t = a;
             a = b;
             b = t;
+            rb = reg_of(fn, b);
         } else {
             move_int(fn, SA, rb);
             b = vreg_opnd(-1);
@@ -1476,6 +1477,7 @@ static void select_binary_float(Function *fn, Ir *ir) {
             Opnd t = a;
             a = b;
             b = t;
+            rb = reg_of(fn, b);
         } else {
             move_float(fn, XA, rb);
             b = vreg_opnd(-1);
