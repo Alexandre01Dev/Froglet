@@ -8110,6 +8110,18 @@ export class FletVirtualMachine {
                 sliceStart = normalizeReverse(startValue, count, count - 1);
                 sliceEnd = normalizeReverse(endValue, count, -1);
             }
+            if (step == 1) {
+                // One block copy in native code; the bounds are within the list, and a slice of a start past its
+                // end is empty, as the loop below makes it.
+                List<Any?> sourceItems = source.items;
+                if (sliceStart >= sliceEnd) {
+                    List<Any?> none = [];
+                    this.push(this.newList(none));
+                } else {
+                    this.push(this.newList(sourceItems[sliceStart:sliceEnd]));
+                }
+                return null;
+            }
             List<Any?> items = [];
             if (step > 0) {
                 var at = sliceStart;
