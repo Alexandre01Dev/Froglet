@@ -197,6 +197,16 @@ export class FletVirtualMachine {
     // Monomorphic inline cache for CallObjectMethod (per IP).
     var methodCacheClassId: List<Int> = [];
     var methodCacheFuncId: List<Int> = [];
+    /// The host's member id for a native member call, by member-name constant (slot nameConstant * 2, + 1 for a
+    /// property) and the receiver type it was resolved for: a call site nearly always sees one type, and resolving
+    /// again compared the type name and the member name against the host's tables on every call.
+    var memberCacheTypes: List<String> = [];
+    var memberCacheIds: List<Int> = [];
+    /// The argument lists handed to the host's native members, one per nesting level, kept to be filled again: a
+    /// member may call back into the machine (a comparator, a Future's callback), which may call another member
+    /// while the outer one still reads its own list. No member keeps the list it is given.
+    var memberArgumentLists: List<List<Any?>> = [];
+    var memberArgumentDepth: Int = 0;
     /// What isRuntimeValueAssignableTo learned of a type name, by name (assignableKindOf): every call and return checks
     /// its arguments against a name, and reading the name again (nullable? Result<...>? a record, found by a scan of
     /// the module's records?) was most of the cost of a call with a record argument.
@@ -4601,9 +4611,9 @@ export class FletVirtualMachine {
         Int receiverIndex = this.stackPointer - valueCount;
         Any? receiver = this.readSlot(receiverIndex);
         String receiverType = typeNameOf(receiver);
-        String memberName = this.constantText(nameConstant);
         if (isProperty && argumentCount == 0) {
             if (receiver is FletLength length) {
+                String memberName = this.constantText(nameConstant);
                 if (memberName == "value") {
                     this.truncateStack(receiverIndex);
                     this.push(length.value);
@@ -4616,8 +4626,9 @@ export class FletVirtualMachine {
                 }
             }
             if (receiver is FletObject errorObject) {
-                if (errorObject.classDefinition.isAssignableTo("Error") && (memberName == "code" || memberName == "message" || memberName == "filePath")) {
-                    Int slot = errorObject.fieldSlot(memberName);
+                String fieldName = this.constantText(nameConstant);
+                if (errorObject.classDefinition.isAssignableTo("Error") && (fieldName == "code" || fieldName == "message" || fieldName == "filePath")) {
+                    Int slot = errorObject.fieldSlot(fieldName);
                     if (slot >= 0) {
                         this.truncateStack(receiverIndex);
                         this.push(errorObject.getField(slot));
@@ -4626,25 +4637,47 @@ export class FletVirtualMachine {
                 }
             }
         }
-        Int id = this.host.resolveMember(receiverType, memberName, isProperty);
+        Int cacheSlot = nameConstant * 2;
+        if (isProperty) {
+            cacheSlot += 1;
+        }
+        var id = 0;
+        if (cacheSlot < this.memberCacheIds.length && this.memberCacheTypes[cacheSlot] == receiverType) {
+            id = this.memberCacheIds[cacheSlot];
+        } else {
+            id = this.host.resolveMember(receiverType, this.constantText(nameConstant), isProperty);
+            while (this.memberCacheIds.length <= cacheSlot) {
+                this.memberCacheTypes.add("");
+                this.memberCacheIds.add(-1);
+            }
+            this.memberCacheTypes[cacheSlot] = receiverType;
+            this.memberCacheIds[cacheSlot] = id;
+        }
         if (id == -2) {
-            return this.refuse("FLETVM02", "The member '${receiverType}.${memberName}' is not supported by this virtual machine.");
+            return this.refuse("FLETVM02", "The member '${receiverType}.${this.constantText(nameConstant)}' is not supported by this virtual machine.");
         }
         if (id < 0) {
             var kindText = "method";
             if (isProperty) {
                 kindText = "property";
             }
-            return this.error("FLET3004", "Type '${receiverType}' has no ${kindText} '${memberName}'.");
+            return this.error("FLET3004", "Type '${receiverType}' has no ${kindText} '${this.constantText(nameConstant)}'.");
         }
         if (argumentCount < this.host.memberMinimumArguments(id) || argumentCount > this.host.memberMaximumArguments(id)) {
             return this.error("FLET9015", "Native member '${this.host.memberQualifiedName(id)}' received an invalid argument count.");
         }
-        List<Any?> arguments = [];
+        if (this.memberArgumentDepth == this.memberArgumentLists.length) {
+            List<Any?> fresh = [];
+            this.memberArgumentLists.add(fresh);
+        }
+        List<Any?> arguments = this.memberArgumentLists[this.memberArgumentDepth];
+        this.memberArgumentDepth += 1;
         for (k in 0..valueCount) {
             arguments.add(this.readSlot(receiverIndex + k));
         }
         Any? result = this.host.callMember(this, id, arguments);
+        this.memberArgumentDepth -= 1;
+        arguments.clear();
         this.truncateStack(receiverIndex);
         FletRuntimeError? failure = this.nativeFailure;
         if (failure != null) {

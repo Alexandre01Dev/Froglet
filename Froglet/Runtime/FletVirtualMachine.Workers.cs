@@ -220,10 +220,15 @@ public sealed partial class FletVirtualMachine : IFletWorkerRuntime
             // clock, a timeout raced against a worker is decided by the clock.
             if (clock.IsVirtual)
                 return _ownedScheduler.PendingCount > 0 || AwaitNextTimer();
+            // Woken by a post, or before the clock reaches the deadline: back to the loop, which waits again for the
+            // rest, so a sleep never ends before its duration has passed on the clock.
             TimeSpan wait = deadline - clock.Now;
-            if (wait > TimeSpan.Zero && _ownedScheduler.WaitForPost(wait))
+            if (wait > TimeSpan.Zero)
+            {
+                _ownedScheduler.WaitForPost(FletClock.WaitFor(wait));
                 return true;
-            FireTimersDueBy(clock.Now > deadline ? clock.Now : deadline);
+            }
+            FireTimersDueBy(clock.Now);
             return true;
         }
 

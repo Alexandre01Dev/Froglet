@@ -792,6 +792,18 @@ static inline bool froglet_class_set_contains(const FrogletClassSet *set, const 
 /* Defined in froglet-rt.c: remembering a cell whose count dropped, collecting, and freeing a dead cell of a
  * kind the inline fast path does not handle itself. */
 FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type);
+/* The cycle collector's state byte of a cell of any kind; defined once every cell layout is known, at the end of
+ * this header. */
+static inline FROGLET_ALWAYS_INLINE uint8_t *froglet_collector_state(void *cell, uint8_t type);
+/*
+ * A count that dropped without reaching zero on a cell that can be on a cycle. A cell already purple is already in
+ * the root buffer and nothing changes, which is nearly every call (FletVm on the objects kernel: 7.28 million of
+ * 7.42 million): that test is made here, inline, and only the rest goes to froglet_cycle_candidate.
+ */
+static inline FROGLET_ALWAYS_INLINE void froglet_cycle_note(void *cell, uint8_t type) {
+    if ((*froglet_collector_state(cell, type) & FROGLET_COLOR_MASK) != FROGLET_PURPLE)
+        froglet_cycle_candidate(cell, type);
+}
 FROGLET_RT_API void froglet_collect_cycles(void);
 FROGLET_RT_API void froglet_release_dead(FrogletValue value);
 FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
@@ -1051,7 +1063,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
         /* native-objects: a count that dropped without reaching zero may have left a cycle behind. Only a
          * cell that can be on one is remembered, and only those carry the mark. */
         if (value.auxiliary & FROGLET_AUX_CYCLIC)
-            froglet_cycle_candidate(value.payload.reference, value.kind);
+            froglet_cycle_note(value.payload.reference, value.kind);
         return;
     }
     if (value.kind == FROGLET_LIST)
@@ -1074,7 +1086,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
         return;
     if (--*froglet_references_of(child) > 0) {
         if (child.auxiliary & FROGLET_AUX_CYCLIC)
-            froglet_cycle_candidate(child.payload.reference, child.kind);
+            froglet_cycle_note(child.payload.reference, child.kind);
         return;
     }
     /* A dying child that can hold references goes through the world's queue (froglet_release_dead), not by
@@ -1113,7 +1125,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                 }
                 if (--*froglet_references_of(field) != 0) {
                     if (field.auxiliary & FROGLET_AUX_CYCLIC)
-                        froglet_cycle_candidate(field.payload.reference, field.kind);
+                        froglet_cycle_note(field.payload.reference, field.kind);
                     continue;
                 }
                 /* The last field continues the loop; another is queued. */
@@ -2226,7 +2238,7 @@ static inline void froglet_cell_release(FrogletCell **slot) {
         return;
     if (--cell->references > 0) {
         if (cell->dynamic)
-            froglet_cycle_candidate(cell, FROGLET_CAPTURE_CELL);
+            froglet_cycle_note(cell, FROGLET_CAPTURE_CELL);
         return;
     }
     froglet_cell_dead(cell);
@@ -2869,6 +2881,48 @@ static inline bool froglet_error_equals(FrogletValue left, FrogletValue right) {
 /* Strings, maps and list slices. FletCCompiler splices this file in place of the line when it embeds the
  * header, so a generated unit still needs only froglet-rt.h beside it. */
 #include "froglet-rt-text.h"
+
+/* Where the cycle collector's state byte sits in a cell, by its kind (froglet_cycle_note, and the collector in
+ * froglet-rt.c). A capture cell, which has no value kind, is named by FROGLET_CAPTURE_CELL. Offsets rather than
+ * addresses, so that clang turns the switch into one table load and inlines it into every release. */
+static inline FROGLET_ALWAYS_INLINE size_t froglet_collector_offset(uint8_t type) {
+    switch (type) {
+        case FROGLET_RECORD:
+        case FROGLET_ENUM:
+        case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
+            return offsetof(FrogletRecordHeader, collector);
+        case FROGLET_LIST:
+            return offsetof(FrogletList, collector);
+        case FROGLET_OBJECT:
+            return offsetof(FrogletObject, collector);
+        case FROGLET_FUNCTION:
+            return offsetof(FrogletClosure, collector);
+        case FROGLET_MAP:
+        case FROGLET_SET: /* a set is a map cell without values */
+            return offsetof(FrogletMap, collector);
+        case FROGLET_DEQUE:
+            return offsetof(FrogletDeque, collector);
+        case FROGLET_PRIORITY_QUEUE:
+            return offsetof(FrogletPriorityQueue, collector);
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+            return offsetof(FrogletSortedTree, collector);
+        /* Never on a cycle — the backend refuses a persistent collection whose type could be — but a cell all the
+         * same, with a colour byte of its own. */
+        case FROGLET_SLOT_MAP:
+            return offsetof(FrogletSlotMap, collector);
+        case FROGLET_PERSISTENT_LIST:
+            return offsetof(FrogletPersistentList, collector);
+        case FROGLET_PERSISTENT_MAP:
+            return offsetof(FrogletPersistentMap, collector);
+        default:
+            return offsetof(FrogletCell, collector);
+    }
+}
+
+static inline FROGLET_ALWAYS_INLINE uint8_t *froglet_collector_state(void *cell, uint8_t type) {
+    return (uint8_t *)cell + froglet_collector_offset(type);
+}
 
 /* ======================================================================================================
  * Sum types and errors, part 2: what needs the native String of froglet-rt-text.h.
@@ -3820,6 +3874,88 @@ static inline bool froglet_element_store_dynamic(const FrogletListDef *definitio
     }
     froglet_fail(status, "FLETC1510", "The native runtime cannot store this value into a typed collection reached as Any yet.");
     return false;
+}
+
+/*
+ * Overwrites one stored element with a dynamic value, the inverse of froglet_element_owned: a list of references
+ * takes a count of the new value and lets go of the old one, a list of records stored inline copies in a record of
+ * its own definition, and a list of scalars takes a value of the kind it stores.
+ */
+static inline bool froglet_element_overwrite_dynamic(const FrogletListDef *definition, char *at, FrogletValue value,
+        FrogletStatus *status) {
+    if (definition->holds_references) {
+        froglet_assign((FrogletValue *)(void *)at, value);
+        return true;
+    }
+    if (definition->element_kind == FROGLET_RECORD) {
+        if (value.kind == FROGLET_RECORD && froglet_as_record(value)->header.definition == definition->record) {
+            memcpy(at, (const char *)froglet_as_record(value) + sizeof(FrogletRecordHeader), definition->element_size);
+            return true;
+        }
+        froglet_fail(status, "FLETC1510", "The native runtime cannot store this value into a typed collection reached as Any yet.");
+        return false;
+    }
+    return froglet_element_store_dynamic(definition, at, value, status);
+}
+
+/*
+ * What the virtual machine's ExecuteCreateIndexReference and TryWriteIndex say about a receiver that cannot be
+ * written by index, FLET2503 with its type's name; true when the receiver is one they accept.
+ */
+static inline bool froglet_dynamic_index_target(FrogletValue receiver, FrogletStatus *status) {
+    switch (receiver.kind) {
+        case FROGLET_LIST: case FROGLET_MAP: case FROGLET_DEQUE: case FROGLET_SORTED_MAP: case FROGLET_SLOT_MAP:
+            return true;
+        case FROGLET_NULL: froglet_fail(status, "FLET2503", "Type 'Null' does not support indexed assignment."); break;
+        case FROGLET_BOOL: froglet_fail(status, "FLET2503", "Type 'Bool' does not support indexed assignment."); break;
+        case FROGLET_INTEGER: froglet_fail(status, "FLET2503", "Type 'Int' does not support indexed assignment."); break;
+        case FROGLET_FLOAT: froglet_fail(status, "FLET2503", "Type 'Float' does not support indexed assignment."); break;
+        case FROGLET_STRING:
+            froglet_fail(status, "FLET2503", "Type 'String' does not support indexed assignment.");
+            break;
+        case FROGLET_FUNCTION:
+            froglet_fail(status, "FLET2503", "Type 'Function' does not support indexed assignment.");
+            break;
+        case FROGLET_SET: froglet_fail(status, "FLET2503", "Type 'Set' does not support indexed assignment."); break;
+        default:
+            froglet_fail(status, "FLETC1510", "The native runtime cannot write this value by index dynamically yet.");
+            break;
+    }
+    return false;
+}
+
+/*
+ * `receiver[index] = value` where the receiver is only known at run time (a global the top-level code sets after a
+ * call, which functions read as Any): the virtual machine's TryWriteIndex for a List, same codes and messages, and
+ * the version moves as FletList's indexer moves it. The result is the stored value, owned, as SetIndex leaves it.
+ */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_set_index(FrogletValue receiver, FrogletValue index,
+        FrogletValue value, FrogletStatus *status) {
+    if (!froglet_dynamic_index_target(receiver, status))
+        return froglet_null();
+    if (receiver.kind != FROGLET_LIST) {
+        /* Deques, maps, sorted maps and SlotMaps written by a dynamic key are not native yet. */
+        froglet_fail(status, "FLETC1510", "The native runtime cannot write this value by index dynamically yet.");
+        return froglet_null();
+    }
+    FrogletList *list = froglet_as_list(receiver);
+    int64_t position;
+    if (!froglet_dynamic_list_position(index, list->count, &position)) {
+        froglet_fail(status, "FLET2501", "List index must be an Int within bounds.");
+        return froglet_null();
+    }
+    if (!froglet_element_overwrite_dynamic(list->definition,
+            (char *)list->items + (size_t)position * list->definition->element_size, value, status))
+        return froglet_null();
+    froglet_list_touch(list);
+    return froglet_retain(value);
+}
+
+/* The same store where the assignment is a statement: nothing keeps the stored value. */
+FROGLET_MAYBE_UNUSED static void froglet_dynamic_store_index(FrogletValue receiver, FrogletValue index, FrogletValue value,
+        FrogletStatus *status) {
+    FrogletValue stored = froglet_dynamic_set_index(receiver, index, value, status);
+    froglet_release(&stored);
 }
 
 /*
