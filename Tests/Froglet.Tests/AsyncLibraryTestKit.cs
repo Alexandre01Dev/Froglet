@@ -60,13 +60,13 @@ internal static class AsyncLibraryTestKit
     }
 
     /// <summary>
-    /// Runs <paramref name="source"/> on typed IL, under a test clock, and returns what it printed and the code of the
-    /// error it failed with, if any; typed IL must compile it.
+    /// Runs <paramref name="source"/> on typed IL, under a test clock unless <paramref name="clock"/> is given, and
+    /// returns what it printed and the code of the error it failed with, if any; typed IL must compile it.
     /// </summary>
-    public static (string Output, string? Error) RunOnIl(string source, string? path = null)
+    public static (string Output, string? Error) RunOnIl(string source, string? path = null, FletClock? clock = null)
     {
         StringWriter writer = new();
-        FletHost host = CreateHost(writer);
+        FletHost host = CreateHost(writer, clock);
         FletCompilationResult compilation = TypeSystemTestKit.Compile(source, host, path);
         FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileModule();
         Assert.True(il.IsSuccess, il.FailureReason);

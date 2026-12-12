@@ -132,6 +132,58 @@ public sealed class HostClockTests
         Assert.True(wall.Elapsed < TimeSpan.FromSeconds(30), "A cancelled sleep must not keep the run waiting.");
     }
 
+    /// <summary>
+    /// A real clock that runs at half the speed of the wall: the operating system's sleeps and timers wake once the
+    /// wall time has passed, before the clock reaches the deadline, as Linux wakes a fraction of a millisecond early
+    /// (it drops the fraction of a 149.6 ms wait: the corpus program `async-sleep-timers` printed `waited false`).
+    /// </summary>
+    private sealed class HalfSpeedClock : FletClock
+    {
+        private readonly long _origin = Stopwatch.GetTimestamp();
+
+        public override TimeSpan Now => Stopwatch.GetElapsedTime(_origin) / 2;
+    }
+
+    private const string SleepsThenMeasures = """
+        fun main() {
+            var started = now();
+            await sleep(30ms);
+            var first = now() - started;
+            await sleep(10ms);
+            print("waited", first >= 30ms, now() - started >= 40ms);
+        }
+        main().detach();
+        """;
+
+    [Fact]
+    public void ASleepNeverEndsBeforeItsDurationHasPassedOnTheRealClock()
+    {
+        Assert.Equal("waited true true\n", AsyncLibraryTestKit.Run(SleepsThenMeasures, new HalfSpeedClock()));
+        (string output, string? error) = AsyncLibraryTestKit.RunOnIl(SleepsThenMeasures, clock: new HalfSpeedClock());
+        Assert.True(error is null, error + "\n--- output ---\n" + output);
+        Assert.Equal("waited true true\n", output);
+    }
+
+    [Fact]
+    public void WithAHostSchedulerARealTimerWokenEarlyWaitsForTheRestOfItsDuration()
+    {
+        FletEventLoop loop = new();
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .UseScheduler(loop)
+            .UseClock(new HalfSpeedClock())
+            .Build();
+        FletCompilationResult compilation = TypeSystemTestKit.Compile(SleepsThenMeasures, host);
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(loop.RunUntil(() => output.ToString().Contains("waited", StringComparison.Ordinal),
+            TimeSpan.FromSeconds(30)));
+        Assert.Equal("waited true true\n", output.ToString().ReplaceLineEndings("\n"));
+        Assert.Empty(vm.TakeAsyncFailures());
+    }
+
     [Fact]
     public void WithAHostSchedulerRealTimersArePostedToItWhenDue()
     {

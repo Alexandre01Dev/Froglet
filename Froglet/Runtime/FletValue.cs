@@ -442,6 +442,9 @@ public readonly partial struct FletValue : IEquatable<FletValue>
     [ThreadStatic]
     private static FletValueDisplayContext? _activeDisplayContext;
 
+    /// <summary>How many threads have a display context: while none has, <see cref="NoDisplayUnderWay"/>.</summary>
+    private static int _displaysUnderWay;
+
     public string ToDisplayString()
     {
         FletValueDisplayContext? existing = _activeDisplayContext;
@@ -452,6 +455,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
 
         FletValueDisplayContext context = new();
         _activeDisplayContext = context;
+        Interlocked.Increment(ref _displaysUnderWay);
         try
         {
             return ToDisplayString(context, depth: 0);
@@ -459,6 +463,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         finally
         {
             _activeDisplayContext = null;
+            Interlocked.Decrement(ref _displaysUnderWay);
         }
     }
 

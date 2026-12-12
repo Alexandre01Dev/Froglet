@@ -1053,6 +1053,8 @@ internal sealed partial class DynamicMethodEmitter
         int count = instruction.Operand2;
         if (host is null || _hostFieldForMembers is null || count > 2 || state.Stack.Count < count + 1)
             return false;
+        if (TryEmitTypedStringMember(il, instruction, state, result, contextField))
+            return true;
         IlValueType receiverType = state.Stack[state.Stack.Count - count - 1];
         if (!(receiverType.IsString || (receiverType.IsDynamic && receiverType.DynamicTypeName == FletTypeFacts.String)))
             return false;
@@ -1103,6 +1105,160 @@ internal sealed partial class DynamicMethodEmitter
         for (int index = dynamicOperands.Stack.Count - count - 1; index < dynamicOperands.Stack.Count; index++)
             dynamicOperands.Stack[index] = IlValueType.Dynamic;
         EmitNativeMethod(il, instruction, dynamicOperands, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
+    /// A standard String member on a typed String receiver with typed arguments, as the call the member makes
+    /// (IlStandardOperations): <c>value</c>, <c>search</c> and the like are Strings, <c>start</c> and <c>length</c>
+    /// are Ints. The implementation names the member's method in StandardFletModule, so a host that registers its
+    /// own member of the same name keeps it.
+    /// </summary>
+    private static readonly Dictionary<(string Name, int Count), (string Implementation, string Helper, bool[] Strings)>
+        TypedStringMembers = new()
+        {
+            [("contains", 1)] = ("StringContains", nameof(IlStandardOperations.StringContains), [true]),
+            [("startsWith", 1)] = ("StringStartsWith", nameof(IlStandardOperations.StringStartsWith), [true]),
+            [("endsWith", 1)] = ("StringEndsWith", nameof(IlStandardOperations.StringEndsWith), [true]),
+            [("indexOf", 1)] = ("StringIndexOf", nameof(IlStandardOperations.StringIndexOf), [true]),
+            [("substring", 1)] = ("StringSubstring", nameof(IlStandardOperations.StringSubstringFrom), [false]),
+            [("substring", 2)] = ("StringSubstring", nameof(IlStandardOperations.StringSubstring), [false, false]),
+            [("replace", 2)] = ("StringReplace", nameof(IlStandardOperations.StringReplace), [true, true]),
+            [("trim", 0)] = ("StringTrim", nameof(IlStandardOperations.StringTrim), []),
+            [("toUpper", 0)] = ("StringToUpper", nameof(IlStandardOperations.StringToUpper), []),
+            [("toLower", 0)] = ("StringToLower", nameof(IlStandardOperations.StringToLower), []),
+        };
+
+    /// <summary>
+    /// The member answered by its BCL call when the receiver and every String argument are not null; a null, or
+    /// a bound or search the member refuses (the helper's null), takes the general path and its error.
+    /// </summary>
+    private bool TryEmitTypedStringMember(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        int count = instruction.Operand2;
+        string name = module.Constants[instruction.Operand].AsString();
+        int start = state.Stack.Count - count;
+        if (!TypedStringMembers.TryGetValue((name, count), out var form) || !state.Stack[start - 1].IsString ||
+            !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.String, name, form.Implementation))
+        {
+            return false;
+        }
+        for (int index = 0; index < count; index++)
+        {
+            if (form.Strings[index] ? !state.Stack[start + index].IsString : !IsInt64(state.Stack[start + index]))
+                return false;
+        }
+
+        System.Reflection.MethodInfo helper = StandardOperation(form.Helper);
+        LocalBuilder[] arguments = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            arguments[index] = il.DeclareLocal(state.Stack[start + index].ClrType);
+            il.Emit(OpCodes.Stloc, arguments[index]);
+        }
+        LocalBuilder receiver = il.DeclareLocal(typeof(string));
+        il.Emit(OpCodes.Stloc, receiver);
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Brfalse, slow);
+        for (int index = 0; index < count; index++)
+        {
+            if (!form.Strings[index])
+                continue;
+            il.Emit(OpCodes.Ldloc, arguments[index]);
+            il.Emit(OpCodes.Brfalse, slow);
+        }
+        il.Emit(OpCodes.Ldloc, receiver);
+        foreach (LocalBuilder argument in arguments)
+            il.Emit(OpCodes.Ldloc, argument);
+        il.Emit(OpCodes.Call, helper);
+        IlValueType answer = helper.ReturnType == typeof(long) ? IntType() : FromSystemType(helper.ReturnType);
+        if (answer.IsString && name is "substring" or "replace")
+        {
+            LocalBuilder text = il.DeclareLocal(typeof(string));
+            il.Emit(OpCodes.Stloc, text);
+            il.Emit(OpCodes.Ldloc, text);
+            il.Emit(OpCodes.Brfalse, slow);
+            il.Emit(OpCodes.Ldloc, text);
+        }
+        EmitConversion(il, answer, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitConversion(il, IlValueType.String, IlValueType.Dynamic);
+        for (int index = 0; index < count; index++)
+        {
+            il.Emit(OpCodes.Ldloc, arguments[index]);
+            EmitConversion(il, state.Stack[start + index], IlValueType.Dynamic);
+        }
+        FlowState dynamicOperands = state.Clone();
+        for (int index = start - 1; index < dynamicOperands.Stack.Count; index++)
+            dynamicOperands.Stack[index] = IlValueType.Dynamic;
+        EmitNativeMethod(il, instruction, dynamicOperands, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>.length</c> and <c>.isEmpty</c> of a typed String read in place when the host's member is the standard
+    /// library's; a null receiver takes the general path and its error. Leaves the receiver untouched otherwise.
+    /// </summary>
+    private bool TryEmitTypedStringProperty(
+        ILGenerator il,
+        Instruction instruction,
+        IlValueType receiverType,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        string name = module.Constants[instruction.Operand].AsString();
+        bool length = name == "length";
+        if (!receiverType.IsString || !(length || name == "isEmpty") ||
+            !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.String, name,
+                length ? "StringLength" : "StringIsEmpty"))
+        {
+            return false;
+        }
+        LocalBuilder receiver = il.DeclareLocal(typeof(string));
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Brfalse, slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Callvirt, typeof(string).GetProperty(nameof(string.Length))!.GetMethod!);
+        if (length)
+        {
+            il.Emit(OpCodes.Conv_I8);
+            EmitConversion(il, IntType(), result);
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Ceq);
+            EmitConversion(il, IlValueType.Boolean, result);
+        }
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitConversion(il, IlValueType.String, IlValueType.Dynamic);
+        EmitNativeProperty(il, instruction, contextField);
         EmitConversion(il, IlValueType.Dynamic, result);
         il.Emit(OpCodes.Stloc, outcome);
         il.MarkLabel(done);

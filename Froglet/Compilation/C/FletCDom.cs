@@ -370,10 +370,6 @@ internal static class FletCDom
         } FrogletDomResult;
         typedef void (*FrogletDomHostFn)(void *context, const FrogletDomCall *call, FrogletDomResult *result);
         #endif
-        /* froglet-rt-lib.h, included after the unit: a page script is built with frog build --lib. */
-        static inline int32_t froglet_lib_text_from_utf8(const char *utf8, size_t length, FrogletValue *out,
-            FrogletStatus *status);
-        static inline char *froglet_lib_text_to_utf8(FrogletValue value, size_t *length);
         FROGLET_MAYBE_UNUSED static FrogletDomHostFn froglet_dom_host;
         FROGLET_MAYBE_UNUSED static void *froglet_dom_context;
         FROGLET_MAYBE_UNUSED static FrogletValue *froglet_dom_listeners;
