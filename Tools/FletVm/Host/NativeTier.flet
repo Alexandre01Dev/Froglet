@@ -11,6 +11,13 @@
 // FLETVM_FROG is the command that starts frog (default `frog`), FLETVM_TIER_VERBOSE=1 writes `#fletvm-tier` lines to the
 // standard error.
 //
+// FLETVM_TIER_EMIT picks who writes the C (Host/TierEmitter.flet):
+//   auto (the default)  FletVm writes it itself when it can write every function that may leave, else frog does;
+//   self                FletVm writes it, for the functions it can write; the others stay on the machine;
+//   frog                `frog tier` writes it, from the typed IL (FletModuleTier.cs).
+// FletVm's own C needs no header and no runtime: a C compiler builds it alone (FLETVM_CC, else FROGLET_CC, else clang,
+// gcc or cc on the PATH), in a fraction of frog's time. The library and its manifest are the same as frog's.
+//
 // Only a call with a return point and no instruction budget leaves the machine. A function that fails natively (a
 // runtime error, the stack guard) is run again by the machine, which reports the error: what may leave is pure, so
 // running it twice changes nothing the program sees. After eight failures a function stays on the machine.
@@ -24,6 +31,7 @@ import Host.Files.{readAllBytes, writeAllBytes, fileExists, environmentVariable}
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletCallRedirect};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Host.TierEmitter.{TierUnit, emitTierUnit};
 
 extern "fletvm_tier" fun fletvm_tier_version(): Int
 extern "fletvm_tier" fun fletvm_tier_open(path: String): Pointer?
@@ -387,6 +395,29 @@ fun prepareTier(vm: FletVirtualMachine, bytes: List<UInt8>, page: Bool): FletNat
     if (fletvm_tier_make_folder(tier.folder) != 0) {
         return null;
     }
+    String writer = environmentVariable("FLETVM_TIER_EMIT") ?? "auto";
+    if ((writer == "self" || writer == "auto") && !fileExists("${tier.folder}/${selfFailedName()}")) {
+        TierUnit unit = emitTierUnit(module);
+        if (unit.entryCount > 0 && (writer == "self" || unit.refusedCount == 0)) {
+            String? selfCommand = selfBuildCommand(tier.folder, unit);
+            if (selfCommand != null) {
+                tier.buildStarted = fletvm_tier_millis();
+                Int built = fletvm_tier_start(selfCommand, "${tier.folder}/tier.log");
+                if (built != 0) {
+                    if (tier.verbose) {
+                        say("#fletvm-tier FletVm writes the C of ${unit.entryCount} function(s)");
+                    }
+                    return waitOrWatch(vm, tier, built, mode);
+                }
+            }
+        }
+    }
+    if (writer == "self") {
+        if (tier.verbose) {
+            say("#fletvm-tier FletVm writes none of the ${candidates} function(s) that may leave, or its C compiler failed before (${selfFailedName()})");
+        }
+        return null;
+    }
     String input = "${tier.folder}/module.fletbc";
     if (!fileExists(input) && !writeAllBytes(input, bytes)) {
         return null;
@@ -604,4 +635,105 @@ fun libraryPath(folder: String): String? {
         }
     }
     return null;
+}
+
+/// The mark a failed build of FletVm's own C leaves in its folder: FLETVM_TIER_EMIT=auto then asks frog.
+fun selfFailedName(): String {
+    return "tier.self-failed";
+}
+
+/// Writes FletVm's C (tier.c) and its manifest (tier.next) to `folder`, and gives the command that compiles the library,
+/// then moves the manifest in place (tier.txt) or leaves the failure's mark: a manifest is only ever beside its library.
+/// Null when no C compiler is found or a file cannot be written. The C includes nothing and calls nothing, so the
+/// library links without a C library (on Windows, without the MSVC environment clang would otherwise need).
+fun selfBuildCommand(folder: String, unit: TierUnit): String? {
+    String? found = selfCompiler();
+    if (found == null) {
+        return null;
+    }
+    // A String, not a narrowed String?: the native build calls a String? value's methods dynamically, and finds none.
+    String compiler = found ?? "";
+    if (!writeAllBytes("${folder}/tier.c", toUtf8(unit.source)) || !writeAllBytes("${folder}/tier.next", toUtf8(unit.manifest))) {
+        return null;
+    }
+    String flags = "-O2 -w -shared -ffp-contract=off -fno-math-errno -fno-stack-protector";
+    if (isWindows()) {
+        String dir = backslashes(folder);
+        var link = "";
+        if (compiler.contains("clang") || compiler.contains("Clang")) {
+            link = " -nostdlib -fuse-ld=lld -Wl,-noentry -mno-stack-arg-probe";
+        }
+        String build = "\"${backslashes(compiler)}\" ${flags}${link} -o \"${dir}\\tier.dll\" \"${dir}\\tier.c\"";
+        String commit = "move /y \"${dir}\\tier.next\" \"${dir}\\tier.txt\" >nul";
+        String mark = "type nul >\"${dir}\\${selfFailedName()}\"";
+        // /s: cmd drops the outer quotes and runs the rest as it is.
+        return "cmd.exe /d /s /c \"${build} && ${commit} || ${mark}\"";
+    }
+    var library = "tier.so";
+    var link = " -fPIC -nostdlib";
+    if (isMac()) {
+        library = "tier.dylib";
+        link = " -fPIC";
+    }
+    String build = "\"${compiler}\" ${flags}${link} -o \"${folder}/${library}\" \"${folder}/tier.c\"";
+    return "${build} && mv -f \"${folder}/tier.next\" \"${folder}/tier.txt\" || : > \"${folder}/${selfFailedName()}\"";
+}
+
+/// The C compiler for FletVm's own C: FLETVM_CC, else FROGLET_CC (as frog takes it), else clang, gcc or cc on the PATH.
+fun selfCompiler(): String? {
+    for (name in ["FLETVM_CC", "FROGLET_CC"]) {
+        String? value = environmentVariable(name);
+        if (value != null && value.length > 0) {
+            return value;
+        }
+    }
+    Bool windows = isWindows();
+    var separator = 58;
+    var suffix = "";
+    if (windows) {
+        separator = 59;
+        suffix = ".exe";
+    }
+    List<String> folders = splitOn(environmentVariable("PATH") ?? "", separator);
+    for (candidate in ["clang", "gcc", "cc"]) {
+        for (folder in folders) {
+            if (folder.length == 0) {
+                continue;
+            }
+            String path = "${folder}/${candidate}${suffix}";
+            if (fileExists(path)) {
+                return path;
+            }
+        }
+    }
+    return null;
+}
+
+fun isWindows(): Bool {
+    return environmentVariable("OS") == "Windows_NT";
+}
+
+fun isMac(): Bool {
+    return fileExists("/System/Library/CoreServices/SystemVersion.plist");
+}
+
+fun backslashes(path: String): String {
+    return path.replace("/", "\\");
+}
+
+/// The parts of `text` between the bytes `separator`.
+fun splitOn(text: String, separator: Int): List<String> {
+    List<String> parts = [];
+    List<UInt8> current = [];
+    for (b in toUtf8(text)) {
+        if (Int(b) == separator) {
+            parts.add(fromUtf8(current));
+            List<UInt8> fresh = [];
+            current = fresh;
+        } else {
+            current.add(b);
+        }
+    }
+    parts.add(fromUtf8(current));
+    return parts;
 }
