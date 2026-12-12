@@ -1976,9 +1976,13 @@ export class FletVirtualMachine {
         return sp - 2;
     }
 
-    /// LoadReference in place through the index ref (kind 6) at the top of the stack, as readIndex reads it: false,
-    /// with nothing changed, when the index is out of bounds or the key absent (readIndex reports it).
+    /// LoadReference in place through the index ref (kind 6, or a FletReference of kind 4: fastLoadKeyRef) at the top
+    /// of the stack, as readIndex reads it: false, with nothing changed, when the index is out of bounds or the key
+    /// absent (readIndex reports it).
     fun fastLoadIndexRef(sp: Int): Bool {
+        if (this.stackKinds[sp - 1] == 4) {
+            return this.fastLoadKeyRef(sp);
+        }
         Any? receiver = this.stackRefs[sp - 1];
         Int i = this.stackInts[sp - 1];
         if (receiver is FletList list) {
@@ -2025,9 +2029,13 @@ export class FletVirtualMachine {
         return false;
     }
 
-    /// StoreReference in place through the index ref (kind 6) at sp - 2 of the value at sp - 1, as writeIndex stores
-    /// it: the new stack pointer, or -1 with nothing changed when writeIndex would fail.
+    /// StoreReference in place through the index ref (kind 6, or a FletReference of kind 4: fastStoreKeyRef) at sp - 2
+    /// of the value at sp - 1, as writeIndex stores it: the new stack pointer, or -1 with nothing changed when
+    /// writeIndex would fail.
     fun fastStoreIndexRef(preserve: Bool, sp: Int): Int {
+        if (this.stackKinds[sp - 2] == 4) {
+            return this.fastStoreKeyRef(preserve, sp);
+        }
         Any? receiver = this.stackRefs[sp - 2];
         Int i = this.stackInts[sp - 2];
         if (receiver is FletList list) {
@@ -2160,10 +2168,9 @@ export class FletVirtualMachine {
             return false;
         }
         Int k = this.stackKinds[sp - 1];
-        if (k == 6) {
+        if (k == 6 || k == 4) {
             return this.fastLoadIndexRef(sp);
         }
-        if (k == 4) { return this.fastLoadKeyRef(sp); }
         if (k == 7) {
             Int target = this.stackInts[sp - 1];
             if (target >= 0 && target < sp - 1 && this.stackKinds[target] <= 4) {
@@ -2263,10 +2270,9 @@ export class FletVirtualMachine {
             }
             return -1;
         }
-        if (rk == 6) {
+        if (rk == 6 || rk == 4) {
             return this.fastStoreIndexRef(preserve, sp);
         }
-        if (rk == 4) { return this.fastStoreKeyRef(preserve, sp); }
         return -1;
     }
 
