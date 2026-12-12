@@ -346,6 +346,10 @@ public static class FletModuleTier
                 FletTierValueKind.Bool => "    bool value = ",
                 _ => throw new InvalidOperationException("Only Int, Float, Bool and Void cross FletVm's native tier.")
             }).Append(call).AppendLine(";");
+            // What the C backend's entry point does when it returns, once per call here: the unit is entryless.
+            c.AppendLine("    if (froglet_error_objects != NULL) froglet_error_objects_release();");
+            c.AppendLine("    if (froglet_cycle_root_count != 0) froglet_gc_at_return();");
+            c.AppendLine("    froglet_world_safe_point();");
             c.AppendLine("    if (status.code != NULL)");
             c.AppendLine("        return 1;");
             c.AppendLine(candidate.Return switch

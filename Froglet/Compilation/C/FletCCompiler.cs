@@ -318,7 +318,7 @@ public sealed class FletCCompiler
             typedFunctions.Add(functionId, typed!);
         }
 
-        return EmitUnit(typedFunctions, rootFunctionIds[0], program: false);
+        return EmitUnit(typedFunctions, rootFunctionIds[0], program: false, entryless: true);
     }
 
     /// <summary>The C name the unit gives the function with this id.</summary>
@@ -585,7 +585,7 @@ public sealed class FletCCompiler
     }
 
     private FletCCompilationResult EmitUnit(Dictionary<int, TypedFunction> typedFunctions, int rootFunctionId, bool program,
-        CLibraryUnit? library = null)
+        CLibraryUnit? library = null, bool entryless = false)
     {
         // Names are resolved before any body is emitted, so a call can be written without knowing yet
         // whether the callee's body will emit; if one fails, the whole unit is refused anyway.
@@ -655,7 +655,9 @@ public sealed class FletCCompiler
                     callee => typedFunctions.TryGetValue(callee, out TypedFunction? target)
                         ? target.ReturnType
                         : null,
-                    rootFunctionId,
+                    // entryless: every function is static and none ends with the entry point's collection;
+                    // the caller's own entries do that once per call (FletModuleTier).
+                    entryless ? int.MaxValue : rootFunctionId,
                     program,
                     NativeFunctionName,
                     objects)
