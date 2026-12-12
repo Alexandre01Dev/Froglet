@@ -3,6 +3,7 @@
 import Host.Files.{readAllBytes, environmentVariable};
 import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.OpCode.{opCodeName};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
 import Runtime.Values.{FletRuntimeError};
 import StandardLibrary.StandardFletModule.{StandardFletModule};
@@ -53,6 +54,13 @@ export fun runFileTimed(path: String, repeat: Int): Int {
     }
     BytecodeModule module = readBytecode(bytes);
     FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    String? stats = environmentVariable("FLETVM_OPSTATS");
+    Bool countOps = stats != null && stats.length > 0;
+    if (countOps) {
+        for (op in 0..128) {
+            vm.slowOpCounts.add(0);
+        }
+    }
     for (run in 0..repeat) {
         Float start = clockSeconds();
         FletExecutionResult result = vm.executeWithBudget(-1);
@@ -63,6 +71,14 @@ export fun runFileTimed(path: String, repeat: Int): Int {
             return 1;
         }
         print("#fletvm-time ${elapsed * 1000.0}");
+    }
+    if (countOps) {
+        print("#fletvm-opstats fast-entries ${vm.fastEntries}");
+        for (op in 0..vm.slowOpCounts.length) {
+            if (vm.slowOpCounts[op] > 0) {
+                print("#fletvm-opstats ${opCodeName(op)} ${vm.slowOpCounts[op]}");
+            }
+        }
     }
     return 0;
 }

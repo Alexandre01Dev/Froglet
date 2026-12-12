@@ -270,6 +270,14 @@ export class FletVirtualMachine {
     var leafConstLo: List<Int> = [];
     var leafClassId: List<Int> = [];
     var smallIntStrings: List<String> = [];
+    /// Per instruction: how many times in a row executeFast was entered there and gave it back at once (a guard of
+    /// its superinstruction failed: a Float where it handles Ints, a cell, a call it does not make). Past
+    /// fastMissLimit the slow loop stops entering there, since entering costs more than the instruction.
+    var fastMisses: List<Int> = [];
+    /// FLETVM_OPSTATS (Driver.flet): when not empty, how many instructions of each opcode the slow loop ran, and how
+    /// many times it entered executeFast; the bench's profile of what the fast path misses.
+    var slowOpCounts: List<Int> = [];
+    var fastEntries: Int = 0;
 
     init(module: BytecodeModule, host: IFletHostModule) {
         this.module = module;
@@ -452,6 +460,9 @@ export class FletVirtualMachine {
         this.intHashSuffix = intHashSuffixOf();
         FastProgram fastProg = compileFastProgram(module, this.constKinds, this.constInts, this.constMemberKind, this.constSimpleType, this.strNativeIndex);
         this.fastOp = fastProg.ops;
+        for (i in 0..fastProg.ops.length) {
+            this.fastMisses.add(0);
+        }
         this.fastA = fastProg.a;
         this.fastB = fastProg.b;
         this.fastC = fastProg.c;
@@ -1338,6 +1349,15 @@ export class FletVirtualMachine {
                                     ip = fnext;
                                     continue;
                                 }
+                            } else if ((lk == 2 || lk == 3) && (rk == 2 || rk == 3)) {
+                                // A Float on either side (Duration, Angle, Float): the slow loop's Float addition.
+                                if (lk == 2) { fa = Float(stackInts[sIdx]); } else { fa = stackFloats[sIdx]; }
+                                if (rk == 2) { fb = Float(stackInts[sEnd]); } else { fb = stackFloats[sEnd]; }
+                                if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                stackKinds[bp] = 3;
+                                stackFloats[bp] = fa + fb;
+                                ip = fnext;
+                                continue;
                             }
                         }
                         this.stackPointer = sp;
@@ -1348,7 +1368,9 @@ export class FletVirtualMachine {
                         if (faOp >= 0 && faOp < curLocalCount && fcOp >= 0 && fcOp < curLocalCount) {
                             sIdx = base + faOp;
                             bp = base + fcOp;
-                            if (stackKinds[sIdx] == 2 && constKinds[fbOp] == 2) {
+                            lk = stackKinds[sIdx];
+                            rk = constKinds[fbOp];
+                            if (lk == 2 && rk == 2) {
                                 ia = stackInts[sIdx];
                                 ib = constInts[fbOp];
                                 if (ia > -4000000000000000000 && ia < 4000000000000000000 && ib > -4000000000000000000 && ib < 4000000000000000000) {
@@ -1358,6 +1380,14 @@ export class FletVirtualMachine {
                                     ip = fnext;
                                     continue;
                                 }
+                            } else if ((lk == 2 || lk == 3) && (rk == 2 || rk == 3)) {
+                                if (lk == 2) { fa = Float(stackInts[sIdx]); } else { fa = stackFloats[sIdx]; }
+                                if (rk == 2) { fb = Float(constInts[fbOp]); } else { fb = constFloats[fbOp]; }
+                                if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
+                                stackKinds[bp] = 3;
+                                stackFloats[bp] = fa + fb;
+                                ip = fnext;
+                                continue;
                             }
                         }
                         this.stackPointer = sp;
@@ -1691,7 +1721,7 @@ export class FletVirtualMachine {
                         return ip;
                     } else if (fop == 27) {
                         // FOP_BINARY_UNARY: fastBinary, which keeps this function under the IL tier's frame bound.
-                        sIdx = fastBinary(faOp, sp, stackKinds, stackInts, stackRefs);
+                        sIdx = fastBinary(faOp, sp, stackKinds, stackInts, stackFloats, stackRefs);
                         if (sIdx >= 0) { sp = sIdx; ip = fnext; continue; }
                         this.stackPointer = sp;
                         return ip;
@@ -2055,6 +2085,9 @@ export class FletVirtualMachine {
         List<Int> fastE = this.fastE;
         List<Int> fastNext = this.fastNext;
         List<String> smallIntStrings = this.smallIntStrings;
+        List<Int> fastMisses = this.fastMisses;
+        List<Int> slowOpCounts = this.slowOpCounts;
+        Bool countOps = slowOpCounts.length > 0;
         List<Int> leafKind = this.leafKind;
         List<Int> leafSlotA = this.leafSlotA;
         List<Int> leafSlotB = this.leafSlotB;
@@ -2093,11 +2126,22 @@ export class FletVirtualMachine {
         var errReset = false;
         FletRuntimeError? error = null;
         var ip = start;
+        // Whether to try executeFast at ip: at the start and after a jump, a call or a return, not after an instruction
+        // this loop ran in sequence. Where executeFast gives an instruction back, the rest of the block runs here and
+        // executeFast is entered once per loop turn instead of once for each instruction it does not run.
+        var tryFast = true;
         while (ip < count) {
-            if (budget < 0 && hasCells == 0 && this.frameCount > 0 && fastOp[ip] != 0) {
+            if (tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0 && fastOp[ip] != 0 && fastMisses[ip] < 16) {
                 this.stackPointer = sp;
+                Int fastStart = ip;
+                if (countOps) { this.fastEntries += 1; }
                 ip = this.executeFast(ip, moduleConstants, fastOp, fastA, fastB, fastC, fastD, fastE, fastNext, constKinds, constInts, constFloats, constRefs, smallIntStrings, stackKinds, stackInts, stackFloats, stackRefs, frameReturnIps, frameBases, frameLocalCounts, frameFuncIds, frameHasCells, funcEntries, funcParamCounts, funcLocalCounts, funcFastFlags, funcParamKind0, funcParamKind1, funcReturnKind, methodCacheClassId, methodCacheFuncId, leafKind, leafSlotA, leafSlotB, leafConstHi, leafConstLo, leafClassId);
                 sp = this.stackPointer;
+                if (ip == fastStart) {
+                    fastMisses[ip] = fastMisses[ip] + 1;
+                } else {
+                    fastMisses[fastStart] = 0;
+                }
                 if (this.frameCount > 0) {
                     Int topF = this.frameCount - 1;
                     base = frameBases[topF];
@@ -2114,6 +2158,7 @@ export class FletVirtualMachine {
             }
             Int op = ops[ip];
             executed += 1;
+            if (countOps && op >= 0 && op < slowOpCounts.length) { slowOpCounts[op] = slowOpCounts[op] + 1; }
             if (budget >= 0 && executed > budget) {
                 this.executedInstructionCount = executed;
                 this.stackPointer = sp;
@@ -3011,6 +3056,7 @@ export class FletVirtualMachine {
                 error = null;
                 errReset = false;
             }
+            tryFast = next != ip + 1;
             ip = next;
         }
         this.executedInstructionCount = executed;
@@ -6483,7 +6529,19 @@ fun intHashSuffixOf(): String? {
 /// executeFast's FOP_BINARY_UNARY: Int + - * %, Int comparisons, == and != on null/Bool/Int (as the slow loop does
 /// them, same bounds), String + String on the two values at the top of the stack. The new stack pointer, or -1 when
 /// the slow loop must run the instruction.
-fun fastBinary(op: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, stackRefs: List<Any?>): Int {
+fun fastBinary(op: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, stackFloats: List<Float>, stackRefs: List<Any?>): Int {
+    if (op == 22) {
+        // Negate, as the slow loop does it.
+        if (sp >= 1 && stackKinds[sp - 1] == 2 && stackInts[sp - 1] != (-9223372036854775807 - 1)) {
+            stackInts[sp - 1] = -stackInts[sp - 1];
+            return sp;
+        }
+        if (sp >= 1 && stackKinds[sp - 1] == 3) {
+            stackFloats[sp - 1] = -stackFloats[sp - 1];
+            return sp;
+        }
+        return -1;
+    }
     if (sp < 2) {
         return -1;
     }
@@ -6518,11 +6576,35 @@ fun fastBinary(op: Int, sp: Int, stackKinds: List<Int>, stackInts: List<Int>, st
             if (op == 17) { stackInts[sp - 2] = ia + ib; } else { stackInts[sp - 2] = ia - ib; }
         } else if (op == 19 && ia > -3000000000 && ia < 3000000000 && ib > -3000000000 && ib < 3000000000) {
             stackInts[sp - 2] = ia * ib;
-        } else if (op == 21 && ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
-            stackInts[sp - 2] = ia % ib;
+        } else if ((op == 20 || op == 21) && ib != 0 && !(ia == (-9223372036854775807 - 1) && ib == -1)) {
+            if (op == 20) { stackInts[sp - 2] = ia / ib; } else { stackInts[sp - 2] = ia % ib; }
         } else {
             return -1;
         }
+        stackKinds[sp - 1] = 0;
+        return sp - 1;
+    }
+    if ((lk == 2 || lk == 3) && (rk == 2 || rk == 3) && op >= 17 && op <= 29 && op != 22 && op != 23 && op != 24 && op != 25) {
+        // A Float on either side: the slow loop's Float arithmetic and comparisons.
+        var fa = 0.0;
+        var fb = 0.0;
+        if (lk == 2) { fa = Float(stackInts[sp - 2]); } else { fa = stackFloats[sp - 2]; }
+        if (rk == 2) { fb = Float(stackInts[sp - 1]); } else { fb = stackFloats[sp - 1]; }
+        if (op >= 26) {
+            stackKinds[sp - 2] = 1;
+            if (compareFloats(op, fa, fb)) { stackInts[sp - 2] = 1; } else { stackInts[sp - 2] = 0; }
+            stackKinds[sp - 1] = 0;
+            return sp - 1;
+        }
+        if ((op == 20 || op == 21) && fb == 0.0) {
+            return -1;
+        }
+        stackKinds[sp - 2] = 3;
+        if (op == 17) { stackFloats[sp - 2] = fa + fb; }
+        else if (op == 18) { stackFloats[sp - 2] = fa - fb; }
+        else if (op == 19) { stackFloats[sp - 2] = fa * fb; }
+        else if (op == 20) { stackFloats[sp - 2] = fa / fb; }
+        else { stackFloats[sp - 2] = fa % fb; }
         stackKinds[sp - 1] = 0;
         return sp - 1;
     }
