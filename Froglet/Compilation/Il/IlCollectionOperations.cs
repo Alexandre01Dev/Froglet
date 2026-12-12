@@ -103,8 +103,14 @@ internal static class IlCollectionOperations
             if (list.HoldsIntegers && (ulong)index < (ulong)list.Count)
                 return list.GetIntegerUnchecked((int)index);
         }
-        return IlDynamicOperations.UnboxInt64(GetIndex(receiver, index));
+        return GetInt64Slow(receiver, index);
     }
+
+    // The slow ends of the Int forms stay out of line: inlined, the general path they take grew every List<Int>
+    // index of generated code tenfold, and its FletValue temporaries were zeroed on every entry to the function.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long GetInt64Slow(FletValue receiver, long index) =>
+        IlDynamicOperations.UnboxInt64(GetIndex(receiver, index));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long SetInt64(FletValue receiver, long index, long value)
@@ -118,8 +124,12 @@ internal static class IlCollectionOperations
                 return value;
             }
         }
-        return IlDynamicOperations.UnboxInt64(SetIndex(receiver, index, FletValue.FromInteger(value)));
+        return SetInt64Slow(receiver, index, value);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long SetInt64Slow(FletValue receiver, long index, long value) =>
+        IlDynamicOperations.UnboxInt64(SetIndex(receiver, index, FletValue.FromInteger(value)));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long GetIterationInt64(FletValue collection, long index, long expectedVersion)
@@ -130,8 +140,12 @@ internal static class IlCollectionOperations
             if (list.HoldsIntegers && list.Version == expectedVersion && (ulong)index < (ulong)list.Count)
                 return list.GetIntegerUnchecked((int)index);
         }
-        return IlDynamicOperations.UnboxInt64(GetIterationItem(collection, index, expectedVersion));
+        return GetIterationInt64Slow(collection, index, expectedVersion);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long GetIterationInt64Slow(FletValue collection, long index, long expectedVersion) =>
+        IlDynamicOperations.UnboxInt64(GetIterationItem(collection, index, expectedVersion));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryListAddInt64(FletValue receiver, long value)
