@@ -1,0 +1,95 @@
+// A page script's logic (std.dom, the C ABI's version 2) run from its bytecode by this machine: the std.dom runner,
+// PageLogic.flet's counterpart for a page that drives its document itself. Built as a library (`frog build --lib
+// Tools/FletVm/PageDom.flet --name fletvm_dom`), it is a page script to its host, which attaches the page to it
+// (`fletvm_dom_dom_attach`) and calls `start`, the listeners, the timers and the messages as it calls a native page
+// script's; the page's logic is its .fletbc (`frog build --bytecode`), which `open` reads, and its std.dom calls go to
+// the runner's own std.dom (StandardLibrary/PageDomModule.flet), so to the same page. Opening the next version in a new
+// runtime is how FrogLight's --watch reloads a page script's logic without compiling native code.
+//
+// A failure of the page's code is the call's: `start`, a listener or a timer fails with the page's error code and
+// message, as the page's own native library would.
+include std.dom;
+import Host.Files.{readAllBytes};
+import Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Bytecode.FletFunction.{FletFunction};
+import Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+import StandardLibrary.PageDomModule.{PageDomModule};
+
+/// The page's machine, once `open` ran its top level.
+var page: FletVirtualMachine? = null;
+
+/// What `open` read, for the failures' messages.
+var pagePath = "";
+
+fun failureText(error: FletRuntimeError?): String {
+    if (error == null) {
+        return "the page's logic failed";
+    }
+    return error.code + ": " + error.message;
+}
+
+/// Reads the bytecode at `path` and runs its top level (no page is attached yet: the top level does not reach the
+/// document, as a native page script's does not), in place of the page opened before. Answers "" when it ran, else why
+/// not, in one line.
+export fun open(path: String): String {
+    page = null;
+    pagePath = path;
+    List<UInt8>? bytes = readAllBytes(path);
+    if (bytes == null) {
+        return "cannot read " + path;
+    }
+    var module: BytecodeModule? = null;
+    try {
+        module = readBytecode(bytes);
+    } catch (error: Error) {
+        return error.code + ": " + error.message;
+    }
+    if (module == null) {
+        return path + " is not a bytecode file";
+    }
+    FletVirtualMachine machine = FletVirtualMachine(module, PageDomModule(StandardFletModule()));
+    FletExecutionResult result = machine.execute();
+    if (!result.isSuccess) {
+        return failureText(result.error);
+    }
+    page = machine;
+    return "";
+}
+
+fun functionOf(machine: FletVirtualMachine, name: String): Int {
+    Int count = machine.module.functions.length;
+    var index = 0;
+    while (index < count) {
+        FletFunction candidate = machine.module.functions[index];
+        if (candidate.name == name) {
+            return index;
+        }
+        index = index + 1;
+    }
+    return -1;
+}
+
+/// The page is loaded: the page's own `start`, when it has one.
+export fun start() {
+    FletVirtualMachine? machine = page;
+    if (machine == null) {
+        throw Error("FLETVM05", "no page script is open (" + pagePath + ")");
+    }
+    Int id = functionOf(machine, "start");
+    if (id < 0) {
+        return;
+    }
+    List<FletReferenceCell> cells = [];
+    List<Any?> arguments = [];
+    FletExecutionResult result = machine.invokeClosure(FletClosure(id, cells, 0), arguments);
+    if (!result.isSuccess) {
+        FletRuntimeError? error = result.error;
+        if (error != null) {
+            throw Error(error.code, error.message);
+        }
+        throw Error("FLETVM05", failureText(error));
+    }
+}
