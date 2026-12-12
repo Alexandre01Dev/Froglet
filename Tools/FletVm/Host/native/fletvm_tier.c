@@ -12,6 +12,10 @@
  * newer one replaced. On Windows the build runs in a job object of its own, elsewhere in a process group of its own;
  * a build nobody stops outlives the machine that started it, and fills the cache for the next run.
  */
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+/* POSIX and XSI under -std=c11: kill, clock_gettime, setpriority. */
+#define _XOPEN_SOURCE 700
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
