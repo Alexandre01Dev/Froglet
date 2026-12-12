@@ -143,9 +143,10 @@ enum {
     IR_FADD, IR_FSUB, IR_FMUL, IR_FDIV, IR_FNEG, IR_I2F,
     IR_CMP, IR_JMP, IR_BR, IR_BRZ, IR_CHECKNZ, IR_CALL, IR_RET, IR_BAIL
 };
-/* Comparison codes, and how the operands compare: two Ints as doubles, two Ints exactly (equality), two Floats. */
+/* Comparison codes, and how the operands compare: two Ints as doubles, two Ints exactly (equality), two Floats, two
+ * Ints exactly in order (narrow_compares proved it gives the same answer as doubles). */
 enum { CC_LT, CC_LE, CC_GT, CC_GE, CC_EQ, CC_NE };
-enum { CMP_II_D, CMP_II, CMP_FF };
+enum { CMP_II_D, CMP_II, CMP_FF, CMP_II_X };
 
 typedef struct Ir {
     uint8_t op, cc, cmp;
@@ -1007,6 +1008,63 @@ static int bit_has(const uint64_t *set, int k) {
                 } \
     } while (0)
 
+/* Two Ints compare as doubles on the machine. When one of them stays below 2^53 in magnitude its double is exact, and
+ * the rounding of the other cannot change the order (rounding is monotone, and a value at or past 2^53 rounds to a
+ * double at or past it): the comparison is an exact Int one, which costs no conversion. A vreg stays that small when
+ * every definition is a constant of 32 bits, a copy of such a vreg, one plus or minus a constant of at most 8, a
+ * remainder by a constant of 32 bits, a comparison, Not or Bool, and it is not live on entry (a parameter). Growing
+ * past 2^53 by steps of 8 takes 2^50 executed instructions, days of running: never seen. */
+static int small_step(Opnd o) {
+    return o.kind == O_INT && o.i >= -8 && o.i <= 8;
+}
+
+static void narrow_compares(Function *fn) {
+    int n = fn->vreg_count;
+    if (n == 0 || fn->blocks.count == 0)
+        return;
+    uint8_t *small = (uint8_t *)calloc((size_t)n, 1);
+    const uint64_t *entry_live = fn->blocks.items[0].live_in;
+    for (int v = 0; v < n; v++)
+        small[v] = fn->vclass.items[v] == C_INT && !bit_has(entry_live, v);
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int i = 0; i < fn->ir.count; i++) {
+            Ir *ir = &fn->ir.items[i];
+            if (ir->dst < 0 || !small[ir->dst])
+                continue;
+            Opnd a = ir->a, b = ir->b;
+            int va = a.kind == O_VREG && a.vreg >= 0 && small[a.vreg];
+            int vb = b.kind == O_VREG && b.vreg >= 0 && small[b.vreg];
+            int ok;
+            switch (ir->op) {
+            case IR_MOV: ok = (a.kind == O_INT && fits32(a.i)) || va; break;
+            case IR_ADD: ok = (va && small_step(b)) || (vb && small_step(a)); break;
+            case IR_SUB: ok = va && small_step(b); break;
+            case IR_REM: ok = b.kind == O_INT && b.i != 0 && fits32(b.i); break;
+            case IR_CMP: case IR_NOT: case IR_BOOL: ok = 1; break;
+            default: ok = 0; break;
+            }
+            if (!ok) {
+                small[ir->dst] = 0;
+                changed = 1;
+            }
+        }
+    }
+    const int64_t exact = (int64_t)1 << 53;
+    for (int i = 0; i < fn->ir.count; i++) {
+        Ir *ir = &fn->ir.items[i];
+        if ((ir->op != IR_CMP && ir->op != IR_BR) || ir->cmp != CMP_II_D)
+            continue;
+        Opnd a = ir->a, b = ir->b;
+        int na = (a.kind == O_VREG && a.vreg >= 0 && small[a.vreg]) || (a.kind == O_INT && a.i > -exact && a.i < exact);
+        int nb = (b.kind == O_VREG && b.vreg >= 0 && small[b.vreg]) || (b.kind == O_INT && b.i > -exact && b.i < exact);
+        if (na || nb)
+            ir->cmp = CMP_II_X;
+    }
+    free(small);
+}
+
 static void liveness(Function *fn) {
     int nw = words(fn->vreg_count);
     int nb = fn->blocks.count;
@@ -1510,6 +1568,10 @@ static void select_binary_float(Function *fn, Ir *ir) {
 
 static const int CMP_II_FAMILIES[4] = {JIT_CMPLT_II, JIT_CMPLE_II, JIT_CMPGT_II, JIT_CMPGE_II};
 static const int CMPP_II_FAMILIES[4] = {JIT_CMPLTP_II, JIT_CMPLEP_II, JIT_CMPGTP_II, JIT_CMPGEP_II};
+static const int ICMP_II_FAMILIES[4] = {JIT_ICMPLT_II, JIT_ICMPLE_II, JIT_ICMPGT_II, JIT_ICMPGE_II};
+static const int ICMPK_II_FAMILIES[4] = {JIT_ICMPLTK_II, JIT_ICMPLEK_II, JIT_ICMPGTK_II, JIT_ICMPGEK_II};
+static const int IBRN_II_FAMILIES[4] = {JIT_IBRNLT_II, JIT_IBRNLE_II, JIT_IBRNGT_II, JIT_IBRNGE_II};
+static const int IBRNK_II_FAMILIES[4] = {JIT_IBRNLTK_II, JIT_IBRNLEK_II, JIT_IBRNGTK_II, JIT_IBRNGEK_II};
 static const int CMP_FF_FAMILIES[6] = {JIT_CMPLT_FF, JIT_CMPLE_FF, JIT_CMPGT_FF, JIT_CMPGE_FF, JIT_CMPEQ_FF, JIT_CMPNE_FF};
 static const int CMPP_FF_FAMILIES[6] = {JIT_CMPLTP_FF, JIT_CMPLEP_FF, JIT_CMPGTP_FF, JIT_CMPGEP_FF, JIT_CMPEQP_FF,
     JIT_CMPNEP_FF};
@@ -1561,6 +1623,19 @@ static void select_compare(Function *fn, Ir *ir) {
         finish_def(fn, ir->dst, d);
         return;
     }
+    if (ir->cmp == CMP_II_X) {
+        if (b.kind == O_INT && fits32(b.i)) {
+            put(fn, ICMPK_II_FAMILIES[cc] + d)->imm = b.i;
+        } else {
+            if (b.kind == O_INT || (b.kind == O_VREG && b.vreg >= 0 && !is_reg(fn, b.vreg)))
+                rb = use_int(fn, b, SA);
+            else if (same)
+                rb = d;
+            put(fn, ICMP_II_FAMILIES[cc] + d * NI + rb);
+        }
+        finish_def(fn, ir->dst, d);
+        return;
+    }
     if (b.kind == O_INT) {
         Inst *inst = put(fn, CMPP_II_FAMILIES[cc] + d);
         inst->pool_kind = 2;
@@ -1609,6 +1684,9 @@ static void select_branch(Function *fn, Ir *ir) {
             else
                 inst = put(fn, (cc == CC_EQ ? JIT_BRNEQK_II : JIT_BRNNEK_II) + ra);
             inst->imm = b.i;
+        } else if (ir->cmp == CMP_II_X && b.kind == O_INT && fits32(b.i)) {
+            inst = put(fn, IBRNK_II_FAMILIES[cc] + ra);
+            inst->imm = b.i;
         } else if (ir->cmp == CMP_II_D && b.kind == O_INT) {
             inst = put(fn, BRNP_II_FAMILIES[cc] + ra);
             inst->pool_kind = 2;
@@ -1622,6 +1700,8 @@ static void select_branch(Function *fn, Ir *ir) {
             }
             if (ir->cmp == CMP_II)
                 inst = put(fn, (cc == CC_EQ ? JIT_BRNEQ_II : JIT_BRNNE_II) + ra * NI + rb);
+            else if (ir->cmp == CMP_II_X)
+                inst = put(fn, IBRN_II_FAMILIES[cc] + ra * NI + rb);
             else
                 inst = put(fn, BRN_II_FAMILIES[cc] + ra * NI + rb);
         }
@@ -1991,9 +2071,18 @@ static int stitch(Unit *unit) {
     }
     int64_t code_size = offset;
     /* Data of the stencils used, once each; then the pool. */
-    int64_t *data_at = (int64_t *)malloc(sizeof(int64_t) * JIT_STENCIL_COUNT);
-    for (int k = 0; k < JIT_STENCIL_COUNT; k++)
-        data_at[k] = -1;
+    /* Only a few stencils have data (a sign mask): where each one's goes, found by a short search. */
+    VEC(int) with_data;
+    VEC(int64_t) with_data_at;
+    memset(&with_data, 0, sizeof with_data);
+    memset(&with_data_at, 0, sizeof with_data_at);
+#define DATA_AT(stencil, out) \
+    do { \
+        (out) = -1; \
+        for (int d_ = 0; d_ < with_data.count; d_++) \
+            if (with_data.items[d_] == (stencil)) \
+                (out) = with_data_at.items[d_]; \
+    } while (0)
     offset = (offset + 15) & ~15;
     for (int f = 0; f < unit->function_count; f++) {
         Function *fn = &unit->functions[f];
@@ -2002,10 +2091,15 @@ static int stitch(Unit *unit) {
         for (int k = 0; k < fn->insts.count; k++) {
             Inst *inst = &fn->insts.items[k];
             const JitStencil *s = &jit_stencils[inst->stencil];
-            if (s->data_length > 0 && data_at[inst->stencil] < 0) {
-                offset = (offset + 15) & ~15;
-                data_at[inst->stencil] = offset;
-                offset += s->data_length;
+            if (s->data_length > 0) {
+                int64_t known;
+                DATA_AT(inst->stencil, known);
+                if (known < 0) {
+                    offset = (offset + 15) & ~15;
+                    VEC_PUSH(with_data, (int)inst->stencil);
+                    VEC_PUSH(with_data_at, offset);
+                    offset += s->data_length;
+                }
             }
             if (inst->pool_kind)
                 pool_index(&pool, inst->pool_bits);
@@ -2019,7 +2113,8 @@ static int stitch(Unit *unit) {
         size = 16;
     unsigned char *memory = (unsigned char *)alloc_code(size);
     if (memory == NULL) {
-        free(data_at);
+        VEC_FREE(with_data);
+        VEC_FREE(with_data_at);
         for (int f = 0; f < unit->function_count; f++)
             free(inst_at[f]);
         free(inst_at);
@@ -2032,9 +2127,10 @@ static int stitch(Unit *unit) {
         jit_stencils[JIT_ENTER_I].code_length);
     memcpy(memory + enter_f_at, jit_code + jit_stencils[JIT_ENTER_F].code_offset,
         jit_stencils[JIT_ENTER_F].code_length);
-    for (int k = 0; k < JIT_STENCIL_COUNT; k++)
-        if (data_at[k] >= 0)
-            memcpy(memory + data_at[k], jit_data + jit_stencils[k].data_offset, jit_stencils[k].data_length);
+    for (int k = 0; k < with_data.count; k++) {
+        const JitStencil *s = &jit_stencils[with_data.items[k]];
+        memcpy(memory + with_data_at.items[k], jit_data + s->data_offset, s->data_length);
+    }
     for (int k = 0; k < pool.values.count; k++)
         memcpy(memory + pool_at + 8 * k, &pool.values.items[k], 8);
     int ok = 1;
@@ -2109,7 +2205,7 @@ static int stitch(Unit *unit) {
                     value = pool_at + 8 * pool_index(&pool, inst->pool_bits);
                     break;
                 case HOLE_DATA:
-                    value = data_at[inst->stencil];
+                    DATA_AT(inst->stencil, value);
                     break;
                 default:
                     value = 0;
@@ -2129,7 +2225,9 @@ static int stitch(Unit *unit) {
             }
         }
     }
-    free(data_at);
+    VEC_FREE(with_data);
+    VEC_FREE(with_data_at);
+#undef DATA_AT
     for (int f = 0; f < unit->function_count; f++)
         free(inst_at[f]);
     free(inst_at);
@@ -2187,7 +2285,7 @@ static void dump_function(Function *fn) {
             Ir *ir = &fn->ir.items[i];
             fprintf(stderr, "    %3d %s", i, IR_NAMES[ir->op]);
             if (ir->op == IR_CMP || ir->op == IR_BR)
-                fprintf(stderr, ".%s%s", CC_NAMES[ir->cc], ir->cmp == CMP_FF ? "f" : ir->cmp == CMP_II_D ? "d" : "");
+                fprintf(stderr, ".%s%s", CC_NAMES[ir->cc], ir->cmp == CMP_FF ? "f" : ir->cmp == CMP_II_D ? "d" : ir->cmp == CMP_II_X ? "x" : "");
             if (ir->dst >= 0) {
                 dump_opnd(fn, vreg_opnd(ir->dst));
                 fprintf(stderr, " <-");
@@ -2365,6 +2463,7 @@ FLETVM_JIT_API void *fletvm_jit_compile(const int64_t *program, int64_t length, 
         if (fn->failed)
             continue;
         liveness(fn);
+        narrow_compares(fn);
         set_hints(fn);
         allocate(fn);
         select_function(unit, fn);

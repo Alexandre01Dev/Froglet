@@ -130,6 +130,10 @@ for cc, symbol in CMP.items():
     family("cmp%sp_ii" % cc, "R", "{0} = (double){0} %s _JIT_POOLF; NEXT;" % symbol)
     family("cmp%s_ff" % cc, "RFF", "{0} = {1} %s {2}; NEXT;" % symbol)
     family("cmp%sp_ff" % cc, "RF", "{0} = {1} %s _JIT_POOLF; NEXT;" % symbol)
+# Two Ints of which one is known to stay below 2^53 in magnitude compare exactly (see narrow_compares).
+for cc, symbol in CMP.items():
+    family("icmp%s_ii" % cc, "RR", "{0} = {0} %s {1}; NEXT;" % symbol)
+    family("icmp%sk_ii" % cc, "R", "{0} = {0} %s IMM; NEXT;" % symbol)
 family("cmpeq_ii", "RR", "{0} = {0} == {1}; NEXT;", skip=same)
 family("cmpne_ii", "RR", "{0} = {0} != {1}; NEXT;", skip=same)
 family("cmpeqk_ii", "R", "{0} = {0} == IMM; NEXT;")
@@ -148,6 +152,9 @@ for cc, symbol in CMP.items():
     family("brn%sp_ii" % cc, "R", "if (!((double){0} %s _JIT_POOLF)) JUMP; NEXT;" % symbol)
     family("brn%s_ff" % cc, "FF", "if (!({0} %s {1})) JUMP; NEXT;" % symbol, skip=same)
     family("brn%sp_ff" % cc, "F", "if (!({0} %s _JIT_POOLF)) JUMP; NEXT;" % symbol)
+for cc, symbol in CMP.items():
+    family("ibrn%s_ii" % cc, "RR", "if (!({0} %s {1})) JUMP; NEXT;" % symbol, skip=same)
+    family("ibrn%sk_ii" % cc, "R", "if (!({0} %s IMM)) JUMP; NEXT;" % symbol)
 family("brneq_ii", "RR", "if ({0} != {1}) JUMP; NEXT;", skip=same)
 family("brnne_ii", "RR", "if ({0} == {1}) JUMP; NEXT;", skip=same)
 family("brneqk_ii", "R", "if ({0} != IMM) JUMP; NEXT;")
