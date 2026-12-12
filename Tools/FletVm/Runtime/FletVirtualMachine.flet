@@ -302,6 +302,13 @@ export class FletVirtualMachine {
     /// by executeObjectMethodCall, sized on its first use.
     var methodCacheClassId2: List<Int> = [];
     var methodCacheFuncId2: List<Int> = [];
+    /// The fields each class's new objects start with (objectTemplateStart): templateStarts by class id gives where its
+    /// fields begin in the four template lists, -1 not built yet, -2 none (a field defaults to a collection).
+    var templateStarts: List<Int> = [];
+    var templateKinds: List<Int> = [];
+    var templateInts: List<Int> = [];
+    var templateFloats: List<Float> = [];
+    var templateRefs: List<Any?> = [];
     /// The host's member id for a native member call, by member-name constant (slot nameConstant * 2, + 1 for a
     /// property) and the receiver type it was resolved for: a call site nearly always sees one type, and resolving
     /// again compared the type name and the member name against the host's tables on every call.
@@ -3878,7 +3885,7 @@ export class FletVirtualMachine {
                 }
             }
             if (!ok) {
-                if (this.funcPlanCalls[fid] != 1 || !this.planArgumentsAccepted(fid, bp, argCount + 1)) {
+                if (this.funcPlanCalls[fid] != 1 || !this.methodArgumentsAccepted(fid, bp, argCount + 1)) {
                     return -1;
                 }
             }
@@ -3908,6 +3915,42 @@ export class FletVirtualMachine {
             return end;
         }
         return -1;
+    }
+
+    /// planArgumentsAccepted for a cached method call, past the receiver: the cache matched the receiver's class to
+    /// the method, so its `this` parameter needs no type plan.
+    fun methodArgumentsAccepted(functionId: Int, bp: Int, count: Int): Bool {
+        Int start = this.funcParamSlotStarts[functionId];
+        if (this.funcParamRefs[start] == 1) {
+            return false;
+        }
+        List<Int> stackKinds = this.stackKinds;
+        var index = 1;
+        while (index < count) {
+            Int slot = this.funcParamSlots[start + index];
+            Int k = stackKinds[bp + index];
+            var checked = bp + index;
+            if (this.funcParamRefs[start + index] == 1) {
+                // A ref parameter, as planArgumentsAccepted takes it: a local ref to a plain value of its type.
+                if (k != 7) {
+                    return false;
+                }
+                checked = this.stackInts[bp + index];
+                if (checked < 0 || checked >= bp + count || stackKinds[checked] >= 5) {
+                    return false;
+                }
+                if (slot >= 0 && stackKinds[checked] == 2 && this.typePlanWidens[slot]) {
+                    return false;
+                }
+            } else if (k >= 5) {
+                return false;
+            }
+            if (slot >= 0 && !this.stackAccepts(checked, slot)) {
+                return false;
+            }
+            index += 1;
+        }
+        return true;
     }
 
     /// executeTyped from `ip` with the machine's own lists, for the slow loop: the ip it continues at. An entry that
@@ -6622,9 +6665,69 @@ export class FletVirtualMachine {
         return null;
     }
 
-    /// FletObject.Create: the fields at their defaults, an empty List or Map taking the next identities.
+    /// Where the class's objects' starting fields sit in templateKinds and its parallel lists, built on first use;
+    /// -2 for a class with a field that defaults to a collection, which each object makes anew (taking an identity).
+    fun objectTemplateStart(classDefinition: FletClass): Int {
+        Int id = classDefinition.id;
+        if (id < 0) {
+            return -2;
+        }
+        List<Int> starts = this.templateStarts;
+        if (id < starts.length) {
+            Int known = starts[id];
+            if (known != -1) {
+                return known;
+            }
+        }
+        while (starts.length <= id) {
+            starts.add(-1);
+        }
+        for (field in classDefinition.fields) {
+            if (field.defaultKind != 0) {
+                starts[id] = -2;
+                return -2;
+            }
+        }
+        Int start = this.templateKinds.length;
+        FletObject defaults = FletObject(classDefinition, 0);
+        for (field in classDefinition.fields) {
+            defaults.appendField(field.defaultValue);
+        }
+        for (index in 0..defaults.fieldKinds.length) {
+            this.templateKinds.add(defaults.fieldKinds[index]);
+            this.templateInts.add(defaults.fieldInts[index]);
+            this.templateFloats.add(defaults.fieldFloats[index]);
+            this.templateRefs.add(defaults.fieldRefs[index]);
+        }
+        starts[id] = start;
+        return start;
+    }
+
+    /// FletObject.Create: the fields at their defaults, an empty List or Map taking the next identities. A class whose
+    /// fields default to plain values copies its template's fields.
     fun createObject(classDefinition: FletClass, identity: Int): FletObject {
         FletObject created = FletObject(classDefinition, identity);
+        Int start = this.objectTemplateStart(classDefinition);
+        if (start >= 0) {
+            List<Int> kinds = created.fieldKinds;
+            List<Int> ints = created.fieldInts;
+            List<Float> floats = created.fieldFloats;
+            List<Any?> refs = created.fieldRefs;
+            List<Int> templateKinds = this.templateKinds;
+            List<Int> templateInts = this.templateInts;
+            List<Float> templateFloats = this.templateFloats;
+            List<Any?> templateRefs = this.templateRefs;
+            Int end = start + classDefinition.fields.length;
+            var index = start;
+            while (index < end) {
+                kinds.add(templateKinds[index]);
+                ints.add(templateInts[index]);
+                floats.add(templateFloats[index]);
+                refs.add(templateRefs[index]);
+                index += 1;
+            }
+            return created;
+        }
         for (field in classDefinition.fields) {
             if (field.defaultKind == 1) {
                 created.appendField(FletList(this.takeIdentity()));
@@ -6665,9 +6768,48 @@ export class FletVirtualMachine {
         return value;
     }
 
-    /// FletArrayObject.Copy: a new object (its defaults built, as the constructor does) given copies of the fields.
+    /// FletArrayObject.Copy: a new object (its defaults built, as the constructor does) given copies of the fields. A
+    /// class whose fields default to plain values builds no default (nor takes an identity for one): its copy takes the
+    /// source's lists element by element, a struct in a field copied in its turn, in field order.
     fun copyObject(source: FletObject, identity: Int): FletObject {
-        FletObject copy = this.createObject(source.classDefinition, identity);
+        FletClass classDefinition = source.classDefinition;
+        if (this.objectTemplateStart(classDefinition) >= 0) {
+            FletObject copied = FletObject(classDefinition, identity);
+            List<Int> kinds = copied.fieldKinds;
+            List<Int> ints = copied.fieldInts;
+            List<Float> floats = copied.fieldFloats;
+            List<Any?> refs = copied.fieldRefs;
+            List<Int> sourceKinds = source.fieldKinds;
+            List<Int> sourceInts = source.fieldInts;
+            List<Float> sourceFloats = source.fieldFloats;
+            List<Any?> sourceRefs = source.fieldRefs;
+            Int count = sourceKinds.length;
+            var index = 0;
+            while (index < count) {
+                Int kind = sourceKinds[index];
+                kinds.add(kind);
+                ints.add(sourceInts[index]);
+                floats.add(sourceFloats[index]);
+                if (kind == 4) {
+                    Any? held = sourceRefs[index];
+                    if (held is FletObject heldObject) {
+                        if (heldObject.classDefinition.isStruct) {
+                            Int heldIdentity = this.takeIdentity();
+                            refs.add(this.copyObject(heldObject, heldIdentity));
+                        } else {
+                            refs.add(held);
+                        }
+                    } else {
+                        refs.add(held);
+                    }
+                } else {
+                    refs.add(null);
+                }
+                index += 1;
+            }
+            return copied;
+        }
+        FletObject copy = this.createObject(classDefinition, identity);
         for (index in 0..source.fieldKinds.length) {
             copy.setField(index, this.copyValue(source.getField(index)));
         }
