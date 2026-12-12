@@ -1137,29 +1137,25 @@ export class FletPersistentList {
         return this.items.length;
     }
 
+    /// The copies are slices: one block copy in native code, where adding the items one by one grew the list and
+    /// stored each item on its own.
     fun withAdded(value: Any?, newSerial: Int): FletPersistentList {
-        List<Any?> copy = [];
-        for (item in this.items) {
-            copy.add(item);
-        }
+        List<Any?> items = this.items;
+        List<Any?> copy = items[0:items.length];
         copy.add(value);
         return FletPersistentList(copy, newSerial);
     }
 
     fun withSet(index: Int, value: Any?, newSerial: Int): FletPersistentList {
-        List<Any?> copy = [];
-        for (item in this.items) {
-            copy.add(item);
-        }
+        List<Any?> items = this.items;
+        List<Any?> copy = items[0:items.length];
         copy[index] = value;
         return FletPersistentList(copy, newSerial);
     }
 
     fun withRemovedLast(newSerial: Int): FletPersistentList {
-        List<Any?> copy = [];
-        for (i in 0..(this.items.length - 1)) {
-            copy.add(this.items[i]);
-        }
+        List<Any?> items = this.items;
+        List<Any?> copy = items[0:items.length - 1];
         return FletPersistentList(copy, newSerial);
     }
 }
@@ -1178,12 +1174,18 @@ export class FletPersistentMap {
         return this.table.count();
     }
 
+    /// The table's entries in a new table: its lists as slices (block copies in native code), its indexes filed
+    /// again, as appending each entry would file them.
     fun cloneTable(newIdentity: Int): FletMap {
+        FletMap table = this.table;
+        table.compact();
+        Int count = table.keys.length;
         FletMap copy = FletMap(newIdentity);
-        this.table.compact();
-        for (i in 0..this.table.keys.length) {
-            copy.appendEntry(this.table.keys[i], this.table.values[i], this.table.hashes[i]);
-        }
+        copy.keys = table.keys[0:count];
+        copy.values = table.values[0:count];
+        copy.hashes = table.hashes[0:count];
+        copy.live = table.live[0:count];
+        copy.refile();
         return copy;
     }
 }
