@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Froglet.Runtime;
 
 /// <summary>An insertion-ordered map: Python's dict, or Java's LinkedHashMap.</summary>
@@ -19,18 +21,21 @@ internal sealed class FletMap : FletOrderedTable<FletValue>
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGetValue(FletValue key, out FletValue value) => TryGetPayload(key, out value);
 
     /// <summary>The value of the entry whose key <see cref="FletOrderedTable{TPayload}.GetKeyAt"/> gives.</summary>
     public FletValue GetValueAt(int index) => GetPayloadAt(index);
 
     /// <summary>Stores a value for a key. Every store moves the version, a replaced value included.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Set(FletValue key, FletValue value)
     {
         Store(key, value, replacePayload: true);
         Touch();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Remove(FletValue key) => RemoveKey(key);
 }
 
@@ -54,12 +59,14 @@ internal sealed class FletSet : FletOrderedTable<FletSet.NoPayload>
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Contains(FletValue value) => ContainsKey(value);
 
     /// <summary>
     /// Adds a value and returns whether it was absent. Adding a present value changes nothing, so it does not
     /// move the version and is not a mutation during iteration.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Add(FletValue value)
     {
         if (!Store(value, default, replacePayload: false))
@@ -68,6 +75,7 @@ internal sealed class FletSet : FletOrderedTable<FletSet.NoPayload>
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Remove(FletValue value) => RemoveKey(value);
 
     internal readonly struct NoPayload;

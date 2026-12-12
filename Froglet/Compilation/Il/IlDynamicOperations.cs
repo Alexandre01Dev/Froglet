@@ -681,6 +681,9 @@ public static partial class IlDynamicOperations
 
     public static FletValue GetIndex(FletValue receiver, FletValue index)
     {
+        // A Map first: typed IL answers a list in range inline, so a map is what reaches here most.
+        if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
+            return value;
         if (receiver.Kind == FletValueKind.List)
             return receiver.AsList()[GetListIndex(index, receiver.AsList().Count)];
         if (receiver.Kind == FletValueKind.Deque)
@@ -711,14 +714,22 @@ public static partial class IlDynamicOperations
                 : throw new InvalidOperationException(
                     $"FLET2502: SortedMap does not contain key '{index.ToDisplayString()}'.");
         }
-        if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
-            return value;
         if (receiver.Kind == FletValueKind.Map)
             throw new InvalidOperationException($"FLET2502: Map does not contain key '{index.ToDisplayString()}'.");
         throw NotIndexable(receiver, "indexing");
     }
 
+    // A Map inline: typed IL stores into a list in range itself, so a map is what reaches here most.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue SetIndex(FletValue receiver, FletValue index, FletValue value)
+    {
+        if (receiver.Kind != FletValueKind.Map)
+            return SetIndexSlowly(receiver, index, value);
+        FletValueAccess.Map(receiver).Set(index, value);
+        return value;
+    }
+
+    private static FletValue SetIndexSlowly(FletValue receiver, FletValue index, FletValue value)
     {
         if (receiver.Kind == FletValueKind.List)
         {
@@ -730,11 +741,6 @@ public static partial class IlDynamicOperations
         {
             FletDeque deque = receiver.AsDeque();
             deque[GetDequeIndex(index, deque.Count)] = value;
-            return value;
-        }
-        if (receiver.Kind == FletValueKind.Map)
-        {
-            receiver.AsMap().Set(index, value);
             return value;
         }
         if (receiver.Kind == FletValueKind.SlotMap)

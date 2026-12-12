@@ -701,6 +701,8 @@ internal sealed partial class DynamicMethodEmitter
         string name = module.Constants[instruction.Operand].AsString();
         if (TryEmitStringMember(il, instruction, state, result, contextField))
             return true;
+        if (TryEmitCollectionMethod(il, instruction, state, result, contextField))
+            return true;
         if (instruction.Operand2 != 1 || state.Stack.Count < 2)
             return false;
         IlValueType argumentType = state.Stack[^1];

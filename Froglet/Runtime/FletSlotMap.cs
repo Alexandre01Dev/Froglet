@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Froglet.Runtime;
 
 /// <summary>
@@ -36,8 +38,11 @@ internal sealed class FletSlotMap
     private int _slotCount;
     private int _freeHead = -1;
 
-    // Per value, dense.
+    // Per value, dense. While every value is an Int they are held as longs, which the collector need not follow on
+    // every move; the first other value moves them to _values for good.
     private FletValue[] _values = [];
+    private long[] _integers = [];
+    private bool _general;
     private int[] _slotOfValue = [];
     private int _count;
 
@@ -53,7 +58,7 @@ internal sealed class FletSlotMap
     public int Version { get; private set; }
 
     /// <summary>The value at a dense position, in iteration order. The caller checks the bounds.</summary>
-    public FletValue this[int position] => _values[position];
+    public FletValue this[int position] => _general ? _values[position] : FletValue.FromInteger(_integers[position]);
 
     public IEnumerable<FletValue> Values
     {
@@ -64,13 +69,40 @@ internal sealed class FletSlotMap
             {
                 if (version != Version)
                     throw new InvalidOperationException("The SlotMap was modified while it was being read.");
-                yield return _values[position];
+                yield return this[position];
             }
         }
     }
 
     /// <summary>Adds a value and returns its handle. O(1) amortised: it grows its arrays only when full.</summary>
     public long Insert(FletValue value)
+    {
+        if (!_general)
+        {
+            if (value.Kind == FletValueKind.Integer)
+                return InsertInteger(value.RawBits);
+            Generalize();
+        }
+        int slot = TakeSlot();
+        if (_count == _values.Length)
+            GrowValues();
+        _values[_count] = value;
+        return Place(slot);
+    }
+
+    /// <summary><see cref="Insert"/> of an Int.</summary>
+    public long InsertInteger(long value)
+    {
+        if (_general)
+            return Insert(FletValue.FromInteger(value));
+        int slot = TakeSlot();
+        if (_count == _integers.Length)
+            GrowValues();
+        _integers[_count] = value;
+        return Place(slot);
+    }
+
+    private int TakeSlot()
     {
         int slot;
         if (_freeHead >= 0)
@@ -85,10 +117,12 @@ internal sealed class FletSlotMap
             slot = _slotCount++;
             _generations[slot] = 1;
         }
+        return slot;
+    }
 
-        if (_count == _values.Length)
-            GrowValues();
-        _values[_count] = value;
+    // The value is already at the end of the dense array.
+    private long Place(int slot)
+    {
         _slotOfValue[_count] = slot;
         _densePositions[slot] = _count;
         _count++;
@@ -100,12 +134,31 @@ internal sealed class FletSlotMap
     {
         if (TryResolve(handle, out int slot))
         {
-            value = _values[_densePositions[slot]];
+            value = this[_densePositions[slot]];
             return true;
         }
         value = FletValue.Null;
         return false;
     }
+
+    /// <summary>
+    /// <see cref="TryGet"/> while every value is an Int (<see cref="HoldsIntegers"/>); false for a stale handle and
+    /// in the general form, where the caller asks <see cref="TryGet"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetInteger(long handle, out long value)
+    {
+        if (!_general && TryResolve(handle, out int slot))
+        {
+            value = _integers[_densePositions[slot]];
+            return true;
+        }
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Whether every value is an Int, held as a long: what <see cref="TryGetInteger"/> reads.</summary>
+    internal bool HoldsIntegers => !_general;
 
     public bool Contains(long handle) => TryResolve(handle, out _);
 
@@ -114,7 +167,18 @@ internal sealed class FletSlotMap
     {
         if (!TryResolve(handle, out int slot))
             return false;
-        _values[_densePositions[slot]] = value;
+        int position = _densePositions[slot];
+        if (!_general)
+        {
+            if (value.Kind == FletValueKind.Integer)
+            {
+                _integers[position] = value.RawBits;
+                Version++;
+                return true;
+            }
+            Generalize();
+        }
+        _values[position] = value;
         Version++;
         return true;
     }
@@ -129,12 +193,16 @@ internal sealed class FletSlotMap
         int last = _count - 1;
         if (position != last)
         {
-            _values[position] = _values[last];
+            if (_general)
+                _values[position] = _values[last];
+            else
+                _integers[position] = _integers[last];
             int movedSlot = _slotOfValue[last];
             _slotOfValue[position] = movedSlot;
             _densePositions[movedSlot] = position;
         }
-        _values[last] = default;
+        if (_general)
+            _values[last] = default;
         _count--;
         Release(slot);
         Version++;
@@ -155,12 +223,14 @@ internal sealed class FletSlotMap
             return;
         for (int position = 0; position < _count; position++)
             Release(_slotOfValue[position]);
-        Array.Clear(_values, 0, _count);
+        if (_general)
+            Array.Clear(_values, 0, _count);
         _count = 0;
         Version++;
     }
 
     /// <summary>Whether a handle names a live value, and its slot when it does.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryResolve(long handle, out int slot)
     {
         slot = (int)(handle & 0xFFFFFFFF);
@@ -195,9 +265,22 @@ internal sealed class FletSlotMap
 
     private void GrowValues()
     {
-        int size = _values.Length == 0 ? 4 : _values.Length * 2;
-        Array.Resize(ref _values, size);
+        int size = _slotOfValue.Length == 0 ? 4 : _slotOfValue.Length * 2;
+        if (_general)
+            Array.Resize(ref _values, size);
+        else
+            Array.Resize(ref _integers, size);
         Array.Resize(ref _slotOfValue, size);
+    }
+
+    private void Generalize()
+    {
+        FletValue[] values = new FletValue[_slotOfValue.Length];
+        for (int position = 0; position < _count; position++)
+            values[position] = FletValue.FromInteger(_integers[position]);
+        _values = values;
+        _integers = [];
+        _general = true;
     }
 
     /// <summary>The structural state, for tests: slots in use, free slots and retired slots.</summary>

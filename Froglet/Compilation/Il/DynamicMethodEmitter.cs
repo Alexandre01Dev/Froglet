@@ -948,6 +948,8 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateCollection)));
                 break;
             case FletOpCode.GetIndex:
+                if (TryEmitCollectionGetIndex(il, state, GetNextStackType(function, instructionIndex)))
+                    break;
                 if (IsInt64(state.Stack[^1]) && IsInt64(GetNextStackType(function, instructionIndex)))
                 {
                     il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.GetInt64)));
@@ -1027,6 +1029,8 @@ internal sealed partial class DynamicMethodEmitter(
                 }
                 break;
             case FletOpCode.GetNativeProperty:
+                if (TryEmitCollectionProperty(il, instruction, state, GetNextStackType(function, instructionIndex), contextField))
+                    break;
                 if (TryEmitTypedStringProperty(il, instruction, state.Stack[^1],
                         GetNextStackType(function, instructionIndex), contextField))
                 {
