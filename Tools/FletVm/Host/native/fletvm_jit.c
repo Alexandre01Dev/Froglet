@@ -175,6 +175,7 @@ typedef struct Unit Unit;
 typedef struct Inst {
     uint16_t stencil;
     int8_t pool_kind; /* 0 none, 1 Int, 2 Float */
+    int8_t elide;     /* a jump to the instruction right after it: no code */
     int target;       /* a block of the function, -1 the bail stub, -2 none */
     int callee;       /* a function index of the unit, -1 none */
     int64_t imm;
@@ -1801,6 +1802,16 @@ static void select_binary_int(Function *fn, Ir *ir) {
             return;
         }
         load_int_into(fn, d, a);
+        if ((b.i & (b.i - 1)) == 0 && b.i <= ((int64_t)1 << 30)) {
+            int k = 0;
+            while (((int64_t)1 << k) < b.i)
+                k++;
+            Inst *inst = put(fn, (op == IR_DIV ? JIT_DIV2_I : JIT_REM2_I) + d);
+            inst->imm = b.i - 1;
+            inst->shift = k;
+            finish_def(fn, ir->dst, d);
+            return;
+        }
         int64_t magic;
         int shift;
         magic_of(b.i, &magic, &shift);
@@ -2277,6 +2288,11 @@ static void select_function(Unit *unit, Function *fn) {
         }
     }
     fn->block_inst[fn->blocks.count] = fn->insts.count;
+    for (int k = 0; k < fn->insts.count && !fn->failed; k++) {
+        Inst *inst = &fn->insts.items[k];
+        if (inst->stencil == JIT_JMP && inst->target >= 0 && fn->block_inst[inst->target] == k + 1)
+            inst->elide = 1;
+    }
     int bytes = fn->spill_count * 8;
     bytes = (bytes + 15) & ~15;
     fn->frame_size = bytes < 64 ? 64 : bytes;
@@ -2287,6 +2303,8 @@ static void select_function(Unit *unit, Function *fn) {
  * ---------------------------------------------------------------------------------------------------------------- */
 
 static int inst_size(const Inst *inst) {
+    if (inst->elide)
+        return 0;
     const JitStencil *s = &jit_stencils[inst->stencil];
     return (int)s->code_length - (s->flags ? 5 : 0);
 }

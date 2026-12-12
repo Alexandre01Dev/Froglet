@@ -62,6 +62,11 @@ extern const double _JIT_POOLF;
 #define JUMP __attribute__((musttail)) return _JIT_TARGET(PASS)
 #define FAIL __attribute__((musttail)) return _JIT_FAIL(PASS)
 static inline int feq(double x, double y) { return x == y || (x != x && y != y); }
+/* After an equality branch on an Int, clang knows its value (0, IMM) on one way out and would load that constant again
+ * instead of passing the register along: the equality is an asm whose flag output clang branches on. */
+#define ZERO(x) ({ _Bool z_; __asm__("testq %1, %1" : "=@ccz"(z_) : "r"(x)); z_; })
+#define SAME(x, y) ({ _Bool z_; __asm__("cmpq %2, %1" : "=@ccz"(z_) : "r"(x), "r"(y)); z_; })
+#define SAMEK(x) ({ _Bool z_; __asm__("cmpq $_JIT_IMM, %1" : "=@ccz"(z_) : "r"(x)); z_; })
 """
 
 CMP = {"lt": "<", "le": "<=", "gt": ">", "ge": ">="}
@@ -112,6 +117,11 @@ family("divm_i", "R", MAGIC % "" + "{0} = q; NEXT;")
 family("divma_i", "R", MAGIC % "q += a; " + "{0} = q; NEXT;")
 family("remm_i", "R", MAGIC % "" + "{0} = a - q * IMM; NEXT;")
 family("remma_i", "R", MAGIC % "q += a; " + "{0} = a - q * IMM; NEXT;")
+# Division and remainder by 2^k (1 <= k <= 30), rounded toward zero: t = 2^k - 1 for a negative dividend, else 0; IMM
+# is 2^k - 1 and the 8-bit shift k.
+family("div2_i", "R", "i64 a = {0}; i64 q = a + ((a >> 63) & IMM); "
+       "__asm__(\"sarq $_JIT_SHIFT, %0\" : \"+r\"(q)); {0} = q; NEXT;")
+family("rem2_i", "R", "i64 a = {0}; i64 t = (a >> 63) & IMM; {0} = ((a + t) & IMM) - t; NEXT;")
 family("neg_i", "R", "if (UNLIKELY({0} == I64_MIN)) FAIL; {0} = -{0}; NEXT;")
 family("not_i", "R", "{0} = {0} == 0; NEXT;")
 family("bool_i", "R", "{0} = {0} != 0; NEXT;")
@@ -145,20 +155,24 @@ family("cmpnep_ff", "RF", "{0} = !feq({1}, _JIT_POOLF); NEXT;")
 
 # Branches, taken when the condition is false (JumpIfFalse), fused with the comparison before them.
 family("jmp", "", "JUMP;")
-family("brz", "R", "if ({0} == 0) JUMP; NEXT;")
-family("brnz", "R", "if ({0} != 0) JUMP; NEXT;")
+def int_branch(cond, slots):
+    return "if (%s) JUMP; NEXT;" % cond
+
+
+family("brz", "R", int_branch("ZERO({0})", 1))
+family("brnz", "R", int_branch("!ZERO({0})", 1))
 for cc, symbol in CMP.items():
-    family("brn%s_ii" % cc, "RR", "if (!((double){0} %s (double){1})) JUMP; NEXT;" % symbol, skip=same)
-    family("brn%sp_ii" % cc, "R", "if (!((double){0} %s _JIT_POOLF)) JUMP; NEXT;" % symbol)
+    family("brn%s_ii" % cc, "RR", int_branch("!((double){0} %s (double){1})" % symbol, 2), skip=same)
+    family("brn%sp_ii" % cc, "R", int_branch("!((double){0} %s _JIT_POOLF)" % symbol, 1))
     family("brn%s_ff" % cc, "FF", "if (!({0} %s {1})) JUMP; NEXT;" % symbol, skip=same)
     family("brn%sp_ff" % cc, "F", "if (!({0} %s _JIT_POOLF)) JUMP; NEXT;" % symbol)
 for cc, symbol in CMP.items():
-    family("ibrn%s_ii" % cc, "RR", "if (!({0} %s {1})) JUMP; NEXT;" % symbol, skip=same)
-    family("ibrn%sk_ii" % cc, "R", "if (!({0} %s IMM)) JUMP; NEXT;" % symbol)
-family("brneq_ii", "RR", "if ({0} != {1}) JUMP; NEXT;", skip=same)
-family("brnne_ii", "RR", "if ({0} == {1}) JUMP; NEXT;", skip=same)
-family("brneqk_ii", "R", "if ({0} != IMM) JUMP; NEXT;")
-family("brnnek_ii", "R", "if ({0} == IMM) JUMP; NEXT;")
+    family("ibrn%s_ii" % cc, "RR", int_branch("!({0} %s {1})" % symbol, 2), skip=same)
+    family("ibrn%sk_ii" % cc, "R", int_branch("!({0} %s IMM)" % symbol, 1))
+family("brneq_ii", "RR", int_branch("!SAME({0}, {1})", 2), skip=same)
+family("brnne_ii", "RR", int_branch("SAME({0}, {1})", 2), skip=same)
+family("brneqk_ii", "R", int_branch("!SAMEK({0})", 1))
+family("brnnek_ii", "R", int_branch("SAMEK({0})", 1))
 family("brneq_ff", "FF", "if (!feq({0}, {1})) JUMP; NEXT;", skip=same)
 family("brnne_ff", "FF", "if (feq({0}, {1})) JUMP; NEXT;", skip=same)
 family("brneqp_ff", "F", "if (!feq({0}, _JIT_POOLF)) JUMP; NEXT;")
