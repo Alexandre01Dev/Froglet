@@ -1892,17 +1892,23 @@ export class FletVirtualMachine {
             }
         }
         if (sp >= 2 && this.stackKinds[sp - 2] == 4 && this.stackKinds[sp - 1] == 4) {
-            // A key held by reference (a String): the slow path's FletReference, built in place.
-            Any? target = this.stackRefs[sp - 2];
-            if (target is FletMap || target is FletSortedMap || target is FletList || target is FletDeque || target is FletSlotMap) {
-                FletReference reference = FletReference(referenceIndex(), 0);
-                reference.receiver = target;
-                reference.index = this.stackRefs[sp - 1];
-                this.stackRefs[sp - 2] = reference;
-                this.stackRefs[sp - 1] = null;
-                this.stackKinds[sp - 1] = 0;
-                return sp - 1;
-            }
+            return this.fastCreateKeyRef(sp);
+        }
+        return -1;
+    }
+
+    /// CreateIndexReference of a key held by reference (a String): the slow path's FletReference, built in place.
+    /// A function of its own, so that the Int index case above declares none of its locals.
+    fun fastCreateKeyRef(sp: Int): Int {
+        Any? target = this.stackRefs[sp - 2];
+        if (target is FletMap || target is FletSortedMap || target is FletList || target is FletDeque || target is FletSlotMap) {
+            FletReference reference = FletReference(referenceIndex(), 0);
+            reference.receiver = target;
+            reference.index = this.stackRefs[sp - 1];
+            this.stackRefs[sp - 2] = reference;
+            this.stackRefs[sp - 1] = null;
+            this.stackKinds[sp - 1] = 0;
+            return sp - 1;
         }
         return -1;
     }
@@ -2328,16 +2334,7 @@ export class FletVirtualMachine {
             47 => { return this.executeGetIterationCount(); }
             48 => { return this.executeGetIterationItem(); }
             49 => { return this.executeCheckRangeStep(); }
-            50 => {
-                if (operand2 >= 0 && operand2 < this.module.constants.length) {
-                    Any? catchType = this.module.constants[operand2];
-                    if (catchType is String typeName) {
-                        this.exceptionHandlers.add(ExceptionHandler(operand, typeName, this.frameCount, this.stackPointer));
-                        return null;
-                    }
-                }
-                return this.error("FLET9024", "ENTER_TRY contains an invalid catch type.");
-            }
+            50 => { return this.executeEnterTry(operand, operand2); }
             54 => { return this.executeNativeMember(operand, true, 0); }
             55 => { return this.executeNativeMember(operand, false, operand2); }
             59 => { return this.executeAppendChildren(); }
@@ -5772,6 +5769,18 @@ export class FletVirtualMachine {
         }
         this.push(result);
         return null;
+    }
+
+    /// ENTER_TRY: a handler for the catch type named by the constant `typeConstant`, its catch at `target`.
+    fun executeEnterTry(target: Int, typeConstant: Int): FletRuntimeError? {
+        if (typeConstant >= 0 && typeConstant < this.module.constants.length) {
+            Any? catchType = this.module.constants[typeConstant];
+            if (catchType is String typeName) {
+                this.exceptionHandlers.add(ExceptionHandler(target, typeName, this.frameCount, this.stackPointer));
+                return null;
+            }
+        }
+        return this.error("FLET9024", "ENTER_TRY contains an invalid catch type.");
     }
 
     /// str(value) in place for a null, a Bool, an Int, a Float or a String, as toDisplayString writes it in a display
