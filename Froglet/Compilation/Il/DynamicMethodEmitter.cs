@@ -1303,6 +1303,13 @@ internal sealed partial class DynamicMethodEmitter(
 
     private static void EmitSlice(ILGenerator il, FlowState state, FieldBuilder contextField)
     {
+        if (IsInt64(state.Stack[^3]) && IsInt64(state.Stack[^2]) && state.Stack[^1].IsNull)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldsfld, contextField);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SliceListRange)));
+            return;
+        }
         LocalBuilder[] parts = new LocalBuilder[3];
         for (int index = 2; index >= 0; index--)
         {
