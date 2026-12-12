@@ -6,11 +6,11 @@ using Froglet.Runtime;
 namespace Froglet.Compilation.Il;
 
 /// <summary>
-/// The standard members of Deque, Set, SlotMap, PriorityQueue and Map, their length, and indexing a Map or a SlotMap, called
-/// directly on the runtime collection with typed operands instead of through the host: the receiver's static type
-/// picks the member, a kind test on the value guards the call, and anything else — another kind of value, null —
-/// takes the native call as before. A member answers inline only when the host's member of that name is the
-/// standard library's, so a host that registers its own keeps it.
+/// The standard members of Deque, Set, SlotMap, PriorityQueue, Map, SortedMap, PersistentMap and PersistentList,
+/// their length, and indexing a Map or a SlotMap, called directly on the runtime collection with typed operands
+/// instead of through the host: the receiver's static type picks the member, a kind test on the value guards the
+/// call, and anything else — another kind of value, null — takes the native call as before. A member answers inline
+/// only when the host's member of that name is the standard library's, so a host that registers its own keeps it.
 /// </summary>
 internal sealed partial class DynamicMethodEmitter
 {
@@ -62,18 +62,44 @@ internal sealed partial class DynamicMethodEmitter
             [(FletTypeFacts.Map, "get", 1)] = new(FletValueKind.Map, "MapGet", nameof(IlCollectionOperations.MapGet)),
             [(FletTypeFacts.Map, "remove", 1)] = new(FletValueKind.Map, "MapRemove",
                 nameof(IlCollectionOperations.MapRemove)),
+            [(FletTypeFacts.SortedMap, "get", 1)] = new(FletValueKind.SortedMap, "SortedMapGet",
+                nameof(IlCollectionOperations.SortedMapGet)),
+            [(FletTypeFacts.SortedMap, "containsKey", 1)] = new(FletValueKind.SortedMap, "SortedMapContainsKey",
+                nameof(IlCollectionOperations.SortedMapContainsKey)),
+            [(FletTypeFacts.SortedMap, "remove", 1)] = new(FletValueKind.SortedMap, "SortedMapRemove",
+                nameof(IlCollectionOperations.SortedMapRemove)),
+            [(FletTypeFacts.SortedMap, "floor", 1)] = new(FletValueKind.SortedMap, "SortedMapFloor",
+                nameof(IlCollectionOperations.SortedMapFloor)),
+            [(FletTypeFacts.SortedMap, "ceiling", 1)] = new(FletValueKind.SortedMap, "SortedMapCeiling",
+                nameof(IlCollectionOperations.SortedMapCeiling)),
+            [(FletTypeFacts.PersistentMap, "get", 1)] = new(FletValueKind.PersistentMap, "PersistentMapGet",
+                nameof(IlCollectionOperations.PersistentMapGet)),
+            [(FletTypeFacts.PersistentMap, "containsKey", 1)] = new(FletValueKind.PersistentMap,
+                "PersistentMapContainsKey", nameof(IlCollectionOperations.PersistentMapContainsKey)),
+            [(FletTypeFacts.PersistentMap, "set", 2)] = new(FletValueKind.PersistentMap, "PersistentMapSet",
+                nameof(IlCollectionOperations.PersistentMapSet)),
+            [(FletTypeFacts.PersistentMap, "remove", 1)] = new(FletValueKind.PersistentMap, "PersistentMapRemove",
+                nameof(IlCollectionOperations.PersistentMapRemove)),
+            [(FletTypeFacts.PersistentList, "add", 1)] = new(FletValueKind.PersistentList, "PersistentListAdd",
+                nameof(IlCollectionOperations.PersistentListAdd)),
+            [(FletTypeFacts.PersistentList, "set", 2)] = new(FletValueKind.PersistentList, "PersistentListSet",
+                nameof(IlCollectionOperations.PersistentListSet),
+                Int64Argument: nameof(IlCollectionOperations.PersistentListSetInt64)),
         };
 
     private static readonly MethodInfo FletValueKindGetter =
         typeof(FletValue).GetProperty(nameof(FletValue.Kind))!.GetMethod!;
 
-    /// <summary>The collection a static type names: one of the element collections, or Map.</summary>
+    /// <summary>The collection a static type names: one of the element or keyed collections, or Map.</summary>
     private static string? GetCollectionName(string? typeName)
     {
         if (typeName is null)
             return null;
-        if (FletTypeFacts.TryGetElementCollectionType(typeName, out string collection, out _))
+        if (FletTypeFacts.TryGetElementCollectionType(typeName, out string collection, out _) ||
+            FletTypeFacts.TryGetKeyedCollectionType(typeName, out collection, out _, out _))
+        {
             return collection;
+        }
         return FletTypeFacts.TryGetMapTypes(typeName, out _, out _) ? FletTypeFacts.Map : null;
     }
 
@@ -177,6 +203,12 @@ internal sealed partial class DynamicMethodEmitter
             [FletTypeFacts.PriorityQueue] = (FletValueKind.PriorityQueue, "PriorityQueueLength",
                 nameof(IlCollectionOperations.PriorityQueueLength)),
             [FletTypeFacts.Map] = (FletValueKind.Map, "MapLength", nameof(IlCollectionOperations.MapLength)),
+            [FletTypeFacts.SortedMap] = (FletValueKind.SortedMap, "SortedMapLength",
+                nameof(IlCollectionOperations.SortedMapLength)),
+            [FletTypeFacts.PersistentMap] = (FletValueKind.PersistentMap, "PersistentMapLength",
+                nameof(IlCollectionOperations.PersistentMapLength)),
+            [FletTypeFacts.PersistentList] = (FletValueKind.PersistentList, "PersistentListLength",
+                nameof(IlCollectionOperations.PersistentListLength)),
         };
 
     /// <summary>

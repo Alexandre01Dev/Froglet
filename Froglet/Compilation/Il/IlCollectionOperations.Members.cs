@@ -5,10 +5,10 @@ using Froglet.Runtime;
 namespace Froglet.Compilation.Il;
 
 /// <summary>
-/// The standard members of Deque, Set, SlotMap, PriorityQueue and Map, called directly by typed IL instead of
-/// through the host. The emitter calls one only after testing the receiver's kind and only when the host's member
-/// is the standard library's (<see cref="IsStandardMember"/>); each raises the error the standard member reports,
-/// with its code and message, so a failure reads the same on both paths.
+/// The standard members of Deque, Set, SlotMap, PriorityQueue, Map, SortedMap, PersistentMap and PersistentList,
+/// called directly by typed IL instead of through the host. The emitter calls one only after testing the receiver's
+/// kind and only when the host's member is the standard library's (<see cref="IsStandardMember"/>); each raises the
+/// error the standard member reports, with its code and message, so a failure reads the same on both paths.
 /// </summary>
 internal static partial class IlCollectionOperations
 {
@@ -156,6 +156,65 @@ internal static partial class IlCollectionOperations
     public static bool MapRemove(FletValue receiver, FletValue key) => AsMap(receiver).Remove(key);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue SortedMapGet(FletValue receiver, FletValue key) =>
+        AsSortedMap(receiver).TryGetValue(key, out FletValue value) ? value : FletValue.Null;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool SortedMapContainsKey(FletValue receiver, FletValue key) =>
+        AsSortedMap(receiver).ContainsKey(key);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool SortedMapRemove(FletValue receiver, FletValue key) => AsSortedMap(receiver).Remove(key);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue SortedMapFloor(FletValue receiver, FletValue key) =>
+        AsSortedMap(receiver).TryFloor(key, out FletValue floor) ? floor : FletValue.Null;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue SortedMapCeiling(FletValue receiver, FletValue key) =>
+        AsSortedMap(receiver).TryCeiling(key, out FletValue ceiling) ? ceiling : FletValue.Null;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue PersistentMapGet(FletValue receiver, FletValue key) =>
+        AsPersistentMap(receiver).TryGetValue(key, out FletValue value) ? value : FletValue.Null;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool PersistentMapContainsKey(FletValue receiver, FletValue key) =>
+        AsPersistentMap(receiver).ContainsKey(key);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue PersistentMapSet(FletValue receiver, FletValue key, FletValue value) =>
+        FletValue.FromPersistentMap(AsPersistentMap(receiver).Set(key, value));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue PersistentMapRemove(FletValue receiver, FletValue key) =>
+        FletValue.FromPersistentMap(AsPersistentMap(receiver).Remove(key));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue PersistentListAdd(FletValue receiver, FletValue value) =>
+        FletValue.FromPersistentList(AsPersistentList(receiver).Add(value));
+
+    // An index counts from the end when negative, as the standard member reads it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue PersistentListSet(FletValue receiver, FletValue index, FletValue value)
+    {
+        if (index.Kind != FletValueKind.Integer)
+            ThrowFailure("FLET2501", "PersistentList index must be an Int within bounds.");
+        return PersistentListSetInt64(receiver, index.RawBits, value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue PersistentListSetInt64(FletValue receiver, long index, FletValue value)
+    {
+        FletPersistentList list = AsPersistentList(receiver);
+        if (index < 0)
+            index += list.Count;
+        if ((ulong)index >= (ulong)list.Count)
+            ThrowFailure("FLET2501", "PersistentList index must be an Int within bounds.");
+        return FletValue.FromPersistentList(list.Set((int)index, value));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long DequeLength(FletValue receiver) => AsDeque(receiver).Count;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -169,6 +228,15 @@ internal static partial class IlCollectionOperations
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long MapLength(FletValue receiver) => AsMap(receiver).Count;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long SortedMapLength(FletValue receiver) => AsSortedMap(receiver).Count;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long PersistentMapLength(FletValue receiver) => AsPersistentMap(receiver).Count;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long PersistentListLength(FletValue receiver) => AsPersistentList(receiver).Count;
 
     /// <summary>
     /// <c>map[key]</c> on a value statically a Map: the stored value, or — a missing key, a receiver that is no
@@ -256,6 +324,17 @@ internal static partial class IlCollectionOperations
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static FletMap AsMap(FletValue value) => FletValueAccess.Map(value);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static FletSortedMap AsSortedMap(FletValue value) => Unsafe.As<FletSortedMap>(value.RawReference!);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static FletPersistentMap AsPersistentMap(FletValue value) =>
+        Unsafe.As<FletPersistentMap>(value.RawReference!);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static FletPersistentList AsPersistentList(FletValue value) =>
+        Unsafe.As<FletPersistentList>(value.RawReference!);
 
     // The exception a native member's failure becomes (IlExecutionContext.InvokeNative): "CODE: message".
     [DoesNotReturn]

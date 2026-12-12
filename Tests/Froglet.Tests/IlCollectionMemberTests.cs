@@ -72,6 +72,16 @@ public sealed class IlCollectionMemberTests
         numbers.add(1);
         print(numbers.contains(1.0), numbers.add(1.0), numbers.length, numbers.contains("1"), numbers.add(-0.0),
             numbers.contains(0), numbers);
+        Set<Any> floats = Set<Any>();
+        floats.add(2.0);
+        floats.add(2.5);
+        print(floats.contains(2), floats.add(2), floats.remove(2), floats.contains(2.0), floats, floats.length);
+        Map<Any, String> keyed = Map<Any, String>();
+        keyed[3.0] = "float";
+        keyed[3] = "int";
+        keyed[9007199254740993] = "big";
+        print(keyed, keyed[3.0], keyed.containsKey(3), keyed.remove(3), keyed.containsKey(3.0),
+            keyed[9007199254740993], keyed.length);
         """)]
     [InlineData("""
         SlotMap<Int> slots = SlotMap<Int>();
@@ -182,6 +192,24 @@ public sealed class IlCollectionMemberTests
         laps[79.9] = "frog";
         for (time in laps) { print(time, laps[time]); }
         """)]
+    [InlineData("""
+        SortedMap<Int, String> track = SortedMap<Int, String>();
+        track[1200] = "bridge";
+        track[0] = "start";
+        track[2500] = "finish";
+        print(track.get(1200) ?? "none", track.get(5) ?? "none", track.containsKey(0), track.floor(1530) ?? -1,
+            track.ceiling(1530) ?? -1, track.floor(-1) ?? -1, track.ceiling(3000) ?? -1);
+        print(track.remove(0), track.remove(0), track.length, track);
+        PersistentMap<Int, Int> first = PersistentMap<Int, Int>();
+        var second = first.set(1, 10).set(2, 20);
+        var third = second.remove(1);
+        print(first.length, second.length, third.length, second.get(1) ?? -1, third.get(1) ?? -1,
+            third.containsKey(2), third.containsKey(1), second);
+        PersistentList<Int> items = PersistentList<Int>();
+        var more = items.add(1).add(2).add(3);
+        var changed = more.set(-1, 30).set(0, 10);
+        print(items.length, more, changed, changed.length, changed[2]);
+        """)]
     public void CollectionMembers_AgreeWithTheVm(string source) => IlTypedRepresentationTests.AssertSameAsVm(source);
 
     [Theory]
@@ -252,6 +280,14 @@ public sealed class IlCollectionMemberTests
         slots.insert(1);
         for (value in slots) { slots.insert(value); }
         """, "FLET2504")]
+    [InlineData("""
+        PersistentList<Int> items = PersistentList<Int>();
+        print(items.add(1).set(1, 2));
+        """, "FLET2501")]
+    [InlineData("""
+        PersistentList<Int> items = PersistentList<Int>();
+        print(items.add(1).set(-2, 2));
+        """, "FLET2501")]
     public void CollectionMemberErrors_FailLikeTheVm(string source, string code)
     {
         Assert.Equal(code, RunVm(source, CreateHost(TextWriter.Null)));
