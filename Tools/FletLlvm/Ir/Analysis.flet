@@ -1,0 +1,389 @@
+// Gives a static type to every stack slot and local of the code this backend compiles, by abstract interpretation
+// of the stack machine (the bytecode verifier guarantees one stack depth per instruction).
+//
+// A local without a declared type takes the type of the first value stored into it, a global the type of the first
+// value its StoreGlobal stores, a function without a declared result the type it returns: when any of these changes,
+// the whole module is analysed again, until nothing changes. Anything outside the scalar subset is refused with the
+// function and the instruction that needs it.
+import Bytecode.Module.{Module, Function, Constant, Parameter};
+import Bytecode.OpCode.{opCodeName};
+import Ir.Types.{typeOfName, typeName};
+
+/// One compiled body: the top-level code (function -1) or a function, from `start` to before `end`.
+export class Region {
+    var function: Int;
+    var name: String;
+    var start: Int;
+    var end: Int;
+    var localTypes: List<Int> = [];
+    var parameterTypes: List<Int> = [];
+    var returnType: Int = 0;
+    /// Per instruction of the region (index ip - start): whether it is reached, and the stack types before it.
+    var reached: List<Bool> = [];
+    var stacks: List<List<Int>> = [];
+    /// Per instruction: whether a basic block starts there.
+    var leaders: List<Bool> = [];
+
+    init(function: Int, name: String, start: Int, end: Int) {
+        this.function = function;
+        this.name = name;
+        this.start = start;
+        this.end = end;
+    }
+}
+
+export class Analysis {
+    var module: Module;
+    var regions: List<Region> = [];
+    /// Per function: its region's index, or -1 when no compiled code calls it.
+    var regionOf: List<Int> = [];
+    var globalTypes: List<Int> = [];
+    var changed: Bool = false;
+    /// The parameterless function named main, run after the top-level code, or -1.
+    var entryFunction: Int;
+
+    init(module: Module) {
+        this.module = module;
+        this.entryFunction = -1;
+    }
+}
+
+export fun refusal(region: Region, ip: Int, message: String): Error {
+    return Error("FLETLLVM1001", "${region.name}, instruction ${ip}: ${message}");
+}
+
+/// The end of the code that starts at `start`: the next function entry after it, else the end of the code.
+fun regionEnd(module: Module, start: Int): Int {
+    var end = module.ops.length;
+    for (f in module.functions) {
+        if (f.entryPoint > start && f.entryPoint < end) {
+            end = f.entryPoint;
+        }
+    }
+    return end;
+}
+
+export fun analyse(module: Module): Analysis {
+    Analysis analysis = Analysis(module);
+    for (i in 0..module.globalNames.length) {
+        analysis.globalTypes.add(0);
+    }
+    for (i in 0..module.functions.length) {
+        analysis.regionOf.add(-1);
+        Function f = module.functions[i];
+        if (f.name == "main" && f.parameters.length == 0) {
+            analysis.entryFunction = i;
+        }
+    }
+    var firstEntry = module.ops.length;
+    for (f in module.functions) {
+        if (f.entryPoint < firstEntry) {
+            firstEntry = f.entryPoint;
+        }
+    }
+    analysis.regions.add(Region(-1, "the top-level code", 0, regionEnd(module, 0)));
+    if (analysis.entryFunction >= 0) {
+        addFunctionRegion(analysis, analysis.entryFunction);
+    }
+    // Regions are added as calls to them are found, so the list grows while it is walked.
+    var pass = 0;
+    analysis.changed = true;
+    while (analysis.changed) {
+        analysis.changed = false;
+        pass += 1;
+        if (pass > 1000) {
+            throw Error("FLETLLVM1002", "the type analysis does not settle.");
+        }
+        var index = 0;
+        while (index < analysis.regions.length) {
+            analyseRegion(analysis, analysis.regions[index]);
+            index += 1;
+        }
+    }
+    for (region in analysis.regions) {
+        markLeaders(module, region);
+    }
+    return analysis;
+}
+
+fun addFunctionRegion(analysis: Analysis, function: Int) {
+    if (analysis.regionOf[function] >= 0) {
+        return;
+    }
+    Function f = analysis.module.functions[function];
+    Region region = Region(function, "function ${f.name}", f.entryPoint, regionEnd(analysis.module, f.entryPoint));
+    for (slot in 0..f.localCount) {
+        region.localTypes.add(typeOfName(f.declaredLocalType(slot)));
+    }
+    for (p in 0..f.parameters.length) {
+        Parameter parameter = f.parameters[p];
+        if (parameter.isReference) {
+            throw refusal(region, f.entryPoint, "the parameter ${parameter.name} takes a ref.");
+        }
+        Int type = typeOfName(parameter.typeName);
+        if (type < 1 || type > 3) {
+            throw refusal(region, f.entryPoint, "the parameter ${parameter.name} is ${parameter.typeName ?? "untyped"}, outside the scalar subset.");
+        }
+        region.parameterTypes.add(type);
+        if (p < region.localTypes.length) {
+            region.localTypes[p] = type;
+        }
+    }
+    if (f.capturedLocalCount > 0 || f.captureCount > 0) {
+        throw refusal(region, f.entryPoint, "closures are outside the scalar subset.");
+    }
+    region.returnType = typeOfName(f.returnTypeName);
+    if (region.returnType == 9) {
+        throw refusal(region, f.entryPoint, "it returns ${f.returnTypeName ?? ""}, outside the scalar subset.");
+    }
+    analysis.regionOf[function] = analysis.regions.length;
+    analysis.regions.add(region);
+    analysis.changed = true;
+}
+
+/// Sets a type that was unknown; a different known type is a refusal.
+fun settle(analysis: Analysis, region: Region, ip: Int, current: Int, value: Int, what: String): Int {
+    if (value == 0 || current == value) {
+        return current;
+    }
+    // An Int into a Float slot is converted where it is stored.
+    if (current == 3 && value == 2) {
+        return current;
+    }
+    if (current == 0) {
+        analysis.changed = true;
+        return value;
+    }
+    throw refusal(region, ip, "${what} holds both ${typeName(current)} and ${typeName(value)}.");
+}
+
+fun copyStack(stack: List<Int>): List<Int> {
+    List<Int> copy = [];
+    for (t in stack) {
+        copy.add(t);
+    }
+    return copy;
+}
+
+fun analyseRegion(analysis: Analysis, region: Region) {
+    Module module = analysis.module;
+    Int length = region.end - region.start;
+    region.reached.clear();
+    region.stacks.clear();
+    for (i in 0..length) {
+        region.reached.add(false);
+        List<Int> empty = [];
+        region.stacks.add(empty);
+    }
+    List<Int> work = [region.start];
+    region.reached[0] = true;
+    while (work.length > 0) {
+        Int ip = work[work.length - 1];
+        work.removeAt(work.length - 1);
+        List<Int> stack = copyStack(region.stacks[ip - region.start]);
+        Int op = module.ops[ip];
+        Int operand = module.operands[ip];
+        Int operand2 = module.operands2[ip];
+        var fallsThrough = true;
+        var target = -1;
+        if (op == 0) {
+            // LoadConstant
+            Int kind = module.constants[operand].kind;
+            if (kind == 0) {
+                stack.add(4);
+            } else if (kind == 1 || kind == 2) {
+                stack.add(1);
+            } else if (kind == 3) {
+                stack.add(2);
+            } else if (kind == 4) {
+                stack.add(3);
+            } else {
+                stack.add(9);
+            }
+        } else if (op == 1) {
+            stack.add(analysis.globalTypes[operand]);
+        } else if (op == 2) {
+            Int value = pop(region, ip, stack);
+            requireScalar(region, ip, value, "a global");
+            analysis.globalTypes[operand] = settle(analysis, region, ip, analysis.globalTypes[operand], value, "the global ${module.globalNames[operand]}");
+        } else if (op == 3) {
+            if (operand >= region.localTypes.length) {
+                throw refusal(region, ip, "local ${operand} outside the frame (top-level locals are not compiled yet).");
+            }
+            stack.add(region.localTypes[operand]);
+        } else if (op == 4) {
+            Int value = pop(region, ip, stack);
+            if (operand >= region.localTypes.length) {
+                throw refusal(region, ip, "local ${operand} outside the frame (top-level locals are not compiled yet).");
+            }
+            requireScalar(region, ip, value, "a local");
+            region.localTypes[operand] = settle(analysis, region, ip, region.localTypes[operand], value, "local ${operand}");
+        } else if (op == 13 || op == 15 || op == 49) {
+            // CheckType, CopyValue and CheckRangeStep leave the value where it is.
+            if (stack.length == 0) {
+                throw refusal(region, ip, "an empty stack.");
+            }
+        } else if (op == 16) {
+            Int top = pop(region, ip, stack);
+            stack.add(top);
+            stack.add(top);
+        } else if (op >= 17 && op <= 21) {
+            Int right = pop(region, ip, stack);
+            Int left = pop(region, ip, stack);
+            stack.add(arithmeticType(region, ip, op, left, right));
+        } else if (op == 22) {
+            Int value = pop(region, ip, stack);
+            if (value != 0 && value != 2 && value != 3) {
+                throw refusal(region, ip, "negation of ${typeName(value)}.");
+            }
+            stack.add(value);
+        } else if (op == 23 || op == 30) {
+            Int value = pop(region, ip, stack);
+            if (value != 0 && value != 1) {
+                throw refusal(region, ip, "${opCodeName(op)} of ${typeName(value)}.");
+            }
+            stack.add(1);
+        } else if (op >= 24 && op <= 29) {
+            Int right = pop(region, ip, stack);
+            Int left = pop(region, ip, stack);
+            Bool numbers = (left == 0 || left == 2 || left == 3) && (right == 0 || right == 2 || right == 3);
+            Bool booleans = (op == 24 || op == 25) && (left == 0 || left == 1) && (right == 0 || right == 1);
+            if (!numbers && !booleans) {
+                throw refusal(region, ip, "${opCodeName(op)} of ${typeName(left)} and ${typeName(right)}.");
+            }
+            stack.add(1);
+        } else if (op == 31) {
+            fallsThrough = false;
+            target = operand;
+        } else if (op == 32) {
+            Int condition = pop(region, ip, stack);
+            if (condition != 0 && condition != 1) {
+                throw refusal(region, ip, "a branch on ${typeName(condition)}.");
+            }
+            target = operand;
+        } else if (op == 33) {
+            if (operand < 0 || operand >= module.functions.length) {
+                throw refusal(region, ip, "a call of function ${operand}.");
+            }
+            for (k in 0..operand2) {
+                pop(region, ip, stack);
+            }
+            addFunctionRegion(analysis, operand);
+            Region callee = analysis.regions[analysis.regionOf[operand]];
+            if (callee.parameterTypes.length != operand2) {
+                throw refusal(region, ip, "a call of ${module.functions[operand].name} with ${operand2} arguments.");
+            }
+            stack.add(callee.returnType);
+        } else if (op == 35) {
+            String name = module.nativeNames[operand];
+            for (k in 0..operand2) {
+                pop(region, ip, stack);
+            }
+            if (name == "std.print" && operand2 == 1) {
+                stack.add(4);
+            } else if ((name == "std.Float" || name == "std.sqrt") && operand2 == 1) {
+                stack.add(3);
+            } else {
+                throw refusal(region, ip, "the native function ${name} is not compiled yet.");
+            }
+        } else if (op == 56) {
+            Int value = pop(region, ip, stack);
+            if (region.function < 0) {
+                throw refusal(region, ip, "a Return in the top-level code.");
+            }
+            if (value == 9) {
+                throw refusal(region, ip, "it returns a value outside the scalar subset.");
+            }
+            region.returnType = settle(analysis, region, ip, region.returnType, value, "the result");
+            fallsThrough = false;
+        } else if (op == 57) {
+            pop(region, ip, stack);
+        } else if (op == 58) {
+            fallsThrough = false;
+        } else {
+            throw refusal(region, ip, "${opCodeName(op)} is outside the scalar subset this backend compiles.");
+        }
+        if (fallsThrough) {
+            flow(region, ip, ip + 1, stack, work);
+        }
+        if (target >= 0) {
+            flow(region, ip, target, stack, work);
+        }
+    }
+}
+
+fun pop(region: Region, ip: Int, stack: List<Int>): Int {
+    if (stack.length == 0) {
+        throw refusal(region, ip, "an empty stack.");
+    }
+    Int top = stack[stack.length - 1];
+    stack.removeAt(stack.length - 1);
+    return top;
+}
+
+fun requireScalar(region: Region, ip: Int, type: Int, what: String) {
+    if (type == 4 || type == 9) {
+        throw refusal(region, ip, "${what} holding ${typeName(type)}.");
+    }
+}
+
+fun arithmeticType(region: Region, ip: Int, op: Int, left: Int, right: Int): Int {
+    Bool leftNumber = left == 0 || left == 2 || left == 3;
+    Bool rightNumber = right == 0 || right == 2 || right == 3;
+    if (!leftNumber || !rightNumber) {
+        throw refusal(region, ip, "${opCodeName(op)} of ${typeName(left)} and ${typeName(right)}.");
+    }
+    if (left == 3 || right == 3) {
+        return 3;
+    }
+    if (left == 0 || right == 0) {
+        return 0;
+    }
+    return 2;
+}
+
+/// Hands the stack to the instruction at `target`: the first time it is reached, or checks it is the same stack.
+fun flow(region: Region, ip: Int, target: Int, stack: List<Int>, work: List<Int>) {
+    if (target < region.start || target >= region.end) {
+        throw refusal(region, ip, "a jump to ${target}, outside the function.");
+    }
+    Int at = target - region.start;
+    if (!region.reached[at]) {
+        region.reached[at] = true;
+        region.stacks[at] = copyStack(stack);
+        work.add(target);
+        return;
+    }
+    List<Int> known = region.stacks[at];
+    if (known.length != stack.length) {
+        throw refusal(region, ip, "a jump to ${target} with ${stack.length} values where another brings ${known.length}.");
+    }
+    for (k in 0..stack.length) {
+        if (known[k] == 0 && stack[k] != 0) {
+            known[k] = stack[k];
+            work.add(target);
+        } else if (known[k] != stack[k] && stack[k] != 0) {
+            throw refusal(region, ip, "a jump to ${target} that joins ${typeName(known[k])} and ${typeName(stack[k])}.");
+        }
+    }
+}
+
+/// A basic block starts at the region's start, at every jump target, and after every jump, branch and return.
+fun markLeaders(module: Module, region: Region) {
+    region.leaders.clear();
+    for (ip in region.start..region.end) {
+        region.leaders.add(ip == region.start);
+    }
+    for (ip in region.start..region.end) {
+        if (!region.reached[ip - region.start]) {
+            continue;
+        }
+        Int op = module.ops[ip];
+        if (op == 31 || op == 32) {
+            region.leaders[module.operands[ip] - region.start] = true;
+        }
+        if ((op == 31 || op == 32 || op == 56 || op == 58) && ip + 1 < region.end) {
+            region.leaders[ip + 1 - region.start] = true;
+        }
+    }
+}
