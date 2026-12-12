@@ -1980,9 +1980,6 @@ export class FletVirtualMachine {
     /// of the stack, as readIndex reads it: false, with nothing changed, when the index is out of bounds or the key
     /// absent (readIndex reports it).
     fun fastLoadIndexRef(sp: Int): Bool {
-        if (this.stackKinds[sp - 1] == 4) {
-            return this.fastLoadKeyRef(sp);
-        }
         Any? receiver = this.stackRefs[sp - 1];
         Int i = this.stackInts[sp - 1];
         if (receiver is FletList list) {
@@ -2026,6 +2023,9 @@ export class FletVirtualMachine {
                 return true;
             }
         }
+        if (this.stackKinds[sp - 1] == 4) {
+            return this.fastLoadKeyRef(sp);
+        }
         return false;
     }
 
@@ -2033,9 +2033,6 @@ export class FletVirtualMachine {
     /// of the value at sp - 1, as writeIndex stores it: the new stack pointer, or -1 with nothing changed when
     /// writeIndex would fail.
     fun fastStoreIndexRef(preserve: Bool, sp: Int): Int {
-        if (this.stackKinds[sp - 2] == 4) {
-            return this.fastStoreKeyRef(preserve, sp);
-        }
         Any? receiver = this.stackRefs[sp - 2];
         Int i = this.stackInts[sp - 2];
         if (receiver is FletList list) {
@@ -2070,6 +2067,9 @@ export class FletVirtualMachine {
             }
             smap.setEntry(i, this.readSlot(sp - 1));
         } else {
+            if (this.stackKinds[sp - 2] == 4) {
+                return this.fastStoreKeyRef(preserve, sp);
+            }
             return -1;
         }
         if (preserve) {
