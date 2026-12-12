@@ -1400,7 +1400,7 @@ export class FletVirtualMachine {
             return this.answerValue(bp, 1, pl.withAdded(this.readSlot(bp + 1), this.takeIdentity()));
         }
         if (km == 4 && argCount == 2 && this.stackKinds[bp + 1] == 2) {
-            Int position = indexWithin(this.stackInts[bp + 1], pl.items.length);
+            Int position = indexWithin(this.stackInts[bp + 1], pl.count());
             if (position < 0) {
                 return -1;
             }
@@ -1668,9 +1668,9 @@ export class FletVirtualMachine {
         }
         if (receiver is FletPersistentList pl) {
             if (isInt) {
-                Int position = indexWithin(i, pl.items.length);
+                Int position = indexWithin(i, pl.count());
                 if (position >= 0) {
-                    return this.answerIndexRead(sp, pl.items[position]);
+                    return this.answerIndexRead(sp, pl.getAt(position));
                 }
             }
             return -1;
@@ -6931,11 +6931,11 @@ export class FletVirtualMachine {
                 if (leftPl.serial == rightPl.serial) {
                     return true;
                 }
-                if (leftPl.items.length != rightPl.items.length) {
+                if (leftPl.count() != rightPl.count()) {
                     return false;
                 }
-                for (index in 0..leftPl.items.length) {
-                    if (!this.valuesEqual(leftPl.items[index], rightPl.items[index])) {
+                for (index in 0..leftPl.count()) {
+                    if (!this.valuesEqual(leftPl.getAt(index), rightPl.getAt(index))) {
                         return false;
                     }
                 }
@@ -7169,7 +7169,7 @@ export class FletVirtualMachine {
             return this.formatEntries("smap${smap.identity}", "SortedMap{", smap.keys, smap.values, context, depth);
         }
         if (value is FletPersistentList pl) {
-            return this.formatSequence("pl${pl.serial}", "PersistentList[", pl.items, "]", context, depth);
+            return this.formatSequence("pl${pl.serial}", "PersistentList[", pl.toItems(), "]", context, depth);
         }
         if (value is FletPersistentMap pm) {
             pm.table.compact();
@@ -7468,7 +7468,7 @@ export class FletVirtualMachine {
             return "smap${smap.identity}";
         }
         if (key is FletPersistentList pl) {
-            return "PL${pl.items.length}";
+            return "PL${pl.count()}";
         }
         if (key is FletPersistentMap pm) {
             return "PM${pm.count()}";
@@ -8218,11 +8218,11 @@ export class FletVirtualMachine {
             return this.error("FLET2509", "SlotMap has no live value for handle '${this.toDisplayString(index)}': it was removed, or never issued.");
         }
         if (receiver is FletPersistentList pl) {
-            Int position = this.listIndex(index, pl.items.length);
+            Int position = this.listIndex(index, pl.count());
             if (position < 0) {
                 return this.error("FLET2501", "PersistentList index must be an Int within bounds.");
             }
-            this.push(pl.items[position]);
+            this.push(pl.getAt(position));
             return null;
         }
         if (receiver is FletPersistentMap pm) {
@@ -8321,6 +8321,18 @@ export class FletVirtualMachine {
             } else {
                 sliceStart = normalizeReverse(startValue, count, count - 1);
                 sliceEnd = normalizeReverse(endValue, count, -1);
+            }
+            if (step == 1) {
+                // One block copy in native code; the bounds are within the list, and a slice of a start past its
+                // end is empty, as the loop below makes it.
+                List<Any?> sourceItems = source.items;
+                if (sliceStart >= sliceEnd) {
+                    List<Any?> none = [];
+                    this.push(this.newList(none));
+                } else {
+                    this.push(this.newList(sourceItems[sliceStart:sliceEnd]));
+                }
+                return null;
             }
             List<Any?> items = [];
             if (step > 0) {
@@ -8463,7 +8475,7 @@ export class FletVirtualMachine {
         } else if (collection is FletSortedMap smap) {
             this.push(smap.keys[index]);
         } else if (collection is FletPersistentList pl) {
-            this.push(pl.items[index]);
+            this.push(pl.getAt(index));
         } else if (collection is FletPersistentMap pm) {
             pm.table.compact();
             this.push(pm.table.keys[index]);

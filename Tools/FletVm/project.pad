@@ -14,4 +14,10 @@ project fletvm {
         source = "Host/native"
         files  = ["fletvm_tier.c"]
     }
+    // FletVm's JIT (Host/JitTier.flet): copies and patches precompiled machine code (fletvm_jit_stencils.h) into
+    // executable memory and calls it. Froglet has no executable memory and no function pointers.
+    native fletvm_jit {
+        source = "Host/native"
+        files  = ["fletvm_jit.c"]
+    }
 }
