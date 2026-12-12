@@ -159,16 +159,17 @@ static int64_t exit_code(FletVmTierBuild *build, int block) {
     return build->code;
 }
 
-/* Stops `build` and what it started, and waits until it is gone. The lock is held. */
+/* Stops `build` and what it started (a POSIX build is reaped too). The lock is held. */
 static void kill_build(FletVmTierBuild *build) {
     if (build->ended)
         return;
 #if defined(_WIN32)
+    /* Not waited for: on a loaded machine the end of the processes held a page's reload 20 to 700 ms, and nothing reads
+     * the folder of a build stopped before its library was written. */
     if (build->job != NULL)
         TerminateJobObject(build->job, 1);
     else
         TerminateProcess(build->process, 1);
-    WaitForSingleObject(build->process, 5000);
 #else
     kill(-build->pid, SIGKILL);
     int status = 0;
@@ -317,7 +318,9 @@ FLETVM_TIER_API int64_t fletvm_tier_start(const char *command, const char *log_p
     build->started = fletvm_tier_millis();
 #if defined(_WIN32)
     SECURITY_ATTRIBUTES inherit = {sizeof inherit, NULL, TRUE};
-    HANDLE log = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    /* Shared for writing too: a build stopped a moment ago for the same folder may still be ending, its log open. */
+    HANDLE log = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (log == INVALID_HANDLE_VALUE) {
         free(log_copy);
         free(build);
@@ -414,7 +417,7 @@ FLETVM_TIER_API int64_t fletvm_tier_wait(int64_t process) {
     return code;
 }
 
-/* Stops the build and what it started (the C compiler), and waits until it is gone: 0, or 1 for a spent number. */
+/* Stops the build and what it started (the C compiler): 0, or 1 for a spent number. */
 FLETVM_TIER_API int64_t fletvm_tier_stop(int64_t process) {
     LOCK_BUILDS();
     FletVmTierBuild *build = find_build(process);
