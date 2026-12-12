@@ -42,6 +42,12 @@ internal sealed partial class DynamicMethodEmitter(
     /// <summary>The execution context the module being emitted registered.</summary>
     private int _contextId;
 
+    /// <summary>String constants loaded from a static field of the module rather than by ldstr (StringConstantField).</summary>
+    private readonly Dictionary<string, FieldBuilder> _stringConstantFields = new(StringComparer.Ordinal);
+
+    /// <summary>The instructions of the function being emitted that lie in a basic block ending in a throw.</summary>
+    private HashSet<int> _throwBlockInstructions = [];
+
     public FletIlCompiledFunction Emit(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int rootFunctionId)
@@ -204,6 +210,11 @@ internal sealed partial class DynamicMethodEmitter(
             generatedType.GetField(definitionField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
                 .SetValue(null, enumLayout.Definition);
         }
+        foreach ((string text, FieldBuilder stringField) in _stringConstantFields)
+        {
+            generatedType.GetField(stringField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, text);
+        }
         generatedType.GetField("ContextLease", BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, contextLease);
         if (_functionsField is not null)
@@ -318,6 +329,7 @@ internal sealed partial class DynamicMethodEmitter(
             EmitBudgetConsumption(il, budgetField!, 1);
 
         ExceptionRegion[] exceptionRegions = FindExceptionRegions(function);
+        _throwBlockInstructions = FindThrowBlockInstructions(function);
         // Each region's caught exception, set aside by its handler (the function's own locals: never shared).
         _caughtExceptions = exceptionRegions.ToDictionary(region => region, _ => il.DeclareLocal(typeof(Exception)));
         LocalBuilder? protectedReturn = exceptionRegions.Length > 0 && !function.ReturnType.IsVoid
@@ -469,6 +481,11 @@ internal sealed partial class DynamicMethodEmitter(
         state = BoxNominalOperands(il, instruction, state);
         switch (instruction.OpCode)
         {
+            case FletOpCode.LoadConstant
+                when module.Constants[instruction.Operand].Kind == FletValueKind.String &&
+                     _throwBlockInstructions.Contains(instructionIndex):
+                il.Emit(OpCodes.Ldsfld, StringConstantField(module.Constants[instruction.Operand].AsString()));
+                break;
             case FletOpCode.LoadConstant:
                 EmitConstant(il, module.Constants[instruction.Operand]);
                 break;
@@ -997,6 +1014,11 @@ internal sealed partial class DynamicMethodEmitter(
                 }
                 break;
             case FletOpCode.GetNativeProperty:
+                if (TryEmitTypedStringProperty(il, instruction, state.Stack[^1],
+                        GetNextStackType(function, instructionIndex), contextField))
+                {
+                    break;
+                }
                 // A typed String, Bool or number receiver is boxed into the Froglet value the member takes.
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
                 if (TryEmitIntrinsicProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField))
@@ -1080,6 +1102,57 @@ internal sealed partial class DynamicMethodEmitter(
             regions.Add(new ExceptionRegion(index, catchStart, end, catchStart - 1));
         }
         return regions.ToArray();
+    }
+
+    /// <summary>
+    /// The instructions that share a straight-line run with a later throw: no jump leaves the run and none lands
+    /// inside it. The JIT compiles an ldstr in a block that ends in a throw to a helper that resolves the literal on
+    /// every pass (CORINFO_HELP_STRCNS, most of the time of a script that throws often), so the string constants of
+    /// these instructions are read from static fields instead (StringConstantField).
+    /// </summary>
+    private HashSet<int> FindThrowBlockInstructions(TypedFunction function)
+    {
+        int start = function.Function.EntryPoint;
+        int end = function.EndPoint;
+        HashSet<int> targets = [];
+        for (int index = start; index < end; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is FletOpCode.Jump or FletOpCode.JumpIfFalse or FletOpCode.EnterTry)
+                targets.Add(instruction.Operand);
+        }
+        HashSet<int> found = [];
+        for (int index = start; index < end; index++)
+        {
+            if (module.Instructions[index].OpCode != FletOpCode.Throw)
+                continue;
+            for (int previous = index; previous >= start; previous--)
+            {
+                found.Add(previous);
+                if (targets.Contains(previous) || previous == start ||
+                    module.Instructions[previous - 1].OpCode is FletOpCode.Jump or FletOpCode.JumpIfFalse or
+                        FletOpCode.Return or FletOpCode.Halt or FletOpCode.Throw or FletOpCode.EnterTry or
+                        FletOpCode.LeaveTry or FletOpCode.LeaveCatch)
+                {
+                    break;
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>A static field of the module holding a string constant, set once the module type exists.</summary>
+    private FieldBuilder StringConstantField(string text)
+    {
+        if (!_stringConstantFields.TryGetValue(text, out FieldBuilder? field))
+        {
+            field = _moduleTypeBuilder!.DefineField(
+                $"String_{_stringConstantFields.Count}",
+                typeof(string),
+                FieldAttributes.Private | FieldAttributes.Static);
+            _stringConstantFields.Add(text, field);
+        }
+        return field;
     }
 
     private static bool IsProtected(int instructionIndex, IReadOnlyList<ExceptionRegion> regions) =>
@@ -2020,6 +2093,8 @@ internal sealed partial class DynamicMethodEmitter(
         {
             return;
         }
+        if (TryEmitTypedStringify(il, instruction, state, descriptor))
+            return;
         if (descriptor.Parameters.Any(parameter => parameter.IsReference))
         {
             EmitNativeCallWithReferences(il, instruction, state, hostField, contextField, descriptor);
