@@ -37,6 +37,7 @@ public sealed partial class FletVirtualMachine
                     $"Enum variant '{definition.Name}.{variant.Name}' expects '{variant.PayloadTypes[index]}', " +
                     $"found '{FletTypeFacts.GetTypeName(payload[index])}'.", instruction.Span);
             }
+            payload[index] = StoreAs(payload[index], expectedType);
         }
         // `payload` was just built off the stack and is reachable from nowhere else.
         Push(FletValue.FromEnumOwning(definition.Name, variant.Name, payload));
