@@ -4,6 +4,7 @@
 # Needs prepare.sh, then FletVmSpeedBenchTests with FLETVM_BENCH_DIR set (writes name.fletbc, name.expected and
 # name.csvm.txt, the C# machine's times). FletVm executes each program `repeats` times (default 7) in one process;
 # the first two are warm-ups, as the C# side's. A row whose output differs from the C# machine's says so.
+# FLETVM_BENCH_ONLY / FLETVM_BENCH_SKIP: a regex of the program names to keep / to leave out.
 # Prints one row a program: medians in ms, FletVm/C# (below 1 is faster), then the geometric mean.
 set -uo pipefail
 vm="$1"; dir="${2:-$HOME/fvm/programs}"; repeats="${3:-7}"
@@ -13,6 +14,8 @@ logsum=0; n=0
 for bc in "$dir"/*.fletbc; do
     name=$(basename "$bc" .fletbc)
     [[ -f "$dir/$name.csvm.txt" ]] || continue
+    [[ -n "${FLETVM_BENCH_SKIP:-}" && "$name" =~ ^(${FLETVM_BENCH_SKIP})$ ]] && continue
+    [[ -n "${FLETVM_BENCH_ONLY:-}" && ! "$name" =~ ^(${FLETVM_BENCH_ONLY})$ ]] && continue
     out=$(FLETVM_FILE="$bc" FLETVM_REPEAT="$repeats" "$vm" 2>&1)
     fvm=$(grep '^#fletvm-time ' <<<"$out" | tail -n +3 | cut -d' ' -f2 | median)
     cs=$(median < "$dir/$name.csvm.txt")
