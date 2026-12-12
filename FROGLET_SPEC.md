@@ -1468,7 +1468,8 @@ allows it (§8.1, `ref s -> s.x += 1`). After `->`, a `{` opens a block whose la
 (`s -> { var t = s * 2; t > 3 }`, as `{ ...; return t > 3; }`); an explicit `return` works too, and a Map literal
 there is parenthesised, as in statement position. `->` is the lambda arrow; `=>` is accepted as an alias for code
 written before it, and keeps its earlier reading of a `{` as a Map literal (`fun() => {"a": 1}`); match arms keep
-`=>`, and both arrows are one token. A short lambda is the same node as the `fun` form, so everything below applies
+`=>`, and both arrows are one token. A project can refuse the alias with Flint's `fat-arrow-lambda` restriction
+(in `flint.strict`): a lambda written with `=>` is then `FLINT1005`, and match arms are unaffected. A short lambda is the same node as the `fun` form, so everything below applies
 to it. There is no implicit parameter (`it`) and no brace-only lambda (`{ it > 3 }`): a name is always declared
 before `->`.
 Named functions can also be used as values, and nested named declarations produce closures (including self-recursion).
