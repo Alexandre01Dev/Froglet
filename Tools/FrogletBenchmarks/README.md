@@ -86,9 +86,7 @@ functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `ne
 (`methods`, `objects`, `dispatch`, `structs`), sum types and errors (`enums`, `optional`, `result`,
 `exceptions`), and strings (`strings`, `string-build`, `text`).
 
-Thirteen kernels also have a Rust counterpart (`Suite/Kernels/<kernel>.rs`): `calls`, `set-int`, `slot-map`,
-`map-int`, `map-string`, `persistent-list`, `persistent-map`, `strings`, `sort`, `objects`, `dispatch`, `ecs` and
-`record-list`. Each is built twice with rustc (`--edition 2021 -C opt-level=3 -C codegen-units=1`), once with
+Every kernel also has a Rust counterpart (`Suite/Kernels/<kernel>.rs`). Each is built twice with rustc (`--edition 2021 -C opt-level=3 -C codegen-units=1`), once with
 `-C overflow-checks=on` — every `+`, `-` and `*` checked, as Froglet's are — and once with `=off`, so the report
 shows native Froglet beside a language that pays the same price for checked arithmetic, and what that price is in
 Rust. They are idiomatic Rust: `Vec`, `HashMap`/`HashSet` with the default hasher, `Box<dyn Trait>`, and `Rc` for the

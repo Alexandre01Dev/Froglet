@@ -1037,6 +1037,39 @@ public sealed class IlTypedRepresentationTests
         AssertSameAsVm(source);
     }
 
+    /// <summary>Contracts no kind test answers, checked through the checker the generated module holds.</summary>
+    [Theory]
+    [InlineData("""
+        fun pick(flag: Bool): Any {
+            if (flag) { return [1, 2, 3]; }
+            return {"a": 1};
+        }
+        Int total = 0;
+        Int i = 0;
+        while (i < 5) {
+            List<Int> ok = pick(true);
+            total += ok.length;
+            i += 1;
+        }
+        print(str(total));
+        List<Int> bad = pick(false);
+        """, "FLET2005")]
+    [InlineData("""
+        fun pick(flag: Bool): Any {
+            if (flag) { return {"a": 1}; }
+            return fun(x: Int): Int => x;
+        }
+        Map<String, Int> ok = pick(true);
+        print(str(ok["a"]));
+        Map<String, Int> bad = pick(false);
+        """, "FLET2005")]
+    public void GeneralContracts_FailLikeTheVm(string source, string code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
     [Fact]
     public void NullableScalars_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""
         fun lookup(index: Int): Int? {
