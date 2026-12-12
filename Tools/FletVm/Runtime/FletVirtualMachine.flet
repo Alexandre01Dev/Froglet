@@ -179,6 +179,8 @@ export class FletVirtualMachine {
     /// 1 for a function the loop may enter without enterFunction when the fast flags refuse it: a valid entry point, no
     /// captures, no captured locals, no ref parameter. Its parameters are checked through their type plans.
     var funcPlanCalls: List<Int> = [];
+    /// 1 for a ref parameter, parallel to funcParamSlots.
+    var funcParamRefs: List<Int> = [];
     var funcCaptureCounts: List<Int> = [];
     var funcParamKind0: List<Int> = [];
     var funcParamKind1: List<Int> = [];
@@ -368,17 +370,17 @@ export class FletVirtualMachine {
             if (function.entryPoint < 0 || function.entryPoint >= module.ops.length || function.capturedLocals.length > 0 || function.captures.length > 0 || function.localCount < function.parameters.length) {
                 planCall = 0;
             }
-            for (param in function.parameters) {
-                if (param.isReference) {
-                    planCall = 0;
-                }
-            }
             this.funcPlanCalls.add(planCall);
             this.funcParamKind0.add(p0);
             this.funcParamKind1.add(p1);
             this.funcReturnKind.add(rk);
             this.funcParamSlotStarts.add(this.funcParamSlots.length);
             for (param in function.parameters) {
+                if (param.isReference) {
+                    this.funcParamRefs.add(1);
+                } else {
+                    this.funcParamRefs.add(0);
+                }
                 var declared = param.runtimeTypeName;
                 if (declared == null) { declared = param.typeName; }
                 if (declared == null) {
@@ -1076,11 +1078,140 @@ export class FletVirtualMachine {
         return -1;
     }
 
+    /// executeFast's FOP_SIMPLE_OP: CreateLocalReference, CreateObjectFieldReference, LoadReference, StoreReference,
+    /// CopyValue, Duplicate, IsEnumVariant, GetEnumPayload or GetRecordField as the slow loop runs them in place, on
+    /// a frame without cells. The new stack pointer, or -1 when the slow loop must run the instruction.
+    fun fastSimpleOp(op: Int, operand: Int, operand2: Int, sp: Int, base: Int, localCount: Int): Int {
+        if (op == 10) {
+            if (this.fastLoadReference(sp)) {
+                return sp;
+            }
+            return -1;
+        }
+        if (op == 11 || op == 12) {
+            return this.tryFastStoreRef(op == 11, sp);
+        }
+        if (op == 16 || op == 5) {
+            if (sp >= this.stackKinds.length) {
+                this.stackPointer = sp;
+                this.ensureStackLength(sp + 256);
+            }
+            if (op == 5) {
+                if (operand < 0 || operand >= localCount) {
+                    return -1;
+                }
+                this.stackKinds[sp] = 7;
+                this.stackInts[sp] = base + operand;
+                return sp + 1;
+            }
+            if (sp < 1) {
+                return -1;
+            }
+            this.copyStackSlot(sp, sp - 1);
+            return sp + 1;
+        }
+        if (op == 7) {
+            if (this.tryFastCreateObjectFieldRef(operand, operand2, sp)) {
+                return sp;
+            }
+            return -1;
+        }
+        if (op == 13) {
+            // CheckType: executeTypeCheck's test on a plain value; a refused value goes to the slow loop, which
+            // reports it.
+            if (sp >= 1 && this.stackKinds[sp - 1] <= 4 && this.isConstantString(operand) && this.stackAccepts(sp - 1, this.constantTypeSlot(operand))) {
+                return sp;
+            }
+            return -1;
+        }
+        if (op == 15) {
+            if (sp >= 1 && this.stackKinds[sp - 1] <= 3) {
+                return sp;
+            }
+            if (sp >= 1 && this.stackKinds[sp - 1] == 4) {
+                this.writeSlot(sp - 1, this.copyValue(this.stackRefs[sp - 1]));
+                return sp;
+            }
+            return -1;
+        }
+        var done = false;
+        if (op == 68) {
+            done = this.fastIsEnumVariant(operand, operand2, sp);
+        } else if (op == 69) {
+            done = this.fastEnumPayload(operand, sp);
+        } else if (op == 72) {
+            done = this.fastRecordField(operand, operand2, sp);
+        }
+        if (done) {
+            return sp;
+        }
+        return -1;
+    }
+
+    /// executeLoadReference in place, for a field ref (kind 5) or a local ref (kind 7) at the top of the stack whose
+    /// target holds a plain value; false, with nothing changed, otherwise.
+    fun fastLoadReference(sp: Int): Bool {
+        if (sp < 1) {
+            return false;
+        }
+        Int k = this.stackKinds[sp - 1];
+        if (k == 7) {
+            Int target = this.stackInts[sp - 1];
+            if (target >= 0 && target < sp - 1 && this.stackKinds[target] <= 4) {
+                this.copyStackSlot(sp - 1, target);
+                return true;
+            }
+            return false;
+        }
+        if (k == 5) {
+            if (this.stackRefs[sp - 1] is FletObject obj) {
+                Int slot = this.stackInts[sp - 1];
+                if (slot >= 0 && slot < obj.classDefinition.fields.length && slot < obj.fieldKinds.length) {
+                    Int fk = obj.fieldKinds[slot];
+                    if (fk == 4) {
+                        this.stackRefs[sp - 1] = obj.fieldRefs[slot];
+                        this.stackKinds[sp - 1] = 4;
+                        return true;
+                    }
+                    if (fk <= 3) {
+                        this.stackRefs[sp - 1] = null;
+                        this.stackKinds[sp - 1] = fk;
+                        if (fk == 1 || fk == 2) {
+                            this.stackInts[sp - 1] = obj.fieldInts[slot];
+                        } else if (fk == 3) {
+                            this.stackFloats[sp - 1] = obj.fieldFloats[slot];
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     fun tryFastStoreRef(preserve: Bool, sp: Int): Int {
         if (sp < 2) {
             return -1;
         }
         Int rk = this.stackKinds[sp - 2];
+        if (rk == 7) {
+            // A local ref: the slow path's writeSlot, no contract (a local ref stores as the slow path does).
+            Int target = this.stackInts[sp - 2];
+            if (target >= 0 && target < sp - 2 && this.stackKinds[sp - 1] <= 4) {
+                this.copyStackSlot(target, sp - 1);
+                if (preserve) {
+                    this.copyStackSlot(sp - 2, sp - 1);
+                    if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+                    this.stackKinds[sp - 1] = 0;
+                    return sp - 1;
+                }
+                this.stackKinds[sp - 2] = 0;
+                if (this.stackKinds[sp - 1] >= 4) { this.stackRefs[sp - 1] = null; }
+                this.stackKinds[sp - 1] = 0;
+                return sp - 2;
+            }
+            return -1;
+        }
         if (rk == 5) {
             if (this.stackRefs[sp - 2] is FletObject obj) {
                 Int slot = this.stackInts[sp - 2];
@@ -1634,7 +1765,7 @@ export class FletVirtualMachine {
                     // Unified Return: FOP_RETURN_LOCAL / FOP_RETURN_CONST / FOP_RETURN
                     fc = this.frameCount;
                     ok = false;
-                    if (fc > 1 && this.exceptionHandlers.length == 0 && (fop != 32 || sp > 0)) {
+                    if (fc > 1 && (fop != 32 || sp > 0)) {
                         sEnd = fc - 1;
                         ia = frameReturnIps[sEnd];
                         if (ia >= 0 && frameHasCells[sEnd - 1] == 0) {
@@ -1661,17 +1792,29 @@ export class FletVirtualMachine {
                             if (rk == 1 || rk == 2 || rk == 3) { ok = lk == rk; }
                             else if (rk == 0) { ok = lk == 0; }
                             else if (rk == 98) { ok = lk == 1 || lk == 2 || lk == 3; }
+                            else if (fop == 32 && lk <= 4) {
+                                // Any other return type: its contract through the type plan.
+                                sIdx = this.funcReturnSlots[fid];
+                                ok = sIdx < 0 || this.stackAccepts(sp - 1, sIdx);
+                            }
                             if (ok) {
                                 bp = frameBases[sEnd];
+                                if (this.exceptionHandlers.length > 0) {
+                                    this.removeHandlersForCurrentFrame();
+                                }
                                 if (this.frameUpvalues[sEnd] != null) { this.frameUpvalues[sEnd] = null; }
                                 this.frameCount = sEnd;
+                                if (lk == 4 && fop == 32) {
+                                    stackRefs[bp] = stackRefs[sp - 1];
+                                } else if (stackKinds[bp] >= 4) {
+                                    stackRefs[bp] = null;
+                                }
                                 sIdx = bp + 1;
                                 while (sIdx < sp) {
                                     if (stackKinds[sIdx] >= 4) { stackRefs[sIdx] = null; }
                                     stackKinds[sIdx] = 0;
                                     sIdx += 1;
                                 }
-                                if (stackKinds[bp] >= 4) { stackRefs[bp] = null; }
                                 stackKinds[bp] = lk;
                                 if (lk == 2 || lk == 1) { stackInts[bp] = ib; }
                                 else if (lk == 3) { stackFloats[bp] = fa; }
@@ -1836,6 +1979,10 @@ export class FletVirtualMachine {
                                         else if (lk != rk) { ok = false; }
                                     }
                                 }
+                            }
+                            if (!ok && fid >= 0 && fid < this.funcPlanCalls.length && this.funcPlanCalls[fid] == 1 && ia == funcParamCounts[fid] && sp >= ia) {
+                                bp = sp - ia;
+                                ok = this.planArgumentsAccepted(fid, bp, ia);
                             }
                         } else if (fop == 31) {
                             if (faOp == 1 && sp >= 2) {
@@ -2079,6 +2226,12 @@ export class FletVirtualMachine {
                                 }
                             }
                         }
+                        this.stackPointer = sp;
+                        return ip;
+                    } else if (fop == 42) {
+                        // FOP_SIMPLE_OP: one instruction the slow loop runs in place too (fastSimpleOp).
+                        sIdx = this.fastSimpleOp(fastC[ip], faOp, fbOp, sp, base, curLocalCount);
+                        if (sIdx >= 0) { sp = sIdx; ip = fnext; continue; }
                         this.stackPointer = sp;
                         return ip;
                     } else if (fop == 41) {
@@ -2730,6 +2883,18 @@ export class FletVirtualMachine {
                         sp = this.stackPointer;
                         executed = this.executedInstructionCount;
                     }
+                } else if (op == 5 && hasCells == 0 && operands[ip] >= 0 && operands[ip] < curLocalCount && this.frameCount > 0) {
+                    // CreateLocalReference of a frame without cells: a local ref on the stack (kind 7, the absolute
+                    // slot in stackInts), which readSlot turns into the FletReference the slow path pushes.
+                    if (sp >= stackKinds.length) {
+                        this.stackPointer = sp;
+                        this.ensureStackLength(sp + 256);
+                    }
+                    stackKinds[sp] = 7;
+                    stackInts[sp] = base + operands[ip];
+                    sp += 1;
+                } else if (op == 10 && this.fastLoadReference(sp)) {
+                    // LoadReference of a field ref or a local ref, in place.
                 } else if (op == 7) {
                     // CreateObjectFieldReference
                     operand = operands[ip];
@@ -3225,6 +3390,9 @@ export class FletVirtualMachine {
         }
         if (k == 6) {
             return this.makeIndexRef(this.stackRefs[slot], this.stackInts[slot]);
+        }
+        if (k == 7) {
+            return FletReference(referenceLocal(), this.stackInts[slot]);
         }
         return this.stackRefs[slot];
     }
@@ -4217,10 +4385,22 @@ export class FletVirtualMachine {
         Int start = this.funcParamSlotStarts[functionId];
         for (index in 0..count) {
             Int slot = this.funcParamSlots[start + index];
-            if (this.stackKinds[bp + index] >= 5) {
+            Int k = this.stackKinds[bp + index];
+            var checked = bp + index;
+            if (this.funcParamRefs[start + index] == 1) {
+                // A ref parameter takes a local ref (kind 7) whose target holds a plain value: enterFunction loads it
+                // through the ref and checks what it holds.
+                if (k != 7) {
+                    return false;
+                }
+                checked = this.stackInts[bp + index];
+                if (checked < 0 || checked >= bp + count || this.stackKinds[checked] >= 5) {
+                    return false;
+                }
+            } else if (k >= 5) {
                 return false;
             }
-            if (slot >= 0 && !this.stackAccepts(bp + index, slot)) {
+            if (slot >= 0 && !this.stackAccepts(checked, slot)) {
                 return false;
             }
         }
