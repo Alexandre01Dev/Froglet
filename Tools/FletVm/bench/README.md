@@ -38,6 +38,7 @@ measures with the cache warm.
 | `FLETVM_FILE` | the `.fletbc` to run |
 | `FLETVM_REPEAT` | runs in one process; each prints `#fletvm-time <ms>` |
 | `FLETVM_OPSTATS=1` | after the run, `#fletvm-opstats <op> <count>`: the instructions the general loop ran, and how often it entered the superinstruction loop (`fast-entries`) |
+| `FLETVM_TYPED` | the register code of `Runtime/TypedProgram.flet`: `1` (default) where it beats `executeFast`, `0` off, `2` every function it can translate; `FLETVM_OPSTATS` adds `typed-entries` and how many functions it translated |
 | `FLETVM_TIER` | the native tier (Docs/froglet/tiered-loading.md): `auto` (default) builds it in the background and switches when it is ready, `eager` waits for it before running, `off` runs everything on the machine |
 | `FLETVM_FROG` | the command that runs frog for `frog tier` (default `frog`; on the agents machine `dotnet <path>/frog.dll`) |
 | `FLETVM_TIER_CACHE` | where built tiers are kept, one folder a module (default `~/.frog/cache/native-tier`) |

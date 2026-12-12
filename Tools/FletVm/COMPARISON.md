@@ -60,6 +60,13 @@ machine (Linux x64, gcc). FletVm time / C# machine time, below 1 is faster:
 | FletMap/FletSet with tombstones and an Int index, as C#'s ordered table | 3.33 |
 | plan-checked calls and returns, Result and enum plans, records and enums in place | 3.03 |
 | local refs on the stack, refs, CheckType and enum ops inside the superinstruction loop | 2.69 |
+| register code translated from the bytecode at load (`Runtime/TypedProgram.flet`), no native tier | about 2.2 |
+
+The register code row comes from an interleaved run against the previous build on a busy machine: 0.81x its time
+over 29 kernels (control 0.42, units 0.52, exceptions 0.54, widths 0.57, string-build 0.59, sort 0.60, methods 0.66;
+slower: mixed 1.41, dispatch 1.37, closures 1.16, text 1.08). Functions where FastProgram finds a whole loop, a Map
+update, an inlined method call or a field multiply-add stay with executeFast, which runs those patterns faster. The
+loop alone does not reach the C# machine: what dominates now is the runtime work of objects and collections.
 
 Faster than C#: calls 0.38, mixed 0.26. Slowest: sorted-map 8.9, objects 5.2, priority-queue 5.1, slices 5.0. What
 remains is the general loop's generic paths (values boxed to `Any?`, type names read again), the C backend's
