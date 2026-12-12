@@ -3877,6 +3877,88 @@ static inline bool froglet_element_store_dynamic(const FrogletListDef *definitio
 }
 
 /*
+ * Overwrites one stored element with a dynamic value, the inverse of froglet_element_owned: a list of references
+ * takes a count of the new value and lets go of the old one, a list of records stored inline copies in a record of
+ * its own definition, and a list of scalars takes a value of the kind it stores.
+ */
+static inline bool froglet_element_overwrite_dynamic(const FrogletListDef *definition, char *at, FrogletValue value,
+        FrogletStatus *status) {
+    if (definition->holds_references) {
+        froglet_assign((FrogletValue *)(void *)at, value);
+        return true;
+    }
+    if (definition->element_kind == FROGLET_RECORD) {
+        if (value.kind == FROGLET_RECORD && froglet_as_record(value)->header.definition == definition->record) {
+            memcpy(at, (const char *)froglet_as_record(value) + sizeof(FrogletRecordHeader), definition->element_size);
+            return true;
+        }
+        froglet_fail(status, "FLETC1510", "The native runtime cannot store this value into a typed collection reached as Any yet.");
+        return false;
+    }
+    return froglet_element_store_dynamic(definition, at, value, status);
+}
+
+/*
+ * What the virtual machine's ExecuteCreateIndexReference and TryWriteIndex say about a receiver that cannot be
+ * written by index, FLET2503 with its type's name; true when the receiver is one they accept.
+ */
+static inline bool froglet_dynamic_index_target(FrogletValue receiver, FrogletStatus *status) {
+    switch (receiver.kind) {
+        case FROGLET_LIST: case FROGLET_MAP: case FROGLET_DEQUE: case FROGLET_SORTED_MAP: case FROGLET_SLOT_MAP:
+            return true;
+        case FROGLET_NULL: froglet_fail(status, "FLET2503", "Type 'Null' does not support indexed assignment."); break;
+        case FROGLET_BOOL: froglet_fail(status, "FLET2503", "Type 'Bool' does not support indexed assignment."); break;
+        case FROGLET_INTEGER: froglet_fail(status, "FLET2503", "Type 'Int' does not support indexed assignment."); break;
+        case FROGLET_FLOAT: froglet_fail(status, "FLET2503", "Type 'Float' does not support indexed assignment."); break;
+        case FROGLET_STRING:
+            froglet_fail(status, "FLET2503", "Type 'String' does not support indexed assignment.");
+            break;
+        case FROGLET_FUNCTION:
+            froglet_fail(status, "FLET2503", "Type 'Function' does not support indexed assignment.");
+            break;
+        case FROGLET_SET: froglet_fail(status, "FLET2503", "Type 'Set' does not support indexed assignment."); break;
+        default:
+            froglet_fail(status, "FLETC1510", "The native runtime cannot write this value by index dynamically yet.");
+            break;
+    }
+    return false;
+}
+
+/*
+ * `receiver[index] = value` where the receiver is only known at run time (a global the top-level code sets after a
+ * call, which functions read as Any): the virtual machine's TryWriteIndex for a List, same codes and messages, and
+ * the version moves as FletList's indexer moves it. The result is the stored value, owned, as SetIndex leaves it.
+ */
+FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_set_index(FrogletValue receiver, FrogletValue index,
+        FrogletValue value, FrogletStatus *status) {
+    if (!froglet_dynamic_index_target(receiver, status))
+        return froglet_null();
+    if (receiver.kind != FROGLET_LIST) {
+        /* Deques, maps, sorted maps and SlotMaps written by a dynamic key are not native yet. */
+        froglet_fail(status, "FLETC1510", "The native runtime cannot write this value by index dynamically yet.");
+        return froglet_null();
+    }
+    FrogletList *list = froglet_as_list(receiver);
+    int64_t position;
+    if (!froglet_dynamic_list_position(index, list->count, &position)) {
+        froglet_fail(status, "FLET2501", "List index must be an Int within bounds.");
+        return froglet_null();
+    }
+    if (!froglet_element_overwrite_dynamic(list->definition,
+            (char *)list->items + (size_t)position * list->definition->element_size, value, status))
+        return froglet_null();
+    froglet_list_touch(list);
+    return froglet_retain(value);
+}
+
+/* The same store where the assignment is a statement: nothing keeps the stored value. */
+FROGLET_MAYBE_UNUSED static void froglet_dynamic_store_index(FrogletValue receiver, FrogletValue index, FrogletValue value,
+        FrogletStatus *status) {
+    FrogletValue stored = froglet_dynamic_set_index(receiver, index, value, status);
+    froglet_release(&stored);
+}
+
+/*
  * `value.name` on a value only known at run time: an Error's code and message, a collection's length, a List's
  * last, a Deque's front and back, with the standard library's own failures. `missing` is the virtual machine's
  * text for a null receiver, which the emitter spells with the member's name.
