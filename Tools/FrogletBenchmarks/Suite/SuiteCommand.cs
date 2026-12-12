@@ -57,17 +57,25 @@ internal static class SuiteCommand
             CppCompiler = runner.Cpp?.Describe()
         };
         string commandLine = "dotnet run -c Release --project Tools/FrogletBenchmarks -- " + string.Join(' ', arguments);
-        string markdown = new SuiteReport(
-                results, settings, machine, startedAt, duration, commandLine,
-                Path.GetDirectoryName(reportPath)!, repositoryRoot)
-            .Render();
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
-        File.WriteAllText(reportPath, markdown);
         // Beside the report, the same figures as tab-separated values, for comparing two runs with a script.
-        File.WriteAllText(Path.ChangeExtension(reportPath, ".tsv"), RenderTsv(results));
-
+        string tsvPath = Path.ChangeExtension(reportPath, ".tsv");
+        File.WriteAllText(tsvPath, RenderTsv(results));
         Console.WriteLine();
-        Console.WriteLine($"Report written to {reportPath} ({duration.TotalMinutes:F1} min).");
+        if (settings.Columns is null)
+        {
+            string markdown = new SuiteReport(
+                    results, settings, machine, startedAt, duration, commandLine,
+                    Path.GetDirectoryName(reportPath)!, repositoryRoot)
+                .Render();
+            File.WriteAllText(reportPath, markdown);
+            Console.WriteLine($"Report written to {reportPath} ({duration.TotalMinutes:F1} min).");
+        }
+        else
+        {
+            // The report compares every column; with some of them left out only the figures are written.
+            Console.WriteLine($"Figures written to {tsvPath} ({duration.TotalMinutes:F1} min).");
+        }
         KernelResult[] failing = results.Where(result => result.HasFailure).ToArray();
         if (failing.Length == 0)
             return 0;
