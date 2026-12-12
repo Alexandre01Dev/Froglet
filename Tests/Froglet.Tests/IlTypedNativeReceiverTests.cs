@@ -170,6 +170,7 @@ public sealed class IlTypedNativeReceiverTests
                 return value;
             }
             fun refuse(): Int { throw BadValue("BAD_VALUE"); }
+            fun plain(): Int { throw Error("only a message"); }
             Int total = 0;
             Int value = 0;
             while (value < 7) {
@@ -184,6 +185,11 @@ public sealed class IlTypedNativeReceiverTests
                 refuse();
             } catch (error: BadValue) {
                 print("bad value", error.code, error.detail);
+            }
+            try {
+                plain();
+            } catch (error: Error) {
+                print("plain", error.code, error.message);
             }
             print(total, "value is a multiple of three");
             """;
