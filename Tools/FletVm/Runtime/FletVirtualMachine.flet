@@ -3696,6 +3696,7 @@ export class FletVirtualMachine {
                             this.removeHandlersForCurrentFrame();
                         }
                         if (this.frameUpvalues[fc] != null) { this.frameUpvalues[fc] = null; }
+                        if (frameHasCells[fc] != 0) { this.frameLocalCells[fc] = null; }
                         this.frameCount = fc;
                         sp = base + lc + code[q + 2];
                         if (lk == 4) {
@@ -3720,7 +3721,7 @@ export class FletVirtualMachine {
                         ip = retIp + 1;
                         fc -= 1;
                         pc = minusOne;
-                        if (fc >= 0 && frameHasCells[fc] == 0) {
+                        if (fc >= 0) {
                             base = frameBases[fc];
                             lc = frameLocalCounts[fc];
                             fid = frameFuncIds[fc];
@@ -3759,6 +3760,8 @@ export class FletVirtualMachine {
                     ok = this.typedCheckType(q + 3, code[q + 1], code, sp);
                 } else if (op == 22) {
                     ok = this.fastMakeEnum(code[q + 1], code[q + 2], sp);
+                } else if (op >= 25 && op <= 27) {
+                    ok = this.typedCellOp(op, code[q + 1], sp);
                 } else if (op == 11) {
                     x = this.pushCachedMethodFrame(code[q + 3], code[q + 2], sp);
                     if (x >= 0) {
@@ -3819,7 +3822,7 @@ export class FletVirtualMachine {
                 fid = frameFuncIds[fc];
                 ip = this.entryPoint;
                 pc = minusOne;
-                if (frameHasCells[fc] == 0 && ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
+                if (ip >= 0 && ip < tOwner.length && tOwner[ip] == fid) {
                     pc = tEntry[ip];
                 }
                 if (pc >= 0 && base + lc + tMaxDepth[fid] + 1 > stackKinds.length) {
@@ -3961,6 +3964,43 @@ export class FletVirtualMachine {
             return -1;
         }
         return result;
+    }
+
+    /// The cell ops of executeTyped, on the stack as the stack machine has it: CELL_LOAD (25) pushes captured local
+    /// `slot` of the current frame, CELL_STORE (26) and UPVALUE_STORE (27) pop the value at the top into the local's
+    /// cell or the upvalue. False, with nothing changed, when there is no such cell or the value is a field or index
+    /// ref: the slow loop's handler runs the instruction.
+    fun typedCellOp(op: Int, slot: Int, sp: Int): Bool {
+        Int fc = this.frameCount - 1;
+        var cell: FletReferenceCell? = null;
+        if (op == 27) {
+            List<FletReferenceCell>? upvalues = this.frameUpvalues[fc];
+            if (upvalues != null && slot >= 0 && slot < upvalues.length) {
+                cell = upvalues[slot];
+            }
+        } else {
+            List<FletReferenceCell?>? localCells = this.frameLocalCells[fc];
+            if (localCells != null && slot >= 0 && slot < localCells.length) {
+                cell = localCells[slot];
+            }
+        }
+        if (cell == null) {
+            return false;
+        }
+        if (op == 25) {
+            this.writeSlot(sp, cell.value);
+            return true;
+        }
+        Int top = sp - 1;
+        if (top < 0 || this.stackKinds[top] > 4) {
+            return false;
+        }
+        cell.value = this.readSlot(top);
+        if (this.stackKinds[top] == 4) {
+            this.stackRefs[top] = null;
+        }
+        this.stackKinds[top] = 0;
+        return true;
     }
 
     /// CHECK_TYPE: executeTypeCheck's test on the plain value at the top of the stack, the type slot resolved once and
@@ -4105,7 +4145,7 @@ export class FletVirtualMachine {
         // executeFast is entered once per loop turn instead of once for each instruction it does not run.
         var tryFast = true;
         while (ip < count) {
-            if (tryFast && budget < 0 && hasCells == 0 && this.frameCount > 0) {
+            if (tryFast && budget < 0 && this.frameCount > 0) {
                 this.stackPointer = sp;
                 Int fastStart = ip;
                 if (typedOn && typedEntry[ip] >= 0) {
