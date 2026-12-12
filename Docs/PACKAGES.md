@@ -799,9 +799,9 @@ natives".
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T] [--private] [--read-token T]` | Serves a folder registry over HTTP. Reading is open unless `--private`, `--read-token` (or `FROG_REGISTRY_READ_TOKEN`) is given or `tokens.json` holds a read token. |
 | `frog registry token add <owner> [--scope publish\|read\|read,publish] [--packages a,owner.*] \| list \| remove <owner> [--root D]` | Tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. `publish` (the default) also reads what it may publish; `--packages` limits a token to those names. With tokens, an `owner.name` package is published by the token whose owner is `owner`. |
 | `frog registry move <old> <owner.name> [--root D]` | Marks an old name of a folder registry as moved to an existing `owner.name` package ([Moving to owner.name](#moving-to-ownername)). |
-| `frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability C]… [--allow-native-tool <package>] [--allow-new]` | Installs a package's commands for your account, each a launcher in `~/.frog/bin`; shows the commands and what they may reach first. See [Command-line tools](#command-line-tools). |
+| `frog tool install <package>[@range] [--as <command>=<name>]… [--allow-capability C]… [--allow-native-tool <package>] [--allow-new]` | Installs a package's commands for your account, each a launcher in `~/.frog/bin`; shows the commands and what they may reach first. `<package>` is `owner.name`, or `name` alone when one package of the registry has it; `frog tools …` is `frog tool …`. See [Command-line tools](#command-line-tools). |
 | `frog tool update [package…] [--frozen] [--allow-capability C]…`, `uninstall <package>… | --shim <name>`, `list [--json]`, `relink [--prune]`, `which <name> [--json]` | Moves tools to their newest allowed versions (asking again for anything new; `--frozen` refuses it), removes them (or one bare-name command), lists them with the bare names projects use, writes every launcher again (`--prune` drops the names no project answers to any more), says what typing a name here runs and why. |
-| `frog x [owner.name:]<command> [args…]`, `frog x --list` | Runs a command of a tool the project declares (`tools { … }`) or of a direct dependency, at the version `frog.lock` pins; every word after the command is the command's. |
+| `frog x [owner.name:]<command> [args…]`, `frog x --list` | Runs a command of a tool the project declares (`tools { … }`) or of a direct dependency, at the version `frog.lock` pins; outside a project, or when the project has no such command, a tool installed for your account. Every word after the command is the command's. |
 | `frog help [command]`, `frog --version` | Help. |
 
 Global options: `--registry <url|folder|name>`, `--token <token>` (or `FROG_TOKEN`; both go only to the registry `--registry` or `FROG_REGISTRY` names), `--plain` / `--no-color`,
@@ -995,6 +995,14 @@ the packages holding them and the signer. On a terminal it asks (`[y/N]`); elsew
 with `--allow-capability`. A tool that reaches nothing is only shown. Only a yes moves it into place, records what you
 accepted in `tool.json` (the run-time sandbox is read from there, never from the package again) and writes the
 launchers.
+
+**Short names.** `frog tools install hyla` (`tools` reads as `tool`) searches the registry and installs the one
+package whose own name is `hyla`, `frogengine.hyla`, printing `hyla is frogengine.hyla` before the consent above. Only
+the package's name counts, never a command of the same name; none, or two owners (`alice.hyla`, `frogengine.hyla`),
+is a refusal that names them, and a short name never picks one. `frog tool update hyla` and `frog tool uninstall hyla`
+take an installed tool's short name, or one of its commands. Once installed, `hyla check` runs it from any folder, and
+so does `frog x hyla check`: outside a project, or in one that has no `hyla` command, `frog x` runs the tool installed
+for your account, as its launcher would.
 
 **Names that would hide something are refused**, all listed at once: a program on `PATH` (`PATHEXT` on Windows, an
 executable file on Unix; frog's own `bin` is left out), a word shells answer themselves (builtins and keywords of sh,
