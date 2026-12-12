@@ -1,0 +1,12 @@
+project std.unbound {
+    bundled
+    description = "Scalpel's line to unbound-electron: probe an Electron app, start its code, read its events, stop it"
+    license     = "Froglet"
+    capabilities  process
+    modules       std.unbound
+    internal      nativeunbound
+    implementation {
+        generated = "Froglet.StandardLibrary.Unbound.StandardUnboundModule"
+        module    = "Froglet.StandardLibrary.Unbound.NativeUnboundModule"
+    }
+}

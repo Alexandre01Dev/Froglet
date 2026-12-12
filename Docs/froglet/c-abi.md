@@ -425,6 +425,10 @@ std.project, the line of frog's project window to frog, is `op` 191 the same way
 argument, the answer JSON; [project.md](project.md)). LilyFrame's host answers only an app granted `project` with the
 frog executable to run, and runs only that executable with a fixed list of invocations.
 
+std.unbound, Scalpel's line to unbound-electron, is `op` 192 the same way (`text` the verb, `text2` its argument, the
+answer JSON text the program decodes itself). LilyFrame's host answers only an app granted `unbound` with the
+unbound-electron launcher to run.
+
 LilyFrame's host (`native/lilyframe-host/src/froglet/dom.rs`) implements the function on its copy of the page,
 checks every call as the web build does, and turns the changes into the page's mutation records.
 
