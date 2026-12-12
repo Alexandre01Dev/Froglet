@@ -161,6 +161,61 @@ public sealed class FletSelfHostBytecodeTests(ITestOutputHelper log)
         }
     }
 
+    /// <summary>
+    /// The contextual <c>internal</c>: declarations another module of the project imports as it imports exports, and
+    /// <c>internal</c> as an ordinary name, compiled and run as the C# compiler does.
+    /// </summary>
+    [Fact]
+    public void TheInternalModifierCompilesAsInCSharp()
+    {
+        string directory = Directory.CreateTempSubdirectory("froglet-selfhost-internal").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "helpers.flet"), """
+                internal const PREFIX = "n=";
+                internal interface Counter { fun next(): Int; }
+                internal class Steps : Counter {
+                    var at: Int = 0;
+                    fun next(): Int { this.at = this.at + 2; return this.at; }
+                }
+                internal fun make(): Counter { return Steps(); }
+                export fun shown(value: Int): String { return PREFIX + str(value); }
+                """, new UTF8Encoding(false));
+            string[] sources =
+            [
+                """
+                import helpers.{make, shown, Counter};
+                Counter counter = make();
+                counter.next();
+                print(shown(counter.next()));
+                """,
+                """
+                import helpers.*;
+                include helpers as h;
+                print(h.shown(PREFIX.length) + " " + str(Steps().next()));
+                """,
+                """
+                var internal = 4;
+                internal = internal * 2;
+                internal fun twice(value: Int): Int { return value * 2; }
+                print(str(twice(internal)));
+                """
+            ];
+            List<string> files = [];
+            for (int index = 0; index < sources.Length; index++)
+            {
+                string path = Path.Combine(directory, $"internal-{index}.flet");
+                File.WriteAllText(path, sources[index], new UTF8Encoding(false));
+                files.Add(path);
+            }
+            AssertParity(files, run: true);
+        }
+        finally
+        {
+            FletSelfHostPaths.DeleteDirectory(directory);
+        }
+    }
+
     /// <summary>Every .flet file of the repository outside build outputs, compiled (not run).</summary>
     [Fact]
     public void EveryFletFileOfTheRepositoryCompilesAsInCSharp()

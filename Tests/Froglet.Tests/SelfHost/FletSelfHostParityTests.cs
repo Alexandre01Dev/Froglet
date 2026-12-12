@@ -57,6 +57,7 @@ public sealed class FletSelfHostParityTests
         { "match-errors", "var r = match (x) { 1 => \"a\", -2 => \"b\", Shape.Circle(r) => r, Point { x, y: 0 } => x, Enemy e => e, + => 0, _ => \"z\" };" },
         { "match-statement", "match (x) {\n  .A => { print(1) }\n  B(_, c) => print(c)\n  Int? n => n\n}" },
         { "when-platform", "when platform {\n  ios, android => 1,\n  _ => 2\n}\nvar v = when platform { web => 1 _ => 2 };" },
+        { "internal-declarations", "internal fun f() {}\ninternal class C {}\ninternal const K = 1;\ninternal record R { x: Int }\ninternal type Id = Int;\ninternal compute fun g(x: Float): Float { return x; }\nvar internal = 1;\ninternal = 2;\ninternal.x();\ninternal\nfun h() {}\nfun k() { internal fun m() {} }" },
         { "annotations", "@allow(FLET2801, reason: \"x\")\n@symbol(\"name\")\n@platform(ios, android)\n@a.b(c = 1, d: 2, e)\nfun f() {}" },
         { "externs", "extern \"m\" fun cos(x: Float): Float as \"cos\" free \"release\"\nextern \"c\" fun g() { }" },
         { "async-await", "async fun f() { var x = await g()?; for await (i in s) { } }\nvar h = async fun() => await x;" },

@@ -1,0 +1,6 @@
+// What the rest of the world may use: exported.
+export interface Greeter {
+    fun greet(name: String): String;
+}
+
+export const VERSION = 2;

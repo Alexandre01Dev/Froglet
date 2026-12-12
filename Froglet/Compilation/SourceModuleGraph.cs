@@ -100,6 +100,12 @@ internal sealed class SourceModule
     /// in <see cref="Exports"/>: each use is the literal itself, not a reference to a declaration.
     /// </summary>
     public Dictionary<string, FletConstantExport> ConstantExports { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The names among <see cref="Exports"/> and <see cref="ConstantExports"/> declared <c>internal</c>: exported to
+    /// the modules of the same package only (<see cref="SourceModuleGraphBuilder.SamePackage"/>).
+    /// </summary>
+    public HashSet<string> InternalExports { get; } = new(StringComparer.Ordinal);
 }
 
 /// <summary>
@@ -339,6 +345,10 @@ internal sealed class SourceModuleGraphBuilder
                             module,
                             export.Declaration.Span);
                     }
+                    else if (export.IsInternal)
+                    {
+                        module.InternalExports.Add(exportName);
+                    }
                     continue;
                 }
 
@@ -358,6 +368,8 @@ internal sealed class SourceModuleGraphBuilder
                         continue;
                     }
                     module.ConstantExports.Add(constant.Name, constant);
+                    if (export.IsInternal)
+                        module.InternalExports.Add(constant.Name);
                     // The module's own code reads it by its name, as an includer without an alias does.
                     module.ConstantModules[constant.Name] =
                         ConstantModuleBinding.ForConstant(constant, module.SyntaxTree.Text.FilePath);
@@ -530,12 +542,20 @@ internal sealed class SourceModuleGraphBuilder
         if (target is null)
             return;
 
+        bool samePackage = SamePackage(module, target);
         IEnumerable<string> symbols = import.IsWildcard
             ? target.Exports.Keys.Where(name => !FletFormVariants.IsPicker(name)).Concat(target.ConstantExports.Keys)
+                .Where(name => samePackage || !target.InternalExports.Contains(name))
                 .OrderBy(name => name, StringComparer.Ordinal)
             : GetRequestedSymbols(import);
         foreach (string symbolName in symbols)
         {
+            if (!samePackage && target.InternalExports.Contains(symbolName))
+            {
+                ReportInternal(module, target, moduleName, symbolName, import.Span);
+                continue;
+            }
+
             if (target.ConstantExports.TryGetValue(symbolName, out FletConstantExport? constant))
             {
                 AddConstantImport(module, import.Span, constant, target, importedNames);
@@ -658,9 +678,11 @@ internal sealed class SourceModuleGraphBuilder
         SourceModule target,
         HashSet<string> importedNames)
     {
+        // An include from another package selects its public declarations: an internal one stays in its package.
+        bool samePackage = SamePackage(module, target);
         foreach (string symbolName in target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal))
         {
-            if (FletFormVariants.IsPicker(symbolName))
+            if (FletFormVariants.IsPicker(symbolName) || !samePackage && target.InternalExports.Contains(symbolName))
                 continue;
             AddIncludedImport(
                 module,
@@ -680,13 +702,31 @@ internal sealed class SourceModuleGraphBuilder
         {
             // `alias.NAME` is the constant; the alias's other members are the module's functions and types.
             module.ConstantModules[alias] = ConstantModuleBinding.ForSourceModule(
-                alias, target.ConstantExports.Values, target.SyntaxTree.Text.FilePath, include.Span);
+                alias, target.ConstantExports.Values.Where(constant => samePackage || !target.InternalExports.Contains(constant.Name)),
+                target.SyntaxTree.Text.FilePath, include.Span);
             return;
         }
-        foreach (FletConstantExport constant in target.ConstantExports.Values.OrderBy(
-                     constant => constant.Name, StringComparer.Ordinal))
+        foreach (FletConstantExport constant in target.ConstantExports.Values
+                     .Where(constant => samePackage || !target.InternalExports.Contains(constant.Name))
+                     .OrderBy(constant => constant.Name, StringComparer.Ordinal))
             AddConstantImport(module, include.Span, constant, target, importedNames);
     }
+
+    /// <summary>
+    /// Whether two modules belong to the same package: both the project's own modules, or both modules of one
+    /// installed package. An <c>internal</c> declaration is exported between such modules only.
+    /// </summary>
+    internal static bool SamePackage(SourceModule importer, SourceModule target) =>
+        string.Equals(importer.Package?.Name, target.Package?.Name, StringComparison.Ordinal);
+
+    private void ReportInternal(SourceModule module, SourceModule target, string moduleName, string symbolName, TextSpan span) =>
+        Report(
+            "FLET1311",
+            $"'{symbolName}' of module '{moduleName}' is internal to " +
+            (target.Package is { } package ? $"package '{package.Name}'" : "the project") +
+            ": only that package's own modules can import it. Use the package's exported API.",
+            module,
+            span);
 
     /// <summary>An exported constant read by its own name: imported, or included without an alias.</summary>
     private void AddConstantImport(
@@ -1883,6 +1923,26 @@ internal sealed class SourceModuleGraphBuilder
                 module,
                 span);
             return false;
+        }
+
+        // A package whose manifest lists its API modules (`api { modules = [...] }`) lets its dependents import those
+        // and no other: the rest are its implementation.
+        if (target.Manifest.ApiModules is { Count: > 0 } apiModules)
+        {
+            string inside = string.Join('.', segments.Skip(consumed));
+            if (!apiModules.Contains(inside, StringComparer.Ordinal))
+            {
+                string moduleName = string.Join('.', segments);
+                string listed = string.Join(", ", apiModules.Select(name => name.Length == 0 ? target.Name : target.Name + "." + name));
+                Report(
+                    "FLET1312",
+                    $"Module '{moduleName}' is not part of package '{target.Name}''s API: its manifest's 'api' block " +
+                    $"lists {listed}.",
+                    module,
+                    pathSpan.Length > 0 ? pathSpan : span);
+                path = string.Empty;
+                return false;
+            }
         }
 
         owner = target;

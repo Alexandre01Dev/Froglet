@@ -304,8 +304,14 @@ export class ExportDeclarationSyntax extends StatementSyntax {
         return TextSpan.fromBounds(this.exportKeyword.span().start, this.declaration.span().end());
     }
 
+    /// `internal fun f()`: the word `internal` stands where `export` does; the declaration is exported to the modules
+    /// of its own package only (C#: IsInternal).
+    fun isInternal(): Bool {
+        return this.exportKeyword.kind == SyntaxKind.IdentifierToken && this.exportKeyword.text == "internal";
+    }
+
     override fun properties(): List<SyntaxProperty> {
-        return [property("ExportKeyword", this.exportKeyword), property("Declaration", this.declaration)];
+        return [property("ExportKeyword", this.exportKeyword), property("IsInternal", this.isInternal()), property("Declaration", this.declaration)];
     }
 }
 

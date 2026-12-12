@@ -97,6 +97,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "trace" => Trace(),
             "diagnose" => await Diagnose(),
             "doc" => Doc(),
+            "api" => await Api(),
             "bundled" => BundledCommand(),
             "key" => await Key(),
             "yank" => await Yank(),
@@ -120,7 +121,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static readonly string[] Commands =
     [
         "new", "init", "config", "extension", "migrate", "run", "build", "check", "facts", "test", "examples", "explain", "bind", "add", "remove", "install", "update", "publish",
-        "search", "info", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "bundled", "key", "yank", "setup", "doctor",
+        "search", "info", "list", "registry", "login", "logout", "mcp", "ai", "debug", "trace", "diagnose", "doc", "api", "bundled", "key", "yank", "setup", "doctor",
         "help", "lower", "tool", "x"
     ];
 

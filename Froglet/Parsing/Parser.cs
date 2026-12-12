@@ -97,7 +97,7 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.ExcludeKeyword)
             return ParseExcludeDeclaration();
 
-        if (Current.Kind == SyntaxKind.ExportKeyword)
+        if (Current.Kind == SyntaxKind.ExportKeyword || IsInternalDeclarationStart())
             return ParseExportDeclaration();
 
         if (IsExternBlockStart())
@@ -346,9 +346,22 @@ internal sealed partial class Parser
     /// <summary>The <c>@compute</c> a <c>compute fun</c> stands for, which the module's statement loop adds before the function.</summary>
     private AnnotationStatementSyntax? _pendingComputeAnnotation;
 
+    /// <summary>
+    /// <c>internal</c> where a module-level statement starts, before a declaration: a contextual word, so a variable
+    /// named <c>internal</c> keeps working everywhere else.
+    /// </summary>
+    private bool IsInternalDeclarationStart() =>
+        Current.Position == _computeModifierAt && Current.Kind == SyntaxKind.IdentifierToken &&
+        Current.Text == ExportDeclarationSyntax.InternalWord &&
+        (Peek(1).Kind is SyntaxKind.FunKeyword or SyntaxKind.ClassKeyword or SyntaxKind.StructKeyword or
+             SyntaxKind.AbstractKeyword or SyntaxKind.InterfaceKeyword or SyntaxKind.EnumKeyword or SyntaxKind.ConstKeyword ||
+         Peek(1).Kind == SyntaxKind.IdentifierToken && Peek(1).Text is "record" or "type" or "async" or ComputeWord);
+
     private ExportDeclarationSyntax ParseExportDeclaration()
     {
-        SyntaxToken exportKeyword = MatchToken(SyntaxKind.ExportKeyword);
+        SyntaxToken exportKeyword = Current.Kind == SyntaxKind.ExportKeyword
+            ? MatchToken(SyntaxKind.ExportKeyword)
+            : NextToken();
         if (exportKeyword.Position == _computeModifierAt)
             _computeModifierAt = Current.Position;
         StatementSyntax declaration = ParseStatement();

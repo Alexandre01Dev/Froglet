@@ -88,6 +88,9 @@ export class FletProjectManifest {
     /// The project's `forbid` lines: capabilities, host modules and packages that neither its code nor any dependency
     /// may use. FletProjectForbids.none() without a line; C# sets it as the manifest is read (`internal init`).
     var forbids: FletProjectForbids;
+    /// ApiModules: the modules of this package its dependents may import, each relative to the package's name ("" for
+    /// its root module). Empty without an `api` block: every module may be imported.
+    var apiModules: List<String> = [];
 
     init(filePath: String, autoIncludes: List<FletAutoInclude>, authorizedFeatures: List<FletProjectFeatureAuthorization>, packageReferences: List<String>?, edition: FletEdition, package: FletPackageMetadata?, platformsTargeted: List<String>?) {
         this.filePath = filePath;

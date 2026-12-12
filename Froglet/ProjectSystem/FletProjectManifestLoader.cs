@@ -83,6 +83,7 @@ internal static class FletProjectManifestLoader
 
         state.Package.FinishCommands(source, state.Diagnostics);
         FletPackageMetadata packageMetadata = state.Package.Build();
+        IReadOnlyList<string> apiModules = FinishApiModules(state, packageMetadata.Name);
         // A pack that brings nothing yet loads: frog new makes one and frog add fills it. Publishing refuses it
         // (FrogPublishRules.Validate), so no registry ever holds an empty pack.
         FletProjectForbidsReader.CheckContradictions(state.Forbids, packageMetadata, state.Includes, source, state.Diagnostics,
@@ -108,7 +109,8 @@ internal static class FletProjectManifestLoader
             Targets = state.Targets ?? (IReadOnlyList<string>)["vm"],
             SourcesFolder = state.Folders.GetValueOrDefault("sources"),
             SiteFolder = state.Folders.GetValueOrDefault("site"),
-            PublicFolder = state.Folders.GetValueOrDefault("public")
+            PublicFolder = state.Folders.GetValueOrDefault("public"),
+            ApiModules = apiModules
         };
         return new FletProjectManifestResult(
             manifest,
@@ -165,6 +167,7 @@ internal static class FletProjectManifestLoader
         public FletBlackboxSetting? Blackbox;
         public FletProjectStartup? Startup;
         public Dictionary<string, string> Folders { get; } = new(StringComparer.Ordinal);
+        public List<FletManifestWord>? ApiModules;
     }
 
     private static Dictionary<string, IFletManifestDirectiveProvider> IndexProviders(
@@ -222,7 +225,9 @@ internal static class FletProjectManifestLoader
         // FROGLET_SPEC.md §15.4: the platforms, the application's capabilities and its settings.
         "platforms", "capability", "app", "windows", "macos", "linux", "android", "ios",
         // FROGLET_SPEC.md §15.1.3: the project's folders.
-        "sources", "site", "public"
+        "sources", "site", "public",
+        // FROGLET_SPEC.md §15.1.2: the modules a package's dependents may import.
+        ApiKeyword
     };
 
     private static Dictionary<string, object?> RunDirectiveProviders(
@@ -446,6 +451,12 @@ internal static class FletProjectManifestLoader
         if (FolderKeywords.Contains(keyword))
         {
             ParseFolder(state, entry);
+            return;
+        }
+
+        if (string.Equals(keyword, ApiKeyword, StringComparison.Ordinal))
+        {
+            ParseApi(state, entry);
             return;
         }
 
@@ -937,6 +948,82 @@ internal static class FletProjectManifestLoader
                 span);
         }
     }
+
+    /// <summary>The block naming a package's API modules: <c>api { modules = ["weather", "weather.model"] }</c>.</summary>
+    public const string ApiKeyword = "api";
+
+    /// <summary><c>api modules a b</c> (the block's <c>modules = [a, b]</c>): the dotted module names, read once.</summary>
+    private static void ParseApi(ManifestState state, FletManifestEntry entry)
+    {
+        if (entry.Parts.Length < 3 || entry.Parts[1] != "modules")
+        {
+            state.Diagnostics.Report(
+                "FLET1531",
+                entry.FromBlock
+                    ? "Expected 'api { modules = [\"name\", \"name.module\"] }' in the project block."
+                    : "Expected 'api modules <module>…' in the Froglet project manifest.",
+                state.Source,
+                entry.Span);
+            return;
+        }
+        if (state.ApiModules is not null)
+        {
+            state.Diagnostics.Report("FLET1531", "The package's API modules are already listed.", state.Source, entry.Span);
+            return;
+        }
+
+        state.ApiModules = [];
+        for (int index = 2; index < entry.Words.Count; index++)
+        {
+            FletManifestWord word = entry.Words[index];
+            string[] segments = word.Text.Split('.');
+            if (segments.Any(segment => !IsIdentifier(segment)))
+            {
+                state.Diagnostics.Report(
+                    "FLET1531",
+                    $"'{word.Text}' is not a module name: write it as an import names it (weather, weather.model).",
+                    state.Source,
+                    word.Span);
+                continue;
+            }
+            state.ApiModules.Add(word);
+        }
+    }
+
+    /// <summary>
+    /// The API modules relative to the package's name: each must start with it (its full <c>owner.name</c>, or its
+    /// short name), and a package without a name has no API to declare.
+    /// </summary>
+    private static IReadOnlyList<string> FinishApiModules(ManifestState state, string? packageName)
+    {
+        if (state.ApiModules is not { Count: > 0 } words)
+            return [];
+        List<string> modules = [];
+        foreach (FletManifestWord word in words)
+        {
+            string? inside = packageName is null ? null : RelativeToPackage(word.Text, packageName) ??
+                RelativeToPackage(word.Text, FletPackageNaming.ShortName(packageName));
+            if (inside is null)
+            {
+                state.Diagnostics.Report(
+                    "FLET1531",
+                    packageName is null
+                        ? "Only a package lists its API modules: name it first (project weather { … })."
+                        : $"'{word.Text}' is not a module of package '{packageName}': its API modules start with its name.",
+                    state.Source,
+                    word.Span);
+                continue;
+            }
+            if (!modules.Contains(inside, StringComparer.Ordinal))
+                modules.Add(inside);
+        }
+        return modules;
+    }
+
+    private static string? RelativeToPackage(string module, string packageName) =>
+        module == packageName ? string.Empty
+        : module.StartsWith(packageName + ".", StringComparison.Ordinal) ? module[(packageName.Length + 1)..]
+        : null;
 
     private static bool IsSafeRelativeFolder(string value)
     {
