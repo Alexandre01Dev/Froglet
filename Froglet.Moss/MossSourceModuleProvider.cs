@@ -43,6 +43,21 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
     /// </summary>
     public MossPageReset PageReset { get; init; } = MossPageReset.AsTheSheetSays;
 
+    /// <summary>
+    /// Classes named by where a declaration is written, not by its value (frog's <c>--moss-classes stable</c>): an
+    /// edited value changes the CSS alone. False, the default: atomic classes, identical declarations shared. Only
+    /// with a LilyFrame that has them (<see cref="SupportsStableClassNames"/>).
+    /// </summary>
+    public bool StableClassNames { get; init; }
+
+    /// <summary>Whether the LilyFrame this was built with names classes stably (its <c>MossClassNames</c>).</summary>
+    public static bool SupportsStableClassNames =>
+#if LILYFRAME_MOSS_CLASS_NAMES
+        true;
+#else
+        false;
+#endif
+
     /// <inheritdoc />
     public IReadOnlyList<string> Extensions { get; } = [".moss"];
 
@@ -50,7 +65,12 @@ public sealed class MossSourceModuleProvider : IFletSourceModuleProvider
     public FletSourceModuleResult Load(FletSourceModuleRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+#if LILYFRAME_MOSS_CLASS_NAMES
+        MossModuleDescription description = MossModuleDescriber.Describe(request.Text, request.FilePath,
+            CssTokenExports.Default, StableClassNames ? MossClassNames.Stable : MossClassNames.Atomic);
+#else
         MossModuleDescription description = MossModuleDescriber.Describe(request.Text, request.FilePath);
+#endif
         if (!description.IsSuccess)
         {
             List<FletProviderDiagnostic> errors = description.Diagnostics

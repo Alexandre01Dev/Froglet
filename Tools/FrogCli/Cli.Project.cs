@@ -534,7 +534,7 @@ internal sealed partial class Cli
             "Ctrl+C or SIGTERM. --port <n> imposes the port of every server it starts",
             "(0 picks a free one), whatever the program asks for.",
         ]),
-        ["build"] = ("build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>] [--dev] | build --mod [--strip] | build --target web [site | file.flet] [-o <folder>] [--page-reset scoped|global]",
+        ["build"] = ("build --lib [file.flet] [--static | --shared] [-o <folder>] [--name <name>] [--cc <compiler>] [--dev] | build --mod [--strip] | build --target web [site | file.flet] [-o <folder>] [--page-reset scoped|global] [--moss-classes stable]",
         [
             "Compiles a module's exported functions (export fun) through the native C backend",
             "into a C library that Rust, C, C++, Go, Python or Swift can call: lib<name>.a,",
@@ -575,6 +575,10 @@ internal sealed partial class Cli
             "    --page-reset scoped: the MOSS sheets' page base resets only inside an element",
             "    marked data-lf-root, for a site that embeds a component (a sheet can say",
             "    `page scoped` itself); global resets the whole page whatever the sheet says.",
+            "    --moss-classes stable: MOSS classes named by where a declaration is written,",
+            "    not by its value (FROGLET_MOSS_CLASSES=stable): an edited value changes the",
+            "    style sheet alone, and FrogLight's --watch restyles the page without reloading",
+            "    its logic. For development; atomic (the default) shares identical declarations.",
         ]),
         ["doc"] = ("doc [folder] [--json] [--output path]",
         [

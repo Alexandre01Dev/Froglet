@@ -71,6 +71,43 @@ public sealed class MossModuleTests
         Assert.Equal(!scoped, css.Contains(":where(body){", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEditedValue_WithStableClasses_ChangesTheStyleSheetAlone(bool stable)
+    {
+        if (stable && !MossSourceModuleProvider.SupportsStableClassNames)
+            return; // (A LilyFrame checkout older than its MossClassNames.)
+        // FrogLight's --watch restyles a page whose script did not change and reloads one whose script did: a MOSS value
+        // edited in a development build (frog --moss-classes stable) must leave the module's JavaScript as it was.
+        string folder = Directory.CreateTempSubdirectory("froglet-moss-stable-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "app.fletx"), """
+                include std.dom;
+                include "app.moss" as s;
+                export fun App(): Node { return <p class={s.card}>x</p>; }
+                """);
+            FletWebCompilationResult Build(string color)
+            {
+                File.WriteAllText(Path.Combine(folder, "app.moss"), $"style card {{\n    padding: 8px\n    color: {color}\n}}\n");
+                FletWebCompilationResult result = FletWebCompiler.CompileFile(Path.Combine(folder, "app.fletx"),
+                    FletWebCompiler.CreateHost([new MossSourceModuleProvider { StableClassNames = stable }]));
+                Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+                return result;
+            }
+
+            FletWebCompilationResult before = Build("#1f3b2b");
+            FletWebCompilationResult after = Build("#b0302a");
+            Assert.Equal(stable, before.JavaScript == after.JavaScript);
+            Assert.Contains("#b0302a", after.StyleSheets["app.css"], StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void ASheetWithItsOwnPageRules_IsWrittenWithoutLilyFramesPageBase()
     {

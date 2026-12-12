@@ -57,6 +57,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             throw new CliUsageException($"--page-reset '{pageReset}': scoped, global or sheet (each sheet says, the default).");
         PageReset = pageReset ?? "sheet";
 
+        // --moss-classes=stable (or FROGLET_MOSS_CLASSES=stable): MOSS classes named by where a declaration is written,
+        // not by its value, so an edited value changes the style sheet alone (a development build: FrogLight's --watch
+        // then restyles the running page instead of reloading it). atomic, the default, is what a shipped site uses.
+        string? mossClasses = _args.Value("moss-classes") ?? Environment.GetEnvironmentVariable("FROGLET_MOSS_CLASSES");
+        if (mossClasses is not (null or "" or "atomic" or "stable"))
+            throw new CliUsageException($"--moss-classes '{mossClasses}': atomic (the default) or stable (a development build).");
+        MossClasses = string.IsNullOrEmpty(mossClasses) ? "atomic" : mossClasses;
+
         string? command = _args.Command;
         if (command is null || command is "help" || _args.Flag("help"))
             return Help(command is null or "help" ? _args.Positionals.FirstOrDefault() : command);
@@ -1066,6 +1074,9 @@ internal sealed partial class Cli
     /// <summary>The MOSS page base this run asks for: --page-reset (scoped, global), else what each sheet says.</summary>
     internal static string PageReset { get; private set; } = "sheet";
 
+    /// <summary>How the MOSS classes are named: atomic (by declaration, the default) or stable (--moss-classes).</summary>
+    internal static string MossClasses { get; private set; } = "atomic";
+
     /// <summary>
     /// The providers of the files a module includes by path: MOSS (<c>include "app.moss" as s;</c>) when frog was
     /// built with LilyFrame's MOSS compiler (Froglet.Moss; FROGLET_MOSS), none otherwise.
@@ -1080,6 +1091,7 @@ internal sealed partial class Cli
                 "global" => Froglet.Moss.MossPageReset.Global,
                 _ => Froglet.Moss.MossPageReset.AsTheSheetSays,
             },
+            StableClassNames = MossClasses == "stable",
         }];
 #else
         [];

@@ -10,6 +10,11 @@
     <RootNamespace>Froglet.Moss</RootNamespace>
     <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and '$(LILYFRAME_ROOT)' != ''">$(LILYFRAME_ROOT)</LilyFrameRoot>
     <LilyFrameRoot Condition="'$(LilyFrameRoot)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\LillyFrame\src')">$(MSBuildThisFileDirectory)..\..\LillyFrame</LilyFrameRoot>
+    <!-- Stable class names (MossClassNames, LilyFrame since 2026-12-12) when the checkout has them: an older one still
+         builds, its classes atomic whatever frog is asked. -->
+    <LilyFrameMossEmitter>$(LilyFrameRoot)\src\LilyFrame.Style\Moss\AtomicCssEmitter.cs</LilyFrameMossEmitter>
+    <LilyFrameMossClassNames Condition="Exists('$(LilyFrameMossEmitter)')">$([System.IO.File]::ReadAllText('$(LilyFrameMossEmitter)').Contains('enum MossClassNames'))</LilyFrameMossClassNames>
+    <DefineConstants Condition="'$(LilyFrameMossClassNames)' == 'True'">$(DefineConstants);LILYFRAME_MOSS_CLASS_NAMES</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Froglet\Froglet.csproj" />
