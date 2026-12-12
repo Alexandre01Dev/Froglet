@@ -188,6 +188,9 @@ internal sealed class FletTypeChecker
 
     private sealed record Memo(object Key, bool Accepted);
 
+    /// <summary>The type name this checker answers for, as written.</summary>
+    internal string Name => _name;
+
     /// <param name="module">The module whose records and contracts the name is read against.</param>
     /// <param name="name">The written type name.</param>
     /// <param name="unresolvedOnly">

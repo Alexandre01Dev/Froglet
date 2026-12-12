@@ -60,6 +60,21 @@ public static class IlStandardOperations
 
     public static long StringLength(string value) => value.Length;
 
+    /// <summary><c>Error(code, message)</c> of two typed Strings, built (and refused, for a null) as from boxed values.</summary>
+    public static FletValue CreateStringError(string? code, string? message) =>
+        IlDynamicOperations.CreateError([IlDynamicOperations.BoxString(code), IlDynamicOperations.BoxString(message)]);
+
+    /// <summary><c>Error(message)</c> of a typed String, built (and refused, for a null) as from a boxed value.</summary>
+    public static FletValue CreateMessageError(string? message) =>
+        IlDynamicOperations.CreateError([IlDynamicOperations.BoxString(message)]);
+
+    /// <summary><c>error.code</c> of an Error value as the standard library reads it; null for any other receiver.</summary>
+    public static string? ErrorCode(FletValue value) => value.Kind == FletValueKind.Error ? value.AsError().Code : null;
+
+    /// <summary><c>error.message</c> of an Error value as the standard library reads it; null for any other receiver.</summary>
+    public static string? ErrorMessage(FletValue value) =>
+        value.Kind == FletValueKind.Error ? value.AsError().Message : null;
+
     /// <summary>
     /// <c>str</c> of a scalar, boxed as the native receives it: the native's own text, an active display context
     /// included. Displaying a scalar cannot fail, so the native call's error wrapping has nothing to wrap.
@@ -84,18 +99,25 @@ public static class IlStandardOperations
     // arguments the emitter has already found non-null: the same ordinal comparisons, invariant casing and
     // bounds. A null result is a refusal, which the general path turns into the member's own error.
 
+    // A search for one character is made as the character's own search, which skips the general one's dispatch; an
+    // ordinal search compares code units, so the answer is the same.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool StringContains(string value, string search) => value.Contains(search, StringComparison.Ordinal);
+    public static bool StringContains(string value, string search) =>
+        search.Length == 1 ? value.Contains(search[0]) : value.Contains(search, StringComparison.Ordinal);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool StringStartsWith(string value, string prefix) =>
         value.StartsWith(prefix, StringComparison.Ordinal);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool StringEndsWith(string value, string suffix) => value.EndsWith(suffix, StringComparison.Ordinal);
+    public static bool StringEndsWith(string value, string suffix) =>
+        suffix.Length == 1
+            ? value.Length != 0 && value[^1] == suffix[0]
+            : value.EndsWith(suffix, StringComparison.Ordinal);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static long StringIndexOf(string value, string search) => value.IndexOf(search, StringComparison.Ordinal);
+    public static long StringIndexOf(string value, string search) =>
+        search.Length == 1 ? value.IndexOf(search[0]) : value.IndexOf(search, StringComparison.Ordinal);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string? StringSubstringFrom(string value, long start) =>

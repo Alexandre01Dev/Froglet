@@ -644,6 +644,50 @@ internal sealed partial class DynamicMethodEmitter
     }
 
     /// <summary>
+    /// <c>error.code</c> and <c>error.message</c> of an Error value, read where they lie when the host's members are
+    /// the standard library's; any other receiver (an object of a class extending Error) goes through the host.
+    /// </summary>
+    private bool TryEmitErrorProperty(
+        ILGenerator il,
+        Instruction instruction,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        string name = module.Constants[instruction.Operand].AsString();
+        string? helper = name switch
+        {
+            "code" => nameof(IlStandardOperations.ErrorCode),
+            "message" => nameof(IlStandardOperations.ErrorMessage),
+            _ => null
+        };
+        if (helper is null || !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.Error, name, helper))
+            return false;
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder text = il.DeclareLocal(typeof(string));
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Call, StandardOperation(helper));
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Stloc, text);
+        il.Emit(OpCodes.Brfalse, slow);
+        il.Emit(OpCodes.Ldloc, text);
+        EmitConversion(il, IlValueType.String, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitNativeProperty(il, instruction, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
     /// <c>list.add(value)</c> and <c>map.containsKey(key)</c> answered inline when the host's member is the
     /// standard library's; any other receiver takes the native call with the same operands.
     /// </summary>

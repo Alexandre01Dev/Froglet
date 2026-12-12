@@ -70,11 +70,30 @@ public static class FletModuleTier
     public sealed record Refusal(int FunctionId, string Name, string Reason);
 
     /// <summary>What a module's library holds: its entries, the functions refused, and the C to build.</summary>
+    /// <remarks>
+    /// <see cref="TranslationUnit"/> holds the runtime, private to it, and builds alone. The build prefers
+    /// <see cref="LinkedTranslationUnit"/>, the same unit without the runtime's body, linked with the runtime prebuilt
+    /// once (<see cref="FletTierRuntime"/>).
+    /// </remarks>
     public sealed record Plan(
         IReadOnlyList<Entry> Entries,
         IReadOnlyList<Refusal> Refused,
         string? TranslationUnit,
-        IReadOnlyDictionary<string, string> SupportFiles);
+        IReadOnlyDictionary<string, string> SupportFiles)
+    {
+        /// <summary>
+        /// The unit for the prebuilt runtime: <see cref="TranslationUnit"/> with the runtime's declarations public and
+        /// its body left out. Null when the C backend's unit defines something before the runtime header, which the
+        /// prebuilt runtime was compiled without.
+        /// </summary>
+        internal string? LinkedTranslationUnit { get; init; }
+    }
+
+    /// <summary>
+    /// Written beside the library when the prebuilt runtime could not be used and the unit was built whole: why. The
+    /// library is as good; only the build took longer.
+    /// </summary>
+    public const string PrebuiltFailureFileName = "tier.prebuilt-failed";
 
     /// <summary>
     /// The library's plan: every top-level function whose arguments and result are Int, Float or Bool (Void too for
@@ -155,7 +174,11 @@ public static class FletModuleTier
                 "The C backend's unit does not include froglet-rt.h where the stack guard goes.")));
             return new Plan([], refused, null, support);
         }
-        return new Plan(entries, refused, translationUnit, support);
+        return new Plan(entries, refused, translationUnit, support)
+        {
+            LinkedTranslationUnit = BuildTranslationUnit(unit.Source, entries, compiler.FunctionCName, guardStack: true,
+                linkedRuntime: true)
+        };
     }
 
     /// <summary>
@@ -187,7 +210,20 @@ public static class FletModuleTier
     /// Builds the plan's library into <paramref name="directory"/>, then writes the manifest; on failure writes
     /// <see cref="FailureFileName"/> and returns false. A plan with no entry writes the manifest alone.
     /// </summary>
-    public static bool TryBuild(Plan plan, string directory, string? compilerPreference, out string? failure)
+    /// <remarks>
+    /// The library links in the runtime prebuilt once per compiler (<see cref="FletTierRuntime"/>, under
+    /// <c>$FROG_HOME/cache/tier-runtime</c>) rather than compiling it again; <c>FROGLET_TIER_PREBUILT=0</c> builds the
+    /// unit whole, the runtime private to it.
+    /// </remarks>
+    public static bool TryBuild(Plan plan, string directory, string? compilerPreference, out string? failure) =>
+        TryBuild(plan, directory, compilerPreference, FletTierRuntime.DefaultDirectory(), out failure);
+
+    /// <summary>
+    /// <see cref="TryBuild(Plan, string, string?, out string?)"/> with the prebuilt runtime's cache in
+    /// <paramref name="runtimeCache"/>, or none: null builds the unit whole.
+    /// </summary>
+    internal static bool TryBuild(Plan plan, string directory, string? compilerPreference, string? runtimeCache,
+        out string? failure)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -197,7 +233,7 @@ public static class FletModuleTier
         string failed = Path.Combine(directory, FailureFileName);
         FletNativeTier.TryDelete(failed);
 
-        if (plan.TranslationUnit is not null && !TryCompile(plan, directory, compilerPreference, out failure))
+        if (plan.TranslationUnit is not null && !TryCompile(plan, directory, compilerPreference, runtimeCache, out failure))
         {
             WriteAtomically(failed, (failure ?? "The library was not built.") + "\n");
             return false;
@@ -206,10 +242,11 @@ public static class FletModuleTier
         return true;
     }
 
-    private static bool TryCompile(Plan plan, string directory, string? compilerPreference, out string? failure)
+    private static bool TryCompile(Plan plan, string directory, string? compilerPreference, string? runtimeCache,
+        out string? failure)
     {
         failure = null;
-        string? compiler = FletNativeTier.FindCompiler(compilerPreference);
+        string? compiler = FletNativeTier.FindCompiler(compilerPreference, out string version);
         if (compiler is null)
         {
             failure = "No C compiler was found (FROGLET_CC, CC, clang, gcc, cc).";
@@ -218,21 +255,60 @@ public static class FletModuleTier
         foreach ((string name, string text) in plan.SupportFiles)
             File.WriteAllText(Path.Combine(directory, name), text);
         string unit = Path.Combine(directory, "tier.c");
-        File.WriteAllText(unit, plan.TranslationUnit);
+        string prebuiltFailed = Path.Combine(directory, PrebuiltFailureFileName);
+        FletNativeTier.TryDelete(prebuiltFailed);
 
+        // The prebuilt runtime is compiled with these, and the precompiled header must be: -shared only links.
+        // clang for MSVC refuses -fPIC; a DLL needs none.
+        string[] compileFlags =
+            ["-std=c11", "-O2", "-fvisibility=hidden", .. OperatingSystem.IsWindows() ? [] : (string[])["-fPIC"]];
+        // MinGW links its runtime in, as frog build --lib does.
+        string[] linkFlags =
+            ["-shared", .. OperatingSystem.IsWindows() && FletNativeTier.IsMinGw(compiler) ? (string[])["-static"] : []];
+
+        if (runtimeCache is not null && plan.LinkedTranslationUnit is not null)
+        {
+            FletTierRuntime.Prebuilt? runtime =
+                FletTierRuntime.Get(runtimeCache, compiler, version, compileFlags, out string? why);
+            if (runtime is not null)
+            {
+                File.WriteAllText(unit, plan.LinkedTranslationUnit);
+                if (runtime.PrecompiledHeader is { } header &&
+                    TryLink(compiler, [.. compileFlags, .. linkFlags, "-include-pch", header], directory, unit,
+                        runtime.Object, out why))
+                    return true;
+                if (TryLink(compiler, [.. compileFlags, .. linkFlags], directory, unit, runtime.Object, out string? plain))
+                {
+                    // Only the precompiled header was refused (a header it was made from changed): made again next time.
+                    if (runtime.PrecompiledHeader is not null)
+                        FletTierRuntime.Forget(runtime.PrecompiledHeader);
+                    return true;
+                }
+                why = plain;
+            }
+            // The whole unit, as before; the reason stays beside it for whoever wonders why this build was slower.
+            TryWriteText(prebuiltFailed, (why ?? "The prebuilt runtime was not used.") + "\n");
+        }
+        File.WriteAllText(unit, plan.TranslationUnit);
+        return TryLink(compiler, [.. compileFlags, .. linkFlags], directory, unit, null, out failure);
+    }
+
+    /// <summary>
+    /// Compiles <paramref name="unit"/> (and links <paramref name="runtimeObject"/> in) into the library, under a name
+    /// of its own first and then in place.
+    /// </summary>
+    private static bool TryLink(string compiler, string[] flags, string directory, string unit, string? runtimeObject,
+        out string? failure)
+    {
+        failure = null;
         string extension = Path.GetExtension(LibraryFileName);
         string library = Path.Combine(directory, LibraryFileName);
         string partial = Path.Combine(directory, $"tier-{Environment.ProcessId}-{Guid.NewGuid():N}{extension}");
-        string[] flags =
-        [
-            "-std=c11", "-O2", "-shared", "-fvisibility=hidden",
-            // clang for MSVC refuses -fPIC; a DLL needs none. MinGW links its runtime in, as frog build --lib does.
-            .. OperatingSystem.IsWindows()
-                ? FletNativeTier.IsMinGw(compiler) ? (string[])["-static"] : []
-                : (string[])["-fPIC"]
-        ];
         (int exitCode, string output, string error) = FletNativeTier.Run(compiler,
-            [.. flags, "-I", directory, unit, "-o", partial, .. OperatingSystem.IsWindows() ? [] : (string[])["-lm"]],
+            [
+                .. flags, "-I", directory, unit, .. runtimeObject is null ? [] : (string[])[runtimeObject],
+                "-o", partial, .. OperatingSystem.IsWindows() ? [] : (string[])["-lm"]
+            ],
             directory);
         // The linker's import library and exports file of the DLL: nothing links against the tier.
         FletNativeTier.TryDelete(Path.ChangeExtension(partial, ".lib"));
@@ -271,18 +347,27 @@ public static class FletModuleTier
     /// runtime header when a function recurses), one entry per function, the exports, CCMEL's body. Null when the
     /// unit has no runtime header include to put the guard after.
     /// </summary>
+    /// <param name="linkedRuntime">
+    /// The unit for the prebuilt runtime (<see cref="FletTierRuntime"/>) instead: CCMEL's declarations public and its
+    /// body left out, to be linked in. It starts with <see cref="FletTierRuntime.Prefix"/>, what the precompiled header
+    /// holds; null when the C backend's unit has a directive of its own before the runtime header, which the prebuilt
+    /// runtime would not have seen.
+    /// </param>
     internal static string? BuildTranslationUnit(
-        string unit, IReadOnlyList<Entry> entries, Func<int, string> cName, bool guardStack)
+        string unit, IReadOnlyList<Entry> entries, Func<int, string> cName, bool guardStack, bool linkedRuntime = false)
     {
         const string RuntimeInclude = "#include \"froglet-rt.h\"";
         int include = unit.IndexOf(RuntimeInclude, StringComparison.Ordinal);
         if (include < 0)
             return null;
         int afterInclude = include + RuntimeInclude.Length;
+        if (linkedRuntime && unit.AsSpan(0, include).Contains('#'))
+            return null;
 
         StringBuilder c = new();
         c.AppendLine("/* FletVm's native tier for one module (Froglet/Tiering/FletModuleTier.cs). Generated. */");
-        c.AppendLine("#define FROGLET_RT_PRIVATE 1");
+        if (!linkedRuntime)
+            c.AppendLine("#define FROGLET_RT_PRIVATE 1");
         c.AppendLine("#define FROGLET_STANDALONE 1");
         c.Append(unit, 0, afterInclude).AppendLine();
         if (guardStack)
@@ -376,10 +461,24 @@ public static class FletModuleTier
         c.AppendLine("    froglet_world_close(froglet_world_current(), NULL, NULL);");
         c.AppendLine("}");
         c.AppendLine();
+        if (linkedRuntime)
+            return c.ToString();
         if (guardStack)
             c.AppendLine("#undef froglet_fuel_out"); // the runtime defines the real one
         c.AppendLine("#include \"froglet-rt.c\"");
         return c.ToString();
+    }
+
+    private static void TryWriteText(string path, string text)
+    {
+        try
+        {
+            File.WriteAllText(path, text);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A note only.
+        }
     }
 
     private static string Kinds(FletTierCandidate candidate)

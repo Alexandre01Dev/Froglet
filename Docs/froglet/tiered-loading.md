@@ -204,6 +204,15 @@ changed nothing the program sees.
   `tier.dylib` with the C compiler. The manifest `tier.txt` is written last: `entry <index> <function id> <kinds>
   <name>` per entry (kinds such as `II>I`), `refused <id> <name>: <reason>` for the rest. A failed build writes
   `tier.failed` instead. Without `-o` the command lists what would move.
+- **The runtime, prebuilt.** The library links in the C runtime built once per compiler, flags and runtime text
+  (`FletTierRuntime.cs`), under `$FROG_HOME/cache/tier-runtime/<key>/`: `froglet-rt.c` as an object and, with clang,
+  `froglet-rt.h` precompiled (`-include-pch`). Each build then compiles only the module's own C. On Windows (clang
+  23 for MSVC, 2026-12-12) a three-function module went from 1.05 s to 0.30 s: the runtime header is 527 KB once
+  spliced, and `froglet-rt.c` brings `windows.h`. The library still has a runtime of its own (linked statically,
+  hidden symbols), but no longer inlines the runtime's out-of-line functions, as `frog run --native` never did. A
+  precompiled header the compiler refuses is deleted and made again by the next build; a unit that cannot use the
+  prebuilt runtime is built whole, as before, and `tier.prebuilt-failed` says why. `FROGLET_TIER_PREBUILT=0` always
+  builds the unit whole.
 - **The stack guard.** Every unit guards the C stack: each function entry compares its frame address with a floor the
   library's entry sets 256 KiB below its own frame, and below it fails as above. Recursion is therefore allowed,
   and a recursion deeper than the guard runs on the machine, whose frames live in a growing array.
