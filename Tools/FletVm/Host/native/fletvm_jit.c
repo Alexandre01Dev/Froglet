@@ -273,8 +273,8 @@ static Ir *emit(Function *fn, int op) {
     ir.dst = -1;
     ir.target = -2;
     ir.callee = -1;
-    ir.a.vreg = -1;
-    ir.b.vreg = -1;
+    ir.a = null_opnd();
+    ir.b = null_opnd();
     VEC_PUSH(fn->ir, ir);
     return &fn->ir.items[fn->ir.count - 1];
 }
